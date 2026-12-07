@@ -1,6 +1,6 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
-use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, CUT_UNDONE, ERASE_FAMILY_FORBIDDEN, HEAD_MOVED, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
+use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, CUT_UNDONE, ERASE_FAMILY_FORBIDDEN, HEAD_MOVED, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
 
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
@@ -11,21 +11,23 @@ use crate::protocol::proto::{
     },
 };
 
-impl From<OverloadCause> for OverloadDimension {
-    fn from(cause: OverloadCause) -> Self {
-        match cause {
-            OverloadCause::AwakeState => Self::AwakeState,
-            OverloadCause::WakesInFlight => Self::WakesInFlight,
-            OverloadCause::Forks => Self::Forks,
-            OverloadCause::Connections => Self::Connections,
-            OverloadCause::ShareStreams => Self::ShareStreams,
-            OverloadCause::ShareBytes => Self::ShareBytes,
-            OverloadCause::UnpublishedBytes => Self::UnpublishedBytes,
-            OverloadCause::CompactionBacklog => Self::CompactionBacklog,
-            OverloadCause::IoLane => Self::IoLane,
-            OverloadCause::Erase => Self::Erase,
-            OverloadCause::Pins => Self::Pins,
-        }
+fn overload_dimension(error: &Anomaly) -> Option<OverloadDimension> {
+    if error.category != AnomalyCategory::Busy {
+        return None;
+    }
+    match error.code.as_str() {
+        "rtdb/overloaded-awake-state" => Some(OverloadDimension::AwakeState),
+        "rtdb/overloaded-wakes-in-flight" => Some(OverloadDimension::WakesInFlight),
+        "rtdb/overloaded-forks" => Some(OverloadDimension::Forks),
+        "rtdb/overloaded-connections" => Some(OverloadDimension::Connections),
+        "rtdb/overloaded-share-streams" => Some(OverloadDimension::ShareStreams),
+        "rtdb/overloaded-share-bytes" => Some(OverloadDimension::ShareBytes),
+        "rtdb/overloaded-unpublished-bytes" => Some(OverloadDimension::UnpublishedBytes),
+        "rtdb/overloaded-compaction-backlog" => Some(OverloadDimension::CompactionBacklog),
+        "rtdb/overloaded-io-lane" => Some(OverloadDimension::IoLane),
+        "rtdb/overloaded-erase" => Some(OverloadDimension::Erase),
+        "rtdb/overloaded-pins" => Some(OverloadDimension::Pins),
+        _ => None,
     }
 }
 
@@ -35,9 +37,9 @@ impl From<OverloadCause> for OverloadDimension {
 /// and `Fenced` for a superseded writer binding.
 /// Routes also distinguish conflicting and expired retry keys, missing cut evidence and erase and pin refusals.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
-    if let Some(cause) = error.overload_cause() {
+    if let Some(dimension) = overload_dimension(error) {
         return Some(Reason::Overloaded(Overloaded {
-            dimension: OverloadDimension::from(cause).into(),
+            dimension: dimension.into(),
         }));
     }
     if error.is_gone() {
@@ -258,20 +260,35 @@ mod tests {
 
     #[test]
     fn adapter_refusals_name_the_overload_dimension_gone_and_not_writer() {
-        for cause in OverloadCause::ALL {
-            let dimension = OverloadDimension::from(cause);
+        for (code, dimension) in [
+            ("rtdb/overloaded-awake-state", OverloadDimension::AwakeState),
+            ("rtdb/overloaded-wakes-in-flight", OverloadDimension::WakesInFlight),
+            ("rtdb/overloaded-forks", OverloadDimension::Forks),
+            ("rtdb/overloaded-connections", OverloadDimension::Connections),
+            ("rtdb/overloaded-share-streams", OverloadDimension::ShareStreams),
+            ("rtdb/overloaded-share-bytes", OverloadDimension::ShareBytes),
+            ("rtdb/overloaded-unpublished-bytes", OverloadDimension::UnpublishedBytes),
+            ("rtdb/overloaded-compaction-backlog", OverloadDimension::CompactionBacklog),
+            ("rtdb/overloaded-io-lane", OverloadDimension::IoLane),
+            ("rtdb/overloaded-erase", OverloadDimension::Erase),
+            ("rtdb/overloaded-pins", OverloadDimension::Pins),
+        ] {
             assert_ne!(dimension, OverloadDimension::Unspecified);
             assert_eq!(
-                anomaly_refusal(&Anomaly::overloaded(cause)),
+                anomaly_refusal(&Anomaly::new(AnomalyCategory::Busy, code, "full")),
                 Some(Reason::Overloaded(Overloaded {
                     dimension: dimension.into()
                 }))
+            );
+            assert_eq!(
+                anomaly_refusal(&Anomaly::fault(code, "not busy")),
+                None
             );
             let name = dimension
                 .as_str_name()
                 .trim_start_matches("OVERLOAD_DIMENSION_");
             assert_eq!(
-                cause.code(),
+                code,
                 format!(
                     "rtdb/overloaded-{}",
                     name.to_ascii_lowercase().replace('_', "-")

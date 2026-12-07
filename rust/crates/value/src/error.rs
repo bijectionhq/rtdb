@@ -4,76 +4,9 @@ use std::{collections::BTreeMap, fmt};
 
 pub type Result<T> = std::result::Result<T, Anomaly>;
 
-/// The dimension of the one overload class a tenant sees, `rtdb/overloaded-<dimension>` (Logkeeper endgame SPEC
-/// §11.1). An overload is refused before any effect and charges nothing, so the caller may retry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum OverloadCause {
-    /// The node's awake-state accounting (awake databases, their resident tables and read memory) is full.
-    AwakeState,
-    /// The node has its limit of activations in flight.
-    WakesInFlight,
-    /// The fork count or fork scope is at its limit.
-    Forks,
-    Connections,
-    ShareStreams,
-    ShareBytes,
-    /// The database's unpublished bytes (`U`) are full.
-    UnpublishedBytes,
-    /// A table's level-0 backlog is full.
-    CompactionBacklog,
-    IoLane,
-    /// The erase admission the database serves at once is full.
-    Erase,
-    /// The database's quota of pins is full.
-    Pins,
-}
-
-impl OverloadCause {
-    pub const ALL: [Self; 11] = [Self::AwakeState, Self::WakesInFlight, Self::Forks, Self::Connections, Self::ShareStreams,
-        Self::ShareBytes, Self::UnpublishedBytes, Self::CompactionBacklog, Self::IoLane, Self::Erase, Self::Pins];
-
-    /// The dimension's kebab-case name, as the activation verdict and the code carry it.
-    pub const fn dimension(self) -> &'static str {
-        match self {
-            Self::AwakeState => "awake-state",
-            Self::WakesInFlight => "wakes-in-flight",
-            Self::Forks => "forks",
-            Self::Connections => "connections",
-            Self::ShareStreams => "share-streams",
-            Self::ShareBytes => "share-bytes",
-            Self::UnpublishedBytes => "unpublished-bytes",
-            Self::CompactionBacklog => "compaction-backlog",
-            Self::IoLane => "io-lane",
-            Self::Erase => "erase",
-            Self::Pins => "pins",
-        }
-    }
-
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::AwakeState => "rtdb/overloaded-awake-state",
-            Self::WakesInFlight => "rtdb/overloaded-wakes-in-flight",
-            Self::Forks => "rtdb/overloaded-forks",
-            Self::Connections => "rtdb/overloaded-connections",
-            Self::ShareStreams => "rtdb/overloaded-share-streams",
-            Self::ShareBytes => "rtdb/overloaded-share-bytes",
-            Self::UnpublishedBytes => "rtdb/overloaded-unpublished-bytes",
-            Self::CompactionBacklog => "rtdb/overloaded-compaction-backlog",
-            Self::IoLane => "rtdb/overloaded-io-lane",
-            Self::Erase => "rtdb/overloaded-erase",
-            Self::Pins => "rtdb/overloaded-pins",
-        }
-    }
-
-    pub fn from_code(code: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|cause| cause.code() == code)
-    }
-
-    pub fn from_dimension(dimension: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|cause| cause.dimension() == dimension)
-    }
-}
+/// The prefix of every overload error code (`rtdb/overloaded-<dimension>`, Logkeeper endgame SPEC §11.1).
+/// Each admitting owner defines and emits its own overload dimension.
+pub const OVERLOADED_PREFIX: &str = "rtdb/overloaded-";
 
 /// The code of the refusal that says the named database or database id no longer exists here: the caller
 /// re-resolves the name (Logkeeper endgame SPEC §9.2 `Gone`).
@@ -307,28 +240,6 @@ impl Anomaly {
         Self::new(AnomalyCategory::Fault, code, message)
     }
 
-    pub fn overloaded(cause: OverloadCause) -> Self {
-        let message = match cause {
-            OverloadCause::UnpublishedBytes => "the database's unpublished bytes are at their limit; retry once a flush completes",
-            OverloadCause::CompactionBacklog => "a table's level-0 file count is at its limit; retry once compaction catches up",
-            OverloadCause::AwakeState => "this node's awake state is at its limit; retry",
-            OverloadCause::WakesInFlight => "this node has its limit of activations in flight; retry",
-            OverloadCause::Forks => "the fork limit is reached; retry once a fork is dropped",
-            OverloadCause::Connections => "the connection limit is reached; retry",
-            OverloadCause::ShareStreams => "the share's stream limit is reached; retry",
-            OverloadCause::ShareBytes => "the share's byte limit is reached; retry",
-            OverloadCause::IoLane => "the I/O lane is full; retry",
-            OverloadCause::Erase => "the database's erase admission is full; retry",
-            OverloadCause::Pins => "the database's pin quota is full; retry once a pin is released or expires",
-        };
-        Self::overloaded_with(cause, message)
-    }
-
-    /// An overload of `cause` with a more specific message. The code alone names the dimension.
-    pub fn overloaded_with(cause: OverloadCause, message: impl Into<String>) -> Self {
-        Self::new(AnomalyCategory::Busy, cause.code(), message)
-    }
-
     pub fn ended() -> Self {
         Self::gone("The database has ended").with_context("cause", "ended".into())
     }
@@ -394,9 +305,8 @@ impl Anomaly {
         self.category == AnomalyCategory::NotFound && self.code == GONE
     }
 
-    pub fn overload_cause(&self) -> Option<OverloadCause> {
-        if self.category != AnomalyCategory::Busy { return None; }
-        OverloadCause::from_code(&self.code)
+    pub fn is_overloaded(&self) -> bool {
+        self.category == AnomalyCategory::Busy && self.code.starts_with(OVERLOADED_PREFIX)
     }
 
     pub fn with_context(mut self, key: impl Into<String>, value: Value) -> Self {
@@ -506,29 +416,15 @@ mod tests {
     }
 
     #[test]
-    fn an_overload_round_trips_its_cause_through_category_and_code() {
-        for (cause, code) in [(OverloadCause::UnpublishedBytes, "rtdb/overloaded-unpublished-bytes"),
-            (OverloadCause::CompactionBacklog, "rtdb/overloaded-compaction-backlog"),
-            (OverloadCause::AwakeState, "rtdb/overloaded-awake-state"),
-            (OverloadCause::WakesInFlight, "rtdb/overloaded-wakes-in-flight"),
-            (OverloadCause::Forks, "rtdb/overloaded-forks"),
-            (OverloadCause::Connections, "rtdb/overloaded-connections"),
-            (OverloadCause::ShareStreams, "rtdb/overloaded-share-streams"),
-            (OverloadCause::ShareBytes, "rtdb/overloaded-share-bytes"),
-            (OverloadCause::IoLane, "rtdb/overloaded-io-lane")] {
-            let anomaly = Anomaly::overloaded(cause);
-            assert_eq!(anomaly.category, AnomalyCategory::Busy);
-            assert_eq!(anomaly.code, code);
-            assert_eq!(anomaly.overload_cause(), Some(cause));
-            assert_eq!(code, format!("rtdb/overloaded-{}", cause.dimension()));
-            assert_eq!(OverloadCause::from_dimension(cause.dimension()), Some(cause));
-        }
+    fn overload_and_gone_predicates_check_category_and_code() {
+        let overloaded = Anomaly::new(AnomalyCategory::Busy, "rtdb/overloaded-unpublished-bytes", "full");
+        assert!(overloaded.is_overloaded());
+        assert!(!Anomaly::fault("rtdb/overloaded-unpublished-bytes", "").is_overloaded());
+        assert!(!Anomaly::new(AnomalyCategory::Busy, "rtdb/other", "").is_overloaded());
         let gone = Anomaly::gone("ended");
         assert!(gone.is_gone());
         assert_eq!(gone.code, "rtdb/gone");
         assert!(!Anomaly::new(AnomalyCategory::Busy, GONE, "").is_gone());
-        assert_eq!(Anomaly::fault("rtdb/overloaded-unpublished-bytes", "").overload_cause(), None);
-        assert_eq!(Anomaly::new(AnomalyCategory::Busy, "rtdb/other", "").overload_cause(), None);
     }
 
     #[test]

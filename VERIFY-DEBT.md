@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(value): delete OverloadCause and move overload dimensions to admitting owners` (cx-control-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-value error`, `cargo test --locked -p rtdb-fold-persisted pressure`, `cargo test --locked -p rtdb-cell agent::admission`, and `cargo test --locked -p rtdb-adapter-server protocol::anomaly`.
+
 - `refactor(terraform,cell): move register IAM to one statement per (role, scope kind, class) and delete tools/registers-iam` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell records` and validate `aws/terraform/rtdb-cluster/multi_registers.tf` syntax in the final pass (never apply terraform).
 
 - `refactor(cell): add PoolFeed reader and FeedSubscription over keeper advances with LKVIEW-v1 opaque FeedPosition` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell pool_feed`.

@@ -48,7 +48,7 @@ pub fn is_stale(error: &Anomaly) -> bool { error.code == SHARD_STALE }
 /// shows late at its append. Any other failure of a submission leaves its outcome unknown.
 pub fn is_definite(error: &Anomaly) -> bool {
     is_stale(error)
-        || error.code == rtdb_value::error::OverloadCause::UnpublishedBytes.code()
+        || error.code == rtdb_fold_persisted::table_catalog::pressure::OVERLOADED_UNPUBLISHED_BYTES
         || error.code == rtdb_tx::transaction_api::workload::denied().code
 }
 

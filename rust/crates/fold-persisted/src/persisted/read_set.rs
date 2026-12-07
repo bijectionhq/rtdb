@@ -10,7 +10,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batches_table, receipts_table};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyKind, OverloadCause, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, AnomalyKind, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
     crate::erase_predicate::ErasePredicate,
     rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, kernel::LabelScope},
 };
@@ -537,9 +537,9 @@ impl Charge<'_> {
     fn event(&mut self, event: &StoredEvent) -> Result<()> {
         let more = event_bytes(event)?;
         let reservation = self.admission.reservation_mut();
-        let target = reservation.bytes().checked_add(more).ok_or_else(|| Anomaly::overloaded(OverloadCause::UnpublishedBytes))?;
+        let target = reservation.bytes().checked_add(more).ok_or_else(|| crate::table_catalog::pressure::WritePressure::UnpublishedBytes.into_anomaly())?;
         reservation.grow_to(target).map_err(|error| {
-            if error.is(AnomalyKind::ResourceExhausted) { Anomaly::overloaded(OverloadCause::UnpublishedBytes) } else { error }
+            if error.is(AnomalyKind::ResourceExhausted) { crate::table_catalog::pressure::WritePressure::UnpublishedBytes.into_anomaly() } else { error }
         })?;
         self.bytes = self.bytes.saturating_add(more);
         Ok(())

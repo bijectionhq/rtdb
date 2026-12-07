@@ -1061,7 +1061,7 @@ impl FollowerCoordinator {
 mod tests {
     use super::*;
     use broker::{BrokerLimits, STREAM_BASE_BYTES, SUBSCRIBER_QUEUE_BYTES, database_entry_bytes, range_entry_bytes};
-    use rtdb_value::error::OverloadCause;
+    use rtdb_value::error::OVERLOADED_PREFIX;
 
     fn interval(start: &[u8], end: Option<&[u8]>) -> FeedInterval {
         FeedInterval { start: start.to_vec(), end: end.map(<[u8]>::to_vec) }
@@ -1348,7 +1348,7 @@ mod tests {
             async move { broker.serve(root, None, false, &mut s3).await }
         });
         match peer::read_frame::<Answer>(&mut c3).await.unwrap() {
-            Answer::Refused { code, .. } => assert_eq!(code, OverloadCause::ShareBytes.code()),
+            Answer::Refused { code, .. } => assert_eq!(code, format!("{OVERLOADED_PREFIX}share-bytes")),
             other => panic!("expected ShareBytes refusal, got {other:?}"),
         }
         t3.await.unwrap().unwrap();

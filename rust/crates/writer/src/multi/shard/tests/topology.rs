@@ -383,7 +383,7 @@ async fn home_refuses_overloaded_the_frames_of_shards_other_than_the_laggard_pas
     assert_eq!(gate.ledger().laggard(), Some(ShardId(1)));
     assert_eq!(gate.ledger().must_flush(), vec![ShardId(1)], "a shard whose own frames exceed U is flushed");
     let refused = two.transact(&[delete(b"b", TWO)]).await;
-    assert_eq!(refused[0].as_ref().unwrap_err().code, rtdb_value::error::OverloadCause::UnpublishedBytes.code(),
+    assert_eq!(refused[0].as_ref().unwrap_err().code, rtdb_fold_persisted::table_catalog::pressure::OVERLOADED_UNPUBLISHED_BYTES,
         "past 2U a shard other than the laggard is refused");
     let again = ok(one.transact(&[delete(b"c", ONE)]).await);
     assert!(again > first, "the laggard is admitted so its flush can land");

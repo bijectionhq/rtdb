@@ -7,7 +7,8 @@ use rtdb_identity::{Clock as _, Standing};
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::directory::{Db, registers::suspension::WriterAdmission};
 use rtdb_tx::external_source::SourceFactories;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, OverloadCause, Result}, lineage::LineageDbId}, rtdb_budget::runtime::HostClock};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lineage::LineageDbId}, rtdb_budget::runtime::HostClock};
+use crate::residency::ResidencyOverload;
 use rtdb_writer::{JobDispatcher, JobPacing};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
 
@@ -477,7 +478,7 @@ impl Residency {
     }
 
     /// Node admission over the node's budgets (`admission::decide`): a recovery queues where a wake refuses.
-    async fn admit(&self, activation: Activation, db: Db) -> std::result::Result<Admitted<'_>, OverloadCause> {
+    async fn admit(&self, activation: Activation, db: Db) -> std::result::Result<Admitted<'_>, ResidencyOverload> {
         self.admission.admit(activation, db.0, store_prefix(db.0), || self.load()).await
     }
 
@@ -588,7 +589,7 @@ impl Residency {
         // carries its committed seal, so the new writer covers and drops them as it would its own.
         let rolled = !won.tail.is_empty();
         let permit = self.attachments.reserve_open()?.ok_or_else(|| {
-            Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
+            ResidencyOverload::AwakeState.into_anomaly_with("The node has no free database open slot")
         })?;
         let mut database = self.databases.writer_database(db_id).await?;
         database.seat_lifecycle().read_fresh(self.fresh.of(db));

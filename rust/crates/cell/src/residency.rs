@@ -28,19 +28,29 @@ pub enum ResidencyOverload {
 }
 
 impl ResidencyOverload {
+    pub const fn dimension(self) -> &'static str {
+        match self {
+            Self::AwakeState => "awake-state",
+            Self::WakesInFlight => "wakes-in-flight",
+        }
+    }
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::AwakeState => "rtdb/overloaded-awake-state",
+            Self::WakesInFlight => "rtdb/overloaded-wakes-in-flight",
+        }
+    }
+
     pub fn into_anomaly(self) -> Anomaly {
         match self {
-            Self::AwakeState => Anomaly::new(
-                AnomalyCategory::Busy,
-                "rtdb/overloaded-awake-state",
-                "This node's awake database residency limit is reached; retry",
-            ),
-            Self::WakesInFlight => Anomaly::new(
-                AnomalyCategory::Busy,
-                "rtdb/overloaded-wakes-in-flight",
-                "This node's concurrent wake limit is reached; retry",
-            ),
+            Self::AwakeState => self.into_anomaly_with("This node's awake database residency limit is reached; retry"),
+            Self::WakesInFlight => self.into_anomaly_with("This node's concurrent wake limit is reached; retry"),
         }
+    }
+
+    pub fn into_anomaly_with(self, message: impl Into<String>) -> Anomaly {
+        Anomaly::new(AnomalyCategory::Busy, self.code(), message)
     }
 }
 

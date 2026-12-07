@@ -425,6 +425,6 @@ mod tests {
         let (head, vault, _, _) = sealed().await;
         let scan = CustodyScan::at(&head.clone().into(), vault.into()).unwrap().with_bytes(1);
         let refusal = rows(&head, Some(&scan)).await.unwrap_err();
-        assert!(refusal.overload_cause().is_some(), "{refusal:?}");
+        assert!(refusal.is_overloaded(), "{refusal:?}");
     }
 }

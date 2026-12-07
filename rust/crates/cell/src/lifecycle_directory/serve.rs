@@ -739,7 +739,7 @@ impl LifecycleRefusal {
             Self::Unavailable | Self::Redirect(_) | Self::Cut { reason: CutRefusal::SealUnavailable, .. }
             | Self::Suspension { refusal: SuspensionRefusal::Suspended { .. } | SuspensionRefusal::HeadMoved { .. }, .. } => false,
             Self::Anomaly(error) => {
-                if error.overload_cause().is_some() || error.is(AnomalyKind::NoWriter) { return false; }
+                if error.is_overloaded() || error.is(AnomalyKind::NoWriter) { return false; }
                 if error.is_gone() || error.category == AnomalyCategory::Unsupported { return true; }
                 match error.code.as_str() {
                     rtdb_value::error::SUSPENDED | rtdb_value::error::WRITER_QUARANTINED => false,

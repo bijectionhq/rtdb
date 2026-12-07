@@ -286,7 +286,7 @@ async fn an_adapter_erase_past_the_erase_backlog_is_overloaded_on_erase_until_th
     crate::passes::adapter_erase::erase_rows(&mut writer, erase(3, b"one")).await.unwrap();
     crate::passes::adapter_erase::erase_rows(&mut writer, erase(4, b"two")).await.unwrap();
     let error = crate::passes::adapter_erase::erase_rows(&mut writer, erase(5, b"three")).await.unwrap_err();
-    assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, rtdb_value::error::OverloadCause::Erase.code()),
+    assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, rtdb_fold_persisted::ledger::erase_ledger::OVERLOADED_ERASE),
         "two erases wait for their erase job, above a backlog of one");
 
     writer.forks().retained_root(None).await.unwrap();

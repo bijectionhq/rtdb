@@ -1,9 +1,38 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
-use rtdb_value::error::OverloadCause;
+pub const OVERLOADED_UNPUBLISHED_BYTES: &str = "rtdb/overloaded-unpublished-bytes";
+pub const OVERLOADED_COMPACTION_BACKLOG: &str = "rtdb/overloaded-compaction-backlog";
+
+/// Write-pressure overload dimensions owned by the table catalog's admission gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WritePressure {
+    UnpublishedBytes,
+    CompactionBacklog,
+}
+
+impl WritePressure {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::UnpublishedBytes => OVERLOADED_UNPUBLISHED_BYTES,
+            Self::CompactionBacklog => OVERLOADED_COMPACTION_BACKLOG,
+        }
+    }
+
+    pub fn into_anomaly(self) -> Anomaly {
+        let message = match self {
+            Self::UnpublishedBytes => "the database's unpublished bytes are at their limit; retry once a flush completes",
+            Self::CompactionBacklog => "a table's level-0 file count is at its limit; retry once compaction catches up",
+        };
+        self.into_anomaly_with(message)
+    }
+
+    pub fn into_anomaly_with(self, message: impl Into<String>) -> Anomaly {
+        Anomaly::new(AnomalyCategory::Busy, self.code(), message)
+    }
+}
 
 /// Configured bounds on a database's writer memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,12 +43,12 @@ pub struct Limits {
 
 /// Err(UnpublishedBytes) iff unpublished + batch > l.unpublished_bytes;
 /// Err(CompactionBacklog) iff max_l0 >= l.l0_files_per_table (max over the tables the batch touches).
-pub fn admit_bytes(unpublished: u64, batch: u64, max_l0: u32, l: &Limits) -> std::result::Result<(), OverloadCause> {
+pub fn admit_bytes(unpublished: u64, batch: u64, max_l0: u32, l: &Limits) -> std::result::Result<(), WritePressure> {
     if unpublished.checked_add(batch).is_none_or(|total| total > l.unpublished_bytes) {
-        return Err(OverloadCause::UnpublishedBytes);
+        return Err(WritePressure::UnpublishedBytes);
     }
     if max_l0 >= l.l0_files_per_table {
-        return Err(OverloadCause::CompactionBacklog);
+        return Err(WritePressure::CompactionBacklog);
     }
     Ok(())
 }
@@ -55,15 +84,15 @@ impl UnpublishedBudget {
     /// A refusal is `Anomaly::overloaded` and reserves nothing.
     pub fn admit(self: &Arc<Self>, batch: u64, max_l0: u32) -> Result<Admission> {
         let live = self.live.lock();
-        admit_bytes(Self::total(*live, &self.budget), batch, max_l0, &self.limits).map_err(Anomaly::overloaded)?;
+        admit_bytes(Self::total(*live, &self.budget), batch, max_l0, &self.limits).map_err(WritePressure::into_anomaly)?;
         let reservation = self.reserve(batch)?;
         drop(live);
         Ok(Admission { scope: Scope::Unpublished(Arc::clone(self)), reservation, charged: 0 })
     }
 
     fn reserve(&self, bytes: u64) -> Result<MemoryReservation> {
-        let bytes = usize::try_from(bytes).map_err(|_| Anomaly::overloaded(OverloadCause::UnpublishedBytes))?;
-        let reservation = self.budget.try_reserve(bytes).ok_or_else(|| Anomaly::overloaded(OverloadCause::UnpublishedBytes))?;
+        let bytes = usize::try_from(bytes).map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())?;
+        let reservation = self.budget.try_reserve(bytes).ok_or_else(|| WritePressure::UnpublishedBytes.into_anomaly())?;
         Arc::try_unwrap(reservation).map_err(|_| Anomaly::fault("rtdb.index/admission", "A fresh reservation is shared"))
     }
 
@@ -71,10 +100,10 @@ impl UnpublishedBudget {
         let live = self.live.lock();
         let extra = to.saturating_sub(reservation.bytes() as u64);
         if Self::total(*live, &self.budget).checked_add(extra).is_none_or(|total| total > self.limits.unpublished_bytes) {
-            return Err(Anomaly::overloaded(OverloadCause::UnpublishedBytes));
+            return Err(WritePressure::UnpublishedBytes.into_anomaly());
         }
-        let to = usize::try_from(to).map_err(|_| Anomaly::overloaded(OverloadCause::UnpublishedBytes))?;
-        reservation.grow_to(to).map_err(|_| Anomaly::overloaded(OverloadCause::UnpublishedBytes))
+        let to = usize::try_from(to).map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())?;
+        reservation.grow_to(to).map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())
     }
 }
 
@@ -115,7 +144,7 @@ impl Admission {
     /// Charges `bytes` of prefetched reads, refusing with nothing charged when the budget is full: a batch's admission
     /// refuses `Overloaded{UnpublishedBytes}`, and a read's refuses as its budget does.
     pub fn charge(&mut self, bytes: u64) -> Result<()> {
-        let charged = self.charged.checked_add(bytes).ok_or_else(|| Anomaly::overloaded(OverloadCause::UnpublishedBytes))?;
+        let charged = self.charged.checked_add(bytes).ok_or_else(|| WritePressure::UnpublishedBytes.into_anomaly())?;
         if charged > self.reserved() {
             match &self.scope {
                 Scope::Unpublished(budget) => budget.grow(&mut self.reservation, charged)?,
@@ -142,7 +171,7 @@ impl Admission {
     /// Holds a decision's staged write of `bytes` beside the reads charged to it, growing the reservation within `U`, so
     /// that `U` counts the rows the batch will apply rather than its request's size.
     pub fn hold_staged(&mut self, bytes: u64) -> Result<()> {
-        let to = self.charged.checked_add(bytes).ok_or_else(|| Anomaly::overloaded(OverloadCause::UnpublishedBytes))?;
+        let to = self.charged.checked_add(bytes).ok_or_else(|| WritePressure::UnpublishedBytes.into_anomaly())?;
         if to <= self.reserved() { return Ok(()); }
         match &self.scope {
             Scope::Unpublished(budget) => budget.grow(&mut self.reservation, to),
@@ -163,9 +192,9 @@ mod tests {
     #[test]
     fn admit_bytes_refuses_exactly_past_either_limit() {
         assert_eq!(admit_bytes(60, 40, 3, &LIMITS), Ok(()));
-        assert_eq!(admit_bytes(60, 41, 3, &LIMITS), Err(OverloadCause::UnpublishedBytes));
-        assert_eq!(admit_bytes(u64::MAX, 1, 0, &LIMITS), Err(OverloadCause::UnpublishedBytes));
-        assert_eq!(admit_bytes(0, 0, 4, &LIMITS), Err(OverloadCause::CompactionBacklog));
+        assert_eq!(admit_bytes(60, 41, 3, &LIMITS), Err(WritePressure::UnpublishedBytes));
+        assert_eq!(admit_bytes(u64::MAX, 1, 0, &LIMITS), Err(WritePressure::UnpublishedBytes));
+        assert_eq!(admit_bytes(0, 0, 4, &LIMITS), Err(WritePressure::CompactionBacklog));
     }
 
     #[test]
@@ -175,7 +204,7 @@ mod tests {
         let first = budget.admit(50, 0).unwrap();
         assert_eq!(budget.unpublished(), 80);
         let refused = budget.admit(21, 0).unwrap_err();
-        assert_eq!(refused.overload_cause(), Some(OverloadCause::UnpublishedBytes));
+        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
         assert_eq!(budget.unpublished(), 80, "a refusal reserves nothing");
         drop(first);
         assert_eq!(budget.unpublished(), 30);
@@ -189,7 +218,7 @@ mod tests {
         admission.charge(80).unwrap();
         assert_eq!(admission.reserved(), 90);
         let refused = admission.charge(11).unwrap_err();
-        assert_eq!(refused.overload_cause(), Some(OverloadCause::UnpublishedBytes));
+        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
         assert_eq!(admission.charged(), 90);
     }
 
@@ -202,7 +231,8 @@ mod tests {
         assert_eq!(admission.staging_room(), 5 + 60, "the reservation's unread bytes and what U has left");
         admission.hold_staged(65).unwrap();
         assert_eq!(budget.unpublished(), 100);
-        assert_eq!(admission.hold_staged(66).unwrap_err().overload_cause(), Some(OverloadCause::UnpublishedBytes));
+        let refused = admission.hold_staged(66).unwrap_err();
+        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
     }
 
     #[test]

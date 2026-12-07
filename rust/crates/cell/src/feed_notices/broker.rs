@@ -15,7 +15,7 @@ use rtdb_log::{
     feed_key::{FeedInterval, MAX_FEED_KEY},
     head_feed::notifier::IntervalIndex,
 };
-use rtdb_value::error::{Anomaly, OverloadCause, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::Notify;
 
 use crate::peer::{self, Answer, Transport};
@@ -783,7 +783,7 @@ impl Broker {
                 return Ok(initiated.then_some(mid));
             }
             SubscribeResult::Overloaded => {
-                let overload = Anomaly::overloaded(OverloadCause::ShareBytes);
+                let overload = Anomaly::new(AnomalyCategory::Busy, "rtdb/overloaded-share-bytes", "the share's byte limit is reached; retry");
                 peer::write_frame(&mut stream, &Answer::refused(&overload)).await?;
                 return Ok(None);
             }

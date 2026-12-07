@@ -11,7 +11,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_value::error::OverloadCause;
+use crate::residency::ResidencyOverload;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -54,7 +54,7 @@ pub enum Short {
 pub enum Decision {
     Admit,
     Queue(Short),
-    Refuse(OverloadCause),
+    Refuse(ResidencyOverload),
 }
 
 /// The node's budgets at one moment, with the limits they are held to.
@@ -85,7 +85,7 @@ pub fn decide(activation: Activation, budgets: &Budgets) -> Decision {
     if budgets.memory_available <= budgets.memory_per_open
         || budgets.open >= budgets.max_open
     {
-        return Decision::Refuse(OverloadCause::AwakeState);
+        return Decision::Refuse(ResidencyOverload::AwakeState);
     }
     let short = if budgets.max_writes_in_flight.is_some_and(|max| budgets.writes_in_flight >= max)
         || budgets.activations >= budgets.max_activations.max(1)
@@ -94,15 +94,15 @@ pub fn decide(activation: Activation, budgets: &Budgets) -> Decision {
     } else if activation == Activation::Wake
         && budgets.activations >= budgets.max_activations.max(1).saturating_sub(budgets.failover_reserved)
     {
-        return Decision::Refuse(OverloadCause::WakesInFlight);
+        return Decision::Refuse(ResidencyOverload::WakesInFlight);
     } else {
         [(budgets.genesis, Paced::KeeperGenesis), (budgets.prefix, Paced::StorePrefix)]
             .into_iter().find(|(pace, _)| *pace == Pace::Spent).map(|(_, paced)| Short::Pace(paced))
     };
     match short {
         None => Decision::Admit,
-        Some(Short::Activations) if activation == Activation::Wake => Decision::Refuse(OverloadCause::WakesInFlight),
-        Some(_) if budgets.queued >= budgets.max_queued => Decision::Refuse(OverloadCause::WakesInFlight),
+        Some(Short::Activations) if activation == Activation::Wake => Decision::Refuse(ResidencyOverload::WakesInFlight),
+        Some(_) if budgets.queued >= budgets.max_queued => Decision::Refuse(ResidencyOverload::WakesInFlight),
         Some(short) => Decision::Queue(short),
     }
 }
@@ -272,7 +272,7 @@ impl Admission {
 
     /// Admits an activation under a storage prefix, reevaluating `load` until admitted, refused or the wait expires.
     pub async fn admit(&self, activation: Activation, database: Uuid, prefix: u8, load: impl Fn() -> Load)
-        -> std::result::Result<Admitted<'_>, OverloadCause>
+        -> std::result::Result<Admitted<'_>, ResidencyOverload>
     {
         let deadline = Instant::from_std(self.clock.runtime_now()) + self.options.queue_within;
         let mut queued = false;
@@ -287,7 +287,7 @@ impl Admission {
             let now = Instant::from_std(self.clock.runtime_now());
             if now >= deadline {
                 self.dequeue(&mut queued);
-                return Err(OverloadCause::WakesInFlight);
+                return Err(ResidencyOverload::WakesInFlight);
             }
             // A pace refills with time, not with a release: look again within a tick even if nothing notifies.
             let tick = Duration::from_millis(50).min(deadline - now);
@@ -402,15 +402,15 @@ mod tests {
     #[test]
     fn a_node_out_of_memory_or_open_slots_refuses_every_activation() {
         for budgets in [Budgets { memory_available: 1 << 20, ..roomy() }, Budgets { open: 100, ..roomy() }] {
-            assert_eq!(decide(Activation::Wake, &budgets), Decision::Refuse(OverloadCause::AwakeState));
-            assert_eq!(decide(Activation::Failover, &budgets), Decision::Refuse(OverloadCause::AwakeState));
+            assert_eq!(decide(Activation::Wake, &budgets), Decision::Refuse(ResidencyOverload::AwakeState));
+            assert_eq!(decide(Activation::Failover, &budgets), Decision::Refuse(ResidencyOverload::AwakeState));
         }
     }
 
     #[test]
     fn the_failover_share_is_kept_from_wakes() {
         let budgets = Budgets { activations: 8, ..roomy() };
-        assert_eq!(decide(Activation::Wake, &budgets), Decision::Refuse(OverloadCause::WakesInFlight));
+        assert_eq!(decide(Activation::Wake, &budgets), Decision::Refuse(ResidencyOverload::WakesInFlight));
         assert_eq!(decide(Activation::Failover, &budgets), Decision::Admit);
     }
 
@@ -418,7 +418,7 @@ mod tests {
     fn a_recovery_storm_queues_where_a_wake_refuses() {
         let full = Budgets { activations: 10, ..roomy() };
         assert_eq!(decide(Activation::Failover, &full), Decision::Queue(Short::Activations));
-        assert_eq!(decide(Activation::Wake, &full), Decision::Refuse(OverloadCause::WakesInFlight));
+        assert_eq!(decide(Activation::Wake, &full), Decision::Refuse(ResidencyOverload::WakesInFlight));
         let busy = Budgets { writes_in_flight: 1_000, ..roomy() };
         assert_eq!(decide(Activation::Failover, &busy), Decision::Queue(Short::Activations));
     }
@@ -434,7 +434,7 @@ mod tests {
     #[test]
     fn a_full_queue_refuses() {
         let budgets = Budgets { activations: 10, queued: 4, ..roomy() };
-        assert_eq!(decide(Activation::Failover, &budgets), Decision::Refuse(OverloadCause::WakesInFlight));
+        assert_eq!(decide(Activation::Failover, &budgets), Decision::Refuse(ResidencyOverload::WakesInFlight));
     }
 
     fn load() -> Load { Load { memory_available: 1 << 30, open: 0, writes_in_flight: 0 } }
@@ -497,7 +497,7 @@ mod tests {
         let at = |open| move || Load { memory_available: 1 << 30, open, writes_in_flight: 0 };
         for activation in [Activation::Wake, Activation::Failover] {
             assert_eq!(admission.admit(activation, Uuid::from_u128(1), 0, at(options.max_open)).await.err(),
-                Some(OverloadCause::AwakeState));
+                Some(ResidencyOverload::AwakeState));
         }
         assert!(admission.admit(Activation::Wake, Uuid::from_u128(1), 0, at(options.max_open - 1)).await.is_ok());
     }
@@ -521,7 +521,7 @@ mod tests {
         let (admitted, ()) = tokio::join!(waiting, release);
         assert!(admitted.is_ok(), "a recovery queues rather than refusing");
         assert_eq!(admission.admit(Activation::Wake, Uuid::from_u128(1), 0, load).await.err(),
-            Some(OverloadCause::WakesInFlight), "a wake refuses while the only activation is taken");
+            Some(ResidencyOverload::WakesInFlight), "a wake refuses while the only activation is taken");
     }
 
     #[tokio::test]
@@ -532,7 +532,7 @@ mod tests {
         assert!(admission.admit(Activation::Wake, second, 1, load).await.is_err());
         assert_eq!(admission.observed(), vec![
             Observed { database: first, activation: Activation::Wake, decision: Decision::Admit },
-            Observed { database: second, activation: Activation::Wake, decision: Decision::Refuse(OverloadCause::WakesInFlight) },
+            Observed { database: second, activation: Activation::Wake, decision: Decision::Refuse(ResidencyOverload::WakesInFlight) },
         ]);
     }
 
@@ -542,6 +542,6 @@ mod tests {
             max_activations: 1, queue_within: Duration::from_millis(30), ..AdmissionOptions::default()
         }, &rtdb_testkit::TestHostClock);
         let _held = admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.unwrap();
-        assert_eq!(admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.err(), Some(OverloadCause::WakesInFlight));
+        assert_eq!(admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.err(), Some(ResidencyOverload::WakesInFlight));
     }
 }

@@ -43,7 +43,7 @@ use rtdb_tx::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSe
 use rtdb_tx::transact::{Op, PlacedEntity, Transact, Window};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, UNKNOWN_TABLE}, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, KEY_EXPIRED, NOT_ERASABLE, Result, UNKNOWN_TABLE}, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
     std::collections::BTreeMap,
     rtdb_fold_persisted::erase_predicate::ErasePredicate,
 };
@@ -421,7 +421,7 @@ impl AdapterErase<'_> {
             }
             waiting += 1;
             if waiting > self.site.erase_backlog {
-                return Err(Anomaly::overloaded_with(OverloadCause::Erase,
+                return Err(Anomaly::new(AnomalyCategory::Busy, rtdb_fold_persisted::ledger::erase_ledger::OVERLOADED_ERASE,
                     format!("{waiting} erases wait for their erase job, above the backlog of {}", self.site.erase_backlog)));
             }
         }

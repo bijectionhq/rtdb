@@ -590,7 +590,7 @@ impl TransactPipeline {
             Resolved::Decided(prepared, write) => (prepared, write),
         };
         if write.retained_batch_bytes() > self.staging_room {
-            return Err(Anomaly::overloaded(rtdb_value::error::OverloadCause::UnpublishedBytes));
+            return Err(rtdb_fold_persisted::table_catalog::pressure::WritePressure::UnpublishedBytes.into_anomaly());
         }
         let bytes = prepared.record.encode()?;
         let TransactionRecord::Tx(tx) = &prepared.record else { return Err(order_error("A decision prepares a Tx record")) };

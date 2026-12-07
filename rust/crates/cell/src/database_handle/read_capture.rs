@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_persisted::{HeadState, meta::erase_inflight::EraseBasis, persisted::basis_ahead, read::Read};
 use super::read_files::DatabaseFiles;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, OverloadCause, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::Cut as Basis},
     {rtdb_value::coord::TimedCut as Cut, rtdb_log::selection::At,
 }};
 
@@ -289,7 +289,7 @@ fn all_tables(head: &HeadState) -> Result<Vec<TableRef>> {
 
 fn within_residency(loading: usize, budget: usize) -> Result<()> {
     if loading <= budget { return Ok(()); }
-    Err(Anomaly::overloaded_with(OverloadCause::AwakeState,
+    Err(crate::residency::ResidencyOverload::AwakeState.into_anomaly_with(
         format!("A read that names no tables would load {loading} tables, over its residency budget of {budget}")))
 }
 

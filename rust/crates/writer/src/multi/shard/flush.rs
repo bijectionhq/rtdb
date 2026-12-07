@@ -19,7 +19,8 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_fold_persisted::pages::ShardRoot;
 use rtdb_value::coord::WriterEpoch;
-use rtdb_value::{error::{Anomaly, OverloadCause, Result}, coord::{Lsn, Version}};
+use rtdb_fold_persisted::table_catalog::pressure::{OVERLOADED_UNPUBLISHED_BYTES, WritePressure};
+use rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}};
 
 use super::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, Reopened, ShardPort, ShardWriter, StreamRound};
 
@@ -114,7 +115,7 @@ impl TrimLedger {
         if shard == ShardId::HOME || self.above() < self.unpublished.saturating_mul(2) || self.laggard() == Some(shard) {
             return Ok(());
         }
-        Err(Anomaly::overloaded_with(OverloadCause::UnpublishedBytes,
+        Err(WritePressure::UnpublishedBytes.into_anomaly_with(
             "home's shared log holds twice the unpublished bytes above the lagging shard's root; retry once its flush lands")
             .with_context("shard", shard.0.into()))
     }
@@ -268,7 +269,7 @@ mod tests {
 
         ledger.appended(TWO, Lsn(3), 20);
         let refused = ledger.admit(TWO).unwrap_err();
-        assert_eq!(refused.code, OverloadCause::UnpublishedBytes.code());
+        assert_eq!(refused.code, OVERLOADED_UNPUBLISHED_BYTES);
         assert!(ledger.admit(ONE).is_ok(), "the laggard is admitted so its flush can land");
         assert!(ledger.admit(ShardId::HOME).is_ok(), "home's global records never wait on a shard's flush");
 
@@ -299,10 +300,10 @@ mod tests {
             released: Vec::new(), terms: Default::default(),
         };
         let refused = gate.submit(batch(Record::Beacon)).await.unwrap_err();
-        assert_eq!(refused.code, OverloadCause::UnpublishedBytes.code(), "a frame of a shard other than the laggard waits for its flush");
+        assert_eq!(refused.code, OVERLOADED_UNPUBLISHED_BYTES, "a frame of a shard other than the laggard waits for its flush");
         // Home may refuse this terminal, which names a version it never granted, but the gate lets it through.
         let terminal = gate.submit(batch(Record::Settle { tx: Version(39) })).await;
-        assert!(terminal.as_ref().err().is_none_or(|error| error.code != OverloadCause::UnpublishedBytes.code()),
+        assert!(terminal.as_ref().err().is_none_or(|error| error.code != OVERLOADED_UNPUBLISHED_BYTES),
             "a terminal is never refused at the gate: {terminal:?}");
     }
 

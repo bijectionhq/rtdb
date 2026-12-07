@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_value::error::{Anomaly, AnomalyCategory, OverloadCause, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
@@ -86,7 +86,7 @@ impl Ingress {
         let pool = server_name.as_deref().and_then(sni_pool)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/sni", "The client must name the pool by SNI"))?;
         let _connection = self.admit_pool(&pool)
-            .ok_or_else(|| Anomaly::overloaded_with(OverloadCause::Connections, "This pool has reached its connection limit"))?;
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/overloaded-connections", "This pool has reached its connection limit"))?;
         let candidates = self.edge.pool_candidates(&pool, &remote.to_string());
         let Some((mut node, first)) = self.offer(&candidates, &hello).await else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, NO_NODE, format!("No node serves pool {pool} now")));

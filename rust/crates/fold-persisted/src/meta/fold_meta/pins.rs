@@ -10,7 +10,9 @@
 //! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
 //! is logged (`HistoryPinReleased`).
 
-use rtdb_value::{error::{Anomaly, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result}, timestamp::Timestamp};
+
+pub const OVERLOADED_PINS: &str = "rtdb/overloaded-pins";
 use serde::{Deserialize, Serialize};
 
 use super::{FoldMeta, MAX_HISTORY_WINDOW, retention::Retention};
@@ -68,7 +70,8 @@ impl Retention {
         }
         self.expire_pins(witnessed_lo);
         if !self.pins.contains_key(&name) && self.pins.len() >= limit {
-            return Err(Anomaly::overloaded(OverloadCause::Pins));
+            return Err(Anomaly::new(AnomalyCategory::Busy, OVERLOADED_PINS,
+                "the database's pin quota is full; retry once a pin is released or expires"));
         }
         match self.pins.get(&name) {
             Some(held) if held.time == pin.time && held.after == pin.after => {
@@ -183,7 +186,7 @@ mod tests {
         let limits = FoldMetaLimits { pins: 1, ..FoldMetaLimits::default() };
         let meta = FoldMeta::new([1; 16]).with_limits(limits).apply(pin("first", 1, 100))?;
         let error = meta.apply(pin("second", 2, 100)).unwrap_err();
-        assert_eq!(error.code, OverloadCause::Pins.code());
+        assert_eq!(error.code, OVERLOADED_PINS);
         assert!(meta.apply(pin("first", 1, 100)).is_ok(), "a repeat of a held pin is not a new one");
         Ok(())
     }
