@@ -271,3 +271,208 @@ fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
     };
     assert_eq!(verify_fork_filter_opening(&evidence, &retired_single), Err(SealRefused::Malformed));
 }
+
+fn sealed_restore_entry(
+    signer: &Signer,
+    seg: &SegmentGenesis,
+    fields: rtdb_log::frame_header::RestoredControlFields,
+    record_salt: [u8; 32],
+) -> proto::SealedRestore {
+    use rtdb_log::{
+        frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening, RestoredRecordOpening, restore_open_salt},
+        sealed_frame::{FrameProof, SealedFrames, SealedRestore},
+        writer_seal::WriterSeal,
+    };
+
+    let opening = RestoredRecordOpening { fields, salt: restore_open_salt(&record_salt) };
+    let frame_opening = FrameOpening {
+        header: FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Untimed,
+            coordinates: Default::default(),
+            digest: [3; 32],
+            restore_digest: Some(opening.digest().unwrap()),
+        }),
+        record_leaf: [5; 32],
+    };
+    let pos = fields.marker_position;
+    let root = logkeeper_contract::plain_root(Lsn(pos), [frame_opening.commitment().unwrap()].into_iter()).unwrap();
+    let batch = BatchSeal::sign_batch(
+        signer,
+        seg.id(),
+        Lsn(pos),
+        Lsn(pos - 1),
+        chain_base(seg.id()),
+        [8; 32],
+        root,
+        Lsn(pos),
+    );
+    let witness = WriterSeal { genesis: seg.clone(), seal: Some(batch) };
+    let frames = SealedFrames::open(witness.clone(), vec![frame_opening]).unwrap();
+    let [frame] = <[FrameProof; 1]>::try_from(frames.frames).unwrap();
+    let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
+    sealed_restore(&database_id, &SealedRestore { sealed: witness, frame, opening }).unwrap()
+}
+
+fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -> proto::RestorableFloor {
+    let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
+    let batch = seal(signer, seg, floor_pos - 1, floor_pos, chain_base(seg.id()), [9; 32], floor_pos);
+    proto::RestorableFloor {
+        cut: Some(proto::Cut { database_id, position: floor_pos, time_micros: Some(floor_pos as i64) }),
+        evidence: Some(proto::restorable_floor::Evidence::Exact(seal_evidence(seg, Some(&batch), proto::SealKind::Exact))),
+    }
+}
+
+#[test]
+fn restore_chain_refuses_entry_after_birth_terminated_link() {
+    use proto::restore_chain_page::End;
+    use rtdb_log::frame_header::RestoredControlFields;
+
+    let writer = Signer::generate();
+    let seg = genesis(&writer, 1, Predecessor::Empty);
+    let db_id = seg.db.db.0.to_be_bytes();
+
+    let fields_a = RestoredControlFields {
+        marker_position: 5,
+        cap_position: 2,
+        cap_time_micros: Some(2),
+        previous_marker: None,
+        restore_time_micros: Some(2),
+    };
+    let fields_b = RestoredControlFields {
+        marker_position: 9,
+        cap_position: 6,
+        cap_time_micros: Some(6),
+        previous_marker: None,
+        restore_time_micros: Some(6),
+    };
+    let entry_a = sealed_restore_entry(&writer, &seg, fields_a, [0xa1; 32]);
+    let entry_b = sealed_restore_entry(&writer, &seg, fields_b, [0xb2; 32]);
+
+    let counterexample = proto::RestoreChainPage {
+        entries: vec![entry_a.clone(), entry_b],
+        end: Some(End::Birth(proto::Empty {})),
+    };
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &counterexample),
+        Err(SealRefused::Discontinuous),
+    );
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(5), &counterexample),
+        Err(SealRefused::Discontinuous),
+    );
+    assert_eq!(
+        verify_restore_chain_reply(&db_id, None, &counterexample),
+        Err(SealRefused::Discontinuous),
+    );
+
+    let single_birth = proto::RestoreChainPage {
+        entries: vec![entry_a.clone()],
+        end: Some(End::Birth(proto::Empty {})),
+    };
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &single_birth),
+        Ok((vec![fields_a], VerifiedChainEnd::Birth)),
+    );
+
+    let birth_with_floor = proto::RestoreChainPage {
+        entries: vec![entry_a.clone()],
+        end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 10))),
+    };
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_floor),
+        Err(SealRefused::Discontinuous),
+    );
+
+    let birth_with_next = proto::RestoreChainPage {
+        entries: vec![entry_a],
+        end: Some(End::NextMarker(1)),
+    };
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_next),
+        Err(SealRefused::Discontinuous),
+    );
+}
+
+#[test]
+fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
+    use proto::restore_chain_page::End;
+    use rtdb_log::frame_header::RestoredControlFields;
+
+    let writer = Signer::generate();
+    let seg = genesis(&writer, 1, Predecessor::Empty);
+    let db_id = seg.db.db.0.to_be_bytes();
+
+    let first_fields = RestoredControlFields {
+        marker_position: 4,
+        cap_position: 2,
+        cap_time_micros: Some(2),
+        previous_marker: None,
+        restore_time_micros: Some(2),
+    };
+    let second_fields = RestoredControlFields {
+        marker_position: 7,
+        cap_position: 1,
+        cap_time_micros: Some(1),
+        previous_marker: Some(4),
+        restore_time_micros: Some(1),
+    };
+    let first_entry = sealed_restore_entry(&writer, &seg, first_fields, [0xc1; 32]);
+    let second_entry = sealed_restore_entry(&writer, &seg, second_fields, [0xc2; 32]);
+
+    let full_page = proto::RestoreChainPage {
+        entries: vec![second_entry, first_entry.clone()],
+        end: Some(End::Birth(proto::Empty {})),
+    };
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &full_page),
+        Ok((vec![second_fields, first_fields], VerifiedChainEnd::Birth)),
+    );
+
+    let older_first_page = proto::RestoreChainPage {
+        entries: vec![first_entry],
+        end: Some(End::Birth(proto::Empty {})),
+    };
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &older_first_page),
+        Err(SealRefused::Discontinuous),
+    );
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &older_first_page),
+        Err(SealRefused::Discontinuous),
+    );
+
+    let empty_birth = proto::RestoreChainPage {
+        entries: Vec::new(),
+        end: Some(End::Birth(proto::Empty {})),
+    };
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_birth),
+        Err(SealRefused::Discontinuous),
+    );
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &empty_birth),
+        Ok((Vec::new(), VerifiedChainEnd::Birth)),
+    );
+
+    let empty_above_last_floor = proto::RestoreChainPage {
+        entries: Vec::new(),
+        end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 8))),
+    };
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_above_last_floor),
+        Ok((Vec::new(), VerifiedChainEnd::Floor(8))),
+    );
+
+    let empty_at_last_floor = proto::RestoreChainPage {
+        entries: Vec::new(),
+        end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 7))),
+    };
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_at_last_floor),
+        Err(SealRefused::Discontinuous),
+    );
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(0), &empty_above_last_floor),
+        Err(SealRefused::Discontinuous),
+    );
+}

@@ -2534,7 +2534,11 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     crate::protocol::validate::restore_chain_reply(&full_req, &page).unwrap();
     assert_eq!(page.entries.len(), 2);
     assert_eq!(page.end, Some(End::Birth(Empty {})));
-    let (verified_chain, end) = crate::protocol::seal_evidence::verify_restore_chain_page(&id, None, &page).unwrap();
+    let (verified_chain, end) = crate::protocol::seal_evidence::verify_restore_chain_page(
+        &id,
+        crate::protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
+        &page,
+    ).unwrap();
     assert_eq!(verified_chain, vec![second_fields, first_fields]);
     assert_eq!(end, crate::protocol::seal_evidence::VerifiedChainEnd::Birth);
 
@@ -2544,6 +2548,34 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     crate::protocol::validate::restore_chain_reply(&tail_req, &tail).unwrap();
     assert_eq!(tail.entries.len(), 1);
     assert_eq!(tail.end, Some(End::Birth(Empty {})));
+    assert_eq!(
+        crate::protocol::seal_evidence::verify_restore_chain_page(
+            &id,
+            crate::protocol::seal_evidence::RestoreChainStart::FromMarker(4),
+            &tail,
+        ),
+        Ok((vec![first_fields], crate::protocol::seal_evidence::VerifiedChainEnd::Birth)),
+    );
+    assert_eq!(
+        crate::protocol::seal_evidence::verify_restore_chain_page(
+            &id,
+            crate::protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
+            &tail,
+        ),
+        Err(crate::protocol::seal_evidence::SealRefused::Discontinuous),
+    );
+
+    let mut after_birth = page.clone();
+    after_birth.entries.push(page.entries[1].clone());
+    assert_eq!(
+        crate::protocol::seal_evidence::verify_restore_chain_page(
+            &id,
+            crate::protocol::seal_evidence::RestoreChainStart::FromHead(Some(&verified_head_restore)),
+            &after_birth,
+        ),
+        Err(crate::protocol::seal_evidence::SealRefused::Discontinuous),
+    );
+    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &after_birth).is_err());
 
     // Tampering previous_marker or appending an extra byte to plaintext fails verification.
     let mut tampered_prev = page.clone();

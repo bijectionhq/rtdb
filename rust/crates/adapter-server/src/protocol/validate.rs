@@ -899,7 +899,7 @@ pub(super) fn restore_chain_reply(
     request: &proto::RestoreChainRequest, page: &proto::RestoreChainPage,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter restore chain page");
-    seal_evidence::verify_restore_chain_page(&request.database_id, request.from_marker, page)
+    seal_evidence::verify_restore_chain_reply(&request.database_id, request.from_marker, page)
         .map_err(|_| invalid())?;
     Ok(())
 }

@@ -383,45 +383,116 @@ pub enum VerifiedChainEnd {
     Floor(u64),
 }
 
+/// How a client anchors the first entry of a `RestoreChainPage`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestoreChainStart<'a> {
+    /// Page requested with `from_marker: None`, bound to the `HeadEvidence.last_restore`
+    /// the client verified (`None` when the verified head carried no restore).
+    FromHead(Option<&'a rtdb_log::frame_header::RestoredControlFields>),
+    /// Page requested with `from_marker: Some(marker)` (for example `VerifiedChainEnd::More(next)`).
+    FromMarker(u64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExpectedLink<'a> {
+    /// Outbound server reply validation for `from_marker: None`, where no `HeadEvidence` is in scope.
+    UnanchoredFirst,
+    /// First entry must equal the verified `HeadEvidence.last_restore` (or empty `Floor` above it).
+    Head(&'a rtdb_log::frame_header::RestoredControlFields),
+    /// Next entry must be at this nonzero marker position (or `NextMarker`/`Floor` for it).
+    Marker(u64),
+    /// Chain reached birth (either verified `last_restore` was `None`, or a verified entry had
+    /// `previous_marker == None`). Any further entry is refused and `End` must be `Birth`.
+    Birth,
+}
+
 /// Verifies a reverse-order page of `SealedRestore` entries, their backward `previous_marker`
 /// linkage, and the page's typed `end` (`next_marker`, `birth`, or authenticated `floor`).
+///
+/// When `start` is `RestoreChainStart::FromHead(last_restore)` (corresponding to a request with
+/// `from_marker: None`), the first entry must equal the `HeadEvidence.last_restore` the client
+/// verified (or the page must be empty ending at `Birth` if `last_restore` is `None`, or empty
+/// ending at an authenticated `Floor` strictly above `last_restore.marker_position`). Once a
+/// verified entry has `previous_marker == None`, any further entry is refused as `Discontinuous`
+/// and `end` must be `Birth`.
 pub fn verify_restore_chain_page(
+    database_id: &[u8],
+    start: RestoreChainStart<'_>,
+    page: &proto::RestoreChainPage,
+) -> Result<(Vec<rtdb_log::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
+    let expected = match start {
+        RestoreChainStart::FromHead(Some(last_restore)) => ExpectedLink::Head(last_restore),
+        RestoreChainStart::FromHead(None) => ExpectedLink::Birth,
+        RestoreChainStart::FromMarker(marker) => ExpectedLink::Marker(marker),
+    };
+    verify_restore_chain_page_with(database_id, expected, page)
+}
+
+/// Server-side reply self-check for `RestoreChainRequest` -> `RestoreChainPage`, where no separate
+/// `HeadEvidence` is in scope for `from_marker: None`. Clients verifying a page must call
+/// `verify_restore_chain_page` with `RestoreChainStart::FromHead` or `RestoreChainStart::FromMarker`.
+pub(super) fn verify_restore_chain_reply(
     database_id: &[u8],
     from_marker: Option<u64>,
     page: &proto::RestoreChainPage,
 ) -> Result<(Vec<rtdb_log::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
+    let expected = match from_marker {
+        Some(marker) => ExpectedLink::Marker(marker),
+        None => ExpectedLink::UnanchoredFirst,
+    };
+    verify_restore_chain_page_with(database_id, expected, page)
+}
+
+fn verify_restore_chain_page_with(
+    database_id: &[u8],
+    mut expected: ExpectedLink<'_>,
+    page: &proto::RestoreChainPage,
+) -> Result<(Vec<rtdb_log::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
     use proto::restore_chain_page::End;
 
+    match expected {
+        ExpectedLink::Marker(0) => return Err(SealRefused::Discontinuous),
+        ExpectedLink::Head(head) if !head.valid() => return Err(SealRefused::Malformed),
+        _ => {}
+    }
+
     let mut verified = Vec::with_capacity(page.entries.len());
-    let mut expected_marker: Option<u64> = from_marker;
     for entry in &page.entries {
         let (fields, _) = verify_sealed_restore(database_id, entry)?;
-        if let Some(expected) = expected_marker && fields.marker_position != expected {
-            return Err(SealRefused::Discontinuous);
+        match expected {
+            ExpectedLink::UnanchoredFirst => {}
+            ExpectedLink::Head(head) if fields == *head => {}
+            ExpectedLink::Marker(marker) if fields.marker_position == marker => {}
+            ExpectedLink::Head(_) | ExpectedLink::Marker(_) | ExpectedLink::Birth => {
+                return Err(SealRefused::Discontinuous);
+            }
         }
-        expected_marker = fields.previous_marker;
+        expected = match fields.previous_marker {
+            Some(prev) => ExpectedLink::Marker(prev),
+            None => ExpectedLink::Birth,
+        };
         verified.push(fields);
     }
     let end = match page.end.as_ref().ok_or(SealRefused::Malformed)? {
         End::NextMarker(next) => {
-            if *next == 0 || verified.is_empty() || expected_marker != Some(*next) {
+            if *next == 0 || verified.is_empty() || expected != ExpectedLink::Marker(*next) {
                 return Err(SealRefused::Discontinuous);
             }
             VerifiedChainEnd::More(*next)
         }
         End::Birth(_) => {
-            if expected_marker.is_some() {
+            if !matches!(expected, ExpectedLink::Birth | ExpectedLink::UnanchoredFirst) {
                 return Err(SealRefused::Discontinuous);
             }
             VerifiedChainEnd::Birth
         }
         End::Floor(floor) => {
             let floor_pos = verify_restorable_floor(database_id, floor)?;
-            let Some(stopped_at) = expected_marker else {
-                return Err(SealRefused::Discontinuous);
-            };
-            if stopped_at >= floor_pos {
-                return Err(SealRefused::Discontinuous);
+            match expected {
+                ExpectedLink::Marker(stopped_at) if stopped_at < floor_pos => {}
+                ExpectedLink::Head(head) if head.marker_position < floor_pos => {}
+                ExpectedLink::UnanchoredFirst if floor_pos > 1 => {}
+                _ => return Err(SealRefused::Discontinuous),
             }
             VerifiedChainEnd::Floor(floor_pos)
         }
