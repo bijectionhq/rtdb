@@ -35,22 +35,6 @@ pub trait ArtefactBuilder<S: ArtefactView>: Send + Sync {
     }
     /// Jobs for artefacts already recorded whose files need building again, taken ahead of the snapshot's ordinary jobs.
     async fn repairs(&self, _snapshot: &Arc<S>, _cancellation: &CancellationToken) -> Result<Vec<ArtefactJob>> { Ok(Vec::new()) }
-    /// Completes when the builder has work the lane would otherwise wait for a block to find.
-    async fn wait_for_work(&self) { std::future::pending::<()>().await }
-}
-
-/// Process-wide counts of refused artefact builds.
-pub mod refusals {
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    /// Ordered-index rebuilds refused because the table's live data exceeds the rebuild budget; the table is read
-    /// without the index meanwhile.
-    pub const ORDERED_INDEX_REBUILD_REFUSED_TOTAL: &str = "rtdb_ordered_index_rebuild_refused_total";
-
-    static ORDERED_INDEX_REBUILD_REFUSED: AtomicU64 = AtomicU64::new(0);
-
-    pub fn ordered_index_rebuild_refused() -> u64 { ORDERED_INDEX_REBUILD_REFUSED.load(Ordering::Relaxed) }
-    pub fn record_ordered_index_rebuild_refused() { ORDERED_INDEX_REBUILD_REFUSED.fetch_add(1, Ordering::Relaxed); }
 }
 
 /// A kind of artefact a node can build, such as search files; it opens one builder per database.

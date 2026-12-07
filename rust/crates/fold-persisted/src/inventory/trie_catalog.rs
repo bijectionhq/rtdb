@@ -245,6 +245,40 @@ impl CatalogTrie {
         })
     }
 
+    /// The resolved [`OwnerView`] of this trie in the reading database's catalog (X8''', X8'''').
+    pub fn owner_view(&self) -> rtdb_format::derived::OwnerView {
+        match &self.objects {
+            TrieObjects::Keyed => rtdb_format::derived::OwnerView::Stored,
+            TrieObjects::Published { metadata, .. } => match &metadata.view {
+                Some(_) => rtdb_format::derived::OwnerView::Patched { metadata_key: metadata.key.as_str().to_owned() },
+                None => rtdb_format::derived::OwnerView::Stored,
+            },
+        }
+    }
+
+    /// Whether this trie holds a derived record covering `(kind, origin, format)` over its current resolved view.
+    pub fn covers_derived(
+        &self,
+        kind: rtdb_format::derived::KindId,
+        origin: rtdb_format::derived::DerivedOrigin,
+        format: rtdb_format::derived::FormatGeneration,
+    ) -> bool {
+        let resolved = self.owner_view();
+        self.artefacts.iter().any(|record| {
+            record.kind() == kind.as_str()
+                && record.typed_format_generation() == Some(format)
+                && record.owner_view() == resolved
+                && match origin {
+                    rtdb_format::derived::DerivedOrigin::Intrinsic => {
+                        record.definition_ordinal() == rtdb_columnar::object_keys::BUILT_IN_ARTEFACT_ORDINAL
+                    }
+                    rtdb_format::derived::DerivedOrigin::Declared { generation } => {
+                        record.definition_version() == generation as i64
+                    }
+                }
+        })
+    }
+
     fn garbage(&mut self, as_of: Timestamp) { self.state = TrieState::Garbage { as_of }; self.metadata = None; }
 }
 

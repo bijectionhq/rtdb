@@ -164,8 +164,6 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
         Ok(jobs)
     }
 
-    async fn wait_for_work(&self) { self.runtime.repairs().reported(&self.database).await }
-
     async fn build_derived(&self, job: &ArtefactJob, source: rtdb_fold_persisted::derived::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Version,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let definition = &job.definition;
@@ -220,8 +218,7 @@ impl SearchBuilder {
                 stats: Some(stats),
                 scope: None,
                 file_size: Some(i64::try_from(size).map_err(fault)?),
-                published_version: None,
-                pack_members: Vec::new(),
+                ..Default::default()
             })
         };
         let known = self.columns.lock().get(&(definition.table.clone(), definition.id.clone(), definition.version)).cloned();

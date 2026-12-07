@@ -121,8 +121,7 @@ impl Builder {
                 stats: Some(written.locator.encode()),
                 scope: None,
                 file_size: Some(i64::try_from(written.size).map_err(fault)?),
-                published_version: None,
-                pack_members: Vec::new(),
+                ..Default::default()
             },
             table: table_ref,
         })

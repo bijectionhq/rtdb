@@ -1,5 +1,5 @@
 {
- "format_version": 265,
+ "format_version": 266,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -325,7 +325,6 @@
    "rtdb.maintenance/compaction-worker",
    "rtdb.maintenance/derived-build",
    "rtdb.maintenance/derived-refused",
-   "rtdb.maintenance/derived-version-invalid",
    "rtdb.maintenance/invalid-state",
    "rtdb.maintenance/publication-table",
    "rtdb.maintenance/rewrite-staging",
@@ -621,6 +620,7 @@
    "rtdb.query/catalog-size",
    "rtdb.query/catalog-table",
    "rtdb.query/column-gather",
+   "rtdb.query/corrupt-statistics",
    "rtdb.query/decimal-sum-input",
    "rtdb.query/empty-effect-dispatch",
    "rtdb.query/expression-size",

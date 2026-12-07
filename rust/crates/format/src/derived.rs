@@ -151,11 +151,23 @@ impl OwnerView {
     }
 }
 
+impl fmt::Display for OwnerView {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Stored => out.write_str("stored"),
+            Self::Patched { metadata_key } => write!(out, "patched:{metadata_key}"),
+        }
+    }
+}
+
 /// Unique per-build identity minted by the producing `DerivedLane` and never reused (cross-pass X8'''').
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct BuildId([u8; 16]);
 
 impl BuildId {
+    /// Mints a fresh unique build identity for one derived-object build attempt.
+    pub fn fresh() -> Self { Self(*uuid::Uuid::new_v4().as_bytes()) }
+
     pub const fn from_bytes(bytes: [u8; 16]) -> Self { Self(bytes) }
 
     pub const fn as_bytes(&self) -> &[u8; 16] { &self.0 }

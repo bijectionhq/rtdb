@@ -125,9 +125,10 @@ impl RootImage {
             names: self.schema_page.names.as_ref().clone(),
             next_oid: schema.next_oid().unwrap_or(u32::MAX),
             definitions: schema.definitions().map(|(key, held)| (key.clone(), held.clone())).collect(),
+            index_declarations: schema.index_declarations().cloned().collect(),
             placements: schema.placements_by_oid(),
         };
-        let bytes = if page.tables.is_empty() && page.names.is_empty() && page.definitions.is_empty() && page.placements.is_empty() { Bytes::new() }
+        let bytes = if page.tables.is_empty() && page.names.is_empty() && page.definitions.is_empty() && page.index_declarations.is_empty() && page.placements.is_empty() { Bytes::new() }
             else { encode_schema(&page).expect("catalog pages are plain data and always encode") };
         if bytes == self.schema_page.bytes { return false; }
         self.schema_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes)));
@@ -256,6 +257,7 @@ impl InstalledImage {
             return Err(corrupt("The schema page names one table oid twice"));
         }
         let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid).with_definitions(page.definitions)?
+            .with_recorded_index_declarations(page.index_declarations)?
             .with_recorded_placements(page.placements)?;
         let tables = TopTables::from_wire(top.tables, &by_oid)?;
         let mut sketches = BTreeMap::new();

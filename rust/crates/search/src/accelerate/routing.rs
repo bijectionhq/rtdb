@@ -125,6 +125,7 @@ mod tests {
             definition_version: Some(definition.version), stats: Some(file::encode_tree_stats(sections, locator.into()).unwrap()),
             scope: Some(ArtefactScope::Pack as i32), file_size: Some(file_size), published_version: None,
             pack_members: pack_members.clone(),
+            ..Default::default()
         };
         let catalog = catalog.with_artefacts(&table, [
             (keys[0].clone(), record(&[section, section], &locator, 128)),

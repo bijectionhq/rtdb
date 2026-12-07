@@ -16,7 +16,7 @@ pub use publication::{DerivedCatalog, DerivedInput, DerivedPublisher};
 
 mod build;
 
-pub use build::{ArtefactBuilder, ArtefactKind, ArtefactPublisher, ArtefactView, SnapshotSource, refusals};
+pub use build::{ArtefactBuilder, ArtefactKind, ArtefactPublisher, ArtefactView, SnapshotSource};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnerPolicy {

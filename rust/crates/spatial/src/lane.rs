@@ -209,8 +209,7 @@ impl Builder {
                 stats: Some(root),
                 scope: None,
                 file_size: Some(i64::try_from(size).map_err(fault)?),
-                published_version: None,
-                pack_members: Vec::new(),
+                ..Default::default()
             },
             table: table_ref,
         })

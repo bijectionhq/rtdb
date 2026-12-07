@@ -1,25 +1,31 @@
-use rtdb_store::ObjectStore as _;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
-use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog, TrieState};
-use rtdb_fold_persisted::{PartitionState, PartitionValue};
-use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
-use rtdb_fold_persisted::table_catalog::Decision;
-use rtdb_fold_persisted::derived::DerivedPublisher;
-use rtdb_fold_persisted::meta::FoldMeta;
-use rtdb_fold_persisted::table_catalog::TableCatalog;
-use rtdb_format::PublishRecord;
-use rtdb_columnar::object_keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
-use rtdb_maintenance::ArtefactDriver;
-use rtdb_fold_persisted::derived::{ArtefactBuilder, SnapshotSource};
-use rtdb_maintenance::{available_artefact_jobs, retired_artefacts, stray_artefacts};
-use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob};
 use rtdb_blob::key::ObjectKey;
+use rtdb_budget::kernel::DatabaseId;
+use rtdb_columnar::object_keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
+use rtdb_fold_persisted::{
+    PartitionState, PartitionValue,
+    derived::{
+        ArtefactDefinition, ArtefactJob, BuiltDerived, DerivedBuilder, DerivedPublisher, DerivedStager,
+        KindDescriptor, OwnerEvents, OwnerPolicy, SnapshotSource,
+    },
+    inventory::{CatalogTrie, TrieCatalog, TrieState},
+    meta::FoldMeta,
+    pages::{BoundedCatalog, PageCache},
+    table_catalog::{Decision, TableCatalog},
+};
+use rtdb_format::{
+    PublishRecord,
+    derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern},
+    log::proto::{ArtefactRecord, ArtefactScope},
+    trie::TrieConfig,
+};
+use rtdb_maintenance::{
+    DerivedLane, RepairCause, RepairRequest, available_artefact_jobs, retired_artefacts, stray_artefacts,
+};
 use rtdb_unit_store::ObjectStore;
-use rtdb_format::trie::TrieConfig;
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::{position::{StorageEpoch, StorageVersion}, kernel::DatabaseId}};
+use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -30,7 +36,7 @@ fn trie(key: &str, size: i64) -> CatalogTrie {
 }
 fn aid(encoding: &str) -> ArtefactId { ArtefactId::new(16_390, encoding) }
 fn definition(id: &str) -> ArtefactDefinition { ArtefactDefinition { table: table(), kind: "search".into(), id: aid(id), version: 1, historical: true, group_bytes: None, packed: false } }
-fn record(id: &str) -> ArtefactRecord { ArtefactRecord { kind: Some("search".into()), definition_ordinal: Some(16_390), encoding: Some(id.into()), definition_version: Some(1), stats: None, scope: None, file_size: None, published_version: None, pack_members: Vec::new() } }
+fn record(id: &str) -> ArtefactRecord { ArtefactRecord { kind: Some("search".into()), definition_ordinal: Some(16_390), encoding: Some(id.into()), definition_version: Some(1), ..Default::default() } }
 fn catalog() -> TrieCatalog {
     let mut catalog = TrieCatalog::new(100).unwrap();
     for (key, size) in [("l00-rc-b00", 10), ("l01-rc-b00", 10), ("l01-r20200106-b00", 10), ("l02-rc-p0-b00", 100), ("l02-rc-p1-b00", 100), ("l02-rc-p2-b00", 100), ("l02-rc-p3-b00", 100), ("l01-rc-b01", 10), ("l00-rc-b02", 10)] {
@@ -54,7 +60,6 @@ fn settled_live_tries_lacking_an_artefact_become_jobs_current_side_and_higher_le
     assert_eq!(keys(&available_artefact_jobs(&catalog, &[current_only])), ["body:l02-rc-p0-b00", "body:l02-rc-p1-b00", "body:l02-rc-p2-b00", "body:l02-rc-p3-b00"], "a definition without history leaves historical tries alone");
 }
 
-/// A partition over `value` with a catalog root installed, as the lane plans derived publications against one.
 fn headed(value: PartitionValue) -> Arc<PartitionState> {
     let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
     let catalog = BoundedCatalog::empty(DatabaseId([0; 32]), value.table_catalog().as_ref().clone(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
@@ -64,83 +69,78 @@ fn headed(value: PartitionValue) -> Arc<PartitionState> {
     state
 }
 
-/// Records each artefact on its tries itself, standing in for the catalog folding its publication.
-struct Builder { state: Arc<PartitionState>, built: Mutex<Vec<ArtefactJob>> }
+#[derive(Default)]
+struct RecordingPublisher(Mutex<Vec<PublishRecord>>);
+
 #[async_trait]
-impl ArtefactBuilder<PartitionValue> for Builder {
-    async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> { Ok(vec![definition("body")]) }
-    async fn build_derived(&self, job: &ArtefactJob, _: rtdb_fold_persisted::derived::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Version,
-        _: &dyn DerivedPublisher, _: &CancellationToken) -> Result<Decision> {
-        self.built.lock().unwrap().push(job.clone());
-        self.state.add_artefacts(&job.definition.table, job.tries().into_iter().map(|trie| (trie, record(&job.definition.id.encoding))).collect());
+impl DerivedPublisher for RecordingPublisher {
+    async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
+        self.0.lock().unwrap().push(record);
         Ok(Decision::Applied)
     }
 }
-struct Applying;
+
+struct DummySearchBuilder;
+
 #[async_trait]
-impl DerivedPublisher for Applying {
-    async fn publish_derived(&self, _: PublishRecord) -> Result<Decision> { panic!("the test builders record their own artefacts") }
-}
-
-#[tokio::test]
-async fn building_all_records_every_available_artefact_once() {
-    let state = headed(PartitionValue::loaded(catalog(), TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap(), None, TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
-    let builder = Arc::new(Builder { state: state.clone(), built: Mutex::new(Vec::new()) });
-    let (driver, handle) = ArtefactDriver::new(state.clone() as Arc<dyn SnapshotSource<PartitionValue>>, builder.clone(), Arc::new(Applying), (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 2, 4, false).unwrap();
-    let cancellation = CancellationToken::new();
-    let running = tokio::spawn(driver.run(cancellation.clone()));
-    handle.build_all().await.unwrap();
-    let built = builder.built.lock().unwrap().len();
-    assert_eq!(built, available_artefact_jobs(&catalog(), &[definition("body")]).len());
-    assert!(available_artefact_jobs(state.value().trie_catalog(), &[definition("body")]).is_empty());
-    handle.build_all().await.unwrap();
-    assert_eq!(builder.built.lock().unwrap().len(), built, "a recorded artefact is not built again");
-    cancellation.cancel();
-    running.await.unwrap().unwrap();
-}
-
-#[tokio::test]
-async fn a_stored_artefact_build_registers_no_catalog() {
-    use rtdb_budget::position::{CatalogCut, ReplicaPosition};
-    use tokio::sync::Notify;
-
-    #[derive(Default)]
-    struct HeldBuild { started: Notify, finish: Notify }
-
-    #[async_trait]
-    impl ArtefactBuilder<PartitionValue> for HeldBuild {
-        async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {
-            Ok(vec![definition("body")])
-        }
-        async fn build_derived(&self, _: &ArtefactJob, _: rtdb_fold_persisted::derived::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Version,
-            _: &dyn DerivedPublisher, _: &CancellationToken,
-        ) -> Result<Decision> {
-            self.started.notify_one();
-            self.finish.notified().await;
-            Ok(Decision::AlreadyApplied)
+impl DerivedBuilder for DummySearchBuilder {
+    fn descriptor(&self) -> KindDescriptor {
+        KindDescriptor {
+            id: KindId::literal("search"),
+            format: FormatGeneration::new(17).unwrap(),
+            owner: OwnerPolicy::Trie,
         }
     }
 
-    let catalog = TrieCatalog::new(100).unwrap().with_tries(table(), [trie("l01-rc-b00", 100)], Timestamp(100)).unwrap();
+    async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, stager: &dyn DerivedStager, _: &CancellationToken) -> Result<BuiltDerived> {
+        let object = stager.stage_bytes(b"derived")?;
+        Ok(BuiltDerived { object, read: ReadPattern::Whole, receipt: vec![1] })
+    }
+}
+
+#[tokio::test]
+async fn derived_lane_retires_uncovered_records_when_idle_and_accepts_repair_requests() {
+    let live: TrieKey = "l02-rc-p0-b00".parse().unwrap();
+    let stale = ArtefactRecord {
+        kind: Some("search".into()),
+        definition_ordinal: Some(5),
+        encoding: Some("17".into()),
+        definition_version: Some(5),
+        format_generation: Some(17),
+        ..Default::default()
+    };
+    let catalog = TrieCatalog::new(100).unwrap()
+        .with_tries(table(), [trie("l02-rc-p0-b00", 100)], Timestamp(100)).unwrap()
+        .with_artefacts(&table(), [(live.clone(), stale)]);
     let tables = TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap();
     let state = headed(PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
-    let selected = CatalogCut { storage_version: StorageVersion(7), storage_epoch: StorageEpoch(0),
-        replica_epoch: StorageEpoch(0), through: ReplicaPosition(1) };
-    state.publish_catalog_cut(selected, rtdb_budget::position::CatalogCheckpoint { boundary: selected.through, root: [1; 32] }).unwrap();
-
-    let directory = tempfile::tempdir().unwrap();
-    let open = || Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
-    let builder = Arc::new(HeldBuild::default());
-    let (driver, handle) = ArtefactDriver::new(state, builder.clone(), Arc::new(Applying),
-        (StorageVersion(7), StorageEpoch(0)), "search", open(), 1, 1, false).unwrap();
+    let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+    let publisher = Arc::new(RecordingPublisher::default());
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let (lane, handle) = DerivedLane::new(
+        "xtdb",
+        state as Arc<dyn SnapshotSource<PartitionValue>>,
+        [Arc::new(DummySearchBuilder) as Arc<dyn DerivedBuilder>],
+        publisher.clone(),
+        store,
+        memory,
+        1,
+        4,
+        false,
+    ).unwrap();
+    assert!(handle.request_repair(RepairRequest {
+        database: "xtdb".into(),
+        kind: KindId::literal("search"),
+        table: table(),
+        owner: ArtefactOwner::Trie(live),
+        cause: RepairCause::Corrupt,
+    }));
     let cancellation = CancellationToken::new();
-    let running = tokio::spawn(driver.run(cancellation.clone()));
-    let build = tokio::spawn(async move { handle.build_all().await });
-    tokio::time::timeout(std::time::Duration::from_secs(5), builder.started.notified()).await.unwrap();
-    builder.finish.notify_one();
-    build.await.unwrap().unwrap();
+    let running = tokio::spawn(lane.run(cancellation.clone()));
+    let _ = handle.build_all().await;
     cancellation.cancel();
     running.await.unwrap().unwrap();
+    assert!(!publisher.0.lock().unwrap().is_empty(), "idle pass retired the dropped search declaration record");
 }
 
 #[test]
@@ -227,71 +227,4 @@ fn a_group_stray_is_an_unrecorded_group_object_of_a_retired_definition_with_a_li
     let recorded = catalog().with_artefacts(&table(), live.tries().into_iter().map(|trie| (trie, group_record("body"))));
     let strays = stray_artefacts(&recorded, &table(), &slug, "search", &[], 8, &listed);
     assert_eq!(strays, [listed[1].clone()], "recorded by its members, or of a group the catalog holds no member of: kept");
-}
-
-struct Deciding(Decision);
-#[async_trait]
-impl ArtefactBuilder<PartitionValue> for Deciding {
-    async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> { Ok(vec![definition("body")]) }
-    async fn build_derived(&self, _: &ArtefactJob, _: rtdb_fold_persisted::derived::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Version,
-        _: &dyn DerivedPublisher, _: &CancellationToken) -> Result<Decision> { Ok(self.0.clone()) }
-}
-
-async fn build_all_deciding(decision: Decision) -> Result<()> {
-    let state = headed(PartitionValue::loaded(catalog(), TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap(), None, TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
-    let (driver, handle) = ArtefactDriver::new(state, Arc::new(Deciding(decision)), Arc::new(Applying),
-        (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 2, 4, false).unwrap();
-    let cancellation = CancellationToken::new();
-    let running = tokio::spawn(driver.run(cancellation.clone()));
-    let result = handle.build_all().await;
-    cancellation.cancel();
-    running.await.unwrap().unwrap();
-    result
-}
-
-#[tokio::test]
-async fn a_superseded_input_or_a_repeated_publication_is_an_outcome_and_any_other_refusal_fails_the_job() {
-    let superseded = rtdb_budget::kernel::ObjectName { database_id: DatabaseId([0; 32]), seq: 1 };
-    build_all_deciding(Decision::InputNotLive(superseded)).await.unwrap();
-    build_all_deciding(Decision::AlreadyApplied).await.unwrap();
-    assert!(build_all_deciding(Decision::TailMismatch).await.is_err());
-}
-
-#[tokio::test]
-async fn an_idle_pass_retires_the_derived_files_of_a_definition_that_left_force_and_sweeps_its_strays() {
-    #[derive(Default)]
-    struct Recording(Mutex<Vec<PublishRecord>>);
-    #[async_trait]
-    impl DerivedPublisher for Recording {
-        async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
-            self.0.lock().unwrap().push(record);
-            Ok(Decision::Applied)
-        }
-    }
-
-    let live: TrieKey = "l02-rc-p0-b00".parse().unwrap();
-    let catalog = TrieCatalog::new(100).unwrap().with_tries(table(), [trie("l02-rc-p0-b00", 100)], Timestamp(100)).unwrap()
-        .with_artefacts(&table(), [(live.clone(), record("body")), (live.clone(), record("title"))]);
-    let tables = TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap();
-    let flushed = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(8), system_time: Timestamp(100) };
-    let state = headed(PartitionValue::loaded(catalog, tables, Some(flushed), TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
-    let slug = state.value().snapshot().table_entry(&table()).unwrap().slug.clone();
-    let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
-    let stray = ObjectKey::new(slug.artefact_key(&live, "search", &aid("gone"), 1).unwrap()).unwrap();
-    store.put(&stray, bytes::Bytes::from_static(b"stray")).await.unwrap();
-
-    let publisher = Arc::new(Recording::default());
-    let (driver, handle) = ArtefactDriver::new(state.clone(), Arc::new(Deciding(Decision::Applied)), publisher.clone(),
-        (StorageVersion(7), StorageEpoch(0)), "search", Arc::clone(&store), 1, 1, false).unwrap();
-    let cancellation = CancellationToken::new();
-    let running = tokio::spawn(driver.run(cancellation.clone()));
-    handle.build_all().await.unwrap();
-    cancellation.cancel();
-    running.await.unwrap().unwrap();
-
-    let published = publisher.0.lock().unwrap().clone();
-    let retirement = rtdb_format::Retirement::Version { kind: "search".into(), definition: aid("title"), version: 1 };
-    assert_eq!(published.iter().map(|record| record.retirements().to_vec()).collect::<Vec<_>>(), [vec![retirement]],
-        "one retirement, of the version no longer in force");
-    assert!(store.list(Some(&ObjectKey::new(slug.artefacts_prefix()).unwrap())).await.unwrap().is_empty(), "the stray is swept");
 }

@@ -735,6 +735,7 @@ The register of formats:
 | 263 | `ArtefactRecord` carries typed `build_id`, `owner_view`, `format_generation`, and `read_pattern` fields (Pass K X8''', X8''''), erasure audit checks derived records by `OwnerView` equality, and `SearchAudit` / `SearchRunAudit` / erasure's `rtdb-search` edge are deleted. Readers refuse format 262 stores. |
 | 264 | Placed-reclaim `DisposalCut` carries explicit `coverage: Coverage` (`Known` or `Unknown`, placed-reclaim register format 5) so declared-loss disposal authorizes before predicate resolution, retirement and tombstone, recording `Coverage::Unknown` when uncertified and removing no objects. Readers refuse format 263 stores and placed-reclaim format 4 images. |
 | 265 | Arrow IPC files and streams cut over to the single canonical RTDB IPC encoder (`rtdb_format::ipc::canonical`) with exact field null counts, validity bitmaps only when nulls occur, standard Arrow V5 8-byte EOS markers, and native Arrow dense unions without `-1` undefined union cells; `java_layout`, `java_stream`, `plain_layout`, and `undefined` are deleted. Readers refuse format 264 stores. |
+| 266 | `SchemaPage` (catalog `PAGE_FORMAT` 23) persists generic `IndexDeclaration` records for each table's side indexes (Pass K §2, §3 Q1). Readers refuse format 265 stores and catalog page format 22. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

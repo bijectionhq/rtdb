@@ -119,7 +119,7 @@ impl EntityHistoryPublication {
             definition_version: Some(i64::from(DESCRIPTOR.format.get())),
             format_generation: Some(DESCRIPTOR.format.get()),
             read_pattern: Some(ReadPattern::Ranged as u32),
-            owner_view: Some(OwnerView::Stored.to_string()),
+            owner_view: OwnerView::Stored.as_wire().map(str::to_owned),
             build_id: Some(BuildId::fresh().as_bytes().to_vec()),
             stats: Some(root.encode()),
             file_size: Some(size),

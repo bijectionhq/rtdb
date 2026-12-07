@@ -76,7 +76,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 22;
+const PAGE_FORMAT: u32 = 23;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -907,6 +907,8 @@ struct SchemaPage {
     /// The ordinal each definition version was given, the row that put it and when a later event on the row ended it;
     /// it names the definitions by their rows' `_id`s.
     definitions: Vec<(crate::table_catalog::DefinitionKey, crate::table_catalog::HeldDefinition)>,
+    /// Generic side-index declarations held in this database's captured table catalog (Pass K §2, §3 Q1).
+    index_declarations: Vec<rtdb_format::derived::IndexDeclaration>,
     /// The placement class of each placed table by its oid (SHARD-v1 §7); every table it leaves out is at `Home`.
     /// [`encode_schema`] writes it after the page only where a table is placed, so a page that places none keeps the
     /// bytes it had before placement classes.
@@ -1856,7 +1858,7 @@ mod tests {
 
     #[test]
     fn a_schema_page_that_places_no_table_keeps_its_bytes() {
-        let page = SchemaPage { tables: Vec::new(), names: vec![1, 2, 3], next_oid: 9, definitions: Vec::new(), placements: Vec::new() };
+        let page = SchemaPage { tables: Vec::new(), names: vec![1, 2, 3], next_oid: 9, definitions: Vec::new(), index_declarations: Vec::new(), placements: Vec::new() };
         assert_eq!(encode_schema(&page).unwrap(), encode(&page).unwrap());
         assert!(decode_schema(&encode(&page).unwrap()).unwrap().placements.is_empty());
         let class = rtdb_value::id::PlacementClass::Group { name: "accounts".into(), column: "customer".into() };
@@ -1881,6 +1883,27 @@ mod tests {
         let reopened = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), cache).await.unwrap();
         assert_eq!(reopened.table_catalog().placement(&table()), &class);
         assert!(reopened.table_catalog().placement(&TableRef::new("public", "other")).is_home());
+    }
+
+    #[tokio::test]
+    async fn a_reopened_catalog_keeps_each_tables_index_declarations() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let declaration = rtdb_format::derived::IndexDeclaration {
+            table: table(),
+            name: "body_search".into(),
+            kind: rtdb_format::derived::KindId::literal("search"),
+            columns: vec!["body".into()],
+            partition_columns: Vec::new(),
+            generation: 7,
+            spec: b"{\"analyzer\":\"simple\",\"history\":false}".to_vec(),
+        };
+        let declared = registry().with_index_declaration(declaration.clone()).unwrap();
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), Arc::clone(&cache));
+        let first = empty.with_allocations_of(&declared).unwrap().step(Version(2), &flush(0, 1, 100)).unwrap();
+        let root = written(&first, &empty, &store).await;
+        let reopened = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), cache).await.unwrap();
+        assert_eq!(reopened.table_catalog().index_declaration(&table(), "body_search"), Some(&declaration));
     }
 
     #[tokio::test]
