@@ -130,13 +130,13 @@ struct DecodedKeyFields {
 }
 
 impl Serialize for PublicKey {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         KeyFields { algorithm: self.algorithm(), public_key: self.raw() }.serialize(serializer)
     }
 }
 
 impl<'de> Deserialize<'de> for PublicKey {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
         let wire = DecodedKeyFields::deserialize(deserializer)?;
         Self::from_raw(wire.algorithm, &wire.public_key).map_err(serde::de::Error::custom)
     }
@@ -163,6 +163,15 @@ mod tests {
         let mut trailing = key.spki().to_vec();
         trailing.push(0);
         assert!(PublicKey::from_spki(&trailing).is_err());
+    }
+
+    #[test]
+    fn public_key_deserialization_reports_the_deserializers_error() {
+        use serde::de::value::{Error, UnitDeserializer};
+
+        let result: std::result::Result<PublicKey, Error> =
+            PublicKey::deserialize(UnitDeserializer::new());
+        assert!(result.is_err());
     }
 
     #[test]
