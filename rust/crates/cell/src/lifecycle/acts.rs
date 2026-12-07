@@ -311,10 +311,13 @@ impl LifecycleActs {
         let resuming = current
             .step(StandingEvent::BeginResume { expected_head, retire_through })
             .map_err(|r| r.into_anomaly())?;
-        let retired_through = match &resuming {
-            Standing::Live { service: Service::Resuming { retired_through, .. }, .. } => *retired_through,
-            _ => retire_through,
+        let Standing::Live { service: Service::Resuming { retired_through, .. }, .. } = &resuming else {
+            return Err(Anomaly::fault(
+                "rtdb.multi/standing-state",
+                "BeginResume did not step a suspended database into Resuming",
+            ));
         };
+        let retired_through = *retired_through;
         let successor_epoch = retired_through + 1;
 
         let seat_outcome = {
