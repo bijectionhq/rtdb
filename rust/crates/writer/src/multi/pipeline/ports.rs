@@ -76,6 +76,12 @@ impl WritePipeline {
         self.ordered(move |db| Box::pin(async move { db.follower_head(&owner) })).await
     }
 
+    /// [`MultiDatabase::follower_shard_heads`](crate::MultiDatabase::follower_shard_heads).
+    pub async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<Vec<(rtdb_format::log_record::shard::ShardId, HeadState)>> {
+        let owner = Arc::clone(owner);
+        self.ordered(move |db| Box::pin(async move { db.follower_shard_heads(&owner).await })).await
+    }
+
     pub async fn follower_progress(&self, owner: &Arc<()>) -> Result<(Basis, u64)> {
         let owner = Arc::clone(owner);
         self.ordered(move |db| Box::pin(async move { db.follower_writer_head(&owner).await })).await

@@ -19,6 +19,7 @@ use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, maintenance::DatabaseMaintenance, read_progress::InflightBasis};
 use rtdb_cell::database_handle::{read_capture::CapturedHead, sharded_read, transaction::OrderedTransaction};
 use rtdb_log::applied_cut::Cut;
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_cell::database_handle::store_reads::StoreSizes;
 use rtdb_store::writer::{StoreWriterClaim, StoreWriterHandoff};
@@ -168,9 +169,16 @@ impl MultiFollower {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
-                let (head, cut) = self.select(&source, now).await?;
+                let (head, selection) = self.select(&source, now).await?;
                 let custody_scan = CustodyScan::at(&head, self.serving.tokens.custody_keys());
-                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None, shards: None })
+                Ok(match selection {
+                    Selection::Head(cut) =>
+                        QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None, shards: None },
+                    Selection::Shards(cuts) => QueryHead {
+                        head: cuts.primary().map_or(head, |part| part.head.clone()), cut: cuts.cut,
+                        custody_groups: BTreeSet::new(), custody_scan, key_generation: None, shards: Some(Arc::new(cuts)),
+                    },
+                })
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -180,9 +188,13 @@ impl MultiFollower {
     ) -> Result<QueryView> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, selected) = self.select(&source, now).await?;
+                let (head, selection) = self.select(&source, now).await?;
+                let (snapshot, selected) = match selection {
+                    Selection::Head(selected) => (cut::read(&head, selected, &source.reads).await?, selected),
+                    Selection::Shards(cuts) => (cuts.read(&cut::tables(&head, &source.reads)?).await?, cuts.cut),
+                };
                 Ok(QueryView {
-                    snapshot: cut::read(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
+                    snapshot, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
                     custody_scan: CustodyScan::at(&head, self.serving.tokens.custody_keys()), key_generation: None,
                 })
@@ -190,14 +202,26 @@ impl MultiFollower {
         }).await
     }
 
-    async fn select(&self, source: &QuerySource, now: Timestamp) -> Result<(CapturedHead, Cut)> {
+    /// Home's head at the follower and what `source` selects there. Across shards (SHARD-v1 §4) home's multiplexed
+    /// log holds every shard's stream, so the follower folds each shard's head from it beside home's, routes `source`
+    /// as the writer does, and reads where every touched shard is complete ([`sharded_read::complete_cuts`]).
+    async fn select(&self, source: &QuerySource, now: Timestamp) -> Result<(CapturedHead, Selection)> {
         let at = self.confirmed(source.at).await?;
         if !matches!(at, At::Latest | At::AtLeast(_) | At::Exactly(_)) {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
         }
         let head = self.follower_head().await?;
+        let placement = head.shard_placement();
+        if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
+            let heads = self.serving.handle.follower_shard_heads(&self.owner).await?;
+            let every = heads.iter().map(|(shard, _)| *shard).collect();
+            let touched = cut::route(&head, &source.reads, &every)?;
+            let heads = heads.into_iter().filter(|(shard, _)| touched.contains(shard)).collect();
+            let cuts = sharded_read::complete_cuts(heads, &self.serving.storage, at).await?;
+            return Ok((head, Selection::Shards(cuts)));
+        }
         let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.serving.storage, at).await?;
-        Ok((head, selected))
+        Ok((head, Selection::Head(selected)))
     }
 
     pub async fn check_delivery(&self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
@@ -216,6 +240,12 @@ impl MultiFollower {
             }).await.ok_or_else(interrupted)?
         }).await
     }
+}
+
+/// What a follower's read selected: a cut of home's head at one shard, every touched shard's cut across shards.
+enum Selection {
+    Head(Cut),
+    Shards(sharded_read::ShardCuts),
 }
 
 /// Passive value: what an unscoped read's gates admitted against one head.

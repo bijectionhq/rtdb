@@ -106,6 +106,42 @@ pub async fn select(reads: &ShardReads, shards: &BTreeSet<ShardId>, storage: &Da
         }
         At::Latest | At::Linearizable | At::AtLeast(_) => fresh.version.0,
     };
+    cuts_at(heads, storage, version, at).await
+}
+
+/// The cuts of a read across shards from heads a follower folded from home's multiplexed log (SHARD-v1 §4), home's
+/// first. A shard's stream is in version order, so each shard is complete through its own head and the read is
+/// complete through the lowest of them, `v_c`: `Latest` and `AtLeast` answer at `v_c`, `Exactly` at its basis, and
+/// `AsOf` at the last version at or below its time and `v_c`. A basis above `v_c` is refused [`SHARD_INCOMPLETE`]
+/// (Busy) until the follower has folded every touched shard through it; a linearizable read is the writer's.
+pub async fn complete_cuts(heads: Vec<(ShardId, CapturedHead)>, storage: &DatabaseFiles, at: At) -> Result<ShardCuts> {
+    let complete = heads.iter().map(|(_, head)| head.cut().basis.position()).min()
+        .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards touches no shard"))?;
+    let version = match at {
+        At::Linearizable => return Err(Anomaly::unsupported("rtdb/follower-source", "A linearizable read is the writer's")),
+        At::Latest => complete,
+        At::AtLeast(basis) | At::Exactly(basis) if basis.position() > complete => return Err(incomplete(complete)),
+        At::AtLeast(_) => complete,
+        At::Exactly(basis) => basis.position(),
+        At::AsOf(time) => {
+            let mut latest = 0;
+            for (_, head) in &heads {
+                latest = latest.max(storage.batch_at(head, time).await?);
+            }
+            latest.min(complete)
+        }
+    };
+    cuts_at(heads, storage, version, at).await
+}
+
+fn incomplete(complete: u64) -> Anomaly {
+    Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, SHARD_INCOMPLETE,
+        "A shard the read touches is not yet folded through the read's basis here")
+        .with_context("complete-through", complete.into())
+}
+
+/// Each of `heads` at its own last batch at or below `version`, refused `rtdb/history-window` below its floor.
+async fn cuts_at(heads: Vec<(ShardId, CapturedHead)>, storage: &DatabaseFiles, version: u64, at: At) -> Result<ShardCuts> {
     let mut parts = Vec::with_capacity(heads.len());
     for (shard, head) in heads {
         let current = head.cut();

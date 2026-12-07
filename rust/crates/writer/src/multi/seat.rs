@@ -81,6 +81,9 @@ pub(super) struct Seat {
     /// The head register a reader queries once the control plane hands it over.
     pub(super) fresh: Option<rtdb_log::FreshProbe>,
     pub(super) assigned_follower: std::sync::Weak<()>,
+    /// The assigned follower's replay of each shard other than home (SHARD-v1 §4), folded from home's multiplexed log
+    /// beside home's own and advanced with it; empty at one shard.
+    pub(super) follower_shards: std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, rtdb_tx::replay::Committed>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
     pub(super) admission: rtdb_store::directory::registers::suspension::WriterAdmission,
     /// Under a decided suspension, the head through which this writer read its rolled segments: none ending above it
@@ -99,6 +102,7 @@ impl Seat {
             keepers,
             time_witnesses,
             epoch: None, seating: Seating::Unseated, fresh: None, assigned_follower: std::sync::Weak::new(),
+            follower_shards: std::collections::BTreeMap::new(),
             admission: rtdb_store::directory::registers::suspension::WriterAdmission::Serving { retired_through: 0 },
             segments_read: 0,
         }

@@ -482,6 +482,8 @@ impl MultiDatabase {
         }
         self.refresh().await?;
         self.seat.assigned_follower = Arc::downgrade(owner);
+        // A follower assigned afresh replays each shard afresh.
+        self.seat.follower_shards.clear();
         Ok(())
     }
 
@@ -489,6 +491,39 @@ impl MultiDatabase {
     pub fn follower_head(&self, owner: &Arc<()>) -> Result<HeadState> {
         let state = self.follower_state(owner)?;
         Ok(self.erasure().masked(state.transactions.head()))
+    }
+
+    /// The assigned follower's head of every shard (SHARD-v1 §4), home's first: at one shard home's alone, as
+    /// [`Self::follower_head`]; across shards, beside home's, each shard home's placement gives places, folded from its
+    /// root and its own stream's frames in home's multiplexed log through the follower's prefix. Each shard's replay
+    /// is kept and advanced with home's; one a trim restarted as home's opens from its root again.
+    pub async fn follower_shard_heads(&mut self, owner: &Arc<()>) -> Result<Vec<(rtdb_format::log_record::shard::ShardId, HeadState)>> {
+        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_tx::replay::FoldScope;
+        let state = self.follower_state(owner)?;
+        let (end, home) = (state.head, state.transactions.head().clone());
+        let placement = home.meta.shard_placement().clone();
+        let shards: Vec<ShardId> = placement.shards()
+            .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
+        let mut kept = std::mem::take(&mut self.seat.follower_shards);
+        let mut heads = vec![(ShardId::HOME, self.erasure().masked(&home))];
+        let retention = self.options.adapter_receipt_retention;
+        for shard in shards {
+            let replayed = match kept.remove(&shard).filter(|previous| previous.head <= end) {
+                Some(previous) => Committed::read_through(&self.db_log, &self.catalogs, retention, end, Some(previous)).await,
+                None => Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home, shard).await,
+            };
+            let replayed = match replayed {
+                Ok(replayed) if replayed.scope() == FoldScope::Shard(shard) => replayed,
+                // A trim past the kept replay reopened it as home's: the shard opens from its root again.
+                Ok(_) => Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home, shard).await
+                    .map_err(follower_replay_failure)?,
+                Err(error) => return Err(follower_replay_failure(error)),
+            };
+            heads.push((shard, self.erasure().masked(replayed.transactions.head())));
+            self.seat.follower_shards.insert(shard, replayed);
+        }
+        Ok(heads)
     }
 
     pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
@@ -627,6 +662,12 @@ fn envelope(record: TransactionRecord) -> Result<Record> {
         TransactionRecord::Settle { tx } => Record::Settle { tx: Version(tx) },
         TransactionRecord::Refuse { tx } => Record::Refuse { tx: Version(tx) },
     })
+}
+
+fn follower_replay_failure(error: rtdb_tx::replay::ReplayError) -> Anomaly {
+    match error {
+        rtdb_tx::replay::ReplayError::Regressed(error) | rtdb_tx::replay::ReplayError::Failed { error, .. } => error,
+    }
 }
 
 fn follower_unavailable() -> Anomaly {

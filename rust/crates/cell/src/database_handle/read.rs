@@ -19,6 +19,17 @@ impl DatabaseHandle {
         Ok(head.into())
     }
 
+    /// The assigned follower's head of every shard, home's first (SHARD-v1 §4); home's alone at one shard.
+    pub async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<Vec<(rtdb_format::log_record::shard::ShardId, CapturedHead)>> {
+        let heads = self.writes.follower_shard_heads(owner).await?;
+        let mut captured = Vec::with_capacity(heads.len());
+        for (shard, head) in heads {
+            require_plain_follower(head.meta.as_ref())?;
+            captured.push((shard, head.into()));
+        }
+        Ok(captured)
+    }
+
     pub async fn follower_progress(&self, owner: &Arc<()>) -> Result<(Basis, u64)> {
         self.writes.follower_progress(owner).await
     }
