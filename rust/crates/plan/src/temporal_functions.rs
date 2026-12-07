@@ -1,9 +1,7 @@
-use rtdb_value::transit_value::AnomalyTransitContext;
 use rtdb_value::ordered::StructFields;
 use crate::{BinaryOp, BuiltinFunction as B, Expr};
 use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit}, value::Value};
 use rtdb_value::zone::ZoneId;
-use rtdb_value::transit_value::TransitValue as T;
 
 /// A parsed EXTRACT or DATE_TRUNC field; applicability also depends on the function and source type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,14 +47,14 @@ impl TemporalField {
             if let Some((description, keyword)) = source_name {
                 let field = self.sql_name();
                 let field_data = match (source, self) {
-                    (S::Timestamp { timezone: None, .. }, Self::TimezoneHour) => T::Keyword("timezone-hour".into()),
-                    (S::Timestamp { timezone: None, .. }, Self::TimezoneMinute) => T::Keyword("timezone-minute".into()),
-                    (S::Timestamp { timezone: None, .. }, Self::Epoch) => T::Keyword("epoch".into()),
-                    _ => T::String(field.into()),
+                    (S::Timestamp { timezone: None, .. }, Self::TimezoneHour) => "timezone-hour",
+                    (S::Timestamp { timezone: None, .. }, Self::TimezoneMinute) => "timezone-minute",
+                    (S::Timestamp { timezone: None, .. }, Self::Epoch) => "epoch",
+                    _ => field,
                 };
                 return Err(Anomaly::unsupported("xtdb.expression/extract-not-supported", format!("Extract \"{field}\" not supported for type {description}"))
-                    .with_transit_context("field", &field_data)?
-                    .with_transit_context("source-type", &T::Keyword(keyword.into()))?);
+                    .with_context("field", serde_json::Value::String(field_data.into()))
+                    .with_context("source-type", serde_json::Value::String(keyword.into())));
             }
         }
         Err(Anomaly::unsupported("xtdb.expression/extract-not-supported", format!("{self:?} is not supported for {source:?}")))

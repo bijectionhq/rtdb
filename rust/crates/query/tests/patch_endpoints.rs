@@ -66,6 +66,6 @@ async fn patch_dates_resolve_midnight_through_zone_gaps_and_reject_only_inverted
     let error = run(endpoint(1),endpoint(0),vec![],Instant::default(),"UTC",true).await.unwrap_err();
     assert_eq!(error.code,"xtdb.indexer/invalid-valid-times");
     for (key,text) in [("valid-from","1970-01-01T00:00:00.000001Z"),("valid-to","1970-01-01T00:00:00Z")] {
-        assert_eq!(rtdb_value::transit_value::from_json_value(&error.context[key]).unwrap(),rtdb_value::transit_value::TransitValue::Tagged { tag: "time/instant".into(),representation: Box::new(rtdb_value::transit_value::TransitValue::String(text.into())) });
+        assert_eq!(error.context[key], serde_json::Value::String(text.into()));
     }
 }

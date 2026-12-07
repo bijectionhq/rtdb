@@ -2,7 +2,7 @@ use rtdb_value::ordered::StructFields;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanPath, Schema, TableSource, UnaryOp};
-use rtdb_value::{id::Keyword, list_value::ListView, logical::{LogicalType, ScalarType}, error::Result, ordered::StructFieldsIter, value::Value};
+use rtdb_value::{id::Keyword, list_value::ListView, logical::{ListKind, LogicalType, ScalarType}, error::Result, ordered::StructFieldsIter, value::Value};
 
 use serde::{Deserialize, Serialize};
 use rtdb_value::logical::TimeUnit;
@@ -10,7 +10,7 @@ use rtdb_value::logical::TimeUnit;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExplainMode { Plan, Analyze }
 
-/// Result fields for measured execution; durations use microseconds and pushdowns retain Transit structure.
+/// Result fields for measured execution; durations use microseconds and pushdowns use typed structs.
 pub fn explain_analyze_schema() -> Result<Schema> {
     let duration = LogicalType::Scalar(ScalarType::Duration(TimeUnit::Microsecond));
     let int = LogicalType::Scalar(ScalarType::I64);
@@ -21,10 +21,16 @@ pub fn explain_analyze_schema() -> Result<Schema> {
         ("scan_files_pruned".into(), int.clone()), ("scan_files_used".into(), int.clone()),
         ("scan_pages_pruned".into(), int.clone()), ("scan_pages_used".into(), int.clone()), ("scan_rows_read".into(), int.clone()),
     ])).maybe();
+    let pushdown_entry = LogicalType::Struct(StructFields::from([
+        ("column".into(), string.clone()),
+        ("bloom_filter".into(), LogicalType::Struct(StructFields::from([("cardinality".into(), int.clone())])).maybe()),
+        ("iids".into(), LogicalType::Struct(StructFields::from([("count".into(), int.clone())])).maybe()),
+    ]));
+    let pushdowns = LogicalType::List { kind: ListKind::List, element: Box::new(pushdown_entry) }.maybe();
     Schema::new(vec![
         ("depth", string), ("op", LogicalType::Scalar(ScalarType::Keyword)), ("attributes", attributes),
         ("total_time", duration.clone()), ("self_time", duration.clone()), ("time_to_first_page", duration.maybe()),
-        ("page_count", int.clone()), ("row_count", int.clone()), ("pushdowns", LogicalType::Scalar(ScalarType::Transit).maybe()),
+        ("page_count", int.clone()), ("row_count", int.clone()), ("pushdowns", pushdowns),
         ("peak_memory_bytes", int.clone()), ("query_peak_memory_bytes", int),
     ].into_iter().enumerate().map(|(index, (name, data_type))| Field { id: ColumnId(index as u32), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type }).collect())
 }

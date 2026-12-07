@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use logkeeper_contract::{Ending, HeadVersion, Lsn, Next, Versioned};
-use rtdb_format::{transit::encode_msgpack, transit_cell::document_to_transit};
+use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use rtdb_store::directory::registers::{
     quarantine::{QuarantineRecord, QuarantineStatus},
@@ -95,7 +95,7 @@ async fn logical_census_reads_a_parked_root_and_returns_new_totals_after_an_eras
     writer.apply_transaction(&put(3, 2, "erase me")).await.unwrap();
     let before = fixture.park(&mut writer).await;
     let totals = assert_docs(fixture.census(before.version).await, &before, 2);
-    let value = |text: &str| encode_msgpack(&document_to_transit(&[("text".into(), Value::Utf8(text.into()))].into()).unwrap()).unwrap().len() as u64;
+    let value = |text: &str| document_bytes(&[("text".into(), Value::Utf8(text.into()))].into()).unwrap();
     assert_eq!(totals[2], value("retained") + value("erase me"));
     assert_eq!(assert_docs(fixture.census(before.version).await, &before, 2), totals);
     assert_eq!(fixture.log.head().await.unwrap(), before);
@@ -150,7 +150,7 @@ async fn recount_parked_docs(
             .map_or(&mut remainder, |group| grouped.get_mut(&group.name).unwrap());
         total.live_keys += 1;
         total.logical_key_bytes += 9;
-        total.logical_value_bytes += encode_msgpack(&document_to_transit(&value).unwrap()).unwrap().len() as u64;
+        total.logical_value_bytes += document_bytes(&value).unwrap();
     }
     (grouped, remainder)
 }

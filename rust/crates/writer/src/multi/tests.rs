@@ -2311,7 +2311,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
 #[tokio::test]
 async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_planned() {
     use rtdb_fold_persisted::census::Totals;
-    use rtdb_format::{transit::encode_msgpack, transit_cell::document_to_transit};
+    use rtdb_value::canonical_size::document_bytes;
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2340,7 +2340,7 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
     assert_eq!(writer.head().meta.census_aggregate(), &census_before);
     let rows = visible_docs(&writer).await;
     let document = StructFields::from([("text".into(), Value::Utf8("superseded".into()))]);
-    let value_bytes = encode_msgpack(&document_to_transit(&document).unwrap()).unwrap().len() as u64;
+    let value_bytes = document_bytes(&document).unwrap();
     assert_eq!(writer.head().meta.census_aggregate().ungrouped(), Totals {
         live_keys: rows, logical_key_bytes: rows * 9, logical_value_bytes: rows * value_bytes, index_bytes: 0,
     });

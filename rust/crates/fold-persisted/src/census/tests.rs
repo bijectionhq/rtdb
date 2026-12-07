@@ -365,9 +365,9 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
     });
 
     let key_bytes = 4u64;
-    let tag_bytes = encode_msgpack(&value_to_transit(&Value::Utf8("alpha".into()))?)?.len() as u64;
-    let rank_bytes = encode_msgpack(&value_to_transit(&Value::I64(42))?)?.len() as u64;
-    let body_bytes = encode_msgpack(&value_to_transit(&Value::Utf8("hello world".into()))?)?.len() as u64;
+    let tag_bytes = value_bytes(&Value::Utf8("alpha".into()))?;
+    let rank_bytes = value_bytes(&Value::I64(42))?;
+    let body_bytes = value_bytes(&Value::Utf8("hello world".into()))?;
     let expected = (key_bytes + tag_bytes) + (key_bytes + tag_bytes + rank_bytes) + (key_bytes + body_bytes);
     let (_, sized) = measure(&table, Some(&definition), cells.clone())?;
     assert_eq!(sized.key_bytes, key_bytes);

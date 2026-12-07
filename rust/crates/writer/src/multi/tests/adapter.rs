@@ -29,14 +29,12 @@ async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
 
 fn recount_fork_byte_rows<'a>(rows: impl Iterator<Item = &'a (Vec<u8>, Vec<u8>)>) -> rtdb_fold_persisted::census::Totals {
     use rtdb_fold_persisted::census::Totals;
-    use rtdb_format::transit::encode_msgpack;
-    use rtdb_value::transit_value::TransitValue;
+    use rtdb_value::{canonical_size::document_bytes, ordered::StructFields, value::Value};
     rows.fold(Totals::default(), |mut total, (key, value)| {
         total.live_keys += 1;
         total.logical_key_bytes += key.len() as u64 + 1;
-        total.logical_value_bytes += encode_msgpack(&TransitValue::Map(vec![
-            (TransitValue::String("v".into()), TransitValue::Bytes(value.clone())),
-        ])).unwrap().len() as u64;
+        let doc = StructFields::from([("v".into(), Value::Binary(value.clone()))]);
+        total.logical_value_bytes += document_bytes(&doc).unwrap();
         total
     })
 }

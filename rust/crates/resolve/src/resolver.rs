@@ -1,5 +1,4 @@
 use rtdb_tx::transaction_api::submission::is_reserved_write_schema;
-use rtdb_value::transit_value::AnomalyTransitContext;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -10,7 +9,6 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 #[cfg(test)]
 use rtdb_format::decision_clock::DecisionObservation;
 use rtdb_tx::decision_clock::DecisionObserver;
-use {rtdb_format::transit, rtdb_value::transit_value::TransitValue as T};
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::read::Read;
 use rtdb_fold_persisted::live::StagedWrite;
@@ -287,7 +285,7 @@ impl Resolving<'_> {
                         if let Err(error) = tx.apply(operation).await {
                             failed_op = source_failure::failed_operation(&tx.writes.buffer, operation, &error);
                             let error = match source_failure::document_write(operation) {
-                                Some((table, _)) if !error.context.contains_key("table") => error.with_transit_context("table", &T::table_ref(table))?,
+                                Some((table, _)) if !error.context.contains_key("table") => error.with_context("table", table_ref_context(table)),
                                 _ => error,
                             };
                             let error = tx.receipts().attribute_guard_failure(&request, index, error).await?;
@@ -675,27 +673,31 @@ fn check_writer_table(table: &TableRef) -> Result<()> {
     Ok(())
 }
 
+fn table_ref_context(table: &TableRef) -> serde_json::Value {
+    serde_json::json!({ "schema-name": table.schema, "table-name": table.table })
+}
+
 fn check_table(table: &TableRef) -> Result<()> {
     if is_reserved_write_schema(&table.schema) {
         return Err(Anomaly::incorrect("xtdb/forbidden-table", format!("Cannot write to table: {}", table_name(table)))
-            .with_context("table", rtdb_value::transit_value::to_json_value(&T::table_ref(table))?));
+            .with_context("table", table_ref_context(table)));
     }
     Ok(())
 }
 fn interval(from: Timestamp, to: Timestamp) -> Result<Interval> {
     if from >= to {
         return Err(Anomaly::incorrect("xtdb.indexer/invalid-valid-times", "Invalid valid times")
-            .with_context("valid-from", rtdb_value::transit_value::to_json_value(&T::instant(from.into())?)?)
-            .with_context("valid-to", rtdb_value::transit_value::to_json_value(&T::instant(to.into())?)?));
+            .with_context("valid-from", serde_json::Value::String(rtdb_value::instant_text::Instant::from(from).to_iso_string()?))
+            .with_context("valid-to", serde_json::Value::String(rtdb_value::instant_text::Instant::from(to).to_iso_string()?)));
     }
     Interval::new(from, to)
 }
 fn time_value(time: Timestamp) -> Value { Value::Timestamp { value: time.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
 fn tx_key_context(key: TransactionKey) -> Result<serde_json::Value> {
-    rtdb_value::transit_value::to_json_value(&T::Tagged { tag: "xtdb/tx-key".into(), representation: Box::new(T::Map(vec![
-        (T::Keyword("tx-id".into()), T::Integer(key.tx_id.0)),
-        (T::Keyword("system-time".into()), T::instant(key.system_time.into())?),
-    ])) })
+    Ok(serde_json::json!({
+        "tx-id": key.tx_id.0,
+        "system-time": rtdb_value::instant_text::Instant::from(key.system_time).to_iso_string()?,
+    }))
 }
 
 /// A batch's transaction id is the log position reserved for it.
@@ -967,20 +969,14 @@ mod tests {
         let error = check_table(&table).unwrap_err();
         assert_eq!(error.code, "xtdb/forbidden-table");
         assert_eq!(error.message.as_deref(), Some("Cannot write to table: information_schema/columns"));
-        assert_eq!(rtdb_value::transit_value::from_json_value(&error.context["table"]).unwrap(), T::table_ref(&table));
+        assert_eq!(error.context["table"], table_ref_context(&table));
         assert!(check_table(&TableRef::new("public", "columns")).is_ok());
     }
 
-
-
-
-
-
-
     #[test]
-    fn error_transaction_keys_preserve_jvm_instant_text() {
+    fn error_transaction_keys_preserve_iso_instant_text() {
         for (micros, text) in [(0, "1970-01-01T00:00:00Z"), (-1, "1969-12-31T23:59:59.999999Z"), (1000, "1970-01-01T00:00:00.001Z"), (946_684_800_000_000, "2000-01-01T00:00:00Z")] {
-            assert_eq!(T::instant(Timestamp(micros).into()).unwrap(), T::Tagged { tag: "time/instant".into(), representation: Box::new(T::String(text.into())) });
+            assert_eq!(rtdb_value::instant_text::Instant::from(Timestamp(micros)).to_iso_string().unwrap(), text);
         }
     }
 
@@ -988,9 +984,10 @@ mod tests {
     fn invalid_valid_time_errors_roundtrip_with_instant_bounds() {
         let error = interval(Timestamp(0), Timestamp(-1)).unwrap_err();
         assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
-        let durable = transit::decode_anomaly(&transit::encode_anomaly(&error).unwrap()).unwrap();
+        let encoded = serde_json::to_vec(&error).unwrap();
+        let durable: Anomaly = serde_json::from_slice(&encoded).unwrap();
         for (field, text) in [("valid-from", "1970-01-01T00:00:00Z"), ("valid-to", "1969-12-31T23:59:59.999999Z")] {
-            assert_eq!(rtdb_value::transit_value::from_json_value(&durable.context[field]).unwrap(), T::Tagged { tag: "time/instant".into(), representation: Box::new(T::String(text.into())) });
+            assert_eq!(durable.context[field], serde_json::Value::String(text.into()));
         }
     }
 

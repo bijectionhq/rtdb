@@ -1,4 +1,3 @@
-use rtdb_value::transit_value::AnomalyTransitContext;
 use rtdb_value::ordered::StructFields;
 use rtdb_format::decision_clock::FundedClockSlot;
 use std::collections::BTreeSet;
@@ -454,37 +453,44 @@ impl ArrowDocuments {
 
     pub(crate) fn missing_float_document_id(&self, row: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Anomaly>> {
         use arrow_array::types::{Float32Type, Float64Type};
-        use {rtdb_format::transit, rtdb_value::transit_value::TransitValue as T};
+        use serde_json::Value as Json;
+        const MAX_DEPTH: usize = 128;
 
-        fn convert(cell: ArrowCell<'_>, depth: usize, allow_bottom: bool, found_float: &mut bool, lease: &mut MemoryReservation) -> Result<Option<T>> {
-            if depth > rtdb_value::transit_value::MAX_DEPTH { return Ok(None); }
+        fn float_json(value: f64) -> Json {
+            serde_json::Number::from_f64(value)
+                .map(Json::Number)
+                .unwrap_or_else(|| Json::String(if value.is_nan() { "NaN".into() } else if value.is_sign_positive() { "Infinity".into() } else { "-Infinity".into() }))
+        }
+
+        fn convert(cell: ArrowCell<'_>, depth: usize, allow_bottom: bool, found_float: &mut bool, lease: &mut MemoryReservation) -> Result<Option<Json>> {
+            if depth > MAX_DEPTH { return Ok(None); }
             let physical = cell.physical()?;
             let bound = lease.bytes().checked_add(cell.field.name().len()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
             lease.grow_to(bound)?;
             Ok(Some(if let Some((field, array, range)) = physical.sequence_range()
                 && physical.float_list_span().is_some() && compatible_float_cell(cell, None) {
-                if depth == rtdb_value::transit_value::MAX_DEPTH && !range.is_empty() { return Ok(None); }
+                if depth == MAX_DEPTH && !range.is_empty() { return Ok(None); }
                 *found_float = true;
-                let bytes = range.len().checked_mul(std::mem::size_of::<T>()).and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(overflow)?;
+                let bytes = range.len().checked_mul(std::mem::size_of::<Json>()).and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(overflow)?;
                 lease.grow_to(bytes)?;
                 let items = range.map(|row| {
                     let cell = (ArrowCell { field, array, row }).physical()?;
                     Ok(if cell.is_null()? {
-                        T::Null
+                        Json::Null
                     } else if cell.field.data_type() == &DataType::Float32 {
-                        T::Float(f64::from(cell.array.as_primitive::<Float32Type>().value(cell.row)))
+                        float_json(f64::from(cell.array.as_primitive::<Float32Type>().value(cell.row)))
                     } else {
-                        T::Float(cell.array.as_primitive::<Float64Type>().value(cell.row))
+                        float_json(cell.array.as_primitive::<Float64Type>().value(cell.row))
                     })
                 }).collect::<Result<_>>()?;
-                T::Array(items)
+                Json::Array(items)
             } else if matches!(cell.field.data_type(), DataType::Struct(_)) && let Some(fields) = cell.structure() {
-                let mut document = StructFields::new();
+                let mut document = serde_json::Map::new();
                 for child in fields {
                     let Some(value) = convert(child, depth + 1, true, found_float, lease)? else { return Ok(None); };
                     document.insert(child.field.name().clone(), value);
                 }
-                T::Map(document.into_iter().map(|(name, value)| (T::String(name), value)).collect())
+                Json::Object(document)
             } else if matches!(cell.field.data_type(), DataType::List(_) | DataType::FixedSizeList(..))
                 && cell.field.metadata().is_empty() && let Some(items) = cell.sequence() {
                 let mut list = Vec::new();
@@ -492,12 +498,12 @@ impl ArrowDocuments {
                     let Some(value) = convert(child, depth + 1, false, found_float, lease)? else { return Ok(None); };
                     list.push(value);
                 }
-                T::Array(list)
+                Json::Array(list)
             } else if cell.field.data_type() == &DataType::Null {
                 if !cell.field.is_nullable() && !allow_bottom { return Ok(None); }
-                T::Null
+                Json::Null
             } else if cell.array.is_null(cell.row) || physical.is_null()? && compatible_float_cell(cell, None) {
-                T::Null
+                Json::Null
             } else {
                 if !matches!(physical.logical_type()?, LogicalType::Scalar(_)) { return Ok(None); }
                 let read_bound = rtdb_columnar::estimate_read_cell_bytes(cell.field, cell.array, cell.row)?;
@@ -506,7 +512,7 @@ impl ArrowDocuments {
                 value.admit_object_dates()?;
                 let bytes = value.text_allocation_bound()?;
                 lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(overflow)?)?;
-                transit::value_to_transit(&value)?
+                rtdb_value::canonical_size::value_to_diagnostic_json(&value)?
             }))
         }
 
@@ -514,16 +520,14 @@ impl ArrowDocuments {
             .map(|(field, array)| ArrowCell { field, array: array.as_ref(), row });
         let mut scratch = memory.reserve(4096)?;
         let lease = Arc::get_mut(&mut scratch).expect("Missing ID context owns its reservation");
-        let mut document = Vec::new();
+        let mut document = serde_json::Map::new();
         let mut found_float = false;
         for cell in cells {
             let Some(value) = convert(cell, 1, true, &mut found_float, lease)? else { return Ok(None); };
-            document.push((T::String(cell.field.name().clone()), value));
+            document.insert(cell.field.name().clone(), value);
         }
         if !found_float { return Ok(None); }
-        let document = T::Map(document);
-        let _json = memory.reserve(rtdb_value::transit_value::json_value_allocation_bound(&document)?)?;
-        Ok(Some(Anomaly::incorrect("missing-id", "missing '_id'").with_transit_context("doc", &document)?))
+        Ok(Some(Anomaly::incorrect("missing-id", "missing '_id'").with_context("doc", Json::Object(document))))
     }
 
     /// The value of `column` in `row`: `None` where the documents have no such column or `row` holds it null.

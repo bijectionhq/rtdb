@@ -207,7 +207,6 @@ fn appending_many_argument_batches_retains_memory_linear_in_their_rows() {
 
 #[test]
 fn static_and_direct_puts_share_missing_id_validation_before_encoding() {
-    use rtdb_value::transit_value::{TransitValue as T, from_json_value};
     let memory = MemoryBudget::new(1 << 25);
     let direct = TxOp::PutDocs {
         table: rtdb_value::id::TableRef::new("public", "docs"),
@@ -224,7 +223,7 @@ fn static_and_direct_puts_share_missing_id_validation_before_encoding() {
         let error = tx.encode().unwrap_err();
         assert_eq!(error.code, "missing-id");
         assert_eq!(error.message.as_deref(), Some("missing '_id'"));
-        assert_eq!(from_json_value(&error.context["doc"]).unwrap(), T::Map(vec![(T::String("v".into()), T::String("value".into()))]));
+        assert_eq!(error.context["doc"], serde_json::json!({"v": "value"}));
     }
 }
 

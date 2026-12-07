@@ -355,14 +355,13 @@ impl<'input> StatementBinder<'_, 'input> {
     }
 
     fn validate_insert_columns(&mut self, input: &Relation) -> Result<()> {
-        use rtdb_value::transit_value::{TransitValue, to_json_value};
         if !input.schema().fields().iter().any(|field| field.name == "_id") {
             self.expressions.report.push(insert_missing_id());
         }
         for name in input.schema().fields().iter().map(|field| field.name.as_str()) {
             if name.starts_with('_') && !["_id", "_valid_from", "_valid_to"].contains(&name) {
                 self.expressions.report.push(PlanningDiagnostic::new(format!("Cannot INSERT {name} column"))
-                    .with_detail("col", to_json_value(&TransitValue::Symbol(name.into()))?));
+                    .with_detail("col", serde_json::Value::String(name.into())));
             }
         }
         Ok(())

@@ -2451,8 +2451,7 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     assert_eq!(totals.index_bytes, 0);
     let logical_value_bytes = |text: &str| {
         let document = rtdb_value::ordered::StructFields::from([("text".into(), rtdb_value::value::Value::Utf8(text.into()))]);
-        rtdb_format::transit::encode_msgpack(&rtdb_format::transit_cell::document_to_transit(&document).unwrap())
-            .unwrap().len() as u64
+        rtdb_value::canonical_size::document_bytes(&document).unwrap()
     };
     assert_eq!(totals.logical_value_bytes, logical_value_bytes("on shard 1") + logical_value_bytes("at home"));
 

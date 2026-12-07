@@ -4,7 +4,6 @@ use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
-use {rtdb_value::transit_value::TransitValue, rtdb_format::transit::decode_msgpack};
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
@@ -43,13 +42,13 @@ async fn rows(context: &Arc<QueryContext>, sql: &str) -> Result<Vec<StructFields
 fn scan<'a>(rows: &'a [StructFields<Value>], name: &str) -> &'a StructFields<Value> {
     rows.iter().find(|row| row["op"] == Value::Keyword(Keyword::from_name("scan")) && row["attributes"].field("scan_source") == Some(&Value::Utf8(format!("public.{name}")))).unwrap()
 }
-fn entry<'a>(value: &'a TransitValue, key: &str) -> Option<&'a TransitValue> {
-    let TransitValue::Map(entries) = value else { panic!("Expected Transit map") };
-    entries.iter().find_map(|(name, value)| (name == &TransitValue::Keyword(key.into())).then_some(value))
+fn entry<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
+    let Value::Struct(fields) = value else { panic!("Expected pushdown struct") };
+    fields.get(key).filter(|v| !matches!(v, Value::Null))
 }
-fn filters(row: &StructFields<Value>) -> Vec<TransitValue> {
-    let Value::Transit(bytes) = &row["pushdowns"] else { panic!("Expected actual scan pushdowns") };
-    let TransitValue::Array(values) = decode_msgpack(bytes).unwrap() else { panic!("Expected pushdown vector") }; values
+fn filters(row: &StructFields<Value>) -> Vec<Value> {
+    let Value::List(values) = &row["pushdowns"] else { panic!("Expected actual scan pushdowns") };
+    values.clone().into_values()
 }
 
 #[tokio::test]
@@ -60,9 +59,9 @@ async fn api_test_join_iid_and_bloom_descriptors_follow_the_actual_probe_scan() 
     let probe = scan(&measured, "bar");
     assert_eq!(probe["row_count"], Value::I64(2));
     let filters = filters(probe); assert_eq!(filters.len(), 1);
-    assert_eq!(entry(&filters[0], "column"), Some(&TransitValue::String("_id".into())));
-    assert_eq!(entry(entry(&filters[0], "iids").unwrap(), "count"), Some(&TransitValue::Integer(2)));
-    assert!(matches!(entry(entry(&filters[0], "bloom-filter").unwrap(), "cardinality"), Some(TransitValue::Integer(value)) if *value > 0));
+    assert_eq!(entry(&filters[0], "column"), Some(&Value::Utf8("_id".into())));
+    assert_eq!(entry(entry(&filters[0], "iids").unwrap(), "count"), Some(&Value::I64(2)));
+    assert!(matches!(entry(entry(&filters[0], "bloom_filter").unwrap(), "cardinality"), Some(Value::I64(value)) if *value > 0));
     let result = rows(&context, "SELECT f.v, b.w FROM foo f JOIN bar b ON f._id = b._id ORDER BY f.v").await.unwrap();
     assert_eq!(result, [BTreeMap::from([("v".into(), Value::Utf8("x".into())), ("w".into(), Value::Utf8("x".into()))]), BTreeMap::from([("v".into(), Value::Utf8("y".into())), ("w".into(), Value::Utf8("z".into()))])]);
     assert_eq!(context.memory.used_bytes(), 0); assert_eq!(context.spill_bytes(), 0);
@@ -73,7 +72,7 @@ async fn renamed_non_id_keys_have_blooms_without_iids_and_unadvanced_join_has_ne
     let context = context();
     let measured = rows(&context, "EXPLAIN ANALYZE SELECT f.v, b.x FROM foo f JOIN (SELECT w AS x FROM bar) b ON f.v = b.x").await.unwrap();
     let filters = filters(scan(&measured, "bar"));
-    assert_eq!(entry(&filters[0], "column"), Some(&TransitValue::String("w".into())));
+    assert_eq!(entry(&filters[0], "column"), Some(&Value::Utf8("w".into())));
     assert_eq!(entry(&filters[0], "iids"), None);
     for sql in ["EXPLAIN ANALYZE SELECT * FROM foo", "EXPLAIN ANALYZE SELECT f.v FROM foo f JOIN bar b ON f._id = b._id LIMIT 0"] {
         assert!(rows(&context, sql).await.unwrap().iter().all(|row| row["pushdowns"] == Value::Null));
@@ -86,15 +85,15 @@ async fn empty_build_retains_empty_iid_descriptor_and_outer_joins_keep_unmatched
     let context = context();
     let measured = rows(&context, "EXPLAIN ANALYZE SELECT f.v FROM (SELECT * FROM foo WHERE v = 'absent') f JOIN bar b ON f._id = b._id").await.unwrap();
     let empty_filters = filters(scan(&measured, "bar"));
-    assert_eq!(entry(entry(&empty_filters[0], "iids").unwrap(), "count"), Some(&TransitValue::Integer(0)));
+    assert_eq!(entry(entry(&empty_filters[0], "iids").unwrap(), "count"), Some(&Value::I64(0)));
     for (join, count) in [("LEFT JOIN", 2), ("RIGHT JOIN", 3), ("FULL JOIN", 5)] {
         let sql = format!("SELECT f.v, b.w FROM foo f {join} bar b ON f.v = 'absent' AND f._id = b._id");
         assert_eq!(rows(&context, &sql).await.unwrap().len(), count);
         let measured = rows(&context, &format!("EXPLAIN ANALYZE {sql}")).await.unwrap();
         let probe = scan(&measured, if join == "LEFT JOIN" { "foo" } else { "bar" });
         let filters = filters(probe); assert_eq!(filters.len(), 1);
-        assert_eq!(entry(&filters[0], "bloom-filter"), None);
-        assert_eq!(entry(entry(&filters[0], "iids").unwrap(), "count"), Some(&TransitValue::Integer(0)));
+        assert_eq!(entry(&filters[0], "bloom_filter"), None);
+        assert_eq!(entry(entry(&filters[0], "iids").unwrap(), "count"), Some(&Value::I64(0)));
     }
     assert_eq!(context.memory.used_bytes(), 0); assert_eq!(context.spill_bytes(), 0);
 }

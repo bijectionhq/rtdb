@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use std::sync::Arc;
 use rtdb_plan::{ColumnId, PatchEndpoint, Schema};
-use rtdb_value::transit_value::{TransitValue, to_json_value};
+use rtdb_value::instant_text::Instant;
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, value::Value};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column_iter, times}, crate::{context::Execution, invalid}};
@@ -49,8 +49,8 @@ impl PatchLayout {
         if from > to {
             scope.reserve(4096)?;
             return Err(Anomaly::incorrect("xtdb.indexer/invalid-valid-times", "Invalid valid times")
-                .with_context("valid-from", to_json_value(&TransitValue::instant(from.into())?)?)
-                .with_context("valid-to", to_json_value(&TransitValue::instant(to.into())?)?));
+                .with_context("valid-from", serde_json::Value::String(Instant::from(from).to_iso_string()?))
+                .with_context("valid-to", serde_json::Value::String(Instant::from(to).to_iso_string()?)));
         }
         let columns = columns.map(|id| schema.position(id).ok_or_else(|| invalid("patch-column", "Patch column is absent")));
         let [iid, vf, vt, doc] = columns;

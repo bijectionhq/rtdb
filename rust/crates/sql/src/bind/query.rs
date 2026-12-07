@@ -718,9 +718,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                     let cte_name = names[0].normalized();
                     if let Some(cte) = self.queries.ctes.get(&cte_name).cloned() {
                         if self.queries.temporal.consume_cte_periods(name)? {
-                            use rtdb_value::transit_value::{TransitValue, to_json_value};
                             let diagnostic = PlanningDiagnostic::new(format!("Period specifications not allowed on CTE reference: {cte_name}"))
-                                .with_detail("table-name", to_json_value(&TransitValue::Symbol(cte_name.clone()))?);
+                                .with_detail("table-name", serde_json::Value::String(cte_name.clone()));
                             self.expressions.report.push(diagnostic);
                         }
                         let input = match cte {

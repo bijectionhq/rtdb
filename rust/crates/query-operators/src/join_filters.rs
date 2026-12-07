@@ -2,8 +2,8 @@ use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array};
 use rtdb_columnar::ArrowCell;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{bloom::BloomFilter, transit::encode_msgpack};
-use rtdb_value::transit_value::TransitValue;
+use rtdb_format::bloom::BloomFilter;
+use rtdb_value::ordered::StructFields;
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, Schema, pushdown::{join_key_bound, probe_scan, visit_join_keys}};
 use rtdb_columnar::EntityIdRef;
 use {rtdb_value::{id::{Iid, StatsSeed}, logical::{LogicalType, ScalarType}, error::Result, value::Value}, rtdb_keys::lineage::TableIids};
@@ -303,12 +303,19 @@ impl Pushdowns {
         let mut columns = Vec::new();
         for field in schema {
             let Some((_, filter)) = self.columns.iter().find(|(id, _)| *id == field.id) else { continue; };
-            let mut entries = vec![(keyword("column"), TransitValue::String(field.name.clone()))];
-            if let Some(bloom) = &filter.bloom { entries.push((keyword("bloom-filter"), TransitValue::Map(vec![(keyword("cardinality"), TransitValue::Integer(bloom.filter.cardinality() as i64))]))); }
-            if let Some(count) = filter.iids.as_ref().and_then(|iids| iids.count_for(field, canonical_entity_iids)) { entries.push((keyword("iids"), TransitValue::Map(vec![(keyword("count"), TransitValue::Integer(count as i64))]))); }
-            columns.push(TransitValue::Map(entries));
+            let bloom_filter = filter.bloom.as_ref().map_or(Value::Null, |bloom| {
+                Value::Struct(StructFields::from([("cardinality".into(), Value::I64(bloom.filter.cardinality() as i64))]))
+            });
+            let iids = filter.iids.as_ref().and_then(|iids| iids.count_for(field, canonical_entity_iids)).map_or(Value::Null, |count| {
+                Value::Struct(StructFields::from([("count".into(), Value::I64(count as i64))]))
+            });
+            columns.push(Value::Struct(StructFields::from([
+                ("column".into(), Value::Utf8(field.name.clone())),
+                ("bloom_filter".into(), bloom_filter),
+                ("iids".into(), iids),
+            ])));
         }
-        if columns.is_empty() { Ok(Value::Null) } else { encode_msgpack(&TransitValue::Array(columns)).map(Value::Transit) }
+        if columns.is_empty() { Ok(Value::Null) } else { Ok(Value::list(columns)) }
     }
 }
 
@@ -502,7 +509,6 @@ fn iid_candidate_limit(probe_rows: Option<u64>) -> usize {
     probe_rows.map_or(cap, |rows| rows.saturating_sub(1).clamp(1, cap)) as usize
 }
 
-fn keyword(name: &str) -> TransitValue { TransitValue::Keyword(name.into()) }
 fn map_bound(count: usize) -> Result<usize> { count.checked_mul(512).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error) }
 fn size_error() -> rtdb_value::error::Anomaly { invalid("pushdown-size", "Join filter allocation exceeds addressable memory") }
 

@@ -4,6 +4,8 @@ pub mod rendezvous;
 pub mod calendar;
 #[cfg(feature = "arrow")]
 pub mod calendar_value;
+#[cfg(feature = "arrow")]
+pub mod canonical_size;
 pub mod coord;
 #[cfg(feature = "arrow")]
 pub mod decimal_arrow;

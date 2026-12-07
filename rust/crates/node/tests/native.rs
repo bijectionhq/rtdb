@@ -921,8 +921,8 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
     let error = node.query_context("xtdb", &basis_at(1_577_836_800_000_000), &Authority, &cancellation).await.err().unwrap();
     assert_eq!((error.code.as_str(), error.message.as_deref()), ("xtdb/unindexed-tx", Some("system-time (2020-01-01T00:00:00Z) is after the latest completed tx (nil)")));
     assert_eq!(serde_json::Value::Object(error.context.clone().into_iter().collect()), serde_json::json!({
-        "latest-completed-tx": rtdb_value::transit_value::to_json_value(&rtdb_value::transit_value::TransitValue::Null).unwrap(),
-        "system-time": rtdb_value::transit_value::to_json_value(&rtdb_value::transit_value::TransitValue::instant(rtdb_value::instant_text::Instant::from(Timestamp(1_577_836_800_000_000))).unwrap()).unwrap(),
+        "latest-completed-tx": null,
+        "system-time": "2020-01-01T00:00:00Z",
     }));
     let receipt = placed.put("xtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
     let latest = placed.head("xtdb").await.snapshot.tx_basis().unwrap();
@@ -1144,7 +1144,7 @@ async fn a_put_error_names_its_table_and_a_patch_error_does_not() {
     let inverted = TxOp::PutDocs { table: table.clone(), documents, valid_from: Some(rtdb_value::timestamp::Timestamp(2_000)), valid_to: Some(rtdb_value::timestamp::Timestamp(1_000)) };
     let error = session.state_mut().execute_tx(vec![inverted.into()], AutonomousTxOptions::default()).await.unwrap_err();
     assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
-    assert_eq!(rtdb_value::transit_value::from_json_value(&error.context["table"]).unwrap(), rtdb_value::transit_value::TransitValue::table_ref(&table));
+    assert_eq!(error.context["table"], serde_json::json!({ "schema-name": table.schema, "table-name": table.table }));
     let TxOp::PutDocs { table, documents, .. } = put(node, 1, 10) else { unreachable!() };
     let patch = TxOp::PatchDocs { table, documents, valid_from: Some(rtdb_value::timestamp::Timestamp(2_000)), valid_to: Some(rtdb_value::timestamp::Timestamp(1_000)) };
     let error = session.state_mut().execute_tx(vec![patch.into()], AutonomousTxOptions::default()).await.unwrap_err();

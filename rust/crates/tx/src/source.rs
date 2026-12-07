@@ -1,5 +1,4 @@
 use crate::transaction_api::submission::is_reserved_write_schema;
-use rtdb_value::transit_value::AnomalyTransitContext;
 use rtdb_value::ordered::StructFields;
 use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::Arc;
@@ -610,9 +609,8 @@ pub(crate) fn document_id(document: &StructFields<Value>, memory: &Arc<MemoryBud
         bytes.checked_add(key_bytes).and_then(|bytes| bytes.checked_add(value_bytes)).ok_or_else(overflow)
     })?;
     let _scratch = memory.reserve(bound)?;
-    let typed = rtdb_format::transit::document_to_transit(document)?;
-    let _json = memory.reserve(rtdb_value::transit_value::json_value_allocation_bound(&typed)?)?;
-    Err(Anomaly::incorrect("missing-id", "missing '_id'").with_transit_context("doc", &typed)?)
+    let doc = rtdb_value::canonical_size::document_to_diagnostic_json(document)?;
+    Err(Anomaly::incorrect("missing-id", "missing '_id'").with_context("doc", doc))
 }
 
 fn named_union<T>(

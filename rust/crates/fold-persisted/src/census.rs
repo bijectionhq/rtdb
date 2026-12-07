@@ -9,8 +9,8 @@ use timeline::Contribution;
 use rtdb_format::{
     CUSTODY_GROUP_COLUMN, SystemColumn, census::CensusRegister,
     protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN},
-    transit::encode_msgpack, transit_cell::{document_to_transit, value_to_transit},
 };
+use rtdb_value::canonical_size::{document_bytes, value_bytes};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
@@ -301,7 +301,7 @@ pub fn index_bytes(
                 complete = false;
                 break;
             };
-            add(&mut entry, encode_msgpack(&value_to_transit(value)?)?.len() as u64)?;
+            add(&mut entry, value_bytes(value)?)?;
         }
         if complete {
             add(&mut entry, key_bytes)?;
@@ -314,7 +314,7 @@ pub fn index_bytes(
         for column in &ranked.definition.columns {
             if let Some(value) = present(column) {
                 any = true;
-                add(&mut entry, encode_msgpack(&value_to_transit(value)?)?.len() as u64)?;
+                add(&mut entry, value_bytes(value)?)?;
             }
         }
         if any {
@@ -351,7 +351,7 @@ pub fn measure(
             cells.remove(column);
         }
         cells.retain(|_, value| !matches!(value, Value::Undefined));
-        (encode_msgpack(&document_to_transit(&cells)?)?.len() as u64)
+        document_bytes(&cells)?
             .checked_add(protected as u64).ok_or_else(invalid)?
     };
     Ok((key.to_vec(), RowSize { key_bytes, value_bytes, index_bytes }))

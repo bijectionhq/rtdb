@@ -1,14 +1,13 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use arrow_array::Array;
-use rtdb_value::transit_value::TransitValue as T;
 use rtdb_query::QueryCursor;
 use rtdb_tx::{ArrowDocumentWrite, TxOp, source::Operation};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp, transit_value::AnomalyTransitContext};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp};
 
 use super::{
     check_table, interval, mutation_encoding::{OutputColumn, mutation_column}, overflow,
-    transaction_reads::TransactionReads, transaction_writes::TransactionWrites,
+    table_ref_context, transaction_reads::TransactionReads, transaction_writes::TransactionWrites,
 };
 
 #[derive(Clone, Copy)]
@@ -162,6 +161,6 @@ fn validate_document_columns(table: &TableRef, columns: &[String], verb: &str, p
         .filter(|name| name.starts_with('_') && !permitted.contains(name)).collect();
     if forbidden.is_empty() { return Ok(()); }
     Err(Anomaly::incorrect("xtdb/forbidden-columns", format!("Cannot {verb} documents with columns: [{}]", forbidden.join(", ")))
-        .with_transit_context("table", &T::table_ref(table))?
+        .with_context("table", table_ref_context(table))
         .with_context("forbidden-cols", serde_json::json!(forbidden)))
 }
