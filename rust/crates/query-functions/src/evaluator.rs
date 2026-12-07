@@ -9,7 +9,7 @@
 //! leaves open, so a cell fails only where the row evaluator would evaluate it.
 //! Every vector built along the way is charged to the query's memory budget while it lives.
 
-use std::{cell::OnceCell, sync::Arc};
+use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, BooleanArray, Date32Array, Float64Array, Int32Array, Int64Array, NullArray, PrimitiveArray, StringArray, StructArray,
     TimestampMicrosecondArray, make_array, builder::{BooleanBuilder, PrimitiveBuilder}, new_null_array,
@@ -21,7 +21,7 @@ use rtdb_expr::kernels::{self, LikeMatcher, Selection};
 
 use crate::function::Function;
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp, temporal_arithmetic_type};
-use rtdb_value::{instant_text::Instant, zone::ZoneId};
+use rtdb_value::zone::ZoneId;
 use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
 
 use rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, plain_scalar};
@@ -294,17 +294,6 @@ fn constant(value: &Value, len: usize) -> Option<Vector> {
     })
 }
 
-/// What the row evaluator reads beyond a batch's cells and parameters: the session zone and the query's clock.
-/// Bound kernels are shared across executions, so these are read at evaluation, never at bind time.
-#[derive(Clone, Copy)]
-pub struct Session<'a> { timezone: &'a str, current_time: Instant }
-
-impl<'a> Session<'a> {
-    pub fn new(timezone: &'a str, current_time: Instant) -> Self {
-        Self { timezone, current_time }
-    }
-}
-
 /// A projected expression, its calls and schema layout checks resolved once at plan/preparation time.
 #[derive(Clone, Debug)]
 pub struct Projection(Node);
@@ -516,10 +505,12 @@ impl Projection {
         self.evaluated(&Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), memory, None))
     }
 
-    /// As `column`, reading the session's zone and clock where the expression does.
-    pub fn column_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>, memory: &Arc<MemoryBudget>)
-        -> Result<Option<Column>> {
-        self.evaluated(&Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), memory, Some(session)))
+    /// As `column`, reading the session's zone and statement instant where the expression does.
+    pub fn column_in(
+        &self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>,
+        session: &rtdb_expr::SessionEnv, instant: rtdb_expr::StatementInstant, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Column>> {
+        self.evaluated(&Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), memory, Some((session, instant))))
     }
 
     fn evaluated(&self, evaluation: &Evaluation<'_>) -> Result<Option<Column>> {
@@ -563,14 +554,20 @@ impl Predicate {
         self.selection_with(batch, parameters, None, memory, prepare)
     }
 
-    /// As `selection`, reading the session's zone and clock where the predicate does.
-    pub fn selection_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>,
-        memory: &Arc<MemoryBudget>, prepare: impl FnOnce() -> Result<()>) -> Result<Option<PredicateSelection>> {
-        self.selection_with(batch, parameters, Some(session), memory, prepare)
+    /// As `selection`, reading the session's zone and statement instant where the predicate does.
+    pub fn selection_in(
+        &self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>,
+        session: &rtdb_expr::SessionEnv, instant: rtdb_expr::StatementInstant,
+        memory: &Arc<MemoryBudget>, prepare: impl FnOnce() -> Result<()>,
+    ) -> Result<Option<PredicateSelection>> {
+        self.selection_with(batch, parameters, Some((session, instant)), memory, prepare)
     }
 
-    fn selection_with(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Option<Session<'_>>,
-        memory: &Arc<MemoryBudget>, prepare: impl FnOnce() -> Result<()>) -> Result<Option<PredicateSelection>> {
+    fn selection_with(
+        &self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>,
+        session: Option<(&rtdb_expr::SessionEnv, rtdb_expr::StatementInstant)>,
+        memory: &Arc<MemoryBudget>, prepare: impl FnOnce() -> Result<()>,
+    ) -> Result<Option<PredicateSelection>> {
         let node = match &self.0 {
             PredicatePlan::Range(range) => {
                 let selection = range.selection(batch, parameters, memory)?;
@@ -598,12 +595,18 @@ impl Predicate {
         self.truth_with(batch, parameters, None)
     }
 
-    /// As `truth`, reading the session's zone and clock where the predicate does.
-    pub fn truth_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>) -> Result<Option<Vec<Option<bool>>>> {
-        self.truth_with(batch, parameters, Some(session))
+    /// As `truth`, reading the session's zone and statement instant where the predicate does.
+    pub fn truth_in(
+        &self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>,
+        session: &rtdb_expr::SessionEnv, instant: rtdb_expr::StatementInstant,
+    ) -> Result<Option<Vec<Option<bool>>>> {
+        self.truth_with(batch, parameters, Some((session, instant)))
     }
 
-    fn truth_with(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Option<Session<'_>>) -> Result<Option<Vec<Option<bool>>>> {
+    fn truth_with(
+        &self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>,
+        session: Option<(&rtdb_expr::SessionEnv, rtdb_expr::StatementInstant)>,
+    ) -> Result<Option<Vec<Option<bool>>>> {
         let node = match &self.0 {
             PredicatePlan::Range(range) => return range.truth(batch, parameters),
             PredicatePlan::Vector(node) => node,
@@ -688,11 +691,14 @@ fn column_logical(column: &Column) -> Option<LogicalType> {
 }
 
 /// The one-row column of `expr` over `columns` and the one-row `arguments`, with the query's session and memory budget.
-pub fn bound_column(expr: &Expr, schema: &Schema, columns: &[Column], arguments: &[Column], session: Session<'_>, memory: &Arc<MemoryBudget>) -> Result<Option<Column>> {
+pub fn bound_column(
+    expr: &Expr, schema: &Schema, columns: &[Column], arguments: &[Column],
+    session: &rtdb_expr::SessionEnv, instant: rtdb_expr::StatementInstant, memory: &Arc<MemoryBudget>,
+) -> Result<Option<Column>> {
     if !bound_lowerable(expr) { return Ok(None); }
     let parameter_types: Vec<Option<LogicalType>> = arguments.iter().map(column_logical).collect();
     let Some(projection) = Projection::bind_with_parameters(expr, schema, &parameter_types) else { return Ok(None) };
-    let evaluation = Evaluation::new(columns, 1, Parameters::Columns(arguments), memory, Some(session));
+    let evaluation = Evaluation::new(columns, 1, Parameters::Columns(arguments), memory, Some((session, instant)));
     let Some(Column::Arrow { array, field, logical }) = projection.evaluated(&evaluation)? else { return Ok(None) };
     // A null result keeps the expression's declared type, as the query's result schema gives it.
     let (array, field, logical) = match (&logical, plain_scalar(&expr.data_type())) {
@@ -858,7 +864,11 @@ fn constant_timestamp_offset(expr: &Expr) -> Option<(ScalarType, TimestampOffset
     if !timestamp_offset_operand(expr) { return None; }
     let value = match expr {
         Expr::Literal(value) => value.clone(),
-        _ => rtdb_expr::evaluate(expr, &Schema::default(), &[], &rtdb_expr::EvalContext::default()).ok()?,
+        _ => {
+            let budget = MemoryBudget::new(1 << 16);
+            let scope = rtdb_budget::allocation::AllocationScope::new(&budget).ok()?;
+            rtdb_expr::ImmutableExpr::try_new(expr.clone())?.evaluate(&scope).ok()?
+        }
     };
     let offset = match &value {
         Value::IntervalYearMonth(months) => TimestampOffset::Interval((*months, 0, 0)),
@@ -1632,18 +1642,19 @@ struct Evaluation<'a> {
     parameters: Parameters<'a>,
     memory: &'a Arc<MemoryBudget>,
     /// `None` outside a query, where whatever reads the session declines the batch.
-    session: Option<Session<'a>>,
-    /// The session zone, parsed on first use; `None` within where there is no session or its zone doesn't parse.
-    zone: OnceCell<Option<ZoneId>>,
+    session: Option<(&'a rtdb_expr::SessionEnv, rtdb_expr::StatementInstant)>,
 }
 
 impl<'a> Evaluation<'a> {
-    fn new(columns: &'a [Column], len: usize, parameters: Parameters<'a>, memory: &'a Arc<MemoryBudget>, session: Option<Session<'a>>) -> Self {
-        Self { columns, len, parameters, memory, session, zone: OnceCell::new() }
+    fn new(
+        columns: &'a [Column], len: usize, parameters: Parameters<'a>, memory: &'a Arc<MemoryBudget>,
+        session: Option<(&'a rtdb_expr::SessionEnv, rtdb_expr::StatementInstant)>,
+    ) -> Self {
+        Self { columns, len, parameters, memory, session }
     }
 
     fn zone(&self) -> Option<&ZoneId> {
-        self.zone.get_or_init(|| self.session.and_then(|session| ZoneId::parse(session.timezone).ok())).as_ref()
+        self.session.map(|(session, _)| session.timezone())
     }
 }
 
@@ -1771,8 +1782,10 @@ impl Evaluation<'_> {
                 },
             },
             Kind::Clock(call) => match self.session {
-                Some(session) => {
-                    let context = rtdb_expr::EvalContext { current_time: session.current_time, timezone: session.timezone, ..rtdb_expr::EvalContext::default() };
+                Some((session, instant)) => {
+                    let scope = rtdb_budget::allocation::AllocationScope::new(self.memory)?;
+                    let statement = rtdb_expr::StatementEnv::pure(session, instant, &scope);
+                    let context = rtdb_expr::EvalContext::new(&statement);
                     match rtdb_expr::evaluate(call, &Schema::default(), &[], &context) {
                         Ok(value) => self.built(constant(&value, len))?,
                         Err(_) => None,
@@ -2559,7 +2572,59 @@ mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_value::timestamp::Timestamp;
+    use rtdb_value::{instant_text::Instant, timestamp::Timestamp};
+
+    struct TestSession {
+        _session_budget: Arc<MemoryBudget>,
+        session: Arc<rtdb_expr::SessionEnv>,
+        instant: rtdb_expr::StatementInstant,
+        _stmt_budget: Arc<MemoryBudget>,
+        scope: rtdb_budget::allocation::AllocationScope,
+    }
+
+    impl TestSession {
+        fn new(timezone: &str, instant: Instant) -> Self {
+            let session_budget = MemoryBudget::new(32 << 20);
+            let session = rtdb_expr::SessionEnv::new(
+                ZoneId::parse(timezone).unwrap(),
+                rtdb_expr::DeclaredLocale::root(),
+                "test",
+                "test",
+                vec!["public".into()],
+                rtdb_expr::ServerIdentity {
+                    version: "RTDB".into(),
+                    version_num: "160000".into(),
+                    engine_version: "RTDB".into(),
+                    raw_version: "0.0.0".into(),
+                },
+                &session_budget,
+            )
+            .unwrap();
+            let stmt_budget = MemoryBudget::new(64 << 20);
+            let scope = rtdb_budget::allocation::AllocationScope::new(&stmt_budget).unwrap();
+            Self {
+                _session_budget: session_budget,
+                session,
+                instant: rtdb_expr::StatementInstant::pinned(instant),
+                _stmt_budget: stmt_budget,
+                scope,
+            }
+        }
+
+        fn utc() -> Self {
+            Self::new("UTC", Instant::default())
+        }
+
+        fn context(&self) -> rtdb_expr::EvalContext<'_> {
+            let statement = rtdb_expr::StatementEnv::pure(&self.session, self.instant, &self.scope);
+            rtdb_expr::EvalContext::new(&statement)
+        }
+
+        fn context_with_scope<'a>(&'a self, scope: &'a rtdb_budget::allocation::AllocationScope) -> rtdb_expr::EvalContext<'a> {
+            let statement = rtdb_expr::StatementEnv::pure(&self.session, self.instant, scope);
+            rtdb_expr::EvalContext::new(&statement)
+        }
+    }
 
     struct Random(u64);
     impl Random {
@@ -2708,9 +2773,9 @@ mod tests {
         for round in 0..1500 {
             let batch = batch(&mut random, 40, &memory);
             let expr = match round % 3 { 0 => number(&mut random, 3), 1 => text(&mut random, 3), _ => tally(&mut random) };
+            let eval = TestSession::utc();
             let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
-                outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
+            let context = eval.context_with_scope(&scope);
             let expected: Vec<rtdb_value::error::Result<Value>> = (0..batch.len).map(|row| {
                 let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
                 rtdb_expr::evaluate(&expr, &schema, &values, &context)
@@ -2742,7 +2807,8 @@ mod tests {
         let memory = MemoryBudget::new(1 << 28);
         let schema = Schema::new((0..6).map(field).collect()).unwrap();
         let mut random = Random(0x0bad_cafe_dead_beef);
-        let context = rtdb_expr::EvalContext::default();
+        let eval = TestSession::utc();
+        let context = eval.context();
         let mut computed = 0;
         for _ in 0..300 {
             let batch = batch(&mut random, 40, &memory);
@@ -2856,7 +2922,8 @@ mod tests {
 
         let binary = call("octet_length", vec![Expr::Literal(Value::Binary(vec![0, 255]))]);
         assert!(Projection::bind(&binary, &schema).is_none());
-        assert_eq!(rtdb_expr::evaluate(&binary, &schema, &[], &rtdb_expr::EvalContext::default()).unwrap(), Value::I32(2));
+        let eval = TestSession::utc();
+        assert_eq!(rtdb_expr::evaluate(&binary, &schema, &[], &eval.context()).unwrap(), Value::I32(2));
     }
 
     #[test]
@@ -2913,7 +2980,8 @@ mod tests {
         let input_budget = MemoryBudget::new(1 << 20);
         let batch = ColumnBatch::settled(vec![Column::Selected(SelectedColumn::new(sources, rows))], len, input_budget.reserve(0).unwrap()).unwrap();
         let cast = Expr::Cast { expr: Box::new(input.expression()), target: CastTarget::Fixed(double.clone()) };
-        let context = rtdb_expr::EvalContext::default();
+        let eval = TestSession::utc();
+        let context = eval.context();
         let output_bound = len * size_of::<f64>() + PredicateSelection::bitmap_bound(len);
         let budget = MemoryBudget::new(output_bound);
         let Some(Column::Arrow { array, logical, .. }) = project(&cast, &schema, &batch, &budget).unwrap() else {
@@ -2972,7 +3040,8 @@ mod tests {
         ).unwrap();
         let output_bytes = len * size_of::<f64>() + PredicateSelection::bitmap_bound(len);
         let memory = MemoryBudget::new(output_bytes);
-        let context = rtdb_expr::EvalContext::default();
+        let eval = TestSession::utc();
+        let context = eval.context();
         for scale in [None, Some(Value::I32(1)), Some(Value::I64(-1))] {
             let args = std::iter::once(input.expression()).chain(scale.map(Expr::Literal)).collect();
             let expr = call("round", args);
@@ -3014,7 +3083,8 @@ mod tests {
         ).unwrap();
         let round = call("round", vec![input.expression(), Expr::Literal(Value::I64(400))]);
         let memory = MemoryBudget::new(1 << 20);
-        let context = rtdb_expr::EvalContext::default();
+        let eval = TestSession::utc();
+        let context = eval.context();
         let expected = rtdb_expr::evaluate(&round, &schema, &[Value::F32(1.0)], &context).unwrap_err();
         let reached = project(&round, &schema, &batch, &memory).err().expect("a finite cell overflows");
         assert_eq!(reached.code, expected.code);
@@ -3085,7 +3155,8 @@ mod tests {
 
         let expr = like(substring(), invalid());
         assert!(Predicate::bind(&expr, &schema).is_none());
-        let expected = rtdb_expr::evaluate(&expr, &schema, &[], &rtdb_expr::EvalContext::default()).unwrap_err();
+        let eval = TestSession::utc();
+        let expected = rtdb_expr::evaluate(&expr, &schema, &[], &eval.context()).unwrap_err();
         assert_eq!(expected.code, "xtdb/invalid-like-pattern");
     }
 
@@ -3156,7 +3227,8 @@ mod tests {
             columns[id] = Column::Arrow { field: Arc::new(rtdb_columnar::to_field("c", &logical).unwrap()), array, logical: Some(logical) };
         }
         let batch = ColumnBatch::settled(columns, rows, memory.reserve(0).unwrap()).unwrap();
-        let context = rtdb_expr::EvalContext::default();
+        let eval = TestSession::utc();
+        let context = eval.context();
         let evaluated = |expr: &Expr| -> Vec<rtdb_value::error::Result<Value>> { (0..rows).map(|row| {
             let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
             rtdb_expr::evaluate(expr, &schema, &values, &context)
@@ -3183,7 +3255,8 @@ mod tests {
 
     /// The predicate's truths over `batch`, as the row evaluator gives them.
     fn evaluated_truths(expr: &Expr, schema: &Schema, batch: &ColumnBatch) -> rtdb_value::error::Result<Vec<Option<bool>>> {
-        evaluated_truths_in(expr, schema, batch, &rtdb_expr::EvalContext::default())
+        let eval = TestSession::utc();
+        evaluated_truths_in(expr, schema, batch, &eval.context())
     }
 
     fn evaluated_truths_in(expr: &Expr, schema: &Schema, batch: &ColumnBatch, context: &rtdb_expr::EvalContext<'_>) -> rtdb_value::error::Result<Vec<Option<bool>>> {
@@ -3506,7 +3579,8 @@ mod tests {
             Expr::binary(BinaryOp::Divide, integer(1), number.expression()), integer(0));
         let predicate = Expr::binary(BinaryOp::Or,
             Expr::binary(BinaryOp::And, comparison.clone(), add.clone()), divide.clone());
-        let context = rtdb_expr::EvalContext::default();
+        let eval = TestSession::utc();
+        let context = eval.context();
         let first = [Value::F16(0x3c00), Value::I64(0)];
         let second = [Value::F16(0x3c00), Value::I64(i64::MAX)];
         let divide_by_zero = rtdb_expr::evaluate(&divide, &schema, &first, &context).unwrap_err();
@@ -3762,38 +3836,34 @@ mod tests {
         }
     }
 
-    fn session_context<'a>(session: Session<'a>) -> rtdb_expr::EvalContext<'a> {
-        rtdb_expr::EvalContext { timezone: session.timezone, current_time: session.current_time, ..rtdb_expr::EvalContext::default() }
-    }
-
     /// The kernel's truths for `expr` over `batch` in `session`, asserted to be the row evaluator's in that session.
-    fn session_truths(expr: &Expr, schema: &Schema, batch: &ColumnBatch, session: Session<'_>) -> Vec<Option<bool>> {
+    fn session_truths(expr: &Expr, schema: &Schema, batch: &ColumnBatch, session: &TestSession) -> Vec<Option<bool>> {
         let compiled = Predicate::bind(expr, schema).unwrap_or_else(|| panic!("{expr:?} binds at plan time"));
-        let actual = compiled.truth_in(batch, rtdb_expr::Parameters::Values(&[]), session).unwrap()
-            .unwrap_or_else(|| panic!("{expr:?} is a kernel in {}", session.timezone));
-        assert_eq!(actual, evaluated_truths_in(expr, schema, batch, &session_context(session)).unwrap(), "{expr:?} in {}", session.timezone);
+        let actual = compiled.truth_in(batch, rtdb_expr::Parameters::Values(&[]), &session.session, session.instant).unwrap()
+            .unwrap_or_else(|| panic!("{expr:?} is a kernel in {}", session.session.timezone_str()));
+        assert_eq!(actual, evaluated_truths_in(expr, schema, batch, &session.context()).unwrap(), "{expr:?} in {}", session.session.timezone_str());
         actual
     }
 
     /// The kernel's first error for `expr` over `batch` in `session`, asserted to be the row evaluator's first.
-    fn session_error(expr: &Expr, schema: &Schema, batch: &ColumnBatch, session: Session<'_>) -> rtdb_value::error::Anomaly {
+    fn session_error(expr: &Expr, schema: &Schema, batch: &ColumnBatch, session: &TestSession) -> rtdb_value::error::Anomaly {
         let compiled = Predicate::bind(expr, schema).unwrap_or_else(|| panic!("{expr:?} binds at plan time"));
-        let raised = compiled.truth_in(batch, rtdb_expr::Parameters::Values(&[]), session).err().unwrap_or_else(|| panic!("{expr:?} raises"));
-        let expected = evaluated_truths_in(expr, schema, batch, &session_context(session)).unwrap_err();
-        assert_eq!((&raised.code, &raised.message), (&expected.code, &expected.message), "{expr:?} in {}", session.timezone);
+        let raised = compiled.truth_in(batch, rtdb_expr::Parameters::Values(&[]), &session.session, session.instant).err().unwrap_or_else(|| panic!("{expr:?} raises"));
+        let expected = evaluated_truths_in(expr, schema, batch, &session.context()).unwrap_err();
+        assert_eq!((&raised.code, &raised.message), (&expected.code, &expected.message), "{expr:?} in {}", session.session.timezone_str());
         raised
     }
 
     /// Asserts the kernel's column for `expr` in `session` is the row evaluator's, cell by cell.
-    fn session_agrees(expr: &Expr, schema: &Schema, batch: &ColumnBatch, memory: &Arc<MemoryBudget>, session: Session<'_>) {
+    fn session_agrees(expr: &Expr, schema: &Schema, batch: &ColumnBatch, memory: &Arc<MemoryBudget>, session: &TestSession) {
         let projection = Projection::bind(expr, schema).unwrap_or_else(|| panic!("{expr:?} binds at plan time"));
-        let column = projection.column_in(batch, rtdb_expr::Parameters::Values(&[]), session, memory).unwrap()
-            .unwrap_or_else(|| panic!("{expr:?} is a kernel in {}", session.timezone));
-        let context = session_context(session);
+        let column = projection.column_in(batch, rtdb_expr::Parameters::Values(&[]), &session.session, session.instant, memory).unwrap()
+            .unwrap_or_else(|| panic!("{expr:?} is a kernel in {}", session.session.timezone_str()));
+        let context = session.context();
         for row in 0..batch.len {
             let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
             let expected = rtdb_expr::evaluate(expr, schema, &values, &context).unwrap();
-            assert_eq!(column.value(row).unwrap(), expected, "{expr:?} at row {row} in {}", session.timezone);
+            assert_eq!(column.value(row).unwrap(), expected, "{expr:?} at row {row} in {}", session.session.timezone_str());
         }
     }
 
@@ -3834,44 +3904,42 @@ mod tests {
         let date = |days: i32| Expr::Literal(Value::DateDay(days));
         let ops = [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq];
         for timezone in [NEW_YORK, "Europe/London", "UTC", "Asia/Kolkata"] {
-            let session = Session { timezone, current_time: Instant::default() };
+            let session = TestSession::new(timezone, Instant::default());
             for op in ops {
                 for zoned in [&ny, &utc] {
                     for other in [local_timestamp(FOLD_LOCAL), local_timestamp(1_704_067_200_000_000), local_timestamp(-1), date(19_723), date(-1),
                         local.expression(), days.expression()] {
-                        session_truths(&Expr::binary(op, zoned.expression(), other.clone()), &schema, &batch, session);
-                        session_truths(&Expr::binary(op, other, zoned.expression()), &schema, &batch, session);
+                        session_truths(&Expr::binary(op, zoned.expression(), other.clone()), &schema, &batch, &session);
+                        session_truths(&Expr::binary(op, other, zoned.expression()), &schema, &batch, &session);
                     }
                 }
-                session_truths(&Expr::binary(op, local.expression(), days.expression()), &schema, &batch, session);
-                session_truths(&Expr::binary(op, days.expression(), local_timestamp(0)), &schema, &batch, session);
+                session_truths(&Expr::binary(op, local.expression(), days.expression()), &schema, &batch, &session);
+                session_truths(&Expr::binary(op, days.expression(), local_timestamp(0)), &schema, &batch, &session);
             }
             for (operand, low, high) in [
                 (ny.expression(), date(19_723), local_timestamp(FOLD_LOCAL)),
                 (local.expression(), utc.expression(), ny.expression()),
                 (days.expression(), ny.expression(), local_timestamp(FOLD_LOCAL)),
             ] {
-                session_truths(&Expr::Between { operand: Box::new(operand), low: Box::new(low), high: Box::new(high), symmetric: false }, &schema, &batch, session);
+                session_truths(&Expr::Between { operand: Box::new(operand), low: Box::new(low), high: Box::new(high), symmetric: false }, &schema, &batch, &session);
             }
             let condition = Expr::binary(BinaryOp::GtEq, ny.expression(), local_timestamp(FOLD_LOCAL));
             let case = Expr::Case { branches: vec![(condition, Expr::Literal(Value::I64(1)))], otherwise: Box::new(Expr::Literal(Value::I64(0))) };
-            session_agrees(&case, &schema, &batch, &memory, session);
+            session_agrees(&case, &schema, &batch, &memory, &session);
         }
 
         // Both readings of New York's repeated 01:30 equal the local literal, which no single instant does.
-        let new_york = Session { timezone: NEW_YORK, current_time: Instant::default() };
-        assert_eq!(session_truths(&Expr::binary(BinaryOp::Eq, ny.expression(), local_timestamp(FOLD_LOCAL)), &schema, &batch, new_york),
+        let new_york = TestSession::new(NEW_YORK, Instant::default());
+        assert_eq!(session_truths(&Expr::binary(BinaryOp::Eq, ny.expression(), local_timestamp(FOLD_LOCAL)), &schema, &batch, &new_york),
             [Some(true), Some(true), None, Some(false), Some(false), Some(false), Some(false)]);
-        assert_eq!(session_truths(&Expr::binary(BinaryOp::GtEq, utc.expression(), date(19_723)), &schema, &batch, new_york),
+        assert_eq!(session_truths(&Expr::binary(BinaryOp::GtEq, utc.expression(), date(19_723)), &schema, &batch, &new_york),
             [Some(true), Some(true), None, Some(true), Some(false), Some(false), Some(false)]);
 
         // A zoned cell's wall-clock reading needs the session's zone; a date against a local timestamp doesn't.
         let needs_zone = Expr::binary(BinaryOp::Eq, ny.expression(), local_timestamp(FOLD_LOCAL));
         let compiled = Predicate::bind(&needs_zone, &schema).unwrap();
         assert_eq!(compiled.truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap(), None);
-        let unparsed = Session { timezone: "Not/A_Zone", current_time: Instant::default() };
-        assert_eq!(compiled.truth_in(&batch, rtdb_expr::Parameters::Values(&[]), unparsed).unwrap(), None);
-        assert!(evaluated_truths_in(&needs_zone, &schema, &batch, &session_context(unparsed)).is_err());
+        assert!(ZoneId::parse("Not/A_Zone").is_err());
         let local_date = Expr::binary(BinaryOp::Lt, days.expression(), local.expression());
         assert_eq!(Predicate::bind(&local_date, &schema).unwrap().truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap(),
             Some(evaluated_truths(&local_date, &schema, &batch).unwrap()));
@@ -3892,14 +3960,14 @@ mod tests {
             (local.clone(), Arc::new(TimestampMicrosecondArray::from(vec![Some(0), Some(0), Some(0), Some(0)]))),
             (days.clone(), Arc::new(Date32Array::from(vec![Some(0), Some(i32::MAX), Some(0), Some(i32::MIN)]))),
         ], &memory);
-        let session = Session { timezone: "Asia/Tokyo", current_time: Instant::default() };
+        let session = TestSession::new("Asia/Tokyo", Instant::default());
         // The midnight of the second row's date is past the microsecond range.
-        session_error(&Expr::binary(BinaryOp::Lt, days.expression(), local.expression()), &schema, &batch, session);
-        session_error(&Expr::binary(BinaryOp::Lt, local.expression(), days.expression()), &schema, &batch, session);
+        session_error(&Expr::binary(BinaryOp::Lt, days.expression(), local.expression()), &schema, &batch, &session);
+        session_error(&Expr::binary(BinaryOp::Lt, local.expression(), days.expression()), &schema, &batch, &session);
         // The third row's zoned cell has no wall-clock reading nine hours later.
-        session_error(&Expr::binary(BinaryOp::GtEq, zoned.expression(), local.expression()), &schema, &batch, session);
+        session_error(&Expr::binary(BinaryOp::GtEq, zoned.expression(), local.expression()), &schema, &batch, &session);
         session_error(&Expr::Between { operand: Box::new(local.expression()), low: Box::new(local_timestamp(i64::MIN)), high: Box::new(zoned.expression()), symmetric: false },
-            &schema, &batch, session);
+            &schema, &batch, &session);
     }
 
     #[test]
@@ -3909,20 +3977,20 @@ mod tests {
         let to_date = |field: &Field| Expr::Cast { expr: Box::new(field.expression()), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::DateDay)) };
         let date = |days: i32| Expr::Literal(Value::DateDay(days));
         for timezone in [NEW_YORK, "UTC", "Asia/Kolkata", "Pacific/Kiritimati"] {
-            let session = Session { timezone, current_time: Instant::default() };
+            let session = TestSession::new(timezone, Instant::default());
             for field in [&ny, &utc, &local] {
-                session_agrees(&to_date(field), &schema, &batch, &memory, session);
+                session_agrees(&to_date(field), &schema, &batch, &memory, &session);
                 for day in [-1, 0, 19_722, 19_723, 20_030] {
-                    session_truths(&Expr::binary(BinaryOp::Eq, to_date(field), date(day)), &schema, &batch, session);
-                    session_truths(&Expr::binary(BinaryOp::Lt, date(day), to_date(field)), &schema, &batch, session);
+                    session_truths(&Expr::binary(BinaryOp::Eq, to_date(field), date(day)), &schema, &batch, &session);
+                    session_truths(&Expr::binary(BinaryOp::Lt, date(day), to_date(field)), &schema, &batch, &session);
                 }
             }
         }
         // In New York the microsecond before the epoch falls on the epoch's eve, and 2024-01-01T05:00Z on that day.
-        let new_york = Session { timezone: NEW_YORK, current_time: Instant::default() };
-        assert_eq!(session_truths(&Expr::binary(BinaryOp::Eq, to_date(&ny), date(-1)), &schema, &batch, new_york),
+        let new_york = TestSession::new(NEW_YORK, Instant::default());
+        assert_eq!(session_truths(&Expr::binary(BinaryOp::Eq, to_date(&ny), date(-1)), &schema, &batch, &new_york),
             [Some(false), Some(false), None, Some(false), Some(false), Some(true), Some(false)]);
-        assert_eq!(session_truths(&Expr::binary(BinaryOp::Eq, to_date(&ny), date(19_723)), &schema, &batch, new_york),
+        assert_eq!(session_truths(&Expr::binary(BinaryOp::Eq, to_date(&ny), date(19_723)), &schema, &batch, &new_york),
             [Some(false), Some(false), None, Some(true), Some(false), Some(false), Some(false)]);
 
         // A local cell's day needs no zone; a zoned one's declines without the session.
@@ -3946,22 +4014,22 @@ mod tests {
         let current_date = clock("current_date", vec![], ScalarType::DateDay);
         let local_now = clock("localtimestamp", vec![], micros_type(None));
         for (timezone, at) in [(NEW_YORK, NEW_YEAR), ("UTC", FOLD[1] + 1), ("Asia/Kolkata", -1)] {
-            let session = Session { timezone, current_time: Instant::from(Timestamp(at)) };
+            let session = TestSession::new(timezone, Instant::from(Timestamp(at)));
             for op in [BinaryOp::Eq, BinaryOp::Lt, BinaryOp::GtEq] {
                 for (column, read) in [(&utc, &now), (&ny, &current_timestamp), (&local, &now), (&days, &current_date), (&local, &local_now), (&ny, &local_now)] {
-                    session_truths(&Expr::binary(op, column.expression(), read.clone()), &schema, &batch, session);
-                    session_truths(&Expr::binary(op, read.clone(), column.expression()), &schema, &batch, session);
+                    session_truths(&Expr::binary(op, column.expression(), read.clone()), &schema, &batch, &session);
+                    session_truths(&Expr::binary(op, read.clone(), column.expression()), &schema, &batch, &session);
                 }
             }
             let case = Expr::Case {
                 branches: vec![(Expr::binary(BinaryOp::Gt, utc.expression(), now.clone()), Expr::Literal(Value::I64(1)))],
                 otherwise: Box::new(Expr::Literal(Value::I64(0))),
             };
-            session_agrees(&case, &schema, &batch, &memory, session);
-            session_agrees(&Expr::Coalesce(vec![days.expression(), current_date.clone()]), &schema, &batch, &memory, session);
+            session_agrees(&case, &schema, &batch, &memory, &session);
+            session_agrees(&Expr::Coalesce(vec![days.expression(), current_date.clone()]), &schema, &batch, &memory, &session);
         }
-        let new_year = Session { timezone: NEW_YORK, current_time: Instant::from(Timestamp(NEW_YEAR)) };
-        assert_eq!(session_truths(&Expr::binary(BinaryOp::GtEq, utc.expression(), now.clone()), &schema, &batch, new_year),
+        let new_year = TestSession::new(NEW_YORK, Instant::from(Timestamp(NEW_YEAR)));
+        assert_eq!(session_truths(&Expr::binary(BinaryOp::GtEq, utc.expression(), now.clone()), &schema, &batch, &new_year),
             [Some(true), Some(true), None, Some(true), Some(false), Some(false), Some(false)]);
 
         // The planner casts CURRENT_TIMESTAMP to the session zone, a label the plan types as UTC; another session's label
@@ -3969,9 +4037,9 @@ mod tests {
         let session_zone = rtdb_plan::TemporalCast { kind: rtdb_plan::TemporalKind::TimestampZone(rtdb_plan::CastTimezone::Session), unit: TimeUnit::Microsecond, precision: None };
         let planned = Expr::Cast { expr: Box::new(current_timestamp), target: CastTarget::Temporal(session_zone) };
         let since = Expr::binary(BinaryOp::GtEq, utc.expression(), planned);
-        let in_utc = Session { timezone: "UTC", current_time: Instant::from(Timestamp(NEW_YEAR)) };
-        assert_eq!(session_truths(&since, &schema, &batch, in_utc), [Some(true), Some(true), None, Some(true), Some(false), Some(false), Some(false)]);
-        assert_eq!(Predicate::bind(&since, &schema).unwrap().truth_in(&batch, rtdb_expr::Parameters::Values(&[]), new_year).unwrap(), None);
+        let in_utc = TestSession::new("UTC", Instant::from(Timestamp(NEW_YEAR)));
+        assert_eq!(session_truths(&since, &schema, &batch, &in_utc), [Some(true), Some(true), None, Some(true), Some(false), Some(false), Some(false)]);
+        assert_eq!(Predicate::bind(&since, &schema).unwrap().truth_in(&batch, rtdb_expr::Parameters::Values(&[]), &new_year.session, new_year.instant).unwrap(), None);
 
         // Without a session there is no clock to read.
         let compiled = Predicate::bind(&Expr::binary(BinaryOp::Gt, utc.expression(), now), &schema).unwrap();
@@ -4002,35 +4070,35 @@ mod tests {
             single_field_interval("1", "HOUR"), single_field_interval("1", "DAY"), single_field_interval("1", "MONTH"),
             Expr::Literal(Value::IntervalMonthDayMicro { months: 0, days: -1, nanoseconds: 1_500 }), Expr::Literal(Value::IntervalYearMonth(13)),
         ];
-        let session = Session { timezone: NEW_YORK, current_time: Instant::from(Timestamp(NEW_YEAR)) };
+        let session = TestSession::new(NEW_YORK, Instant::from(Timestamp(NEW_YEAR)));
         for interval in &intervals {
             for column in [&ny, &utc, &local] {
                 let minus = Expr::binary(BinaryOp::Subtract, column.expression(), interval.clone());
                 let plus = Expr::binary(BinaryOp::Add, interval.clone(), column.expression());
                 for shifted in [&minus, &plus] {
                     assert_eq!(plain_scalar(&shifted.data_type()), plain_scalar(&column.data_type), "{shifted:?}");
-                    session_agrees(shifted, &schema, &batch, &memory, session);
+                    session_agrees(shifted, &schema, &batch, &memory, &session);
                     for op in [BinaryOp::Lt, BinaryOp::Eq, BinaryOp::GtEq] {
-                        session_truths(&Expr::binary(op, column.expression(), shifted.clone()), &schema, &batch, session);
+                        session_truths(&Expr::binary(op, column.expression(), shifted.clone()), &schema, &batch, &session);
                     }
                 }
                 let greatest = call("greatest", vec![column.expression(), minus.clone(), plus.clone()]);
-                session_agrees(&greatest, &schema, &batch, &memory, session);
+                session_agrees(&greatest, &schema, &batch, &memory, &session);
             }
             let since = Expr::binary(BinaryOp::Subtract, now.clone(), interval.clone());
             for column in [&ny, &utc] {
-                session_truths(&Expr::binary(BinaryOp::Gt, column.expression(), since.clone()), &schema, &batch, session);
+                session_truths(&Expr::binary(BinaryOp::Gt, column.expression(), since.clone()), &schema, &batch, &session);
                 let case = Expr::Case {
                     branches: vec![(Expr::binary(BinaryOp::GtEq, column.expression(), since.clone()), Expr::Literal(Value::I64(1)))],
                     otherwise: Box::new(Expr::Literal(Value::I64(0))),
                 };
-                session_agrees(&case, &schema, &batch, &memory, session);
+                session_agrees(&case, &schema, &batch, &memory, &session);
             }
             let instant = Expr::Literal(Value::Timestamp { value: NEW_YEAR, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
-            session_truths(&Expr::binary(BinaryOp::GtEq, utc.expression(), Expr::binary(BinaryOp::Subtract, instant, interval.clone())), &schema, &batch, session);
+            session_truths(&Expr::binary(BinaryOp::GtEq, utc.expression(), Expr::binary(BinaryOp::Subtract, instant, interval.clone())), &schema, &batch, &session);
         }
         assert_eq!(session_truths(&Expr::binary(BinaryOp::Gt, utc.expression(), Expr::binary(BinaryOp::Subtract, now.clone(), single_field_interval("1", "HOUR"))),
-            &schema, &batch, session), [Some(true), Some(false), Some(false), Some(true), None, Some(true), Some(false)]);
+            &schema, &batch, &session), [Some(true), Some(false), Some(false), Some(true), None, Some(true), Some(false)]);
 
         // The shift needs no session; the clock it shifts does.
         let shifted = Expr::binary(BinaryOp::Gt, utc.expression(), Expr::binary(BinaryOp::Subtract, utc.expression(), single_field_interval("1", "DAY")));
@@ -4058,18 +4126,18 @@ mod tests {
         let (schema, batch) = arrow_batch(vec![
             (zoned.clone(), Arc::new(TimestampMicrosecondArray::from(vec![Some(0), None, Some(i64::MAX - 1), Some(i64::MIN)]).with_timezone("Europe/London")) as ArrayRef),
         ], &memory);
-        let session = Session { timezone: "UTC", current_time: Instant::default() };
+        let session = TestSession::utc();
         for offset in [
             single_field_interval("1", "HOUR"), single_field_interval("1", "DAY"), Expr::Literal(Value::IntervalYearMonth(1)),
             Expr::DurationLiteral(rtdb_value::temporal_text::DurationLiteral::parse("PT1S").unwrap()),
         ] {
             let shifted = Expr::binary(BinaryOp::Add, zoned.expression(), offset);
-            session_error(&Expr::binary(BinaryOp::Gt, shifted.clone(), zoned.expression()), &schema, &batch, session);
-            let raised = Projection::bind(&shifted, &schema).unwrap().column_in(&batch, rtdb_expr::Parameters::Values(&[]), session, &memory)
+            session_error(&Expr::binary(BinaryOp::Gt, shifted.clone(), zoned.expression()), &schema, &batch, &session);
+            let raised = Projection::bind(&shifted, &schema).unwrap().column_in(&batch, rtdb_expr::Parameters::Values(&[]), &session.session, session.instant, &memory)
                 .err().unwrap_or_else(|| panic!("{shifted:?} overflows"));
             let expected = (0..batch.len).find_map(|row| {
                 let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
-                rtdb_expr::evaluate(&shifted, &schema, &values, &session_context(session)).err()
+                rtdb_expr::evaluate(&shifted, &schema, &values, &session.context()).err()
             }).unwrap();
             assert_eq!((raised.code, raised.message), (expected.code, expected.message), "{shifted:?}");
         }
@@ -4084,7 +4152,7 @@ mod tests {
         let shifted = Expr::binary(BinaryOp::Add, source.expression(),
             Expr::DurationLiteral(rtdb_value::temporal_text::DurationLiteral::parse("PT1S").unwrap()));
         let predicate = Expr::binary(BinaryOp::Gt, shifted, boundary.expression());
-        let session = Session { timezone: "UTC", current_time: Instant::default() };
+        let session = TestSession::utc();
         let batch = |reaches_rescale: bool, reaches_shift: bool| {
             let ticks = arrow_array::TimestampMillisecondArray::from(vec![i64::MAX, -1, 0, i64::MAX / 1_000])
                 .with_timezone("Europe/London");
@@ -4096,10 +4164,10 @@ mod tests {
             ], &memory)
         };
         let (schema, masked) = batch(false, false);
-        assert_eq!(session_truths(&predicate, &schema, &masked, session), [None, Some(true), None, None]);
+        assert_eq!(session_truths(&predicate, &schema, &masked, &session), [None, Some(true), None, None]);
         for (reaches_rescale, reaches_shift) in [(true, false), (false, true)] {
             let (schema, failure) = batch(reaches_rescale, reaches_shift);
-            assert_eq!(session_error(&predicate, &schema, &failure, session).code, "xtdb.expression/overflow-error");
+            assert_eq!(session_error(&predicate, &schema, &failure, &session).code, "xtdb.expression/overflow-error");
         }
     }
 
@@ -4138,7 +4206,8 @@ mod tests {
     fn agrees_with_the_evaluator(expr: &Expr, schema: &Schema, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) {
         assert!(Projection::bind(expr, schema).is_some(), "{expr:?} binds at plan time");
         let Some(column) = project(expr, schema, batch, memory).unwrap() else { panic!("{expr:?} is a kernel") };
-        let context = rtdb_expr::EvalContext::default();
+        let eval = TestSession::utc();
+        let context = eval.context();
         for row in 0..batch.len {
             let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
             let expected = rtdb_expr::evaluate(expr, schema, &values, &context).unwrap();
@@ -4164,7 +4233,8 @@ mod tests {
 
         let minimum: ArrayRef = Arc::new(Int32Array::from(vec![Some(1), None, Some(i32::MIN)]));
         let (schema, batch) = arrow_batch(vec![(int4.clone(), minimum)], &memory);
-        let context = rtdb_expr::EvalContext::default();
+        let eval = TestSession::utc();
+        let context = eval.context();
         let expected = rtdb_expr::evaluate(&abs, &schema, &[Value::I32(i32::MIN)], &context).unwrap_err();
         let raised = project(&abs, &schema, &batch, &memory).err().expect("ABS of the int4 minimum overflows");
         assert_eq!(raised.code, expected.code);
@@ -4212,7 +4282,8 @@ mod tests {
             assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays F32 and on the row path");
         }
 
-        let context = rtdb_expr::EvalContext::default();
+        let eval = TestSession::utc();
+        let context = eval.context();
         let overflowing = Expr::binary(BinaryOp::Multiply, small.expression(), Expr::Literal(Value::I32(i32::MAX)));
         let expected = rtdb_expr::evaluate(&overflowing, &schema, &[Value::I16(-3), Value::Null, Value::Null], &context).unwrap_err();
         let raised = project(&overflowing, &schema, &batch, &memory).err().expect("an int4 product of a smallint overflows");
@@ -4264,7 +4335,8 @@ mod tests {
             agrees_with_the_evaluator(expr, &schema, &batch, &memory);
         }
 
-        let context = rtdb_expr::EvalContext::default();
+        let eval = TestSession::utc();
+        let context = eval.context();
         let unguarded = Expr::binary(BinaryOp::Divide, a.clone(), b.clone());
         assert!(Projection::bind(&unguarded, &schema).is_some());
         let values: Vec<Value> = batch.columns.iter().map(|column| column.value(5).unwrap()).collect();
@@ -4374,7 +4446,8 @@ mod tests {
         let (_, wide) = batch_of(vec![Some(1e18), Some(-9.2e18), None, Some(-9_223_372_036_854_775_808.0)]);
         agrees_with_the_evaluator(&cast(x.clone(), ScalarType::I64), &schema, &wide, &memory);
 
-        let context = rtdb_expr::EvalContext::default();
+        let eval = TestSession::utc();
+        let context = eval.context();
         let failing = [
             (ScalarType::I32, f64::INFINITY, f64::NAN),
             (ScalarType::I32, f64::NEG_INFINITY, 1.0),
@@ -4443,7 +4516,8 @@ mod tests {
         let prepared_only = Expr::unary(UnaryOp::IsNull, Expr::Case { branches: vec![(is_true(flag), unread)], otherwise: Box::new(Expr::Literal(Value::I64(2))) });
         assert!(Projection::bind(&prepared_only, &schema).is_none(), "IS NULL leaves the taken division to the row evaluator, which doesn't compute it");
         let values: Vec<Value> = batch.columns.iter().map(|column| column.value(0).unwrap()).collect();
-        assert_eq!(rtdb_expr::evaluate(&prepared_only, &schema, &values, &rtdb_expr::EvalContext::default()).unwrap(), Value::Bool(false));
+        let eval = TestSession::utc();
+        assert_eq!(rtdb_expr::evaluate(&prepared_only, &schema, &values, &eval.context()).unwrap(), Value::Bool(false));
     }
 
     #[test]
@@ -4560,7 +4634,8 @@ mod tests {
         assert!(matches!(operand.kind, Kind::Cast(_)));
         assert_eq!(candidates.len(), 3);
         for timezone in [NEW_YORK, "UTC"] {
-            session_agrees(&expression, &schema, &batch, &memory, Session { timezone, current_time: Instant::default() });
+            let session = TestSession::new(timezone, Instant::default());
+            session_agrees(&expression, &schema, &batch, &memory, &session);
         }
     }
 

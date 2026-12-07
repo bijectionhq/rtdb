@@ -20,7 +20,7 @@ fn equal_cells<'a>(left: EvalValue<'a>,right: EvalValue<'a>,strict: bool,frame: 
     boxed(async move {
         if strict {
             if let (EvalValue::Scalar(a),EvalValue::Scalar(b)) = (&left,&right) {
-                return crate::compare::strict_eq_scoped(a,b,frame.context.allocation).map(Some);
+                return crate::compare::strict_eq_scoped(a,b,Some(frame.context.allocation())).map(Some);
             }
         }
         if is_null(&left) || is_null(&right) {
@@ -28,7 +28,7 @@ fn equal_cells<'a>(left: EvalValue<'a>,right: EvalValue<'a>,strict: bool,frame: 
         }
         match (&left,&right) {
             (EvalValue::Scalar(a),EvalValue::Scalar(b)) => {
-                crate::compare::sql_eq_scoped(a,b,frame.context.timezone, frame.context.allocation)
+                crate::compare::sql_eq_scoped(a,b,frame.context.timezone_str(), Some(frame.context.allocation()))
             },
             (EvalValue::List(a,_),EvalValue::List(b,_)) if a == b && *a != Kind::Set => {
                 let size = len(&left)?;
@@ -74,7 +74,7 @@ fn equal_cells<'a>(left: EvalValue<'a>,right: EvalValue<'a>,strict: bool,frame: 
             (EvalValue::List(Kind::Set,_),EvalValue::List(Kind::Set,_)) => {
                 let a = materialize(left,frame)?.await?;
                 let b = materialize(right,frame)?.await?;
-                crate::compare::sql_eq_value(&a,&b,frame.context.timezone, frame.context.allocation)
+                crate::compare::sql_eq_value(&a,&b,frame.context.timezone_str(), Some(frame.context.allocation()))
             }
             _ => Ok(Some(false)),
         }
@@ -87,7 +87,7 @@ pub(super) fn order<'a>(left: EvalValue<'a>,right: EvalValue<'a>,frame: &'a Eval
             (true,true) => return Ok(Ordering::Equal),(true,false) => return Ok(Ordering::Greater),(false,true) => return Ok(Ordering::Less),_ => (),
         }
         match (&left,&right) {
-            (EvalValue::Scalar(a),EvalValue::Scalar(b)) => crate::compare::predicate_order(a,b,frame.context.timezone),
+            (EvalValue::Scalar(a),EvalValue::Scalar(b)) => crate::compare::predicate_order(a,b,frame.context.timezone_str()),
             (EvalValue::List(a,_),EvalValue::List(b,_)) if a == b && *a != Kind::Set => {
                 let (a,b) = (len(&left)?,len(&right)?);
                 if let Some((left, left_offset, _)) = borrowed_vector(&left).and_then(crate::vector::VectorInput::float_cells)
@@ -141,7 +141,8 @@ mod tests {
     #[tokio::test]
     async fn strict_set_reader_aliases_compare_by_identity_without_reading_children() {
         let schema = Schema::default();
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let frame = EvaluationFrame { schema: &schema, row: ExpressionRow::Values(&[]), context: &context, asynchronous: false, replacements: None };
         let set = make_list(Kind::Set, ListReader::Values(vec![Value::Transit(vec![0xff])]), &frame).unwrap();
         let alias = clone_value(&set, &frame).unwrap();

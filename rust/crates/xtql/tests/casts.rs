@@ -1,6 +1,8 @@
+mod common;
+
 use rtdb_value::ordered::StructFields;
 use std::collections::BTreeSet;
-use rtdb_expr::{EvalContext, evaluate};
+use rtdb_expr::evaluate;
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType as T, ScalarType as S}, error::Result, value::Value as V};
 use rtdb_xtql::{CompileOptions};
@@ -18,7 +20,7 @@ fn project(expression: &str) -> (T, V) {
     let Statement::Query(relation) = compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap().statement else { panic!("Expected query") };
     let RelationNode::Project { input, expressions } = relation.node() else { panic!("Expected projection") };
     let expression = &expressions[0].expr;
-    (expression.data_type(), evaluate(expression, input.schema(), &[], &EvalContext::default()).unwrap())
+    (expression.data_type(), evaluate(expression, input.schema(), &[], &common::TestEnv::utc().eval()).unwrap())
 }
 
 #[test]
@@ -70,7 +72,7 @@ fn session_timestamp_alias_binds_xtql_schema_to_compile_options() {
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
     let expected = V::Timestamp { value: 0,unit: rtdb_value::logical::TimeUnit::Microsecond,timezone: Some("Europe/Paris".into()) };
     assert_eq!(expressions[0].expr.data_type(),expected.logical_type());
-    assert_eq!(evaluate(&expressions[0].expr,input.schema(),&[],&EvalContext { timezone: "Europe/Paris",..Default::default() }).unwrap(),expected);
+    assert_eq!(evaluate(&expressions[0].expr,input.schema(),&[],&common::TestEnv::in_timezone("Europe/Paris").eval()).unwrap(),expected);
 }
 
 #[test]
@@ -112,7 +114,7 @@ fn temporal_codegen_and_generated_calls_preserve_distinct_numeric_coercions() {
         let Statement::Query(relation) = compile(&source,&EmptyCatalog,&CompileOptions::default()).unwrap().statement else { panic!() };
         let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
         assert_eq!(expressions[0].expr.data_type(),T::Scalar(S::Duration(U::Nanosecond)));
-        assert!(evaluate(&expressions[0].expr,input.schema(),&[],&EvalContext::default()).is_err());
+        assert!(evaluate(&expressions[0].expr,input.schema(),&[],&common::TestEnv::utc().eval()).is_err());
         assert_eq!(project(&format!("(cast \"3\" #xt/type [:interval :year-month] {{:start-field \"DAY\" :leading-precision {precision}}})")).1,
             V::IntervalMonthDayMicro { months: 0,days: 3,nanoseconds: 0 });
     }
@@ -142,10 +144,13 @@ fn untyped_parameters_defer_option_checks_until_runtime_source_selection() {
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
     let expression = &expressions[0].expr;
     assert_eq!(expression.data_type(),T::Null);
+    let env = common::TestEnv::utc();
     for value in [V::Null,V::Duration { value: 123,unit: U::Nanosecond }] {
-        assert_eq!(evaluate(expression,input.schema(),&[],&EvalContext { parameters: rtdb_expr::Parameters::Values(&[value.clone()]),..Default::default() }).unwrap(),value);
+        let params = [value.clone()];
+        assert_eq!(evaluate(expression,input.schema(),&[],&env.eval().with_parameters(rtdb_expr::Parameters::Values(&params))).unwrap(),value);
     }
-    assert!(evaluate(expression,input.schema(),&[],&EvalContext { parameters: rtdb_expr::Parameters::Values(&[V::Utf8("PT1S".into())]),..Default::default() }).is_err());
+    let params = [V::Utf8("PT1S".into())];
+    assert!(evaluate(expression,input.schema(),&[],&env.eval().with_parameters(rtdb_expr::Parameters::Values(&params))).is_err());
 }
 
 #[test]
@@ -167,7 +172,9 @@ fn source_family_and_precision_errors_follow_codegen_consumption_order() {
         assert_eq!((planned.category, planned.code.as_str()), (category, code), "{expression}");
         let Statement::Query(relation) = compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap().statement else { panic!() };
         let RelationNode::Project { input, expressions } = relation.node() else { panic!() };
-        let evaluated = evaluate(&expressions[0].expr, input.schema(), &[], &EvalContext { parameters: rtdb_expr::Parameters::Values(&[value]), ..Default::default() }).unwrap_err();
+        let env = common::TestEnv::utc();
+        let params = [value];
+        let evaluated = evaluate(&expressions[0].expr, input.schema(), &[], &env.eval().with_parameters(rtdb_expr::Parameters::Values(&params))).unwrap_err();
         assert_eq!((evaluated.category, evaluated.code.as_str()), (category, code), "{expression}");
     }
 }
@@ -247,8 +254,10 @@ fn unchecked_parameter_types_validate_encoded_identity_targets_at_evaluation() {
     let Statement::Query(relation) = compile(source, &EmptyCatalog, &CompileOptions::default()).unwrap().statement else { panic!("Expected query") };
     let RelationNode::Project { input, expressions } = relation.node() else { panic!("Expected projection") };
     let expression = &expressions[0].expr;
+    let env = common::TestEnv::utc();
     for (value, expected) in [(V::I64(1), Some(V::Bool(true))), (V::Null, Some(V::Null)), (V::Bool(true), None)] {
-        let result = evaluate(expression, input.schema(), &[], &EvalContext { parameters: rtdb_expr::Parameters::Values(&[value]), ..Default::default() });
+        let params = [value];
+        let result = evaluate(expression, input.schema(), &[], &env.eval().with_parameters(rtdb_expr::Parameters::Values(&params)));
         match expected { Some(expected) => assert_eq!(result.unwrap(), expected), None => assert_eq!(result.unwrap_err().code, "xtdb.expression/cast-error") }
     }
 }
@@ -323,11 +332,11 @@ fn decimal_inference_keeps_32_and_64_digit_classes_and_signed_cast_metadata() {
         let Statement::Query(relation) = compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap().statement else { panic!("Expected query") };
         let RelationNode::Project { input, expressions } = relation.node() else { panic!("Expected projection") };
         assert_eq!(expressions[0].expr.data_type(), T::Scalar(S::Decimal { precision, scale: 0, bit_width: 128 }));
-        assert!(evaluate(&expressions[0].expr, input.schema(), &[], &EvalContext::default()).is_err());
+        assert!(evaluate(&expressions[0].expr, input.schema(), &[], &common::TestEnv::utc().eval()).is_err());
         let null_source = source.replace("(cast 0 ", "(cast nil ");
         let Statement::Query(relation) = compile(&null_source, &EmptyCatalog, &CompileOptions::default()).unwrap().statement else { panic!("Expected query") };
         let RelationNode::Project { input, expressions } = relation.node() else { panic!("Expected projection") };
-        assert_eq!(evaluate(&expressions[0].expr, input.schema(), &[], &EvalContext::default()).unwrap(), V::Null);
+        assert_eq!(evaluate(&expressions[0].expr, input.schema(), &[], &common::TestEnv::utc().eval()).unwrap(), V::Null);
     }
 }
 

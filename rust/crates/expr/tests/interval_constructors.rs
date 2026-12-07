@@ -1,4 +1,6 @@
-use rtdb_expr::{EvalContext,evaluate,scalar_call};
+mod common;
+
+use rtdb_expr::{evaluate,scalar_call};
 use rtdb_plan::{BinaryOp,Expr,Schema};
 use rtdb_value::{logical::{IntervalUnit, LogicalType as L, ScalarType as S}, value::Value as V};
 
@@ -7,7 +9,7 @@ fn text(value: &str) -> Expr { lit(V::Utf8(value.into())) }
 fn int(value: i64) -> Expr { lit(V::I64(value)) }
 fn division() -> Expr { Expr::binary(BinaryOp::Divide,int(1),int(0)) }
 fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::Call { return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(),name: name.into(),args } }
-fn run(expression: &Expr) -> rtdb_value::error::Result<V> { evaluate(expression,&Schema::default(),&[],&EvalContext::default()) }
+fn run(expression: &Expr) -> rtdb_value::error::Result<V> { evaluate(expression,&Schema::default(),&[],&common::TestEnv::utc().eval()) }
 fn single(value: Expr,unit: &str,fraction: Expr) -> Expr { call("single_field_interval",vec![value,text(unit),int(2),fraction]) }
 
 #[test]
@@ -80,7 +82,7 @@ fn multi_field_metadata_and_arithmetic_keep_reference_precision_and_overflow_ord
 
 #[test]
 fn direct_scalar_consumption_validates_arity_types_and_metadata() {
-    assert_eq!(scalar_call("single_field_interval",&[V::I64(1),V::Utf8("DAY".into()),V::I64(0),V::I64(6)],&EvalContext::default()).unwrap_err().code,"xtdb.expression/invalid-interval-precision");
-    assert!(scalar_call("multi_field_interval",&[],&EvalContext::default()).is_err());
-    assert_eq!(scalar_call("single-field-interval",&[V::I64(1),V::Utf8("DAY".into()),V::I64(2),V::I64(99)],&EvalContext::default()).unwrap(),V::IntervalMonthDayMicro { months: 0,days: 1,nanoseconds: 0 });
+    assert_eq!(scalar_call("single_field_interval",&[V::I64(1),V::Utf8("DAY".into()),V::I64(0),V::I64(6)],&common::TestEnv::utc().eval()).unwrap_err().code,"xtdb.expression/invalid-interval-precision");
+    assert!(scalar_call("multi_field_interval",&[],&common::TestEnv::utc().eval()).is_err());
+    assert_eq!(scalar_call("single-field-interval",&[V::I64(1),V::Utf8("DAY".into()),V::I64(2),V::I64(99)],&common::TestEnv::utc().eval()).unwrap(),V::IntervalMonthDayMicro { months: 0,days: 1,nanoseconds: 0 });
 }

@@ -169,8 +169,7 @@ pub fn cast_integers(values: &Int64Array, target: &ScalarType, selection: Select
     Ok(cells(values, selection, |row| {
         let value = values.value(row);
         if rtdb_value::numeric::integer_cell(i128::from(value), target).is_ok() { return Ok(value); }
-        let cast = CastTarget::Fixed(LogicalType::Scalar(target.clone()));
-        let cell = crate::pg_catalog::cast(&Value::I64(value), &cast, &crate::EvalContext::default())?;
+        let cell = crate::cast::cast(&Value::I64(value), &LogicalType::Scalar(target.clone()), "UTC")?;
         rtdb_value::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
     })?.into())
 }
@@ -181,8 +180,7 @@ pub fn cast_doubles(values: &Float64Array, target: &ScalarType, selection: Selec
     Ok(cells(values, selection, |row| {
         let value = values.value(row);
         if let Ok(integer) = rtdb_value::numeric::float_integer(value) && rtdb_value::numeric::integer_cell(integer, target).is_ok() { return Ok(integer as i64); }
-        let cast = CastTarget::Fixed(LogicalType::Scalar(target.clone()));
-        let cell = crate::pg_catalog::cast(&Value::F64(value), &cast, &crate::EvalContext::default())?;
+        let cell = crate::cast::cast(&Value::F64(value), &LogicalType::Scalar(target.clone()), "UTC")?;
         rtdb_value::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
     })?.into())
 }
@@ -436,7 +434,8 @@ mod tests {
 
     /// Each cell's scalar evaluation, or the first failing cell's error in row order.
     fn scalar(expr: &Expr, schema: &Schema, cells: impl Iterator<Item = Value>) -> Result<Vec<Value>> {
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         cells.map(|cell| evaluate(expr, schema, &[cell], &context)).collect()
     }
 
@@ -564,7 +563,8 @@ mod tests {
         let pairs: Vec<(Option<i64>, Option<i64>)> = EDGES.iter().flat_map(|left| EDGES.iter().map(move |right| (*left, *right))).collect();
         let (left, right): (Vec<_>, Vec<_>) = pairs.iter().copied().unzip();
         let (left, right) = (Int64Array::from(left), Int64Array::from(right));
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let int64s = |array: Int64Array| array.iter().map(|cell| cell.map_or(Value::Null, Value::I64)).collect::<Vec<_>>();
         for op in [BinaryOp::Add, BinaryOp::Subtract, BinaryOp::Multiply, BinaryOp::Divide, BinaryOp::Modulo] {
             let expr = Expr::binary(op, column(0), column(1));
@@ -592,7 +592,8 @@ mod tests {
     fn float_arithmetic_agrees_with_the_scalar_evaluator_bit_for_bit() {
         let edges = [None, Some(0.0), Some(-0.0), Some(1.5), Some(-2.0), Some(f64::INFINITY), Some(f64::NAN), Some(1e308), Some(3.0)];
         let (schema, column) = single(ScalarType::F64);
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         for op in [BinaryOp::Add, BinaryOp::Subtract, BinaryOp::Multiply, BinaryOp::Divide, BinaryOp::Modulo] {
             for a in edges {
                 for b in edges {

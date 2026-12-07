@@ -1,21 +1,25 @@
-use rtdb_expr::{EvalContext,query_clock_instant,scalar_call};
+mod common;
+
+use rtdb_expr::{query_clock_instant,scalar_call};
 use rtdb_value::instant_text::Instant;
 use rtdb_value::{logical::TimeUnit as U, timestamp::Timestamp, value::Value as V};
 
 #[test]
 fn exact_query_clock_drives_all_temporal_precisions_without_microsecond_roundtrip() {
     let clock = Instant::new(1,123_456_789).unwrap();
-    let context = EvalContext { current_time: clock,timezone: "+01:00",..Default::default() };
+    let env = common::TestEnv::in_timezone("+01:00").with_instant(clock);
+    let context = env.eval();
     for (precision,unit,expected) in [(0,U::Second,1),(1,U::Millisecond,1100),(2,U::Millisecond,1120),(3,U::Millisecond,1123),(4,U::Microsecond,1_123_400),(5,U::Microsecond,1_123_450),(6,U::Microsecond,1_123_456),(7,U::Nanosecond,1_123_456_700),(8,U::Nanosecond,1_123_456_780),(9,U::Nanosecond,1_123_456_789)] {
         assert_eq!(scalar_call("current_timestamp",&[V::I64(precision)],&context).unwrap(),V::Timestamp { value: expected,unit,timezone: Some("UTC".into()) });
         assert_eq!(scalar_call("local_timestamp",&[V::I64(precision)],&context).unwrap(),V::Timestamp { value: expected+3600*unit.units_per_second(),unit,timezone: None });
         assert_eq!(scalar_call("current_time",&[V::I64(precision)],&context).unwrap(),V::Time { value: expected,unit,bit_width: if precision<=3 {32}else{64} });
         assert_eq!(scalar_call("local_time",&[V::I64(precision)],&context).unwrap(),V::Time { value: expected+3600*unit.units_per_second(),unit,bit_width: if precision<=3 {32}else{64} });
     }
-    let context = EvalContext { current_time: Instant::new(-1,999_999_999).unwrap(),..Default::default() };
+    let env = common::TestEnv::utc().with_instant(Instant::new(-1,999_999_999).unwrap());
+    let context = env.eval();
     assert_eq!(scalar_call("current_timestamp",&[V::I64(9)],&context).unwrap(),V::Timestamp { value: -1,unit: U::Nanosecond,timezone: Some("UTC".into()) });
     assert_eq!(scalar_call("current_time",&[V::I64(9)],&context).unwrap(),V::Time { value: 86_399_999_999_999,unit: U::Nanosecond,bit_width: 64 });
-    assert_eq!(context.current_time.as_micros().unwrap(),Timestamp(-1));
+    assert_eq!(context.current_time().unwrap().as_micros().unwrap(),Timestamp(-1));
 }
 
 #[test]

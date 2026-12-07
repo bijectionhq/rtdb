@@ -16,7 +16,6 @@ fn context(cancellation: &CancellationToken, spill_limit_bytes: u64) -> Arc<Quer
 }
 
 async fn query_at(context: Arc<QueryContext>, sql: &str, arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
-    rtdb_session::install_expression_effects();
     let result = async {
         let options = PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, value.logical_type())).collect(), ..Default::default() };
         let Statement::Query(relation) = prepare(sql, &context.catalog, &options)?.statement else { panic!("query") };
@@ -35,6 +34,11 @@ async fn query_at(context: Arc<QueryContext>, sql: &str, arguments: Vec<V>) -> R
     result
 }
 async fn query(sql: &str, arguments: Vec<V>) -> Result<Vec<Vec<V>>> { query_at(context(&CancellationToken::new(), 1 << 27), sql, arguments).await }
+async fn query_with(sql: &str, arguments: Vec<V>, effects: &rtdb_effects::Effects) -> Result<Vec<Vec<V>>> {
+    let ctx = context(&CancellationToken::new(), 1 << 27)
+        .with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
+    query_at(ctx, sql, arguments).await
+}
 
 #[tokio::test]
 async fn in_list_marks_keep_matches_unknowns_negation_and_correlated_rows() {
@@ -47,33 +51,47 @@ async fn in_list_marks_keep_matches_unknowns_negation_and_correlated_rows() {
     assert_eq!(query("SELECT DATE '2020-01-01' IN ('2020-01-01','a','b','c','d','e','f','g'),DATE '2020-01-01' IN ('2020-01-01','a','b','c','d','e','f','g','h')", vec![]).await.unwrap(), [vec![V::Bool(true),V::Bool(false)]]);
 }
 
-#[tokio::test(start_paused = true)]
-async fn relation_lists_construct_every_candidate_once_before_comparisons() {
-    let start = tokio::time::Instant::now();
-    assert_eq!(query("SELECT 1 IN (1,2,3,4,5,6,7,COALESCE(NULLIF(PG_SLEEP(1.0),NULL),8))", vec![]).await.unwrap(), [vec![V::Bool(true)]]);
-    assert_eq!(tokio::time::Instant::now(), start);
-    assert_eq!(query("SELECT x IN (1,2,3,4,5,6,7,8,COALESCE(NULLIF(PG_SLEEP(1.0),NULL),9)) FROM (VALUES (1),(2)) t(x)", vec![]).await.unwrap(), [vec![V::Bool(true)],vec![V::Bool(true)]]);
-    assert_eq!(tokio::time::Instant::now() - start, Duration::from_secs(1));
-    assert_eq!(query("SELECT x IN (x,2,3,4,5,6,7,8,COALESCE(NULLIF(PG_SLEEP(1.0),NULL),9)) FROM (VALUES (1),(2)) t(x)", vec![]).await.unwrap(), [vec![V::Bool(true)],vec![V::Bool(true)]]);
-    assert_eq!(tokio::time::Instant::now() - start, Duration::from_secs(3));
-    for sql in ["SELECT 1 IN (1,2,3,4,5,6,7,8,1/0)", "SELECT NULL IN (1,2,3,4,5,6,7,8,1/0)"] {
-        assert_eq!(query(sql, vec![]).await.unwrap_err().code, "xtdb.expression/division-by-zero");
-    }
+#[test]
+fn relation_lists_construct_every_candidate_once_before_comparisons() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let start = effects.monotonic().now();
+        assert_eq!(query_with("SELECT 1 IN (1,2,3,4,5,6,7,COALESCE(NULLIF(PG_SLEEP(1.0),NULL),8))", vec![], &effects).await.unwrap(), [vec![V::Bool(true)]]);
+        assert_eq!(effects.monotonic().now(), start);
+        assert_eq!(query_with("SELECT x IN (1,2,3,4,5,6,7,8,COALESCE(NULLIF(PG_SLEEP(1.0),NULL),9)) FROM (VALUES (1),(2)) t(x)", vec![], &effects).await.unwrap(), [vec![V::Bool(true)],vec![V::Bool(true)]]);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start), Duration::from_secs(1));
+        assert_eq!(query_with("SELECT x IN (x,2,3,4,5,6,7,8,COALESCE(NULLIF(PG_SLEEP(1.0),NULL),9)) FROM (VALUES (1),(2)) t(x)", vec![], &effects).await.unwrap(), [vec![V::Bool(true)],vec![V::Bool(true)]]);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start), Duration::from_secs(3));
+        for sql in ["SELECT 1 IN (1,2,3,4,5,6,7,8,1/0)", "SELECT NULL IN (1,2,3,4,5,6,7,8,1/0)"] {
+            assert_eq!(query_with(sql, vec![], &effects).await.unwrap_err().code, "xtdb.expression/division-by-zero");
+        }
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn short_list_equality_selects_continuations_before_demanding_payloads() {
-    let start = tokio::time::Instant::now();
-    for sql in [
-        "SELECT (1/0) IN (NULL)",
-        "SELECT NULL IN (1/0)",
-        "SELECT NULL IN (CASE WHEN 1/0=0 THEN 1 ELSE 2 END)",
-        "SELECT PG_SLEEP(60.0) IN (NULL)",
-    ] { assert_eq!(query(sql, vec![]).await.unwrap(), [vec![V::Null]], "{sql}"); }
-    assert_eq!(tokio::time::Instant::now(), start);
-    let cast_error = query("SELECT CAST('bad' AS BIGINT)", vec![]).await.unwrap_err().code;
-    assert_eq!(query("SELECT (1/0) IN (CASE WHEN CAST('bad' AS BIGINT)=0 THEN 1 ELSE 2 END)", vec![]).await.unwrap_err().code, cast_error);
-    assert_eq!(query("SELECT (CASE WHEN TRUE THEN 1/0 ELSE NULL END) IN (NULL)", vec![]).await.unwrap_err().code, "xtdb.expression/division-by-zero");
+#[test]
+fn short_list_equality_selects_continuations_before_demanding_payloads() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(2),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let start = effects.monotonic().now();
+        for sql in [
+            "SELECT (1/0) IN (NULL)",
+            "SELECT NULL IN (1/0)",
+            "SELECT NULL IN (CASE WHEN 1/0=0 THEN 1 ELSE 2 END)",
+            "SELECT PG_SLEEP(60.0) IN (NULL)",
+        ] { assert_eq!(query_with(sql, vec![], &effects).await.unwrap(), [vec![V::Null]], "{sql}"); }
+        assert_eq!(effects.monotonic().now(), start);
+        let cast_error = query_with("SELECT CAST('bad' AS BIGINT)", vec![], &effects).await.unwrap_err().code;
+        assert_eq!(query_with("SELECT (1/0) IN (CASE WHEN CAST('bad' AS BIGINT)=0 THEN 1 ELSE 2 END)", vec![], &effects).await.unwrap_err().code, cast_error);
+        assert_eq!(query_with("SELECT (CASE WHEN TRUE THEN 1/0 ELSE NULL END) IN (NULL)", vec![], &effects).await.unwrap_err().code, "xtdb.expression/division-by-zero");
+    });
 }
 
 #[tokio::test]
@@ -151,22 +169,30 @@ fn list_candidates_share_scalar_admission_and_row_arity_at_every_length() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn cancelled_candidate_construction_and_spill_failure_release_partial_owners() {
+#[test]
+fn cancelled_candidate_construction_and_spill_failure_release_partial_owners() {
     use std::{future::{Future, poll_fn}, task::Poll};
-    let cancellation = CancellationToken::new();
-    let context = context(&cancellation, 1 << 27);
-    let mut query = Box::pin(query_at(Arc::clone(&context), "SELECT 1 IN (1,2,3,4,5,6,7,8,COALESCE(NULLIF(PG_SLEEP(60.0),NULL),9))", vec![]));
-    poll_fn(|cx| { assert!(query.as_mut().poll(cx).is_pending()); Poll::Ready(()) }).await;
-    assert!(context.memory.used_bytes() > 0);
-    assert_eq!(context.spill_bytes(), 0);
-    cancellation.cancel();
-    assert!(query.await.is_err());
-    assert_eq!(context.memory.used_bytes(), 0);
-    assert_eq!(context.spill_bytes(), 0);
-    let base = self::context(&CancellationToken::new(), 1);
-    let limited = QueryContext::new(base.catalog.clone(), MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { join_build_rows: 0, ..base.options.clone() }, &CancellationToken::new()).unwrap();
-    assert_eq!(query_at(limited, "SELECT 1 IN (1,2,3,4,5,6,7,8,9)", vec![]).await.unwrap_err().code,"rtdb.query/spill-limit");
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(3),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let cancellation = CancellationToken::new();
+        let context = context(&cancellation, 1 << 27)
+            .with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
+        let mut query = Box::pin(query_at(Arc::clone(&context), "SELECT 1 IN (1,2,3,4,5,6,7,8,COALESCE(NULLIF(PG_SLEEP(60.0),NULL),9))", vec![]));
+        poll_fn(|cx| { assert!(query.as_mut().poll(cx).is_pending()); Poll::Ready(()) }).await;
+        assert!(context.memory.used_bytes() > 0);
+        assert_eq!(context.spill_bytes(), 0);
+        cancellation.cancel();
+        assert!(query.await.is_err());
+        assert_eq!(context.memory.used_bytes(), 0);
+        assert_eq!(context.spill_bytes(), 0);
+        let base = self::context(&CancellationToken::new(), 1);
+        let limited = QueryContext::new(base.catalog.clone(), MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { join_build_rows: 0, ..base.options.clone() }, &CancellationToken::new()).unwrap();
+        assert_eq!(query_at(limited, "SELECT 1 IN (1,2,3,4,5,6,7,8,9)", vec![]).await.unwrap_err().code,"rtdb.query/spill-limit");
+    });
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

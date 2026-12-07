@@ -18,9 +18,11 @@ fn context() -> Arc<QueryContext> {
     QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
 
-async fn query(source: &str, end_exclusive: bool) -> Result<Vec<Vec<V>>> {
-    rtdb_session::install_expression_effects();
-    let context = context();
+async fn query_with(source: &str, end_exclusive: bool, effects: Option<&rtdb_effects::Effects>) -> Result<Vec<Vec<V>>> {
+    let mut context = context();
+    if let Some(effects) = effects {
+        context = context.with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
+    }
     let options = PrepareOptions { generate_series_end_exclusive: end_exclusive, ..Default::default() };
     let Statement::Query(relation) = prepare(source, &context.catalog, &options)?.statement else { panic!("query") };
     let mut cursor = PreparedQuery::new(relation)?.execute(context, vec![]).await?;
@@ -29,6 +31,10 @@ async fn query(source: &str, end_exclusive: bool) -> Result<Vec<Vec<V>>> {
         for row in 0..batch.batch().num_rows() { rows.push(batch.batch().schema().fields().iter().zip(batch.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?); }
     }
     Ok(rows)
+}
+
+async fn query(source: &str, end_exclusive: bool) -> Result<Vec<Vec<V>>> {
+    query_with(source, end_exclusive, None).await
 }
 
 fn integers(values: &[i64]) -> V { V::list(values.iter().copied().map(V::I64).collect()) }
@@ -198,16 +204,23 @@ async fn series_ordinality_is_i64_and_restarts_at_semantic_page_boundaries() {
         [vec![V::I64(1022),V::I64(1023)],vec![V::I64(1023),V::I64(1024)],vec![V::I64(1024),V::I64(1)],vec![V::I64(1025),V::I64(2)]]);
 }
 
-#[tokio::test(start_paused = true)]
-async fn list_tables_discard_nonlist_payloads_but_preserve_controls_and_polymorphic_boxes() {
-    for source in ["SELECT * FROM UNNEST(1) AS t(x)", "SELECT * FROM UNNEST(1/0) AS t(x)", "SELECT * FROM UNNEST(PERIOD(DATE '2020-01-03',DATE '2020-01-01')) AS t(x)", "SELECT * FROM UNNEST(PG_SLEEP(60.0)) AS t(x)", "SELECT * FROM UNNEST(CASE WHEN FALSE THEN ARRAY[1] ELSE 42 END) AS t(x)"] {
-        assert!(tokio::time::timeout(std::time::Duration::from_secs(1),query(source,false)).await.unwrap().unwrap().is_empty(),"{source}");
-    }
-    assert_eq!(query("SELECT * FROM UNNEST(CASE WHEN TRUE THEN ARRAY[1] ELSE 42 END) AS t(x)",false).await.unwrap(),[vec![V::I64(1)]]);
-    for source in ["SELECT * FROM UNNEST(CASE WHEN 1/0=0 THEN ARRAY[1] ELSE 42 END) AS t(x)", "SELECT * FROM UNNEST(CASE WHEN FALSE THEN ARRAY[1] ELSE 1/0 END) AS t(x)"] {
-        assert!(query(source,false).await.is_err(),"{source}");
-    }
-    assert!(tokio::time::timeout(std::time::Duration::from_secs(1),query("SELECT * FROM UNNEST(CASE WHEN FALSE THEN ARRAY[1] ELSE PG_SLEEP(60.0) END) AS t(x)",false)).await.is_err());
+#[test]
+fn list_tables_discard_nonlist_payloads_but_preserve_controls_and_polymorphic_boxes() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        for source in ["SELECT * FROM UNNEST(1) AS t(x)", "SELECT * FROM UNNEST(1/0) AS t(x)", "SELECT * FROM UNNEST(PERIOD(DATE '2020-01-03',DATE '2020-01-01')) AS t(x)", "SELECT * FROM UNNEST(PG_SLEEP(60.0)) AS t(x)", "SELECT * FROM UNNEST(CASE WHEN FALSE THEN ARRAY[1] ELSE 42 END) AS t(x)"] {
+            assert!(tokio::time::timeout(std::time::Duration::from_secs(1),query_with(source,false,Some(&effects))).await.unwrap().unwrap().is_empty(),"{source}");
+        }
+        assert_eq!(query_with("SELECT * FROM UNNEST(CASE WHEN TRUE THEN ARRAY[1] ELSE 42 END) AS t(x)",false,Some(&effects)).await.unwrap(),[vec![V::I64(1)]]);
+        for source in ["SELECT * FROM UNNEST(CASE WHEN 1/0=0 THEN ARRAY[1] ELSE 42 END) AS t(x)", "SELECT * FROM UNNEST(CASE WHEN FALSE THEN ARRAY[1] ELSE 1/0 END) AS t(x)"] {
+            assert!(query_with(source,false,Some(&effects)).await.is_err(),"{source}");
+        }
+        assert!(tokio::time::timeout(std::time::Duration::from_secs(1),query_with("SELECT * FROM UNNEST(CASE WHEN FALSE THEN ARRAY[1] ELSE PG_SLEEP(60.0) END) AS t(x)",false,Some(&effects))).await.is_err());
+    });
 }
 
 #[test]

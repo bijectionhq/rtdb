@@ -304,9 +304,9 @@ fn prepare_list(expression: &Expr, items: &[Expr], context: &EvalContext<'_>) ->
         let Some((value, _)) = literal_item(item) else { return Ok(None); };
         bytes = bytes.checked_add(value.retained_bytes()?).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
     }
-    let scratch = context.allocation.map(rtdb_budget::allocation::AllocationScope::scratch);
+    let scratch = context.allocation().scratch();
     // A cache miss leaves the original descriptor available under a tight budget or a failing cell.
-    if scratch.as_ref().is_some_and(|scope| scope.reserve(bytes).is_err()) { return Ok(None); }
+    if scratch.reserve(bytes).is_err() { return Ok(None); }
     let mut builder = ListBuilder::with_capacity(items.len());
     for item in items {
         let (value, negate) = literal_item(item).expect("checked literal cells");
@@ -353,7 +353,8 @@ mod tests {
             args: vec![inner],
             return_type: LogicalType::Scalar(ScalarType::Utf8).maybe(),
         };
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let invocation = ExpressionInvocation::prepare(&outer, &schema, &context).unwrap();
         assert!(invocation.requires_reader);
         assert_eq!(invocation.replacements.calls.len(), 2);

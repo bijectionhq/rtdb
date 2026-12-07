@@ -13,9 +13,11 @@ fn context() -> Arc<QueryContext> {
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
     QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap()
 }
-async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
-    rtdb_session::install_expression_effects();
-    let context = context();
+async fn query_with(source: &str,arguments: Vec<V>,effects: Option<&rtdb_effects::Effects>) -> Result<Vec<Vec<V>>> {
+    let mut context = context();
+    if let Some(effects) = effects {
+        context = context.with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
+    }
     let result = async {
         let prepared = prepare(source,&context.catalog,&PrepareOptions::default())?;
         let mut cursor = PreparedQuery::from_prepared(prepared,&context.memory)?.execute(Arc::clone(&context),arguments).await?;
@@ -28,18 +30,26 @@ async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
     assert_eq!(context.memory.used_bytes(),0);
     result
 }
+async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> { query_with(source, arguments, None).await }
 
 
-#[tokio::test(start_paused = true)]
-async fn sql_simple_case_binds_null_and_nonnull_operands_exactly_once() {
-    let start = tokio::time::Instant::now();
-    assert_eq!(query("SELECT CASE PG_SLEEP(0.005) WHEN 1 / 0 THEN 1 WHEN NULL THEN 2 ELSE 7 END",vec![]).await.unwrap(),[vec![V::I64(7)]]);
-    assert_eq!(tokio::time::Instant::now()-start,std::time::Duration::from_millis(5));
-    let start = tokio::time::Instant::now();
-    assert_eq!(query("SELECT CASE COALESCE(NULLIF(PG_SLEEP(0.005),NULL),7) WHEN 1 THEN 1 WHEN 7 THEN 9 WHEN 1 / 0 THEN 10 ELSE 0 END",vec![]).await.unwrap(),[vec![V::I64(9)]]);
-    assert_eq!(tokio::time::Instant::now()-start,std::time::Duration::from_millis(5));
-    assert_eq!(query("SELECT (CASE 1 WHEN 1 THEN 1 / 0 ELSE 2 END) + NULL",vec![]).await.unwrap(),[vec![V::Null]]);
-    assert_eq!(query("SELECT (CASE 1 WHEN 1 THEN 1 / 0 ELSE NULL END) + NULL",vec![]).await.unwrap_err().code,"xtdb.expression/division-by-zero");
+#[test]
+fn sql_simple_case_binds_null_and_nonnull_operands_exactly_once() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let start = effects.monotonic().now();
+        assert_eq!(query_with("SELECT CASE PG_SLEEP(0.005) WHEN 1 / 0 THEN 1 WHEN NULL THEN 2 ELSE 7 END",vec![],Some(&effects)).await.unwrap(),[vec![V::I64(7)]]);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),std::time::Duration::from_millis(5));
+        let start = effects.monotonic().now();
+        assert_eq!(query_with("SELECT CASE COALESCE(NULLIF(PG_SLEEP(0.005),NULL),7) WHEN 1 THEN 1 WHEN 7 THEN 9 WHEN 1 / 0 THEN 10 ELSE 0 END",vec![],Some(&effects)).await.unwrap(),[vec![V::I64(9)]]);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),std::time::Duration::from_millis(5));
+        assert_eq!(query_with("SELECT (CASE 1 WHEN 1 THEN 1 / 0 ELSE 2 END) + NULL",vec![],Some(&effects)).await.unwrap(),[vec![V::Null]]);
+        assert_eq!(query_with("SELECT (CASE 1 WHEN 1 THEN 1 / 0 ELSE NULL END) + NULL",vec![],Some(&effects)).await.unwrap_err().code,"xtdb.expression/division-by-zero");
+    });
 }
 
 #[tokio::test]

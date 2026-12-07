@@ -1,5 +1,7 @@
+mod common;
+
 use std::collections::BTreeSet;
-use rtdb_expr::{EvalContext,evaluate};
+use rtdb_expr::{evaluate};
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
 use rtdb_value::{error::Result, value::Value as V};
 use rtdb_xtql::{CompileOptions};
@@ -15,7 +17,7 @@ fn project(expression: &str) -> Result<V> {
     let prepared = compile(&format!("(-> (rel [{{}}] []) (return {{:v {expression}}}))"),&Empty,&CompileOptions::default())?;
     let Statement::Query(relation) = prepared.statement else { panic!() };
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
-    evaluate(&expressions[0].expr,input.schema(),&[],&EvalContext::default())
+    evaluate(&expressions[0].expr,input.schema(),&[],&common::TestEnv::utc().eval())
 }
 #[test]
 fn xtql_interval_constructor_calls_preserve_literal_metadata_and_unused_payloads() {

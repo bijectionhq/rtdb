@@ -12,7 +12,29 @@ async fn retained_control_cast_uses_each_execution_timezone() {
     let Some(rtdb_plan::ControlAccessOptions::ReadWrite(options)) = &options.access else { panic!() };
     let Some(rtdb_plan::ControlValue::Expression(expression)) = &options.metadata else { panic!() };
     for zone in ["UTC","Europe/Paris"] {
-        let value = rtdb_expr::evaluate_async(expression,&Schema::default(),&[],&rtdb_expr::EvalContext { timezone: zone,..Default::default() }).await.unwrap();
+        let memory = MemoryBudget::new(32 << 20);
+        let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
+        let session = rtdb_expr::SessionEnv::new(
+            rtdb_value::zone::ZoneId::parse(zone).unwrap(),
+            rtdb_expr::DeclaredLocale::root(),
+            "xtdb",
+            "xtdb",
+            vec!["public".into()],
+            rtdb_expr::ServerIdentity {
+                version: String::new(),
+                version_num: String::new(),
+                engine_version: String::new(),
+                raw_version: String::new(),
+            },
+            &memory,
+        ).unwrap();
+        let statement = rtdb_expr::StatementEnv::pure(
+            &session,
+            rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()),
+            &scope,
+        );
+        let eval = rtdb_expr::EvalContext::new(&statement);
+        let value = rtdb_expr::evaluate_async(expression, &Schema::default(), &[], &eval).await.unwrap();
         assert_eq!(value,Value::Timestamp { value: 0,unit: rtdb_value::logical::TimeUnit::Microsecond,timezone: Some(zone.into()) });
     }
 }

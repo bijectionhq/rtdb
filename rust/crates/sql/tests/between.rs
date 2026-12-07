@@ -13,9 +13,11 @@ fn context() -> Arc<QueryContext> {
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
     QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap()
 }
-async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
-    rtdb_session::install_expression_effects();
-    let context = context();
+async fn query_with(source: &str,arguments: Vec<V>,effects: Option<&rtdb_effects::Effects>) -> Result<Vec<Vec<V>>> {
+    let mut context = context();
+    if let Some(effects) = effects {
+        context = context.with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
+    }
     let result = async {
         let prepared = prepare(source,&context.catalog,&PrepareOptions::default())?;
         let mut cursor = PreparedQuery::from_prepared(prepared,&context.memory)?.execute(Arc::clone(&context),arguments).await?;
@@ -28,18 +30,26 @@ async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
     assert_eq!(context.memory.used_bytes(),0);
     result
 }
+async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> { query_with(source, arguments, None).await }
 
 
-#[tokio::test(start_paused = true)]
-async fn sql_between_symmetry_and_complex_subject_once_binding() {
-    assert_eq!(query("SELECT 7 BETWEEN ASYMMETRIC 10 AND 5,7 BETWEEN SYMMETRIC 10 AND 5,7 NOT BETWEEN SYMMETRIC 10 AND 5",vec![]).await.unwrap(),[vec![V::Bool(false),V::Bool(true),V::Bool(false)]]);
-    let start = tokio::time::Instant::now();
-    assert_eq!(query("SELECT COALESCE(NULLIF(PG_SLEEP(0.005),NULL),7) BETWEEN SYMMETRIC 10 AND 5",vec![]).await.unwrap(),[vec![V::Bool(true)]]);
-    assert_eq!(tokio::time::Instant::now()-start,std::time::Duration::from_millis(5));
-    let start = tokio::time::Instant::now();
-    assert_eq!(query("SELECT PG_SLEEP(0.005) BETWEEN 1 / 0 AND 1 / 0",vec![]).await.unwrap(),[vec![V::Null]]);
-    assert_eq!(tokio::time::Instant::now()-start,std::time::Duration::from_millis(5));
-    assert_eq!(query("SELECT v BETWEEN SYMMETRIC $1 AND $2 FROM (VALUES (1),(7),(12)) AS t(v) ORDER BY v",vec![V::I64(10),V::I64(5)]).await.unwrap(),[vec![V::Bool(false)],vec![V::Bool(true)],vec![V::Bool(false)]]);
+#[test]
+fn sql_between_symmetry_and_complex_subject_once_binding() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        assert_eq!(query_with("SELECT 7 BETWEEN ASYMMETRIC 10 AND 5,7 BETWEEN SYMMETRIC 10 AND 5,7 NOT BETWEEN SYMMETRIC 10 AND 5",vec![],Some(&effects)).await.unwrap(),[vec![V::Bool(false),V::Bool(true),V::Bool(false)]]);
+        let start = effects.monotonic().now();
+        assert_eq!(query_with("SELECT COALESCE(NULLIF(PG_SLEEP(0.005),NULL),7) BETWEEN SYMMETRIC 10 AND 5",vec![],Some(&effects)).await.unwrap(),[vec![V::Bool(true)]]);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),std::time::Duration::from_millis(5));
+        let start = effects.monotonic().now();
+        assert_eq!(query_with("SELECT PG_SLEEP(0.005) BETWEEN 1 / 0 AND 1 / 0",vec![],Some(&effects)).await.unwrap(),[vec![V::Null]]);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),std::time::Duration::from_millis(5));
+        assert_eq!(query_with("SELECT v BETWEEN SYMMETRIC $1 AND $2 FROM (VALUES (1),(7),(12)) AS t(v) ORDER BY v",vec![V::I64(10),V::I64(5)],Some(&effects)).await.unwrap(),[vec![V::Bool(false)],vec![V::Bool(true)],vec![V::Bool(false)]]);
+    });
 }
 
 #[test]

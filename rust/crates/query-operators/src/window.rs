@@ -103,7 +103,7 @@ impl BatchWindow {
             total = total.checked_add(batch.len).filter(|total| i64::try_from(*total).is_ok())
                 .ok_or_else(|| invalid("window-count", "Window row number overflow"))?;
             batches.push(batch);
-            if ordered_input.is_some() { rtdb_budget::runtime::consume_budget().await; }
+            if ordered_input.is_some() { rtdb_effects::consume_budget().await; }
         }
         drop(input);
         let reused_order = ordered_input.take().is_some() && total != 0;

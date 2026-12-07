@@ -434,7 +434,8 @@ mod tests {
             expr: Box::new(expr.clone()), index: Box::new(Expr::Literal(Value::I32(index))), data_type: target.clone(),
         };
         let schema = Schema::default();
-        let context = crate::EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         assert_eq!(crate::evaluate(&subscript(0), &schema, &[], &context).unwrap(), Value::I64(7));
         assert_eq!(crate::evaluate(&subscript(1), &schema, &[], &context).unwrap_err().code, "xtdb/invalid-argument-types");
     }

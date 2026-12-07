@@ -1,5 +1,7 @@
+mod common;
+
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
-use rtdb_expr::{EvalContext, evaluate};
+use rtdb_expr::evaluate;
 use rtdb_plan::{Expr, Schema, field_type};
 use rtdb_value::{ordered::StructFields, value::Value as V};
 
@@ -18,10 +20,7 @@ fn selected(value: V, name: &str) -> V {
         &field(Expr::Literal(value), name),
         &Schema::default(),
         &[],
-        &EvalContext {
-            allocation: Some(&allocation),
-            ..Default::default()
-        },
+        &common::TestEnv::utc().eval_with_scope(&allocation),
     )
     .unwrap()
 }

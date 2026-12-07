@@ -105,12 +105,14 @@ pub struct ServerIdentity {
     pub version: String,
     pub version_num: String,
     pub engine_version: String,
+    pub raw_version: String,
 }
 
 /// Immutable per-session evaluation environment held behind an `Arc` and replaced whole on `SET`.
 /// All fields are typed; there is no general settings map and no host OS lookup.
 pub struct SessionEnv {
     timezone: ZoneId,
+    timezone_name: String,
     locale: DeclaredLocale,
     principal: String,
     database: String,
@@ -128,8 +130,10 @@ impl SessionEnv {
         server_identity: ServerIdentity,
         _memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
+        let timezone_name = timezone.to_string();
         Ok(Arc::new(Self {
             timezone,
+            timezone_name,
             locale,
             principal: principal.into(),
             database: database.into(),
@@ -154,6 +158,10 @@ impl SessionEnv {
         &self.timezone
     }
 
+    pub fn timezone_str(&self) -> &str {
+        &self.timezone_name
+    }
+
     pub fn locale(&self) -> &DeclaredLocale {
         &self.locale
     }
@@ -171,7 +179,7 @@ impl SessionEnv {
     }
 
     pub fn current_schema(&self) -> &str {
-        self.search_path.first().map_or("public", String::as_str)
+        self.search_path.first().map_or("", String::as_str)
     }
 
     pub fn server_identity(&self) -> &ServerIdentity {
@@ -181,12 +189,13 @@ impl SessionEnv {
 
 /// Per-statement evaluation environment borrowing one immutable [`SessionEnv`] generation and adding the
 /// statement's fixed [`StatementInstant`], required budget [`AllocationScope`], narrow expression effects, and span.
+#[derive(Clone, Copy)]
 pub struct StatementEnv<'a> {
     session: &'a SessionEnv,
     instant: StatementInstant,
     scope: &'a AllocationScope,
-    entropy: &'a dyn Entropy,
-    monotonic: &'a dyn Monotonic,
+    entropy: Option<&'a dyn Entropy>,
+    monotonic: Option<&'a dyn Monotonic>,
     span: Option<&'a str>,
 }
 
@@ -202,9 +211,46 @@ impl<'a> StatementEnv<'a> {
             session,
             instant,
             scope,
-            entropy,
-            monotonic,
+            entropy: Some(entropy),
+            monotonic: Some(monotonic),
             span: None,
+        }
+    }
+
+    /// Builds a statement environment without volatile runtime effects (`RANDOM`/`SLEEP` return unsupported).
+    pub fn pure(
+        session: &'a SessionEnv,
+        instant: StatementInstant,
+        scope: &'a AllocationScope,
+    ) -> Self {
+        Self {
+            session,
+            instant,
+            scope,
+            entropy: None,
+            monotonic: None,
+            span: None,
+        }
+    }
+
+    pub fn with_effects(
+        mut self,
+        entropy: Option<&'a dyn Entropy>,
+        monotonic: Option<&'a dyn Monotonic>,
+    ) -> Self {
+        self.entropy = entropy;
+        self.monotonic = monotonic;
+        self
+    }
+
+    pub fn with_scope<'b>(&'b self, scope: &'b AllocationScope) -> StatementEnv<'b> {
+        StatementEnv {
+            session: self.session,
+            instant: self.instant,
+            scope,
+            entropy: self.entropy,
+            monotonic: self.monotonic,
+            span: self.span,
         }
     }
 
@@ -225,11 +271,11 @@ impl<'a> StatementEnv<'a> {
         self.scope
     }
 
-    pub fn entropy(&self) -> &'a dyn Entropy {
+    pub fn entropy(&self) -> Option<&'a dyn Entropy> {
         self.entropy
     }
 
-    pub fn monotonic(&self) -> &'a dyn Monotonic {
+    pub fn monotonic(&self) -> Option<&'a dyn Monotonic> {
         self.monotonic
     }
 
@@ -256,16 +302,7 @@ impl ImmutableExpr {
     }
 
     pub fn evaluate(&self, scope: &AllocationScope) -> Result<Value> {
-        let context = crate::EvalContext {
-            parameters: crate::Parameters::Values(&[]),
-            parameter_types: None,
-            current_time: Instant::default(),
-            timezone: "UTC",
-            outer_rows: &[],
-            snapshot_token: None,
-            allocation: Some(scope),
-            catalog: None,
-        };
+        let context = crate::EvalContext::immutable(scope);
         let empty = Schema::new(Vec::new())?;
         crate::evaluate(&self.expr, &empty, &[], &context)
     }
@@ -342,6 +379,69 @@ fn is_immutable(expr: &Expr) -> bool {
 }
 
 #[cfg(test)]
+pub(crate) struct TestEnv {
+    _session_budget: Arc<MemoryBudget>,
+    session: Arc<SessionEnv>,
+    _stmt_budget: Arc<MemoryBudget>,
+    scope: AllocationScope,
+}
+
+#[cfg(test)]
+impl TestEnv {
+    pub(crate) fn new() -> Self {
+        Self::with_memory(MemoryBudget::new(64 << 20))
+    }
+
+    pub(crate) fn with_memory(stmt_budget: Arc<MemoryBudget>) -> Self {
+        let session_budget = MemoryBudget::new(32 << 20);
+        let session = SessionEnv::new(
+            ZoneId::utc(),
+            DeclaredLocale::root(),
+            "test-user",
+            "test-db",
+            vec!["public".into()],
+            ServerIdentity {
+                version: "RTDB".into(),
+                version_num: "160000".into(),
+                engine_version: "RTDB".into(),
+                raw_version: "0.0.0".into(),
+            },
+            &session_budget,
+        )
+        .unwrap();
+        let scope = AllocationScope::new(&stmt_budget).unwrap();
+        Self {
+            _session_budget: session_budget,
+            session,
+            _stmt_budget: stmt_budget,
+            scope,
+        }
+    }
+
+    pub(crate) fn statement(&self) -> StatementEnv<'_> {
+        StatementEnv::pure(
+            &self.session,
+            StatementInstant::pinned(Instant::default()),
+            &self.scope,
+        )
+    }
+
+    pub(crate) fn context(&self) -> crate::EvalContext<'_> {
+        let statement = self.statement();
+        crate::EvalContext::new(&statement)
+    }
+
+    pub(crate) fn context_with_scope<'a>(&'a self, scope: &'a AllocationScope) -> crate::EvalContext<'a> {
+        let statement = StatementEnv::pure(
+            &self.session,
+            StatementInstant::pinned(Instant::default()),
+            scope,
+        );
+        crate::EvalContext::new(&statement)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
@@ -378,6 +478,7 @@ mod tests {
             version: "RTDB 1".into(),
             version_num: "160000".into(),
             engine_version: "0.1.0".into(),
+            raw_version: "0.1.0".into(),
         };
         let env = SessionEnv::new(
             ZoneId::parse("UTC").unwrap(),

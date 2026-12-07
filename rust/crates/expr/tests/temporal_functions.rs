@@ -1,5 +1,7 @@
+mod common;
+
 use rtdb_budget::memory::MemoryBudget;
-use {rtdb_expr::{EvalContext, evaluate, evaluate_async, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
+use {rtdb_expr::{evaluate, evaluate_async, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_plan::{Expr, Schema};
 use rtdb_value::calendar::{CivilDate, DateUnit};
 use rtdb_value::{logical::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit as U}, timestamp::Timestamp, value::Value as V};
@@ -7,7 +9,7 @@ use rtdb_value::{logical::{IntervalUnit, LogicalType as L, ScalarType as S, Time
 fn lit(value: V) -> Expr { Expr::Literal(value) }
 fn text(value: &str) -> Expr { lit(V::Utf8(value.into())) }
 fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::Call { return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(),name: name.into(),args } }
-fn run(expression: &Expr) -> rtdb_value::error::Result<V> { evaluate(expression,&Schema::default(),&[],&EvalContext::default()) }
+fn run(expression: &Expr) -> rtdb_value::error::Result<V> { evaluate(expression,&Schema::default(),&[],&common::TestEnv::utc().eval()) }
 fn ts(value: i64,unit: U,zone: Option<&str>) -> V { V::Timestamp { value,unit,timezone: zone.map(str::to_owned) } }
 fn date(year: i32,month: u32,day: u32) -> V { V::calendar_date(CivilDate::from_ymd(year,month,day).unwrap(),DateUnit::Day) }
 fn local(year: i32,month: u32,day: u32,hour: i64,minute: i64) -> V { ts((CivilDate::from_ymd(year,month,day).unwrap().epoch_day()*86_400+hour*3600+minute*60)*1_000_000,U::Microsecond,None) }
@@ -62,14 +64,16 @@ fn age_preserves_period_between_adjustments_and_subday_remainders() {
     assert_eq!(run(&call("age",vec![lit(ts(-1,U::Microsecond,None)),lit(ts(0,U::Microsecond,None))])).unwrap(),interval(0,0,-1000));
     assert_eq!(run(&call("age",vec![lit(ts(-1,U::Nanosecond,None)),lit(ts(0,U::Microsecond,None))])).unwrap(),V::IntervalMonthDayNano { months: 0,days: 0,nanoseconds: -1 });
     assert_eq!(run(&call("age",vec![lit(ts(-86_399_999_999_999,U::Nanosecond,None)),lit(ts(0,U::Nanosecond,None))])).unwrap(),V::IntervalMonthDayNano { months: 0,days: 0,nanoseconds: 1 });
-    let context = EvalContext { timezone: "Europe/Paris",..Default::default() };
+    let env = common::TestEnv::in_timezone("Europe/Paris");
+    let context = env.eval();
     let day = CivilDate::from_ymd(2024,3,31).unwrap().epoch_day()*86_400;
     assert_eq!(scalar_call("age",&[ts((day+3600)*1_000_000,U::Microsecond,Some("UTC")),ts(day*1_000_000,U::Microsecond,Some("UTC"))],&context).unwrap(),interval(0,0,7_200_000_000_000));
 }
 
 #[test]
 fn clock_aliases_distinguish_utc_and_local_fields_and_bind_timestamp_metadata() {
-    let context = EvalContext { current_time: Timestamp(-1).into(),timezone: "+05:45",..Default::default() };
+    let env = common::TestEnv::in_timezone("+05:45").with_instant(Timestamp(-1).into());
+    let context = env.eval();
     for name in ["current_date","local_date","localdate"] {
         assert_eq!(scalar_call(name,&[],&context).unwrap(),if name == "current_date" { date(1969,12,31) } else { date(1970,1,1) });
     }
@@ -117,7 +121,8 @@ fn range_bins_keep_weighted_intersections_lazy_size_and_signed_reader_size() {
     assert!(rtdb_plan::BuiltinFunction::RangeBins.signature(&[interval(0,0,1000).logical_type(),ts(0,U::Nanosecond,Some("UTC")).logical_type(),ts(1000,U::Nanosecond,Some("UTC")).logical_type()]).is_err());
     let memory = MemoryBudget::new(8 << 20);
     {
-        let scope = EvaluationScope::new(&memory).unwrap();let context = EvalContext { allocation: Some(&scope),..Default::default() };
+        let env = common::TestEnv::utc();
+        let scope = EvaluationScope::new(&memory).unwrap();let context = env.eval_with_scope(&scope);
         let expression = bins(0,i64::from(i32::MAX),1);
         assert_eq!(evaluate(&call("cardinality",vec![expression.clone()]),&Schema::default(),&[],&context).unwrap(),V::I32(i32::MAX));
         let V::Struct(cell) = evaluate(&call("nth",vec![expression,lit(V::I64(3))]),&Schema::default(),&[],&context).unwrap() else { panic!() };
@@ -128,10 +133,10 @@ fn range_bins_keep_weighted_intersections_lazy_size_and_signed_reader_size() {
 
 #[tokio::test]
 async fn range_bin_table_views_reserve_one_generated_cell_and_materialization_is_cancelable() {
-    rtdb_session::install_expression_effects();
     let memory = MemoryBudget::new(1 << 30);
     {
-        let scope = EvaluationScope::new(&memory).unwrap();let context = EvalContext { allocation: Some(&scope),..Default::default() };
+        let env = common::TestEnv::utc();
+        let scope = EvaluationScope::new(&memory).unwrap();let context = env.eval_with_scope(&scope);
         let expression = bins(0,i64::from(i32::MAX),1);let schema = Schema::default();
         let view = rtdb_expr::evaluate_list_async(&expression,&schema,&[],&context).await.unwrap();
         assert_eq!(view.len(),i32::MAX as usize);
@@ -151,7 +156,7 @@ fn date_trunc_reports_the_same_invalid_timezone_in_planning_and_evaluation() {
     let timezone = "NotRealRegion";
     let value = ts(0, U::Microsecond, Some("UTC"));
     let prepared = rtdb_plan::BuiltinFunction::DateTrunc.signature_with_args(&[text("DAY"), lit(value.clone()), text(timezone)]).unwrap_err();
-    let evaluated = scalar_call("date_trunc", &[V::Utf8("DAY".into()), value, V::Utf8(timezone.into())], &EvalContext::default()).unwrap_err();
+    let evaluated = scalar_call("date_trunc", &[V::Utf8("DAY".into()), value, V::Utf8(timezone.into())], &common::TestEnv::utc().eval()).unwrap_err();
     assert_eq!(prepared, evaluated);
     assert_eq!(prepared.code, "xtdb.expression/invalid-timezone");
     assert_eq!(prepared.message.as_deref(), Some("Unknown time-zone ID: NotRealRegion"));
@@ -167,7 +172,7 @@ fn extract_rejections_preserve_field_and_source_type_data() {
         ("WEEK", interval(0, 3, 0), "interval"),
     ] {
         let planned = rtdb_plan::BuiltinFunction::Extract.signature_with_args(&[text(field), lit(value.clone())]).unwrap_err();
-        let evaluated = scalar_call("extract", &[V::Utf8(field.into()), value], &EvalContext::default()).unwrap_err();
+        let evaluated = scalar_call("extract", &[V::Utf8(field.into()), value], &common::TestEnv::utc().eval()).unwrap_err();
         assert_eq!(planned, evaluated);
         assert_eq!(planned.code, "xtdb.expression/extract-not-supported");
         assert_eq!(planned.message.as_deref(), Some(format!("Extract \"{field}\" not supported for type {description}").as_str()));
@@ -176,35 +181,43 @@ fn extract_rejections_preserve_field_and_source_type_data() {
 
 #[test]
 fn direct_temporal_calls_validate_fields_and_map_delegated_checked_overflow() {
+    let env = common::TestEnv::utc();
     for field in ["DOW","ISODOW","DOY","EPOCH","TIMEZONE_HOUR","TIMEZONE_MINUTE"] {
-        assert_eq!(scalar_call("date_trunc",&[V::Utf8(field.into()),V::DateDay(0)],&EvalContext::default()).unwrap_err().code,"xtdb.expression/extract-not-supported");
+        assert_eq!(scalar_call("date_trunc",&[V::Utf8(field.into()),V::DateDay(0)],&env.eval()).unwrap_err().code,"xtdb.expression/extract-not-supported");
     }
-    assert_eq!(scalar_call("age",&[V::DateDay(i32::MAX),V::DateDay(0)],&EvalContext::default()).unwrap_err().code,"xtdb.expression/overflow-error");
-    assert_eq!(scalar_call("date_bin",&[interval(0,0,1_000_000_000),V::DateDay(i32::MAX)],&EvalContext::default()).unwrap_err().code,"xtdb.expression/overflow-error");
+    assert_eq!(scalar_call("age",&[V::DateDay(i32::MAX),V::DateDay(0)],&env.eval()).unwrap_err().code,"xtdb.expression/overflow-error");
+    assert_eq!(scalar_call("date_bin",&[interval(0,0,1_000_000_000),V::DateDay(i32::MAX)],&env.eval()).unwrap_err().code,"xtdb.expression/overflow-error");
 }
 
-#[tokio::test(start_paused = true)]
-async fn temporal_strict_calls_discard_inline_null_payloads_but_force_control_and_boxing() {
-    rtdb_session::install_expression_effects();
-    let divide = Expr::binary(rtdb_plan::BinaryOp::Divide,lit(V::I64(1)),lit(V::I64(0)));
-    let source = Expr::Cast { expr: Box::new(divide.clone()),target: rtdb_plan::CastTarget::fixed(L::Scalar(S::Timestamp { unit: U::Microsecond,timezone: None })) };
-    for arguments in [vec![source.clone(),lit(V::Null)],vec![lit(V::Null),source.clone()]] {
-        assert_eq!(run(&call("age",arguments)).unwrap(),V::Null);
-    }
-    let condition = Expr::binary(rtdb_plan::BinaryOp::Eq,divide,lit(V::I64(0)));
-    let forced_condition = Expr::Case { branches: vec![(condition,lit(ts(0,U::Microsecond,None)))],otherwise: Box::new(lit(ts(1,U::Microsecond,None))) };
-    let forced_box = Expr::Case { branches: vec![(lit(V::Bool(true)),source)],otherwise: Box::new(lit(V::Null)) };
-    for forced in [forced_condition,forced_box] {
-        assert_eq!(run(&call("age",vec![forced,lit(V::Null)])).unwrap_err().code,"xtdb.expression/division-by-zero");
-    }
-    let start = tokio::time::Instant::now();
-    let sleep = call("sleep",vec![lit(V::Duration { value: 1000,unit: U::Millisecond })]);
-    for name in ["extract","date_trunc"] {
-        let expression = call(name,vec![text("YEAR"),sleep.clone()]);
-        assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&EvalContext::default()).await.unwrap(),V::Null);
-        assert_eq!(tokio::time::Instant::now(),start);
-    }
-    let forced_sleep = Expr::Case { branches: vec![(lit(V::Bool(true)),sleep)],otherwise: Box::new(lit(ts(0,U::Microsecond,None))) };
-    assert_eq!(evaluate_async(&call("extract",vec![text("YEAR"),forced_sleep]),&Schema::default(),&[],&EvalContext::default()).await.unwrap(),V::Null);
-    assert_eq!(tokio::time::Instant::now()-start,std::time::Duration::from_secs(1));
+#[test]
+fn temporal_strict_calls_discard_inline_null_payloads_but_force_control_and_boxing() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let env = common::TestEnv::utc().with_effects(effects.clone());
+        let divide = Expr::binary(rtdb_plan::BinaryOp::Divide,lit(V::I64(1)),lit(V::I64(0)));
+        let source = Expr::Cast { expr: Box::new(divide.clone()),target: rtdb_plan::CastTarget::fixed(L::Scalar(S::Timestamp { unit: U::Microsecond,timezone: None })) };
+        for arguments in [vec![source.clone(),lit(V::Null)],vec![lit(V::Null),source.clone()]] {
+            assert_eq!(run(&call("age",arguments)).unwrap(),V::Null);
+        }
+        let condition = Expr::binary(rtdb_plan::BinaryOp::Eq,divide,lit(V::I64(0)));
+        let forced_condition = Expr::Case { branches: vec![(condition,lit(ts(0,U::Microsecond,None)))],otherwise: Box::new(lit(ts(1,U::Microsecond,None))) };
+        let forced_box = Expr::Case { branches: vec![(lit(V::Bool(true)),source)],otherwise: Box::new(lit(V::Null)) };
+        for forced in [forced_condition,forced_box] {
+            assert_eq!(run(&call("age",vec![forced,lit(V::Null)])).unwrap_err().code,"xtdb.expression/division-by-zero");
+        }
+        let start = effects.monotonic().now();
+        let sleep = call("sleep",vec![lit(V::Duration { value: 1000,unit: U::Millisecond })]);
+        for name in ["extract","date_trunc"] {
+            let expression = call(name,vec![text("YEAR"),sleep.clone()]);
+            assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&env.eval()).await.unwrap(),V::Null);
+            assert_eq!(effects.monotonic().now(),start);
+        }
+        let forced_sleep = Expr::Case { branches: vec![(lit(V::Bool(true)),sleep)],otherwise: Box::new(lit(ts(0,U::Microsecond,None))) };
+        assert_eq!(evaluate_async(&call("extract",vec![text("YEAR"),forced_sleep]),&Schema::default(),&[],&env.eval()).await.unwrap(),V::Null);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),std::time::Duration::from_secs(1));
+    });
 }

@@ -37,6 +37,8 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     fn query_instant(&self) -> rtdb_value::instant_text::Instant;
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>>;
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>>;
+    fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { None }
+    fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { None }
     fn has_decision_clock(&self) -> bool;
     fn receipt_authority(attachment: &Self::Attachment) -> &AwaitAuthority;
     async fn reopen_settled(&self, database: &str);
@@ -325,6 +327,8 @@ impl<H: PlacedSessionHost> NativeSessionBackend for NativeSessionService<H> {
 impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>, OpenWrite<PlacedWrite<H::Attachment>>> for NativeSessionService<H> {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.node.execution_observer() }
+    fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.node.entropy() }
+    fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { self.node.monotonic() }
     fn user(&self) -> Option<&str> { self.identity.user() }
     fn check_open(&self) -> Result<()> {
         self.node.ensure_open()?;

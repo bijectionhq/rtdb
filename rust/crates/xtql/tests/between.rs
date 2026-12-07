@@ -1,5 +1,7 @@
-use std::{collections::BTreeSet};
-use rtdb_expr::{EvalContext, evaluate_async};
+mod common;
+
+use std::collections::BTreeSet;
+use rtdb_expr::evaluate_async;
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 use rtdb_xtql::{CompileOptions};
@@ -12,24 +14,31 @@ impl Catalog for EmptyCatalog {
     fn tables(&self, _: &str) -> Result<Vec<TableBinding>> { Ok(Vec::new()) }
 }
 
-async fn project(expression: &str) -> Result<(LogicalType, Value)> {
+async fn project(expression: &str, effects: &rtdb_effects::Effects) -> Result<(LogicalType, Value)> {
     let source = format!("(-> (rel [{{}}] []) (return {{:v {expression}}}))");
     let Statement::Query(relation) = compile(&source, &EmptyCatalog, &CompileOptions::default())?.statement else { panic!() };
     let RelationNode::Project { input, expressions } = relation.node() else { panic!() };
     let expression = &expressions[0].expr;
-    Ok((expression.data_type(), evaluate_async(expression, input.schema(), &[], &EvalContext::default()).await?))
+    let env = common::TestEnv::utc().with_effects(effects.clone());
+    Ok((expression.data_type(), evaluate_async(expression, input.schema(), &[], &env.eval()).await?))
 }
 
-
-#[tokio::test(start_paused = true)]
-async fn xtql_between_macros_retain_once_binding_and_symmetry() {
-    let start = tokio::time::Instant::now();
-    assert_eq!(project("(between-symmetric (coalesce (nullif (sleep (cast \"PT0.005S\" #xt/type [:duration :milli])) nil) 7) 10 5)").await.unwrap().1,Value::Bool(true));
-    assert_eq!(tokio::time::Instant::now()-start,std::time::Duration::from_millis(5));
-    assert_eq!(project("(between 7 10 5)").await.unwrap().1,Value::Bool(false));
-    assert_eq!(project("(between-symmetric 7 nil 5)").await.unwrap().1,Value::Null);
-    assert!(project("(between 1 2)").await.is_err());
-    assert!(project("(between-symmetric 1 2 3 4)").await.is_err());
+#[test]
+fn xtql_between_macros_retain_once_binding_and_symmetry() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let start = effects.monotonic().now();
+        assert_eq!(project("(between-symmetric (coalesce (nullif (sleep (cast \"PT0.005S\" #xt/type [:duration :milli])) nil) 7) 10 5)", &effects).await.unwrap().1,Value::Bool(true));
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),std::time::Duration::from_millis(5));
+        assert_eq!(project("(between 7 10 5)", &effects).await.unwrap().1,Value::Bool(false));
+        assert_eq!(project("(between-symmetric 7 nil 5)", &effects).await.unwrap().1,Value::Null);
+        assert!(project("(between 1 2)", &effects).await.is_err());
+        assert!(project("(between-symmetric 1 2 3 4)", &effects).await.is_err());
+    });
 }
 
 fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

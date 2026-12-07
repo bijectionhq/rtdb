@@ -88,7 +88,7 @@ pub(super) fn cast(
         }
         _ => return Ok(None),
     };
-    scalar_list_cast::cast_list(source, target, context.timezone, Some(context.current_time), projection, reserve)
+    scalar_list_cast::cast_list(source, target, context.timezone_str(), context.current_time().ok(), projection, reserve)
         .map(|list| list.map(PackedList::from))
 }
 
@@ -122,7 +122,8 @@ mod tests {
             cell: ArrowCell { array: lists.as_ref(), field: &field, row: 1 }, backing: None,
         }));
         let target = CastTarget::fixed(LogicalType::Scalar(ScalarType::Binary));
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         for projection in [false, true] {
             let list = cast(&input, Target::Cast(&target), false, 0..items.len(), projection, &context)
                 .unwrap().unwrap().values;
@@ -151,7 +152,8 @@ mod tests {
             cell: ArrowCell { array: lists.as_ref(), field: &field, row }, backing: None,
         }));
         let target = LogicalType::from_legs([LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::F32), LogicalType::Null]);
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         assert!(cast(&input(0), Target::Fixed(&target), false, 0..1, false, &context).unwrap().is_none());
         let actual = cast(&input(1), Target::Fixed(&target), true, 0..3, false, &context).unwrap().unwrap().values;
         assert!(actual.array().is_some());

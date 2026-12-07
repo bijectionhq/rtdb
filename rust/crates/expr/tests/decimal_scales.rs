@@ -1,5 +1,7 @@
+mod common;
+
 use std::cmp::Ordering;
-use rtdb_expr::{arithmetic, cast, compare, decimal_long_value, decimal_rescale, decimal_to_f64, scalar_call, sql_eq, CompiledExpr, EvalContext};
+use rtdb_expr::{arithmetic, cast, compare, decimal_long_value, decimal_rescale, decimal_to_f64, scalar_call, sql_eq, CompiledExpr};
 use rtdb_value::decimal_text::decimal_text;
 use rtdb_value::decimal_text::parse_decimal;
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
@@ -136,7 +138,8 @@ fn modulo_keeps_lub_metadata_and_remainder_scale_write_failures() {
 
 #[test]
 fn round_changes_decimal_metadata_and_rejects_dynamic_integer_scales() {
-    let context = EvalContext::default();
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval();
     for (source, scale, expected) in [(value(125, 1001), 1000, value(13, 1000)), (value(-125, 1001), 1000, value(-13, 1000)), (value(1, i32::MAX), 0, value(0, 0))] {
         let args = vec![Expr::Literal(source.clone()), Expr::Literal(V::I64(scale))];
         assert_eq!(rtdb_plan::BuiltinFunction::Round.signature_with_args(&args).unwrap(), expected.logical_type());
@@ -154,7 +157,8 @@ fn round_changes_decimal_metadata_and_rejects_dynamic_integer_scales() {
 
 #[test]
 fn round_of_a_double_adds_a_half_and_truncates_as_the_reference_does() {
-    let context = EvalContext::default();
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval();
     for (input, expected) in [
         (0.49999999999999994, 1.0), (-0.49999999999999994, -1.0), (4503599627370497.0, 4503599627370498.0),
         (-4503599627370497.0, -4503599627370498.0), (0.5, 1.0), (1.5, 2.0), (2.5, 3.0), (-2.5, -3.0), (0.4, 0.0), (-0.4, -0.0),

@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Float32Array, Float64Array, NullArray, UnionArray};
 use arrow_schema::{DataType, Field, UnionFields};
-use rtdb_expr::{EvalContext, evaluate};
+mod common;
+
+use rtdb_expr::evaluate;
 use rtdb_plan::{CastTarget, Expr, Schema};
 use rtdb_value::{list_value::ListValue, logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
@@ -18,7 +20,7 @@ fn bits(value: &V) -> Option<u64> {
 fn assert_casts_like_its_components(list: V) {
     for target in [S::F32, S::F64] {
         let cast = Expr::Cast { expr: Box::new(Expr::Literal(list.clone())), target: CastTarget::List(Box::new(CastTarget::Fixed(L::Scalar(target.clone())))) };
-        let whole = evaluate(&cast, &Schema::default(), &[], &EvalContext::default()).unwrap();
+        let whole = evaluate(&cast, &Schema::default(), &[], &common::TestEnv::utc().eval()).unwrap();
         let whole = whole.list_view().unwrap();
         let components = list.list_view().unwrap();
         assert_eq!(whole.len(), components.len());
@@ -61,7 +63,7 @@ fn packed_text_to_real_preserves_direct_rounding_and_null_elements() {
         target: CastTarget::List(Box::new(CastTarget::Fixed(L::Scalar(S::F32)))),
     };
     let rounded = V::F32(f32::from_bits(0x3f80_0001));
-    assert_eq!(evaluate(&cast, &Schema::default(), &[], &EvalContext::default()).unwrap(),
+    assert_eq!(evaluate(&cast, &Schema::default(), &[], &common::TestEnv::utc().eval()).unwrap(),
         V::list(vec![rounded.clone(), V::Null, rounded]));
 }
 
@@ -113,7 +115,8 @@ fn same_width_float_cast_retains_only_a_proportionate_funded_slice() {
             .as_primitive::<Float32Type>().values().as_ptr().wrapping_add(prefix);
         let scope = EvaluationScope::new(&MemoryBudget::new(1 << 20)).unwrap();
         let output = {
-            let context = EvalContext { parameters: Parameters::Lookup(&bound), allocation: Some(&scope), ..Default::default() };
+            let test_env = common::TestEnv::utc();
+            let context = test_env.eval_with_scope(&scope).with_parameters(Parameters::Lookup(&bound));
             evaluate(&cast, &Schema::default(), &[], &context).unwrap()
         };
         drop(bound);
@@ -132,7 +135,7 @@ fn same_width_float_cast_retains_only_a_proportionate_funded_slice() {
 fn lists_without_a_present_component_cast_as_their_components_do() {
     for list in [V::List(ListValue::from_f32(Float32Array::from(vec![None, None]))), V::list(vec![])] {
         let cast = Expr::Cast { expr: Box::new(Expr::Literal(list.clone())), target: CastTarget::List(Box::new(CastTarget::Fixed(L::Scalar(S::F64)))) };
-        let whole = evaluate(&cast, &Schema::default(), &[], &EvalContext::default()).unwrap();
+        let whole = evaluate(&cast, &Schema::default(), &[], &common::TestEnv::utc().eval()).unwrap();
         let components = list.list_view().unwrap().iter().map(|component| rtdb_expr::cast(component.as_ref(), &L::Scalar(S::F64), "UTC").unwrap()).collect::<Vec<_>>();
         assert_eq!(whole, V::list(components));
     }
@@ -143,7 +146,7 @@ fn a_nullable_element_target_remaps_union_legs_rather_than_casting_components() 
     let list = V::List(ListValue::from_f64(Float64Array::from(vec![Some(1.5), None])));
     for target in [CastTarget::Fixed(L::Scalar(S::F32).maybe()), CastTarget::Checked { requested: L::Scalar(S::F32).maybe(), target: Box::new(CastTarget::Fixed(L::Scalar(S::F32).maybe())) }] {
         let cast = Expr::Cast { expr: Box::new(Expr::Literal(list.clone())), target: CastTarget::List(Box::new(target)) };
-        let error = evaluate(&cast, &Schema::default(), &[], &EvalContext::default()).unwrap_err();
+        let error = evaluate(&cast, &Schema::default(), &[], &common::TestEnv::utc().eval()).unwrap_err();
         assert_eq!(error.code, "xtdb/invalid-argument-types");
     }
 }
@@ -158,7 +161,7 @@ fn numeric_lists_use_scalar_integer_and_decimal_rounding() {
             .map(|value| rtdb_expr::cast_target(&value, &element, "UTC").unwrap()).collect());
         let target = CastTarget::List(Box::new(element));
         let expr = Expr::Cast { expr: Box::new(Expr::Literal(source.clone())), target: target.clone() };
-        let output = evaluate(&expr, &Schema::default(), &[], &EvalContext::default()).unwrap();
+        let output = evaluate(&expr, &Schema::default(), &[], &common::TestEnv::utc().eval()).unwrap();
         assert_eq!(output, expected);
         assert!(output.list_view().unwrap().is_packed_numeric());
         assert_eq!(rtdb_expr::cast_target(&source, &target, "UTC").unwrap(), expected);
@@ -181,7 +184,7 @@ fn packed_text_and_temporal_casts_match_scalar_cells_and_arrow_layout() {
         expected.admit_expression_dates().unwrap();
         let target = CastTarget::List(Box::new(target));
         let expr = Expr::Cast { expr: Box::new(Expr::Literal(source.clone())), target: target.clone() };
-        let output = evaluate(&expr, &Schema::default(), &[], &EvalContext::default()).unwrap();
+        let output = evaluate(&expr, &Schema::default(), &[], &common::TestEnv::utc().eval()).unwrap();
         let Some(rtdb_value::list_value::ListView::Scalars(_)) = output.list_view() else { panic!("expected packed scalar result"); };
         assert_eq!(output, expected);
         let ty = expected.logical_type().maybe();
@@ -204,7 +207,7 @@ fn date_list_cast_keeps_wide_calendar_values_until_expression_admission() {
     assert!(value.has_calendar_object());
 
     let expr = Expr::Cast { expr: Box::new(Expr::Literal(input)), target };
-    let error = evaluate(&expr, &Schema::default(), &[], &EvalContext::default()).unwrap_err();
+    let error = evaluate(&expr, &Schema::default(), &[], &common::TestEnv::utc().eval()).unwrap_err();
     assert_eq!(error.code, "xtdb.expression/overflow-error");
 }
 
@@ -229,7 +232,8 @@ async fn list_cursor_emits_packed_cast_pages_before_later_element_errors() {
     let schema = Schema::default();
     let memory = rtdb_budget::memory::MemoryBudget::new(8 << 20);
     let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-    let context = EvalContext { allocation: Some(&scope), ..Default::default() };
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval_with_scope(&scope);
     let invocation = rtdb_expr::ExpressionInvocation::prepare(&expr, &schema, &context).unwrap();
     let mut pages = invocation.open_list(&[], &context, 2).await.unwrap();
     let first = pages.next_batch().await.unwrap().unwrap();
@@ -247,7 +251,7 @@ fn mixed_text_and_numeric_casts_write_one_typed_child() {
         let element = CastTarget::Fixed(L::Scalar(ty));
         let expected = V::list(inputs.iter().map(|value| rtdb_expr::cast_target(value, &element, "UTC").unwrap()).collect());
         let expr = Expr::Cast { expr: Box::new(Expr::Literal(source.clone())), target: CastTarget::List(Box::new(element)) };
-        let output = evaluate(&expr, &Schema::default(), &[], &EvalContext::default()).unwrap();
+        let output = evaluate(&expr, &Schema::default(), &[], &common::TestEnv::utc().eval()).unwrap();
         let V::List(list) = &output else { panic!("expected list"); };
         assert!(list.packed_column().is_some());
         assert_eq!(output, expected);
@@ -268,9 +272,8 @@ fn time_list_cast_uses_the_query_clock_and_keeps_the_result_in_arrow() {
     let target = CastTarget::Temporal(TemporalCast {
         kind: TemporalKind::TimestampZone(CastTimezone::Session), unit: TimeUnit::Microsecond, precision: Some(4),
     });
-    let context = EvalContext {
-        timezone: "America/New_York", current_time: Instant::new(1_710_045_000, 0).unwrap(), ..EvalContext::default()
-    };
+    let test_env = common::TestEnv::in_timezone("America/New_York").with_instant(Instant::new(1_710_045_000, 0).unwrap());
+    let context = test_env.eval();
     let schema = Schema::default();
     let scalar = |value| Expr::Cast { expr: Box::new(Expr::Literal(value)), target: target.clone() };
     let expected = V::list(input.iter().cloned().map(|value| evaluate(&scalar(value), &schema, &[], &context).unwrap()).collect());

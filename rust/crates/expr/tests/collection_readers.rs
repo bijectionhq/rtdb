@@ -1,8 +1,10 @@
+mod common;
+
 use rtdb_value::ordered::StructFields;
 use std::{sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use {
-    rtdb_expr::{EvalContext, ExpressionInvocation, ExpressionRow, ParameterLookup, Parameters, RowInput, evaluate, evaluate_async},
+    rtdb_expr::{ExpressionInvocation, ExpressionRow, ParameterLookup, Parameters, RowInput, evaluate, evaluate_async},
     rtdb_budget::allocation::AllocationScope as EvaluationScope,
 };
 use rtdb_plan::{BinaryOp,CastTarget,ColumnId,Expr,Field,Schema,UnaryOp};
@@ -19,7 +21,7 @@ fn wide(unit: DateUnit) -> Expr { literal(Value::calendar_date(CivilDate::MAX,un
 fn text(expr: Expr) -> Expr { Expr::Cast { expr: Box::new(expr),target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)) } }
 fn field(expr: Expr,name: &str) -> Expr { let data_type = match expr.data_type() { LogicalType::Struct(fields) => fields[name].clone(),_ => panic!() };Expr::Field { expr: Box::new(expr),name: name.into(),data_type } }
 fn nth(expr: Expr,index: i64) -> Expr { call("nth",vec![expr,literal(Value::I64(index))]) }
-fn run(expr: &Expr) -> rtdb_value::error::Result<Value> { evaluate(expr,&Schema::default(),&[],&EvalContext::default()) }
+fn run(expr: &Expr) -> rtdb_value::error::Result<Value> { evaluate(expr,&Schema::default(),&[],&common::TestEnv::utc().eval()) }
 
 #[test]
 fn hot_expression_prepared_literals_reuse_packed_buffers_across_rows() {
@@ -27,13 +29,14 @@ fn hot_expression_prepared_literals_reuse_packed_buffers_across_rows() {
     let expression = Expr::List(vec![literal(Value::I64(2)), negative_zero, literal(Value::Null)]);
     let schema = Schema::default();
     let memory = MemoryBudget::new(1 << 20);
+    let test_env = common::TestEnv::utc();
     let preparation = EvaluationScope::new(&memory).unwrap();
-    let context = EvalContext { allocation: Some(&preparation), ..EvalContext::default() };
+    let context = test_env.eval_with_scope(&preparation);
     let invocation = ExpressionInvocation::prepare(&expression, &schema, &context).unwrap();
     let first_row = EvaluationScope::new(&memory).unwrap();
     let second_row = EvaluationScope::new(&memory).unwrap();
-    let first = invocation.evaluate(&[], &EvalContext { allocation: Some(&first_row), ..context }).unwrap();
-    let second = invocation.evaluate(&[], &EvalContext { allocation: Some(&second_row), ..context }).unwrap();
+    let first = invocation.evaluate(&[], &test_env.eval_with_scope(&first_row)).unwrap();
+    let second = invocation.evaluate(&[], &test_env.eval_with_scope(&second_row)).unwrap();
     let (Value::List(first), Value::List(second)) = (first, second) else { panic!("expected lists"); };
     let (_, first_array) = first.packed_column().unwrap();
     let (_, second_array) = second.packed_column().unwrap();
@@ -46,7 +49,6 @@ fn hot_expression_prepared_literals_reuse_packed_buffers_across_rows() {
 
 #[tokio::test]
 async fn hot_expression_cosine_borrows_plain_columns_and_parameters() {
-    rtdb_session::install_expression_effects();
     use arrow_array::RecordBatch;
     use rtdb_columnar::{ArrowCell, copy_array, to_field};
     use rtdb_value::error::{Anomaly, Result};
@@ -82,9 +84,10 @@ async fn hot_expression_cosine_borrows_plain_columns_and_parameters() {
         copy_array(&ty, &[left.clone(), Value::Null, vector(&[0.0; 3]), bad]).unwrap(),
         copy_array(&ty, &[right.clone(), right.clone(), right.clone(), right.clone()]).unwrap(),
     ]).unwrap();
+    let test_env = common::TestEnv::utc();
     let parameter = ArrowInput { batch: batch.clone(), row: 0 };
     let parameter_types = [ty.clone(), ty.clone()];
-    let context = EvalContext { parameters: Parameters::Lookup(&parameter), parameter_types: Some(&parameter_types), ..EvalContext::default() };
+    let context = test_env.eval().with_parameters(Parameters::Lookup(&parameter)).with_parameter_types(Some(&parameter_types));
     let column = |id| Expr::Column { id: ColumnId(id), data_type: ty.clone() };
     let expected = run(&call("cosine_distance", vec![literal(left), literal(right)])).unwrap();
     let Value::F64(expected) = expected else { panic!("expected a score"); };
@@ -93,7 +96,7 @@ async fn hot_expression_cosine_borrows_plain_columns_and_parameters() {
         (Expr::Parameter { index: 1, data_type: ty.clone() }, Some(parameter_types.as_slice())),
         (Expr::Parameter { index: 1, data_type: LogicalType::Nothing }, None),
     ] {
-        let context = EvalContext { parameter_types, ..context };
+        let context = context.with_parameter_types(parameter_types);
         let expression = call("cosine_distance", vec![column(0), other]);
         let invocation = ExpressionInvocation::prepare(&expression, &schema, &context).unwrap();
         for row in 0..4 {
@@ -211,48 +214,76 @@ fn struct_identity_cast_and_patch_keep_nested_lists_unread() {
     assert_eq!(run(&call("cardinality",vec![field(patch,"list")])).unwrap(),Value::I32(1));
 }
 
-#[tokio::test(start_paused = true)]
-async fn list_nth_repeats_suspension_after_comparison_without_memoizing_cells() {
-    rtdb_session::install_expression_effects();
-    let list = Expr::List(vec![sleep(5),literal(Value::I64(1))]);
-    let other = Expr::List(vec![literal(Value::Null),literal(Value::I64(2))]);
-    let expression = call("nullif",vec![list,other]);
-    let start = tokio::time::Instant::now();
-    assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&EvalContext::default()).await.unwrap(),Value::list(vec![Value::Null,Value::I64(1)]));
-    assert_eq!(tokio::time::Instant::now() - start,Duration::from_millis(10));
+#[test]
+fn list_nth_repeats_suspension_after_comparison_without_memoizing_cells() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let env = common::TestEnv::utc().with_effects(effects.clone());
+        let list = Expr::List(vec![sleep(5),literal(Value::I64(1))]);
+        let other = Expr::List(vec![literal(Value::Null),literal(Value::I64(2))]);
+        let expression = call("nullif",vec![list,other]);
+        let start = effects.monotonic().now();
+        assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&env.eval()).await.unwrap(),Value::list(vec![Value::Null,Value::I64(1)]));
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),Duration::from_millis(10));
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn struct_scalar_cells_are_eager_and_not_reevaluated_after_comparison() {
-    rtdb_session::install_expression_effects();
-    let record = Expr::Struct(vec![("sleep".into(),sleep(5)),("value".into(),literal(Value::I64(1)))]);
-    let other = Expr::Struct(vec![("sleep".into(),literal(Value::Null)),("value".into(),literal(Value::I64(2)))]);
-    let expression = call("nullif",vec![record,other]);
-    let start = tokio::time::Instant::now();
-    assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&EvalContext::default()).await.unwrap(),Value::Struct(StructFields::from([("sleep".into(),Value::Null),("value".into(),Value::I64(1))])));
-    assert_eq!(tokio::time::Instant::now() - start,Duration::from_millis(5));
+#[test]
+fn struct_scalar_cells_are_eager_and_not_reevaluated_after_comparison() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(2),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let env = common::TestEnv::utc().with_effects(effects.clone());
+        let record = Expr::Struct(vec![("sleep".into(),sleep(5)),("value".into(),literal(Value::I64(1)))]);
+        let other = Expr::Struct(vec![("sleep".into(),literal(Value::Null)),("value".into(),literal(Value::I64(2)))]);
+        let expression = call("nullif",vec![record,other]);
+        let start = effects.monotonic().now();
+        assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&env.eval()).await.unwrap(),Value::Struct(StructFields::from([("sleep".into(),Value::Null),("value".into(),Value::I64(1))])));
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),Duration::from_millis(5));
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn async_size_and_unselected_cells_never_start_sleep() {
-    rtdb_session::install_expression_effects();
-    let list = Expr::List(vec![sleep(i64::MAX),literal(Value::I64(4))]);
-    let start = tokio::time::Instant::now();
-    assert_eq!(evaluate_async(&call("cardinality",vec![list.clone()]),&Schema::default(),&[],&EvalContext::default()).await.unwrap(),Value::I32(2));
-    assert_eq!(evaluate_async(&nth(list,1),&Schema::default(),&[],&EvalContext::default()).await.unwrap(),Value::I64(4));
-    assert_eq!(tokio::time::Instant::now(),start);
+#[test]
+fn async_size_and_unselected_cells_never_start_sleep() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(3),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let env = common::TestEnv::utc().with_effects(effects.clone());
+        let list = Expr::List(vec![sleep(i64::MAX),literal(Value::I64(4))]);
+        let start = effects.monotonic().now();
+        assert_eq!(evaluate_async(&call("cardinality",vec![list.clone()]),&Schema::default(),&[],&env.eval()).await.unwrap(),Value::I32(2));
+        assert_eq!(evaluate_async(&nth(list,1),&Schema::default(),&[],&env.eval()).await.unwrap(),Value::I64(4));
+        assert_eq!(effects.monotonic().now(),start);
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn cancelled_selected_list_cell_releases_the_invocation_scope() {
-    rtdb_session::install_expression_effects();
-    let memory = MemoryBudget::new(1 << 20);
-    {
-        let scope = EvaluationScope::new(&memory).unwrap();
-        let context = EvalContext { allocation: Some(&scope),..Default::default() };
-        let expr = nth(Expr::List(vec![sleep(i64::MAX)]),0);
-        assert!(tokio::time::timeout(Duration::from_millis(5),evaluate_async(&expr,&Schema::default(),&[],&context)).await.is_err());
-        assert!(memory.used_bytes() > 0);
-    }
-    assert_eq!(memory.used_bytes(),0);
+#[test]
+fn cancelled_selected_list_cell_releases_the_invocation_scope() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(4),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let env = common::TestEnv::utc().with_effects(effects);
+        let memory = MemoryBudget::new(1 << 20);
+        {
+            let scope = EvaluationScope::new(&memory).unwrap();
+            let context = env.eval_with_scope(&scope);
+            let expr = nth(Expr::List(vec![sleep(i64::MAX)]),0);
+            assert!(tokio::time::timeout(Duration::from_millis(5),evaluate_async(&expr,&Schema::default(),&[],&context)).await.is_err());
+            assert!(memory.used_bytes() > 0);
+        }
+        assert_eq!(memory.used_bytes(),0);
+    });
 }

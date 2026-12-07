@@ -4,14 +4,15 @@ use rtdb_value::instant_text::Instant;
 use crate::{numeric::overflow, temporal::IntervalParts};
 
 pub(crate) fn with_context_resolved(value: &Value, target: &TemporalCast, context: &crate::EvalContext<'_>) -> Result<Value> {
+    let tz = context.timezone_str();
     if let Value::Time { value, unit, .. } = value {
         if matches!(target.kind, TemporalKind::TimestampLocal | TemporalKind::TimestampZone(_)) {
-            let LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp { timezone, .. }) = target.data_type(context.timezone) else { unreachable!() };
-            let raw = time_to_timestamp(*value, *unit, target.unit, timezone.is_some(), context.timezone, context.current_time)?;
+            let LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp { timezone, .. }) = target.data_type(tz) else { unreachable!() };
+            let raw = time_to_timestamp(*value, *unit, target.unit, timezone.is_some(), tz, context.current_time()?)?;
             return Ok(Value::Timestamp { value: raw, unit: target.unit, timezone });
         }
     }
-    cast_resolved(value,target,context.timezone)
+    cast_resolved(value, target, tz)
 }
 
 pub(crate) fn time_to_timestamp(

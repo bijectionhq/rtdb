@@ -196,7 +196,8 @@ mod tests {
         use rtdb_value::{list_value::ListValue, value::Value};
 
         let arguments = [Value::list(vec![Value::Utf8("id".into())]), Value::list(vec![Value::Utf8("document".into())])];
-        let context = crate::EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let expected = crate::scalar_call("search_corpus_fingerprint", &arguments, &context).unwrap();
         let packed = ["id", "document"].map(|value| Value::List(ListValue::from_scalar_arrow(
             Arc::new(Field::new("value", DataType::Utf8, false)),
@@ -207,7 +208,8 @@ mod tests {
 
     #[test]
     fn a_named_analyzer_tokenises_both_the_query_and_the_document() {
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let text = |value: &str| Value::Utf8(value.into());
         let call = |name: &str, args: &[Value]| call(name, args, &context).unwrap();
         assert_eq!(call("match", &[text("The runners ran"), text("runner"), text("english")]).unwrap(), Value::Bool(true));
@@ -230,9 +232,10 @@ mod tests {
             ("search_score", Value::F64(Scorer::new(Query::parse(query), None).bm25_arrow(&tokens))),
         ] {
             let args = if name == "search_length" { &args[..1] } else { &args[..] };
+            let env = crate::env::TestEnv::new();
             let memory = rtdb_budget::memory::MemoryBudget::new(charge);
             let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-            let context = EvalContext { allocation: Some(&allocation), ..EvalContext::default() };
+            let context = env.context_with_scope(&allocation);
             assert_eq!(call(name, args, &context).unwrap().unwrap(), expected);
             assert_eq!(memory.used_bytes(), charge);
         }

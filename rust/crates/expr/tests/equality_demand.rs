@@ -1,4 +1,6 @@
-use rtdb_expr::{EvalContext, evaluate, evaluate_async};
+mod common;
+
+use rtdb_expr::{evaluate, evaluate_async};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_value::{logical::TimeUnit, value::Value as V};
 
@@ -13,7 +15,7 @@ fn sleep() -> Expr {
 
 #[tokio::test]
 async fn equality_keeps_scalar_composite_and_literal_coercion_results_on_both_entry_points() {
-    rtdb_session::install_expression_effects();
+    let env = common::TestEnv::utc();
     for (left, right, expected) in [
         (V::I32(7), V::I64(7), V::Bool(true)),
         (V::I64(7), V::I64(8), V::Bool(false)),
@@ -24,35 +26,42 @@ async fn equality_keeps_scalar_composite_and_literal_coercion_results_on_both_en
         (V::list(vec![V::I64(1)]), V::list(vec![V::I64(1),V::Null]), V::Bool(false)),
     ] {
         let expression = eq(value(left), value(right));
-        assert_eq!(evaluate(&expression, &Schema::default(), &[], &EvalContext::default()).unwrap(), expected);
-        assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &EvalContext::default()).await.unwrap(), expected);
+        assert_eq!(evaluate(&expression, &Schema::default(), &[], &env.eval()).unwrap(), expected);
+        assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &env.eval()).await.unwrap(), expected);
     }
 }
 
 #[tokio::test]
 async fn equality_discards_pending_payloads_on_null_but_demands_selected_controls_and_union_boxes() {
-    rtdb_session::install_expression_effects();
+    let env = common::TestEnv::utc();
     for expression in [eq(divide(), value(V::Null)), eq(value(V::Null), divide())] {
-        assert_eq!(evaluate(&expression, &Schema::default(), &[], &EvalContext::default()).unwrap(), V::Null);
-        assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &EvalContext::default()).await.unwrap(), V::Null);
+        assert_eq!(evaluate(&expression, &Schema::default(), &[], &env.eval()).unwrap(), V::Null);
+        assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &env.eval()).await.unwrap(), V::Null);
     }
     for expression in [
         eq(Expr::Case { branches: vec![(value(V::Bool(true)), divide())], otherwise: Box::new(value(V::Null)) }, value(V::Null)),
         eq(divide(), Expr::Case { branches: vec![(eq(divide(), value(V::I64(1))), value(V::I64(1)))], otherwise: Box::new(value(V::I64(2))) }),
     ] {
-        assert_eq!(evaluate(&expression, &Schema::default(), &[], &EvalContext::default()).unwrap_err().code, "xtdb.expression/division-by-zero");
-        assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &EvalContext::default()).await.unwrap_err().code, "xtdb.expression/division-by-zero");
+        assert_eq!(evaluate(&expression, &Schema::default(), &[], &env.eval()).unwrap_err().code, "xtdb.expression/division-by-zero");
+        assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &env.eval()).await.unwrap_err().code, "xtdb.expression/division-by-zero");
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn equality_effect_demand_follows_the_selected_continuation() {
-    rtdb_session::install_expression_effects();
-    let start = tokio::time::Instant::now();
-    let expression = eq(sleep(), value(V::Null));
-    assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &EvalContext::default()).await.unwrap(), V::Null);
-    assert_eq!(tokio::time::Instant::now(), start);
-    let expression = eq(Expr::Case { branches: vec![(value(V::Bool(true)), sleep())], otherwise: Box::new(value(V::I64(1))) }, value(V::Null));
-    assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &EvalContext::default()).await.unwrap(), V::Null);
-    assert_eq!(tokio::time::Instant::now() - start, std::time::Duration::from_millis(7));
+#[test]
+fn equality_effect_demand_follows_the_selected_continuation() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let env = common::TestEnv::utc().with_effects(effects.clone());
+        let start = effects.monotonic().now();
+        let expression = eq(sleep(), value(V::Null));
+        assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &env.eval()).await.unwrap(), V::Null);
+        assert_eq!(effects.monotonic().now(), start);
+        let expression = eq(Expr::Case { branches: vec![(value(V::Bool(true)), sleep())], otherwise: Box::new(value(V::I64(1))) }, value(V::Null));
+        assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &env.eval()).await.unwrap(), V::Null);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start), std::time::Duration::from_millis(7));
+    });
 }

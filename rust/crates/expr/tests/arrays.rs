@@ -1,6 +1,8 @@
+mod common;
+
 use std::time::Duration;
 use rtdb_budget::memory::MemoryBudget;
-use {rtdb_expr::{EvalContext, evaluate, evaluate_async, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
+use {rtdb_expr::{evaluate, evaluate_async, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_plan::{CastTarget, Expr, Schema};
 use rtdb_value::calendar::{CivilDate, DateUnit};
 use rtdb_value::{logical::{ListKind, LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V};
@@ -12,7 +14,7 @@ fn call(name: &str, args: Vec<Expr>) -> Expr {
 fn count(value: i64) -> Expr { Expr::Literal(V::I64(value)) }
 fn list() -> Expr { Expr::List(vec![count(42), count(43)]) }
 fn trim(input: Expr, amount: i64) -> Expr { call("trim_array", vec![input, count(amount)]) }
-fn run(expr: &Expr) -> rtdb_value::error::Result<V> { evaluate(expr, &Schema::default(), &[], &EvalContext::default()) }
+fn run(expr: &Expr) -> rtdb_value::error::Result<V> { evaluate(expr, &Schema::default(), &[], &common::TestEnv::utc().eval()) }
 fn sleep(millis: i64) -> Expr { call("sleep", vec![Expr::Literal(V::Duration { value: millis, unit: TimeUnit::Millisecond })]) }
 
 #[test]
@@ -34,7 +36,7 @@ fn array_bounds_use_one_dimension_and_empty_arrays_keep_lower_bound_one() {
 fn trim_preserves_elements_and_reports_overtrimmed_length() {
     for (amount, expected) in [(0, vec![V::I64(42), V::I64(43)]), (1, vec![V::I64(42)]), (2, vec![])] {
         assert_eq!(run(&trim(list(), amount)).unwrap(), V::list(expected.clone()));
-        assert_eq!(scalar_call("trim_array", &[V::list(vec![V::I64(42), V::I64(43)]), V::I64(amount)], &EvalContext::default()).unwrap(), V::list(expected));
+        assert_eq!(scalar_call("trim_array", &[V::list(vec![V::I64(42), V::I64(43)]), V::I64(amount)], &common::TestEnv::utc().eval()).unwrap(), V::list(expected));
     }
     let error = run(&trim(list(), 3)).unwrap_err();
     assert_eq!(error.code, "xtdb.expression/array-element-error");
@@ -89,26 +91,33 @@ fn array_dispatch_preserves_the_pinned_signed_integer_and_list_matrix() {
     assert!(rtdb_plan::BuiltinFunction::ArrayLength.signature(&[L::Null]).is_err());
 }
 
-#[tokio::test(start_paused = true)]
-async fn trimmed_sleep_is_unstarted_and_selected_sleep_cancellation_releases_memory() {
-    rtdb_session::install_expression_effects();
-    let start = tokio::time::Instant::now();
-    assert_eq!(evaluate_async(&trim(Expr::List(vec![count(7), sleep(i64::MAX)]), 1), &Schema::default(), &[], &EvalContext::default()).await.unwrap(), V::list(vec![V::I64(7)]));
-    assert_eq!(tokio::time::Instant::now(), start);
-    let memory = MemoryBudget::new(1 << 20);
-    {
-        let scope = EvaluationScope::new(&memory).unwrap();
-        let context = EvalContext { allocation: Some(&scope), ..Default::default() };
-        let expression = trim(Expr::List(vec![sleep(i64::MAX)]), 0);
-        assert!(tokio::time::timeout(Duration::from_millis(5), evaluate_async(&expression, &Schema::default(), &[], &context)).await.is_err());
-        assert!(memory.used_bytes() > 0);
-    }
-    assert_eq!(memory.used_bytes(), 0);
-    let memory = MemoryBudget::new(8192);
-    {
-        let scope = EvaluationScope::new(&memory).unwrap();
-        let context = EvalContext { allocation: Some(&scope), ..Default::default() };
-        assert!(evaluate(&trim(list(), 0), &Schema::default(), &[], &context).is_err());
-    }
-    assert_eq!(memory.used_bytes(), 0);
+#[test]
+fn trimmed_sleep_is_unstarted_and_selected_sleep_cancellation_releases_memory() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let env = common::TestEnv::utc().with_effects(effects.clone());
+        let start = effects.monotonic().now();
+        assert_eq!(evaluate_async(&trim(Expr::List(vec![count(7), sleep(i64::MAX)]), 1), &Schema::default(), &[], &env.eval()).await.unwrap(), V::list(vec![V::I64(7)]));
+        assert_eq!(effects.monotonic().now(), start);
+        let memory = MemoryBudget::new(1 << 20);
+        {
+            let scope = EvaluationScope::new(&memory).unwrap();
+            let context = env.eval_with_scope(&scope);
+            let expression = trim(Expr::List(vec![sleep(i64::MAX)]), 0);
+            assert!(tokio::time::timeout(Duration::from_millis(5), evaluate_async(&expression, &Schema::default(), &[], &context)).await.is_err());
+            assert!(memory.used_bytes() > 0);
+        }
+        assert_eq!(memory.used_bytes(), 0);
+        let memory = MemoryBudget::new(8192);
+        {
+            let scope = EvaluationScope::new(&memory).unwrap();
+            let context = env.eval_with_scope(&scope);
+            assert!(evaluate(&trim(list(), 0), &Schema::default(), &[], &context).is_err());
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    });
 }

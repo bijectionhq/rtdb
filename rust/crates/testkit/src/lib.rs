@@ -30,6 +30,40 @@ impl rtdb_budget::runtime::HostClock for TestHostClock {
     fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }
 }
 
+impl rtdb_effects::Monotonic for TestHostClock {
+    fn now(&self) -> rtdb_effects::Tick {
+        rtdb_effects::Tick::from_tokio(tokio::time::Instant::now())
+    }
+
+    fn sleep_until(&self, deadline: rtdb_effects::Tick) -> rtdb_effects::Pause<'_> {
+        Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
+    }
+
+    fn yield_now(&self) -> rtdb_effects::Pause<'_> {
+        Box::pin(tokio::task::yield_now())
+    }
+
+    fn cooperate(&self) -> rtdb_effects::Pause<'_> {
+        Box::pin(tokio::task::consume_budget())
+    }
+}
+
+impl rtdb_effects::Entropy for TestHostClock {
+    fn fill_bytes(&self, dest: &mut [u8]) -> rtdb_value::error::Result<()> {
+        for chunk in dest.chunks_mut(16) {
+            let bytes = uuid::Uuid::new_v4().into_bytes();
+            chunk.copy_from_slice(&bytes[..chunk.len()]);
+        }
+        Ok(())
+    }
+
+    fn draw_u64(&self) -> rtdb_value::error::Result<u64> {
+        let mut buf = [0u8; 8];
+        self.fill_bytes(&mut buf)?;
+        Ok(u64::from_le_bytes(buf))
+    }
+}
+
 #[cfg(feature = "kafka-tls")]
 pub mod kafka_tls;
 #[cfg(feature = "kafka-connect")]

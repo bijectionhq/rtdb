@@ -1,5 +1,7 @@
+mod common;
+
 use std::collections::BTreeSet;
-use rtdb_expr::{EvalContext,evaluate_async};
+use rtdb_expr::evaluate_async;
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, error::Result, value::Value as V};
 use rtdb_xtql::{CompileOptions};
@@ -16,7 +18,8 @@ async fn project(source: &str,zone: &str) -> (L,V) {
     let Statement::Query(relation) = compile(&source,&Empty,&CompileOptions { default_timezone: zone.into(),..Default::default() }).unwrap().statement else { panic!() };
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
     let expression = &expressions[0].expr;
-    (expression.data_type(),evaluate_async(expression,input.schema(),&[],&EvalContext { timezone: zone,..Default::default() }).await.unwrap())
+    let env = common::TestEnv::in_timezone(zone);
+    (expression.data_type(),evaluate_async(expression,input.schema(),&[],&env.eval()).await.unwrap())
 }
 
 #[tokio::test]
@@ -42,8 +45,8 @@ fn xtql_temporal_fields_keep_case_and_literal_requirements() {
 async fn xtql_clock_uses_the_exact_execution_instant() {
     let Statement::Query(relation) = compile("(-> (rel [{}] []) (return {:v (current-timestamp 9)}))",&Empty,&CompileOptions::default()).unwrap().statement else { panic!() };
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
-    let context = EvalContext { current_time: rtdb_value::instant_text::Instant::new(0,999).unwrap(),..Default::default() };
-    assert_eq!(evaluate_async(&expressions[0].expr,input.schema(),&[],&context).await.unwrap(),V::Timestamp { value: 999,unit: U::Nanosecond,timezone: Some("UTC".into()) });
+    let env = common::TestEnv::utc().with_instant(rtdb_value::instant_text::Instant::new(0,999).unwrap());
+    assert_eq!(evaluate_async(&expressions[0].expr,input.schema(),&[],&env.eval()).await.unwrap(),V::Timestamp { value: 999,unit: U::Nanosecond,timezone: Some("UTC".into()) });
 }
 
 fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

@@ -480,7 +480,7 @@ pub(crate) async fn call_resolved_async(function: ResolvedFunction<'_>, args: &[
             let mut remaining = crate::volatile::sleep_millis(&args[0])?;
             while remaining != 0 {
                 let millis = remaining.min(86_400_000);
-                crate::volatile::sleep(std::time::Duration::from_millis(millis)).await?;
+                crate::volatile::sleep(std::time::Duration::from_millis(millis), context).await?;
                 remaining -= millis;
             }
             Ok(Value::Null)
@@ -548,7 +548,7 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
         ScalarFunction::GenerateSeries => return crate::series::prepare(args, context)?.materialize(context),
         ScalarFunction::Compare | ScalarFunction::CompareNullsFirst | ScalarFunction::CompareNullsLast => {
             if function == ScalarFunction::Compare && args.iter().any(nullish) { return Ok(Value::Null); }
-            let zone = rtdb_value::zone::ZoneId::parse(context.timezone)?;
+            let zone = context.timezone()?.clone();
             let dir = rtdb_value::order::Direction::new(false, function == ScalarFunction::CompareNullsFirst);
             let ord = rtdb_value::order::compare_values(&args[0], &args[1], dir, zone)?;
             return Ok(Value::I32(match ord {
@@ -574,7 +574,7 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
             return Ok(component.map(|text| Value::Utf8(text.into_owned())).unwrap_or(Value::Null));
         }
         ScalarFunction::ColDescription | ScalarFunction::PgIndexamHasProperty => return Ok(Value::Null),
-        ScalarFunction::Random => return crate::volatile::random().map(Value::F64),
+        ScalarFunction::Random => return crate::volatile::random(context).map(Value::F64),
         ScalarFunction::Sleep => return if crate::volatile::sleep_millis(&args[0])? == 0 { Ok(Value::Null) }
             else { Err(Anomaly::unsupported("rtdb.expr/async-required", "SLEEP requires asynchronous expression evaluation")) },
         ScalarFunction::FormatType => {
@@ -596,24 +596,24 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
             return Ok(Value::Struct(fields));
         }
         ScalarFunction::Coalesce => return Ok(args.iter().find(|value| !nullish(value)).cloned().unwrap_or(Value::Null)),
-        ScalarFunction::Nullif => return Ok(if sql_eq_scoped(&args[0], &args[1], context.timezone, context.allocation)? == Some(true) { Value::Null } else { args[0].clone() }),
+        ScalarFunction::Nullif => return Ok(if sql_eq_scoped(&args[0], &args[1], context.timezone_str(), Some(context.allocation()))? == Some(true) { Value::Null } else { args[0].clone() }),
         ScalarFunction::NilQ | ScalarFunction::IsNull => return Ok(Value::Bool(nullish(&args[0]))),
         ScalarFunction::TrueQ | ScalarFunction::IsTrue => return Ok(Value::Bool(args[0] == Value::Bool(true))),
         ScalarFunction::FalseQ | ScalarFunction::IsFalse => return Ok(Value::Bool(args[0] == Value::Bool(false))),
         ScalarFunction::DistinctFrom => return if args.iter().any(nullish) { Ok(Value::Bool(!args.iter().all(nullish))) }
-            else { Ok(crate::compare::sql_not_eq_scoped(&args[0], &args[1], context.timezone, context.allocation)?.map(Value::Bool).unwrap_or(Value::Null)) },
+            else { Ok(crate::compare::sql_not_eq_scoped(&args[0], &args[1], context.timezone_str(), Some(context.allocation()))?.map(Value::Bool).unwrap_or(Value::Null)) },
         ScalarFunction::MetaDouble => return Ok(if let Some(value) = number(&args[0]) { Value::F64(value) }
             else if let Some(days) = crate::temporal::date_days(&args[0]) { Value::F64(days as f64 * 86_400.0) }
             else if let Value::Timestamp { value, unit, .. } | Value::Time { value, unit, .. } | Value::Duration { value, unit } = &args[0] { Value::F64(*value as f64 / unit.units_per_second() as f64) }
             else { Value::Null }),
         ScalarFunction::Boolean => return Ok(Value::Bool(!nullish(&args[0]) && args[0] != Value::Bool(false))),
-        ScalarFunction::NullEq => return Ok(Value::Bool(null_eq_scoped(&args[0], &args[1], context.timezone, context.allocation)?)),
-        ScalarFunction::StrictEq => return Ok(Value::Bool(crate::compare::strict_eq_scoped(&args[0], &args[1], context.allocation)?)),
+        ScalarFunction::NullEq => return Ok(Value::Bool(null_eq_scoped(&args[0], &args[1], context.timezone_str(), Some(context.allocation()))?)),
+        ScalarFunction::StrictEq => return Ok(Value::Bool(crate::compare::strict_eq_scoped(&args[0], &args[1], Some(context.allocation()))?)),
         ScalarFunction::PeriodConstructor => {
             let timestamp = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
             let endpoint = |value: &Value, unbounded| -> Result<i64> {
                 if nullish(value) { return Ok(unbounded); }
-                let Value::Timestamp { value, .. } = cast(value, &timestamp, context.timezone)? else { return Err(inapplicable("period", &[value])); };
+                let Value::Timestamp { value, .. } = cast(value, &timestamp, context.timezone_str())? else { return Err(inapplicable("period", &[value])); };
                 Ok(value)
             };
             let lower = endpoint(&args[0], i64::MIN)?;
@@ -627,7 +627,7 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
                 let mut found = false;
                 for old in &items {
                     let equal = if nullish(old) || nullish(value) { nullish(old) && nullish(value) } else {
-                        crate::compare::sql_eq_value(old, value, context.timezone, context.allocation)? == Some(true)
+                        crate::compare::sql_eq_value(old, value, context.timezone_str(), Some(context.allocation()))? == Some(true)
                     };
                     if equal { found = true; break; }
                 }
@@ -637,7 +637,7 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
         }
         ScalarFunction::SnapshotToken => {
             if let Some(token) = context.snapshot_token {
-                if let Some(allocation) = context.allocation { allocation.reserve(token.len())?; }
+                context.reserve(token.len())?;
                 return Ok(Value::Utf8(token.to_owned()));
             }
             return Ok(Value::Null);
@@ -691,7 +691,7 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
             let mut best = first.clone();
             for value in &args[1..] {
                 let unordered = number(&best).is_some_and(f64::is_nan) || number(value).is_some_and(f64::is_nan);
-                let ordering = if unordered { Ordering::Equal } else { compare_in_timezone(&best, value, false, context.timezone)? };
+                let ordering = if unordered { Ordering::Equal } else { compare_in_timezone(&best, value, false, context.timezone_str())? };
                 if ordering != if function == ScalarFunction::Greatest { Ordering::Greater } else { Ordering::Less } { best = value.clone(); }
             }
             Ok(best)
@@ -830,7 +830,8 @@ mod tests {
     /// NaN and the infinities, and the scaled form returns them before scaling.
     #[test]
     fn round_of_a_non_finite_double_is_that_double() {
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             for args in [vec![Value::F64(x)], vec![Value::F64(x), Value::I64(2)], vec![Value::F64(x), Value::I64(-400)]] {
                 let Value::F64(rounded) = scalar_call("round", &args, &context).unwrap() else { panic!("ROUND of a double is a double") };
@@ -841,14 +842,16 @@ mod tests {
 
     #[test]
     fn round_of_a_finite_double_whose_scaling_overflows_raises() {
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         assert!(scalar_call("round", &[Value::F64(1e300), Value::I64(400)], &context).is_err());
         assert!(scalar_call("round", &[Value::F64(0.0), Value::I64(400)], &context).is_err());
     }
 
     #[test]
     fn float_math_names_resolve_in_either_spelling_and_case() {
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         assert_eq!(scalar_call("SQRT", &[Value::F64(4.0)], &context).unwrap(), Value::F64(2.0));
         assert_eq!(scalar_call("power", &[Value::F64(2.0), Value::F64(3.0)], &context).unwrap(), Value::F64(8.0));
         assert!(FloatMath::for_builtin(BuiltinFunction::Power).unwrap().unary().is_none());
@@ -955,7 +958,8 @@ mod tests {
 
     #[test]
     fn resolved_dispatch_keeps_error_semantics_and_aliases_identical() {
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let period = Value::TimestampTzRange { lower: 0, upper: 100 };
         let point = Value::Timestamp { value: 50, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
         assert_eq!(scalar_call("contains?", &[period.clone(), point.clone()], &context).unwrap(), Value::Bool(true));

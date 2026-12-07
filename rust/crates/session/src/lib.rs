@@ -60,6 +60,3 @@ mod capture_tests;
 pub use capture::{CaptureResidency, HeldQueryRead, LogQueryCapture, QueryCapture, TransactionCapture};
 
 pub mod restart;
-
-mod expression_effects;
-pub use expression_effects::install_expression_effects;

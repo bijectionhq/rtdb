@@ -1,6 +1,8 @@
+mod common;
+
 use std::time::Duration;
 use rtdb_budget::memory::MemoryBudget;
-use {rtdb_expr::{EvalContext, evaluate, evaluate_async}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
+use {rtdb_expr::{evaluate, evaluate_async}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_plan::{BinaryOp as B,CastTarget,Expr,Schema};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit}, error::Result, value::Value as V};
 
@@ -15,42 +17,54 @@ fn call(name: &str,args: Vec<Expr>) -> Expr {
 fn cast(expr: Expr,target: S) -> Expr { Expr::Cast { expr: Box::new(expr),target: CastTarget::fixed(L::Scalar(target)) } }
 fn sleep() -> Expr { call("sleep",vec![value(V::Duration { value: 5,unit: TimeUnit::Millisecond })]) }
 fn branch(condition: Expr,yes: Expr,no: Expr) -> Expr { Expr::Case { branches: vec![(condition,yes)],otherwise: Box::new(no) } }
-fn run(expr: &Expr) -> Result<V> { evaluate(expr,&Schema::default(),&[],&EvalContext::default()) }
-async fn run_async(expr: &Expr) -> Result<V> {
+fn run(expr: &Expr) -> Result<V> { evaluate(expr,&Schema::default(),&[],&common::TestEnv::utc().eval()) }
+async fn run_async(expr: &Expr, effects: &rtdb_effects::Effects) -> Result<V> {
     let memory = MemoryBudget::new(32 << 20);
     let result = {
         let scope = EvaluationScope::new(&memory)?;
-        let context = EvalContext { allocation: Some(&scope),..Default::default() };
+        let env = common::TestEnv::utc().with_effects(effects.clone());
+        let context = env.eval_with_scope(&scope);
         evaluate_async(expr,&Schema::default(),&[],&context).await
     };
     assert_eq!(memory.used_bytes(),0);
     result
 }
 
-
 fn simple(operand: Expr,branches: Vec<(Expr,Expr)>,otherwise: Expr) -> Expr { Expr::SimpleCase { operand: Box::new(operand),branches,otherwise: Box::new(otherwise) } }
 
-#[tokio::test(start_paused = true)]
-async fn simple_case_binds_a_null_operand_once_before_skipping_candidate_controls() {
-    rtdb_session::install_expression_effects();
-    let condition = branch(Expr::binary(B::Eq,divide(),int(0)),int(1),int(2));
-    let expr = simple(sleep(),vec![(condition,divide()),(divide(),int(2))],int(7));
-    let start = tokio::time::Instant::now();
-    assert_eq!(run_async(&expr).await.unwrap(),V::I64(7));
-    assert_eq!(tokio::time::Instant::now()-start,Duration::from_millis(5));
-    let start = tokio::time::Instant::now();
-    assert_eq!(run_async(&Expr::binary(B::Add,expr,null())).await.unwrap(),V::Null);
-    assert_eq!(tokio::time::Instant::now()-start,Duration::from_millis(5));
+#[test]
+fn simple_case_binds_a_null_operand_once_before_skipping_candidate_controls() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let condition = branch(Expr::binary(B::Eq,divide(),int(0)),int(1),int(2));
+        let expr = simple(sleep(),vec![(condition,divide()),(divide(),int(2))],int(7));
+        let start = effects.monotonic().now();
+        assert_eq!(run_async(&expr, &effects).await.unwrap(),V::I64(7));
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),Duration::from_millis(5));
+        let start = effects.monotonic().now();
+        assert_eq!(run_async(&Expr::binary(B::Add,expr,null()), &effects).await.unwrap(),V::Null);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),Duration::from_millis(5));
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn simple_case_reuses_one_nonnull_operand_across_candidates() {
-    rtdb_session::install_expression_effects();
-    let operand = Expr::Coalesce(vec![call("nullif",vec![sleep(),null()]),int(7)]);
-    let expr = simple(operand,vec![(int(1),divide()),(int(7),int(9)),(divide(),int(10))],int(0));
-    let start = tokio::time::Instant::now();
-    assert_eq!(run_async(&expr).await.unwrap(),V::I64(9));
-    assert_eq!(tokio::time::Instant::now()-start,Duration::from_millis(5));
+#[test]
+fn simple_case_reuses_one_nonnull_operand_across_candidates() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(2),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let operand = Expr::Coalesce(vec![call("nullif",vec![sleep(),null()]),int(7)]);
+        let expr = simple(operand,vec![(int(1),divide()),(int(7),int(9)),(divide(),int(10))],int(0));
+        let start = effects.monotonic().now();
+        assert_eq!(run_async(&expr, &effects).await.unwrap(),V::I64(9));
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),Duration::from_millis(5));
+    });
 }
 
 #[test]
@@ -74,15 +88,22 @@ fn simple_case_operand_binding_removes_only_its_literal_temporal_coercion() {
     assert_eq!(run(&cast(simple(int(1),vec![(int(1),int(7))],int(8)),S::Utf8)).unwrap(),V::Utf8("7".into()));
 }
 
-#[tokio::test(start_paused = true)]
-async fn cancelled_simple_case_operand_releases_the_caller_scope() {
-    rtdb_session::install_expression_effects();
-    let memory = MemoryBudget::new(8 << 20);
-    {
-        let scope = EvaluationScope::new(&memory).unwrap();
-        let context = EvalContext { allocation: Some(&scope),..Default::default() };
-        let expr = simple(call("sleep",vec![value(V::Duration { value: i64::MAX,unit: TimeUnit::Millisecond })]),vec![(int(1),int(1))],int(2));
-        assert!(tokio::time::timeout(Duration::from_millis(1),evaluate_async(&expr,&Schema::default(),&[],&context)).await.is_err());
-    }
-    assert_eq!(memory.used_bytes(),0);
+#[test]
+fn cancelled_simple_case_operand_releases_the_caller_scope() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(3),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let env = common::TestEnv::utc().with_effects(effects);
+        let memory = MemoryBudget::new(8 << 20);
+        {
+            let scope = EvaluationScope::new(&memory).unwrap();
+            let context = env.eval_with_scope(&scope);
+            let expr = simple(call("sleep",vec![value(V::Duration { value: i64::MAX,unit: TimeUnit::Millisecond })]),vec![(int(1),int(1))],int(2));
+            assert!(tokio::time::timeout(Duration::from_millis(1),evaluate_async(&expr,&Schema::default(),&[],&context)).await.is_err());
+        }
+        assert_eq!(memory.used_bytes(),0);
+    });
 }

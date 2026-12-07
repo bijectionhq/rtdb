@@ -619,7 +619,7 @@ fn project_bound_columns(
     // A shape the native evaluator doesn't take declines the projection; any error it raises is the query's.
     let bound_column = |expr: &Expr, schema: &Schema, input: &[Column]| -> Result<Option<Column>> {
         if let Some(column) = rtdb_query_functions::projection::bound_column(expr, schema, input, &parameters.columns) { return Ok(Some(column)); }
-        rtdb_query_functions::bound_column(expr, schema, input, &parameters.columns, context.function_session(), &context.memory)
+        rtdb_query_functions::bound_column(expr, schema, input, &parameters.columns, &context.session_env, context.statement_instant, &context.memory)
     };
     let mut layers = Vec::new();
     let mut relation = relation;

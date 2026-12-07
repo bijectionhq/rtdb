@@ -74,7 +74,8 @@ impl<'a> IntervalInput<'a> {
             {
                 let scalar = interval(return_type)?;
                 // A failing constructor is left to the row evaluator, which raises it at the first reached row.
-                let value = rtdb_expr::evaluate(expr, &Schema::default(), &[], &rtdb_expr::EvalContext::default()).ok()?;
+                let scope = rtdb_budget::allocation::AllocationScope::new(batch.reservation().budget()).ok()?;
+                let value = rtdb_expr::ImmutableExpr::try_new(expr.clone())?.evaluate(&scope).ok()?;
                 let constant = Self::value(&value, &scalar)?;
                 Some(Self { source: IntervalSource::Constant(constant), scalar, truncation: None })
             }

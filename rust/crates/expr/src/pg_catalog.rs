@@ -40,15 +40,13 @@ pub fn format_relation_name(table: &TableRef, allocation: &EvaluationScope) -> R
 
 pub(crate) fn relation_text(oid: i32, context: &EvalContext<'_>) -> Result<String> {
     let Some(catalog) = context.catalog else { return Ok(oid.to_string()); };
-    let allocation = context.allocation.ok_or_else(|| Anomaly::fault("rtdb.expr/catalog-allocation", "Catalog lookup requires an allocation scope"))?;
-    Ok(catalog.relation_name(oid, allocation)?.unwrap_or_else(|| oid.to_string()))
+    Ok(catalog.relation_name(oid, context.allocation())?.unwrap_or_else(|| oid.to_string()))
 }
 
 pub(crate) fn relation_oid(name: &str, context: &EvalContext<'_>) -> Result<i32> {
     let Some(catalog) = context.catalog else { return Err(unknown_relation(name)); };
-    let allocation = context.allocation.ok_or_else(|| Anomaly::fault("rtdb.expr/catalog-allocation", "Catalog lookup requires an allocation scope"))?;
     let (schema, table) = name.rsplit_once('.').map_or((None, name), |(schema, table)| (Some(schema), table));
-    catalog.relation_oid(schema, table, allocation)?.ok_or_else(|| unknown_relation(name))
+    catalog.relation_oid(schema, table, context.allocation())?.ok_or_else(|| unknown_relation(name))
 }
 fn unknown_relation(name: &str) -> Anomaly { Anomaly::incorrect("xtdb.expression.pg/unknown-relation", format!("Relation {name} does not exist")) }
 pub(crate) fn proc_text(oid: i32) -> String { if oid == rtdb_value::pg::pg_name_oid("array_in") { "array_in".into() } else { oid.to_string() } }
@@ -95,7 +93,8 @@ fn cast_from(value: &Value, source: &LogicalType, target: &CastTarget, context: 
         },
         CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)) => match value {
             Value::RegClass(oid) => return Ok(Value::Utf8(relation_text(*oid, context)?)),
-            Value::RegProc(oid) => return Ok(Value::Utf8(proc_text(*oid))), _ => (),
+            Value::RegProc(oid) => return Ok(Value::Utf8(proc_text(*oid))),
+            _ => (),
         },
         CastTarget::Fixed(LogicalType::Scalar(ScalarType::RegClass)) => if let Value::Utf8(name) = value { return Ok(Value::RegClass(relation_oid(name, context)?)); },
         CastTarget::Fixed(LogicalType::Scalar(ScalarType::RegProc)) => if let Value::Utf8(name) = value { return Ok(Value::RegProc(proc_oid(name)?)); },
@@ -117,10 +116,10 @@ fn cast_from(value: &Value, source: &LogicalType, target: &CastTarget, context: 
             let values = match value {
                 Value::List(_) | Value::FixedSizeList(_) => value.list_view().unwrap(),
                 Value::Utf8(text) => { parsed = crate::cast::pg_array_text(text)?; rtdb_value::list_value::ListView::Values(&parsed) },
-                _ => return crate::cast::cast_target_from(value, source, target, context.timezone),
+                _ => return crate::cast::cast_target_from(value, source, target, context.timezone_str()),
             };
             if let Some(list) = crate::scalar_list_cast::cast_list(
-                crate::scalar_list_cast::Source::Stored(values), element, context.timezone, Some(context.current_time), false, |bytes| context.reserve(bytes),
+                crate::scalar_list_cast::Source::Stored(values), element, context.timezone_str(), context.current_time().ok(), false, |bytes| context.reserve(bytes),
             )? {
                 return Ok(Value::List(list));
             }
@@ -128,5 +127,5 @@ fn cast_from(value: &Value, source: &LogicalType, target: &CastTarget, context: 
         }
         _ => (),
     }
-    crate::cast::cast_target_from(value, source, target, context.timezone)
+    crate::cast::cast_target_from(value, source, target, context.timezone_str())
 }

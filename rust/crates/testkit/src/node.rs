@@ -27,6 +27,8 @@ pub fn local_services(
     NodeServices {
         runtime_clock: &TestHostClock,
         cpu: None,
+        entropy: Some(Arc::new(TestHostClock)),
+        monotonic: Some(Arc::new(TestHostClock)),
         clock: Arc::new(&TestHostClock as &'static dyn rtdb_budget::runtime::HostClock),
         transaction_authorization,
         catalog_users,
@@ -61,7 +63,6 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
             tracer: input.tracer,
         })),
         initialize: |clock| {
-            rtdb_session::install_expression_effects();
             rtdb_metrics::arrow_flow::install(clock);
         },
         ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ORDERED_RUNTIME)),

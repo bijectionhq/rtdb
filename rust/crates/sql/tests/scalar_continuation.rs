@@ -14,9 +14,11 @@ fn context() -> Arc<QueryContext> {
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
     QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap()
 }
-async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
-    rtdb_session::install_expression_effects();
-    let context = context();
+async fn query_with(source: &str,arguments: Vec<V>,effects: Option<&rtdb_effects::Effects>) -> Result<Vec<Vec<V>>> {
+    let mut context = context();
+    if let Some(effects) = effects {
+        context = context.with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
+    }
     let result = async {
         let Statement::Query(relation) = prepare(source,&context.catalog,&PrepareOptions::default())?.statement else { panic!() };
         let mut cursor = PreparedQuery::new(relation)?.execute(Arc::clone(&context),arguments).await?;
@@ -29,22 +31,30 @@ async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
     assert_eq!(context.memory.used_bytes(),0);
     result
 }
+async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> { query_with(source, arguments, None).await }
 
-#[tokio::test(start_paused = true)]
-async fn sql_scalar_arguments_select_nulls_before_payloads() {
-    let start = tokio::time::Instant::now();
-    for expression in [
-        "1 / 0 + NULL", "NULL + 1 / 0", "1 / 0 < NULL", "1 / 0 <> NULL",
-        "POWER(1 / 0,NULL)", "POWER(NULL,1 / 0)", "LOG(1 / 0,NULL)",
-        "SUBSTRING(CAST(1 / 0 AS TEXT) FROM NULL)", "CAST(1 / 0 AS TEXT) || NULL",
-        "REPLACE(CAST(1 / 0 AS TEXT),'x',NULL)", "STRING_TO_ARRAY(NULL,CAST(1 / 0 AS TEXT))", "FORMAT_TYPE(NULL,1 / 0)",
-        "CAST(PG_SLEEP(0.005) AS BIGINT)", "-PG_SLEEP(0.005)", "NOT PG_SLEEP(0.005)",
-        "ABS(PG_SLEEP(0.005))", "CURRENT_SCHEMAS(PG_SLEEP(0.005))", "CURRENT_SETTING(PG_SLEEP(0.005))", "URI_PATH(PG_SLEEP(0.005))", "CHAR_LENGTH(PG_SLEEP(0.005))",
-        "GREATEST(PG_SLEEP(0.005),1 / 0)",
-    ] { assert_eq!(query(&format!("SELECT {expression}"),vec![]).await.unwrap(),[vec![V::Null]],"{expression}"); }
-    assert_eq!(tokio::time::Instant::now(),start);
-    assert_eq!(query("SELECT (1 / 0) IS NULL,(1 / 0) IS TRUE,(1 / 0) IS FALSE,COALESCE(PG_SLEEP(0.005),7)",vec![]).await.unwrap(),[vec![V::Bool(false),V::Bool(false),V::Bool(false),V::I64(7)]]);
-    assert_eq!(tokio::time::Instant::now(),start);
+#[test]
+fn sql_scalar_arguments_select_nulls_before_payloads() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let start = effects.monotonic().now();
+        for expression in [
+            "1 / 0 + NULL", "NULL + 1 / 0", "1 / 0 < NULL", "1 / 0 <> NULL",
+            "POWER(1 / 0,NULL)", "POWER(NULL,1 / 0)", "LOG(1 / 0,NULL)",
+            "SUBSTRING(CAST(1 / 0 AS TEXT) FROM NULL)", "CAST(1 / 0 AS TEXT) || NULL",
+            "REPLACE(CAST(1 / 0 AS TEXT),'x',NULL)", "STRING_TO_ARRAY(NULL,CAST(1 / 0 AS TEXT))", "FORMAT_TYPE(NULL,1 / 0)",
+            "CAST(PG_SLEEP(0.005) AS BIGINT)", "-PG_SLEEP(0.005)", "NOT PG_SLEEP(0.005)",
+            "ABS(PG_SLEEP(0.005))", "CURRENT_SCHEMAS(PG_SLEEP(0.005))", "CURRENT_SETTING(PG_SLEEP(0.005))", "URI_PATH(PG_SLEEP(0.005))", "CHAR_LENGTH(PG_SLEEP(0.005))",
+            "GREATEST(PG_SLEEP(0.005),1 / 0)",
+        ] { assert_eq!(query_with(&format!("SELECT {expression}"),vec![],Some(&effects)).await.unwrap(),[vec![V::Null]],"{expression}"); }
+        assert_eq!(effects.monotonic().now(),start);
+        assert_eq!(query_with("SELECT (1 / 0) IS NULL,(1 / 0) IS TRUE,(1 / 0) IS FALSE,COALESCE(PG_SLEEP(0.005),7)",vec![],Some(&effects)).await.unwrap(),[vec![V::Bool(false),V::Bool(false),V::Bool(false),V::I64(7)]]);
+        assert_eq!(effects.monotonic().now(),start);
+    });
 }
 
 #[tokio::test]
@@ -60,13 +70,20 @@ async fn sql_case_tests_use_true_predicates_and_keep_control_selection() {
     assert_eq!(query("SELECT LOG(1 / 0,CAST('invalid-number' AS DOUBLE))",vec![]).await.unwrap_err().code,"xtdb.expression/number-format-error");
 }
 
-#[tokio::test(start_paused = true)]
-async fn sql_nullif_let_and_format_preserve_null_payload_effects() {
-    let start = tokio::time::Instant::now();
-    assert_eq!(query("SELECT NULLIF(PG_SLEEP(0.005),1 / 0)",vec![]).await.unwrap(),[vec![V::Null]]);
-    assert_eq!(tokio::time::Instant::now()-start,std::time::Duration::from_millis(5));
-    assert_eq!(query("SELECT FORMAT('%s',PG_SLEEP(0.005))",vec![]).await.unwrap(),[vec![V::Utf8(String::new())]]);
-    assert_eq!(tokio::time::Instant::now()-start,std::time::Duration::from_millis(10));
+#[test]
+fn sql_nullif_let_and_format_preserve_null_payload_effects() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(2),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let start = effects.monotonic().now();
+        assert_eq!(query_with("SELECT NULLIF(PG_SLEEP(0.005),1 / 0)",vec![],Some(&effects)).await.unwrap(),[vec![V::Null]]);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),std::time::Duration::from_millis(5));
+        assert_eq!(query_with("SELECT FORMAT('%s',PG_SLEEP(0.005))",vec![],Some(&effects)).await.unwrap(),[vec![V::Utf8(String::new())]]);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),std::time::Duration::from_millis(10));
+    });
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

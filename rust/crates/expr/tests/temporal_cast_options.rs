@@ -1,3 +1,5 @@
+mod common;
+
 use rtdb_expr::cast_target;
 use rtdb_plan::{CastTarget, CastTimezone, IntervalField as F, IntervalQualifier, TemporalCast, TemporalKind};
 use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit as U}, value::Value as V};
@@ -31,11 +33,12 @@ fn precision_validation_is_source_sensitive_and_null_preserving() {
 
 #[test]
 fn time_to_timestamp_uses_query_date_in_session_zone_and_ignores_precision() {
-    use rtdb_expr::{EvalContext,evaluate};
+    use rtdb_expr::evaluate;
     use rtdb_plan::{Expr,Schema};
     let source = V::Time { value: 12_345_678_901, unit: U::Microsecond, bit_width: 64 };
     let expression = Expr::Cast { expr: Box::new(Expr::Literal(source)), target: temporal(TemporalKind::TimestampZone(CastTimezone::Explicit("Europe/Paris".into())), U::Microsecond, Some(0)) };
-    let context = EvalContext { current_time: rtdb_value::timestamp::Timestamp(0).into(), timezone: "America/New_York", ..Default::default() };
+    let env = common::TestEnv::in_timezone("America/New_York").with_instant(rtdb_value::timestamp::Timestamp(0).into());
+    let context = env.eval();
     assert_eq!(evaluate(&expression,&Schema::default(),&[],&context).unwrap(),V::Timestamp { value: -56_054_321_099, unit: U::Microsecond, timezone: Some("Europe/Paris".into()) });
 }
 
@@ -59,7 +62,7 @@ fn timestamp_text_casts_check_epoch_seconds_before_adding_fractional_units() {
 
 #[test]
 fn time_to_timestamp_checks_the_query_dates_midnight_before_adding_the_time() {
-    use rtdb_expr::{EvalContext, evaluate};
+    use rtdb_expr::evaluate;
     use rtdb_plan::{Expr, Schema};
     use rtdb_value::instant_text::Instant;
 
@@ -69,10 +72,10 @@ fn time_to_timestamp_checks_the_query_dates_midnight_before_adding_the_time() {
     ] {
         let source = Expr::Literal(V::Time { value: time, unit: U::Second, bit_width: 32 });
         let expression = Expr::Cast { expr: Box::new(source), target: temporal(kind, U::Nanosecond, None) };
-        let context = EvalContext { current_time: Instant::new(-9_223_372_800 + offset, 0).unwrap(), timezone, ..Default::default() };
-        assert_eq!(evaluate(&expression, &Schema::default(), &[], &context).unwrap_err().code, "xtdb.expression/overflow-error");
-        let context = EvalContext { current_time: Instant::new(-9_223_286_400 + offset, 0).unwrap(), timezone, ..Default::default() };
-        let value = evaluate(&expression, &Schema::default(), &[], &context).unwrap();
+        let env = common::TestEnv::in_timezone(timezone).with_instant(Instant::new(-9_223_372_800 + offset, 0).unwrap());
+        assert_eq!(evaluate(&expression, &Schema::default(), &[], &env.eval()).unwrap_err().code, "xtdb.expression/overflow-error");
+        let env = common::TestEnv::in_timezone(timezone).with_instant(Instant::new(-9_223_286_400 + offset, 0).unwrap());
+        let value = evaluate(&expression, &Schema::default(), &[], &env.eval()).unwrap();
         let V::Timestamp { value, unit: U::Nanosecond, .. } = value else { panic!("expected a nanosecond timestamp") };
         assert_eq!(value, (-9_223_286_400 + time + offset) * 1_000_000_000);
     }

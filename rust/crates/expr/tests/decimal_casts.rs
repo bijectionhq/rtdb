@@ -1,4 +1,6 @@
-use rtdb_expr::{EvalContext, cast_target, evaluate};
+mod common;
+
+use rtdb_expr::{cast_target, evaluate};
 use rtdb_plan::{CastTarget, Expr, Schema};
 use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType as T, ScalarType as S}, value::Value as V};
 
@@ -13,7 +15,9 @@ fn unqualified_decimal_preserves_each_declared_union_leg_and_runtime_value() {
     let expression = Expr::Cast { expr: Box::new(Expr::Parameter { index: 0, data_type: source.clone() }), target: CastTarget::DecimalDefault };
     assert_eq!(expression.data_type(), source);
     for value in values {
-        assert_eq!(evaluate(&expression, &Schema::default(), &[], &EvalContext { parameters: rtdb_expr::Parameters::Values(&[value.clone()]), ..Default::default() }).unwrap(), value);
+        let env = common::TestEnv::utc();
+        let params = [value.clone()];
+        assert_eq!(evaluate(&expression, &Schema::default(), &[], &env.eval().with_parameters(rtdb_expr::Parameters::Values(&params))).unwrap(), value);
     }
 }
 

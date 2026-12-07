@@ -1,6 +1,6 @@
 use rtdb_plan::BuiltinFunction;
 use crate::EvalContext;
-use {rtdb_value::{error::{Anomaly, Result}, value::Value}, rtdb_budget::version::{runtime_revision, runtime_version}};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SessionInfoFunction {
@@ -14,7 +14,6 @@ pub(crate) enum SessionInfoFunction {
 }
 
 impl SessionInfoFunction {
-
     pub(crate) fn builtin(self) -> BuiltinFunction {
         match self {
             Self::CurrentUser => BuiltinFunction::CurrentUser,
@@ -28,34 +27,45 @@ impl SessionInfoFunction {
     }
 
     pub(crate) fn eval(self, arguments: &[Value], context: &EvalContext<'_>) -> Result<Value> {
+        let session = context.session()?;
         match self {
-            Self::CurrentUser | Self::CurrentDatabase => text("xtdb", context),
-            Self::CurrentSchema => text("public", context),
+            Self::CurrentUser => text(session.principal(), context),
+            Self::CurrentDatabase => text(session.database(), context),
+            Self::CurrentSchema => text(session.current_schema(), context),
             Self::CurrentSchemas => match &arguments[0] {
                 Value::Null | Value::Undefined => Ok(Value::Null),
                 Value::Bool(implicit) => {
-                    let names: &[&str] = if *implicit { &["pg_catalog", "public"] } else { &["public"] };
-                    context.reserve(names.len() * std::mem::size_of::<Value>() + names.iter().map(|name| name.len()).sum::<usize>()).map(|()|
-                        Value::list(names.iter().map(|name| Value::Utf8((*name).into())).collect()))
+                    let mut names: Vec<&str> = Vec::with_capacity(session.search_path().len() + usize::from(*implicit));
+                    if *implicit {
+                        names.push("pg_catalog");
+                    }
+                    names.extend(session.search_path().iter().map(String::as_str));
+                    context.reserve(names.len() * std::mem::size_of::<Value>() + names.iter().map(|name| name.len()).sum::<usize>())?;
+                    Ok(Value::list(names.into_iter().map(|name| Value::Utf8(name.into())).collect()))
                 }
                 _ => Err(Anomaly::incorrect("xtdb.expression/function-type-mismatch", "current_schemas requires a boolean")),
             },
             Self::CurrentSetting => match &arguments[0] {
                 Value::Null | Value::Undefined => Ok(Value::Null),
                 Value::Utf8(setting) => match setting.as_str() {
-                    "server_version_num" => text("160000", context),
-                    "search_path" => text("public", context),
-                    "xtdb.version" => text(runtime_version(), context),
+                    "server_version_num" => text(&session.server_identity().version_num, context),
+                    "search_path" => text(&session.search_path().join(", "), context),
+                    "xtdb.version" => text(&session.server_identity().raw_version, context),
                     _ => Err(Anomaly::unsupported("xtdb.expression/unsupported-setting", format!("Setting not supported: {setting}"))
                         .with_context("setting-name", serde_json::Value::String(setting.clone()))),
                 },
                 _ => Err(Anomaly::incorrect("xtdb.expression/function-type-mismatch", "current_setting requires a string")),
             },
-            Self::Version => context.reserve(runtime_version().len().saturating_add(32).saturating_mul(2)).map(|()| Value::Utf8(format!("PostgreSQL 16 (XTDB {})", runtime_version()))),
-            Self::XtVersion => context.reserve(runtime_version().len().saturating_add(32).saturating_mul(2)).map(|()| Value::Utf8(match runtime_revision() {
-                Some(revision) => format!("XTDB @ {} [{revision}]", runtime_version()),
-                None => format!("XTDB @ {}", runtime_version()),
-            })),
+            Self::Version => {
+                let version = &session.server_identity().version;
+                context.reserve(version.len().saturating_add(32).saturating_mul(2))?;
+                Ok(Value::Utf8(version.clone()))
+            }
+            Self::XtVersion => {
+                let version = &session.server_identity().engine_version;
+                context.reserve(version.len().saturating_add(32).saturating_mul(2))?;
+                Ok(Value::Utf8(version.clone()))
+            }
         }
     }
 }

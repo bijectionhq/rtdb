@@ -1,3 +1,5 @@
+mod common;
+
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch};
@@ -57,7 +59,7 @@ fn call(name: &str, args: Vec<Expr>) -> Expr {
 }
 
 fn project(expr: &Expr) -> Result<Value> {
-    evaluate_projection(expr, &Schema::default(), &[], &EvalContext::default())
+    evaluate_projection(expr, &Schema::default(), &[], &common::TestEnv::utc().eval())
 }
 
 #[test]
@@ -242,10 +244,8 @@ fn scalar_decimal_growth_is_charged_to_the_evaluation_scope() {
     let schema = Schema::default();
     let memory = MemoryBudget::new(256 << 10);
     let scope = EvaluationScope::new(&memory).unwrap();
-    let context = EvalContext {
-        allocation: Some(&scope),
-        ..Default::default()
-    };
+    let _test_env = common::TestEnv::utc();
+    let context = _test_env.eval_with_scope(&scope);
     assert_eq!(
         evaluate_projection(&render(-1), &schema, &[], &context).unwrap(),
         Value::Utf8("10".into())
@@ -325,10 +325,8 @@ async fn arrow_inputs_keep_wide_decimal_arithmetic_until_the_projection_result()
     let expression = text(wide.clone());
     let memory = MemoryBudget::new(16 << 20);
     let scope = EvaluationScope::new(&memory).unwrap();
-    let context = EvalContext {
-        allocation: Some(&scope),
-        ..Default::default()
-    };
+    let _test_env = common::TestEnv::utc();
+    let context = _test_env.eval_with_scope(&scope);
     let invocation = ExpressionInvocation::prepare(&expression, &schema, &context).unwrap();
     let result = invocation
         .evaluate_projection_row_async(ExpressionRow::Borrowed(&row), &context)
@@ -343,7 +341,7 @@ async fn arrow_inputs_keep_wide_decimal_arithmetic_until_the_projection_result()
     .unwrap();
     let bound = CompiledExpr::compile(&wide, &schema).unwrap();
     assert_eq!(
-        evaluate_batch(&bound, &input, &EvalContext::default(), &memory)
+        evaluate_batch(&bound, &input, &common::TestEnv::utc().eval(), &memory)
             .err()
             .unwrap()
             .code,

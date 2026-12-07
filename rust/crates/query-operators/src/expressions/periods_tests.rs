@@ -98,9 +98,12 @@ mod tests {
 
     fn scalar(expr: &Expr, schema: &Schema, column_cells: &[Vec<Value>], row: usize, params: &BoundParameters, context: &Arc<dyn crate::expression_execution::ExpressionContext>) -> Result<Value> {
         let values = column_cells.iter().map(|cells| cells[row].clone()).collect::<Vec<_>>();
-        let context = rtdb_expr::EvalContext { timezone: context.timezone(), parameters: params.evaluator(),
-            parameter_types: Some(params.types()), ..Default::default() };
-        rtdb_expr::evaluate_projection(expr, schema, &values, &context)
+        let scope = rtdb_budget::allocation::AllocationScope::new(context.memory()).unwrap();
+        let statement = rtdb_expr::StatementEnv::pure(context.session_env(), context.statement_instant(), &scope);
+        let eval = rtdb_expr::EvalContext::new(&statement)
+            .with_parameters(params.evaluator())
+            .with_parameter_types(Some(params.types()));
+        rtdb_expr::evaluate_projection(expr, schema, &values, &eval)
     }
 
     #[test]

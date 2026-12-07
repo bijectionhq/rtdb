@@ -2,24 +2,24 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_query_columnar::BatchWork;
-use rtdb_query_functions::{ProjectionInputs, Session, parameters::{ArrowBinding, BoundParameters, OverlayValue}};
+use rtdb_query_functions::{ProjectionInputs, parameters::{ArrowBinding, BoundParameters, OverlayValue}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, instant_text::Instant, logical::LogicalType, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{RuntimeSchema, invalid};
 
 pub trait ExpressionContext: BatchWork + Send {
-    fn current_time(&self) -> Instant;
-    fn timezone(&self) -> &str;
+    fn session_env(&self) -> &rtdb_expr::SessionEnv;
+    fn statement_instant(&self) -> rtdb_expr::StatementInstant;
+    fn current_time(&self) -> Instant { self.statement_instant().as_instant() }
+    fn timezone(&self) -> &str { self.session_env().timezone_str() }
+    fn entropy(&self) -> Option<&dyn rtdb_effects::Entropy> { None }
+    fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { None }
     fn catalog(&self) -> Option<&dyn rtdb_expr::PgCatalogLookup>;
     fn snapshot_token(&self) -> Option<&str>;
     fn cancellation(&self) -> &CancellationToken;
     fn owner_cancellation(&self) -> &CancellationToken;
     fn observes_operators(&self) -> bool;
-
-    fn function_session(&self) -> Session<'_> {
-        Session::new(self.timezone(), self.current_time())
-    }
 }
 
 #[derive(Clone)]
@@ -31,7 +31,32 @@ pub struct ExpressionExecution {
 
 impl ExpressionExecution {
     pub fn projection_inputs(&self) -> ProjectionInputs<'_> {
-        ProjectionInputs { parameters: &self.parameters, work: self.context.as_ref(), session: self.context.function_session() }
+        ProjectionInputs {
+            parameters: &self.parameters,
+            work: self.context.as_ref(),
+            session: self.context.session_env(),
+            instant: self.context.statement_instant(),
+        }
+    }
+
+    fn eval_context<'a>(
+        &'a self,
+        scope: &'a rtdb_budget::allocation::AllocationScope,
+        inputs: &'a ExpressionInputs<'a>,
+        outer_rows: &'a [rtdb_expr::OuterRow<'a>],
+    ) -> rtdb_expr::EvalContext<'a> {
+        let statement = rtdb_expr::StatementEnv::pure(
+            self.context.session_env(),
+            self.context.statement_instant(),
+            scope,
+        )
+        .with_effects(self.context.entropy(), self.context.monotonic());
+        rtdb_expr::EvalContext::new(&statement)
+            .with_parameters(rtdb_expr::Parameters::Lookup(inputs))
+            .with_parameter_types(Some(self.parameters.types()))
+            .with_outer_rows(outer_rows)
+            .with_snapshot_token(self.context.snapshot_token())
+            .with_catalog(self.context.catalog())
     }
 
     pub fn scope(&self) -> Result<rtdb_budget::allocation::AllocationScope> { rtdb_budget::allocation::AllocationScope::new(self.context.memory()) }
@@ -39,7 +64,7 @@ impl ExpressionExecution {
         scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
         let outer_rows = self.outer.expression_rows();
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs),parameter_types: Some(self.parameters.types()),current_time: self.context.current_time(),timezone: self.context.timezone(),outer_rows: &outer_rows,snapshot_token: self.context.snapshot_token(),allocation: Some(scope),catalog: self.context.catalog() };
+        let context = self.eval_context(scope, &inputs, &outer_rows);
         rtdb_expr::expression_type(expression,schema,&context)
     }
     pub async fn evaluate(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, row: &[Value]) -> Result<Value> {
@@ -51,7 +76,7 @@ impl ExpressionExecution {
         scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
         let outer_rows = self.outer.expression_rows();
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs),parameter_types: Some(self.parameters.types()),current_time: self.context.current_time(),timezone: self.context.timezone(),outer_rows: &outer_rows,snapshot_token: self.context.snapshot_token(),allocation: Some(scope),catalog: self.context.catalog() };
+        let context = self.eval_context(scope, &inputs, &outer_rows);
         rtdb_expr::ExpressionInvocation::prepare(expression,schema,&context)
     }
     pub async fn evaluate_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>, row: &[Value]) -> Result<Value> {
@@ -66,7 +91,7 @@ impl ExpressionExecution {
         scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
         let outer_rows = self.outer.expression_rows();
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs), parameter_types: Some(self.parameters.types()), current_time: self.context.current_time(), timezone: self.context.timezone(), outer_rows: &outer_rows, snapshot_token: self.context.snapshot_token(), allocation: Some(scope), catalog: self.context.catalog() };
+        let context = self.eval_context(scope, &inputs, &outer_rows);
         self.context.owner_cancellation().run_until_cancelled(self.context.cancellation().run_until_cancelled(
             invocation.evaluate_projection_row_async(row,&context))).await.flatten().ok_or_else(cancelled)?
     }
@@ -79,7 +104,7 @@ impl ExpressionExecution {
         scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
         let outer_rows = self.outer.expression_rows();
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs), parameter_types: Some(self.parameters.types()), current_time: self.context.current_time(), timezone: self.context.timezone(), outer_rows: &outer_rows, snapshot_token: self.context.snapshot_token(), allocation: Some(scope), catalog: self.context.catalog() };
+        let context = self.eval_context(scope, &inputs, &outer_rows);
         self.context.owner_cancellation().run_until_cancelled(self.context.cancellation().run_until_cancelled(
             invocation.evaluate_projection_row_with_text(row, &context, write))).await.flatten().ok_or_else(cancelled)?
     }
@@ -93,7 +118,7 @@ impl ExpressionExecution {
         scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
         let outer_rows = self.outer.expression_rows();
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs), parameter_types: Some(self.parameters.types()), current_time: self.context.current_time(), timezone: self.context.timezone(), outer_rows: &outer_rows, snapshot_token: self.context.snapshot_token(), allocation: Some(scope), catalog: self.context.catalog() };
+        let context = self.eval_context(scope, &inputs, &outer_rows);
         let value = invocation.evaluate_projection_row_with_arrow_list(rtdb_expr::ExpressionRow::Borrowed(row), &context, |cell, backing| {
             match backing {
                 Some(backing) => ArrowBinding::from_list_cell(cell, backing, invocation.data_type(), self.context.memory()),
@@ -113,7 +138,7 @@ impl ExpressionExecution {
         scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
         let outer_rows = self.outer.expression_rows();
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs), parameter_types: Some(self.parameters.types()), current_time: self.context.current_time(), timezone: self.context.timezone(), outer_rows: &outer_rows, snapshot_token: self.context.snapshot_token(), allocation: Some(scope), catalog: self.context.catalog() };
+        let context = self.eval_context(scope, &inputs, &outer_rows);
         self.context.owner_cancellation().run_until_cancelled(self.context.cancellation().run_until_cancelled(
             invocation.evaluate_list_row_async(row,&context))).await.flatten().ok_or_else(cancelled)?
     }
@@ -127,7 +152,7 @@ impl ExpressionExecution {
         scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
         let outer_rows = self.outer.expression_rows();
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs), parameter_types: Some(self.parameters.types()), current_time: self.context.current_time(), timezone: self.context.timezone(), outer_rows: &outer_rows, snapshot_token: self.context.snapshot_token(), allocation: Some(scope), catalog: self.context.catalog() };
+        let context = self.eval_context(scope, &inputs, &outer_rows);
         self.context.owner_cancellation().run_until_cancelled(self.context.cancellation().run_until_cancelled(
             invocation.append_numeric_list_items(row, &context, builder))).await.flatten().ok_or_else(cancelled)?
     }

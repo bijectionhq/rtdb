@@ -1,3 +1,5 @@
+mod common;
+
 use rtdb_value::ordered::StructFields;
 use rtdb_expr::*;
 use rtdb_value::sql_time::parse_timestamp;
@@ -5,17 +7,17 @@ use rtdb_plan::{BinaryOp as B, Expr, Schema};
 use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType as T, ScalarType as S, TimeUnit}, timestamp::Timestamp, value::Value as V};
 
 fn expr(op: B, left: V, right: V) -> Expr { Expr::binary(op, Expr::Literal(left), Expr::Literal(right)) }
-fn run(expr: &Expr) -> V { evaluate(expr, &Schema::default(), &[], &EvalContext::default()).unwrap() }
+fn run(expr: &Expr) -> V { evaluate(expr, &Schema::default(), &[], &common::TestEnv::utc().eval()).unwrap() }
 fn decimal(coefficient: i128, scale: i32) -> V {
     V::Decimal(DecimalValue::new(coefficient.to_be_bytes().to_vec(), 32, scale, 128).unwrap())
 }
 
 #[test]
 fn pg_format_type_null_modifier_and_oid_dispatch() {
-    assert_eq!(scalar_call("format_type", &[V::I32(20), V::Null], &EvalContext::default()).unwrap(), V::Utf8("bigint".into()));
-    assert_eq!(scalar_call("format_type", &[V::Oid(1043), V::I32(24)], &EvalContext::default()).unwrap(), V::Utf8("character varying(20)".into()));
-    assert_eq!(scalar_call("format_type", &[V::Null, V::I32(-1)], &EvalContext::default()).unwrap(), V::Null);
-    assert!(scalar_call("format_type", &[V::Utf8("20".into()), V::Null], &EvalContext::default()).is_err());
+    assert_eq!(scalar_call("format_type", &[V::I32(20), V::Null], &common::TestEnv::utc().eval()).unwrap(), V::Utf8("bigint".into()));
+    assert_eq!(scalar_call("format_type", &[V::Oid(1043), V::I32(24)], &common::TestEnv::utc().eval()).unwrap(), V::Utf8("character varying(20)".into()));
+    assert_eq!(scalar_call("format_type", &[V::Null, V::I32(-1)], &common::TestEnv::utc().eval()).unwrap(), V::Null);
+    assert!(scalar_call("format_type", &[V::Utf8("20".into()), V::Null], &common::TestEnv::utc().eval()).is_err());
 }
 
 #[test]
@@ -35,7 +37,7 @@ fn patch_keeps_upstream_test_patch_observations() {
         (a(V::I64(1)), a(V::Null), a(V::I64(1))),
         (a(V::I64(3)), a(V::Utf8("3".into())), a(V::Utf8("3".into()))),
     ] {
-        assert_eq!(scalar_call("_patch", &[left, right], &EvalContext::default()).unwrap(), expected);
+        assert_eq!(scalar_call("_patch", &[left, right], &common::TestEnv::utc().eval()).unwrap(), expected);
     }
 }
 
@@ -43,7 +45,7 @@ fn patch_keeps_upstream_test_patch_observations() {
 fn patch_replaces_nested_values_and_preserves_nullable_field_types() {
     let left = V::Struct(StructFields::from([("nested".into(), V::Struct(StructFields::from([("a".into(), V::I64(1))])))]));
     let right = V::Struct(StructFields::from([("nested".into(), V::Struct(StructFields::from([("b".into(), V::I64(2))])))]));
-    assert_eq!(scalar_call("_patch", &[left, right.clone()], &EvalContext::default()).unwrap(), right);
+    assert_eq!(scalar_call("_patch", &[left, right.clone()], &common::TestEnv::utc().eval()).unwrap(), right);
     let left = T::Struct(StructFields::from([("a".into(), T::Scalar(S::I64)), ("keep".into(), T::Scalar(S::Bool))]));
     let right = T::Struct(StructFields::from([("a".into(), T::Scalar(S::Utf8).maybe()), ("new".into(), T::Null)]));
     let expected = T::Struct(StructFields::from([("a".into(), T::Scalar(S::I64).join(&T::Scalar(S::Utf8))), ("keep".into(), T::Scalar(S::Bool)), ("new".into(), T::Null)]));
@@ -69,9 +71,10 @@ fn fixed_timezones_apply_to_local_timestamp_casts_and_current_time() {
     assert_eq!(parse_timestamp("1970-01-01T00:00:00", "+02:00").unwrap(), Timestamp(-7_200_000_000));
     assert_eq!(parse_timestamp("1970-01-01T00:00:00", "GMT-01:30:15").unwrap(), Timestamp(5_415_000_000));
     assert_eq!(parse_timestamp("1970-01-01T00:00:00", "Z").unwrap(), Timestamp(0));
-    let context = EvalContext { timezone: "UTC+02:30", ..Default::default() };
+    let test_env = common::TestEnv::in_timezone("UTC+02:30");
+    let context = test_env.eval();
     let value = scalar_call("localtimestamp", &[], &context).unwrap();
-    assert_eq!(value, V::Timestamp { value: context.current_time.as_micros().unwrap().0 + 9_000_000_000, unit: TimeUnit::Microsecond, timezone: None });
+    assert_eq!(value, V::Timestamp { value: context.current_time().unwrap().as_micros().unwrap().0 + 9_000_000_000, unit: TimeUnit::Microsecond, timezone: None });
 }
 
 #[test]
@@ -98,8 +101,8 @@ fn short_circuit_and_case_do_not_evaluate_unselected_division() {
 #[test]
 fn coalesce_preserves_the_selected_union_leg_and_nullif_observes_null() {
     assert_eq!(run(&Expr::Coalesce(vec![Expr::Literal(V::Null), Expr::Literal(V::Utf8("lit".into())), Expr::Literal(V::I64(10))])), V::Utf8("lit".into()));
-    assert_eq!(scalar_call("nullif", &[V::I64(1), V::I64(1)], &EvalContext::default()).unwrap(), V::Null);
-    assert_eq!(scalar_call("nullif", &[V::I64(1), V::Null], &EvalContext::default()).unwrap(), V::I64(1));
+    assert_eq!(scalar_call("nullif", &[V::I64(1), V::I64(1)], &common::TestEnv::utc().eval()).unwrap(), V::Null);
+    assert_eq!(scalar_call("nullif", &[V::I64(1), V::Null], &common::TestEnv::utc().eval()).unwrap(), V::I64(1));
 }
 
 #[test]
@@ -162,14 +165,14 @@ fn substring_keeps_unicode_and_outside_range_cases() {
         ("🌝😎😎", 2, 2, "😎😎"), ("f😎😎bar", 1, 1, "f"), ("f😎😎bar", 2, 1, "😎"), ("f😎😎bar", 2, 100, "😎😎bar"),
         ("1234567890", 3, 8, "34567890"), ("1234567890", 4, 3, "456"), ("string", 2, 2147483646, "tring"), ("string", -10, 2147483646, "string"),
     ] {
-        assert_eq!(scalar_call("substring", &[V::Utf8(text.into()), V::I64(pos), V::I64(length)], &EvalContext::default()).unwrap(), V::Utf8(expected.into()));
+        assert_eq!(scalar_call("substring", &[V::Utf8(text.into()), V::I64(pos), V::I64(length)], &common::TestEnv::utc().eval()).unwrap(), V::Utf8(expected.into()));
     }
-    assert!(scalar_call("substring", &[V::Utf8("".into()), V::I64(0), V::I64(-1)], &EvalContext::default()).unwrap_err().message.as_deref().is_some_and(|message| message.contains("Negative substring length")));
+    assert!(scalar_call("substring", &[V::Utf8("".into()), V::I64(0), V::I64(-1)], &common::TestEnv::utc().eval()).unwrap_err().message.as_deref().is_some_and(|message| message.contains("Negative substring length")));
 }
 
 #[test]
 fn character_length_counts_code_points_and_like_does_not_match_newline() {
-    assert_eq!(scalar_call("character_length", &[V::Utf8("😀".into())], &EvalContext::default()).unwrap(), V::I32(1));
+    assert_eq!(scalar_call("character_length", &[V::Utf8("😀".into())], &common::TestEnv::utc().eval()).unwrap(), V::I32(1));
     let like = Expr::Like { expr: Box::new(Expr::Literal(V::Utf8("a\nb".into()))), pattern: Box::new(Expr::Literal(V::Utf8("a%b".into()))), escape: None, case_insensitive: false, negated: false };
     assert_eq!(run(&like), V::Bool(false));
 }
@@ -187,7 +190,7 @@ fn missing_members_and_nulls_do_not_become_boolean_false() {
 #[test]
 fn wrong_arity_is_an_anomaly_before_any_argument_indexing() {
     for (name, args) in [("null_eq", vec![V::Null]), ("replace", vec![V::Utf8("a".into())]), ("power", vec![]), ("substring", vec![V::Null])] {
-        assert_eq!(scalar_call(name, &args, &EvalContext::default()).unwrap_err().code, "xtdb/invalid-function-arity");
+        assert_eq!(scalar_call(name, &args, &common::TestEnv::utc().eval()).unwrap_err().code, "xtdb/invalid-function-arity");
     }
 }
 
@@ -201,7 +204,8 @@ fn timestamp_conversion_floors_negative_submicrosecond_values_and_resolves_dst()
 
 #[test]
 fn period_null_endpoints_are_unbounded_and_empty_periods_are_rejected() {
-    let context = EvalContext::default();
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval();
     let whole = scalar_call("period", &[V::Null, V::Null], &context).unwrap();
     assert_eq!(whole, V::TimestampTzRange { lower: i64::MIN, upper: i64::MAX });
     assert_eq!(scalar_call("upper", &[whole.clone()], &context).unwrap(), V::Null);
@@ -212,7 +216,8 @@ fn period_null_endpoints_are_unbounded_and_empty_periods_are_rejected() {
 
 #[test]
 fn period_constructor_accepts_date_time_pairs_and_preserves_asymmetric_null_dispatch() {
-    let context = EvalContext::default();
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval();
     assert_eq!(scalar_call("period", &[V::DateDay(0), V::DateDay(1)], &context).unwrap(), V::TimestampTzRange { lower: 0, upper: 86_400_000_000 });
     assert_eq!(scalar_call("period", &[V::DateDay(0), V::Null], &context).unwrap(), V::TimestampTzRange { lower: 0, upper: i64::MAX });
     for to in [V::DateDay(1), V::Timestamp { value: 1, unit: TimeUnit::Microsecond, timezone: None }] {
@@ -224,7 +229,8 @@ fn period_constructor_accepts_date_time_pairs_and_preserves_asymmetric_null_disp
 
 #[test]
 fn period_constructor_truncates_zoned_timestamp_units_and_floors_local_conversion() {
-    let context = EvalContext::default();
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval();
     let upper = V::Timestamp { value: 1_000, unit: TimeUnit::Nanosecond, timezone: Some("UTC".into()) };
     for (timezone, lower) in [(Some("UTC".into()), 0), (None, -1)] {
         let from = V::Timestamp { value: -1, unit: TimeUnit::Nanosecond, timezone };
@@ -276,7 +282,7 @@ fn batch_evaluation_retains_unobserved_union_legs_and_empty_batch_type() {
     let budget = MemoryBudget::new(1 << 20);
     for values in [vec![true, true], Vec::new()] {
         let batch = RecordBatch::try_new(arrow_schema.clone(), vec![Arc::new(BooleanArray::from(values.clone())) as ArrayRef]).unwrap();
-        let output = evaluate_batch(&compiled, &batch, &EvalContext::default(), &budget).unwrap();
+        let output = evaluate_batch(&compiled, &batch, &common::TestEnv::utc().eval(), &budget).unwrap();
         assert_eq!(from_field(output.batch().schema().field(0)).unwrap(), expression.data_type());
         assert_eq!(output.batch().num_rows(), values.len());
         if !values.is_empty() { assert_eq!(read_value(output.batch().schema().field(0), output.batch().column(0).as_ref(), 0).unwrap(), V::I64(1)); }

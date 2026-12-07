@@ -279,7 +279,7 @@ fn kernel_record_input(
     let memory = context.work.memory();
     let Some(kernel) = crate::Projection::bind(expr, schema) else { return Ok(None); };
     // A failed speculative kernel leaves the row evaluator to raise the first reached error across fields.
-    let Some(column) = kernel.column_in(batch, parameters, context.session, memory).ok().flatten() else { return Ok(None); };
+    let Some(column) = kernel.column_in(batch, parameters, context.session, context.instant, memory).ok().flatten() else { return Ok(None); };
     let owner = memory.reserve(rtdb_query_columnar::owned_projection_bytes(&column)?)?;
     Ok(Some((column, owner)))
 }

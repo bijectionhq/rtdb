@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 serde_json.workspace = true
 rtdb-format.workspace = true

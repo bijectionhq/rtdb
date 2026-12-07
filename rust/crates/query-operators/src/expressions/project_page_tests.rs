@@ -321,18 +321,29 @@ async fn nullable_struct_projection_admits_validity_and_keeps_child_payload() {
     assert_eq!(child.iter().collect::<Vec<_>>(), [Some("keep"), None, None]);
 }
 
-#[tokio::test]
-async fn cancellation_in_a_later_column_releases_the_unpublished_page() {
-    rtdb_session::install_expression_effects();
-    let execution = execution();
-    let sleep = Expr::Call { name: "sleep".into(),args: vec![Expr::Literal(Value::Duration { value: 1000, unit: rtdb_value::logical::TimeUnit::Millisecond })],return_type: LogicalType::Null };
-    let baseline = execution.context.memory().used_bytes();
-    let mut cursor = cursor(Some(vec![1,2]),vec![Expr::Literal(Value::Utf8("retained".repeat(1024))),sleep],&execution);
-    let mut pending = Box::pin(cursor.next_batch());
-    assert!(matches!(futures::poll!(pending.as_mut()),std::task::Poll::Pending));
-    execution.context.cancellation().cancel();
-    assert_eq!(pending.await.err().unwrap().code,"xtdb/query-cancelled");
-    drop(cursor);assert_eq!(execution.context.memory().used_bytes(),baseline);
+#[test]
+fn cancellation_in_a_later_column_releases_the_unpublished_page() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let memory = MemoryBudget::new(1 << 26);
+        let execution = ExpressionExecution {
+            context: super::fixtures::fixture_context_with_effects(Arc::clone(&memory), "UTC", Timestamp(0), &effects),
+            parameters: Arc::new(BoundParameters::infer(vec![], &memory).unwrap()),
+            outer: OuterRows::empty(&memory).unwrap(),
+        };
+        let sleep = Expr::Call { name: "sleep".into(),args: vec![Expr::Literal(Value::Duration { value: 1000, unit: rtdb_value::logical::TimeUnit::Millisecond })],return_type: LogicalType::Null };
+        let baseline = execution.context.memory().used_bytes();
+        let mut cursor = cursor(Some(vec![1,2]),vec![Expr::Literal(Value::Utf8("retained".repeat(1024))),sleep],&execution);
+        let mut pending = Box::pin(cursor.next_batch());
+        assert!(matches!(futures::poll!(pending.as_mut()),std::task::Poll::Pending));
+        execution.context.cancellation().cancel();
+        assert_eq!(pending.await.err().unwrap().code,"xtdb/query-cancelled");
+        drop(cursor);assert_eq!(execution.context.memory().used_bytes(),baseline);
+    });
 }
 
 type ConjunctRow<'a> = (Option<i64>, Option<i64>, Option<&'a str>);

@@ -65,14 +65,14 @@ impl TemporalFunction {
                     truncate(field, &args[1], zone)
                 }
             }
-            Self::Age => age(&args[0], &args[1], context.timezone),
+            Self::Age => age(&args[0], &args[1], context.timezone_str()),
             Self::DateBin => {
                 let default_origin = origin();
                 let origin = args.get(2).unwrap_or(&default_origin);
-                let difference = crate::arithmetic_in_timezone(BinaryOp::Subtract, &args[1], origin, context.timezone)?;
-                let quotient = crate::arithmetic_in_timezone(BinaryOp::Divide, &difference, &args[0], context.timezone)?;
-                let offset = crate::arithmetic_in_timezone(BinaryOp::Multiply, &args[0], &quotient, context.timezone)?;
-                crate::arithmetic_in_timezone(BinaryOp::Add, origin, &offset, context.timezone)
+                let difference = crate::arithmetic_in_timezone(BinaryOp::Subtract, &args[1], origin, context.timezone_str())?;
+                let quotient = crate::arithmetic_in_timezone(BinaryOp::Divide, &difference, &args[0], context.timezone_str())?;
+                let offset = crate::arithmetic_in_timezone(BinaryOp::Multiply, &args[0], &quotient, context.timezone_str())?;
+                crate::arithmetic_in_timezone(BinaryOp::Add, origin, &offset, context.timezone_str())
             }
             Self::RangeBins => match RangeBins::prepare(args, context)? { Some(bins) => bins.materialize(context), None => Ok(Value::Null) },
             _ => clock(self, args, context),
@@ -85,14 +85,14 @@ fn instant_type() -> L { L::Scalar(S::Timestamp { unit: U::Microsecond, timezone
 fn origin() -> Value { timestamp(0,U::Microsecond,Some("UTC".into())) }
 
 fn clock(function: TemporalFunction, args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
-    if function == TemporalFunction::CurrentTimezone { return Ok(Value::Utf8(ZoneId::parse(context.timezone)?.to_string())); }
+    if function == TemporalFunction::CurrentTimezone { return Ok(Value::Utf8(context.timezone()?.to_string())); }
     let name = function.canonical_name();
     let precision = args.first().map(|value| integer(value).map(|n| n.clamp(0, 9) as u8).ok_or_else(|| inapplicable(name, &[value]))).transpose()?.unwrap_or(6);
     let unit = match precision { 0 => U::Second, 1..=3 => U::Millisecond, 4..=6 => U::Microsecond, _ => U::Nanosecond };
     let hz = unit.units_per_second();
-    let instant = context.current_time;
+    let instant = context.current_time()?;
     let is_local = matches!(function, TemporalFunction::LocalDate | TemporalFunction::LocalTime | TemporalFunction::LocalTimestamp);
-    let seconds = if is_local { instant.seconds().checked_add(i64::from(ZoneId::parse(context.timezone)?.offset_at(instant.seconds())?.seconds())).ok_or_else(overflow)? } else { instant.seconds() };
+    let seconds = if is_local { instant.seconds().checked_add(i64::from(context.timezone()?.offset_at(instant.seconds())?.seconds())).ok_or_else(overflow)? } else { instant.seconds() };
     if matches!(function, TemporalFunction::CurrentDate | TemporalFunction::LocalDate) {
         return Ok(Value::calendar_date(CivilDate::from_epoch_day(seconds.div_euclid(86_400))?, DateUnit::Day));
     }
@@ -401,8 +401,8 @@ impl RangeBins {
         context.reserve(args.iter().try_fold(4096usize,|bytes,value|bytes.checked_add(value.retained_bytes()?).ok_or_else(overflow))?.checked_mul(8).ok_or_else(overflow)?)?;
         rtdb_plan::BuiltinFunction::RangeBins.signature(&args.iter().map(Value::logical_type).collect::<Vec<_>>())?;
         if args.iter().any(crate::compare::nullish) { return Ok(None); }
-        let stride = Self::stride_micros(&args[0], context.timezone)?;
-        let convert = |value: &Value| -> Result<i64> { let Value::Timestamp { value,.. } = cast(value,&instant_type(),context.timezone)? else { return Err(inapplicable("range_bins",&[])); };Ok(value) };
+        let stride = Self::stride_micros(&args[0], context.timezone_str())?;
+        let convert = |value: &Value| -> Result<i64> { let Value::Timestamp { value,.. } = cast(value,&instant_type(),context.timezone_str())? else { return Err(inapplicable("range_bins",&[])); };Ok(value) };
         let from = convert(&args[1])?;let to = convert(&args[2])?;let origin = args.get(3).map(convert).transpose()?.unwrap_or(0);
         Ok(Some(Self::from_micros(stride, from, to, origin)))
     }
@@ -469,7 +469,7 @@ impl RangeBins {
     }
     pub(crate) async fn materialize_async(self,context: &EvalContext<'_>) -> Result<Value> {
         let mut out = self.reserve(context)?;
-        for index in 0..self.len()? { out.push(self.nth(index));if index % 1024 == 1023 { rtdb_budget::runtime::yield_now().await; } }
+        for index in 0..self.len()? { out.push(self.nth(index));if index % 1024 == 1023 { rtdb_effects::yield_now().await; } }
         Ok(Value::list(out))
     }
 }

@@ -1,10 +1,13 @@
-use rtdb_expr::{EvalContext, arithmetic, evaluate, evaluate_async, scalar_call};
+mod common;
+
+use rtdb_expr::{arithmetic, evaluate, evaluate_async, scalar_call};
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
 use rtdb_value::value::Value as V;
 
 #[test]
 fn bitwise_calls_and_operators_keep_widths_and_narrow_shift_counts_before_masking() {
-    let context = EvalContext::default();
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval();
     for (name,args,expected) in [
         ("bit_not",vec![V::I8(0)],V::I8(-1)),
         ("BIT-NOT",vec![V::I16(i16::MIN)],V::I16(i16::MAX)),
@@ -36,9 +39,9 @@ async fn bitwise_continuations_discard_null_payloads_and_keep_polymorphic_boxing
         Expr::Call { name: "bit-and".into(),return_type: rtdb_plan::FunctionId::from("bit-and").signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap(),args }
     };
     for expression in [call(divide.clone()),Expr::binary(B::BitAnd,divide.clone(),Expr::Literal(V::Null))] {
-        assert_eq!(evaluate(&expression,&Schema::default(),&[],&EvalContext::default()).unwrap(),V::Null);
-        assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&EvalContext::default()).await.unwrap(),V::Null);
+        assert_eq!(evaluate(&expression,&Schema::default(),&[],&common::TestEnv::utc().eval()).unwrap(),V::Null);
+        assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&common::TestEnv::utc().eval()).await.unwrap(),V::Null);
     }
     let expression = call(Expr::Case { branches: vec![(Expr::Literal(V::Bool(true)),divide)],otherwise: Box::new(Expr::Literal(V::Null)) });
-    assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&EvalContext::default()).await.unwrap_err().code,"xtdb.expression/division-by-zero");
+    assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&common::TestEnv::utc().eval()).await.unwrap_err().code,"xtdb.expression/division-by-zero");
 }

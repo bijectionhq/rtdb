@@ -111,17 +111,16 @@ pub(crate) fn like(value: &Value,needle: &Value,escape: Option<char>,insensitive
 
 pub(crate) fn matches(args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
     with_scratch(context, |context| {
-        let pattern = RegexProgram::compile(text(&args[1])?, text(&args[2])?, context.allocation)?;
-        pattern.search(text(&args[0])?, context.allocation).map(Value::Bool)
+        let pattern = RegexProgram::compile(text(&args[1])?, text(&args[2])?, Some(context.allocation()))?;
+        pattern.search(text(&args[0])?, Some(context.allocation())).map(Value::Bool)
     })
 }
 
 /// Charges a boolean match's compilation and search to a child scope released with the pattern,
 /// so a row-by-row evaluation retains none of them.
 fn with_scratch(context: &EvalContext<'_>, evaluate: impl FnOnce(&EvalContext<'_>) -> Result<Value>) -> Result<Value> {
-    let Some(allocation) = context.allocation else { return evaluate(context); };
-    let scratch = allocation.scratch();
-    evaluate(&EvalContext { allocation: Some(&scratch), ..*context })
+    let scratch = context.allocation().scratch();
+    evaluate(&context.with_allocation(&scratch))
 }
 
 pub(crate) fn replace(args: &[Value], context: &EvalContext<'_>) -> Result<Value> {
@@ -130,8 +129,8 @@ pub(crate) fn replace(args: &[Value], context: &EvalContext<'_>) -> Result<Value
         text(&args[1])?,
         text(&args[2])?,
         args.get(3).map(text).transpose()?.unwrap_or(""),
-        context.allocation,
+        Some(context.allocation()),
     )?
-    .replace(source, context.allocation)
+    .replace(source, Some(context.allocation()))
     .map(Value::Utf8)
 }

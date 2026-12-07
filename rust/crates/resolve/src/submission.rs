@@ -239,6 +239,25 @@ fn expand(
     }
 }
 
+fn static_session_env(timezone: &str) -> Result<Arc<rtdb_expr::SessionEnv>> {
+    let zone = rtdb_value::zone::ZoneId::parse(timezone)?;
+    let session_memory = MemoryBudget::new(32 << 20);
+    rtdb_expr::SessionEnv::new(
+        zone,
+        rtdb_expr::DeclaredLocale::root(),
+        "",
+        "",
+        vec!["public".into()],
+        rtdb_expr::ServerIdentity {
+            version: String::new(),
+            version_num: String::new(),
+            engine_version: String::new(),
+            raw_version: String::new(),
+        },
+        &session_memory,
+    )
+}
+
 fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &SubmitOptions, memory: &Arc<MemoryBudget>, scope: &rtdb_budget::allocation::AllocationScope) -> Result<Option<Vec<Operation>>> {
     let valid_time = plan.valid_time();
     if args.is_some_and(|args| args.row_count() == 0) { return Ok(None); }
@@ -305,6 +324,8 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
         }
         Ok(())
     };
+    let session = static_session_env(&options.default_tz)?;
+    let instant = rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default());
     for parameters in parameter_rows {
         let row_scope = scope.scratch();
         let arrow;
@@ -332,7 +353,8 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
                 rtdb_expr::Parameters::Values(&values)
             }
         };
-        let context = EvalContext { parameters, parameter_types: None, current_time: Timestamp(0).into(), timezone: &options.default_tz, outer_rows: &[], snapshot_token: None, allocation: Some(&row_scope), catalog: None };
+        let statement = rtdb_expr::StatementEnv::pure(&session, instant, &row_scope);
+        let context = EvalContext::new(&statement).with_parameters(parameters);
         let temporal = match valid_time {
             TemporalFilter::Default => (None, None),
             TemporalFilter::All => (Some(Timestamp::MIN), Some(Timestamp::MAX)),
@@ -433,6 +455,8 @@ fn projected_timed_puts(
         Ok((index, rtdb_columnar::ColumnReader::new(schema.field(index))?))
     }).collect::<Result<Vec<_>>>()?;
 
+    let session = static_session_env(timezone)?;
+    let instant = rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default());
     let mut cells = Vec::with_capacity(row_count);
     let mut bounds = times.iter().map(|(position, _)| (*position, Vec::with_capacity(row_count))).collect::<BTreeMap<_, _>>();
     for (page_index, page) in pages.iter().enumerate() {
@@ -446,8 +470,8 @@ fn projected_timed_puts(
                 rtdb_columnar::admit_execution_value(&mut value)?;
                 parameters[*index] = value;
             }
-            let context = EvalContext { parameters: rtdb_expr::Parameters::Values(&parameters), parameter_types: None, current_time: Timestamp(0).into(),
-                timezone, outer_rows: &[], snapshot_token: None, allocation: Some(&row_scope), catalog: None };
+            let statement = rtdb_expr::StatementEnv::pure(&session, instant, &row_scope);
+            let context = EvalContext::new(&statement).with_parameters(rtdb_expr::Parameters::Values(&parameters));
             for &(position, expression) in &times {
                 let evaluated = evaluate(expression, &Schema::default(), &[], &context);
                 // The row path orders evaluation errors against admission of earlier documents.
@@ -1129,7 +1153,10 @@ fn static_patch_and_timed_put_encode_mixed_float_and_temporal_bindings_as_rows_w
         let (_, binding, source_types) = mixed.indexed_bound_rows_with_source_types().next().unwrap().unwrap();
         let BoundArgumentRow::Arrow { batch, row, types } = binding else { panic!("Arrow arguments"); };
         let args = rtdb_query_functions::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();
-        let context = EvalContext { parameters: args.evaluator(), ..EvalContext::default() };
+        let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
+        let session = static_session_env("UTC").unwrap();
+        let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &scope);
+        let context = EvalContext::new(&statement).with_parameters(args.evaluator());
         materialize(&plan.input, Some(StaticArrowRow { batch: batch.batch(), row, types: source_types.unwrap() }), &context, &mut |projected| {
             for (name, source) in [("embedding", 1), ("observed_at", 4)] {
                 let index = plan.input.schema().fields().iter().position(|field| field.name == name).unwrap();
@@ -1162,7 +1189,10 @@ fn static_patch_records_selects_temporal_and_vector_children_of_a_bound_arrow_re
     let (_, binding, source_types) = arguments.indexed_bound_rows_with_source_types().next().unwrap().unwrap();
     let BoundArgumentRow::Arrow { batch, row, types } = binding else { panic!("Expected Arrow"); };
     let args = rtdb_query_functions::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();
-    let context = EvalContext { parameters: args.evaluator(), ..EvalContext::default() };
+    let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
+    let session = static_session_env("UTC").unwrap();
+    let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &scope);
+    let context = EvalContext::new(&statement).with_parameters(args.evaluator());
     let record = batch.batch().column(0).as_any().downcast_ref::<arrow_array::StructArray>().unwrap();
     materialize(&plan.input, Some(StaticArrowRow { batch: batch.batch(), row, types: source_types.unwrap() }), &context, &mut |cells| {
         for (field, selected) in plan.input.schema().fields().iter().zip(&cells) {

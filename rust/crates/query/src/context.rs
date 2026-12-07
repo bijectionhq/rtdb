@@ -672,6 +672,10 @@ pub struct QueryContext {
     pub memory: Arc<MemoryBudget>,
     pub current_time: rtdb_value::instant_text::Instant,
     pub timezone: String,
+    pub session_env: Arc<rtdb_expr::SessionEnv>,
+    pub statement_instant: rtdb_expr::StatementInstant,
+    pub(crate) entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
+    pub(crate) monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
     pub options: QueryOptions,
     pub cancellation: CancellationToken,
     pub(crate) owner_cancellation: CancellationToken,
@@ -688,6 +692,35 @@ pub struct QueryContext {
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
     label_filter: Option<Arc<crate::LabelFilter>>,
     cell_opener: Option<Arc<dyn crate::CellOpener>>,
+}
+
+fn default_server_identity() -> rtdb_expr::ServerIdentity {
+    let raw = rtdb_budget::version::runtime_version();
+    let engine_version = match rtdb_budget::version::runtime_revision() {
+        Some(revision) => format!("XTDB @ {raw} [{revision}]"),
+        None => format!("XTDB @ {raw}"),
+    };
+    rtdb_expr::ServerIdentity {
+        version: format!("PostgreSQL 16 (XTDB {raw})"),
+        version_num: "160000".into(),
+        engine_version,
+        raw_version: raw.into(),
+    }
+}
+
+fn default_session_env(timezone: &str, database: &str) -> Result<Arc<rtdb_expr::SessionEnv>> {
+    let zone = rtdb_value::zone::ZoneId::parse(timezone)
+        .unwrap_or_else(|_| rtdb_value::zone::ZoneId::utc());
+    let session_memory = MemoryBudget::new(32 << 20);
+    rtdb_expr::SessionEnv::new(
+        zone,
+        rtdb_expr::DeclaredLocale::root(),
+        "xtdb",
+        database,
+        vec!["public".into()],
+        default_server_identity(),
+        &session_memory,
+    )
 }
 
 #[async_trait::async_trait]
@@ -711,7 +744,61 @@ impl QueryContext {
         }
         let _ = catalog.database(&catalog.default_database)?;
         let spill = Arc::new(SpillRegion::new(options.spill_limit_bytes)?);
-        Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, label_filter: None, cell_opener: None }))
+        let current_time = current_time.into();
+        let timezone = timezone.into();
+        let session_env = default_session_env(&timezone, &catalog.default_database)?;
+        let statement_instant = rtdb_expr::StatementInstant::observed_instant(current_time, None);
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, label_filter: None, cell_opener: None }))
+    }
+
+    pub fn with_session_env(mut self: Arc<Self>, session_env: Arc<rtdb_expr::SessionEnv>) -> Arc<Self> {
+        let context = Arc::make_mut(&mut self);
+        context.timezone = session_env.timezone_str().to_owned();
+        context.session_env = session_env;
+        self
+    }
+
+    pub fn with_timezone(mut self: Arc<Self>, timezone: impl Into<String>) -> Result<Arc<Self>> {
+        Arc::make_mut(&mut self).set_timezone(timezone.into())?;
+        Ok(self)
+    }
+
+    pub fn with_statement_instant(mut self: Arc<Self>, instant: rtdb_expr::StatementInstant) -> Arc<Self> {
+        let context = Arc::make_mut(&mut self);
+        context.current_time = instant.as_instant();
+        context.statement_instant = instant;
+        self
+    }
+
+    pub fn with_effects(
+        mut self: Arc<Self>,
+        entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
+        monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
+    ) -> Arc<Self> {
+        let context = Arc::make_mut(&mut self);
+        context.entropy = entropy;
+        context.monotonic = monotonic;
+        self
+    }
+
+    pub(crate) fn set_timezone(&mut self, timezone: String) -> Result<()> {
+        if self.timezone != timezone {
+            let zone = rtdb_value::zone::ZoneId::parse(&timezone)
+                .unwrap_or_else(|_| rtdb_value::zone::ZoneId::utc());
+            let session_memory = MemoryBudget::new(32 << 20);
+            self.session_env = self.session_env.with_timezone(zone, &session_memory)?;
+            self.timezone = timezone;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_current_time(&mut self, current_time: rtdb_value::instant_text::Instant, pinned: bool) {
+        self.current_time = current_time;
+        self.statement_instant = if pinned {
+            rtdb_expr::StatementInstant::pinned(current_time)
+        } else {
+            rtdb_expr::StatementInstant::observed_instant(current_time, None)
+        };
     }
 
     pub fn with_delivery_owner(mut self: Arc<Self>, owner: Arc<dyn Send + Sync>, deadline: Instant) -> Arc<Self> {
@@ -951,9 +1038,8 @@ impl QueryContext {
         })
     }
 
-    pub(crate) fn function_session(&self) -> rtdb_query_functions::Session<'_> {
-        rtdb_query_functions::Session::new(&self.timezone, self.current_time)
-    }
+    pub fn entropy(&self) -> Option<&dyn rtdb_effects::Entropy> { self.entropy.as_deref() }
+    pub fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { self.monotonic.as_deref() }
 
     pub fn check_cancelled(&self) -> Result<()> {
         if self.cancellation.is_cancelled() || self.owner_cancellation.is_cancelled() { return Err(cancelled()); }
@@ -1092,7 +1178,8 @@ impl Execution {
         rtdb_query_functions::ProjectionInputs {
             parameters: &self.parameters,
             work: self.context.as_ref(),
-            session: self.context.function_session(),
+            session: &self.context.session_env,
+            instant: self.context.statement_instant,
         }
     }
 
@@ -1143,8 +1230,18 @@ impl Execution {
             scope.reserve(execution.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(|| crate::invalid("outer-size", "Outer row bindings exceed addressable memory"))?)?;
             let outer_rows = execution.outer.expression_rows();
             let inputs = ExpressionInputs { parameters: &execution.parameters, outer: &execution.outer };
-            let eval = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs), parameter_types: Some(execution.parameters.types()), current_time: execution.context.current_time,
-                timezone: &execution.context.timezone, outer_rows: &outer_rows, snapshot_token: execution.context.snapshot_token(), allocation: Some(&scope), catalog: Some(&execution.context.catalog) };
+            let statement = rtdb_expr::StatementEnv::pure(
+                &execution.context.session_env,
+                execution.context.statement_instant,
+                &scope,
+            )
+            .with_effects(execution.context.entropy(), execution.context.monotonic());
+            let eval = rtdb_expr::EvalContext::new(&statement)
+                .with_parameters(rtdb_expr::Parameters::Lookup(&inputs))
+                .with_parameter_types(Some(execution.parameters.types()))
+                .with_outer_rows(&outer_rows)
+                .with_snapshot_token(execution.context.snapshot_token())
+                .with_catalog(Some(&execution.context.catalog));
             let invocation = rtdb_expr::ExpressionInvocation::prepare(&expression, &schema, &eval)?;
             let page_rows = page_rows.map_or(execution.context.options.list_batch_rows,std::num::NonZeroUsize::get);
             let list = invocation.open_list(&[], &eval, page_rows).await?;
@@ -1469,8 +1566,12 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
 }
 
 impl ExpressionContext for QueryContext {
+    fn session_env(&self) -> &rtdb_expr::SessionEnv { &self.session_env }
+    fn statement_instant(&self) -> rtdb_expr::StatementInstant { self.statement_instant }
     fn current_time(&self) -> rtdb_value::instant_text::Instant { self.current_time }
     fn timezone(&self) -> &str { &self.timezone }
+    fn entropy(&self) -> Option<&dyn rtdb_effects::Entropy> { self.entropy.as_deref() }
+    fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { self.monotonic.as_deref() }
     fn catalog(&self) -> Option<&dyn rtdb_expr::PgCatalogLookup> { Some(&self.catalog) }
     fn snapshot_token(&self) -> Option<&str> { self.snapshot_token() }
     fn cancellation(&self) -> &CancellationToken { &self.cancellation }

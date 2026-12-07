@@ -1,4 +1,6 @@
-use rtdb_expr::{EvalContext, arithmetic, scalar_call};
+mod common;
+
+use rtdb_expr::{arithmetic, scalar_call};
 use rtdb_plan::{BinaryOp, Expr};
 use rtdb_value::{logical::{LogicalType as T, ScalarType as S, TimeUnit}, value::Value as V};
 
@@ -21,7 +23,8 @@ fn temporal_period_intersection_uses_half_open_endpoints_and_nullable_type() {
 
 #[test]
 fn temporal_period_predicates_and_question_mark_aliases_keep_reference_boundaries() {
-    let context = EvalContext::default();
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval();
     for (name, left, right, expected) in [
         ("contains", (1, 4), (1, 4), true), ("strictly_contains", (1, 4), (1, 3), false),
         ("strictly_contains", (1, 4), (2, 3), true), ("overlaps", (1, 2), (2, 3), false),
@@ -46,7 +49,8 @@ fn temporal_period_predicates_and_question_mark_aliases_keep_reference_boundarie
 
 #[test]
 fn temporal_contains_point_keeps_raw_timestamp_units_and_local_zone_dispatch() {
-    let context = EvalContext { timezone: "America/New_York", ..Default::default() };
+    let test_env = common::TestEnv::in_timezone("America/New_York");
+    let context = test_env.eval();
     let range = period(1, 4);
     for unit in [TimeUnit::Second, TimeUnit::Millisecond, TimeUnit::Microsecond, TimeUnit::Nanosecond] {
         assert_eq!(scalar_call("contains?", &[range.clone(), timestamp(2, unit, Some("UTC"))], &context).unwrap(), V::Bool(true));

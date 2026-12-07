@@ -176,7 +176,7 @@ fn prepare_inner<'a>(expr: &'a Expr,ty: LogicalType,frame: &'a EvaluationFrame<'
         if matches!(expr, Expr::Column { .. } | Expr::Field { .. })
             && let Some(text) = frame.arrow_input(expr).and_then(ArrowCell::utf8)
         {
-            return ready_output(Output::Text(text, Admission::for_context(frame.context.allocation)), frame);
+            return ready_output(Output::Text(text, Admission::from(frame.context.allocation())), frame);
         }
         match expr {
             Expr::Case { branches,otherwise } => {
@@ -343,8 +343,8 @@ fn prepare_inner<'a>(expr: &'a Expr,ty: LogicalType,frame: &'a EvaluationFrame<'
                 if pattern.is_null() { return nil(frame); }
                 deferred(ty,async move {
                     let pattern = pattern.demand().await?;
-                    let scratch = frame.context.allocation.map(rtdb_budget::allocation::AllocationScope::scratch);
-                    let context = crate::EvalContext { allocation: scratch.as_ref().or(frame.context.allocation), ..*frame.context };
+                    let scratch = frame.context.allocation().scratch();
+                    let context = frame.context.with_allocation(&scratch);
                     let pattern = crate::string::pattern::compile_like(scalar_ref(&pattern)?,*escape,*case_insensitive,&context)?;
                     let input = input.demand().await?;
                     pattern.search(scalar_ref(&input)?,*negated,&context).map(scalar)
@@ -503,7 +503,7 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
         if function == ResolvedFunction::Known(ScalarFunction::Random) && args.is_empty() {
             return deferred_output(ty, async move {
                 frame.context.reserve(4096)?;
-                crate::volatile::random().map(|value| Output::Number(NumericCell::F64(value)))
+                crate::volatile::random(frame.context).map(|value| Output::Number(NumericCell::F64(value)))
             }, frame);
         }
         let shortcut_null = function.shortcut_null();
@@ -601,10 +601,10 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
             return deferred(ty, async move {
                 let pattern = pattern.demand().await?;
                 let Value::Utf8(pattern) = scalar_ref(&pattern)? else { return Err(invalid("like_regex")); };
-                let pattern = crate::regex::RegexProgram::compile(pattern, flags, frame.context.allocation)?;
+                let pattern = crate::regex::RegexProgram::compile(pattern, flags, Some(frame.context.allocation()))?;
                 let input = input.demand().await?;
                 let Value::Utf8(input) = scalar_ref(&input)? else { return Err(invalid("like_regex")); };
-                pattern.search(input, frame.context.allocation).map(|value| scalar(Value::Bool(value)))
+                pattern.search(input, Some(frame.context.allocation())).map(|value| scalar(Value::Bool(value)))
             }, frame);
         }
         if let ResolvedFunction::Known(ScalarFunction::String(func @ (StringFunction::Like | StringFunction::Ilike))) = function {
@@ -614,8 +614,8 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
             let input = arguments.pop().ok_or_else(|| invalid(name))?;
             return deferred(ty, async move {
                 let pattern = pattern.demand().await?;
-                let scratch = frame.context.allocation.map(rtdb_budget::allocation::AllocationScope::scratch);
-                let context = crate::EvalContext { allocation: scratch.as_ref().or(frame.context.allocation), ..*frame.context };
+                let scratch = frame.context.allocation().scratch();
+                let context = frame.context.with_allocation(&scratch);
                 let pattern = crate::string::pattern::compile_like(scalar_ref(&pattern)?, None, case_insensitive, &context)?;
                 let input = input.demand().await?;
                 pattern.search(scalar_ref(&input)?, false, &context).map(scalar)
@@ -675,7 +675,7 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
                             };
                             let left = comparator_input(left)?;
                             let right = comparator_input(right)?;
-                            let zone = rtdb_value::zone::ZoneId::parse(frame.context.timezone)?;
+                            let zone = frame.context.timezone()?.clone();
                             let dir = rtdb_value::order::Direction::new(false, func == ScalarFunction::CompareNullsFirst);
                             let ord = rtdb_value::order::compare_values(&left, &right, dir, zone)?;
                             Value::I32(match ord {
@@ -831,7 +831,8 @@ mod tests {
         let field = arrow_schema::Field::new("source", DataType::Utf8, true);
         let original = "e\u{301}\0😀";
         let array = StringArray::from(vec![Some("unused"), Some(original), None]);
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let failing_text = Expr::Cast {
             expr: Box::new(Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(0)))),
             target: CastTarget::fixed(data_type),
@@ -892,7 +893,8 @@ mod tests {
         let field = arrow_schema::Field::new("text", DataType::Utf8, false);
         let array = StringArray::from(vec!["one"]);
         let row = TextRow(ArrowCell { field: &field, array: &array, row: 0 });
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let frame = EvaluationFrame { schema: &schema, row: ExpressionRow::Borrowed(&row), context: &context,
             asynchronous: true, replacements: None };
         let call = |name: &str, args: Vec<Expr>| Expr::Call {
@@ -942,9 +944,9 @@ mod tests {
             let args = vec![Expr::Coalesce(vec![column.clone(), Expr::Literal(Value::Null)])];
             let expr = Expr::call(name.into(), args).unwrap();
             for (row, expected) in [(0, Value::I32(size)), (1, Value::Null)] {
+                let env = crate::env::TestEnv::new();
                 let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-                let context = EvalContext::default();
-                let context = context.with_allocation(&allocation);
+                let context = env.context_with_scope(&allocation);
                 let input = TextRow(ArrowCell { field: &field, array: &array, row });
                 let invocation = crate::ExpressionInvocation::prepare(&expr, &schema, &context).unwrap();
                 let value = invocation.evaluate_projection_row_async(ExpressionRow::Borrowed(&input), &context).await.unwrap();

@@ -1,5 +1,7 @@
+mod common;
+
 use std::cmp::Ordering;
-use rtdb_expr::{compare, compare_in_timezone, evaluate, scalar_call, sql_eq, sql_eq_in_timezone, strict_eq, EvalContext};
+use rtdb_expr::{compare, compare_in_timezone, evaluate, scalar_call, sql_eq, sql_eq_in_timezone, strict_eq};
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
 use rtdb_value::{logical::{LogicalType, TimeUnit as U}, value::Value as V};
 
@@ -7,7 +9,7 @@ fn timestamp(value: i64, unit: U, timezone: Option<&str>) -> V {
     V::Timestamp { value, unit, timezone: timezone.map(str::to_owned) }
 }
 fn binary(op: B, left: V, right: V, timezone: &str) -> V {
-    evaluate(&Expr::binary(op, Expr::Literal(left), Expr::Literal(right)), &Schema::default(), &[], &EvalContext { timezone, ..Default::default() }).unwrap()
+    evaluate(&Expr::binary(op, Expr::Literal(left), Expr::Literal(right)), &Schema::default(), &[], &common::TestEnv::in_timezone(timezone).eval()).unwrap()
 }
 
 #[test]
@@ -76,7 +78,7 @@ fn strict_equality_preserves_temporal_categories_zone_labels_and_interval_units(
     assert!(!strict_eq(&V::IntervalYearMonth(12), &V::IntervalMonthDayMicro { months: 12, days: 0, nanoseconds: 0 }, &equality_scope()).unwrap());
     assert!(strict_eq(&V::list(vec![V::Null, V::I32(1)]), &V::list(vec![V::Null, V::I64(1)]), &equality_scope()).unwrap());
     assert!(!strict_eq(&V::I64(1), &V::F64(1.0), &equality_scope()).unwrap());
-    assert_eq!(scalar_call("===", &[V::Null, V::Null], &EvalContext::default()).unwrap(), V::Bool(true));
+    assert_eq!(scalar_call("===", &[V::Null, V::Null], &common::TestEnv::utc().eval()).unwrap(), V::Bool(true));
     let period = Expr::Literal(V::TimestampTzRange { lower: 0, upper: i64::MAX });
     assert_eq!(Expr::binary(B::Eq, period.clone(), period).data_type(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool));
 }
@@ -113,14 +115,16 @@ fn comparison_coerces_string_literals_but_not_parameters_or_distinct_operands() 
     assert_eq!(binary(B::NotEq, text.clone(), date.clone(), "UTC"), V::Bool(false));
     assert_eq!(binary(B::IsDistinctFrom, text.clone(), date.clone(), "UTC"), V::Bool(true));
     let expr = Expr::binary(B::Eq, Expr::Literal(date), Expr::Parameter { index: 0, data_type: text.logical_type() });
-    assert_eq!(evaluate(&expr, &Schema::default(), &[], &EvalContext { parameters: rtdb_expr::Parameters::Values(&[text]), ..Default::default() }).unwrap(), V::Bool(false));
+    let params = [text];
+    assert_eq!(evaluate(&expr, &Schema::default(), &[], &common::TestEnv::utc().eval().with_parameters(rtdb_expr::Parameters::Values(&params))).unwrap(), V::Bool(false));
 }
 
 #[test]
 fn greatest_and_least_choose_right_ties_and_short_circuit_nulls() {
     let local = timestamp(0, U::Microsecond, None);
     let instant = timestamp(-7_200, U::Second, Some("UTC"));
-    let context = EvalContext { timezone: "+02:00", ..Default::default() };
+    let env = common::TestEnv::in_timezone("+02:00");
+    let context = env.eval();
     for name in ["greatest", "least"] {
         assert_eq!(scalar_call(name, &[], &context).unwrap(), V::Null);
         assert_eq!(rtdb_plan::FunctionId::from(name).signature(&[]).unwrap(), LogicalType::Null);

@@ -29,7 +29,7 @@ pub(super) fn subscript<'a>(value: EvalValue<'a>,index: EvalValue<'a>,frame: &'a
 
 pub(super) fn literal_coercion(left_expr: Option<&Expr>,right_expr: &Expr,left: &mut EvalValue<'_>,right: &mut EvalValue<'_>,frame: &EvaluationFrame<'_>) -> Result<()> {
     if let (EvalValue::Scalar(left),EvalValue::Scalar(right)) = (left,right) {
-        super::super::coerce_comparison_literals(matches!(left_expr,Some(Expr::Literal(Value::Utf8(_)))),matches!(right_expr,Expr::Literal(Value::Utf8(_))),left,right,frame.context.timezone)?;
+        super::super::coerce_comparison_literals(matches!(left_expr,Some(Expr::Literal(Value::Utf8(_)))),matches!(right_expr,Expr::Literal(Value::Utf8(_))),left,right,frame.context.timezone_str())?;
     }
     Ok(())
 }
@@ -134,7 +134,7 @@ pub(super) fn call<'a>(expr: &'a Expr, name: &'a rtdb_plan::FunctionId, args: &'
                 let mut left = evaluate(&args[0], frame)?.await?;
                 let mut right = evaluate(&args[1], frame)?.await?;
                 if let (EvalValue::Scalar(left), EvalValue::Scalar(right)) = (&mut left, &mut right) {
-                    super::super::coerce_comparison_literals(false, matches!(&args[1], Expr::Literal(Value::Utf8(_))), left, right, frame.context.timezone)?;
+                    super::super::coerce_comparison_literals(false, matches!(&args[1], Expr::Literal(Value::Utf8(_))), left, right, frame.context.timezone_str())?;
                 }
                 return Ok(if compare::equal(clone_value(&left, frame)?, right, false, frame)?.await? == Some(true) { scalar(Value::Null) } else { left });
             }
@@ -311,7 +311,7 @@ async fn id_eq_any<'a>(id_expr: &'a Expr, array_expr: &'a Expr, frame: &'a Evalu
             let id = id.as_ref().expect("evaluated ID");
             match (id, &value) {
                 (EvalValue::Scalar(left), EvalValue::Scalar(right)) => {
-                    crate::compare::sql_eq_scoped(left, right, frame.context.timezone, frame.context.allocation)?
+                    crate::compare::sql_eq_scoped(left, right, frame.context.timezone_str(), Some(frame.context.allocation()))?
                 }
                 _ => compare::equal(clone_value(id, frame)?, value, false, frame)?.await?,
             }
@@ -375,13 +375,13 @@ async fn cosine_components<'a>(input: &EvalValue<'a>, frame: &'a EvaluationFrame
             EvalValue::Scalar(value) => value,
             value => materialize(value, frame)?.await?,
         };
-        let decimal_scratch = frame.context.allocation.filter(|_| matches!(value, Value::Decimal(_))).map(rtdb_budget::allocation::AllocationScope::scratch);
+        let decimal_scratch = matches!(value, Value::Decimal(_)).then(|| frame.context.allocation().scratch());
         if let Some(scratch) = &decimal_scratch {
             scratch.reserve(value.retained_bytes()?.checked_mul(16).ok_or_else(overflow)?)?;
         }
         // A nonnumeric component is refused by the scorer after both lists have been demanded.
         components.push(rtdb_value::numeric::number(&value).unwrap_or(f64::NAN));
-        if frame.asynchronous && index % 1024 == 1023 { rtdb_budget::runtime::yield_now().await; }
+        if frame.asynchronous && index % 1024 == 1023 { rtdb_effects::yield_now().await; }
     }
     Ok(components)
 }
@@ -524,7 +524,8 @@ mod tests {
     #[tokio::test]
     async fn scalar_floor_and_ceiling_borrow_the_reached_argument() {
         let schema = Schema::default();
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let frame = EvaluationFrame { schema: &schema, row: ExpressionRow::Values(&[]), context: &context,
             asynchronous: true, replacements: None };
         for (function, input, expected) in [
@@ -566,7 +567,8 @@ mod tests {
             Some(vec![Some(91)]), Some(vec![None, Some(7)]), Some(vec![Some(93)]),
         ]);
         let params = BoundList { field: Field::new("arg", array.data_type().clone(), false), array };
-        let context = EvalContext { parameters: crate::Parameters::Lookup(&params), ..Default::default() };
+        let env = crate::env::TestEnv::new();
+        let context = env.context().with_parameters(crate::Parameters::Lookup(&params));
         let schema = Schema::default();
         let array_type = LogicalType::list(LogicalType::Scalar(rtdb_value::logical::ScalarType::I64).maybe());
         let any = |id, array| Expr::Call { name: "_id_eq_any".into(), args: vec![Expr::Literal(id), array],

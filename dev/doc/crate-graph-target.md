@@ -271,10 +271,6 @@ These additional dev-dependencies exercise concrete implementations from a highe
 | From | To | Reason |
 | --- | --- | --- |
 | `rtdb-erasure` | `rtdb-search` | Exercise erasure with the search index audit implementation. |
-| `rtdb-expr` | `rtdb-session` | Install the session's expression effects in evaluator tests. |
-| `rtdb-query` | `rtdb-session` | Install the session's expression effects in executor tests. |
-| `rtdb-query-operators` | `rtdb-session` | Install the session's expression effects in operator tests. |
-| `rtdb-sql` | `rtdb-session` | Install the session's expression effects in SQL tests. |
 
 ## Cross-cutting rules
 

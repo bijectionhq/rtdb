@@ -1,10 +1,12 @@
+mod common;
+
 use rtdb_budget::memory::MemoryBudget;
-use {rtdb_expr::{EvalContext, evaluate, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
+use {rtdb_expr::{evaluate, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
 fn text(value: &str) -> V { V::Utf8(value.into()) }
-fn call(name: &str, values: &[V]) -> V { scalar_call(name, values, &EvalContext::default()).unwrap() }
+fn call(name: &str, values: &[V]) -> V { scalar_call(name, values, &common::TestEnv::utc().eval()).unwrap() }
 fn list(values: &[&str]) -> V { V::list(values.iter().map(|value| text(value)).collect()) }
 
 #[test]
@@ -19,7 +21,8 @@ fn batch_execution_compiles_opened_fields_and_admits_unsigned_cells_and_paramete
     let compiled = CompiledExpr::compile(&expression, &schema).unwrap();
     let input = arrow_array::RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![physical])), vec![Arc::new(arrow_array::UInt64Array::from(vec![u64::MAX]))]).unwrap();
     let memory = MemoryBudget::new(1 << 20);
-    let output = evaluate_batch(&compiled, &input, &EvalContext { parameters: rtdb_expr::Parameters::Values(&[V::U64(u64::MAX)]), ..Default::default() }, &memory).unwrap();
+    let params = [V::U64(u64::MAX)];
+    let output = evaluate_batch(&compiled, &input, &common::TestEnv::utc().eval().with_parameters(rtdb_expr::Parameters::Values(&params)), &memory).unwrap();
     assert_eq!(output.batch().schema().field(0).data_type(), &arrow_schema::DataType::Int64);
     assert_eq!(rtdb_columnar::read_value(output.batch().schema().field(0), output.batch().column(0).as_ref(), 0).unwrap(), V::I64(-2));
     assert_eq!(rtdb_columnar::read_value(input.schema().field(0), input.column(0).as_ref(), 0).unwrap(), V::U64(u64::MAX));
@@ -136,7 +139,7 @@ fn regexp_replace_uses_rtdb_replacement_template_references() {
     assert_eq!(call("regexp_replace", &[text("x"), text("z"), text("$")]), text("x"));
     assert_eq!(call("regexp_replace", &[text("x"), text("x"), text("$")]), text("$"));
     assert_eq!(
-        scalar_call("regexp_replace", &[text("x"), text("x"), text(r"\1")], &EvalContext::default()).unwrap_err().code,
+        scalar_call("regexp_replace", &[text("x"), text("x"), text(r"\1")], &common::TestEnv::utc().eval()).unwrap_err().code,
         "rtdb.regex/invalid-replacement",
     );
 }
@@ -144,17 +147,17 @@ fn regexp_replace_uses_rtdb_replacement_template_references() {
 #[test]
 fn concat_requires_two_homogeneous_values_and_stops_at_null() {
     for values in [vec![], vec![text("one")]] {
-        let error = scalar_call("concat", &values, &EvalContext::default()).unwrap_err();
+        let error = scalar_call("concat", &values, &common::TestEnv::utc().eval()).unwrap_err();
         assert_eq!(error.code, "xtdb.expression/arity-error");
         assert_eq!(error.message.as_deref(), Some("Arity error, concat requires at least two arguments"));
     }
     assert_eq!(call("concat", &[V::Binary(vec![0, 255]), V::Binary(vec![1])]), V::Binary(vec![0, 255, 1]));
     assert_eq!(call("concat", &[text("a"), V::Null]), V::Null);
     assert_eq!(rtdb_plan::BuiltinFunction::Concat.signature(&[L::Null, L::Null]).unwrap(), L::Null);
-    assert_eq!(scalar_call("concat", &[text("a"), V::Binary(vec![])], &EvalContext::default()).unwrap_err().message.as_deref(), Some("All arguments to `concat` must be of the same type."));
+    assert_eq!(scalar_call("concat", &[text("a"), V::Binary(vec![])], &common::TestEnv::utc().eval()).unwrap_err().message.as_deref(), Some("All arguments to `concat` must be of the same type."));
     let failure = Expr::Cast { expr: Box::new(Expr::binary(BinaryOp::Divide, Expr::Literal(V::I64(1)), Expr::Literal(V::I64(0)))), target: rtdb_plan::CastTarget::Fixed(L::Scalar(S::Utf8)) };
     let expression = Expr::Call { name: "concat".into(), args: vec![Expr::Literal(V::Null), failure], return_type: L::Scalar(S::Utf8).maybe() };
-    assert_eq!(evaluate(&expression, &Schema::default(), &[], &EvalContext::default()).unwrap(), V::Null);
+    assert_eq!(evaluate(&expression, &Schema::default(), &[], &common::TestEnv::utc().eval()).unwrap(), V::Null);
 }
 
 #[test]
@@ -175,8 +178,8 @@ fn test_trim_and_test_binary_trim_keep_primary_examples() {
     }
     assert_eq!(call("trim", &[text("😎a😎"), text("😎")]), text("a😎"));
     assert_eq!(call("trim_trailing", &[text("a😎"), text("😎")]), text("a😎"));
-    assert_eq!(scalar_call("trim", &[text("a"), text("")], &EvalContext::default()).unwrap_err().code, "xtdb.expression/data-exception");
-    assert!(scalar_call("trim", &[V::Binary(vec![255]), V::I64(255)], &EvalContext::default()).is_err());
+    assert_eq!(scalar_call("trim", &[text("a"), text("")], &common::TestEnv::utc().eval()).unwrap_err().code, "xtdb.expression/data-exception");
+    assert!(scalar_call("trim", &[V::Binary(vec![255]), V::I64(255)], &common::TestEnv::utc().eval()).is_err());
 }
 
 #[test]
@@ -194,7 +197,7 @@ fn stringutil_substring_overlay_positions_and_i32_wrapping() {
     assert_eq!(call("octet_length", &[V::Binary(vec![0, 255])]), V::I32(2));
     assert_eq!(call("overlay", &[source, text("XY"), V::I64(2), V::I64(1)]), text("aXYéz"));
     assert_eq!(call("overlay", &[V::Binary(vec![1, 2, 3]), V::Binary(vec![9]), V::I64(2), V::I64(1)]), V::Binary(vec![1, 9, 3]));
-    let error = scalar_call("substring", &[text("abc"), V::I64(1), V::I64(-1)], &EvalContext::default()).unwrap_err();
+    let error = scalar_call("substring", &[text("abc"), V::I64(1), V::I64(-1)], &common::TestEnv::utc().eval()).unwrap_err();
     assert_eq!(error.code, "xtdb.expression/illegal-argument-exception");
     assert_eq!(error.message.as_deref(), Some("Negative substring length"));
 }
@@ -209,7 +212,7 @@ fn string_to_array_parse_ident_quote_ident_and_utf16_edges() {
     assert_eq!(call("parse_ident", &[text("Foo.\"Bar\".\"a\"\"b\"")]), list(&["foo", "Bar", "a\"b"]));
     assert_eq!(call("parse_ident", &[text(" Unchecked Name .x")]), list(&[" unchecked name ", "x"]));
     for (input, code) in [("", "zero-length-identifier"), ("a.", "zero-length-identifier"), ("\"\"", "empty-quoted-identifier"), ("\"open", "unterminated-quoted-identifier"), ("\"a\"x", "unexpected-character-in-identifier")] {
-        let error = scalar_call("parse_ident", &[text(input)], &EvalContext::default()).unwrap_err();
+        let error = scalar_call("parse_ident", &[text(input)], &common::TestEnv::utc().eval()).unwrap_err();
         assert_eq!(error.code, format!("xtdb.expression/{code}"));
         assert_eq!(error.context["input"], input);
     }
@@ -237,14 +240,15 @@ fn pgformat_test_original_width_position_quoting_and_null_cases() {
         let mut values = vec![text(format)]; values.extend(arguments);
         assert_eq!(call("format", &values), text(expected));
     }
-    assert_eq!(scalar_call("format", &[text("%I"), V::Null], &EvalContext::default()).unwrap_err().message.as_deref(), Some("null values cannot be formatted as an SQL identifier"));
+    assert_eq!(scalar_call("format", &[text("%I"), V::Null], &common::TestEnv::utc().eval()).unwrap_err().message.as_deref(), Some("null values cannot be formatted as an SQL identifier"));
 }
 
 #[test]
 fn format_reserves_width_before_padding_and_retains_output_until_transfer() {
     let memory = MemoryBudget::new(1_000_000);
     let scope = EvaluationScope::new(&memory).unwrap();
-    let context = EvalContext { allocation: Some(&scope), ..Default::default() };
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval_with_scope(&scope);
     let value = scalar_call("format", &[text("%100000s"), text("x")], &context).unwrap();
     assert!(memory.used_bytes() >= 100_000);
     assert_eq!(scalar_call("format", &[text("%2147483647s"), text("x")], &context).unwrap_err().code, "rtdb/memory-budget-exceeded");
@@ -256,7 +260,8 @@ fn format_reserves_width_before_padding_and_retains_output_until_transfer() {
 fn list_text_outputs_keep_vector_capacity_charged_until_scope_transfer() {
     let memory = MemoryBudget::new(1_000_000);
     let scope = EvaluationScope::new(&memory).unwrap();
-    let context = EvalContext { allocation: Some(&scope), ..Default::default() };
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval_with_scope(&scope);
     let characters = scalar_call("string_to_array", &[text(&"a".repeat(1000)), V::Null], &context).unwrap();
     let identifiers = scalar_call("parse_ident", &[text(&vec!["a"; 500].join("."))], &context).unwrap();
     assert!(memory.used_bytes() >= characters.retained_bytes().unwrap() + identifiers.retained_bytes().unwrap());
@@ -269,7 +274,8 @@ fn invocation_admission_precedes_argument_evaluation_and_null_short_circuit() {
     for name in ["concat", "str"] {
         let memory = MemoryBudget::new(8192);
         let scope = EvaluationScope::new(&memory).unwrap();
-        let context = EvalContext { allocation: Some(&scope), ..Default::default() };
+        let test_env = common::TestEnv::utc();
+    let context = test_env.eval_with_scope(&scope);
         let mut args = vec![Expr::Literal(V::Null); 1024];
         args[1] = Expr::Parameter { index: 0, data_type: L::Scalar(S::Utf8) };
         let expression = Expr::Call { name: name.into(), args, return_type: L::Scalar(S::Utf8) };
@@ -289,7 +295,7 @@ fn batch_output_container_budget_is_checked_before_any_row_is_evaluated() {
     let options = RecordBatchOptions::new().with_row_count(Some(1024));
     let input = RecordBatch::try_new_with_options(Arc::new(arrow_schema::Schema::empty()), vec![], &options).unwrap();
     let memory = MemoryBudget::new(4096);
-    assert_eq!(evaluate_batch(&expression, &input, &EvalContext::default(), &memory).unwrap_err().code, "rtdb/memory-budget-exceeded");
+    assert_eq!(evaluate_batch(&expression, &input, &common::TestEnv::utc().eval(), &memory).unwrap_err().code, "rtdb/memory-budget-exceeded");
     assert_eq!(memory.peak_bytes(), 0);
     assert_eq!(memory.used_bytes(), 0);
 }

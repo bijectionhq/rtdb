@@ -1,19 +1,17 @@
 use std::time::Duration;
 
-use rtdb_budget::runtime::{ExpressionEffects, expression_effects};
 use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
-fn effects() -> Result<&'static dyn ExpressionEffects> {
-    expression_effects().ok_or_else(|| Anomaly::unsupported("rtdb.expr/no-runtime", "This expression requires a host effect provider"))
-}
-
-pub(crate) fn random() -> Result<f64> {
-    let bits = effects()?.draw_random()?;
+pub(crate) fn random(context: &crate::EvalContext<'_>) -> Result<f64> {
+    let entropy = context.entropy()?;
+    let bits = entropy.draw_u64()?;
     Ok((bits >> 11) as f64 * (1.0 / 9_007_199_254_740_992.0))
 }
 
-pub(crate) async fn sleep(duration: Duration) -> Result<()> {
-    effects()?.sleep(duration).await;
+pub(crate) async fn sleep(duration: Duration, context: &crate::EvalContext<'_>) -> Result<()> {
+    let monotonic = context.monotonic()?;
+    let deadline = monotonic.now().saturating_add(duration);
+    monotonic.sleep_until(deadline).await;
     Ok(())
 }
 
@@ -52,33 +50,4 @@ mod tests {
             assert_eq!(sleep_millis(&Value::Duration { value, unit: Microsecond }).unwrap(), 0);
         }
     }
-}
-
-#[cfg(test)]
-pub(crate) fn install_test_effects() {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use rtdb_budget::runtime::{RuntimePause, install_expression_effects};
-
-    struct TestEffects(AtomicU64);
-    static TEST: TestEffects = TestEffects(AtomicU64::new(0));
-
-    impl ExpressionEffects for TestEffects {
-        fn draw_random(&self) -> Result<u64> {
-            Ok(self.0.fetch_add(1 << 52, Ordering::Relaxed))
-        }
-
-        fn sleep(&self, duration: Duration) -> RuntimePause<'_> {
-            Box::pin(tokio::time::sleep(duration))
-        }
-
-        fn yield_now(&self) -> RuntimePause<'_> {
-            Box::pin(tokio::task::yield_now())
-        }
-
-        fn consume_budget(&self) -> RuntimePause<'_> {
-            Box::pin(tokio::task::consume_budget())
-        }
-    }
-
-    install_expression_effects(&TEST);
 }

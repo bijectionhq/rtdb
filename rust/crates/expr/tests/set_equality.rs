@@ -1,5 +1,7 @@
+mod common;
+
 use rtdb_value::ordered::StructFields;
-use rtdb_expr::{CompiledExpr, EvalContext, evaluate, evaluate_async, scalar_call, sql_eq, sql_not_eq_in_timezone, strict_eq};
+use rtdb_expr::{CompiledExpr, evaluate, evaluate_async, scalar_call, sql_eq, sql_not_eq_in_timezone, strict_eq};
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
 use rtdb_value::{logical::{ListKind, LogicalType as L, ScalarType as S}, value::Value as V};
 
@@ -16,7 +18,7 @@ fn direct_sql_equality_rejects_sets_and_union_child_pairs_before_length_or_value
     ] {
         assert_eq!(sql_eq(&left,&right, &equality_scope()).unwrap_err().code,"xtdb.expression/set-equality");
         assert!(sql_not_eq_in_timezone(&left,&right,"UTC", &equality_scope()).is_err());
-        for name in ["distinct_from","null_eq"] { assert!(scalar_call(name,&[left.clone(),right.clone()],&EvalContext::default()).is_err()); }
+        for name in ["distinct_from","null_eq"] { assert!(scalar_call(name,&[left.clone(),right.clone()],&common::TestEnv::utc().eval()).is_err()); }
     }
     assert_eq!(sql_eq(&V::Null,&set(), &equality_scope()).unwrap(),None);
     assert_eq!(sql_eq(&set(),&V::I64(1), &equality_scope()).unwrap(),Some(false));
@@ -29,7 +31,8 @@ async fn declared_set_pairs_reject_empty_lists_and_unselected_branches() {
     let empty = Expr::Parameter { index: 0,data_type: L::list(set_type()) };
     let expression = Expr::binary(B::Eq,empty.clone(),empty);
     let arguments = [V::list(vec![])];
-    let context = EvalContext { parameters: rtdb_expr::Parameters::Values(&arguments),..Default::default() };
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval().with_parameters(rtdb_expr::Parameters::Values(&arguments));
     assert!(CompiledExpr::compile(&expression,&Schema::default()).is_err());
     assert_eq!(evaluate(&expression,&Schema::default(),&[],&context).unwrap_err().code,"xtdb.expression/set-equality");
     assert!(evaluate_async(&expression,&Schema::default(),&[],&context).await.is_err());
@@ -37,7 +40,8 @@ async fn declared_set_pairs_reject_empty_lists_and_unselected_branches() {
     assert!(evaluate_async(&hidden,&Schema::default(),&[],&context).await.is_err());
     let union = set_type().join(&L::Scalar(S::I64));
     let expression = Expr::binary(B::Eq,Expr::Parameter { index: 0,data_type: union.clone() },Expr::Parameter { index: 0,data_type: union });
-    assert!(evaluate(&expression,&Schema::default(),&[],&EvalContext { parameters: rtdb_expr::Parameters::Values(&[V::I64(1)]),..Default::default() }).is_err());
+    let params = [V::I64(1)];
+    assert!(evaluate(&expression,&Schema::default(),&[],&common::TestEnv::utc().eval().with_parameters(rtdb_expr::Parameters::Values(&params))).is_err());
 }
 
 #[tokio::test]
@@ -53,8 +57,9 @@ async fn strict_set_expressions_compare_reader_identity_without_demanding_elemen
         (Expr::Struct(vec![("field".into(), constructed_set())]), Expr::Struct(vec![("field".into(), constructed_set())])),
     ] {
         let expression = Expr::Call { name: "===".into(), args: vec![left, right], return_type: L::Scalar(S::Bool) };
-        assert_eq!(evaluate(&expression, &Schema::default(), &[], &EvalContext::default()).unwrap(), V::Bool(false));
-        assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &EvalContext::default()).await.unwrap(), V::Bool(false));
+        let test_env = common::TestEnv::utc();
+        assert_eq!(evaluate(&expression, &Schema::default(), &[], &test_env.eval()).unwrap(), V::Bool(false));
+        assert_eq!(evaluate_async(&expression, &Schema::default(), &[], &test_env.eval()).await.unwrap(), V::Bool(false));
     }
 }
 

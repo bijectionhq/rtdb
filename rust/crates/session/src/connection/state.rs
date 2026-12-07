@@ -37,6 +37,8 @@ pub trait TransactionWrite<C: SessionCapture>: Send + Sync + 'static {
 pub trait SessionService<C: SessionCapture, W: TransactionWrite<C>>: Send + Sync {
     fn memory(&self) -> &Arc<MemoryBudget>;
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { None }
+    fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { None }
+    fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { None }
     fn user(&self) -> Option<&str>;
     fn check_open(&self) -> Result<()>;
     async fn revalidate(&self) -> Result<()>;

@@ -1,6 +1,8 @@
+mod common;
+
 use rtdb_value::ordered::StructFields;
 use std::collections::BTreeSet;
-use rtdb_expr::{EvalContext,evaluate_async};
+use rtdb_expr::evaluate_async;
 use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_msgpack, encode_msgpack}};
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
 use rtdb_value::{error::Result, value::Value as V};
@@ -19,7 +21,9 @@ async fn project(expression: &str,argument: V,scope: &rtdb_budget::allocation::A
     let options = CompileOptions { parameter_types: vec![argument.logical_type()],..Default::default() };
     let Statement::Query(relation) = compile(&source,&EmptyCatalog,&options)?.statement else { panic!("query") };
     let RelationNode::Project { input,expressions } = relation.node() else { panic!("projection") };
-    evaluate_async(&expressions[0].expr,input.schema(),&[],&EvalContext { parameters: rtdb_expr::Parameters::Values(&[argument]),allocation: Some(scope),..Default::default() }).await
+    let env = common::TestEnv::utc();
+    let params = [argument];
+    evaluate_async(&expressions[0].expr,input.schema(),&[],&env.eval_with_scope(scope).with_parameters(rtdb_expr::Parameters::Values(&params))).await
 }
 
 #[tokio::test]

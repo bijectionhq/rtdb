@@ -1,5 +1,7 @@
+mod common;
+
 use std::{collections::BTreeSet};
-use rtdb_expr::{EvalContext, evaluate_async};
+use rtdb_expr::{evaluate_async};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 use rtdb_xtql::{CompileOptions};
@@ -17,7 +19,7 @@ async fn project(expression: &str) -> (LogicalType, Value) {
     let Statement::Query(relation) = compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap().statement else { panic!() };
     let RelationNode::Project { input, expressions } = relation.node() else { panic!() };
     let expression = &expressions[0].expr;
-    (expression.data_type(), evaluate_async(expression, input.schema(), &[], &EvalContext::default()).await.unwrap())
+    (expression.data_type(), evaluate_async(expression, input.schema(), &[], &common::TestEnv::utc().eval()).await.unwrap())
 }
 
 #[tokio::test]

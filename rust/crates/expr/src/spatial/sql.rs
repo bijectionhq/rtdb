@@ -44,7 +44,7 @@ impl SpatialFunction {
             (Self::Match, "nearest") => return Err(invalid("Use SPATIAL_DISTANCE for nearest")),
             _ => Predicate::parse(operation, radius, false)?,
         };
-        let _lease = context.allocation.map(|scope| scope.memory_budget().reserve(WORK_BYTES)).transpose()?;
+        let _lease = context.allocation().memory_budget().reserve(WORK_BYTES)?;
         let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
         let region = if matches!(predicate, Predicate::All) {
             if !region.is_empty() {
@@ -85,7 +85,9 @@ mod tests {
     fn exact_spatial_expressions_share_topology_distance_and_boundary_rules() {
         let point = |x| Value::Binary([vec![0], Geometry::new(Kind::Point, Coords::Point([x, 0.0]),
             GeometrySpace::wgs84_xy()).wkb()].concat().into());
-        let context = EvalContext::default();
+        let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
+        let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
+        let context = EvalContext::immutable(&scope);
         let mut args = [point(1.0), point(1.0), Value::Utf8("equals".into()), Value::Null, Value::Null];
         assert_eq!(SpatialFunction::Match.eval(&args[..3], &context).unwrap(), Value::Bool(true));
         args[2] = Value::Utf8("wgs84_geometry_m".into());

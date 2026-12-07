@@ -85,9 +85,12 @@ fn prepared_arrow_bounds_can_change_without_rebinding_the_range_layout() {
     ].into_iter().enumerate() {
         let args = OwnedBatch::new(arguments.clone(), &memory).unwrap();
         let parameters = BoundParameters::from_arrow(args, row, vec![field.data_type.clone(); 2], &memory).unwrap();
-        let context = EvalContext {
-            parameters: parameters.evaluator(), parameter_types: Some(parameters.types()), ..EvalContext::default()
-        };
+        let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
+        let session = super::fixtures::test_session_env("UTC");
+        let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &scope);
+        let context = EvalContext::new(&statement)
+            .with_parameters(parameters.evaluator())
+            .with_parameter_types(Some(parameters.types()));
         check(&compiled, &range, &schema, &batch, &context, &expected);
     }
 }
@@ -116,7 +119,11 @@ fn selected_float_ranges_keep_signed_zero_order_and_unknown_separate() {
     ] {
         let range = between(&field, low, high);
         let compiled = Predicate::bind(&range, &schema).unwrap();
-        check(&compiled, &range, &schema, &batch, &EvalContext::default(), &expected);
+        let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
+        let session = super::fixtures::test_session_env("UTC");
+        let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &scope);
+        let context = EvalContext::new(&statement);
+        check(&compiled, &range, &schema, &batch, &context, &expected);
     }
 }
 

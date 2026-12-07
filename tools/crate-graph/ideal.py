@@ -37,10 +37,6 @@ TEST_SUPPORT = {'simulation', 'testkit'}
 TEST_ROOTS = {'conformance', 'e2e', 'node'}
 UPWARD_TEST_USES = {
     ('rtdb-erasure', 'rtdb-search'),
-    ('rtdb-expr', 'rtdb-session'),
-    ('rtdb-query', 'rtdb-session'),
-    ('rtdb-query-operators', 'rtdb-session'),
-    ('rtdb-sql', 'rtdb-session'),
 }
 PLUGINS = {'ordered-index', 'search', 'spatial', 'vector'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS

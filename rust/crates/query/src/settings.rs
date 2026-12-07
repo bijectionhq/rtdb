@@ -190,8 +190,8 @@ impl QueryContext {
         }
         let context = Arc::make_mut(&mut self);
         context.catalog = view.catalog;
-        context.current_time = view.current_time;
-        context.timezone = view.timezone;
+        context.set_current_time(view.current_time, false);
+        context.set_timezone(view.timezone)?;
         let caps = captured_caps(&context.catalog);
         let effective = (!recapped && view.token_basis.is_none()).then(|| token.clone());
         context.read_basis = Some(Arc::new(ReadBasis {
@@ -267,7 +267,7 @@ impl QueryContext {
         for (index, cut) in cuts.into_iter().enumerate() {
             database.set_partition_cap(index, cut)?;
         }
-        context.current_time = current_time;
+        context.set_current_time(current_time, false);
         Ok(self)
     }
 
@@ -333,13 +333,13 @@ impl QueryContext {
         let memory = self.memory.scope();
         let charge = memory.reserve(bytes)?;
         let fallback = self.read_basis.as_ref().map_or(self.current_time, |basis| basis.clock_fallback);
-        let current_time = match settings.clock_time.as_ref() {
-            None | Some(SettingValue::Literal(Value::Null | Value::Undefined)) => self.current_time,
-            Some(SettingValue::TimestampLiteral(text)) => rtdb_value::sql_time::parse_sql_timestamp_instant(text, &self.timezone)?,
+        let (current_time, pinned) = match settings.clock_time.as_ref() {
+            None | Some(SettingValue::Literal(Value::Null | Value::Undefined)) => (self.current_time, self.statement_instant.is_pinned()),
+            Some(SettingValue::TimestampLiteral(text)) => (rtdb_value::sql_time::parse_sql_timestamp_instant(text, &self.timezone)?, true),
             Some(expression) => match setting_value(expression, parameters)? {
-                Value::Null | Value::Undefined => fallback,
-                Value::Utf8(text) => rtdb_value::sql_time::parse_query_clock(text, &self.timezone)?,
-                value => rtdb_expr::query_clock_instant(value, &self.timezone)?,
+                Value::Null | Value::Undefined => (fallback, false),
+                Value::Utf8(text) => (rtdb_value::sql_time::parse_query_clock(text, &self.timezone)?, true),
+                value => (rtdb_expr::query_clock_instant(value, &self.timezone)?, true),
             },
         };
         let reset_portable = admitted_basis.is_some() && matches!(setting_token, Some(Value::Null | Value::Undefined));
@@ -404,7 +404,7 @@ impl QueryContext {
         let mut context = self.execution_child_with_memory(memory);
         let mutable = Arc::get_mut(&mut context).ok_or_else(|| invalid("settings-owner", "New context is unexpectedly shared"))?;
         if let Some(catalog) = catalog { mutable.catalog = catalog; }
-        mutable.current_time = current_time;
+        mutable.set_current_time(current_time, pinned);
         mutable.read_basis = Some(Arc::new(ReadBasis { times, token_basis, snapshot_time, clock_fallback: fallback, token, admitted_token, _reservation: charge }));
         Ok(context)
     }

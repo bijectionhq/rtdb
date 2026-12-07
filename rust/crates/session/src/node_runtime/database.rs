@@ -182,6 +182,8 @@ pub(crate) struct DatabaseFactory {
     pub query_memory: Arc<MemoryBudget>,
     pub clock: Arc<dyn Clock>,
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
+    pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
+    pub monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
     pub decision_clock: Option<Arc<dyn DecisionObserver>>,
     pub authorization: Arc<dyn TransactionAuthorization>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,

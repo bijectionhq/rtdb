@@ -327,15 +327,18 @@ impl<B: NativeSessionBackend> NativeSession<B> {
             Some(self.service.inspection_context(self.state.database(), &basis, cancellation).await?)
         } else { None };
         let catalog = catalog_context.as_ref().map(|context| &context.catalog as &dyn rtdb_expr::PgCatalogLookup);
+        let entropy = crate::connection::SessionService::entropy(self.service.as_ref());
+        let monotonic = crate::connection::SessionService::monotonic(self.service.as_ref());
+        let principal = self.service.user().unwrap_or("xtdb");
         match statement {
             ControlStatement::Begin(options) => {
                 self.state.check_begin()?;
-                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.service.query_instant(), self.service.memory(), &allocation, catalog).await?;
+                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.state.database(), principal, self.service.query_instant(), entropy.as_deref(), monotonic.as_deref(), self.service.memory(), &allocation, catalog).await?;
                 self.state.begin_with(settings)?;
                 Ok(command("BEGIN", allocation))
             }
             ControlStatement::SetTransaction(options) => {
-                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.service.query_instant(), self.service.memory(), &allocation, catalog).await?;
+                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.state.database(), principal, self.service.query_instant(), entropy.as_deref(), monotonic.as_deref(), self.service.memory(), &allocation, catalog).await?;
                 self.state.set_transaction(settings)?; Ok(command("SET TRANSACTION", allocation))
             }
             ControlStatement::Commit(mode) => {
@@ -346,21 +349,24 @@ impl<B: NativeSessionBackend> NativeSession<B> {
             ControlStatement::Rollback => { self.state.rollback_tx()?; Ok(command("ROLLBACK", allocation)) }
             ControlStatement::SetSessionCharacteristics(access) => { self.state.set_session_characteristics(*access)?; Ok(command("SET SESSION CHARACTERISTICS", allocation)) }
             ControlStatement::SetTimeZone(expression) => {
-                let eval = self.control_context(arguments, &allocation, catalog);
+                let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
+                let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
                 let timezone = control_string(expression, &eval, "TIME ZONE").await?.ok_or_else(|| invalid("TIME ZONE requires a string"))?;
                 self.set_control_timezone(&timezone, options.frontend, "SET TIME ZONE", allocation)
             }
             ControlStatement::SetAwaitToken(expression) => {
-                let eval = self.control_context(arguments, &allocation, catalog);
+                let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
+                let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
                 let token = control_string(expression, &eval, "AWAIT_TOKEN").await?;
                 self.state.set_await_token(token)?; Ok(command("SET AWAIT_TOKEN", allocation))
             }
             ControlStatement::SetParameter { name, value } => {
-                let eval = self.control_context(arguments, &allocation, catalog);
+                let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
+                let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
                 if name == "bijection.at" {
                     let value = evaluate_async(value, &Schema::default(), &[], &eval).await?;
                     let time = if matches!(value, Value::Null | Value::Undefined) { None } else {
-                        Some(rtdb_expr::timestamp_micros(&value, eval.timezone)?.0.to_string())
+                        Some(rtdb_expr::timestamp_micros(&value, eval.timezone_str())?.0.to_string())
                     };
                     self.state.set_parameter(name.clone(), time)?;
                     return Ok(command("SET", allocation));
@@ -404,7 +410,12 @@ impl<B: NativeSessionBackend> NativeSession<B> {
                 let context = self.query_context_with(cancellation, false).await?;
                 let bound = control_argument_bytes(arguments, 8192)?;
                 let _scratch = context.memory.reserve(size(bound, expressions.len().checked_mul(8192).ok_or_else(|| invalid("EXECUTE allocation size overflow"))?)?)?;
-                let eval = EvalContext { parameters: arguments, parameter_types: None, current_time: context.current_time, timezone: &context.timezone, outer_rows: &[], snapshot_token: context.snapshot_token(), allocation: Some(&allocation), catalog: Some(&context.catalog) };
+                let statement = rtdb_expr::StatementEnv::pure(&context.session_env, context.statement_instant, &allocation)
+                    .with_effects(context.entropy(), context.monotonic());
+                let eval = EvalContext::new(&statement)
+                    .with_parameters(arguments)
+                    .with_snapshot_token(context.snapshot_token())
+                    .with_catalog(Some(&context.catalog));
                 if arrow_execute {
                     let arguments = execute_arguments(expressions, &eval, &context.memory, &allocation).await?;
                     allocation.reserve(name.len())?;
@@ -439,9 +450,21 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         Ok(ControlResult::Command { tag: tag.into(), transaction: None, parameter_status: Some(("TimeZone".into(), timezone)), allocation })
     }
 
-    fn control_context<'a>(&'a self, parameters: Parameters<'a>, allocation: &'a EvaluationScope, catalog: Option<&'a dyn rtdb_expr::PgCatalogLookup>) -> EvalContext<'a> {
-        let current_time = self.service.query_instant();
-        EvalContext { parameters, parameter_types: None, current_time, timezone: self.state.effective_timezone(), outer_rows: &[], snapshot_token: None, allocation: Some(allocation), catalog }
+    fn control_context<'a>(
+        &'a self,
+        session_env: &'a rtdb_expr::SessionEnv,
+        parameters: Parameters<'a>,
+        allocation: &'a EvaluationScope,
+        entropy: Option<&'a dyn rtdb_effects::Entropy>,
+        monotonic: Option<&'a dyn rtdb_effects::Monotonic>,
+        catalog: Option<&'a dyn rtdb_expr::PgCatalogLookup>,
+    ) -> EvalContext<'a> {
+        let instant = rtdb_expr::StatementInstant::observed_instant(self.service.query_instant(), None);
+        let statement = rtdb_expr::StatementEnv::pure(session_env, instant, allocation)
+            .with_effects(entropy, monotonic);
+        EvalContext::new(&statement)
+            .with_parameters(parameters)
+            .with_catalog(catalog)
     }
 
     async fn show_transaction_isolation_level(&mut self, cancellation: &CancellationToken) -> Result<QueryCursor> {
@@ -511,18 +534,73 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 
 }
 
+fn control_session_env(timezone: &str, database: &str, principal: &str) -> Result<Arc<rtdb_expr::SessionEnv>> {
+    let zone = rtdb_value::zone::ZoneId::parse(timezone)
+        .unwrap_or_else(|_| rtdb_value::zone::ZoneId::utc());
+    let raw = rtdb_budget::version::runtime_version();
+    let engine_version = match rtdb_budget::version::runtime_revision() {
+        Some(revision) => format!("XTDB @ {raw} [{revision}]"),
+        None => format!("XTDB @ {raw}"),
+    };
+    let identity = rtdb_expr::ServerIdentity {
+        version: format!("PostgreSQL 16 (XTDB {raw})"),
+        version_num: "160000".into(),
+        engine_version,
+        raw_version: raw.into(),
+    };
+    let session_memory = MemoryBudget::new(32 << 20);
+    rtdb_expr::SessionEnv::new(
+        zone,
+        rtdb_expr::DeclaredLocale::root(),
+        principal,
+        database,
+        vec!["public".into()],
+        identity,
+        &session_memory,
+    )
+}
+
 /// Retain `allocation` until returned settings are installed into charged session state or dropped.
 /// `catalog` must be the captured basis when an expression resolves relation names.
 /// Evaluation stays on the caller's future; dropping it cancels SLEEP without installing partial settings.
 pub async fn transaction_settings(options: &TransactionOptions, parameters: &[Value], timezone: &str, session_timezone: &str, current_time: impl Into<rtdb_value::instant_text::Instant>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope, catalog: Option<&dyn rtdb_expr::PgCatalogLookup>) -> Result<TransactionSettings> {
-    evaluate_transaction_settings(options, Parameters::Values(parameters), timezone, session_timezone, current_time, memory, allocation, catalog).await
+    evaluate_transaction_settings(options, Parameters::Values(parameters), timezone, session_timezone, "xtdb", "xtdb", current_time, None, None, memory, allocation, catalog).await
 }
 
-async fn evaluate_transaction_settings(options: &TransactionOptions, parameters: Parameters<'_>, timezone: &str, session_timezone: &str, current_time: impl Into<rtdb_value::instant_text::Instant>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope, catalog: Option<&dyn rtdb_expr::PgCatalogLookup>) -> Result<TransactionSettings> {
-    let initial = EvalContext { parameters, parameter_types: None, current_time: current_time.into(), timezone, outer_rows: &[], snapshot_token: None, allocation: Some(allocation), catalog };
+#[allow(clippy::too_many_arguments)]
+async fn evaluate_transaction_settings(
+    options: &TransactionOptions,
+    parameters: Parameters<'_>,
+    timezone: &str,
+    session_timezone: &str,
+    database: &str,
+    principal: &str,
+    current_time: impl Into<rtdb_value::instant_text::Instant>,
+    entropy: Option<&dyn rtdb_effects::Entropy>,
+    monotonic: Option<&dyn rtdb_effects::Monotonic>,
+    memory: &Arc<MemoryBudget>,
+    allocation: &EvaluationScope,
+    catalog: Option<&dyn rtdb_expr::PgCatalogLookup>,
+) -> Result<TransactionSettings> {
+    let instant = rtdb_expr::StatementInstant::observed_instant(current_time.into(), None);
+    let initial_session = control_session_env(timezone, database, principal)?;
+    let initial_stmt = rtdb_expr::StatementEnv::pure(&initial_session, instant, allocation)
+        .with_effects(entropy, monotonic);
+    let initial = EvalContext::new(&initial_stmt)
+        .with_parameters(parameters)
+        .with_catalog(catalog);
     let timezone_update = update_string(options.timezone.as_ref(), &initial, "TIMEZONE").await?;
     let timezone = match &timezone_update { OptionUpdate::Set(timezone) => rtdb_expr::normalize_timezone(timezone)?, OptionUpdate::Clear => session_timezone.to_owned(), OptionUpdate::Unchanged => timezone.to_owned() };
-    let eval = EvalContext { timezone: &timezone, ..initial };
+    let next_session = if timezone == initial_session.timezone_str() {
+        initial_session
+    } else {
+        control_session_env(&timezone, database, principal)?
+    };
+    let next_stmt = rtdb_expr::StatementEnv::pure(&next_session, instant, allocation)
+        .with_effects(entropy, monotonic);
+    let eval = EvalContext::new(&next_stmt)
+        .with_parameters(parameters)
+        .with_catalog(catalog);
     let instant = |value| {
         if matches!(value, Value::Null | Value::Undefined) { Ok(None) } else { rtdb_expr::timestamp_micros(&value, &timezone).map(Some) }
     };
@@ -557,8 +635,8 @@ async fn update_string(option: Option<&ControlValue>, context: &EvalContext<'_>,
 async fn control_string(expression: &Expr, context: &EvalContext<'_>, option: &str) -> Result<Option<String>> {
     if let Expr::Parameter { index, .. } = expression
         && let Some(cell) = context.parameters.arrow_cell(*index)
-        && let Some(allocation) = context.allocation
     {
+        let allocation = context.allocation();
         if cell.is_null()? && !cell.is_undefined()? { return Ok(None); }
         if let Some(text) = cell.utf8() {
             allocation.reserve(size(std::mem::size_of::<Value>(), text.len())?)?;
@@ -596,10 +674,10 @@ async fn session_parameter_text(expression: &Expr, context: &EvalContext<'_>, al
 
 async fn clock_update(option: Option<&ControlValue>, context: &EvalContext<'_>) -> Result<OptionUpdate<rtdb_value::instant_text::Instant>> {
     if let Some(ControlValue::TimestampLiteral(text)) = option {
-        return rtdb_value::sql_time::parse_sql_timestamp_instant(text,context.timezone).map(OptionUpdate::Set);
+        return rtdb_value::sql_time::parse_sql_timestamp_instant(text, context.timezone_str()).map(OptionUpdate::Set);
     }
     update(option,context,|value| if matches!(value,Value::Null | Value::Undefined) { Ok(None) }
-        else { rtdb_expr::query_clock_instant(&value,context.timezone).map(Some) }).await
+        else { rtdb_expr::query_clock_instant(&value,context.timezone_str()).map(Some) }).await
 }
 fn string(value: Value, option: &str) -> Result<Option<String>> {
     match value { Value::Null | Value::Undefined => Ok(None), Value::Utf8(value) => Ok(Some(value)), _ => Err(invalid(format!("{option} requires a string"))) }
@@ -881,7 +959,16 @@ mod tests {
     use rtdb_plan::{Expr, Schema};
     use rtdb_query_functions::parameters::BoundParameters;
     use rtdb_value::logical::LogicalType;
-    use super::{ControlArguments, control_requires_catalog, control_string, execute_arguments, session_parameter_text};
+    use super::{ControlArguments, control_requires_catalog, control_session_env, control_string, execute_arguments, session_parameter_text};
+
+    fn test_eval<'a>(session: &'a rtdb_expr::SessionEnv, parameters: rtdb_expr::Parameters<'a>, allocation: &'a EvaluationScope) -> EvalContext<'a> {
+        let statement = rtdb_expr::StatementEnv::pure(
+            session,
+            rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()),
+            allocation,
+        );
+        EvalContext::new(&statement).with_parameters(parameters)
+    }
 
     #[tokio::test]
     async fn execute_forwards_the_fixed_float_parameter_buffer() {
@@ -895,7 +982,8 @@ mod tests {
         let batch = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(list)]).unwrap();
         let parameters = ControlArguments::from_arrow(&OwnedBatch::new(batch, &memory).unwrap(), std::iter::once(ty.clone()), &memory).unwrap();
         let allocation = EvaluationScope::new(&memory).unwrap();
-        let eval = EvalContext { parameters: parameters.evaluator(), allocation: Some(&allocation), ..Default::default() };
+        let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
+        let eval = test_eval(&session, parameters.evaluator(), &allocation);
         let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };
         assert_eq!(rtdb_expr::expression_type(&parameter, &Schema::default(), &eval).unwrap(), ty);
         let arguments = execute_arguments(&[parameter], &eval, &memory, &allocation).await.unwrap();
@@ -928,7 +1016,8 @@ mod tests {
         for (row, (integer, text)) in [(-7, Some("café")), (19, None)].into_iter().enumerate() {
             let parameters = BoundParameters::from_arrow(batch.clone(), row, types.clone(), &memory).unwrap();
             let allocation = EvaluationScope::new(&memory).unwrap();
-            let eval = EvalContext { parameters: parameters.evaluator(), allocation: Some(&allocation), ..Default::default() };
+            let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
+            let eval = test_eval(&session, parameters.evaluator(), &allocation);
             let output = execute_arguments(&expressions, &eval, &memory, &allocation).await.unwrap();
             let output = output.batch();
             assert_eq!(output.schema_ref().field(0).name(), "?_0");
@@ -963,7 +1052,8 @@ mod tests {
         ] {
             let parameters = BoundParameters::from_arrow(batch.clone(), row, types.clone(), &memory).unwrap();
             let allocation = EvaluationScope::new(&memory).unwrap();
-            let eval = EvalContext { parameters: parameters.evaluator(), allocation: Some(&allocation), ..Default::default() };
+            let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
+            let eval = test_eval(&session, parameters.evaluator(), &allocation);
             let output = execute_arguments(&expressions, &eval, &memory, &allocation).await.unwrap();
             let output = output.batch();
             for (index, expected) in expected.into_iter().enumerate() {
@@ -989,7 +1079,8 @@ mod tests {
         for row in 0..2 {
             let parameters = BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();
             let allocation = EvaluationScope::new(&memory).unwrap();
-            let eval = EvalContext { parameters: parameters.evaluator(), allocation: Some(&allocation), ..Default::default() };
+            let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
+            let eval = test_eval(&session, parameters.evaluator(), &allocation);
             let output = execute_arguments(&expressions, &eval, &memory, &allocation).await.unwrap();
             let output = output.batch();
             for (index, value) in values.iter().enumerate() {
@@ -1017,7 +1108,8 @@ mod tests {
         for row in 0..2 {
             let parameters = BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap();
             let allocation = EvaluationScope::new(&memory).unwrap();
-            let eval = EvalContext { parameters: parameters.evaluator(), allocation: Some(&allocation), ..Default::default() };
+            let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
+            let eval = test_eval(&session, parameters.evaluator(), &allocation);
             let args = execute_arguments(std::slice::from_ref(&expression), &eval, &memory, &allocation).await.unwrap();
             let child = args.batch().column(0).as_fixed_size_list().values().as_primitive::<arrow_array::types::Float32Type>();
             if row == 0 {
@@ -1044,7 +1136,8 @@ mod tests {
         for (row, expected) in [Some("UTC"), None].into_iter().enumerate() {
             let parameters = BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap();
             let allocation = EvaluationScope::new(&memory).unwrap();
-            let eval = EvalContext { parameters: parameters.evaluator(), allocation: Some(&allocation), ..Default::default() };
+            let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
+            let eval = test_eval(&session, parameters.evaluator(), &allocation);
             assert_eq!(control_string(&expression, &eval, "TIME ZONE").await.unwrap().as_deref(), expected);
             assert!(parameters.evaluator().known(0).is_none());
         }
@@ -1061,7 +1154,8 @@ mod tests {
         let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(column)]).unwrap(), &memory).unwrap();
         let parameters = BoundParameters::from_arrow(batch, 0, vec![ty], &memory).unwrap();
         let allocation = EvaluationScope::new(&memory).unwrap();
-        let eval = EvalContext { parameters: parameters.evaluator(), allocation: Some(&allocation), ..Default::default() };
+        let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
+        let eval = test_eval(&session, parameters.evaluator(), &allocation);
         let expression = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };
         let expected = rtdb_expr::scalar_call("str", &[rtdb_value::value::Value::FixedSizeList(vec![
             rtdb_value::value::Value::F32(-0.0), rtdb_value::value::Value::Null, rtdb_value::value::Value::F32(f32::INFINITY),
@@ -1082,7 +1176,8 @@ mod tests {
         let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![array]).unwrap(), &memory).unwrap();
         let parameters = BoundParameters::from_arrow(batch, 0, vec![ty], &memory).unwrap();
         let allocation = EvaluationScope::new(&memory).unwrap();
-        let eval = EvalContext { parameters: parameters.evaluator(), allocation: Some(&allocation), ..Default::default() };
+        let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
+        let eval = test_eval(&session, parameters.evaluator(), &allocation);
         let expression = Expr::Coalesce(vec![Expr::Literal(Value::Null), Expr::Parameter { index: 0, data_type: LogicalType::Nothing }]);
         let expected = rtdb_expr::scalar_call("str", &[list], &eval).unwrap();
         assert_eq!(session_parameter_text(&expression, &eval, &allocation).await.unwrap().map(Value::Utf8), Some(expected));

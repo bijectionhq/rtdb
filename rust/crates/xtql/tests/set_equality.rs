@@ -1,5 +1,7 @@
+mod common;
+
 use std::collections::BTreeSet;
-use rtdb_expr::{EvalContext,evaluate};
+use rtdb_expr::{evaluate};
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
 use rtdb_value::{error::Result, value::Value};
 use rtdb_xtql::{CompileOptions};
@@ -15,7 +17,7 @@ fn project(expression: &str) -> Result<Value> {
     let source = format!("(-> (rel [{{}}] []) (return {{:v {expression}}}))");
     let Statement::Query(relation) = compile(&source,&Empty,&CompileOptions::default())?.statement else { panic!() };
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
-    evaluate(&expressions[0].expr,input.schema(),&[],&EvalContext::default())
+    evaluate(&expressions[0].expr,input.schema(),&[],&common::TestEnv::utc().eval())
 }
 #[test]
 fn xtql_set_equality_rejects_nested_and_unselected_type_pairs() {

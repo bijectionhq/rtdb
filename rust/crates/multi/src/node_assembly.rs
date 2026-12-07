@@ -61,7 +61,7 @@ pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthoriza
         Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
     ]).collect();
-    let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, cpu: Some(Arc::new(crate::host_effects::OsHost)), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
+    let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, cpu: Some(Arc::new(crate::host_effects::OsHost)), entropy: Some(Arc::new(crate::host_effects::OsHost)), monotonic: Some(Arc::new(crate::host_effects::OsHost)), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
         decision_clock: None, scan_fragmenter: None,
         write_event_origins: artefact_kinds.iter().any(|kind| kind.enables_event_history()),
         indexes: search.indexes.into_iter()
@@ -99,7 +99,6 @@ pub async fn open_with_memory(
             tracer: input.tracer,
         })),
         initialize: |clock: &'static dyn HostClock| {
-            rtdb_session::install_expression_effects();
             rtdb_metrics::arrow_flow::install(clock);
         },
         ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ordered_index_runtime::RUNTIME)),

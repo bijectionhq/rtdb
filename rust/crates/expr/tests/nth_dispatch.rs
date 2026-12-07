@@ -1,4 +1,6 @@
-use rtdb_expr::{EvalContext,evaluate};
+mod common;
+
+use rtdb_expr::{evaluate};
 use rtdb_plan::{BinaryOp,Expr,Schema};
 use rtdb_value::value::Value as V;
 
@@ -9,7 +11,7 @@ fn nth(input: Expr,index: Expr,call: bool) -> Expr {
     if call { Expr::Call { name: "nth".into(),args: vec![input,index],return_type: data_type } }
     else { Expr::Subscript { expr: Box::new(input),index: Box::new(index),data_type } }
 }
-fn run(expression: &Expr) -> rtdb_value::error::Result<V> { evaluate(expression,&Schema::default(),&[],&EvalContext::default()) }
+fn run(expression: &Expr) -> rtdb_value::error::Result<V> { evaluate(expression,&Schema::default(),&[],&common::TestEnv::utc().eval()) }
 
 #[test]
 fn nth_constant_null_dispatch_does_not_consume_monomorphic_payloads() {

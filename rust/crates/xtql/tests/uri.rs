@@ -1,5 +1,7 @@
+mod common;
+
 use std::collections::BTreeSet;
-use rtdb_expr::{EvalContext, evaluate};
+use rtdb_expr::{evaluate};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, error::Result, value::Value as V};
 use rtdb_xtql::{CompileOptions};
@@ -16,7 +18,7 @@ fn project(expression: &str) -> Result<(L,V)> {
     let Statement::Query(relation) = compile(&source,&EmptyCatalog,&CompileOptions::default())?.statement else { panic!("query") };
     let RelationNode::Project { input,expressions } = relation.node() else { panic!("projection") };
     let expression = &expressions[0].expr;
-    Ok((expression.data_type(),evaluate(expression,input.schema(),&[],&EvalContext::default())?))
+    Ok((expression.data_type(),evaluate(expression,input.schema(),&[],&common::TestEnv::utc().eval())?))
 }
 
 #[test]

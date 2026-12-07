@@ -1,8 +1,10 @@
-use {rtdb_expr::{EvalContext, cast, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
+mod common;
+
+use {rtdb_expr::{cast, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
-fn part(name: &str, text: &str) -> V { scalar_call(name,&[V::Uri(text.into())],&EvalContext::default()).unwrap() }
+fn part(name: &str, text: &str) -> V { scalar_call(name,&[V::Uri(text.into())],&common::TestEnv::utc().eval()).unwrap() }
 fn text(value: &str) -> V { V::Utf8(value.into()) }
 
 #[test]
@@ -13,7 +15,7 @@ fn uri_cast_validates_and_preserves_the_original_spelling() {
     assert_eq!(cast(&uri,&L::Scalar(S::Utf8),"UTC").unwrap(),text(source));
     for source in ["bad space","http://[bad]","http://host/%0x", "s:"] {
         assert!(cast(&text(source),&L::Scalar(S::Uri),"UTC").is_err(),"{source}");
-        assert!(scalar_call("uri_path",&[V::Uri(source.into())],&EvalContext::default()).is_err());
+        assert!(scalar_call("uri_path",&[V::Uri(source.into())],&common::TestEnv::utc().eval()).is_err());
     }
 }
 
@@ -22,8 +24,8 @@ fn uri_extractors_match_java_component_getters_and_nulls() {
     let uri = "https://user%3Apass@EXAMPLE.com:80/path%20name?q=%ED%A0%80+#fragment";
     for (name,expected) in [("uri_scheme",text("https")),("uri_user_info",text("user:pass")),("uri_host",text("EXAMPLE.com")),("uri_port",V::I32(80)),("uri_path",text("/path name")),("uri_query",text("q=�+")),("uri_fragment",text("fragment"))] {
         assert_eq!(part(name,uri),expected);
-        assert_eq!(scalar_call(name,&[V::Null],&EvalContext::default()).unwrap(),V::Null);
-        assert!(scalar_call(name,&[text(uri)],&EvalContext::default()).is_err());
+        assert_eq!(scalar_call(name,&[V::Null],&common::TestEnv::utc().eval()).unwrap(),V::Null);
+        assert!(scalar_call(name,&[text(uri)],&common::TestEnv::utc().eval()).is_err());
     }
     assert_eq!(part("uri_path","http://host"),text(""));
     assert_eq!(part("uri_path","mailto:x?y"),V::Null);
@@ -39,7 +41,8 @@ fn uri_extractors_match_java_component_getters_and_nulls() {
 fn uri_extraction_admits_output_before_allocation() {
     let memory = MemoryBudget::new(4096);
     let scope = EvaluationScope::new(&memory).unwrap();
-    let context = EvalContext { allocation: Some(&scope),..Default::default() };
+    let _test_env = common::TestEnv::utc();
+    let context = _test_env.eval_with_scope(&scope);
     assert!(scalar_call("uri_path",&[V::Uri("/a%20b".into())],&context).is_err());
     drop(scope);
     assert_eq!(memory.used_bytes(),0);
@@ -58,7 +61,7 @@ fn uri_expression_equality_uses_objects_and_ordering_reaches_the_byte_buffer_err
     assert!(compare(&left,&right,false).is_err());
     assert!(compare(&left,&V::Null,false).is_ok());
     for name in ["least","greatest"] {
-        assert!(scalar_call(name,&[left.clone(),right.clone()],&EvalContext::default()).is_err());
+        assert!(scalar_call(name,&[left.clone(),right.clone()],&common::TestEnv::utc().eval()).is_err());
     }
 }
 
@@ -72,9 +75,9 @@ fn nested_uri_ascii_rendering_uses_nfc_and_keeps_direct_text_and_escape_spelling
         ("HTTP://HOST/%ab","HTTP://HOST/%ab"),
     ] {
         let uri = V::Uri(original.into());
-        assert_eq!(scalar_call("str",std::slice::from_ref(&uri),&EvalContext::default()).unwrap(),text(original));
+        assert_eq!(scalar_call("str",std::slice::from_ref(&uri),&common::TestEnv::utc().eval()).unwrap(),text(original));
         let expected = text(&format!("[#xt/uri {ascii:?}]"));
-        assert_eq!(scalar_call("str",&[V::list(vec![uri])],&EvalContext::default()).unwrap(),expected);
+        assert_eq!(scalar_call("str",&[V::list(vec![uri])],&common::TestEnv::utc().eval()).unwrap(),expected);
     }
 }
 
@@ -84,7 +87,8 @@ fn uri_nfc_scratch_is_admitted_before_nested_rendering() {
     let value = V::list(vec![uri]);
     let memory = MemoryBudget::new(1 << 20);
     let scope = EvaluationScope::new(&memory).unwrap();
-    let context = EvalContext { allocation: Some(&scope),..Default::default() };
+    let _test_env = common::TestEnv::utc();
+    let context = _test_env.eval_with_scope(&scope);
     assert!(scalar_call("str",&[value],&context).is_err());
     drop(scope);
     assert_eq!(memory.used_bytes(),0);

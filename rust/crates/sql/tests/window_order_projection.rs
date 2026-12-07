@@ -15,7 +15,6 @@ fn context(batch_rows: usize) -> Arc<QueryContext> {
     QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions { batch_rows,..Default::default() },&CancellationToken::new()).unwrap()
 }
 async fn query(source: &str,parameters: Vec<V>,context: Arc<QueryContext>) -> Result<Vec<Vec<V>>> {
-    rtdb_session::install_expression_effects();
     let prepared = prepare(source,&context.catalog,&PrepareOptions::default())?;
     let prepared = PreparedQuery::from_prepared(prepared,&context.memory)?;
     let mut cursor = prepared.execute(context,parameters).await?;
@@ -59,13 +58,21 @@ async fn window_order_payload_failure_precedes_partition_type_admission() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn window_order_effects_complete_before_partition_type_admission() {
-    let context = context(1);let start = tokio::time::Instant::now();
-    let result = query("SELECT ROW_NUMBER() OVER(PARTITION BY x ORDER BY PG_SLEEP(60.0)) FROM (VALUES ($1)) t(x)",vec![V::Set(vec![V::I64(1)])],Arc::clone(&context)).await;
-    assert_eq!(result.unwrap_err().code,"xtdb.expression/set-equality");
-    assert!(tokio::time::Instant::now() > start);
-    assert_eq!(context.spill_bytes(),0);assert_eq!(context.memory.used_bytes(),0);
+#[test]
+fn window_order_effects_complete_before_partition_type_admission() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let context = context(1).with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));
+        let start = effects.monotonic().now();
+        let result = query("SELECT ROW_NUMBER() OVER(PARTITION BY x ORDER BY PG_SLEEP(60.0)) FROM (VALUES ($1)) t(x)",vec![V::Set(vec![V::I64(1)])],Arc::clone(&context)).await;
+        assert_eq!(result.unwrap_err().code,"xtdb.expression/set-equality");
+        assert!(effects.monotonic().now() > start);
+        assert_eq!(context.spill_bytes(),0);assert_eq!(context.memory.used_bytes(),0);
+    });
 }
 
 #[tokio::test]

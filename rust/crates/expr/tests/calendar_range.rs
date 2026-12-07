@@ -1,4 +1,6 @@
-use rtdb_expr::{arithmetic, cast, evaluate, evaluate_async, EvalContext};
+mod common;
+
+use rtdb_expr::{arithmetic, cast, evaluate, evaluate_async};
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema};
 use rtdb_value::calendar::{CivilDate, DateUnit};
 use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit as U}, value::Value as V};
@@ -39,7 +41,8 @@ fn text(expression: Expr) -> Expr { Expr::Cast { expr: Box::new(expression), tar
 fn wide_calendar_intermediates_reach_enclosing_operations_before_output_narrowing() {
     let date = CivilDate::from_ymd(999_999_999,1,1).unwrap();
     let literal = Expr::Literal(V::calendar_date(date, DateUnit::Day));
-    let context = EvalContext::default();
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval();
     assert!(evaluate(&literal,&Schema::default(),&[],&context).is_err());
     assert_eq!(evaluate(&text(literal.clone()),&Schema::default(),&[],&context).unwrap(),V::Utf8(date.to_string()));
     let earlier = Expr::binary(BinaryOp::Subtract,literal,Expr::Literal(V::IntervalYearMonth(12)));
@@ -47,13 +50,20 @@ fn wide_calendar_intermediates_reach_enclosing_operations_before_output_narrowin
     assert!(evaluate(&Expr::List(vec![Expr::Literal(V::calendar_date(date,DateUnit::Day))]),&Schema::default(),&[],&context).is_err());
 }
 
-#[tokio::test(start_paused = true)]
-async fn suspended_evaluation_retains_wide_calendar_intermediates_until_the_outer_result() {
-    rtdb_session::install_expression_effects();
-    let date = CivilDate::MAX;
-    let sleep = Expr::Call { name: "sleep".into(), args: vec![Expr::Literal(V::Duration { value: 1,unit: U::Millisecond })], return_type: LogicalType::Null };
-    let expression = text(Expr::Coalesce(vec![sleep,Expr::Literal(V::calendar_date(date,DateUnit::Day))]));
-    assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&EvalContext::default()).await.unwrap(),V::Utf8(date.to_string()));
+#[test]
+fn suspended_evaluation_retains_wide_calendar_intermediates_until_the_outer_result() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let env = common::TestEnv::utc().with_effects(effects);
+        let date = CivilDate::MAX;
+        let sleep = Expr::Call { name: "sleep".into(), args: vec![Expr::Literal(V::Duration { value: 1,unit: U::Millisecond })], return_type: LogicalType::Null };
+        let expression = text(Expr::Coalesce(vec![sleep,Expr::Literal(V::calendar_date(date,DateUnit::Day))]));
+        assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&env.eval()).await.unwrap(),V::Utf8(date.to_string()));
+    });
 }
 
 #[test]

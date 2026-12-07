@@ -1,4 +1,6 @@
-use rtdb_expr::{EvalContext, evaluate, evaluate_async, scalar_call};
+mod common;
+
+use rtdb_expr::{evaluate, evaluate_async, scalar_call};
 use rtdb_plan::{BinaryOp as B, CastTarget, Expr, Schema};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, value::Value as V};
 
@@ -8,7 +10,8 @@ fn call(name: &str,args: Vec<Expr>) -> Expr {
 
 #[test]
 fn scalar_aliases_keep_null_and_nested_distinctness_and_temporal_metadata_units() {
-    let context = EvalContext::default();
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval();
     for (name,args,expected) in [
         ("is_true",vec![V::Bool(true)],V::Bool(true)),("is-false",vec![V::Bool(false)],V::Bool(true)),
         ("is_true",vec![V::I64(1)],V::Bool(false)),("is_false",vec![V::Null],V::Bool(false)),
@@ -43,13 +46,13 @@ async fn scalar_aliases_select_types_and_nulls_before_payloads_but_force_control
         (call("distinct_from",vec![Expr::Literal(V::Null),divide.clone()]),V::Bool(true)),
         (call("distinct_from",vec![Expr::List(vec![Expr::Literal(V::Null)]),Expr::List(vec![Expr::Literal(V::Null)])]),V::Null),
     ] {
-        assert_eq!(evaluate(&expression,&Schema::default(),&[],&EvalContext::default()).unwrap(),expected);
-        assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&EvalContext::default()).await.unwrap(),expected);
+        assert_eq!(evaluate(&expression,&Schema::default(),&[],&common::TestEnv::utc().eval()).unwrap(),expected);
+        assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&common::TestEnv::utc().eval()).await.unwrap(),expected);
     }
     for expression in [
         call("_meta_double",vec![Expr::Case { branches: vec![(Expr::Literal(V::Bool(true)),text)],otherwise: Box::new(Expr::Literal(V::I64(1))) }]),
         call("is_true",vec![Expr::Case { branches: vec![(Expr::binary(B::Eq,divide,Expr::Literal(V::I64(0))),Expr::Literal(V::I64(1)))],otherwise: Box::new(Expr::Literal(V::I64(2))) }]),
     ] {
-        assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&EvalContext::default()).await.unwrap_err().code,"xtdb.expression/division-by-zero");
+        assert_eq!(evaluate_async(&expression,&Schema::default(),&[],&common::TestEnv::utc().eval()).await.unwrap_err().code,"xtdb.expression/division-by-zero");
     }
 }

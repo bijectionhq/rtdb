@@ -24,6 +24,7 @@ num-bigint.workspace = true
 num-traits.workspace = true
 
 [dev-dependencies]
+rtdb-effects.workspace = true
 rtdb-expr.workspace = true
 rtdb-format.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

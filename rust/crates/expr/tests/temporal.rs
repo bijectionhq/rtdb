@@ -1,4 +1,6 @@
-use rtdb_expr::{EvalContext, arithmetic_in_timezone, cast, cast_target, evaluate, scalar_call};
+mod common;
+
+use rtdb_expr::{arithmetic_in_timezone, cast, cast_target, evaluate, scalar_call};
 use rtdb_plan::{BinaryOp as B, CastTarget, Expr, Schema, UnaryOp};
 use rtdb_value::{logical::{IntervalUnit as I, LogicalType as T, ScalarType as S, TimeUnit as U}, value::Value as V};
 
@@ -16,11 +18,11 @@ fn zoned(text: &str, timezone: &str, unit: U) -> V {
 }
 fn duration(nanos: i64) -> V { V::Duration { value: nanos, unit: U::Nanosecond } }
 fn mdm(months: i32, days: i32, nanoseconds: i64) -> V { V::IntervalMonthDayMicro { months, days, nanoseconds } }
-fn context(timezone: &str) -> EvalContext<'_> { EvalContext { timezone, ..Default::default() } }
+fn context(timezone: &str) -> common::TestEnv { common::TestEnv::in_timezone(timezone) }
 fn arithmetic(op: B, left: V, right: V, expected: V) {
     let expression = Expr::binary(op, Expr::Literal(left), Expr::Literal(right));
     assert_eq!(expression.data_type(), expected.logical_type());
-    assert_eq!(evaluate(&expression, &Schema::default(), &[], &context("America/Los_Angeles")).unwrap(), expected);
+    assert_eq!(evaluate(&expression, &Schema::default(), &[], &context("America/Los_Angeles").eval()).unwrap(), expected);
 }
 
 #[test]
@@ -80,9 +82,9 @@ fn interval_components_remain_independent_and_mixed_division_is_rejected() {
     arithmetic(B::Divide, V::IntervalYearMonth(-13), V::I64(2), V::IntervalYearMonth(-6));
     assert!(arithmetic_in_timezone(B::Divide, &mdm(1, 2, 0), &V::I64(2), "UTC").is_err());
     let expr = Expr::unary(UnaryOp::Negate, Expr::Literal(mdm(1, -2, 3)));
-    assert_eq!(evaluate(&expr, &Schema::default(), &[], &context("UTC")).unwrap(), mdm(-1, 2, -3));
-    assert_eq!(scalar_call("abs", &[V::IntervalYearMonth(-13)], &context("UTC")).unwrap(), V::IntervalYearMonth(13));
-    assert!(scalar_call("abs", &[mdm(-1, -2, 0)], &context("UTC")).is_err());
+    assert_eq!(evaluate(&expr, &Schema::default(), &[], &context("UTC").eval()).unwrap(), mdm(-1, 2, -3));
+    assert_eq!(scalar_call("abs", &[V::IntervalYearMonth(-13)], &context("UTC").eval()).unwrap(), V::IntervalYearMonth(13));
+    assert!(scalar_call("abs", &[mdm(-1, -2, 0)], &context("UTC").eval()).is_err());
 }
 
 #[test]

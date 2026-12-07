@@ -378,7 +378,7 @@ pub(super) fn list_events<'a>(expr: &'a Expr, schema: &'a Schema, row: &'a [Valu
     -> futures::stream::BoxStream<'a, Result<super::ListEvent>> {
     Box::pin(async_stream::try_stream! {
         if batch_rows == 0 { Err(Anomaly::incorrect("xtdb/invalid-batch-size", "List page size must be positive"))?; }
-        let allocation = context.allocation.ok_or_else(|| Anomaly::fault("rtdb.expr/allocation-scope", "List cursor requires an allocation scope"))?;
+        let allocation = context.allocation();
         let frame = EvaluationFrame { schema, row: ExpressionRow::Values(row), context, asynchronous: true, replacements: Some(replacements) };
         let continuation = scalar::prepare(expr, &frame)?.await?;
         let value = if continuation.is_list() { Some(continuation.demand().await?) } else { None };
@@ -463,7 +463,7 @@ pub(super) async fn append_list_items(
     let list = make_list(Kind::List, ListReader::Expressions(items), &frame)?;
     for index in 0..items.len() {
         append_list_element(&list, index, &frame, builder, false).await?;
-        if index % 1024 == 1023 { rtdb_budget::runtime::yield_now().await; }
+        if index % 1024 == 1023 { rtdb_effects::yield_now().await; }
     }
     Ok(())
 }
@@ -788,14 +788,14 @@ fn materialized<'a>(value: EvalValue<'a>, frame: &'a EvaluationFrame<'a>) -> imp
                     let mut values = Vec::with_capacity(size);
                     for index in 0..size {
                         values.push(materialize(nth(clone_value(&value,frame)?,index,frame)?.await?,frame)?.await?);
-                        if frame.asynchronous && index % 1024 == 1023 { rtdb_budget::runtime::yield_now().await; }
+                        if frame.asynchronous && index % 1024 == 1023 { rtdb_effects::yield_now().await; }
                     }
                     return Ok(Value::Set(values));
                 }
                 let mut values = rtdb_value::list_value::ListBuilder::with_capacity(size);
                 for index in 0..size {
                     append_list_element(&value, index, frame, &mut values, false).await?;
-                    if frame.asynchronous && index % 1024 == 1023 { rtdb_budget::runtime::yield_now().await; }
+                    if frame.asynchronous && index % 1024 == 1023 { rtdb_effects::yield_now().await; }
                 }
                 let values = values.finish();
                 Ok(if matches!(kind, Kind::Fixed) { Value::FixedSizeList(values) } else { Value::List(values) })
@@ -948,9 +948,9 @@ mod tests {
 
     #[test]
     fn repeated_reads_of_one_list_reader_rerun_random() {
-        crate::volatile::install_test_effects();
+        let env = crate::env::TestEnv::new();
         let expression = Expr::List(vec![Expr::Call { name: "random".into(),args: vec![],return_type: LogicalType::Scalar(rtdb_value::logical::ScalarType::F64) }]);
-        let schema = Schema::default();let context = EvalContext::default();
+        let schema = Schema::default();let context = env.context();
         let frame = EvaluationFrame { schema: &schema,row: ExpressionRow::Values(&[]),context: &context,asynchronous: false,replacements: None };
         let reader = immediate(evaluate(&expression,&frame).unwrap());
         let first = immediate(materialize(immediate(nth(clone_value(&reader,&frame).unwrap(),0,&frame).unwrap()),&frame).unwrap());

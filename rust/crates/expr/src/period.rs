@@ -90,11 +90,11 @@ impl PeriodPredicate {
                 let point = match point {
                     Value::Timestamp { value, timezone: Some(_), .. } => *value,
                     Value::Timestamp { unit, .. } => {
-                        let Value::Timestamp { value, .. } = cast(point, &LogicalType::Scalar(ScalarType::Timestamp { unit: *unit, timezone: Some(context.timezone.into()) }), context.timezone)? else { return Err(inapplicable(name, &[point])); };
+                        let Value::Timestamp { value, .. } = cast(point, &LogicalType::Scalar(ScalarType::Timestamp { unit: *unit, timezone: Some(context.timezone_str().into()) }), context.timezone_str())? else { return Err(inapplicable(name, &[point])); };
                         value
                     }
                     Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
-                        let Value::Timestamp { value, .. } = cast(point, &LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(context.timezone.into()) }), context.timezone)? else { return Err(inapplicable(name, &[point])); };
+                        let Value::Timestamp { value, .. } = cast(point, &LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(context.timezone_str().into()) }), context.timezone_str())? else { return Err(inapplicable(name, &[point])); };
                         value
                     }
                     _ => return Err(inapplicable(name, &[point])),

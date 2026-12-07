@@ -68,7 +68,7 @@ impl BatchProject {
 #[async_trait::async_trait]
 impl BatchCursor for BatchProject {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_budget::runtime::consume_budget().await;
+        rtdb_effects::consume_budget().await;
         let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
         batch.project(&self.positions, &self.memory).map(Some)
     }

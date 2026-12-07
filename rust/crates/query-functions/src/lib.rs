@@ -11,7 +11,7 @@ pub mod periods;
 
 pub use calendar_input::{CalendarInput, CalendarType};
 pub use evaluator::{
-    Predicate, Projection, Session, bound_column, bound_lowerable, column, funded_record_case, lowerable, truth,
+    Predicate, Projection, bound_column, bound_lowerable, column, funded_record_case, lowerable, truth,
 };
 
 mod binary;
@@ -35,7 +35,8 @@ pub use text::text_column;
 pub struct ProjectionInputs<'a> {
     pub parameters: &'a parameters::BoundParameters,
     pub work: &'a dyn rtdb_query_columnar::BatchWork,
-    pub session: Session<'a>,
+    pub session: &'a rtdb_expr::SessionEnv,
+    pub instant: rtdb_expr::StatementInstant,
 }
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {

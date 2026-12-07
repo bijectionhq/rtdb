@@ -150,7 +150,7 @@ pub(super) async fn equal<'a>(
     }
     let (mut left, mut right) = (left.clone_narrow(frame)?, right.into_value()?);
     if let (EvalValue::Scalar(left), EvalValue::Scalar(right)) = (&mut left, &mut right) {
-        super::super::coerce_comparison_literals(false, right_text_literal, left, right, frame.context.timezone)?;
+        super::super::coerce_comparison_literals(false, right_text_literal, left, right, frame.context.timezone_str())?;
     }
     compare::equal(left, right, strict, frame)?.await
 }
@@ -248,7 +248,7 @@ pub(super) async fn element<'a>(expr: &'a Expr, frame: &'a EvaluationFrame<'a>) 
             && args.is_empty()
         {
             frame.context.reserve(4096)?;
-            return crate::volatile::random().map(|value| Some(Output::Number(NumericCell::F64(value))));
+            return crate::volatile::random(frame.context).map(|value| Some(Output::Number(NumericCell::F64(value))));
         }
         if function.is_ordinary_call() {
             return scalar::prepare(expr, frame)?.await?.demand_output().await.map(Some);
@@ -334,7 +334,8 @@ mod tests {
 
     #[tokio::test]
     async fn decimal_elements_use_the_scalar_coefficient_and_metadata() {
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let schema = Schema::default();
         let frame = EvaluationFrame { schema: &schema, row: ExpressionRow::Values(&[]), context: &context,
             asynchronous: true, replacements: None };
@@ -352,7 +353,8 @@ mod tests {
 
     #[tokio::test]
     async fn nested_numeric_operators_and_selected_branches_keep_a_typed_payload() {
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let schema = Schema::default();
         let frame = EvaluationFrame { schema: &schema, row: ExpressionRow::Values(&[]), context: &context,
             asynchronous: true, replacements: None };
@@ -375,7 +377,8 @@ mod tests {
 
     #[tokio::test]
     async fn arithmetic_and_volatile_calls_produce_numeric_components() {
-        let context = EvalContext::default();
+        let env = crate::env::TestEnv::new();
+        let context = env.context();
         let schema = Schema::default();
         let frame = EvaluationFrame {
             schema: &schema,

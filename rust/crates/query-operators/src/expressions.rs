@@ -214,7 +214,7 @@ async fn admitted_predicate_selection_counted(
         }
         Ok(())
     };
-    if let Some(compiled) = compiled && let Some(selection) = compiled.selection_in(batch, params, execution.context.function_session(), memory, prepare_typed)? {
+    if let Some(compiled) = compiled && let Some(selection) = compiled.selection_in(batch, params, execution.context.session_env(), execution.context.statement_instant(), memory, prepare_typed)? {
         return Ok(selection);
     }
     let metadata = execution.scope()?;
@@ -274,7 +274,7 @@ impl<'a> ArrowPredicate<'a> {
             return Ok(Some((values.iter().collect(), reservation)));
         }
         let Some(kernel) = &self.kernel else { return Ok(None); };
-        Ok(kernel.truth_in(batch, params, execution.context.function_session())?.map(|truths| (truths, reservation)))
+        Ok(kernel.truth_in(batch, params, execution.context.session_env(), execution.context.statement_instant())?.map(|truths| (truths, reservation)))
     }
 }
 
@@ -2642,8 +2642,9 @@ mod tests {
         assert_eq!(cursor.scalar_fallbacks, Some(0));
         drop(cursor);
         let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
-            outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
+        let session = fixtures::test_session_env("UTC");
+        let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
+        let context = rtdb_expr::EvalContext::new(&statement);
         for (index, expression) in expressions.iter().enumerate() {
             for (row, values) in rows.iter().enumerate() {
                 let expected = rtdb_expr::evaluate_projection(expression, &schema, values, &context).unwrap();
@@ -2662,7 +2663,7 @@ mod tests {
         assert_eq!(texts(3), (true, vec![Some("aa".into()), None, Some(String::new()), Some("éé".into())]));
         let Column::Arrow { array, field, .. } = &page.columns[4] else { panic!("Expected an Arrow Null page"); };
         assert_eq!((array.data_type(), field.is_nullable()), (&DataType::Null, true));
-        drop(context);
+        drop((context, session));
         drop((page, rows, scope));
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -2705,8 +2706,9 @@ mod tests {
         assert_eq!(cursor.scalar_fallbacks, Some(0));
         drop(cursor);
         let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
-            outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
+        let session = fixtures::test_session_env("UTC");
+        let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
+        let context = rtdb_expr::EvalContext::new(&statement);
         for (index, expression) in expressions.iter().enumerate() {
             for (row, values) in rows.iter().enumerate() {
                 let expected = rtdb_expr::evaluate_projection(expression, &schema, values, &context).unwrap();
@@ -3638,8 +3640,9 @@ mod tests {
 
     fn row_path_projection(expression: &Expr, schema: &Schema, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Vec<Result<Value>> {
         let scope = rtdb_budget::allocation::AllocationScope::new(memory).unwrap();
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
-            outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
+        let session = fixtures::test_session_env("UTC");
+        let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
+        let context = rtdb_expr::EvalContext::new(&statement);
         (0..batch.len).map(|row| {
             let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
             rtdb_expr::evaluate_projection(expression, schema, &values, &context)
@@ -4499,12 +4502,13 @@ mod tests {
         let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::F64), field(2, ScalarType::Utf8), field(3, ScalarType::Bool), field(4, ScalarType::I64)]).unwrap();
         let mut random = Random(0x2545f4914f6cdd1d);
         let (mut computed, mut raised) = (0, 0);
+        let session = fixtures::test_session_env("UTC");
         for _ in 0..600 {
             let batch = batch(&mut random, 64, &memory);
             let expression = arithmetic(&mut random, &schema, 3);
             let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
-                outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
+            let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
+            let context = rtdb_expr::EvalContext::new(&statement);
             let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
             let column = match rtdb_query_functions::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory) {
                 Ok(Some(column)) => column,
@@ -4574,8 +4578,9 @@ mod tests {
             };
             let truth = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&parameters)).unwrap().unwrap_or_else(|| panic!("the kernel evaluates {predicate:?}"));
             let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&parameters), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
-                outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
+            let session = fixtures::test_session_env("UTC");
+            let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
+            let context = rtdb_expr::EvalContext::new(&statement).with_parameters(rtdb_expr::Parameters::Values(&parameters));
             for (row, expected) in truth.iter().enumerate() {
                 let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
                 let actual = match rtdb_expr::evaluate(&predicate, &schema, &values, &context).unwrap() { Value::Bool(value) => Some(value), Value::Null => None, other => panic!("{other:?}") };
@@ -4590,14 +4595,15 @@ mod tests {
         let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::F64), field(2, ScalarType::Utf8), field(3, ScalarType::Bool), field(4, ScalarType::I64)]).unwrap();
         let mut random = Random(0x9e3779b97f4a7c15);
         let mut evaluated = 0;
+        let session = fixtures::test_session_env("UTC");
         for _ in 0..400 {
             let batch = batch(&mut random, 64, &memory);
             let predicate = predicate(&mut random, &schema, 3);
             let Some(truth) = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap() else { continue };
             evaluated += 1;
             let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
-                outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
+            let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
+            let context = rtdb_expr::EvalContext::new(&statement);
             for (row, expected) in truth.iter().enumerate() {
                 let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
                 let actual = match rtdb_expr::evaluate(&predicate, &schema, &values, &context).unwrap() { Value::Bool(value) => Some(value), Value::Null => None, other => panic!("{other:?}") };
@@ -4719,11 +4725,12 @@ mod tests {
             let schema = schema();
             let mut random = Random(0x853c_49e6_748f_ea9b);
             let (mut predicates, mut projections, mut conformed) = (0, 0, 0);
+            let session = fixtures::test_session_env("UTC");
             for round in 0..3000 {
                 let batch = batch(&mut random, 32, &memory);
                 let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-                let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
-                    outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
+                let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
+                let context = rtdb_expr::EvalContext::new(&statement);
                 let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
                 if round % 2 == 0 {
                     let predicate = predicate(&mut random, &schema);
@@ -4845,7 +4852,7 @@ async fn read_clock(expressions: &Arc<[rtdb_plan::Expr]>, execution: &Expression
 #[async_trait::async_trait]
 impl BatchCursor for BatchExpressions {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_budget::runtime::consume_budget().await;
+        rtdb_effects::consume_budget().await;
         let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
         self.execution.context.check_cancelled()?;
         let mut validated = self.validate_input;
@@ -5010,7 +5017,7 @@ impl BatchCursor for BatchExpressions {
                     self.execution.prepare_expression(expression, &self.schema, &metadata)?;
                     admission.admit();
                 }
-                if let Some(column) = projection.column_in(&batch, parameters, self.execution.context.function_session(), memory)? {
+                if let Some(column) = projection.column_in(&batch, parameters, self.execution.context.session_env(), self.execution.context.statement_instant(), memory)? {
                     let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
                     lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
                     columns.push(column);
@@ -5272,7 +5279,7 @@ struct RetainedBatchState { input: BoxBatchCursor, _reservation: Arc<MemoryReser
 #[async_trait::async_trait]
 impl BatchCursor for RetainedBatchState {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_budget::runtime::consume_budget().await;
+        rtdb_effects::consume_budget().await;
         self.input.next_batch().await
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
@@ -5311,6 +5318,6 @@ pub fn aggregate_selection(
     scope: &rtdb_budget::allocation::AllocationScope,
 ) -> Result<Option<PredicateSelection>> {
     let Some(predicate) = rtdb_query_functions::Predicate::bind(filter, schema) else { return Ok(None); };
-    predicate.selection_in(batch, execution.parameters.evaluator(), execution.context.function_session(),
+    predicate.selection_in(batch, execution.parameters.evaluator(), execution.context.session_env(), execution.context.statement_instant(),
         execution.context.memory(), || execution.prepare_expression(filter, schema, scope).map(|_| ()))
 }

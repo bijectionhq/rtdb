@@ -71,6 +71,16 @@ pub fn deadline_tick(wall: &dyn WallClock, monotonic: &dyn Monotonic, deadline: 
     now_tick.saturating_add(remaining)
 }
 
+/// Yields the current async task to the executor once.
+pub async fn yield_now() {
+    tokio::task::yield_now().await;
+}
+
+/// Cooperates with the Tokio runtime task budget in CPU-bound async loops.
+pub async fn consume_budget() {
+    tokio::task::consume_budget().await;
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -176,6 +186,8 @@ mod tests {
 
             effects.monotonic().yield_now().await;
             effects.monotonic().cooperate().await;
+            crate::yield_now().await;
+            crate::consume_budget().await;
         });
     }
 

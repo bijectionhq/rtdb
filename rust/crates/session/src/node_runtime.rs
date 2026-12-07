@@ -36,6 +36,8 @@ use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity};
 pub struct NodeServices {
     pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
+    pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
+    pub monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
     pub transaction_authorization: Arc<dyn TransactionAuthorization>,
     pub clock: Arc<dyn Clock>,
     pub decision_clock: Option<Arc<dyn rtdb_tx::decision_clock::DecisionObserver>>,
@@ -136,7 +138,7 @@ impl Node {
         let write_event_origins = services.write_event_origins;
         let factory = Arc::new(DatabaseFactory { write_resolver: assembly.write_resolver, query_memory: memory.scope(), memory,
             authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
-            clock: services.clock, cpu: services.cpu, decision_clock: services.decision_clock, write_event_origins,
+            clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic, decision_clock: services.decision_clock, write_event_origins,
             indexes: Arc::from(if options.scan_acceleration { services.indexes } else { Vec::new() }), options });
         let (placement, catalog_driver) = LocalPlacement::channel(
             Arc::clone(&catalog), factory.options.command_capacity, placed_opens_for(factory.memory.limit_bytes() as u64), closed,
@@ -230,7 +232,8 @@ impl Node {
             .with_system_time_cap(Some(fragment.basis.system_time))?;
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(database.storage.engine_files()), rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;
-        let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
+        let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
+            .with_effects(self.factory.entropy.clone(), self.factory.monotonic.clone());
         rtdb_query::evaluate_fragment_retained(context, fragment).await
     }
 
@@ -342,6 +345,8 @@ impl PlacedSessionHost for Node {
     fn query_instant(&self) -> rtdb_value::instant_text::Instant { Node::query_instant(self) }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { Node::tracer(self) }
+    fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.factory.entropy.clone() }
+    fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { self.factory.monotonic.clone() }
     fn has_decision_clock(&self) -> bool { self.factory.decision_clock.is_some() }
     fn receipt_authority(attachment: &Database) -> &AwaitAuthority { &attachment.await_authority }
     async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await }
@@ -360,7 +365,8 @@ impl PlacedSessionHost for Node {
             catalog = catalog.with_runtime(Arc::new(runtime::NodeCatalogRuntime::new(Arc::clone(&self.runtime), cancellation.clone())));
         }
         catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
-        let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
+        let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
+            .with_effects(self.factory.entropy.clone(), self.factory.monotonic.clone());
         Ok(context.with_indexes(Arc::clone(&self.factory.indexes))
             .with_read_options(&basis.snapshot, basis.snapshot_time, basis.current_time)?
             .with_query_cpu(held.query_cpu_tracker()))

@@ -19,8 +19,7 @@ pub use invocation::ExpressionInvocation;
 /// Derives all emitted type alternatives from the complete input and outer schemas and bound parameters.
 /// Performs expression admission without reading row payloads; temporary metadata uses a call-local scope and the returned type is charged to the caller's scope.
 pub fn expression_type(expr: &Expr,schema: &Schema,context: &EvalContext<'_>) -> Result<LogicalType> {
-    let Some(allocation) = context.allocation else { return reader::expression_type(expr,schema,context); };
-    let scratch = rtdb_budget::allocation::AllocationScope::new(allocation.memory_budget())?;
+    let scratch = rtdb_budget::allocation::AllocationScope::new(context.allocation().memory_budget())?;
     let result = reader::expression_type(expr,schema,&context.with_allocation(&scratch))?;
     context.reserve(result.retained_bytes()?)?;
     Ok(result)
@@ -67,34 +66,163 @@ impl<'a> Parameters<'a> {
     }
 }
 
-/// Borrowed scalar inputs and allocation scope.
-/// With no allocation scope, the caller must reserve primitive expression intermediates and returned values independently.
-/// Reached stored Transit object decoding requires an allocation scope, including equality and field access.
-/// Catalog-dependent evaluation borrows the captured catalog and requires an allocation scope for enumeration.
+#[derive(Clone, Copy)]
+enum EvalEnv<'a> {
+    Statement(crate::StatementEnv<'a>),
+    Immutable(&'a rtdb_budget::allocation::AllocationScope),
+}
+
+/// Borrowed statement environment, scalar inputs, and required allocation scope.
+/// Every public evaluation path requires a [`crate::StatementEnv`]; constant folding of bind-time immutable
+/// expressions uses [`crate::ImmutableExpr::evaluate`].
+#[derive(Clone, Copy)]
 pub struct EvalContext<'a> {
+    env: EvalEnv<'a>,
     pub parameters: Parameters<'a>,
     /// Complete declared vector types for the bound parameters, including unselected union legs.
     /// When supplied, the slice must have the same width as `parameters` and overrides expression annotations.
     /// Each type must describe its parameter cell using execution vector types.
     pub parameter_types: Option<&'a [LogicalType]>,
-    pub current_time: Instant,
-    pub timezone: &'a str,
     pub outer_rows: &'a [OuterRow<'a>],
     pub snapshot_token: Option<&'a str>,
-    pub allocation: Option<&'a rtdb_budget::allocation::AllocationScope>,
     pub catalog: Option<&'a dyn crate::PgCatalogLookup>,
 }
 
-impl Default for EvalContext<'_> {
-    fn default() -> Self { Self { parameters: Parameters::Values(&[]), parameter_types: None, current_time: Instant::default(), timezone: "UTC", outer_rows: &[], snapshot_token: None, allocation: None, catalog: None } }
-}
-
-impl EvalContext<'_> {
-    fn with_allocation<'a>(&'a self, allocation: &'a rtdb_budget::allocation::AllocationScope) -> EvalContext<'a> {
-        EvalContext { parameters: self.parameters, parameter_types: self.parameter_types, current_time: self.current_time, timezone: self.timezone,
-            outer_rows: self.outer_rows, snapshot_token: self.snapshot_token, allocation: Some(allocation), catalog: self.catalog }
+impl<'a> EvalContext<'a> {
+    pub fn new(statement: &crate::StatementEnv<'a>) -> Self {
+        Self {
+            env: EvalEnv::Statement(*statement),
+            parameters: Parameters::Values(&[]),
+            parameter_types: None,
+            outer_rows: &[],
+            snapshot_token: None,
+            catalog: None,
+        }
     }
-    pub(crate) fn reserve(&self, bytes: usize) -> Result<()> { crate::admission::Admission::for_context(self.allocation).reserve(bytes) }
+
+    pub(crate) fn immutable(allocation: &'a rtdb_budget::allocation::AllocationScope) -> Self {
+        Self {
+            env: EvalEnv::Immutable(allocation),
+            parameters: Parameters::Values(&[]),
+            parameter_types: None,
+            outer_rows: &[],
+            snapshot_token: None,
+            catalog: None,
+        }
+    }
+
+    pub fn with_parameters(mut self, parameters: Parameters<'a>) -> Self {
+        self.parameters = parameters;
+        self
+    }
+
+    pub fn with_parameter_types(mut self, parameter_types: &'a [LogicalType]) -> Self {
+        self.parameter_types = Some(parameter_types);
+        self
+    }
+
+    pub fn with_outer_rows(mut self, outer_rows: &'a [OuterRow<'a>]) -> Self {
+        self.outer_rows = outer_rows;
+        self
+    }
+
+    pub fn with_snapshot_token(mut self, snapshot_token: Option<&'a str>) -> Self {
+        self.snapshot_token = snapshot_token;
+        self
+    }
+
+    pub fn with_catalog(mut self, catalog: Option<&'a dyn crate::PgCatalogLookup>) -> Self {
+        self.catalog = catalog;
+        self
+    }
+
+    pub fn allocation(&self) -> &'a rtdb_budget::allocation::AllocationScope {
+        match self.env {
+            EvalEnv::Statement(statement) => statement.scope(),
+            EvalEnv::Immutable(scope) => scope,
+        }
+    }
+
+    pub fn statement(&self) -> Option<&crate::StatementEnv<'a>> {
+        match &self.env {
+            EvalEnv::Statement(statement) => Some(statement),
+            EvalEnv::Immutable(_) => None,
+        }
+    }
+
+    pub(crate) fn session(&self) -> Result<&'a crate::SessionEnv> {
+        match self.env {
+            EvalEnv::Statement(statement) => Ok(statement.session()),
+            EvalEnv::Immutable(_) => Err(Anomaly::fault(
+                "rtdb.expr/immutable-env",
+                "Immutable constant evaluation cannot read session environment",
+            )),
+        }
+    }
+
+    pub(crate) fn current_time(&self) -> Result<Instant> {
+        match self.env {
+            EvalEnv::Statement(statement) => Ok(statement.instant().as_instant()),
+            EvalEnv::Immutable(_) => Err(Anomaly::fault(
+                "rtdb.expr/immutable-env",
+                "Immutable constant evaluation cannot read statement instant",
+            )),
+        }
+    }
+
+    pub(crate) fn timezone(&self) -> Result<&'a rtdb_value::zone::ZoneId> {
+        Ok(self.session()?.timezone())
+    }
+
+    pub(crate) fn timezone_str(&self) -> &str {
+        match self.env {
+            EvalEnv::Statement(statement) => statement.session().timezone_str(),
+            EvalEnv::Immutable(_) => "UTC",
+        }
+    }
+
+    pub(crate) fn entropy(&self) -> Result<&'a dyn rtdb_effects::Entropy> {
+        match self.env {
+            EvalEnv::Statement(statement) => statement.entropy().ok_or_else(|| {
+                Anomaly::unsupported("rtdb.expr/no-runtime", "This expression requires a host effect provider")
+            }),
+            EvalEnv::Immutable(_) => Err(Anomaly::fault(
+                "rtdb.expr/immutable-env",
+                "Immutable constant evaluation cannot read entropy",
+            )),
+        }
+    }
+
+    pub(crate) fn monotonic(&self) -> Result<&'a dyn rtdb_effects::Monotonic> {
+        match self.env {
+            EvalEnv::Statement(statement) => statement.monotonic().ok_or_else(|| {
+                Anomaly::unsupported("rtdb.expr/no-runtime", "This expression requires a host effect provider")
+            }),
+            EvalEnv::Immutable(_) => Err(Anomaly::fault(
+                "rtdb.expr/immutable-env",
+                "Immutable constant evaluation cannot read monotonic time",
+            )),
+        }
+    }
+
+    pub(crate) fn with_allocation<'b>(&'b self, allocation: &'b rtdb_budget::allocation::AllocationScope) -> EvalContext<'b> {
+        let env = match self.env {
+            EvalEnv::Statement(ref statement) => EvalEnv::Statement(statement.with_scope(allocation)),
+            EvalEnv::Immutable(_) => EvalEnv::Immutable(allocation),
+        };
+        EvalContext {
+            env,
+            parameters: self.parameters,
+            parameter_types: self.parameter_types,
+            outer_rows: self.outer_rows,
+            snapshot_token: self.snapshot_token,
+            catalog: self.catalog,
+        }
+    }
+
+    pub(crate) fn reserve(&self, bytes: usize) -> Result<()> {
+        crate::admission::Admission::from(self.allocation()).reserve(bytes)
+    }
 }
 
 #[derive(Clone)]
@@ -330,15 +458,15 @@ fn binary_value(op: BinaryOp, left: Value, right: Value, context: &EvalContext<'
         B::Or => Ok(boolean(match (truth(&left)?, truth(&right)?) { (Some(true), _) | (_, Some(true)) => Some(true), (Some(false), Some(false)) => Some(false), _ => None })),
         B::IsDistinctFrom | B::IsNotDistinctFrom => {
             let distinct = if nullish(&left) || nullish(&right) { Some(nullish(&left) != nullish(&right)) }
-                else { sql_not_eq_scoped(&left, &right, context.timezone, context.allocation)? };
+                else { sql_not_eq_scoped(&left, &right, context.timezone_str(), Some(context.allocation()))? };
             Ok(boolean(distinct.map(|distinct| if op == B::IsDistinctFrom { distinct } else { !distinct })))
         }
-        B::Eq => Ok(boolean(sql_eq_scoped(&left, &right, context.timezone, context.allocation)?)),
-        B::NotEq => Ok(boolean(sql_not_eq_scoped(&left, &right, context.timezone, context.allocation)?)),
+        B::Eq => Ok(boolean(sql_eq_scoped(&left, &right, context.timezone_str(), Some(context.allocation()))?)),
+        B::NotEq => Ok(boolean(sql_not_eq_scoped(&left, &right, context.timezone_str(), Some(context.allocation()))?)),
         _ if nullish(&left) || nullish(&right) => Ok(Value::Null),
         B::Lt | B::LtEq | B::Gt | B::GtEq => {
             if number(&left).is_some_and(f64::is_nan) || number(&right).is_some_and(f64::is_nan) { return Ok(Value::Bool(false)); }
-            let order = predicate_order(&left, &right, context.timezone)?;
+            let order = predicate_order(&left, &right, context.timezone_str())?;
             Ok(Value::Bool(match op { B::Lt => order == Ordering::Less, B::LtEq => order != Ordering::Greater, B::Gt => order == Ordering::Greater, _ => order != Ordering::Less }))
         }
         B::Concat => {
@@ -350,7 +478,7 @@ fn binary_value(op: BinaryOp, left: Value, right: Value, context: &EvalContext<'
                 (a,b) => Err(inapplicable("concat",&[&a,&b])),
             }
         }
-        _ => arithmetic_in_timezone(op,&left,&right,context.timezone),
+        _ => arithmetic_in_timezone(op,&left,&right,context.timezone_str()),
     }
 }
 
@@ -388,7 +516,7 @@ impl<'a> ExpressionRow<'a> {
         let index = schema.position(id).ok_or_else(missing)?;
         match self {
             Self::Values(row) => retained_clone(row.get(index).ok_or_else(missing)?, context),
-            Self::Borrowed(row) => row.value(index, context.allocation)?.ok_or_else(missing),
+            Self::Borrowed(row) => row.value(index, Some(context.allocation()))?.ok_or_else(missing),
         }
     }
 }
@@ -418,7 +546,7 @@ macro_rules! expression_body {
             let outer = context.outer_rows.get(*depth).ok_or_else(missing)?;
             let index = outer.schema.position(*id).ok_or_else(missing)?;
             if let Parameters::Lookup(inputs) = context.parameters
-                && let Some(value) = inputs.correlated_value(*depth, index, context.allocation)? {
+                && let Some(value) = inputs.correlated_value(*depth, index, Some(context.allocation()))? {
                 return Ok(value);
             }
             retained_clone(outer.values.get(index).ok_or_else(missing)?, context)
@@ -436,7 +564,7 @@ macro_rules! expression_body {
             if *op == B::Concat && nullish(&left) { return Ok(Value::Null); }
             let mut right = $eval!(right_expr)?;
             if matches!(op, B::Eq | B::NotEq | B::Lt | B::LtEq | B::Gt | B::GtEq) {
-                coerce_comparison_literals(matches!(left_expr, Expr::Literal(Value::Utf8(_))), matches!(right_expr, Expr::Literal(Value::Utf8(_))), &mut left, &mut right, context.timezone)?;
+                coerce_comparison_literals(matches!(left_expr, Expr::Literal(Value::Utf8(_))), matches!(right_expr, Expr::Literal(Value::Utf8(_))), &mut left, &mut right, context.timezone_str())?;
             }
             binary_value(*op,left,right,context)
         }
@@ -470,8 +598,8 @@ macro_rules! expression_body {
                 ResolvedFunction::Known(ScalarFunction::Nullif) => {
                     let mut left = $eval!(&args[0])?;
                     let mut right = $eval!(&args[1])?;
-                    coerce_comparison_literals(false, matches!(&args[1], Expr::Literal(Value::Utf8(_))), &mut left, &mut right, context.timezone)?;
-                    Ok(if sql_eq_scoped(&left, &right, context.timezone, context.allocation)? == Some(true) { Value::Null } else { left })
+                    coerce_comparison_literals(false, matches!(&args[1], Expr::Literal(Value::Utf8(_))), &mut left, &mut right, context.timezone_str())?;
+                    Ok(if sql_eq_scoped(&left, &right, context.timezone_str(), Some(context.allocation()))? == Some(true) { Value::Null } else { left })
                 }
                 ResolvedFunction::Known(ScalarFunction::Greatest | ScalarFunction::Least) => {
                     let Some(first) = args.first() else { return Ok(Value::Null); };
@@ -537,7 +665,7 @@ macro_rules! expression_body {
             let mut unknown = false;
             for candidate in values {
                 let candidate = $eval!(candidate)?;
-                match sql_eq_scoped(&value, &candidate, context.timezone, context.allocation)? { Some(true) => return Ok(Value::Bool(!*negated)), None => unknown = true, _ => () }
+                match sql_eq_scoped(&value, &candidate, context.timezone_str(), Some(context.allocation()))? { Some(true) => return Ok(Value::Bool(!*negated)), None => unknown = true, _ => () }
             }
             Ok(if unknown { Value::Null } else { Value::Bool(*negated) })
         }
@@ -652,13 +780,13 @@ pub fn evaluate_batch(expr: &CompiledExpr, batch: &RecordBatch, context: &EvalCo
     } else { None };
     let parameters = normalized.as_ref().map_or(context.parameters, |(values, _)| Parameters::Values(values));
     let preparation = rtdb_budget::allocation::AllocationScope::new(budget)?;
-    let preparation_context = EvalContext { parameters,parameter_types: context.parameter_types,current_time: context.current_time,timezone: context.timezone,outer_rows: context.outer_rows,snapshot_token: context.snapshot_token,allocation: Some(&preparation),catalog: context.catalog };
+    let preparation_context = context.with_allocation(&preparation).with_parameters(parameters);
     let invocation = ExpressionInvocation::prepare(&expr.expr,&expr.schema,&preparation_context)?;
     let mut values = Vec::with_capacity(batch.num_rows());
     let mut scratch = Vec::with_capacity(batch.num_rows());
     for index in 0..batch.num_rows() {
         let scope = rtdb_budget::allocation::AllocationScope::new(budget)?;
-        let context = EvalContext { parameters, parameter_types: context.parameter_types, current_time: context.current_time, timezone: context.timezone, outer_rows: context.outer_rows, snapshot_token: context.snapshot_token, allocation: Some(&scope), catalog: context.catalog };
+        let context = context.with_allocation(&scope).with_parameters(parameters);
         let _decimal_validation = budget.reserve(4096)?;
         scope.reserve(batch.columns().iter().zip(batch.schema().fields()).try_fold(0usize, |bytes, (array, field)| bytes.checked_add(rtdb_columnar::estimate_read_value_bytes(field, array.as_ref(), index)?).ok_or_else(overflow))?)?;
         let row = batch.columns().iter().zip(batch.schema().fields()).map(|(array, field)| rtdb_columnar::read_execution_value(field, array.as_ref(), index)).collect::<Result<Vec<_>>>()?;

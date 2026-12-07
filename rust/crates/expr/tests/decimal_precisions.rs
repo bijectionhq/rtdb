@@ -1,3 +1,5 @@
+mod common;
+
 use rtdb_value::ordered::StructFields;
 use rtdb_expr::{arithmetic, decimal_rescale, decimal_sum};
 use rtdb_value::decimal_text::decimal_text;
@@ -83,7 +85,7 @@ fn batch_evaluation_copies_raw_decimal_outputs_and_retains_their_allocation() {
         let expression = CompiledExpr::compile(&Expr::column(ColumnId(0), ty.clone()), &schema).unwrap();
         let batch = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![to_field("v", &ty).unwrap()])), vec![copy_array(&ty, &[value.clone()]).unwrap()]).unwrap();
         let memory = MemoryBudget::new(16 << 20);
-        let output = evaluate_batch(&expression, &batch, &EvalContext::default(), &memory).unwrap();
+        let output = evaluate_batch(&expression, &batch, &common::TestEnv::utc().eval(), &memory).unwrap();
         assert_eq!(from_field(output.batch().schema().field(0)).unwrap(), ty);
         assert_eq!(read_value(output.batch().schema().field(0), output.batch().column(0).as_ref(), 0).unwrap(), value);
         let held = output.batch().clone();
@@ -104,7 +106,8 @@ fn computed_projections_write_selected_decimal_results_but_identity_copies_raw_c
     let ty = value.logical_type();
     let schema = Schema::new(vec![Field { id: ColumnId(0), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty.clone() }]).unwrap();
     let column = Expr::column(ColumnId(0), ty.clone());
-    let context = EvalContext::default();
+    let test_env = common::TestEnv::utc();
+    let context = test_env.eval();
     let row = [value.clone()];
     assert_eq!(evaluate_projection(&column, &schema, &row, &context).unwrap(), value);
     let packed = Expr::RowCopy(schema.fields().to_vec());
@@ -151,7 +154,7 @@ fn batch_projection_failure_releases_its_decimal_validation_reservation() {
     let expression = CompiledExpr::compile(&cast, &schema).unwrap();
     let batch = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![to_field("v", &ty).unwrap()])), vec![copy_array(&ty, &[value]).unwrap()]).unwrap();
     let memory = MemoryBudget::new(16 << 20);
-    assert_eq!(evaluate_batch(&expression, &batch, &EvalContext::default(), &memory).err().unwrap().code, "rtdb/decimal-precision");
+    assert_eq!(evaluate_batch(&expression, &batch, &common::TestEnv::utc().eval(), &memory).err().unwrap().code, "rtdb/decimal-precision");
     assert_eq!(memory.used_bytes(), 0);
 }
 
@@ -164,13 +167,16 @@ fn projection_rejects_nonpositive_precision_and_checks_nested_cells_only_when_wr
         let ty = value.logical_type();
         let parameter = Expr::Parameter { index: 0, data_type: ty.clone().maybe() };
         let cast = Expr::Cast { expr: Box::new(parameter), target: CastTarget::fixed(ty.clone()) };
-        assert!(evaluate_projection(&cast, &Schema::default(), &[], &EvalContext { parameters: rtdb_expr::Parameters::Values(&[value.clone()]), ..Default::default() }).is_err());
-        assert_eq!(evaluate_projection(&cast, &Schema::default(), &[], &EvalContext { parameters: rtdb_expr::Parameters::Values(&[Value::Null]), ..Default::default() }).unwrap(), Value::Null);
+        let test_env = common::TestEnv::utc();
+        let params = [value.clone()];
+        assert!(evaluate_projection(&cast, &Schema::default(), &[], &test_env.eval().with_parameters(rtdb_expr::Parameters::Values(&params))).is_err());
+        let null_params = [Value::Null];
+        assert_eq!(evaluate_projection(&cast, &Schema::default(), &[], &test_env.eval().with_parameters(rtdb_expr::Parameters::Values(&null_params))).unwrap(), Value::Null);
         let nested = Value::list(vec![Value::Struct(StructFields::from([("v".into(), value)]))]);
         let schema = Schema::new(vec![Field { id: ColumnId(0), name: "nested".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: nested.logical_type() }]).unwrap();
         let column = schema.fields()[0].expression();
-        assert_eq!(evaluate_projection(&column, &schema, &[nested.clone()], &EvalContext::default()).unwrap(), nested);
+        assert_eq!(evaluate_projection(&column, &schema, &[nested.clone()], &test_env.eval()).unwrap(), nested);
         let computed = Expr::Coalesce(vec![column, Expr::Literal(Value::Null)]);
-        assert!(evaluate_projection(&computed, &schema, &[nested], &EvalContext::default()).is_err());
+        assert!(evaluate_projection(&computed, &schema, &[nested], &test_env.eval()).is_err());
     }
 }

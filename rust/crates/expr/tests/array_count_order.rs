@@ -1,6 +1,8 @@
+mod common;
+
 use std::time::Duration;
 use rtdb_budget::memory::MemoryBudget;
-use {rtdb_expr::{EvalContext, evaluate, evaluate_async}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
+use {rtdb_expr::{evaluate, evaluate_async}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_plan::{BinaryOp as B, CastTarget, Expr, Schema, UnaryOp};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V};
 
@@ -17,7 +19,7 @@ fn add(left: Expr,right: Expr) -> Expr { Expr::Binary { op: B::Add,left: Box::ne
 fn condition() -> Expr { Expr::Binary { op: B::Eq,left: Box::new(divide()),right: Box::new(literal(0)) } }
 fn choose(condition: Expr,selected: Expr,other: Expr) -> Expr { Expr::Case { branches: vec![(condition,selected)],otherwise: Box::new(other) } }
 fn yes() -> Expr { Expr::Literal(V::Bool(true)) }
-fn run(expr: &Expr) -> rtdb_value::error::Result<V> { evaluate(expr,&Schema::default(),&[],&EvalContext::default()) }
+fn run(expr: &Expr) -> rtdb_value::error::Result<V> { evaluate(expr,&Schema::default(),&[],&common::TestEnv::utc().eval()) }
 fn error(count: Expr) -> String { run(&trim(oversized(),count)).unwrap_err().code }
 fn sleep(millis: i64) -> Expr { call("sleep",vec![Expr::Literal(V::Duration { value: millis,unit: TimeUnit::Millisecond })]) }
 
@@ -59,44 +61,61 @@ fn nth_and_nullable_count_sources_choose_their_leg_before_input_size() {
     assert_eq!(run(&trim(oversized(),call("nth",vec![Expr::List(vec![divide()]),literal(-1)]))).unwrap(),V::Null);
     let count = Expr::Parameter { index: 0,data_type: L::Scalar(S::I64).maybe() };
     let expression = trim(oversized(),count);
-    assert_eq!(evaluate(&expression,&Schema::default(),&[],&EvalContext { parameters: rtdb_expr::Parameters::Values(&[V::Null]),..Default::default() }).unwrap(),V::Null);
-    assert_eq!(evaluate(&expression,&Schema::default(),&[],&EvalContext { parameters: rtdb_expr::Parameters::Values(&[V::I64(0)]),..Default::default() }).unwrap_err().code,"xtdb.expression/overflow-error");
+    let env = common::TestEnv::utc();
+    let null_params = [V::Null];
+    assert_eq!(evaluate(&expression,&Schema::default(),&[],&env.eval().with_parameters(rtdb_expr::Parameters::Values(&null_params))).unwrap(),V::Null);
+    let zero_params = [V::I64(0)];
+    assert_eq!(evaluate(&expression,&Schema::default(),&[],&env.eval().with_parameters(rtdb_expr::Parameters::Values(&zero_params))).unwrap_err().code,"xtdb.expression/overflow-error");
 }
 
-#[tokio::test(start_paused = true)]
-async fn null_count_payloads_are_discarded_but_polymorphic_case_boxing_runs_effects() {
-    rtdb_session::install_expression_effects();
-    let start = tokio::time::Instant::now();
-    assert_eq!(evaluate_async(&trim(oversized(),sleep(i64::MAX)),&Schema::default(),&[],&EvalContext::default()).await.unwrap(),V::Null);
-    assert_eq!(tokio::time::Instant::now(),start);
-    let duration = Expr::Literal(V::Duration { value: 0,unit: TimeUnit::Millisecond });
-    assert_eq!(error(call("sleep",vec![choose(condition(),duration.clone(),duration)])),"xtdb.expression/division-by-zero");
-    let count = choose(yes(),sleep(7),literal(0));
-    assert_eq!(evaluate_async(&trim(oversized(),count),&Schema::default(),&[],&EvalContext::default()).await.unwrap(),V::Null);
-    assert_eq!(tokio::time::Instant::now() - start,Duration::from_millis(7));
-    let count = Expr::Unary { op: UnaryOp::IsNull,expr: Box::new(sleep(-1)) };
-    assert_eq!(run(&trim(oversized(),choose(count,literal(0),literal(1)))).unwrap_err().code,"xtdb.expression/overflow-error");
+#[test]
+fn null_count_payloads_are_discarded_but_polymorphic_case_boxing_runs_effects() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(1),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let env = common::TestEnv::utc().with_effects(effects.clone());
+        let start = effects.monotonic().now();
+        assert_eq!(evaluate_async(&trim(oversized(),sleep(i64::MAX)),&Schema::default(),&[],&env.eval()).await.unwrap(),V::Null);
+        assert_eq!(effects.monotonic().now(),start);
+        let duration = Expr::Literal(V::Duration { value: 0,unit: TimeUnit::Millisecond });
+        assert_eq!(error(call("sleep",vec![choose(condition(),duration.clone(),duration)])),"xtdb.expression/division-by-zero");
+        let count = choose(yes(),sleep(7),literal(0));
+        assert_eq!(evaluate_async(&trim(oversized(),count),&Schema::default(),&[],&env.eval()).await.unwrap(),V::Null);
+        assert_eq!(effects.monotonic().now().saturating_duration_since(start),Duration::from_millis(7));
+        let count = Expr::Unary { op: UnaryOp::IsNull,expr: Box::new(sleep(-1)) };
+        assert_eq!(run(&trim(oversized(),choose(count,literal(0),literal(1)))).unwrap_err().code,"xtdb.expression/overflow-error");
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn cancellation_releases_prepared_count_payloads_and_allocation_failure_is_bounded() {
-    rtdb_session::install_expression_effects();
-    let memory = MemoryBudget::new(8 << 20);
-    {
-        let scope = EvaluationScope::new(&memory).unwrap();
-        let context = EvalContext { allocation: Some(&scope),..Default::default() };
-        let expression = trim(oversized(),choose(yes(),sleep(i64::MAX),literal(0)));
-        assert!(tokio::time::timeout(Duration::from_millis(5),evaluate_async(&expression,&Schema::default(),&[],&context)).await.is_err());
-        assert!(memory.used_bytes() > 0);
-    }
-    assert_eq!(memory.used_bytes(),0);
-    let memory = MemoryBudget::new(8192);
-    {
-        let scope = EvaluationScope::new(&memory).unwrap();
-        let context = EvalContext { allocation: Some(&scope),..Default::default() };
-        assert!(evaluate(&trim(Expr::List(vec![]),literal(0)),&Schema::default(),&[],&context).is_err());
-    }
-    assert_eq!(memory.used_bytes(),0);
+#[test]
+fn cancellation_releases_prepared_count_payloads_and_allocation_failure_is_bounded() {
+    let det = rtdb_effects::deterministic::DeterministicEffects::new(
+        rtdb_effects::deterministic::Seed(2),
+        rtdb_effects::deterministic::FaultPlan::empty(),
+    ).unwrap();
+    let effects = det.effects();
+    det.block_on(async move {
+        let env = common::TestEnv::utc().with_effects(effects);
+        let memory = MemoryBudget::new(8 << 20);
+        {
+            let scope = EvaluationScope::new(&memory).unwrap();
+            let context = env.eval_with_scope(&scope);
+            let expression = trim(oversized(),choose(yes(),sleep(i64::MAX),literal(0)));
+            assert!(tokio::time::timeout(Duration::from_millis(5),evaluate_async(&expression,&Schema::default(),&[],&context)).await.is_err());
+            assert!(memory.used_bytes() > 0);
+        }
+        assert_eq!(memory.used_bytes(),0);
+        let memory = MemoryBudget::new(8192);
+        {
+            let scope = EvaluationScope::new(&memory).unwrap();
+            let context = env.eval_with_scope(&scope);
+            assert!(evaluate(&trim(Expr::List(vec![]),literal(0)),&Schema::default(),&[],&context).is_err());
+        }
+        assert_eq!(memory.used_bytes(),0);
+    });
 }
 
 #[test]

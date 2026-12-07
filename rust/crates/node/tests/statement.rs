@@ -935,9 +935,7 @@ fn query_rebinding_admits_syntax_in_the_reached_budget_through_plan_admission() 
     // `PreparedSql::prepare` caches the initial `"UTC"` plan; bind in another timezone so the
     // cached plan misses and `bind` actually enters the rebinding path.
     let rebound_context = |memory: &Arc<MemoryBudget>| {
-        let mut reached = context(None, memory);
-        Arc::make_mut(&mut reached).timezone = "America/New_York".into();
-        reached
+        context(None, memory).with_timezone("America/New_York").unwrap()
     };
 
     let short = MemoryBudget::new(0);

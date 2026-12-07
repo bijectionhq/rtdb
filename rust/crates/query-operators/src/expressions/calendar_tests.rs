@@ -50,13 +50,16 @@ fn cursor(execution: ExpressionExecution, schema: Schema, batch: ColumnBatch, ex
 }
 
 async fn assert_parity(execution: ExpressionExecution, schema: Schema, batch: ColumnBatch, calls: Vec<Expr>, types: Vec<ScalarType>) {
-    let timezone = execution.context.timezone();
-    let context = rtdb_expr::EvalContext { timezone, parameters: execution.parameters.evaluator(),
-        parameter_types: Some(execution.parameters.types()), ..Default::default() };
+    let scope = execution.scope().unwrap();
+    let statement = rtdb_expr::StatementEnv::pure(execution.context.session_env(), execution.context.statement_instant(), &scope);
+    let context = rtdb_expr::EvalContext::new(&statement)
+        .with_parameters(execution.parameters.evaluator())
+        .with_parameter_types(Some(execution.parameters.types()));
     let expected: Vec<Vec<Value>> = (0..batch.len).map(|row| {
         let values = batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>();
         calls.iter().map(|expr| rtdb_expr::evaluate_projection(expr, &schema, &values, &context).unwrap()).collect()
     }).collect();
+    drop((context, scope));
     let mut cursor = cursor(execution.clone(), schema, batch, calls);
     let baseline = execution.context.memory().used_bytes();
     let page = cursor.next_batch().await.unwrap().unwrap();
@@ -507,8 +510,11 @@ async fn age_reads_an_arrow_parameter_and_casts_in_the_session_zone() {
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(cursor.scalar_fallbacks, Some(0));
     assert!(execution.parameters.evaluator().known(0).is_none());
-    let context = rtdb_expr::EvalContext { timezone: execution.context.timezone(), parameters: execution.parameters.evaluator(),
-        parameter_types: Some(execution.parameters.types()), ..Default::default() };
+    let scope = execution.scope().unwrap();
+    let statement = rtdb_expr::StatementEnv::pure(execution.context.session_env(), execution.context.statement_instant(), &scope);
+    let context = rtdb_expr::EvalContext::new(&statement)
+        .with_parameters(execution.parameters.evaluator())
+        .with_parameter_types(Some(execution.parameters.types()));
     let expected = rtdb_expr::evaluate_projection(&age, &schema, &[timestamp(1_636_253_400_000_017, TimeUnit::Microsecond, None)], &context).unwrap();
     assert_eq!(page.columns[0].value(0).unwrap(), expected);
     assert_eq!(page.columns[1].value(0).unwrap(), timestamp(1_636_263_000_000_000, TimeUnit::Microsecond, Some("Asia/Tokyo")));
@@ -662,9 +668,14 @@ async fn date_bin_leaves_a_failing_qualified_interval_to_the_row_evaluator() {
     for stride in [single_field("1.5", "DAY"), single_field("ten", "MINUTE"), single_field("100", "MINUTE"), multi_field("1:99", "HOUR", "MINUTE", 6)] {
         let bin = call("date_bin", vec![stride, ts.expression()]);
         let cells = [None, Some(0)];
+        let eval_mem = MemoryBudget::new(1 << 20);
+        let eval_scope = rtdb_budget::allocation::AllocationScope::new(&eval_mem).unwrap();
+        let eval_session = super::fixtures::test_session_env("UTC");
+        let eval_stmt = rtdb_expr::StatementEnv::pure(&eval_session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &eval_scope);
+        let eval_ctx = rtdb_expr::EvalContext::new(&eval_stmt);
         let expected = cells.iter().map(|cell| {
             let value = cell.map_or(Value::Null, |ticks| timestamp(ticks, TimeUnit::Microsecond, Some("UTC")));
-            rtdb_expr::evaluate_projection(&bin, &schema, &[value], &rtdb_expr::EvalContext::default())
+            rtdb_expr::evaluate_projection(&bin, &schema, &[value], &eval_ctx)
         }).collect::<rtdb_value::error::Result<Vec<_>>>();
         let batch = dataset(vec![arrow(TimestampMicrosecondArray::from(cells.to_vec()).with_timezone("UTC"), &ts)], 2);
         let page = cursor(execution("UTC"), schema.clone(), batch, vec![bin.clone()]).next_batch().await;
@@ -697,7 +708,11 @@ async fn assert_projection_parity(timezone: &str, schema: &Schema, batch: impl F
     for cast in casts {
         let input = batch();
         let rows = (0..input.len).map(|row| input.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()).collect::<Vec<_>>();
-        let context = rtdb_expr::EvalContext { timezone, ..Default::default() };
+        let eval_mem = MemoryBudget::new(1 << 20);
+        let eval_scope = rtdb_budget::allocation::AllocationScope::new(&eval_mem).unwrap();
+        let eval_session = super::fixtures::test_session_env(timezone);
+        let eval_stmt = rtdb_expr::StatementEnv::pure(&eval_session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &eval_scope);
+        let context = rtdb_expr::EvalContext::new(&eval_stmt);
         let expected = rows.iter().map(|values| rtdb_expr::evaluate_projection(cast, schema, values, &context))
             .collect::<rtdb_value::error::Result<Vec<_>>>();
         let execution = execution(timezone);
