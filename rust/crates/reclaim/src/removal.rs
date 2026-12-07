@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::{
     evidence::{CheckedEnding, ClaimEvidence, ClaimantKind, Claims, Coverage, RootObjectInfo, RootSet},
+    kernel_step,
     reach::{MissingEvidence, ReachEvidence, ReachReaders, reach},
 };
 
@@ -58,27 +59,23 @@ pub fn decide_object_removal(
     ended: bool,
     readers: ReachReaders,
 ) -> Result<RemovalDecision, MissingEvidence> {
-    match coverage {
-        Coverage::Unknown => return Ok(RemovalDecision::Keep(KeepReason::UnknownCoverage)),
-        Coverage::Known => {}
-    }
-    if let Some(at) = retirement_at
-        && roots.holds_before(database, at)
-    {
-        return Ok(RemovalDecision::Keep(KeepReason::UnsettledRetirement));
-    }
-    if let Some(reader) = reach(reach_evidence, database, key, readers)? {
-        return Ok(RemovalDecision::Keep(KeepReason::ReachableBy(reader)));
-    }
-    if claims.unrooted_tail.contains(key) {
-        return Ok(RemovalDecision::Keep(KeepReason::LiveClaim));
-    }
-    if let Some(object_claims) = claims.by_object.get(key)
-        && object_claims.iter().any(|claim| !claim_collectable(claim, roots, claims, ended))
-    {
-        return Ok(RemovalDecision::Keep(KeepReason::LiveClaim));
-    }
-    Ok(RemovalDecision::Delete)
+    let coverage_known = coverage == Coverage::Known;
+    let unsettled = match retirement_at {
+        Some(at) => roots.holds_before(database, at),
+        None => false,
+    };
+    // Reach is asked only once coverage is known and the retirement settled, so a kept object needs no evidence.
+    let reached = if coverage_known && !unsettled { reach(reach_evidence, database, key, readers)? } else { None };
+    let unrooted_tail = claims.unrooted_tail.contains(key);
+    let live_claim = claims.by_object.get(key)
+        .is_some_and(|object_claims| object_claims.iter().any(|claim| !claim_collectable(claim, roots, claims, ended)));
+    Ok(match kernel_step::removal_step(coverage_known, unsettled, reached, unrooted_tail, live_claim) {
+        kernel_step::Removal::KeepUnknownCoverage => RemovalDecision::Keep(KeepReason::UnknownCoverage),
+        kernel_step::Removal::KeepUnsettledRetirement => RemovalDecision::Keep(KeepReason::UnsettledRetirement),
+        kernel_step::Removal::KeepReached(reader) => RemovalDecision::Keep(KeepReason::ReachableBy(reader)),
+        kernel_step::Removal::KeepLiveClaim => RemovalDecision::Keep(KeepReason::LiveClaim),
+        kernel_step::Removal::Delete => RemovalDecision::Delete,
+    })
 }
 
 /// Whether one projected upload claim has ended and no longer protects its object.
@@ -88,13 +85,14 @@ pub fn claim_collectable(
     claims: &Claims,
     ended: bool,
 ) -> bool {
-    ended
-        || match claim.claimant {
-            ClaimantKind::WriterEpoch(0) => roots.has_live_roots && 0 < roots.registered_epoch,
-            ClaimantKind::WriterEpoch(epoch) => epoch < roots.registered_epoch,
-            ClaimantKind::EraseJob { issuer, position } => !claims.active_erases.contains(&(issuer, position)),
-            ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => false,
+    let claimant = match claim.claimant {
+        ClaimantKind::WriterEpoch(epoch) => kernel_step::ClaimStep::WriterEpoch(epoch),
+        ClaimantKind::EraseJob { issuer, position } => {
+            kernel_step::ClaimStep::EraseJob { active: claims.active_erases.contains(&(issuer, position)) }
         }
+        ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => kernel_step::ClaimStep::Held,
+    };
+    kernel_step::claim_collectable_step(ended, claimant, roots.registered_epoch, roots.has_live_roots)
 }
 
 /// Evidence for ranking a database's listed root objects under `db/<db>/roots/`.
@@ -124,8 +122,10 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
     let mut ordered = input.listed.clone();
     ordered.sort_by(|a, b| (a.through, a.epoch, a.key.as_str()).cmp(&(b.through, b.epoch, b.key.as_str())));
 
-    let own_roots_withheld = input.has_final_retirement
-        && input.checked_ending.is_some_and(|ending| ending.database == input.database);
+    let own_roots_withheld = kernel_step::own_roots_withheld(
+        input.has_final_retirement,
+        input.checked_ending.is_some_and(|ending| ending.database == input.database),
+    );
 
     let is_published = |info: &RootObjectInfo| -> bool {
         info.coord().is_some_and(|(at, digest)| {

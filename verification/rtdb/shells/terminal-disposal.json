@@ -203,10 +203,10 @@
     },
     {
       "paths": [
-        "rust/crates/reclaim/src/disposal.rs"
+        "rust/crates/reclaim/src/kernel_step.rs"
       ],
       "require": {
-        "only a witnessed lower bound reaching the deadline releases disposal": "let\\s+released\\s+=\\s+tombstone_present\\s+\\|\\|\\s+lineage_destroyed\\s+\\|\\|\\s+witness\\.is_some_and\\(\\|w\\|\\s+w\\.lower\\s+>=\\s+until\\);\\s+if\\s+released\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+Some\\(until\\)\\s+\\}"
+        "only a witnessed lower bound reaching the deadline releases disposal": "match\\s+witness_lower\\s+\\{\\s+Some\\(lower\\)\\s+if\\s+lower\\s+>=\\s+until\\s+=>\\s+None,\\s+_\\s+=>\\s+Some\\(until\\),\\s+\\}"
       }
     }
   ]

@@ -7,6 +7,7 @@ pub mod due;
 pub mod erase;
 pub mod evidence;
 pub mod history;
+pub mod kernel_step;
 pub mod physical;
 pub mod reach;
 pub mod removal;

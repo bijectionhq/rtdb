@@ -70,10 +70,10 @@
     },
     {
       "paths": [
-        "rust/crates/reclaim/src/removal.rs"
+        "rust/crates/reclaim/src/kernel_step.rs"
       ],
       "require": {
-        "a fork child's objects stay claimed until the child publishes its own roots": "pub\\s+fn\\s+claim_collectable\\(\\s+claim:\\s+\\&ClaimEvidence,\\s+roots:\\s+\\&RootSet,\\s+claims:\\s+\\&Claims,\\s+ended:\\s+bool,\\s+\\)\\s+\\->\\s+bool\\s+\\{\\s+ended\\s+\\|\\|\\s+match\\s+claim\\.claimant\\s+\\{\\s+ClaimantKind::WriterEpoch\\(0\\)\\s+=>\\s+roots\\.has_live_roots\\s+\\&\\&\\s+0\\s+<\\s+roots\\.registered_epoch,\\s+ClaimantKind::WriterEpoch\\(epoch\\)\\s+=>\\s+epoch\\s+<\\s+roots\\.registered_epoch,\\s+ClaimantKind::EraseJob\\s+\\{\\s+issuer,\\s+position\\s+\\}\\s+=>\\s+!claims\\.active_erases\\.contains\\(\\&\\(issuer,\\s+position\\)\\),\\s+ClaimantKind::LogTail\\(_\\)\\s+\\|\\s+ClaimantKind::Rewrite\\(_\\)\\s+=>\\s+false,\\s+\\}\\s+\\}"
+        "a fork child's objects stay claimed until the child publishes its own roots": "pub\\s+fn\\s+claim_collectable_step\\(ended:\\s+bool,\\s+claimant:\\s+ClaimStep,\\s+registered_epoch:\\s+u64,\\s+has_live_roots:\\s+bool\\)\\s+\\->\\s+bool\\s+\\{\\s+if\\s+ended\\s+\\{\\s+return\\s+true;\\s+\\}\\s+match\\s+claimant\\s+\\{\\s+ClaimStep::WriterEpoch\\(0\\)\\s+=>\\s+has_live_roots\\s+\\&\\&\\s+0\\s+<\\s+registered_epoch,\\s+ClaimStep::WriterEpoch\\(epoch\\)\\s+=>\\s+epoch\\s+<\\s+registered_epoch,\\s+ClaimStep::EraseJob\\s+\\{\\s+active\\s+\\}\\s+=>\\s+!active,\\s+ClaimStep::Held\\s+=>\\s+false,\\s+\\}\\s+\\}"
       }
     }
   ]

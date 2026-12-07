@@ -11,7 +11,10 @@ kernel"). This module states the laws whose meaning is a sequence of steps: cert
 cert-compactions, a dropped database's terminal retention hold lapsing over keeper-witnessed time across disposer
 passes, and the loss-path disposal order. It models the kernel functions those laws run through, clause for clause.
 
-Production correspondence (each clause is pinned by the named thin-shell rule):
+Production correspondence (each clause is pinned by the named thin-shell rule). Since dx-wire the clause bodies live
+in `reclaim/src/kernel_step.rs` over integers and booleans (`project_step`, `compact_through`, `removal_step`,
+`claim_collectable_step`, `retention_hold_step`, `skips_coverage_step`, `disposal_step`, `lost_step`), the named rules
+bind those bodies, and `shells/reclaim-kernel-step.json` binds each function below delegating to its step:
 - `reclaim/src/evidence.rs`:
   - `CertifiedGenerations::project` is `project` (`shells/reverse-birth.json`, "uncertified generation ranges project
     to Unknown"). `certified_frames.range((after + 1)..=through).count()` is `countIn`; a `BTreeSet` holds each

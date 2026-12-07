@@ -3,7 +3,10 @@
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
-use crate::evidence::{CheckedEnding, CondemnedSeries, Coverage, EndingKind, LineageEvidence, TombstoneEvidence, Witness};
+use crate::{
+    evidence::{CheckedEnding, CondemnedSeries, Coverage, EndingKind, LineageEvidence, TombstoneEvidence, Witness},
+    kernel_step,
+};
 
 /// Why an ended database's disposal cannot advance yet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -66,10 +69,18 @@ pub struct DisposalEvidence {
 /// skip generation-range coverage certification; [`EndingKind::Dropped`] and [`EndingKind::Lost`]
 /// never skip coverage (Pass D law 6).
 pub fn ending_skips_coverage(ending: &CheckedEnding) -> bool {
+    kernel_step::skips_coverage_step(&ending_step(ending))
+}
+
+/// The ending's kind as the kernel step sees it.
+fn ending_step(ending: &CheckedEnding) -> kernel_step::EndingStep<Uuid> {
     match ending.kind {
-        EndingKind::Unborn => true,
-        EndingKind::UnsealedFork { inherited_cut } => ending.end_position == inherited_cut,
-        EndingKind::Dropped { .. } | EndingKind::Lost { .. } => false,
+        EndingKind::Dropped { .. } => kernel_step::EndingStep::Dropped,
+        EndingKind::Lost { successor } => kernel_step::EndingStep::Lost(successor),
+        EndingKind::Unborn => kernel_step::EndingStep::Unborn,
+        EndingKind::UnsealedFork { inherited_cut } => {
+            kernel_step::EndingStep::UnsealedFork { end_position: ending.end_position, inherited_cut }
+        }
     }
 }
 
@@ -83,13 +94,12 @@ pub fn retention_hold_active(
     lineage_destroyed: bool,
     witness: Option<Witness>,
 ) -> Option<Timestamp> {
-    let EndingKind::Dropped { retain_until: Some(until) } = ending.kind else {
-        return None;
+    let dropped_until = match ending.kind {
+        EndingKind::Dropped { retain_until } => retain_until.map(|until| until.0),
+        EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,
     };
-    let released = tombstone_present
-        || lineage_destroyed
-        || witness.is_some_and(|w| w.lower >= until);
-    if released { None } else { Some(until) }
+    let witness_lower = witness.map(|witness| witness.lower.0);
+    kernel_step::retention_hold_step(dropped_until, tombstone_present, lineage_destroyed, witness_lower).map(Timestamp)
 }
 
 /// Returns the cert-compact floor pin (`Some(committed_floor)`) while an RH hold is active on a
@@ -114,90 +124,48 @@ pub fn retention_hold_pin(
 /// [`CondemnedSeries`] (Pass D §2, §3.5, X13-g'').
 pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     let db = evidence.ending.database;
-
-    // Terminal retention hold: Dropped-only, judged strictly on a keeper-witnessed lower bound,
-    // released early only if the database is already tombstoned or its whole lineage key has been destroyed.
-    if let Some(until) = retention_hold_active(
+    let held = retention_hold_active(
         &evidence.ending,
         evidence.tombstone.present,
         evidence.lineage_destroyed,
         evidence.witness,
-    ) {
-        return DisposalVerdict::Await(AwaitReason::RetentionHeld { until });
-    }
-
-    // Already completely absent on an ordinary drop: idempotently return Gone so a partial key-series
-    // destruction re-runs cleanly on retry.
-    if matches!(evidence.ending.kind, EndingKind::Dropped { .. })
-        && !evidence.tombstone.present
-        && evidence.predicates_resolved
-        && evidence.coverage == Coverage::Known
-        && !evidence.has_fork_staging_writers
-        && !evidence.has_root_objects
-        && !evidence.has_final_retirement
-        && !evidence.has_root_register
-        && !evidence.remaining_objects
-        && evidence.progress_swept
-        && evidence.ledger_swept
-        && !evidence.lineage.has_lineage_holds()
-    {
-        return DisposalVerdict::Gone(CondemnedSeries::from_gone(db));
-    }
-
-    // One Retire arm serves every checked ending variant before any sweep begins.
-    if !evidence.tombstone.present && !evidence.has_final_retirement {
-        if let EndingKind::Lost { successor } = evidence.ending.kind
-            && !evidence.successor_rooted_or_ended
-        {
-            return DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor });
+    );
+    let facts = kernel_step::DisposalFacts {
+        ending: ending_step(&evidence.ending),
+        held,
+        successor_rooted_or_ended: evidence.successor_rooted_or_ended,
+        predicates_resolved: evidence.predicates_resolved,
+        coverage_known: evidence.coverage == Coverage::Known,
+        has_root_objects: evidence.has_root_objects,
+        has_root_register: evidence.has_root_register,
+        has_final_retirement: evidence.has_final_retirement,
+        tombstone_present: evidence.tombstone.present,
+        has_fork_staging_writers: evidence.has_fork_staging_writers,
+        lineage_holds: evidence.lineage.has_lineage_holds(),
+        remaining_objects: evidence.remaining_objects,
+        progress_swept: evidence.progress_swept,
+        ledger_swept: evidence.ledger_swept,
+    };
+    match kernel_step::disposal_step(facts) {
+        kernel_step::Disposal::AwaitHeld(until) => DisposalVerdict::Await(AwaitReason::RetentionHeld { until }),
+        kernel_step::Disposal::AwaitSuccessor(successor) => {
+            DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor })
         }
-        if !evidence.predicates_resolved {
-            return DisposalVerdict::Await(AwaitReason::PredicateResolutionPending);
+        kernel_step::Disposal::AwaitPredicates => DisposalVerdict::Await(AwaitReason::PredicateResolutionPending),
+        kernel_step::Disposal::AwaitCoverage => DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),
+        kernel_step::Disposal::AwaitForkStaging => DisposalVerdict::Await(AwaitReason::ForkStagingActive),
+        kernel_step::Disposal::AwaitLineage => DisposalVerdict::Await(AwaitReason::LineageHoldsRemain),
+        kernel_step::Disposal::Retire { include_root_objects, tombstone_names_parent } => {
+            DisposalVerdict::Retire(FinalRetirementPlan {
+                database: db,
+                include_root_objects,
+                parent_for_tombstone: tombstone_names_parent.then_some(evidence.lineage.parent),
+            })
         }
-        if !ending_skips_coverage(&evidence.ending) && evidence.coverage != Coverage::Known {
-            return DisposalVerdict::Await(AwaitReason::UncertifiedCoverage);
-        }
-        let is_loss = matches!(evidence.ending.kind, EndingKind::Lost { .. });
-        let parent_for_tombstone = if is_loss && evidence.lineage.has_lineage_holds() {
-            None
-        } else {
-            Some(evidence.lineage.parent)
-        };
-        return DisposalVerdict::Retire(FinalRetirementPlan {
-            database: db,
-            include_root_objects: is_loss,
-            parent_for_tombstone,
-        });
+        kernel_step::Disposal::Sweep => DisposalVerdict::Sweep,
+        // Key destruction happens only on Gone, the sole constructor of the condemned series.
+        kernel_step::Disposal::Gone => DisposalVerdict::Gone(CondemnedSeries::from_gone(db)),
     }
-
-    if evidence.has_fork_staging_writers {
-        return DisposalVerdict::Await(AwaitReason::ForkStagingActive);
-    }
-
-    // A declared-loss database waits for its children and open fork edges to leave before sweeping its
-    // own prefixes under a tombstone.
-    if !evidence.tombstone.present && evidence.lineage.has_lineage_holds() {
-        return DisposalVerdict::Await(AwaitReason::LineageHoldsRemain);
-    }
-
-    // Sweep runs once final retirement exists (and tombstone exists or is writable) until every prefix,
-    // register, root object, predicate resolution, erase progress, erase ledger (including `punctured`
-    // records), and lineage hold is clear.
-    let swept = evidence.tombstone.present
-        && evidence.predicates_resolved
-        && (evidence.coverage == Coverage::Known || ending_skips_coverage(&evidence.ending))
-        && !evidence.has_root_objects
-        && !evidence.has_root_register
-        && !evidence.remaining_objects
-        && !evidence.lineage.has_lineage_holds()
-        && evidence.progress_swept
-        && evidence.ledger_swept;
-
-    if !swept {
-        return DisposalVerdict::Sweep;
-    }
-
-    DisposalVerdict::Gone(CondemnedSeries::from_gone(db))
 }
 
 #[cfg(test)]

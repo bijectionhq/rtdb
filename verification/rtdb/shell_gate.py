@@ -1924,10 +1924,10 @@ class ShellTests(unittest.TestCase):
         law = "a fork child's objects stay claimed until the child publishes its own roots"
         self.check_rejected_replacements(
             "lost-roots", law,
-            "ClaimantKind::WriterEpoch(0) => roots.has_live_roots && 0 < roots.registered_epoch,",
+            "ClaimStep::WriterEpoch(0) => has_live_roots && 0 < registered_epoch,",
             (
-                "ClaimantKind::WriterEpoch(0) => 0 < roots.registered_epoch,",
-                "ClaimantKind::WriterEpoch(0) => true,",
+                "ClaimStep::WriterEpoch(0) => 0 < registered_epoch,",
+                "ClaimStep::WriterEpoch(0) => true,",
             ),
         )
         wiring = "orphan collection judges every claim through the kernel over the registered epoch and live roots"
@@ -1943,8 +1943,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "lost-roots", law,
-            "ClaimantKind::WriterEpoch(epoch) => epoch < roots.registered_epoch,",
-            ("ClaimantKind::WriterEpoch(epoch) => epoch <= roots.registered_epoch,",),
+            "ClaimStep::WriterEpoch(epoch) => epoch < registered_epoch,",
+            ("ClaimStep::WriterEpoch(epoch) => epoch <= registered_epoch,",),
         )
         self.check_rejected_replacements(
             "lost-roots", wiring,
@@ -3068,7 +3068,7 @@ class ShellTests(unittest.TestCase):
             ("held disposal defers before releasing or retiring roots",
              "return Ok(DisposalStep::Remaining { until });", ("let _ = until;", "")),
             ("only a witnessed lower bound reaching the deadline releases disposal",
-             "|| witness.is_some_and(|w| w.lower >= until);", ("|| witness.is_some_and(|w| w.upper >= until);",)),
+             "Some(lower) if lower >= until => None,", ("Some(lower) if lower + 1 >= until => None,",)),
             ("each floor CAS attempt refuses a raise against an ended head",
              "if matches!(head.value, Head::End { .. }) {", ("if false {",)),
             ("an erase timer runs the erase pass regardless of lifecycle",
@@ -4180,17 +4180,13 @@ class ShellTests(unittest.TestCase):
 
     def test_pass_d_reclaim_kernel_removal_ranking_disposal_and_condemned_series(self):
         removal_law = "decide_object_removal deletes only when no kept root reaches the object and aborts on missing evidence"
-        reach_check = (
-            "if let Some(reader) = reach(reach_evidence, database, key, readers)? {\n"
-            "        return Ok(RemovalDecision::Keep(KeepReason::ReachableBy(reader)));\n"
-            "    }"
-        )
+        reach_check = "let reached = if coverage_known && !unsettled { reach(reach_evidence, database, key, readers)? } else { None };"
         self.check_rejected_replacements(
             "reverse-birth",
             removal_law,
             reach_check,
             (
-                "",
+                "let reached = None;",
                 reach_check.replace("reach(reach_evidence, database, key, readers)?", "reach(reach_evidence, database, key, readers).ok().flatten()"),
             ),
         )
@@ -4208,8 +4204,10 @@ class ShellTests(unittest.TestCase):
 
         ranking_law = "rank_root_objects withholds own-root keep reasons only when both FinalRetirement and CheckedEnding hold"
         withheld = (
-            "let own_roots_withheld = input.has_final_retirement\n"
-            "        && input.checked_ending.is_some_and(|ending| ending.database == input.database);"
+            "let own_roots_withheld = kernel_step::own_roots_withheld(\n"
+            "        input.has_final_retirement,\n"
+            "        input.checked_ending.is_some_and(|ending| ending.database == input.database),\n"
+            "    );"
         )
         self.check_rejected_replacements(
             "reverse-birth",
@@ -4218,19 +4216,19 @@ class ShellTests(unittest.TestCase):
             (
                 "let own_roots_withheld = input.has_final_retirement;",
                 "let own_roots_withheld = input.checked_ending.is_some_and(|ending| ending.database == input.database);",
-                withheld.replace("&&", "||"),
+                withheld.replace("input.has_final_retirement,", "true,"),
             ),
         )
 
         retention_law = "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds"
-        lower_check = "|| witness.is_some_and(|w| w.lower >= until);"
+        lower_check = "Some(lower) if lower >= until => None,"
         self.check_rejected_replacements(
             "disposal-tombstone",
             retention_law,
             lower_check,
             (
-                "|| witness.is_some_and(|w| w.upper >= until);",
-                "|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).is_ok();",
+                "Some(lower) if lower + 1 >= until => None,",
+                "Some(_) => None,",
             ),
         )
         self.check_forbidden_replacements(
@@ -4242,17 +4240,17 @@ class ShellTests(unittest.TestCase):
 
         gone_law = "disposal_verdict yields Gone only with complete swept evidence and no active holds"
         swept = (
-            "let swept = evidence.tombstone.present\n"
-            "        && evidence.predicates_resolved\n"
-            "        && (evidence.coverage == Coverage::Known || ending_skips_coverage(&evidence.ending))\n"
-            "        && !evidence.has_root_objects\n"
-            "        && !evidence.has_root_register\n"
-            "        && !evidence.remaining_objects\n"
-            "        && !evidence.lineage.has_lineage_holds()\n"
-            "        && evidence.progress_swept\n"
-            "        && evidence.ledger_swept;\n\n"
+            "let swept = facts.tombstone_present\n"
+            "        && facts.predicates_resolved\n"
+            "        && (facts.coverage_known || skips_coverage)\n"
+            "        && !facts.has_root_objects\n"
+            "        && !facts.has_root_register\n"
+            "        && !facts.remaining_objects\n"
+            "        && !facts.lineage_holds\n"
+            "        && facts.progress_swept\n"
+            "        && facts.ledger_swept;\n"
             "    if !swept {\n"
-            "        return DisposalVerdict::Sweep;\n"
+            "        return Disposal::Sweep;\n"
             "    }"
         )
         self.check_rejected_replacements(
@@ -4260,21 +4258,21 @@ class ShellTests(unittest.TestCase):
             gone_law,
             swept,
             (
-                swept.replace("        && evidence.predicates_resolved\n", ""),
-                swept.replace("        && (evidence.coverage == Coverage::Known || ending_skips_coverage(&evidence.ending))\n", ""),
-                swept.replace("        && !evidence.has_root_objects\n", ""),
-                swept.replace("        && !evidence.has_root_register\n", ""),
-                swept.replace("        && !evidence.remaining_objects\n", ""),
-                swept.replace("        && !evidence.lineage.has_lineage_holds()\n", ""),
-                swept.replace("        && evidence.progress_swept\n", ""),
-                swept.replace("        && evidence.ledger_swept;\n", ";\n"),
-                swept.replace("if !swept {\n        return DisposalVerdict::Sweep;\n    }", ""),
+                swept.replace("        && facts.predicates_resolved\n", ""),
+                swept.replace("        && (facts.coverage_known || skips_coverage)\n", ""),
+                swept.replace("        && !facts.has_root_objects\n", ""),
+                swept.replace("        && !facts.has_root_register\n", ""),
+                swept.replace("        && !facts.remaining_objects\n", ""),
+                swept.replace("        && !facts.lineage_holds\n", ""),
+                swept.replace("        && facts.progress_swept\n", ""),
+                swept.replace("        && facts.ledger_swept;\n", ";\n"),
+                swept.replace("if !swept {\n        return Disposal::Sweep;\n    }", ""),
             ),
         )
         self.check_rejected_replacements(
             "disposal-tombstone",
             gone_law,
-            "if evidence.has_fork_staging_writers {\n        return DisposalVerdict::Await(AwaitReason::ForkStagingActive);\n    }",
+            "if facts.has_fork_staging_writers {\n        return Disposal::AwaitForkStaging;\n    }",
             ("",),
         )
 
@@ -4311,34 +4309,34 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "decide_object_removal deletes only when no kept root reaches the object and aborts on missing evidence",
-            "Coverage::Unknown => return Ok(RemovalDecision::Keep(KeepReason::UnknownCoverage)),",
-            ("Coverage::Unknown => return Ok(RemovalDecision::Delete),",),
+            "kernel_step::Removal::KeepUnknownCoverage => RemovalDecision::Keep(KeepReason::UnknownCoverage),",
+            ("kernel_step::Removal::KeepUnknownCoverage => RemovalDecision::Delete,",),
         )
         self.check_rejected_replacements(
             "reverse-birth",
             "uncertified generation ranges project to Unknown",
-            "if after < self.certified_prefix || after > through {\n            return Coverage::Unknown;\n        }",
-            ("if after < self.certified_prefix || after > through {\n            return Coverage::Known;\n        }",),
+            "if after < certified_prefix || after > through {\n        return false;\n    }",
+            ("if after < certified_prefix || after > through {\n        return true;\n    }",),
         )
         self.check_rejected_replacements(
             "reverse-birth",
             "uncertified generation ranges project to Unknown",
-            "if covered == Some(expected) {\n            Coverage::Known\n        } else {\n            Coverage::Unknown\n        }",
-            ("if covered == Some(expected) {\n            Coverage::Known\n        } else {\n            Coverage::Known\n        }",),
+            "    covered == through - after\n",
+            ("    covered + 1 >= through - after\n",),
         )
 
         # Law (6): predicates are resolved for every EndKind and only Unborn and UnsealedFork (end == inherited cut) skip coverage.
         cov_law = "predicates are resolved for every EndKind and only Unborn and UnsealedFork skip coverage"
         for original, replacement in (
-            ("EndingKind::Dropped { .. } | EndingKind::Lost { .. } => false,",
-             "EndingKind::Dropped { .. } => true,\n        EndingKind::Lost { .. } => false,"),
-            ("EndingKind::Dropped { .. } | EndingKind::Lost { .. } => false,",
-             "EndingKind::Dropped { .. } => false,\n        EndingKind::Lost { .. } => true,"),
-            ("EndingKind::UnsealedFork { inherited_cut } => ending.end_position == inherited_cut,",
-             "EndingKind::UnsealedFork { .. } => true,"),
-            ("if !evidence.predicates_resolved {\n            return DisposalVerdict::Await(AwaitReason::PredicateResolutionPending);\n        }",
-             "if !matches!(evidence.ending.kind, EndingKind::Unborn) && !evidence.predicates_resolved {\n            return DisposalVerdict::Await(AwaitReason::PredicateResolutionPending);\n        }"),
-            ("if !ending_skips_coverage(&evidence.ending) && evidence.coverage != Coverage::Known {\n            return DisposalVerdict::Await(AwaitReason::UncertifiedCoverage);\n        }",
+            ("EndingStep::Dropped | EndingStep::Lost(_) => false,",
+             "EndingStep::Dropped => true,\n        EndingStep::Lost(_) => false,"),
+            ("EndingStep::Dropped | EndingStep::Lost(_) => false,",
+             "EndingStep::Dropped => false,\n        EndingStep::Lost(_) => true,"),
+            ("EndingStep::UnsealedFork { end_position, inherited_cut } => end_position == inherited_cut,",
+             "EndingStep::UnsealedFork { .. } => true,"),
+            ("if !facts.predicates_resolved {\n            return Disposal::AwaitPredicates;\n        }",
+             "if !matches!(facts.ending, EndingStep::Unborn) && !facts.predicates_resolved {\n            return Disposal::AwaitPredicates;\n        }"),
+            ("if !skips_coverage && !facts.coverage_known {\n            return Disposal::AwaitCoverage;\n        }",
              ""),
         ):
             self.check_rejected_replacements("disposal-tombstone", cov_law, original, (replacement,))
@@ -4360,25 +4358,25 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "disposal-tombstone",
             "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds",
-            "let EndingKind::Dropped { retain_until: Some(until) } = ending.kind else {\n        return None;\n    };",
-            ("let EndingKind::Dropped { retain_until: Some(until) } = ending.kind else {\n        return Some(Timestamp(1));\n    };",),
+            "let until = dropped_until?;",
+            ("let until = dropped_until.unwrap_or(1);",),
         )
         self.check_rejected_replacements(
             "disposal-tombstone",
             "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds",
-            "let released = tombstone_present\n        || lineage_destroyed\n        || witness.is_some_and(|w| w.lower >= until);",
-            ("let released = tombstone_present\n        || witness.is_some_and(|w| w.lower >= until);",),
+            "if tombstone_present || lineage_destroyed {\n        return None;\n    }",
+            ("if tombstone_present {\n        return None;\n    }",),
         )
         self.check_rejected_replacements(
-            "disposal-tombstone",
-            "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds",
+            "reclaim-kernel-step",
+            "ending_skips_coverage and retention_hold_active delegate to the kernel step",
             "if retention_hold_active(ending, tombstone_present, lineage_destroyed, witness).is_some() {\n        Some(committed_floor)\n    } else {\n        None\n    }",
             ("None",),
         )
         self.check_rejected_replacements(
             "disposal-tombstone",
             "cert-compact pins certified generations at any active RH hold floor",
-            "Some(pin) => retained_from.min(pin),",
+            "Some(pin) => if pin < retained_from { pin } else { retained_from },",
             ("Some(_) => retained_from,",),
         )
         due_law = "RH hold never defers erasure and attaches hold deadlines only to Dropped endings"
@@ -4417,10 +4415,10 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(
             "reverse-birth",
             "forks protect only by reachability in removal",
-            "    Ok(RemovalDecision::Delete)\n}",
+            "    Ok(match kernel_step::removal_step(",
             (
-                "    if has_live_children { return Ok(RemovalDecision::Keep(KeepReason::ForkEdge)); }\n    Ok(RemovalDecision::Delete)\n}",
-                "    if has_forks { return Ok(RemovalDecision::Keep(KeepReason::ForkEdge)); }\n    Ok(RemovalDecision::Delete)\n}",
+                "    if has_live_children { return Ok(RemovalDecision::Keep(KeepReason::ForkEdge)); }\n    Ok(match kernel_step::removal_step(",
+                "    if has_forks { return Ok(RemovalDecision::Keep(KeepReason::ForkEdge)); }\n    Ok(match kernel_step::removal_step(",
             ),
         )
 
@@ -4462,9 +4460,9 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "disposal-tombstone",
             law,
-            "let successor = successor?;",
+            "let successor = crate::kernel_step::lost_step(successor)?;",
             (
-                "let successor = successor.unwrap_or(database);",
+                "let successor = crate::kernel_step::lost_step(successor).unwrap_or(database);",
                 "let successor = successor.unwrap_or_default();",
             ),
         )
@@ -4474,6 +4472,69 @@ class ShellTests(unittest.TestCase):
             "pub fn lost(database: Uuid, end_position: u64, successor: Option<Uuid>) -> Option<Self> {",
             ("pub fn lost(database: Uuid, end_position: u64, successor: Uuid) -> Option<Self> {",),
         )
+
+    def test_reclaim_kernel_step_is_self_contained_and_every_kernel_decision_delegates_to_it(self):
+        shell = "reclaim-kernel-step"
+        for law, original, replacement in (
+            ("the kernel step imports no uuid, blob, value or budget type and walks no BTree collection",
+             "pub fn project_step(after: u64,", "use std::collections::BTreeSet;\n\npub fn project_step(after: u64,"),
+            ("the kernel step imports no uuid, blob, value or budget type and walks no BTree collection",
+             "dropped_until: Option<i64>, tombstone_present", "dropped_until: Option<Timestamp>, tombstone_present"),
+            ("the kernel step takes no closure", "let until = dropped_until?;", "let until = dropped_until.map(|until| until)?;"),
+            ("the kernel step never reads a local clock", "let until = dropped_until?;",
+             "let _ = std::time::SystemTime::now();\n    let until = dropped_until?;"),
+            ("the kernel step protects forks only by reachability", "pub lineage_holds: bool,",
+             "pub lineage_holds: bool,\n    pub has_live_children: bool,"),
+        ):
+            self.check_forbidden_replacements(shell, law, original, (replacement,))
+        for law, original, replacement in (
+            ("removal_step keeps in order and deletes only with nothing holding the object",
+             "    if !coverage_known {\n        return Removal::KeepUnknownCoverage;\n    }\n", ""),
+            ("removal_step keeps in order and deletes only with nothing holding the object",
+             "    if unsettled {\n        return Removal::KeepUnsettledRetirement;\n    }\n", ""),
+            ("removal_step keeps in order and deletes only with nothing holding the object",
+             "if unrooted_tail || live_claim {", "if live_claim {"),
+            ("own roots are withheld only with both the final retirement and the checked ending",
+             "    has_final_retirement && ending_names_database\n", "    has_final_retirement || ending_names_database\n"),
+            ("a loss step passes only the named successor",
+             "pub fn lost_step<S>(successor: Option<S>) -> Option<S> {\n    successor\n}",
+             "pub fn lost_step<S: Default>(successor: Option<S>) -> Option<S> {\n    Some(successor.unwrap_or_default())\n}"),
+            ("one retire step serves every ending and names the parent unless a loss keeps lineage holds",
+             "tombstone_names_parent: !(is_loss && facts.lineage_holds),", "tombstone_names_parent: true,"),
+            ("one retire step serves every ending and names the parent unless a loss keeps lineage holds",
+             "    if !facts.tombstone_present && facts.lineage_holds {\n        return Disposal::AwaitLineage;\n    }\n", ""),
+            ("CertifiedGenerations::project delegates to kernel_step::project_step over the range count",
+             "if crate::kernel_step::project_step(after, through, self.certified_prefix, covered) {", "if true {"),
+            ("CertifiedGenerations::project delegates to kernel_step::project_step over the range count",
+             "u64::try_from(self.certified_frames.range((after + 1)..=through).count()).unwrap_or(u64::MAX)", "through - after"),
+            ("CertifiedGenerations::compact delegates to kernel_step::compact_through",
+             "compact_through(retained_from, punctured_through, settled_through, rh_hold_pin);",
+             "compact_through(retained_from, punctured_through, settled_through, None);"),
+            ("claim_collectable delegates to kernel_step::claim_collectable_step",
+             "kernel_step::ClaimStep::EraseJob { active: claims.active_erases.contains(&(issuer, position)) }",
+             "kernel_step::ClaimStep::EraseJob { active: false }"),
+            ("claim_collectable delegates to kernel_step::claim_collectable_step",
+             "ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => kernel_step::ClaimStep::Held,",
+             "ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => kernel_step::ClaimStep::WriterEpoch(0),"),
+            ("ending_skips_coverage and retention_hold_active delegate to the kernel step",
+             "EndingKind::Unborn => kernel_step::EndingStep::Unborn,", "EndingKind::Unborn => kernel_step::EndingStep::Dropped,"),
+            ("ending_skips_coverage and retention_hold_active delegate to the kernel step",
+             "let witness_lower = witness.map(|witness| witness.lower.0);",
+             "let witness_lower = witness.map(|witness| witness.upper.0);"),
+            ("ending_skips_coverage and retention_hold_active delegate to the kernel step",
+             "EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,\n    };",
+             "EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => Some(1),\n    };"),
+            ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
+             "coverage_known: evidence.coverage == Coverage::Known,", "coverage_known: true,"),
+            ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
+             "lineage_holds: evidence.lineage.has_lineage_holds(),", "lineage_holds: false,"),
+            ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
+             "        held,\n        successor_rooted_or_ended", "        held: None,\n        successor_rooted_or_ended"),
+            ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
+             "kernel_step::Disposal::AwaitCoverage => DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),",
+             "kernel_step::Disposal::AwaitCoverage => DisposalVerdict::Sweep,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_empty_glob_fails(self):
         with tempfile.TemporaryDirectory() as directory:

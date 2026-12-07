@@ -1,0 +1,367 @@
+//! The pass D kernel's decisions over plain integers and booleans (Pass D §2, laws 1 to 8).
+//!
+//! Self-contained so that a proof area can mount it: it imports nothing, names no database identifier, object key,
+//! time or budget type, walks no ordered-collection range and takes no closure. Opaque values the callers carry through a decision (a reader, a successor, a hold deadline)
+//! are type parameters. The kernel functions call these steps and only translate their own evidence and verdict types:
+//! [`crate::evidence::CertifiedGenerations::project`] and `compact`, [`crate::removal::decide_object_removal`],
+//! [`crate::removal::claim_collectable`], [`crate::removal::rank_root_objects`]'s own-root withholding,
+//! [`crate::disposal::retention_hold_active`], [`crate::disposal::ending_skips_coverage`],
+//! [`crate::disposal::disposal_verdict`] and [`crate::evidence::CheckedEnding::lost`].
+
+/// Whether the generations `(after, through]` are certified, given the certified prefix and `covered`, the number of
+/// individually certified generations in that range (law 5). Below the prefix, or a reversed range, is uncertified.
+pub fn project_step(after: u64, through: u64, certified_prefix: u64, covered: u64) -> bool {
+    if after < certified_prefix || after > through {
+        return false;
+    }
+    if after == through {
+        return true;
+    }
+    covered == through - after
+}
+
+/// The generation cert-compact folds through: below the retained floor, lowered to an active retention hold's pin,
+/// and never past the punctured or settled generations (law 7).
+pub fn compact_through(retained_from: u64, punctured_through: u64, settled_through: u64, pin: Option<u64>) -> u64 {
+    let floor = match pin {
+        Some(pin) => if pin < retained_from { pin } else { retained_from },
+        None => retained_from,
+    };
+    let through = floor.saturating_sub(1);
+    let through = if punctured_through < through { punctured_through } else { through };
+    if settled_through < through { settled_through } else { through }
+}
+
+/// The retention hold still in force: only a drop's (`dropped_until`), released early by its tombstone or a
+/// whole-database destroy, and otherwise only once a keeper-witnessed lower bound reaches the deadline (law 7).
+pub fn retention_hold_step(
+    dropped_until: Option<i64>, tombstone_present: bool, lineage_destroyed: bool, witness_lower: Option<i64>,
+) -> Option<i64> {
+    let until = dropped_until?;
+    if tombstone_present || lineage_destroyed {
+        return None;
+    }
+    match witness_lower {
+        Some(lower) if lower >= until => None,
+        _ => Some(until),
+    }
+}
+
+/// A declared loss constructs an ending only with the successor its end names (law 8).
+pub fn lost_step<S>(successor: Option<S>) -> Option<S> {
+    successor
+}
+
+/// Own-root keep reasons are withheld only when the final retirement and a checked ending of this database both hold.
+pub fn own_roots_withheld(has_final_retirement: bool, ending_names_database: bool) -> bool {
+    has_final_retirement && ending_names_database
+}
+
+/// What holds one upload claim, as the collectability rule sees it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClaimStep {
+    /// A writer epoch's upload.
+    WriterEpoch(u64),
+    /// An erase job's upload; `active` while its erase is still listed.
+    EraseJob { active: bool },
+    /// A log-tail or rewrite upload, which only the database's end releases.
+    Held,
+}
+
+/// Whether one claim no longer protects its object: the database ended, its writer epoch is older than the
+/// registered one (epoch zero, a fork child's birth, only once the child has a live root of its own), or its erase
+/// left the ledger.
+pub fn claim_collectable_step(ended: bool, claimant: ClaimStep, registered_epoch: u64, has_live_roots: bool) -> bool {
+    if ended {
+        return true;
+    }
+    match claimant {
+        ClaimStep::WriterEpoch(0) => has_live_roots && 0 < registered_epoch,
+        ClaimStep::WriterEpoch(epoch) => epoch < registered_epoch,
+        ClaimStep::EraseJob { active } => !active,
+        ClaimStep::Held => false,
+    }
+}
+
+/// One candidate object's removal verdict; `R` names the reader that reaches it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Removal<R> {
+    KeepUnknownCoverage,
+    KeepUnsettledRetirement,
+    KeepReached(R),
+    KeepLiveClaim,
+    Delete,
+}
+
+/// Decides one candidate in the kernel's order: uncertified coverage keeps, then a root before the retirement's
+/// position, then a reader, then an unrooted log tail or a live claim; only then is it deleted (laws 1 and 5). The
+/// caller asks for `reached` only once coverage is known and the retirement is settled.
+pub fn removal_step<R>(
+    coverage_known: bool, unsettled: bool, reached: Option<R>, unrooted_tail: bool, live_claim: bool,
+) -> Removal<R> {
+    if !coverage_known {
+        return Removal::KeepUnknownCoverage;
+    }
+    if unsettled {
+        return Removal::KeepUnsettledRetirement;
+    }
+    if let Some(reader) = reached {
+        return Removal::KeepReached(reader);
+    }
+    if unrooted_tail || live_claim {
+        return Removal::KeepLiveClaim;
+    }
+    Removal::Delete
+}
+
+/// A checked ending's kind; `S` names a declared loss's successor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EndingStep<S> {
+    Dropped,
+    Lost(S),
+    Unborn,
+    UnsealedFork { end_position: u64, inherited_cut: u64 },
+}
+
+/// Only an unborn database and an unsealed fork that ended at its inherited cut skip coverage (law 6).
+pub fn skips_coverage_step<S>(ending: &EndingStep<S>) -> bool {
+    match ending {
+        EndingStep::Unborn => true,
+        EndingStep::UnsealedFork { end_position, inherited_cut } => end_position == inherited_cut,
+        EndingStep::Dropped | EndingStep::Lost(_) => false,
+    }
+}
+
+/// The fresh evidence one disposal pass decides on; `H` is an active retention hold's deadline.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DisposalFacts<H, S> {
+    pub ending: EndingStep<S>,
+    pub held: Option<H>,
+    pub successor_rooted_or_ended: bool,
+    pub predicates_resolved: bool,
+    pub coverage_known: bool,
+    pub has_root_objects: bool,
+    pub has_root_register: bool,
+    pub has_final_retirement: bool,
+    pub tombstone_present: bool,
+    pub has_fork_staging_writers: bool,
+    pub lineage_holds: bool,
+    pub remaining_objects: bool,
+    pub progress_swept: bool,
+    pub ledger_swept: bool,
+}
+
+/// One ended database's next disposal step.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Disposal<H, S> {
+    AwaitHeld(H),
+    AwaitSuccessor(S),
+    AwaitPredicates,
+    AwaitCoverage,
+    AwaitForkStaging,
+    AwaitLineage,
+    /// Write the final retirement (with the root objects for a loss) and the tombstone, naming the parent unless a
+    /// loss still has lineage holds.
+    Retire { include_root_objects: bool, tombstone_names_parent: bool },
+    Sweep,
+    Gone,
+}
+
+/// The disposal gate (laws 3, 5, 6, 7): a hold awaits; an already absent drop is gone; before any sweep one retire
+/// step serves every ending, after its successor, its predicates and (unless it skips it) its coverage; then the sweep
+/// runs until every prefix, register, root object, erase record and lineage hold is clear, and only then is it gone.
+pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
+    if let Some(until) = facts.held {
+        return Disposal::AwaitHeld(until);
+    }
+    let skips_coverage = skips_coverage_step(&facts.ending);
+    let is_dropped = matches!(facts.ending, EndingStep::Dropped);
+    if is_dropped
+        && !facts.tombstone_present
+        && facts.predicates_resolved
+        && facts.coverage_known
+        && !facts.has_fork_staging_writers
+        && !facts.has_root_objects
+        && !facts.has_final_retirement
+        && !facts.has_root_register
+        && !facts.remaining_objects
+        && facts.progress_swept
+        && facts.ledger_swept
+        && !facts.lineage_holds
+    {
+        return Disposal::Gone;
+    }
+    let is_loss = matches!(facts.ending, EndingStep::Lost(_));
+    if !facts.tombstone_present && !facts.has_final_retirement {
+        if let EndingStep::Lost(successor) = facts.ending
+            && !facts.successor_rooted_or_ended
+        {
+            return Disposal::AwaitSuccessor(successor);
+        }
+        if !facts.predicates_resolved {
+            return Disposal::AwaitPredicates;
+        }
+        if !skips_coverage && !facts.coverage_known {
+            return Disposal::AwaitCoverage;
+        }
+        return Disposal::Retire {
+            include_root_objects: is_loss,
+            tombstone_names_parent: !(is_loss && facts.lineage_holds),
+        };
+    }
+    if facts.has_fork_staging_writers {
+        return Disposal::AwaitForkStaging;
+    }
+    if !facts.tombstone_present && facts.lineage_holds {
+        return Disposal::AwaitLineage;
+    }
+    let swept = facts.tombstone_present
+        && facts.predicates_resolved
+        && (facts.coverage_known || skips_coverage)
+        && !facts.has_root_objects
+        && !facts.has_root_register
+        && !facts.remaining_objects
+        && !facts.lineage_holds
+        && facts.progress_swept
+        && facts.ledger_swept;
+    if !swept {
+        return Disposal::Sweep;
+    }
+    Disposal::Gone
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(ending: EndingStep<u8>) -> DisposalFacts<i64, u8> {
+        DisposalFacts {
+            ending,
+            held: None,
+            successor_rooted_or_ended: true,
+            predicates_resolved: true,
+            coverage_known: true,
+            has_root_objects: true,
+            has_root_register: true,
+            has_final_retirement: false,
+            tombstone_present: false,
+            has_fork_staging_writers: false,
+            lineage_holds: false,
+            remaining_objects: true,
+            progress_swept: false,
+            ledger_swept: false,
+        }
+    }
+
+    #[test]
+    fn projection_is_known_only_over_a_gapless_range_at_or_above_the_prefix() {
+        assert!(project_step(3, 3, 3, 0));
+        assert!(project_step(3, 6, 2, 3));
+        assert!(!project_step(3, 6, 2, 2), "a gap");
+        assert!(!project_step(1, 6, 2, 5), "below the folded prefix");
+        assert!(!project_step(7, 6, 0, 0), "a reversed range");
+    }
+
+    #[test]
+    fn cert_compact_folds_below_the_floor_and_an_active_hold_pins_it() {
+        assert_eq!(compact_through(10, 20, 20, None), 9);
+        assert_eq!(compact_through(10, 20, 20, Some(4)), 3);
+        assert_eq!(compact_through(10, 20, 20, Some(40)), 9);
+        assert_eq!(compact_through(10, 5, 20, None), 5);
+        assert_eq!(compact_through(10, 20, 2, None), 2);
+        assert_eq!(compact_through(0, 20, 20, None), 0);
+    }
+
+    #[test]
+    fn a_hold_lapses_only_for_its_tombstone_a_destroy_or_a_witnessed_lower_bound() {
+        assert_eq!(retention_hold_step(None, false, false, None), None, "only a drop is held");
+        assert_eq!(retention_hold_step(Some(10), false, false, None), Some(10), "no witness keeps it");
+        assert_eq!(retention_hold_step(Some(10), false, false, Some(9)), Some(10));
+        assert_eq!(retention_hold_step(Some(10), false, false, Some(10)), None);
+        assert_eq!(retention_hold_step(Some(10), true, false, Some(0)), None);
+        assert_eq!(retention_hold_step(Some(10), false, true, None), None);
+    }
+
+    #[test]
+    fn a_loss_needs_its_successor_and_own_roots_need_both_witnesses_withheld() {
+        assert_eq!(lost_step::<u8>(None), None);
+        assert_eq!(lost_step(Some(4)), Some(4));
+        assert!(own_roots_withheld(true, true));
+        assert!(!own_roots_withheld(true, false));
+        assert!(!own_roots_withheld(false, true));
+    }
+
+    #[test]
+    fn claims_release_on_the_end_an_older_epoch_or_a_finished_erase() {
+        assert!(claim_collectable_step(true, ClaimStep::Held, 0, false));
+        assert!(!claim_collectable_step(false, ClaimStep::Held, 9, true));
+        assert!(!claim_collectable_step(false, ClaimStep::WriterEpoch(0), 1, false), "a fork child without its own root");
+        assert!(claim_collectable_step(false, ClaimStep::WriterEpoch(0), 1, true));
+        assert!(claim_collectable_step(false, ClaimStep::WriterEpoch(2), 3, true));
+        assert!(!claim_collectable_step(false, ClaimStep::WriterEpoch(3), 3, true));
+        assert!(!claim_collectable_step(false, ClaimStep::EraseJob { active: true }, 3, true));
+        assert!(claim_collectable_step(false, ClaimStep::EraseJob { active: false }, 3, true));
+    }
+
+    #[test]
+    fn removal_keeps_in_order_and_deletes_only_with_nothing_holding_the_object() {
+        assert_eq!(removal_step(false, false, None::<u8>, false, false), Removal::KeepUnknownCoverage);
+        assert_eq!(removal_step(false, true, Some(1_u8), true, true), Removal::KeepUnknownCoverage);
+        assert_eq!(removal_step(true, true, Some(1_u8), false, false), Removal::KeepUnsettledRetirement);
+        assert_eq!(removal_step(true, false, Some(1_u8), true, true), Removal::KeepReached(1));
+        assert_eq!(removal_step(true, false, None::<u8>, true, false), Removal::KeepLiveClaim);
+        assert_eq!(removal_step(true, false, None::<u8>, false, true), Removal::KeepLiveClaim);
+        assert_eq!(removal_step(true, false, None::<u8>, false, false), Removal::Delete);
+    }
+
+    #[test]
+    fn only_unborn_and_an_unsealed_fork_at_its_inherited_cut_skip_coverage() {
+        assert!(skips_coverage_step(&EndingStep::<u8>::Unborn));
+        assert!(skips_coverage_step(&EndingStep::<u8>::UnsealedFork { end_position: 4, inherited_cut: 4 }));
+        assert!(!skips_coverage_step(&EndingStep::<u8>::UnsealedFork { end_position: 5, inherited_cut: 4 }));
+        assert!(!skips_coverage_step(&EndingStep::<u8>::Dropped));
+        assert!(!skips_coverage_step(&EndingStep::Lost(1_u8)));
+    }
+
+    #[test]
+    fn disposal_awaits_holds_successor_predicates_and_coverage_before_retiring() {
+        assert_eq!(disposal_step(DisposalFacts { held: Some(7), ..facts(EndingStep::Dropped) }), Disposal::AwaitHeld(7));
+        assert_eq!(
+            disposal_step(DisposalFacts { successor_rooted_or_ended: false, ..facts(EndingStep::Lost(3)) }),
+            Disposal::AwaitSuccessor(3),
+        );
+        assert_eq!(disposal_step(DisposalFacts { predicates_resolved: false, ..facts(EndingStep::Unborn) }), Disposal::AwaitPredicates);
+        assert_eq!(disposal_step(DisposalFacts { coverage_known: false, ..facts(EndingStep::Dropped) }), Disposal::AwaitCoverage);
+        assert_eq!(
+            disposal_step(DisposalFacts { coverage_known: false, ..facts(EndingStep::Unborn) }),
+            Disposal::Retire { include_root_objects: false, tombstone_names_parent: true },
+        );
+        assert_eq!(
+            disposal_step(DisposalFacts { lineage_holds: true, ..facts(EndingStep::Lost(3)) }),
+            Disposal::Retire { include_root_objects: true, tombstone_names_parent: false },
+        );
+    }
+
+    #[test]
+    fn disposal_sweeps_until_everything_is_clear_and_only_then_is_gone() {
+        let tombstoned = DisposalFacts { tombstone_present: true, has_final_retirement: true, ..facts(EndingStep::Dropped) };
+        assert_eq!(disposal_step(tombstoned), Disposal::Sweep);
+        let clear = DisposalFacts {
+            has_root_objects: false, has_root_register: false, remaining_objects: false, progress_swept: true,
+            ledger_swept: true, ..tombstoned
+        };
+        assert_eq!(disposal_step(clear), Disposal::Gone);
+        assert_eq!(disposal_step(DisposalFacts { coverage_known: false, ..clear }), Disposal::Sweep);
+        assert_eq!(disposal_step(DisposalFacts { has_fork_staging_writers: true, ..clear }), Disposal::AwaitForkStaging);
+        assert_eq!(
+            disposal_step(DisposalFacts { tombstone_present: false, lineage_holds: true, ..clear }),
+            Disposal::AwaitLineage,
+        );
+        let absent = DisposalFacts {
+            has_root_objects: false, has_root_register: false, remaining_objects: false, progress_swept: true,
+            ledger_swept: true, ..facts(EndingStep::Dropped)
+        };
+        assert_eq!(disposal_step(absent), Disposal::Gone, "an already absent drop");
+        assert_eq!(disposal_step(DisposalFacts { coverage_known: false, ..absent }), Disposal::AwaitCoverage);
+    }
+}

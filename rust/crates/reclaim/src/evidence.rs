@@ -145,15 +145,12 @@ impl CertifiedGenerations {
     /// Projects whether the generation range `(after, through]` is certified (`Coverage::Known`)
     /// or uncertified (`Coverage::Unknown`).
     pub fn project(&self, after: u64, through: u64) -> Coverage {
-        if after < self.certified_prefix || after > through {
-            return Coverage::Unknown;
-        }
-        if after == through {
-            return Coverage::Known;
-        }
-        let expected = through - after;
-        let covered = u64::try_from(self.certified_frames.range((after + 1)..=through).count()).ok();
-        if covered == Some(expected) {
+        let covered = if after < through {
+            u64::try_from(self.certified_frames.range((after + 1)..=through).count()).unwrap_or(u64::MAX)
+        } else {
+            0
+        };
+        if crate::kernel_step::project_step(after, through, self.certified_prefix, covered) {
             Coverage::Known
         } else {
             Coverage::Unknown
@@ -170,14 +167,7 @@ impl CertifiedGenerations {
         settled_through: u64,
         rh_hold_pin: Option<u64>,
     ) {
-        let floor = match rh_hold_pin {
-            Some(pin) => retained_from.min(pin),
-            None => retained_from,
-        };
-        let through = floor
-            .saturating_sub(1)
-            .min(punctured_through)
-            .min(settled_through);
+        let through = crate::kernel_step::compact_through(retained_from, punctured_through, settled_through, rh_hold_pin);
         if through <= self.certified_prefix {
             return;
         }
@@ -212,7 +202,7 @@ impl CheckedEnding {
     }
 
     pub fn lost(database: Uuid, end_position: u64, successor: Option<Uuid>) -> Option<Self> {
-        let successor = successor?;
+        let successor = crate::kernel_step::lost_step(successor)?;
         Some(Self { database, end_position, kind: EndingKind::Lost { successor } })
     }
 
