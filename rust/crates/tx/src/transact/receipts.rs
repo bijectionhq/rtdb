@@ -81,7 +81,7 @@ impl StoredReceipt {
 
     pub(super) fn require_comparable_body(&self) -> Result<()> {
         if self.fingerprint.0.is_none() {
-            return Err(crate::bounded_retry::retry_unverifiable(self.receipt.basis.position()));
+            return Err(crate::ledger::retry_unverifiable(self.receipt.basis.position()));
         }
         Ok(())
     }

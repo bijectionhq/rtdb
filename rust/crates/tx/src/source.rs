@@ -22,9 +22,6 @@ use rtdb_format::{PlacedAttempt, PlacedAttemptSeed};
 use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, SqlArguments, TxOp};
 use crate::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_format::ipc::funded::RetainedBytes;
-use crate::bounded_retry::BoundedRetry;
-use crate::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY;
-use crate::replay_submission::ReplaySubmission;
 use crate::values::{DecodedDocumentLayout, contains_fixed_size_list};
 use rtdb_columnar::documents::{canonical_float_field, compatible_float_cell, copy_float_cells, float_field};
 
@@ -56,23 +53,10 @@ pub struct SourceTransaction {
     /// Resolution can remove consumed controls within the original allocation reserved at admission.
     pub operations: Vec<Operation>,
     pub options: SubmitOptions,
-    /// The guard established by submission or replay.
-    pub guard: Option<SourceGuard>,
     placed_seed: Option<PlacedAttemptSeed>,
     direct_placed_commit: bool,
     memory: Arc<MemoryBudget>,
     _reservation: Arc<MemoryReservation>,
-}
-
-pub enum SourceGuard {
-    Application(IdempotencyGuard),
-    Replay(ReplaySubmission),
-    Bounded(BoundedRetry),
-}
-
-pub struct IdempotencyGuard {
-    pub submitted_at: Timestamp,
-    pub after_bootstrap: bool,
 }
 
 impl SourceTransaction {
@@ -92,7 +76,7 @@ impl SourceTransaction {
 
     pub fn new(ops: Vec<TxOp>, options: SubmitOptions, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let operations = ops.into_iter().map(Operation::Public).collect();
-        Self::from_operations(operations, options, memory)?.with_bounded_retry()
+        Self::from_operations(operations, options, memory)
     }
     pub fn from_operations(operations: Vec<Operation>, options: SubmitOptions, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut bytes = operations.capacity().checked_mul(std::mem::size_of::<Operation>()).and_then(|size| size.checked_add(options.default_tz.capacity())).and_then(|size| size.checked_add(options.user.as_ref().map_or(0, String::capacity))).ok_or_else(overflow)?;
@@ -110,17 +94,7 @@ impl SourceTransaction {
             bytes = bytes.checked_add(text).and_then(|size| size.checked_add(table.map_or(0, |table| table.schema.capacity() + table.table.capacity()))).and_then(|size| size.checked_add(256)).ok_or_else(overflow)?;
         }
         let reservation = memory.reserve(bytes)?;
-        Ok(Self { operations, options, guard: None, placed_seed: None, direct_placed_commit: false, memory: Arc::clone(memory), _reservation: reservation })
-    }
-
-    pub fn with_idempotency_guard(mut self, submitted_at: Timestamp, after_bootstrap: bool) -> Self {
-        self.guard = Some(SourceGuard::Application(IdempotencyGuard { submitted_at, after_bootstrap }));
-        self
-    }
-
-    pub fn with_bounded_retry(mut self) -> Result<Self> {
-        self.guard = BoundedRetry::from_metadata(self.options.user_metadata.as_ref())?.map(SourceGuard::Bounded);
-        Ok(self)
+        Ok(Self { operations, options, placed_seed: None, direct_placed_commit: false, memory: Arc::clone(memory), _reservation: reservation })
     }
 
     fn can_commit_directly(&self) -> bool {
@@ -160,39 +134,12 @@ impl SourceTransaction {
             user_metadata: tx.user_metadata.as_ref().filter(|bytes| !bytes.is_empty())
                 .map(|bytes| decode_metadata(bytes, memory)).transpose()?,
         };
-        let metadata_retry = BoundedRetry::from_metadata(options.user_metadata.as_ref())?;
-        if metadata_retry.is_some() && tx.bounded_retry.is_none() {
-            return Err(invalid("Bounded retry metadata requires its recorded guard"));
+        if tx.idempotency_guard.is_some() || tx.replay_submission.is_some() || tx.bounded_retry.is_some() {
+            return Err(invalid("Legacy source retry guards are retired"));
         }
-        let guard = match (&tx.idempotency_guard, &tx.replay_submission, &tx.bounded_retry) {
-            (Some(guard), None, None) => {
-                let submitted_at = Timestamp(guard.submitted_at_micros.ok_or_else(|| invalid("Idempotency guard has no submission timestamp"))?);
-                let after_bootstrap = guard.after_bootstrap.ok_or_else(|| invalid("Idempotency guard has no operation position"))?;
-                Some(SourceGuard::Application(IdempotencyGuard { submitted_at, after_bootstrap }))
-            }
-            (None, Some(replay), None) => {
-                let key = replay.key.as_deref().ok_or_else(|| invalid("Replay submission has no key"))?;
-                let submitted_at = Timestamp(replay.submitted_at_micros.ok_or_else(|| invalid("Replay submission has no submission timestamp"))?);
-                let not_after = Timestamp(replay.not_after_micros.ok_or_else(|| invalid("Replay submission has no cutoff"))?);
-                let replay = ReplaySubmission::admit(key, submitted_at, not_after)
-                    .map_err(|error| invalid(format!("Invalid replay submission: {error}")))?;
-                Some(SourceGuard::Replay(replay))
-            }
-            (None, None, Some(retry)) => {
-                let nonce = retry.nonce.as_deref().ok_or_else(|| invalid("Bounded retry has no nonce"))?;
-                let cutoff = retry.not_after_micros.ok_or_else(|| invalid("Bounded retry has no cutoff"))?;
-                let identity = BoundedRetry::new(nonce, cutoff)?;
-                if metadata_retry != Some(identity) {
-                    return Err(invalid("Bounded retry disagrees with transaction metadata"));
-                }
-                Some(SourceGuard::Bounded(identity))
-            }
-            (None, None, None) => None,
-            _ => return Err(invalid("Source transaction contains multiple retry guards")),
-        };
         let pages = rtdb_format::ipc::funded::decode(bytes, memory)?;
         if pages.is_empty() {
-            if guard.is_some() || direct_placed_commit { return Err(invalid("This transaction requires an operations batch")); }
+            if direct_placed_commit { return Err(invalid("This transaction requires an operations batch")); }
             let mut transaction = Self::from_operations(Vec::new(), options, memory)?;
             transaction.placed_seed = placed_seed;
             return Ok(transaction);
@@ -200,14 +147,7 @@ impl SourceTransaction {
         let mut parsed_fields = memory.reserve(4096)?;
         let parsed_fields = Arc::get_mut(&mut parsed_fields).expect("source decoding owns its reservation");
         let operations = decode_operation_pages(&pages, memory, parsed_fields)?;
-        if let Some(SourceGuard::Application(guard)) = &guard {
-            let operation = operations.get(usize::from(guard.after_bootstrap));
-            if !matches!(operation, Some(Operation::Public(TxOp::Sql { args: None, .. }))) {
-                return Err(invalid("Idempotency guard does not name a SQL operation without arguments"));
-            }
-        }
         let mut transaction = Self::from_operations(operations, options, memory)?;
-        transaction.guard = guard;
         transaction.placed_seed = placed_seed;
         if direct_placed_commit && !transaction.can_commit_directly() {
             return Err(invalid("Only ordinary placed transactions can commit directly"));
@@ -240,7 +180,6 @@ impl SourceTransaction {
         if let Some(Value::Struct(fields)) = self.options.user_metadata.as_ref().map(UserMetadata::value) {
             let mut rest = fields.clone();
             rest.remove("idempotency_key");
-            if matches!(self.guard, Some(SourceGuard::Bounded(_))) { rest.remove(BOUNDED_RETRY_METADATA_KEY); }
             let metadata = UserMetadata::new(Value::Struct(rest), &self.memory)?;
             let batch = metadata_batch(&metadata, &self.memory)?;
             rtdb_format::ipc::funded::hash_batch(batch.batch(), &self.memory, &mut hash)?;
@@ -249,11 +188,10 @@ impl SourceTransaction {
     }
 
     /// Checks a Classic submission before append for ordinal dense-union encoding eligibility.
-    /// For keyed and bounded retries, both encodings must yield the same digest after ordered source decoding.
+    /// For keyed retries, both encodings must yield the same digest after ordered source decoding.
     pub fn check_classic_sql_argument_normalization(&self) -> Result<()> {
         let refused = |message| Anomaly::unsupported("rtdb.tx/sql-argument-normalization", message);
         if self.placed_seed.is_some()
-            || matches!(self.guard, Some(SourceGuard::Application(_) | SourceGuard::Replay(_)))
             || self.operations.iter().any(Operation::requires_source_order)
         {
             return Err(refused("This transaction requires its original source encoding"));
@@ -263,8 +201,8 @@ impl SourceTransaction {
         {
             return Err(refused("SQL argument bytes require their original encoding"));
         }
-        if self.guard.is_none() && self.idempotency_key().is_none() {
-            return self.validate_bounded_retry_guard();
+        if self.idempotency_key().is_none() {
+            return Ok(());
         }
 
         let replay_digest = |purpose| {
@@ -280,18 +218,9 @@ impl SourceTransaction {
         Ok(())
     }
 
-    fn validate_bounded_retry_guard(&self) -> Result<()> {
-        let bounded = BoundedRetry::from_metadata(self.options.user_metadata.as_ref())?;
-        let attached = match &self.guard { Some(SourceGuard::Bounded(retry)) => Some(*retry), _ => None };
-        if bounded != attached {
-            return Err(invalid("Bounded retry cannot share another retry guard"));
-        }
-        Ok(())
-    }
-
     pub fn encode(&self) -> Result<RetainedBytes> {
         // Retry resolution hashes the decoded argument stream, and placed reservations commit to the source bytes.
-        let purpose = if self.guard.is_none() && self.placed_seed.is_none() && self.idempotency_key().is_none()
+        let purpose = if self.placed_seed.is_none() && self.idempotency_key().is_none()
             && !self.operations.iter().any(Operation::requires_source_order)
         {
             SourcePurpose::ClassicLog
@@ -307,7 +236,6 @@ impl SourceTransaction {
     }
 
     fn encode_for(&self, purpose: SourcePurpose) -> Result<RetainedBytes> {
-        self.validate_bounded_retry_guard()?;
         let batch = self.operation_batch(purpose)?;
         let mut output = rtdb_format::ipc::funded::Output::new(&self.memory, SOURCE_PREFIX_SPACE)?;
         output.write_stream(batch.batch().schema_ref(), [batch.batch()])?;
@@ -315,30 +243,14 @@ impl SourceTransaction {
         let metadata = self.options.user_metadata.as_ref().map(|metadata| encode_metadata(metadata, &self.memory)).transpose()?;
         let _body_reservation = self.memory.reserve(self.source_envelope_bound()?)?;
         use rtdb_format::generated::xtdb::log::proto;
-        let (idempotency_guard, replay_submission, bounded_retry) = match &self.guard {
-            Some(SourceGuard::Application(guard)) => (Some(proto::IdempotencyGuard {
-                submitted_at_micros: Some(guard.submitted_at.0),
-                after_bootstrap: Some(guard.after_bootstrap),
-            }), None, None),
-            Some(SourceGuard::Replay(replay)) => (None, Some(proto::ReplaySubmission {
-                key: Some(replay.key().to_owned()),
-                submitted_at_micros: Some(replay.submitted_at().0),
-                not_after_micros: Some(replay.not_after().0),
-            }), None),
-            Some(SourceGuard::Bounded(retry)) => (None, None, Some(proto::BoundedRetry {
-                nonce: Some(retry.nonce().as_bytes().to_vec()),
-                not_after_micros: Some(retry.cutoff().0),
-            })),
-            None => (None, None, None),
-        };
         let (user_metadata, _user_metadata_reservation) = metadata.map(RetainedBytes::into_parts).unzip();
         let tx = proto::Tx {
             tx_ops: None, system_time_micros: self.options.system_time.map(|time| time.0),
             default_tz: Some(self.options.default_tz.clone()), user: self.options.user.clone(),
             user_metadata, external_source_token: None,
-            idempotency_guard,
-            replay_submission,
-            bounded_retry,
+            idempotency_guard: None,
+            replay_submission: None,
+            bounded_retry: None,
             placed_attempt_seed: self.placed_seed.map(|seed| seed.encode().to_vec().into()),
             direct_placed_commit: self.direct_placed_commit.then_some(true),
         };
@@ -2038,29 +1950,17 @@ mod tests {
         assert_eq!(rows(roundtrip(&legacy), [42, 3, 17], &[42, 3, 17, 42][..]), expected);
         assert_eq!(rows(roundtrip(&classic), [0, 1, 2], &[0, 1, 2, 0][..]), expected);
 
-        let nonce = "0123456789abcdef0123456789abcdef";
         let key = UserMetadata::new(Value::Struct(StructFields::from([
             ("idempotency_key".into(), Value::Utf8("previous-receipt".into())),
-        ])), &memory).unwrap();
-        let bounded = UserMetadata::new(Value::Struct(StructFields::from([
-            (BOUNDED_RETRY_METADATA_KEY.into(), Value::Struct(StructFields::from([
-                ("nonce".into(), Value::Utf8(nonce.into())),
-                ("not_after_micros".into(), Value::I64(2)),
-            ]))),
         ])), &memory).unwrap();
         let scope = PlacedAttemptScope::new("history", 7).unwrap();
         let seed = PlacedAttemptSeed::from_nonce(scope, [1; 16]).unwrap();
         let cases = |op: TxOp| {
             let new = |metadata| request(op.clone(), metadata);
-            let mut replay = new(None);
-            replay.guard = Some(SourceGuard::Replay(ReplaySubmission::admit(&format!("{nonce}/0"), Timestamp(1), Timestamp(2)).unwrap()));
             let mut placed = new(None);
             placed.placed_seed = Some(seed);
             [
                 new(Some(key.clone())),
-                new(Some(bounded.clone())),
-                new(None).with_idempotency_guard(Timestamp(1), false),
-                replay,
                 placed,
             ]
         };
@@ -2080,12 +1980,11 @@ mod tests {
             let message = SourceMessage::decode(ordinal.as_slice()).unwrap().unwrap();
             let ordinal_readback = SourceTransaction::decode(&message, &memory).unwrap();
             assert_ne!(ordinal_readback.body_digest().unwrap(), digest);
-            match &source.guard {
-                None | Some(SourceGuard::Bounded(_)) if source.placed_seed.is_none() => {
-                    assert_eq!(refusal.message.as_deref(), Some("Ordinal SQL arguments change the receipt digest after source replay"));
-                    assert!(ordinal_readback.check_classic_sql_argument_normalization().is_ok());
-                }
-                _ => assert_eq!(refusal.message.as_deref(), Some("This transaction requires its original source encoding")),
+            if source.placed_seed.is_none() {
+                assert_eq!(refusal.message.as_deref(), Some("Ordinal SQL arguments change the receipt digest after source replay"));
+                assert!(ordinal_readback.check_classic_sql_argument_normalization().is_ok());
+            } else {
+                assert_eq!(refusal.message.as_deref(), Some("This transaction requires its original source encoding"));
             }
             if let Some(attempt) = source.placed_attempt(SourcePosition(7)).unwrap() {
                 assert_eq!(ordinal_readback.placed_attempt(SourcePosition(7)).unwrap(), Some(attempt));
@@ -3495,10 +3394,7 @@ mod tests {
         let memory = budget();
         let business_metadata = StructFields::from([("business".into(), Value::Utf8("audit".into()))]);
         let mut receipt_metadata = business_metadata.clone();
-        receipt_metadata.insert(BOUNDED_RETRY_METADATA_KEY.into(), Value::Struct(StructFields::from([
-            ("nonce".into(), Value::Utf8("0123456789abcdef0123456789abcdef".into())),
-            ("not_after_micros".into(), Value::I64(10)),
-        ])));
+        receipt_metadata.insert("idempotency_key".into(), Value::Utf8("key-1".into()));
         let source = SourceTransaction::new(vec![TxOp::Sql {
             sql: format!("ASSERT TRUE /*{}*/", "x".repeat(16_384)), args: None,
         }], SubmitOptions {

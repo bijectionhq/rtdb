@@ -52,20 +52,56 @@ impl DatabaseHandle {
     pub async fn original_writer_receipt(&self, key: &[u8], basis: Basis) -> Result<OrderedReceipt> {
         self.writes.original_writer_receipt(key, basis).await.map(Into::into)
     }
+
+    /// Read-path status lookup for `key` over `rtdb$receipts` at a captured read (Pass E §3.3).
+    ///
+    /// Answerable on any replica without contacting the writer.
+    pub async fn receipt_status(
+        &self,
+        key: &rtdb_tx::ledger::LedgerKey,
+        witnessed_lower: Timestamp,
+    ) -> Result<rtdb_tx::ledger::StatusRead> {
+        let head = self.current_head().await?;
+        self.receipt_status_at(head.fold(), key, witnessed_lower).await
+    }
+
+    /// Read-path status lookup for `key` over `rtdb$receipts` at an explicit captured `head`.
+    pub async fn receipt_status_at(
+        &self,
+        head: &rtdb_fold_persisted::head::HeadState,
+        key: &rtdb_tx::ledger::LedgerKey,
+        witnessed_lower: Timestamp,
+    ) -> Result<rtdb_tx::ledger::StatusRead> {
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&memory)?;
+        let initial = std::collections::BTreeSet::from([key.read_key(), key.raw_read_key()]);
+        let (status, _) = rtdb_tx::transact::read_until(
+            head,
+            &self.buffers,
+            &mut admission,
+            initial,
+            |reads| rtdb_tx::ledger::read_receipt_status(head, reads, key, witnessed_lower),
+        )
+        .await?;
+        Ok(status)
+    }
 }
 
 #[cfg(test)]
 #[tokio::test]
 async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
+    use rtdb_tx::ledger::{LedgerKey, PrincipalKey, ReceiptStatus, RetryKey};
+
     let cell = rtdb_testkit::placed::TestCell::new(std::sync::Arc::new(|| Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let handle = DatabaseHandle::open(cell.writer(id, 1).await);
     let key = vec![1; 16];
+    let not_after = Timestamp(10 + 60_000_000);
     let settled = handle.transact(rtdb_tx::transact::Transact {
         key: key.clone(),
         require: vec![],
-        window: Default::default(),
+        window: rtdb_tx::transact::Window { not_before: None, before: None, not_after: Some(not_after) },
         requires: vec![],
         guards: vec![],
         ops: vec![],
@@ -76,4 +112,12 @@ async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
     let stored = handle.tx_status(&key).await.unwrap();
     assert_eq!(stored.basis, settled.basis);
     assert_eq!(stored.key, key);
+
+    let ledger_key = LedgerKey::new(PrincipalKey::ANONYMOUS, RetryKey::client(key.clone()).unwrap());
+    let live = handle.receipt_status(&ledger_key, Timestamp(10)).await.unwrap();
+    assert!(matches!(live.status, ReceiptStatus::Decided(ref r) if r.basis == settled.basis && r.replayed));
+    let expired = handle.receipt_status(&ledger_key, not_after).await.unwrap();
+    assert_eq!(expired.status, ReceiptStatus::NotDecided);
+    let session_key = LedgerKey::new(PrincipalKey::ANONYMOUS, RetryKey::session([1; 16]));
+    assert_eq!(handle.receipt_status(&session_key, Timestamp(10)).await.unwrap().status, ReceiptStatus::NotDecided);
 }

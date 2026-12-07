@@ -224,6 +224,16 @@ pub fn conflicting_key_with(receipt: &Receipt) -> Anomaly {
     anomaly
 }
 
+/// Refusal returned when a retry matches a committed receipt whose comparison body was erased.
+pub fn retry_unverifiable(position: impl Into<serde_json::Value>) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Conflict,
+        "rtdb/retry-unverifiable",
+        "A batch with this key committed at the recorded position and its body comparison has been erased",
+    )
+    .with_context("position", position.into())
+}
+
 /// Effective maximum retry window: the configured cap bounded by the database's history window.
 pub fn effective_max_window(configured: Duration, history_window: Duration) -> Duration {
     configured.min(history_window)

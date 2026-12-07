@@ -21,7 +21,7 @@ use {
 };
 use rtdb_format::{PlacedAttempt, ipc::OwnedStream};
 
-use rtdb_tx::RECEIPT_WINDOW_MICROS;
+const RECEIPT_WINDOW_MICROS: i64 = 3_600_000_000;
 use rtdb_tx::transaction_result::{RetainedAnomaly, TransactionResult};
 use crate::placed_attempt::PlacedTerminal;
 

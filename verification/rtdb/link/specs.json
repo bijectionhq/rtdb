@@ -104,12 +104,6 @@
       "assign": "RTDB.Core.History.Time.assign"
     }
   },
-  "idempotency_window": {
-    "verification/verus/idempotency_window/link_projection.rs": {
-      "redacted_retry": "RTDB.Core.Resolve.Receipt.admit",
-      "advance_retry_clock": "RTDB.Core.History.Time.retryClock"
-    }
-  },
   "sql_resolution_candidate": {
     "rust/crates/tx/src/adapter/bounded_add.rs": {
       "counter_sum_is_bounded": "RTDB.Core.Resolve.BoundedAdd.apply"

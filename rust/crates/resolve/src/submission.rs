@@ -246,7 +246,7 @@ pub fn prepare_scheduled_submission(
         };
         match expanded { Some(operations) => output.extend(operations), None => output.push(Operation::Public(operation)) }
     }
-    SourceTransaction::from_operations(output, options, memory)?.with_bounded_retry()
+    SourceTransaction::from_operations(output, options, memory)
 }
 
 /// The digest of the operations as their client sent them, in the encoding a source log records them in.

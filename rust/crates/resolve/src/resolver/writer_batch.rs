@@ -121,6 +121,7 @@ impl ResolutionBatch for WriterBatch {
         }
         let buffer = self.buffer.take().ok_or_else(failed)?;
         let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context);
+        tx.plans = Some(Arc::clone(&self.resolve.plans));
         tx.reads.claim_reads = Some(Arc::clone(&self.reads));
         tx.reads.shards = self.shards.clone();
         tx.apply(&Operation::Public(operation)).await?;

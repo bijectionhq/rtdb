@@ -162,7 +162,7 @@ The native regressions reject reversed predecessors and a wrong block in `with_s
 They check that moving an applied head out of the queue preserves the resolver basis and that captured readers cannot see staged data.
 A separate regression reads the predecessor's staged write and then the previous argument row's write within the current transaction.
 The proof takes one table's list of logical effects as input and assumes the segment and publication layers preserve that history.
-The concrete Arrow segment representation, block turnover, and read-back fencing still need composition with those premises. [Lean model](../../verification/rtdb/RTDB/Core/Resolve.lean) · [Native overlay tests](../../rust/crates/resolve/tests/resolution.rs) · [Snapshot construction](../../rust/crates/fold-persisted/src/snapshot/snapshot.rs)
+The concrete Arrow segment representation, block turnover, and read-back fencing still need composition with those premises. [Lean model](../../verification/rtdb/RTDB/Core/Resolve.lean) · [Resolver implementation](../../rust/crates/resolve/src/resolver.rs) · [Snapshot construction](../../rust/crates/fold-persisted/src/snapshot/snapshot.rs)
 
 ### Ordered apply produces the same leader and follower prefix
 
@@ -250,7 +250,7 @@ An older source format records the submission sample and position of its generat
 The reader preserves that format and attributes a historical retry only when the resolver identifies that assertion at the encoded position.
 It finds the original marker in the historical system-time snapshot using the encoded submission sample.
 Verus checks the finite clock arithmetic and attribution by operation index.
-A native regression reads an older source record, resolves a typed duplicate, and recovers its outcome after restart. [Native tests](../../rust/crates/node/tests/native.rs) · [Verus study](../../verification/verus/idempotency_window/area.json) · [Source transaction contract](db.allium)
+A native regression reads an older source record, resolves a typed duplicate, and recovers its outcome after restart. [Native tests](../../rust/crates/node/tests/native.rs) · [Retry ledger](../../rust/crates/tx/src/ledger.rs) · [Source transaction contract](db.allium)
 
 ### Private replay admission and marker authority
 
@@ -276,7 +276,7 @@ The model assumes one authoritative ordered prefix, atomic publication of user e
 Native regressions cover cutoff equality, conflicting keys, parallel attempts, out-of-order clock samples, expiry beyond the ordinary window, rejected writes to the marker, and recovery both of a flushed marker and of the duplicate receipt.
 The format regression checks required field presence and distinguishes a zero timestamp from absence.
 The deployed contract still depends on frontend eligibility and matching resolver support across the log's eligible writers.
-Stable replay of aborted outcomes remains open. [Lean model](../../verification/lean/PrivateReplay.lean) · [Verus study](../../verification/verus/idempotency_window/area.json) · [Node tests](../../rust/crates/node/tests/native.rs) · [Wire tests](../../rust/crates/resolve/tests/submission.rs) · [Transaction contract](db.allium)
+Stable replay of aborted outcomes remains open. [Lean model](../../verification/lean/PrivateReplay.lean) · [Retry ledger](../../rust/crates/tx/src/ledger.rs) · [Node tests](../../rust/crates/node/tests/native.rs) · [Wire tests](../../rust/crates/resolve/tests/submission.rs) · [Transaction contract](db.allium)
 
 The published Multi integration test withholds a committed UPDATE's reply, moves the deployment to another writer, and checks that the same client receives a completion and reads one increment. [Writer replacement regression](https://github.com/bijectionhq/rtdb/blob/7b4b6cd5427bbf04c841729eb532c18839b348e7/rust/crates/multi/tests/cell.rs#L2566)
 
@@ -470,7 +470,7 @@ The model starts with a well-placed four-bucket tree whose leaf rows have alread
 Lean 4.35.0 audited six theorems and rejected mutations that omit the root or assign one child its neighbour's path.
 The JVM regressions check a rootless legacy message, a nonempty root with sparse children and equal-IID rows, actual IID-path selection, and insertion after reopening.
 Full refinement of the persistence and Arrow-backed lookup paths remains open. [Wire proof](../../verification/rtdb/RTDB/Repr/Layout/WirePaths.lean) · JVM codec regressions (upstream XTDB)
-Stable replay of aborted outcomes remains open in the Multi target. [Lean model](../../verification/lean/PrivateReplay.lean) · [Verus study](../../verification/verus/idempotency_window/area.json) · [Node tests](../../rust/crates/node/tests/native.rs) · [Wire tests](../../rust/crates/resolve/tests/submission.rs) · [Transaction contract](db.allium)
+Stable replay of aborted outcomes remains open in the Multi target. [Lean model](../../verification/lean/PrivateReplay.lean) · [Retry ledger](../../rust/crates/tx/src/ledger.rs) · [Node tests](../../rust/crates/node/tests/native.rs) · [Wire tests](../../rust/crates/resolve/tests/submission.rs) · [Transaction contract](db.allium)
 
 ## Multi evidence
 
@@ -549,7 +549,7 @@ The current transaction envelope records the permit as a typed guard.
 The resolver checks the permit's marker before applying the guarded operations.
 The native replay regression resolves the same guarded source record twice and expects the retry to recover the original committed transaction key without applying the operations again.
 The Lean proof and TLA+ model assume one ordered log prefix and atomic guard and marker publication at a guarded resolution.
-Their legacy resolver cases model a previous source format. [Lean proof](../../verification/multi/lean/ReplayPermit.lean) · [TLA+ model](../../verification/multi/tla/RTDBReplayResolver.tla) · [Native resolver regression](../../rust/crates/resolve/tests/resolution.rs)
+Their legacy resolver cases model a previous source format. [Lean proof](../../verification/multi/lean/ReplayPermit.lean) · [TLA+ model](../../verification/multi/tla/RTDBReplayResolver.tla) · [Retry ledger](../../rust/crates/tx/src/ledger.rs)
 
 ### Multi serving endpoint failure
 
