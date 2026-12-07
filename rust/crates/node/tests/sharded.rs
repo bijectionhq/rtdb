@@ -359,6 +359,59 @@ async fn sql_delete_of_placed_rows(shards: u32) {
     }).await.unwrap();
 }
 
+/// Customers at `count` distinct places of the shard `shard` of `shards`, by `orders`' keys in `placed`'s head.
+async fn customers_on(placed: &Placed, shard: u32, shards: u32, count: usize) -> Vec<i64> {
+    let keyed = placed.head("xtdb").await.snapshot.row_iids(&TableRef::new("public", "orders")).unwrap();
+    let mut places = BTreeSet::new();
+    (1..10_000).filter(|customer| {
+        let place = keyed.place(&EntityId::Integer(*customer));
+        owner(place, shards) == shard && places.insert(place)
+    }).take(count).collect()
+}
+
+/// At `shards` shards an update assigning a placed row a locality value whose place lies on the shard it already lies
+/// on moves the row there: it leaves one row, at its new place, and none at its old one, whether the update is bounded
+/// by the locality column or not. Before, the update put the row at its new place and left it live at its old one, at
+/// one shard too.
+async fn update_moving_a_row_within_one_shard(shards: u32) {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let placed = Placed::start(local()).await;
+        let (mut session, _) = placed_orders(&placed, shards).await;
+        let options = AutonomousTxOptions::default;
+        let within = customers_on(&placed, 0, shards, 3).await;
+        let inserted = session.state_mut().execute_tx(vec![sql(&format!("INSERT INTO orders (_id, customer, note) VALUES (1, {}, 'moving')", within[0]))], options()).await.unwrap();
+        assert!(inserted.committed(), "{:?}", inserted.error());
+
+        for (moving, to) in [
+            (format!("UPDATE orders SET customer = {} WHERE _id = 1", within[1]), within[1]),
+            (format!("UPDATE orders SET customer = {} WHERE customer = {} AND _id = 1", within[2], within[1]), within[2]),
+        ] {
+            let moved = session.state_mut().execute_tx(vec![sql(&moving)], options()).await.unwrap();
+            assert!(moved.committed(), "{moving}: {:?}", moved.error());
+            let rows_of_one = rows(session.query_sql("SELECT customer, note FROM orders WHERE _id = 1", vec![]).await.unwrap()).await;
+            assert_eq!(rows_of_one, [vec![Value::I64(to), Value::Utf8("moving".into())]], "{moving}: one row, at its new place");
+        }
+        for left in &within[..2] {
+            let old = single(rows(session.query_sql(&format!("SELECT COUNT(*) FROM orders WHERE customer = {left}"), vec![]).await.unwrap()).await);
+            assert_eq!(old, Value::I64(0), "no row stays live at the place {left} keys");
+        }
+        let counted = single(rows(session.query_sql("SELECT COUNT(*) FROM orders", vec![]).await.unwrap()).await);
+        assert_eq!(counted, Value::I64(1));
+        drop(session);
+        placed.stop().await;
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_update_moving_a_row_at_one_shard_leaves_no_row_at_its_old_place() {
+    update_moving_a_row_within_one_shard(1).await;
+}
+
+#[tokio::test]
+async fn an_update_moving_a_row_within_one_of_two_shards_leaves_no_row_at_its_old_place() {
+    update_moving_a_row_within_one_shard(2).await;
+}
+
 #[tokio::test]
 async fn a_sql_delete_of_a_placed_row_at_one_shard_deletes_it_at_its_place() {
     sql_delete_of_placed_rows(1).await;

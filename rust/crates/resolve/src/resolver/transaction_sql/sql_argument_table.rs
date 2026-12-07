@@ -94,6 +94,13 @@ impl TransactionSql<'_, '_> {
         owned_page: &OwnedBatch,
     ) -> Result<ArgumentTable> {
         check_table(table)?;
+        // An update that may move a row of a table placed by a column deletes it at its previous iid, which only the
+        // row-by-row path stages.
+        if self.writes.row_iids(table).locality_column().is_some()
+            && input.schema().fields().iter().any(|field| field.name == rtdb_sql::PREVIOUS_IID)
+        {
+            return Ok(ArgumentTable::Unsupported);
+        }
 
         let memory = &context.memory;
         let page = owned_page.batch();

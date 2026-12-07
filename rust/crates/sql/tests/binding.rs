@@ -377,6 +377,16 @@ fn update_subqueries_preserve_target_fields_without_persisting_apply_helpers() {
 }
 
 #[test]
+fn an_update_s_put_keeps_the_iid_each_row_was_read_at_and_an_insert_s_does_not() {
+    let names = |sql: &str| {
+        let rtdb_sql::Mutation::Put { input, .. } = rtdb_sql::prepare_tx(sql, &Fixture, &PrepareOptions::default()).unwrap() else { panic!("{sql} puts") };
+        input.schema().fields().iter().map(|field| field.name.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(names("UPDATE foo SET price = 3 WHERE _id = 1"), ["_valid_from", "_valid_to", "doc", rtdb_sql::PREVIOUS_IID]);
+    assert_eq!(names("INSERT INTO foo (_id, price) VALUES (1, 2)"), ["_valid_from", "_valid_to", "doc"]);
+}
+
+#[test]
 fn update_evaluates_each_set_expression_once_per_row() {
     fn count_calls(relation: &Relation, target: &str) -> usize {
         let mut count = 0;

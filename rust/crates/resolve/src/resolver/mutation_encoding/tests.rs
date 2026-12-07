@@ -723,3 +723,42 @@ async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value
     assert_ne!(placed, keys.table(&orders).of(&EntityId::Integer(1)));
     Ok(())
 }
+
+/// SHARD-v1 §7: an update assigning a placed row another locality value puts the row at the iid its new value keys and
+/// deletes it at the iid it was read at, so the update leaves one row; an update leaving the locality value alone
+/// deletes nothing.
+#[tokio::test]
+async fn an_update_moving_a_placed_row_deletes_it_at_its_old_place() -> Result<()> {
+    use rtdb_value::id::PlacementClass;
+
+    let memory = MemoryBudget::new(1 << 26);
+    let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
+        owned_witness_scope: None, database: "xtdb".into(),
+        storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+        memory: Arc::clone(&memory), query_options: QueryOptions::default(), indexes: Default::default(),
+        cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+        execution_observer: None, tracer: None,
+    };
+    let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let options = SubmitOptions::default();
+    let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(1_000_000) };
+    let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), key, &options, &resolve)?;
+    let orders = TableRef::new("public", "orders");
+    let class = PlacementClass::PlaceBy { column: "customer".into() };
+    tx.writes.buffer.declare_placement(orders.clone(), class.clone())?;
+    tx.sql().execute_sql("INSERT INTO orders (_id, customer, note) VALUES (1, 'acme', 'a'), (2, 'acme', 'b')", None).await?;
+    tx.sql().execute_sql("UPDATE orders SET customer = 'zeta' WHERE _id = 1", None).await?;
+    tx.sql().execute_sql("UPDATE orders SET note = 'c' WHERE _id = 2", None).await?;
+
+    let keys = rtdb_testkit::keys::lineage_keys();
+    let at = |id: i64, customer: &str| keys.table(&orders).at(keys.place_of(&class, &EntityId::String(customer.into())), &EntityId::Integer(id));
+    let staged = tx.writes.buffer.stage()?;
+    let batch = staged.tables()[&orders].batch().unwrap();
+    let events = (0..batch.len()).map(|row| batch.header(row).map(|header| (header.iid, header.op))).collect::<Result<Vec<_>>>()?;
+    let count = |iid: Iid, op: EventOp| events.iter().filter(|event| **event == (iid, op)).count();
+    assert_eq!(count(at(1, "acme"), EventOp::Delete), 1, "the moved row is deleted at its old place: {events:?}");
+    assert_eq!(count(at(1, "zeta"), EventOp::Put), 1, "and put at its new one: {events:?}");
+    assert_eq!(count(at(2, "acme"), EventOp::Delete), 0, "an update keeping the place deletes nothing: {events:?}");
+    assert_eq!(count(at(2, "acme"), EventOp::Put), 2, "{events:?}");
+    Ok(())
+}

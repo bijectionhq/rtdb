@@ -1255,6 +1255,44 @@ mod reclaim_tests {
             "a delete by _id after a put of the same request deletes the row the put placed: {:?}", events[2]);
     }
 
+    /// SHARD-v1 §7: a row assigned another locality value moves, as one transaction that deletes it at its old place and
+    /// puts it at its new one. One transaction keys an `_id` at a second place only so: a delete at another place after
+    /// a put, or a third place, is refused `rtdb.place/locality`.
+    #[tokio::test]
+    async fn a_placed_row_moves_as_a_delete_at_its_old_place_and_a_put_at_its_new_one() {
+        use rtdb_format::data::StoredOperation;
+        use rtdb_value::id::{PLACEMENT_LOCALITY, PlacementClass};
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let class = PlacementClass::PlaceBy { column: "customer".into() };
+        committed(&mut pipeline, &store, Frame::at(1), &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class.clone()) }])).await;
+        committed(&mut pipeline, &store, Frame::at(2), &transact(&[2; 16], vec![
+            Op::Put { table: orders(), rows: vec![order(1, Some("acme"))], if_absent: false },
+        ])).await;
+        let placed = |id: i64, customer: &str| PlacedEntity { id: EntityId::Integer(id), locality: EntityId::String(customer.into()) };
+        let delete = |customer: &str| Op::DeletePlaced { table: orders(), rows: vec![placed(1, customer)], valid: None };
+        let put = |customer: &str| Op::Put { table: orders(), rows: vec![order(1, Some(customer))], if_absent: false };
+
+        let put_then_delete = transact(&[3; 16], vec![put("zeta"), delete("acme")]);
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(3), &put_then_delete).await, PLACEMENT_LOCALITY,
+            "a delete at another place after a put is no move");
+        let third = transact(&[4; 16], vec![delete("acme"), put("zeta"), put("omega")]);
+        assert_eq!(refusal(&mut pipeline, &store, Frame::at(4), &third).await, PLACEMENT_LOCALITY, "a row moves once in a transaction");
+        let moved = transact(&[5; 16], vec![delete("acme"), put("zeta")]);
+        committed(&mut pipeline, &store, Frame::at(5), &moved).await;
+
+        let keys = pipeline.read_head(&moved).unwrap().snapshot.lineage_keys().clone();
+        let at = |customer: &str| keys.table(&orders()).at(keys.place_of(&class, &EntityId::String(customer.into())), &EntityId::Integer(1));
+        let events = placed_events(&pipeline, &store, &moved, &[at("acme"), at("zeta"), at("omega")]).await;
+        let counts = |events: &[StoredOperation]| (
+            events.iter().filter(|operation| matches!(operation, StoredOperation::Delete)).count(),
+            events.iter().filter(|operation| matches!(operation, StoredOperation::Put(_))).count(),
+        );
+        assert_eq!(counts(&events[0]), (1, 1), "the row is deleted at its old place: {:?}", events[0]);
+        assert_eq!(counts(&events[1]), (0, 1), "and put at its new one: {:?}", events[1]);
+        assert!(events[2].is_empty(), "a refused move writes nothing: {:?}", events[2]);
+    }
+
     #[test]
     fn a_timed_frame_reserves_the_position_after_its_own() {
         assert_eq!(Frame::timed(Version(7)).unwrap(), Frame { position: Version(7), terminal: Some(Version(8)), time: None, fallback: None });

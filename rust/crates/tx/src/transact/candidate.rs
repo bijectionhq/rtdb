@@ -2,7 +2,7 @@
 
 use crate::transaction_api::branches_retired;
 use rtdb_format::{CUSTODY_GROUP_COLUMN, protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}};
-use super::db_writer::{ Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
+use super::db_writer::{ Cut, Effect, FoldMeta, FoldMetaEffect, PlacedWrite, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
 use rtdb_fold_persisted::meta::{FoldMetaView, store_rows::store_keys_table, store_rows::store_table};
 use super::*;
@@ -79,7 +79,12 @@ impl Rows for Candidate<'_> {
         let mut count = self.view.count(range, index, at)?;
         for (table, id) in self.own.keys() {
             if *table != range.table { continue; }
-            let before = in_range(&self.view.history(table, id)?);
+            // A row this decision moved to another place was counted at the place it left.
+            let vacated = match self.view.reads.vacated_iid(table, id) {
+                Some(iid) => in_range(&current_generation(&self.meta, table, self.view.reads.history_iid(table, iid)?)),
+                None => false,
+            };
+            let before = vacated || in_range(&self.view.history(table, id)?);
             let after = in_range(&self.history(table, id)?);
             count = match (before, after) {
                 (false, true) => count + 1,
@@ -108,7 +113,8 @@ impl<'a> Candidate<'a> {
     }
 
     /// Keys `id`'s row of a placed `table` at the place of its locality value, which `cells` holds for a put, so that
-    /// every read and write of the row in this decision names that iid. A row of a home table needs nothing.
+    /// every read and write of the row in this decision names that iid; a put after a delete at another place moves the
+    /// row there ([`Reads::note_keyed`]). A row of a home table needs nothing.
     /// Refuses [`rtdb_value::id::PLACEMENT_LOCALITY`] for a delete or erase by id alone of a table placed by another
     /// column: its effect names the row by `_id`, from which staging cannot take the row's place.
     fn key_placed(&self, table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>) -> Result<()> {
@@ -119,7 +125,8 @@ impl<'a> Candidate<'a> {
                 format!("A delete or erase of {table} by _id alone names no locality value")));
         }
         let iid = rtdb_fold_persisted::live::row_iid(self.view.head.snapshot.lineage_keys(), table, &class, id, cells)?;
-        self.view.reads.note_placed(table, id, iid)
+        let write = if cells.is_some() { PlacedWrite::Put } else { PlacedWrite::Other };
+        self.view.reads.note_keyed(table, id, iid, write)
     }
 
     /// Keys the delete of `id`'s row of `table` (SHARD-v1 §7), and returns the iid its effect deletes a row of a table
@@ -138,7 +145,7 @@ impl<'a> Candidate<'a> {
             None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
                 format!("A delete or erase of {table} by _id alone names no locality value")))?,
         };
-        self.view.reads.note_placed(table, id, iid)?;
+        self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;
         Ok(Some(iid))
     }
 

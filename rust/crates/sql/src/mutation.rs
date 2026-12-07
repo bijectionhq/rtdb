@@ -4,9 +4,15 @@ use std::sync::Arc;
 use rtdb_plan::*;
 use {rtdb_value::{error::{Anomaly, Result}, id::Iid, logical::{LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_budget::memory::MemoryBudget};
 
+/// The column of an update's put that holds the iid each row it rewrites was read at. A row of a table placed by a column
+/// is keyed by its locality value as well as its `_id` (SHARD-v1 §7), so an update assigning it another locality value
+/// puts it at another iid, and its writer deletes the row at this one.
+pub const PREVIOUS_IID: &str = "_previous_iid";
+
 #[derive(Clone, Debug)]
 pub enum Mutation {
     /// `input` exposes `_valid_from`, `_valid_to` and a `doc` struct carrying `_id`; the writer derives each row's iid from its `_id`.
+    /// An update's also exposes [`PREVIOUS_IID`], the iid each row it rewrites had.
     Put { table: QualifiedTable, input: Arc<Relation> },
     /// `input` exposes a `doc` struct carrying `_id`, and the `_valid_from` and `_valid_to` every row patches over.
     /// The writer derives each row's iid and merges the documents through `prepare_patch`.
@@ -142,7 +148,7 @@ fn lower(dml: Dml) -> Result<Mutation> {
             let differs = differences.into_iter().reduce(|left, right| Expr::binary(BinaryOp::Or, left, right)).unwrap_or(Expr::Literal(Value::Bool(false)));
             let changed = Arc::new(evaluated.filter(differs)?);
             let updated = Arc::new(changed.project(expressions)?);
-            Mutation::Put { table, input: canonical_put(updated)? }
+            Mutation::Put { table, input: canonical_put_from(updated, true)? }
         }
         Dml::Delete { table, input, .. } => Mutation::Delete { table, input: select(input, &["_iid", "_valid_from", "_valid_to"])? },
         Dml::Erase { table, input } => {
@@ -230,14 +236,21 @@ fn patch_bound(expression: Expr, fallback: i64) -> Expr {
     }
 }
 
-fn canonical_put(input: Arc<Relation>) -> Result<Arc<Relation>> {
+fn canonical_put(input: Arc<Relation>) -> Result<Arc<Relation>> { canonical_put_from(input, false) }
+
+/// The put of `input`'s rows; where `previous`, it also keeps the `_iid` each row was read at as [`PREVIOUS_IID`].
+fn canonical_put_from(input: Arc<Relation>, previous: bool) -> Result<Arc<Relation>> {
     let mut allocator = allocator(&input)?;
     let find = |name: &str| input.schema().fields().iter().find(|field| field.name == name).map(Field::expression);
     let now = Expr::Call { name: "current_timestamp".into(), args: vec![], return_type: instant_type() };
     let from = instant_cast(Expr::Coalesce(vec![find("_valid_from").unwrap_or(Expr::Literal(Value::Null)), now]));
     let to = instant_cast(Expr::Coalesce(vec![find("_valid_to").unwrap_or(Expr::Literal(Value::Null)), timestamp_literal(i64::MAX)]));
     let fields = input.schema().fields().iter().filter(|field| !["_iid", "_valid_from", "_valid_to", "_system_from", "_system_to"].contains(&field.name.as_str())).cloned().collect();
-    let expressions = [("_valid_from", from), ("_valid_to", to), ("doc", Expr::RowCopy(fields))].into_iter()
+    let mut columns = vec![("_valid_from", from), ("_valid_to", to), ("doc", Expr::RowCopy(fields))];
+    if let Some(iid) = find("_iid").filter(|_| previous) {
+        columns.push((PREVIOUS_IID, iid));
+    }
+    let expressions = columns.into_iter()
         .map(|(name, expr)| Ok(NamedExpr { field: allocator.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
     Ok(Arc::new(input.project(expressions)?))
 }

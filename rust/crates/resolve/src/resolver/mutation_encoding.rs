@@ -12,12 +12,40 @@ use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval
 
 use super::{interval, time_value};
 
-/// Stages a SQL put's output in `table`, each row keyed as `rows` keys it (SHARD-v1 §7).
+/// Stages a SQL put's output in `table`, each row keyed as `rows` keys it (SHARD-v1 §7). An update moving a row of a
+/// table placed by a column to another place deletes it at its previous iid first ([`stage_moves`]).
 pub(super) fn stage_put(
     buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, rows: &RowIids, page: &OwnedBatch, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let (page, _iids) = with_put_iids(page, rows, memory)?;
+    if rows.locality_column().is_some() {
+        stage_moves(buffer, table, page.batch())?;
+    }
     stage_put_with_iids(buffer, table, &page, memory)
+}
+
+/// Deletes, over the valid time its put covers, each row an update's put moves: one whose iid, keyed by the locality
+/// value the update assigned it (`_iid`), is not the iid it was read at ([`rtdb_sql::PREVIOUS_IID`]). A row of a table
+/// placed by a column is keyed by its locality value as well as its `_id` (SHARD-v1 §7), so the moved row is a put at
+/// its new place and a delete at its old one, and the update leaves one row. A put that is no update, or moves nothing,
+/// stages no delete.
+fn stage_moves(buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, batch: &RecordBatch) -> Result<()> {
+    let Ok(index) = batch.schema_ref().index_of(rtdb_sql::PREVIOUS_IID) else { return Ok(()) };
+    let previous = OutputColumn::new(batch.schema_ref().field(index), batch.column(index).as_ref())?;
+    let iids = mutation_column(batch, "_iid")?;
+    let from = mutation_column(batch, "_valid_from")?;
+    let to = mutation_column(batch, "_valid_to")?;
+    let system_from = buffer.tx_key().system_time;
+    for row in 0..batch.num_rows() {
+        let iid = previous.iid(row)?;
+        if iid == iids.iid(row)? { continue; }
+        let valid_time = interval(from.time(row, system_from)?, to.time(row, Timestamp::MAX)?)?;
+        buffer.append_to(table, StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from, valid_time,
+            operation: StoredOperation::Delete, recency: None,
+        })?;
+    }
+    Ok(())
 }
 
 pub(in crate::resolver) fn encode_argument_put(

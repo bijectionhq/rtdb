@@ -124,6 +124,25 @@ pub(crate) fn visible(history: &[Version], at: Timestamp) -> Option<&Version> {
     history.iter().find(|version| version.valid.contains(at)).filter(|version| version.cells.is_some())
 }
 
+/// What a decision's write of a placed row does there, which decides whether it may key the row at a second place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlacedWrite {
+    Put,
+    Delete,
+    /// A read, an erase, or any other write.
+    Other,
+}
+
+/// Where a decision keyed one placed row.
+struct PlacedRow {
+    /// The place the row lies at as the decision stands.
+    iid: Iid,
+    /// Whether the decision's last write at `iid` deleted the row there.
+    deleted: bool,
+    /// The place the decision moved the row from, which it deleted the row at.
+    vacated: Option<Iid>,
+}
+
 /// A decision's reads: the prefetched set, and every key it asked for that the set lacks. The
 /// set faults `rtdb/read-set-miss` on a key it never fetched, so each lookup checks first.
 pub(crate) struct Reads<'a> {
@@ -131,8 +150,8 @@ pub(crate) struct Reads<'a> {
     lineage_keys: LineageKeys,
     /// The head's table catalog, whose placement classes say where an entity's row is keyed.
     catalog: Arc<TableCatalog>,
-    /// The iid of each placed row the decision keyed from its locality value, by table and `_id`.
-    placed: RefCell<BTreeMap<(TableRef, EntityId), Iid>>,
+    /// Where the decision keyed each placed row from its locality value, by table and `_id`.
+    placed: RefCell<BTreeMap<(TableRef, EntityId), PlacedRow>>,
     misses: RefCell<BTreeSet<ReadKey>>,
 }
 
@@ -145,21 +164,46 @@ impl<'a> Reads<'a> {
         }
     }
 
-    /// Records that the decision keys `id`'s row of placed `table` at `iid`. Refuses [`PLACEMENT_LOCALITY`] for a
-    /// second iid: one decision writes one `_id` of a table at one place.
+    /// Records that the decision keys `id`'s row of placed `table` at `iid` for a read or a write other than a put or a
+    /// delete: see [`Self::note_keyed`].
     pub(crate) fn note_placed(&self, table: &TableRef, id: &EntityId, iid: Iid) -> Result<()> {
-        let mut placed = self.placed.borrow_mut();
-        match placed.get(&(table.clone(), id.clone())) {
-            Some(held) if *held != iid => Err(Anomaly::incorrect(PLACEMENT_LOCALITY,
-                format!("One transaction writes one _id of {table} at two locality values"))),
-            Some(_) => Ok(()),
-            None => { placed.insert((table.clone(), id.clone()), iid); Ok(()) }
-        }
+        self.note_keyed(table, id, iid, PlacedWrite::Other)
     }
 
-    /// The iid the decision keyed `id`'s row of placed `table` at, if it keyed it.
+    /// Records that the decision keys `id`'s row of placed `table` at `iid` for `write`. One decision writes one `_id` of
+    /// a table at one place, except as a move (SHARD-v1 §7): a put at a second place after the decision's last write
+    /// at the first deleted the row there, which deletes it at its old place and puts it at its new one. Refuses
+    /// [`PLACEMENT_LOCALITY`] any other second iid, and a third.
+    pub(crate) fn note_keyed(&self, table: &TableRef, id: &EntityId, iid: Iid, write: PlacedWrite) -> Result<()> {
+        let mut placed = self.placed.borrow_mut();
+        let Some(row) = placed.get_mut(&(table.clone(), id.clone())) else {
+            placed.insert((table.clone(), id.clone()), PlacedRow { iid, deleted: write == PlacedWrite::Delete, vacated: None });
+            return Ok(());
+        };
+        if row.iid == iid {
+            match write {
+                PlacedWrite::Put => row.deleted = false,
+                PlacedWrite::Delete => row.deleted = true,
+                PlacedWrite::Other => {}
+            }
+            return Ok(());
+        }
+        if write == PlacedWrite::Put && row.deleted && row.vacated.is_none() {
+            *row = PlacedRow { iid, deleted: false, vacated: Some(row.iid) };
+            return Ok(());
+        }
+        Err(Anomaly::incorrect(PLACEMENT_LOCALITY, format!(
+            "One transaction writes one _id of {table} at two locality values, except as a move: a delete at the old one, then a put at the new one")))
+    }
+
+    /// The iid the decision keyed `id`'s row of placed `table` at, if it keyed it: after a move, its new place's.
     pub(crate) fn placed_iid(&self, table: &TableRef, id: &EntityId) -> Option<Iid> {
-        self.placed.borrow().get(&(table.clone(), id.clone())).copied()
+        self.placed.borrow().get(&(table.clone(), id.clone())).map(|row| row.iid)
+    }
+
+    /// The iid `id`'s row of placed `table` was deleted at where the decision moved it to another place.
+    pub(crate) fn vacated_iid(&self, table: &TableRef, id: &EntityId) -> Option<Iid> {
+        self.placed.borrow().get(&(table.clone(), id.clone())).and_then(|row| row.vacated)
     }
 
     /// The iid `id`'s row of `table` is read under: the one the decision keyed it at, else its iid at `Home`, or at
