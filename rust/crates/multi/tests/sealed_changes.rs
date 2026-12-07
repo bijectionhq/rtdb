@@ -504,7 +504,8 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
 async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows() {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-    use rtdb_identity::capability::RowDueTicket;
+    use rtdb_adapter_server::row_due::RowDueStatement;
+    use rtdb_identity::{capability::Attestation, signed::Signed};
     use rtdb_log::deadline::{RowDeadlineRoots, row::{Edit, Slots}};
     use rtdb_store::directory::registers::terminal::TerminalCause;
     use rtdb_testkit::TestHostClock;
@@ -582,8 +583,10 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let pending = &open.dues[0];
     assert_eq!(pending.event_id.as_ref(), fired_event.as_bytes());
     assert_eq!(pending.address.as_ref().unwrap().row_key.as_ref(), b"seat");
-    let ticket: RowDueTicket = serde_json::from_slice(&pending.ticket).unwrap();
-    assert!(ticket.verifies(&signer.root(), &ticket.claims, Timestamp(ticket.expires_at_micros - 1)));
+    let ticket = Signed::<Attestation<RowDueStatement>>::from_bytes(&pending.ticket).unwrap();
+    let statement = ticket.verify_at(&signer.root(), Timestamp(100)).unwrap().statement;
+    assert_eq!(&statement.event_id, fired_event.as_bytes());
+    assert_eq!(statement.row_key, b"seat");
 
     let parked = log.head().await.unwrap();
     let through = parked.value.recorded();

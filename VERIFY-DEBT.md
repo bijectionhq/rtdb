@@ -2336,3 +2336,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - SHARD-v1 §9 step 3 (lane verify-shard2), `fix(writer,shard): a successor folds a Place its head already holds once`. Built and run: `cargo test --locked -p rtdb-writer --lib n_shards_write_their_own_places` n2 and n4 pass; they failed at topology.rs:404 without the guard. N = 1 unchanged: no `Place` global record exists at N = 1.
 - Per commit: `refactor(acceptance): delete classic-kafka-s3.sh and import sqlite-test corpus` (hx-exit, Pass H X11 & §3.5). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh`.
 - Per commit: `tidy(columnar): rename legacy FundedColumn build outcome enum to ColumnBuildOutcome` (gx-budget). Built: no. From `rust/`, run `cargo check --locked -p rtdb-columnar -p rtdb-format --all-targets`.
+
+- Per commit: `fix(trust): sign row deadlines as canonical COSE attestations` (mx-trust, M §3.2 and §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity --lib signed::tests` and `cargo test --locked -p rtdb-adapter-server --lib row_due_attestation_binds_the_statement_expiry_and_activation`.

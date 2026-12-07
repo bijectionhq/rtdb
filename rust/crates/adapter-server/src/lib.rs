@@ -3,6 +3,7 @@
 pub mod heads;
 pub mod lifecycle;
 pub mod protocol;
+pub mod row_due;
 
 mod adapter;
 

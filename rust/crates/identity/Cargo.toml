@@ -18,6 +18,7 @@ aws = [
 ]
 
 [dependencies]
+minicbor = { version = "=2.3.1", features = ["alloc"] }
 aws-lc-rs = "=1.19.0"
 rtdb-budget.workspace = true
 rtdb-log.workspace = true

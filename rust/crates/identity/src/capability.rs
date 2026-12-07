@@ -5,7 +5,7 @@ use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
-use crate::{PublicKey, SignatureAlgorithm, Signer};
+use crate::{PublicKey, SignatureAlgorithm, Signer, signed::{Signable, Signed}};
 
 use {rtdb_value::timestamp::Timestamp, rtdb_log::feed_key::FeedInterval};
 
@@ -428,43 +428,61 @@ impl Chain {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RowDueClaims {
-    pub cell: String,
-    pub pool: String,
-    pub database: [u8; 16],
-    pub writer_epoch: u64,
-    pub table: rtdb_value::id::TableRef,
-    pub row_key: Vec<u8>,
-    pub purpose: String,
-    pub at_micros: i64,
-    pub fired_at_micros: i64,
-    pub event_id: [u8; 16],
-    pub edit_generation: [u8; 16],
-    pub certificate: Option<[u8; 32]>,
+pub trait Attestable: Sized {
+    const DOMAIN: &'static str;
+    const MAX_PAYLOAD_BYTES: usize;
+
+    fn encode_cbor(&self) -> Vec<u8>;
+    fn decode_cbor(bytes: &[u8]) -> Option<Self>;
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RowDueTicket {
-    pub claims: RowDueClaims,
-    pub root_version: u64,
-    pub expires_at_micros: i64,
-    pub signature: Vec<u8>,
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Attestation<S> {
+    pub activation: u64,
+    pub expires_at: Timestamp,
+    pub statement: S,
 }
 
-impl RowDueTicket {
-    fn signing_bytes(&self) -> Option<Vec<u8>> {
-        let mut bytes = b"rtdb.adapter.v1/row-due-ticket\0".to_vec();
-        serde_json::to_writer(&mut bytes, &(&self.claims, self.root_version, self.expires_at_micros)).ok()?;
-        Some(bytes)
+impl<S: Attestable> Signable for Attestation<S> {
+    const DOMAIN: &'static str = S::DOMAIN;
+    const MAX_PAYLOAD_BYTES: usize = S::MAX_PAYLOAD_BYTES.saturating_add(32);
+
+    fn encode_cbor(&self) -> Vec<u8> {
+        let mut buffer = minicbor::Encoder::new(Vec::new());
+        buffer.array(3).and_then(|b| b.u64(self.activation)?.i64(self.expires_at.0)?.bytes(&self.statement.encode_cbor()))
+            .expect("Vec write");
+        buffer.into_writer()
     }
 
-    pub fn verifies(&self, root: &Root, claims: &RowDueClaims, now: Timestamp) -> bool {
-        self.claims == *claims && self.root_version == root.version && now.0 < self.expires_at_micros
-            && matches!(&root.definition.rule, RootRule::Single { key } if key.algorithm() == SignatureAlgorithm::Ed25519
-                && self.signing_bytes().is_some_and(|bytes| key.verify_der_signature(&bytes, &self.signature)))
+    fn decode_cbor(bytes: &[u8]) -> Option<Self> {
+        let mut decoder = minicbor::Decoder::new(bytes);
+        if decoder.array().ok()? != Some(3) {
+            return None;
+        }
+        let activation = decoder.u64().ok()?;
+        let expires_at = Timestamp(decoder.i64().ok()?);
+        let encoded = decoder.bytes().ok()?;
+        if encoded.len() > S::MAX_PAYLOAD_BYTES || decoder.position() != bytes.len() {
+            return None;
+        }
+        let statement = S::decode_cbor(encoded)?;
+        Some(Self { activation, expires_at, statement })
+    }
+}
+
+impl<S: Attestable> Signed<Attestation<S>> {
+    pub fn verify_at(&self, root: &Root, now: Timestamp) -> rtdb_value::error::Result<Attestation<S>> {
+        let RootRule::Single { key } = &root.definition.rule else {
+            return Err(crate::signed::invalid());
+        };
+        if key.algorithm() != SignatureAlgorithm::Ed25519 {
+            return Err(crate::signed::invalid());
+        }
+        let attestation = self.verify(key)?;
+        if attestation.activation != root.version || now >= attestation.expires_at {
+            return Err(crate::signed::invalid());
+        }
+        Ok(attestation)
     }
 }
 
@@ -491,12 +509,9 @@ impl DueSigner {
         }}
     }
 
-    pub fn issue_row_due(&self, claims: RowDueClaims, now: Timestamp) -> Option<RowDueTicket> {
-        let mut ticket = RowDueTicket {
-            claims, root_version: self.version, expires_at_micros: now.0.checked_add(DUE_TICKET_MICROS)?, signature: Vec::new(),
-        };
-        ticket.signature = self.key.sign(&ticket.signing_bytes()?).as_ref().to_vec();
-        Some(ticket)
+    pub fn attest<S: Attestable>(&self, statement: S, now: Timestamp) -> Option<Signed<Attestation<S>>> {
+        let expires_at = Timestamp(now.0.checked_add(DUE_TICKET_MICROS)?);
+        Signed::sign(&Attestation { activation: self.version, expires_at, statement }, self).ok()
     }
 
     pub fn issue(&self, cell: &str, pool: &str, database_id: [u8; 16], certificate: [u8; 32], now: Timestamp) -> Option<Chain> {
@@ -517,6 +532,11 @@ impl DueSigner {
 impl Signer for DueSigner {
     fn sign(&self, message: &[u8]) -> rtdb_value::error::Result<Vec<u8>> {
         Ok(self.key.sign(message).as_ref().to_vec())
+    }
+
+    fn sign_cose(&self, message: &[u8]) -> rtdb_value::error::Result<[u8; 64]> {
+        self.key.sign(message).as_ref().try_into()
+            .map_err(|_| rtdb_value::error::Anomaly::fault("rtdb.identity/sign", "Could not produce a COSE signature"))
     }
 
     fn public_key(&self) -> &PublicKey {

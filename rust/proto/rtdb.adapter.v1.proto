@@ -201,6 +201,7 @@ message RowDueEvent {
   RowDeadlineAddress address = 2;
   bytes event_id = 4;
   bytes edit_generation = 5;
+  // COSE_Sign1 over the deterministic CBOR row-deadline attestation.
   bytes ticket = 6;
   optional uint64 sequence = 8;
   optional string range_shard = 9;

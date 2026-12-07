@@ -1,14 +1,13 @@
 use prost::Message;
 use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, PendingRowSelection, SealedChangesError};
 use rtdb_fold_persisted::row_deadlines::{FiredPosition, FiredRow};
-use rtdb_identity::capability::RowDueClaims;
 use rtdb_session::feeds::ExpiredRestore;
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::adapter::{cursor_expired, sealed_exactly};
-use crate::protocol::PendingRowDuesResponse;
+use crate::{protocol::PendingRowDuesResponse, row_due::RowDueStatement};
 
 use super::*;
 
@@ -18,25 +17,25 @@ impl pool_watch::PoolWatch {
         row: FiredRow, feed_position: Option<(&str, u64)>,
     ) -> Reply<proto::RowDueEvent> {
         let armed = row.slot.armed;
-        let claims = RowDueClaims {
+        let statement = RowDueStatement {
             cell: node.access.cell().into(), pool: self.serving_pool().to_owned(), database: *database.as_bytes(), writer_epoch,
             table: row.row.table, row_key: row.row.row_key, purpose: row.role, at_micros: armed.at_micros,
             fired_at_micros: row.slot.fired_at_micros, event_id: *armed.event_id.as_bytes(),
             edit_generation: *armed.event_id.as_bytes(),
             certificate: principal.workload_grant().and_then(VerifiedWorkloadGrant::client_certificate),
         };
-        let ticket = self.sign_row_due(claims.clone()).await?;
+        let ticket = self.sign_row_due(statement.clone()).await?;
         Ok(proto::RowDueEvent {
             scope: Some(proto::ServingScope::placed(
                 proto::ScopeRef { database_id: Bytes::copy_from_slice(database.as_bytes()), writer_epoch },
-                &claims.pool, &claims.cell,
+                &statement.pool, &statement.cell,
             )),
             address: Some(proto::RowDeadlineAddress {
-                table: Some(proto::Table { schema: claims.table.schema, name: claims.table.table }),
-                row_key: claims.row_key.into(), purpose: claims.purpose,
+                table: Some(proto::Table { schema: statement.table.schema, name: statement.table.table }),
+                row_key: statement.row_key.into(), purpose: statement.purpose,
             }),
-            at_micros: claims.at_micros, fired_at_micros: claims.fired_at_micros,
-            event_id: Bytes::copy_from_slice(&claims.event_id), edit_generation: Bytes::copy_from_slice(&claims.edit_generation),
+            at_micros: statement.at_micros, fired_at_micros: statement.fired_at_micros,
+            event_id: Bytes::copy_from_slice(&statement.event_id), edit_generation: Bytes::copy_from_slice(&statement.edit_generation),
             ticket, sequence: feed_position.map(|(_, sequence)| sequence), range_shard: feed_position.map(|(shard, _)| shard.to_owned()),
         })
     }

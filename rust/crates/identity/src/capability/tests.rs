@@ -188,7 +188,7 @@ fn signs_p256_links_with_der_signatures() {
     use aws_lc_rs::{rand::SystemRandom, signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair}};
     let random = SystemRandom::new();
     let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &random).unwrap();
-    let signer = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &random).unwrap();
+    let signer = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref()).unwrap();
     let key = PublicKey::from_raw(SignatureAlgorithm::EcdsaP256Sha256, signer.public_key().as_ref()).unwrap();
     let root = root(RootRule::Single { key }, Scope::Pool);
     let mut chain = chain(vec![link(interval(), 100, None, Some(CERT))]);
@@ -227,35 +227,6 @@ fn rotation_replaces_only_the_named_root_at_the_next_version_and_kills_its_grant
     renewed.root_version = 2;
     renewed.links[0].signatures = vec![sign(&key(6), None, &renewed.signing_bytes(0).unwrap())];
     assert!(renewed.admit(&next.roots["custodian"], target, CERT, Timestamp(20)).is_some());
-}
-
-#[test]
-fn a_row_due_ticket_covers_its_exact_address_firing_and_generation() {
-    let signer = DueSigner::new(1, &[5; 32]);
-    let claims = RowDueClaims {
-        cell: "cell".into(), pool: "pool".into(), database: [1; 16], writer_epoch: 7,
-        table: rtdb_value::id::TableRef::new("public", "seats"), row_key: b"seat".to_vec(),
-        purpose: "expire".into(), at_micros: 100_000, fired_at_micros: 110_000,
-        event_id: [2; 16], edit_generation: [3; 16], certificate: Some([4; 32]),
-    };
-    let ticket = signer.issue_row_due(claims.clone(), Timestamp(1)).unwrap();
-    let root = signer.root();
-    assert!(ticket.verifies(&root, &claims, Timestamp(2)));
-    for changed in [
-        RowDueClaims { database: [9; 16], ..claims.clone() },
-        RowDueClaims { writer_epoch: 8, ..claims.clone() },
-        RowDueClaims { row_key: b"other".to_vec(), ..claims.clone() },
-        RowDueClaims { purpose: "different".into(), ..claims.clone() },
-        RowDueClaims { at_micros: 100_001, ..claims.clone() },
-        RowDueClaims { fired_at_micros: 110_001, ..claims.clone() },
-        RowDueClaims { event_id: [9; 16], ..claims.clone() },
-        RowDueClaims { edit_generation: [9; 16], ..claims.clone() },
-        RowDueClaims { certificate: Some([9; 32]), ..claims.clone() },
-    ] {
-        let forged = RowDueTicket { claims: changed.clone(), ..ticket.clone() };
-        assert!(!forged.verifies(&root, &changed, Timestamp(2)));
-    }
-    assert!(!ticket.verifies(&root, &claims, Timestamp(1 + DUE_TICKET_MICROS)));
 }
 
 #[test]

@@ -4,7 +4,7 @@ use super::{CapabilityRoots, ROOT_SET_REFRESH, VerifiedWorkloadGrant};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
     rtdb_budget::runtime::HostClock,
-    rtdb_identity::capability::{Chain, DueSigner, GrantRootRotations, GrantRootSource, RootSet, RowDueClaims, RowDueTicket},
+    rtdb_identity::{capability::{Attestable, Attestation, Chain, DueSigner, GrantRootRotations, GrantRootSource, RootSet}, signed::Signed},
 };
 use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
@@ -58,11 +58,11 @@ impl<S: GrantRootSource> RootFollower<S> {
         self.sign_due(|signer| signer.issue(cell, pool, database, certificate, now)).await
     }
 
-    pub async fn issue_row_due(&self, claims: RowDueClaims, now: Timestamp) -> Result<RowDueTicket> {
+    pub async fn attest<S: Attestable + Send>(&self, statement: S, now: Timestamp) -> Result<Signed<Attestation<S>>> {
         if self.version() == 0 {
             tokio::time::timeout(READ_TIMEOUT, self.refresh(Some(1))).await.map_err(|_| unavailable())??;
         }
-        self.sign_due(|signer| signer.issue_row_due(claims, now)).await
+        self.sign_due(|signer| signer.attest(statement, now)).await
     }
 
     async fn sign_due<T>(&self, sign: impl FnOnce(&DueSigner) -> Option<T> + Send) -> Result<T> {

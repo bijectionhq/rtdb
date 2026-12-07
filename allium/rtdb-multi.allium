@@ -1916,6 +1916,8 @@ rule FireRowDeadlineSlot {
     when: RowDeadlineFiringRequested(database, row, role, event_id)
     requires: CurrentArmedRowDeadline(database, row, role, event_id) and DeadlineWitnessed(database, row, role)
     ensures: RowDeadlineFiredPending(database, row, role, event_id) and RowDueNoticePublished(database, event_id)
+    -- The wire notice carries a COSE_Sign1 attestation of the row-deadline statement.
+    -- The attestation binds the pool signing key activation and an exclusive expiry.
 }
 
 rule ReadPendingRowDeadlines {

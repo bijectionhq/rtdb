@@ -27,6 +27,7 @@ mod node;
 mod port;
 mod renewal;
 mod sign;
+pub mod signed;
 mod subject;
 mod trust;
 

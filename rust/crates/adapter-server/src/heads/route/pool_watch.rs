@@ -6,7 +6,7 @@ use logkeeper_contract::{
 };
 use prost::Message;
 
-use crate::protocol::seal_evidence::decode;
+use crate::{protocol::seal_evidence::decode, row_due::RowDueStatement};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_watch::{ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatchEntry, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
 use rtdb_auth::{CapabilityAdmission, Clock, VerifiedWorkloadGrant, grant_follower::RootFollower};
@@ -105,11 +105,9 @@ impl NodeHeads {
 }
 
 impl PoolWatch {
-    pub(super) async fn sign_row_due(&self, claims: rtdb_identity::capability::RowDueClaims)
-        -> Reply<Bytes>
-    {
-        let ticket = self.roots.issue_row_due(claims, (&self.clock).now()).await.map_err(|error| refusal(&error))?;
-        serde_json::to_vec(&ticket).map(Bytes::from).map_err(|_| incomplete())
+    pub(super) async fn sign_row_due(&self, statement: RowDueStatement) -> Reply<Bytes> {
+        let ticket = self.roots.attest(statement, (&self.clock).now()).await.map_err(|error| refusal(&error))?;
+        Ok(Bytes::from(ticket.into_bytes()))
     }
 
     pub(super) async fn position(

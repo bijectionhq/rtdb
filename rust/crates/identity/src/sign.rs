@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use aws_lc_rs::signature::{self, UnparsedPublicKey, VerificationAlgorithm};
+use aws_lc_rs::{rand::SystemRandom, signature::{self, EcdsaKeyPair, UnparsedPublicKey, VerificationAlgorithm}};
 use rcgen::SigningKey;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rustls::pki_types::CertificateDer;
@@ -87,6 +87,14 @@ impl PublicKey {
         Sha256::digest(self.spki()).into()
     }
 
+    pub(crate) fn verify_cose_signature(&self, message: &[u8], signature: &[u8; 64]) -> bool {
+        let algorithm: &dyn VerificationAlgorithm = match self.algorithm {
+            SignatureAlgorithm::EcdsaP256Sha256 => &signature::ECDSA_P256_SHA256_FIXED,
+            SignatureAlgorithm::Ed25519 => &signature::ED25519,
+        };
+        UnparsedPublicKey::new(algorithm, self.spki()).verify(message, signature).is_ok()
+    }
+
     pub(crate) fn verify_der_signature(&self, message: &[u8], signature: &[u8]) -> bool {
         UnparsedPublicKey::new(self.algorithm.der_signature(), self.spki())
             .verify(message, signature)
@@ -96,6 +104,7 @@ impl PublicKey {
 
 pub trait Signer: Send + Sync {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>>;
+    fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]>;
     fn public_key(&self) -> &PublicKey;
 
     fn key_digest(&self) -> KeyDigest {
@@ -119,6 +128,21 @@ pub(crate) struct KeySigner {
 impl Signer for KeySigner {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
         self.pair.sign(message).map_err(|error| Anomaly::fault("rtdb.identity/sign", error.to_string()))
+    }
+
+    fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
+        let refused = |_| Anomaly::fault("rtdb.identity/sign", "Could not produce a COSE signature");
+        match self.algorithm() {
+            SignatureAlgorithm::Ed25519 => self.sign(message)?.as_slice().try_into().map_err(refused),
+            SignatureAlgorithm::EcdsaP256Sha256 => {
+                let rng = SystemRandom::new();
+                let key = EcdsaKeyPair::from_pkcs8(
+                    &signature::ECDSA_P256_SHA256_FIXED_SIGNING, self.pair.serialized_der(),
+                ).map_err(|_| Anomaly::fault("rtdb.identity/sign", "Could not load the process signing key"))?;
+                let signature = key.sign(&rng, message).map_err(|_| Anomaly::fault("rtdb.identity/sign", "Could not produce a COSE signature"))?;
+                signature.as_ref().try_into().map_err(refused)
+            }
+        }
     }
 
     fn public_key(&self) -> &PublicKey {
