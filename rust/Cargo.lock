@@ -5335,6 +5335,7 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-session",
+ "rtdb-sql-syntax",
  "rtdb-text",
  "rtdb-value",
  "serde_json",
@@ -6668,6 +6669,14 @@ dependencies = [
  "stacker",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "rtdb-sql-syntax"
+version = "0.1.0"
+dependencies = [
+ "rtdb-budget",
+ "rtdb-value",
 ]
 
 [[package]]

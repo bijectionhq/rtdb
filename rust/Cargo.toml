@@ -59,6 +59,7 @@ rtdb-query-operators = { path = "crates/query-operators" }
 rtdb-query-scan = { path = "crates/query-scan" }
 rtdb-xtql = { path = "crates/xtql" }
 rtdb-sql = { path = "crates/sql" }
+rtdb-sql-syntax = { path = "crates/sql-syntax" }
 rtdb-tx = { path = "crates/tx" }
 rtdb-resolve = { path = "crates/resolve" }
 rtdb-maintenance = { path = "crates/maintenance" }
