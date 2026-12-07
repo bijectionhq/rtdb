@@ -1824,7 +1824,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - status (C3-Verus): blocked: source (pure-step files receipt_step.rs, renew_step.rs and snapshot_step.rs routed)
 - context (C3-concurrent, RT-B 2026-12-07): Verus contracts on `admit_receipt_step` and `finish_receipt_step` are not written. An RTDB Verus area includes its source file whole through `#[path]` (as `replica_admission` includes `fold-core/src/kafka.rs`); `lifecycle/desk.rs` imports `async_trait`, `sha2`, `rtdb_store` and `crate::records`, and the steps take `ReceiptRecord` and `LifecycleOutcome` (`Vec<u8>`, `Pool`, `Db`, serde) and compare `[u8; 32]`. Contracts need the two steps in a self-contained module (for example `lifecycle/receipt_step.rs`, generic over the outcome and taking the fingerprint match as a `bool`), a product-source move this lane may not make. `admitStep` and `finishStep` in `RTDB.Cell.ReceiptRace` state the contracts the Verus area should carry once they move.
 - finding (C3-concurrent, RT-B 2026-12-07): `ControlRecords::delete_unfinished_receipt` reads the receipt and then deletes it unconditionally (`reg.delete`). Between the read and the delete another caller that confirmed before the watermark advance can finish the receipt, and the delete then removes a finished receipt that caller answered from; a third in-flight caller can then finish a receipt recreated by a later begin and answer a different outcome. `Controls.an_unguarded_cleanup_removes_an_answered_receipt` reaches this. The model takes the cleanup as one conditional step; the code would match with `delete_tagged(&reg_key, &existing.tag)` (it exists in `rtdb_store::register`). Routed to source; the laws stand for the conditional delete.
-- note: (coordinator 2026-12-07) the unconditional `delete_unfinished_receipt` defect is routed to source (fix: `delete_tagged`).
+- note: fixed in 012bcbc700; the ReceiptRace laws now hold of the source.
 
 ## Pass C4 — `MembershipAgent` and `PoolMembership`
 
@@ -1840,7 +1840,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - status (C4-Verus): blocked: source (pure-step files receipt_step.rs, renew_step.rs and snapshot_step.rs routed)
 - context: (RT-A 2026-12-07, Verus half of C4-rejoin) the extracted pure steps cannot take in-place Verus contracts where they are: `plan_renew`/`renew_step` sit in `membership/agent.rs` beside `async_trait`, `parking_lot`, `tokio_util` and `rtdb_store` imports, and `should_install_snapshot`/`is_snapshot_fresh`/`lookup_by_*` in `membership/pool.rs` beside `parking_lot` and `crate::records`; every Verus area mounts a dependency-free file by `#[path]` (`limit_bounds.rs`, `*_step.rs`). Recommendation: move the pure steps to `membership/renew_step.rs` and `membership/snapshot_step.rs` (the lookups over a generic member slice, `MemberRecord` stays outside), then the contracts go there under a `membership` area. Not written until that source move lands.
 - finding: (RT-A 2026-12-07) `renew_once` takes any present record after a conflict as foreign (`Ok(Some(_foreign))`) without comparing it with its own node and role. If a renewal's CAS applies but its reply is lost (`TransportError`, state keeps the old tag), the next renewal conflicts against the agent's own newer record, reads it present, and displaces itself: the node parks every database and exits fatally. The model states the rule as the source has it (`classify` reads `present` as foreign); the defect is in the source rule. Suggest: a readback whose record names this node (and its incarnation) is adopted as the observed tag instead of displacing.
-- note: (coordinator 2026-12-07) the self-displacement-on-lost-reply defect is routed to source.
+- note: fixed in be1c9003b7.
+- status (C4-own-adoption): written (pending sha) (`RTDB.Cell.Membership`: `Readback.own`/`Outcome.conflictOwn` model the readback of this process's own record (same node and instance) and its adoption; laws `a_lost_cas_reply_never_displaces`, `an_own_record_read_after_a_conflict_displaces_only_after_a_foreign_reread`, `an_adopted_own_record_is_observed_and_never_displaces`, `an_unexpired_own_record_is_adopted_live`; control `a_lost_reply_read_as_foreign_displaces_its_own_agent` (the pre-fix rule); `a_foreign_outcome_is_a_present_record_read_after_a_conflict` now requires a foreign readback or reread).
 
 ## Pass C5 — `PoolFeed` LKVIEW-v1 cursors
 
@@ -1854,7 +1855,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C6 — writer takeover laws replacing `RTDBTakeover` and `RTDBTakeoverReceipts`
 
-- status: written d2700058c7
+- status: written 314d11cdc2
 - split from: Pass C1 retirement ruling (coordinator 2026-12-07); format under Pass C.
 - obligation: Lean laws for writer takeover (guards, stamps, leases, Kafka progress, receipt slots) replacing RTDBTakeover and RTDBTakeoverReceipts. The commit landing them deletes those TLA modules and removes them from the RTDB.tla composition.
 - sources: the TLA modules `RTDBTakeover` and `RTDBTakeoverReceipts` themselves, plus /Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/C-control-plane/RECONCILED.md (the path in the Pass C format note).
