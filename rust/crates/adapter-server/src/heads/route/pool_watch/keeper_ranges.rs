@@ -248,4 +248,42 @@ mod tests {
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].interval, range(b"a", b"q"));
     }
+
+    #[tokio::test]
+    async fn pool_watch_reply_round_trips_one_owner_cursor_per_range() {
+        let scope = scope();
+        let selection = [range(b"a", b"z")];
+        let left = range(b"a", b"m");
+        let right = range(b"m", b"z");
+        let left_cursor = cursor(&left, 2, 20);
+        let right_cursor = OwnerCursor { owner: KeeperId(31), generation: 51, ..cursor(&right, 2, 8) };
+        let directory = Routes(AdvanceRouting {
+            view: 3,
+            routes: [&right_cursor, &left_cursor].into_iter().map(|cursor| OwnerRoute {
+                stream: cursor.stream.clone(),
+                owners: vec![cursor.owner],
+                active: true,
+            }).collect(),
+        });
+        let reply = proto::PoolWatchPage {
+            position: Some(proto::PoolWatchPosition {
+                cell: scope.cell.as_str().into(),
+                pool: scope.pool.as_str().into(),
+                intervals: selection.iter().map(wire_interval).collect(),
+                keeper_streams: vec![wire_cursor(&left, &left_cursor, &[]), wire_cursor(&right, &right_cursor, &[])],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let saved = proto::PoolWatchPage::decode(reply.encode_to_vec().as_slice()).unwrap().position.unwrap();
+        crate::protocol::pool_watch_position(scope.pool.as_str(), &saved).unwrap();
+        let (view, resumed) = queries(&directory, &scope, &selection, &saved.keeper_streams).await.unwrap();
+        assert_eq!(view, 3);
+        assert_eq!(resumed.len(), 2);
+        for (resumed, expected) in resumed.into_iter().zip([left_cursor, right_cursor]) {
+            assert_eq!(resumed.route.stream, expected.stream);
+            assert_eq!(resumed.route.owners, vec![expected.owner]);
+            assert_eq!(resumed.cursor, Some(expected));
+        }
+    }
 }
