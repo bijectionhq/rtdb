@@ -5,9 +5,6 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[features]
-checkpoint-bench = []
-
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }

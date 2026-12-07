@@ -8,7 +8,6 @@ publish.workspace = true
 
 [features]
 default = ["search"]
-checkpoint-bench = ["rtdb-host/checkpoint-bench"]
 search = []
 fts-experiments = ["search", "rtdb-search/experiments"]
 

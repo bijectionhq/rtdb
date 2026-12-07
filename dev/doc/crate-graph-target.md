@@ -246,10 +246,11 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 10. Roots
 
-**Crates.** `rtdb-conformance`, `rtdb-e2e`, `rtdb-ffi`, `rtdb-filesystem-observer`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-multi`, `rtdb-node`, `rtdb-simulation`, `rtdb-source-import`, `rtdb-testkit`.
+**Crates.** `rtdb-cloud-identity`, `rtdb-conformance`, `rtdb-e2e`, `rtdb-ffi`, `rtdb-filesystem-observer`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-multi`, `rtdb-node`, `rtdb-simulation`, `rtdb-source-import`, `rtdb-testkit`.
 
 **Owns.** Roots wire parts together and own no library logic.
 
+- `rtdb-cloud-identity` implements production cloud credential sources (AWS default chain, Azure managed identity and workload federation, GCP ADC, static) and developer token-file sources for `rtdb-s3`, `rtdb-gcs` and `rtdb-azure`.
 - `rtdb-conformance` assembles reference and placed nodes for conformance comparisons.
 - `rtdb-e2e` exercises deployed processes and providers through end-to-end scenarios.
 - `rtdb-ffi` starts an embedded node and binds its runtime to the C ABI.
@@ -272,6 +273,7 @@ The only incoming edges to other Roots are the exceptions below.
 `rtdb-metrics` uses Foundation to implement observation ports.
 
 - `rtdb-multi`, `rtdb-ffi`, `rtdb-filesystem-observer` and `rtdb-conformance` may use `rtdb-host` for shared process startup and teardown.
+- `rtdb-host` may use `rtdb-cloud-identity` to wire cloud credential ports into provider leaves.
 - Roots may use `rtdb-metrics` to install or inspect the concrete observation implementation.
 - The `rtdb-node`, `rtdb-conformance` and `rtdb-e2e` test harnesses may use other Roots through dev-dependencies to exercise real assembly.
 

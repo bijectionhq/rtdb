@@ -1,0 +1,39 @@
+//! Azure Blob leaf credential port (Pass L §3.5, Decision 36r).
+//!
+//! The Azure adapter holds no identity logic, reads no environment, runs no process, and contacts no IMDS.
+//! Implementations live in root-only `rtdb-cloud-identity`.
+
+use async_trait::async_trait;
+use rtdb_effects::WallTime;
+use rtdb_value::error::Result;
+
+/// Authentication material accepted by Azure Blob Storage.
+#[derive(Clone, PartialEq, Eq)]
+pub enum AzureAuth {
+    SharedKey { account: String, key: String },
+    BearerToken(String),
+}
+
+impl std::fmt::Debug for AzureAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SharedKey { account, .. } => {
+                f.debug_struct("SharedKey").field("account", account).field("key", &"[redacted]").finish()
+            }
+            Self::BearerToken(_) => f.write_str("BearerToken([redacted])"),
+        }
+    }
+}
+
+/// Resolved Azure credentials handed to the Azure leaf through [`AzureCredentialPort`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AzureCredential {
+    pub auth: AzureAuth,
+    pub expires_at: Option<WallTime>,
+}
+
+/// Passive credential port consumed by `rtdb-azure`.
+#[async_trait]
+pub trait AzureCredentialPort: Send + Sync {
+    async fn credential(&self) -> Result<AzureCredential>;
+}

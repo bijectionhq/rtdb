@@ -8,7 +8,6 @@ publish.workspace = true
 
 [features]
 default = []
-checkpoint-bench = []
 
 [dependencies]
 rtdb-budget.workspace = true

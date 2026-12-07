@@ -1,16 +1,12 @@
 mod connection;
 mod copy;
 mod credential;
+pub mod credential_port;
 mod fork_upload;
-mod managed;
-mod managed_error;
-mod powershell;
-mod process;
 mod retirement;
 
 use std::sync::Arc;
-use std::time::Duration;
-use object_store::{ClientOptions, StaticCredentialProvider, azure::{AzureAuthorizer, AzureCredentialProvider, MicrosoftAzure, MicrosoftAzureBuilder}, client::{HttpConnector, HttpRequest, HttpRequestBody, ReqwestConnector}};
+use object_store::{StaticCredentialProvider, azure::{AzureCredentialProvider, MicrosoftAzureBuilder}};
 use rtdb_unit_store::layout::StorageRoot;
 use rtdb_unit_store::{IoRegion, ObjectStore};
 use rtdb_unit_store::remote::RemoteStore;
@@ -70,30 +66,30 @@ impl AzureConfig {
         ObjectKey::new(StorageRoot::under_prefix(self.prefix.as_deref(), storage_root.as_str())).map_err(Anomaly::from)
     }
 
-    /// Creates the container if absent and appends `storage_root` to the configured prefix.
-    /// `storage_root` must already contain the storage version and epoch.
-    /// Default credential commands may occupy the caller's thread for up to 30 seconds per attempted provider.
-    /// The owner closes and joins `io` after store consumers finish and before shutting down the runtime.
+    /// Opens an existing Azure Blob container under `storage_root` using host-supplied credentials.
+    /// Container creation is a host provisioning command, never performed during open (Pass L §3.1, I01-38).
+    /// Reads no environment, runs no subprocess, and contacts no IMDS.
     pub async fn open(
         &self,
         storage_root: &ObjectKey,
         remotes: &dyn AzureCredentialResolver,
+        credentials_port: Option<Arc<dyn credential_port::AzureCredentialPort>>,
         io: Arc<IoRegion>,
     ) -> Result<Arc<dyn ObjectStore>> {
         if self.storage_account.is_empty() || self.container.is_empty() { return Err(invalid("Azure requires an account and container")); }
         let prefix = self.object_prefix(storage_root)?;
         let credentials = self.resolve_credentials(remotes)?;
         let connection = connection::resolve(self, credentials)?;
-        let credentials: AzureCredentialProvider = match connection.credential {
-            Some(credential) => Arc::new(StaticCredentialProvider::new(credential)),
-            None => Arc::new(credential::CredentialBridge::new(self.user_managed_identity_client_id.as_deref(), Arc::clone(&io))?),
+        let credentials: AzureCredentialProvider = match (connection.credential, credentials_port) {
+            (Some(credential), _) => Arc::new(StaticCredentialProvider::new(credential)),
+            (None, Some(port)) => Arc::new(credential::PortBridge::new(port)),
+            (None, None) => return Err(invalid("Azure open requires either static credentials or a host-supplied AzureCredentialPort")),
         };
         let connector = copy::CopyConnector::new(connection.account.clone(), Arc::clone(&credentials));
-        let builder = MicrosoftAzureBuilder::from_env().with_account(&connection.account).with_container_name(&self.container)
+        let builder = MicrosoftAzureBuilder::new().with_account(&connection.account).with_container_name(&self.container)
             .with_use_emulator(false).with_skip_signature(false).with_endpoint(connection.endpoint.to_string()).with_allow_http(connection.endpoint.scheme() == "http")
             .with_credentials(credentials);
         let client = builder.clone().with_http_connector(connector.clone()).build().map_err(invalid)?;
-        ensure_container(&client, &connection.account, &connection.endpoint, &self.container).await?;
         let mut container = connection.endpoint;
         container
             .path_segments_mut()
@@ -111,30 +107,6 @@ impl AzureConfig {
             .with_fork_uploads(blob);
         Ok(Arc::new(store))
     }
-}
-
-async fn ensure_container(client: &MicrosoftAzure, account: &str, endpoint: &url::Url, container: &str) -> Result<()> {
-    let mut url = endpoint.clone();
-    url.path_segments_mut().map_err(|_| invalid("Azure endpoint cannot contain a relative path"))?.pop_if_empty().push(container);
-    url.query_pairs_mut().append_pair("restype", "container");
-    let http = ReqwestConnector::default().connect(&ClientOptions::default().with_allow_http(url.scheme() == "http").with_timeout(Duration::from_secs(30))).map_err(invalid)?;
-    for attempt in 0..4 {
-        let credential = client.credentials().get_credential().await.map_err(invalid)?;
-        let mut request = HttpRequest::new(HttpRequestBody::empty());
-        *request.method_mut() = "PUT".parse().map_err(invalid)?;
-        *request.uri_mut() = url.as_str().parse().map_err(invalid)?;
-        request.headers_mut().insert("content-length", "0".parse().map_err(invalid)?);
-        AzureAuthorizer::new(credential.as_ref(), account).authorize(&mut request);
-        match http.execute(request).await {
-            Ok(response) if response.status().is_success() || (response.status().as_u16() == 409 && response.headers().get("x-ms-error-code").is_some_and(|value| value == "ContainerAlreadyExists")) => return Ok(()),
-            Ok(response) if attempt < 3 && matches!(response.status().as_u16(), 408 | 429 | 500 | 502 | 503 | 504) => (),
-            Ok(response) => return Err(Anomaly::fault("xtdb.azure/create-container", format!("Azure container creation returned HTTP {}", response.status()))),
-            Err(_) if attempt < 3 => (),
-            Err(error) => return Err(Anomaly::fault("xtdb.azure/create-container", error.to_string())),
-        }
-        tokio::time::sleep(Duration::from_millis(100 << attempt)).await;
-    }
-    Err(Anomaly::fault("xtdb.azure/create-container", "Azure container creation exhausted retries"))
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("xtdb.azure/invalid-config", error.to_string()) }

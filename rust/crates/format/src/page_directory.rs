@@ -27,17 +27,6 @@ impl PageDirectory {
         })
     }
 
-    #[cfg(feature = "checkpoint-bench")]
-    pub fn capture_legacy_for_benchmark(reader: &mut (impl Read + Seek), memory: &Arc<MemoryBudget>) -> Result<Self> {
-        use sha2::{Digest as _, Sha256 as LegacySha256};
-
-        Self::capture_with(reader, memory, |reader, length, buffer| {
-            let mut digest = LegacySha256::new();
-            read_frame(reader, length, buffer, |bytes| digest.update(bytes))?;
-            Ok(digest.finalize().into())
-        })
-    }
-
     fn capture_with<R: Read + Seek>(
         reader: &mut R, memory: &Arc<MemoryBudget>,
         mut digest: impl FnMut(&mut R, u64, &mut [u8]) -> Result<[u8; DIGEST_LEN]>,
@@ -232,11 +221,6 @@ mod tests {
         let published = PageDirectory::capture(&mut Cursor::new(data.as_slice()), &memory).unwrap();
         let slices = PageDirectory::capture_bytes(&data, &memory).unwrap();
         assert_eq!(slices.encode().unwrap(), published.encode().unwrap());
-        #[cfg(feature = "checkpoint-bench")]
-        {
-            let legacy = PageDirectory::capture_legacy_for_benchmark(&mut Cursor::new(data.as_slice()), &memory).unwrap();
-            assert_eq!(legacy.encode().unwrap(), published.encode().unwrap());
-        }
         let (directory, decoder) = PageDirectory::decode(&published.encode().unwrap(), |bound| memory.reserve(bound)).unwrap();
         let frame = decoder.page_range(1).unwrap();
         let frame = frame.start as usize..frame.end as usize;

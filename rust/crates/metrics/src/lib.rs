@@ -6,9 +6,6 @@ pub mod dst_trace;
 pub mod point_trace;
 pub mod storage_trace;
 
-#[cfg(feature = "checkpoint-bench")]
-pub mod write_path_trace;
-
 pub mod histogram;
 mod trace;
 pub mod step;

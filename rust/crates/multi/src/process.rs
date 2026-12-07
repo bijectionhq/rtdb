@@ -118,7 +118,10 @@ async fn open_cloud_objects(objects: &CloudObjects, root: &ObjectKey, io: Arc<Io
             config.prefix = prefix.clone();
             config.user_managed_identity_client_id = user_managed_identity_client_id.clone();
             config.storage_account_endpoint = storage_account_endpoint.clone();
-            config.open(root, &std::collections::BTreeMap::new(), io).await
+            let wall: Arc<dyn rtdb_effects::WallClock> = Arc::new(crate::host_effects::HostWallClock);
+            let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> =
+                Arc::new(rtdb_cloud_identity::AzureManagedIdentitySource::new(user_managed_identity_client_id.clone(), wall)?);
+            config.open(root, &std::collections::BTreeMap::new(), Some(creds), io).await
         }
         #[cfg(not(feature = "azure"))]
         CloudObjects::Azure { .. } => Err(Anomaly::incorrect(

@@ -88,7 +88,7 @@ async fn check_copy(storage_reports_completion: bool) {
     config.storage_account_endpoint = Some(endpoint);
     config.storage_account_key = Some("a2V5".into());
     let io = IoRegion::new();
-    let store = config.open(&ObjectKey::new("v06").unwrap(), &BTreeMap::<String, AzureCredentials>::new(), io.clone()).await.unwrap();
+    let store = config.open(&ObjectKey::new("v06").unwrap(), &BTreeMap::<String, AzureCredentials>::new(), None, io.clone()).await.unwrap();
     let mut input = tempfile::NamedTempFile::new().unwrap();
     input.write_all(b"not-yet-copied").unwrap();
     let destination = ObjectKey::new("data.arrow").unwrap();

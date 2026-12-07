@@ -1,14 +1,11 @@
 mod credential;
+pub mod credential_port;
 pub mod key_bucket;
 mod versioning;
-#[cfg(feature = "versioning")]
 pub mod registers;
-#[cfg(feature = "versioning")]
 mod versions;
-#[cfg(feature = "versioning")]
 mod terminal;
 
-#[cfg(feature = "versioning")]
 pub use versions::{CreateAttemptPublication, NeverVersionedObject, NeverVersionedRetirement, ObservedTerminalObject, StagedReplayBase, StagingUploads, VersionedInventory};
 
 use std::sync::Arc;
@@ -178,12 +175,7 @@ impl S3Config {
         wall: Arc<dyn rtdb_effects::WallClock>,
     ) -> Result<Arc<RemoteStore>> {
         self.require_cell_root(storage_root)?;
-        #[cfg(not(feature = "versioning"))]
-        if self.terminal_scope.is_some() {
-            return Err(Anomaly::incorrect("xtdb.aws/terminal-scope", "Terminal cells require S3 inventory support"));
-        }
         let store = self.open_store(storage_root, remotes, io, StoreKind::Cell, wall).await?;
-        #[cfg(feature = "versioning")]
         if let Some(scope) = &self.terminal_scope {
             terminal::require_enrollment(store.as_ref(), &self.object_prefix(storage_root)?, scope).await?;
         }
@@ -224,13 +216,8 @@ impl S3Config {
         wall: Arc<dyn rtdb_effects::WallClock>,
     ) -> Result<Arc<RemoteStore>> {
         let cell = kind == StoreKind::Cell;
-        #[cfg(feature = "versioning")]
         let uploads = (cell && io.publication_log().is_some())
             .then(|| self.authorized_inventory(prefix.clone(), &authorization)).transpose()?;
-        #[cfg(not(feature = "versioning"))]
-        if cell && io.publication_log().is_some() {
-            return Err(Anomaly::incorrect("xtdb.aws/managed-uploads", "Managed cell publications require S3 inventory support"));
-        }
         let (endpoint, virtual_hosted) = self.endpoint_addressing()?;
         let mut builder = AmazonS3Builder::from_env().with_bucket_name(&self.bucket)
             .with_virtual_hosted_style_request(virtual_hosted)
@@ -242,7 +229,6 @@ impl S3Config {
         };
         if let Some(region) = &self.region { builder = builder.with_region(region); }
         if let Some(endpoint) = &endpoint { builder = builder.with_config(AmazonS3ConfigKey::S3Endpoint, endpoint.as_str()).with_allow_http(endpoint.scheme() == "http"); }
-        #[cfg(feature = "versioning")]
         let classic_inventory = match kind {
             StoreKind::Classic => Some(self.authorized_inventory(prefix.clone(), &authorization)?),
             StoreKind::Cell => None,
@@ -262,30 +248,23 @@ impl S3Config {
         }));
         let client = build_client(ordinary)?;
         if kind == StoreKind::Classic {
-            #[cfg(feature = "versioning")]
             let (mode, deletion, fork_uploads) = {
                 let inventory = Arc::new(classic_inventory.expect("Classic inventory"));
                 let deletion = inventory.exact_allocation_deletion(&versioning.0);
                 (PublicationMode::ClassicS3 { versioning, inventory: inventory.clone() }, deletion, inventory)
             };
-            #[cfg(not(feature = "versioning"))]
-            let mode = PublicationMode::Plain;
             let store = RemoteStore::with_publication(client.clone(), Some(prefix), io, mode);
             let store = if has_ledger_offsets { store.with_ledger_listing(client) } else { store };
-            #[cfg(feature = "versioning")]
             let store = match deletion {
                 Some(deletion) => store.with_exact_allocation_deletion(deletion),
                 None => store,
             }.with_fork_uploads(fork_uploads);
             return Ok(Arc::new(store));
         }
-        #[cfg(feature = "versioning")]
         let writes = match uploads {
             Some(uploads) => CellWrites::Logged(Arc::new(uploads)),
             None => CellWrites::SinglePut,
         };
-        #[cfg(not(feature = "versioning"))]
-        let writes = CellWrites::SinglePut;
         let publication = match &self.terminal_scope {
             Some(scope) => CellPublication::Terminal { allocation: scope.allocation },
             None => CellPublication::Versioned,
@@ -294,7 +273,6 @@ impl S3Config {
         Ok(Arc::new(RemoteStore::with_publication(client, Some(prefix), io, mode)))
     }
 
-    #[cfg(feature = "versioning")]
     fn authorized_inventory(&self, root: ObjectKey, authorization: &S3Authorization) -> Result<VersionedInventory> {
         let endpoint = self.configured_endpoint()?;
         let environment = AmazonS3Builder::from_env();
@@ -320,7 +298,6 @@ impl S3Config {
         Ok(VersionedInventory::new(aws_sdk_s3::Client::from_conf(builder.build()), namespace, root, requester_pays, scope_multipart_listing))
     }
 
-    #[cfg(feature = "versioning")]
     pub async fn versioned_inventory(
         &self,
         storage_root: &ObjectKey,
@@ -339,7 +316,6 @@ impl S3Config {
         Ok(inventory)
     }
 
-    #[cfg(feature = "versioning")]
     async fn open_inventory(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver) -> Result<VersionedInventory> {
         if self.bucket.is_empty() { return Err(Anomaly::incorrect("xtdb.aws/invalid-config", "S3 bucket is empty")); }
         let root = self.object_prefix(storage_root)?;
@@ -367,7 +343,6 @@ impl S3Config {
         Ok(VersionedInventory::new(aws_sdk_s3::Client::from_conf(builder.build()), namespace, root, requester_pays, scope_multipart_listing))
     }
 
-    #[cfg(feature = "versioning")]
     fn inventory_namespace(&self, region: &str) -> Result<S3ObjectNamespace> {
         let (endpoint, _) = self.endpoint_addressing()?;
         Ok(S3ObjectNamespace {

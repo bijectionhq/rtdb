@@ -44,7 +44,7 @@ fn provider_alias_excludes_inline_secrets_from_durable_config() {
     let Some(Storage::RemoteStorage(storage)) = config.storage else { panic!() };
     assert_eq!(storage.epoch, Some(5));
     let any = storage.object_store.unwrap();
-    let provider = xtdb::aws::proto::S3ObjectStoreConfig::decode(any.value.as_slice()).unwrap();
+    let provider = unpack_s3_store(&any).unwrap();
     assert_eq!(provider.remote.as_deref(), Some("my-s3"));
     assert!(provider.credentials.is_none());
     assert_eq!(provider.path_style_access_enabled, Some(false));
@@ -101,7 +101,7 @@ fn the_jvm_literal_s3_layout_is_refused_in_yaml_and_in_a_stored_configuration() 
     assert!(yaml.message.as_deref().is_some_and(|message| message.contains("keyLayout")), "{yaml:?}");
     let stored = prost_types::Any {
         type_url: "type.googleapis.com/xtdb.aws.proto.S3JvmLiteralObjectStoreConfig".into(),
-        value: xtdb::aws::proto::S3ObjectStoreConfig { bucket: Some("data".into()), ..Default::default() }.encode_to_vec(),
+        value: serde_json::to_vec(&S3StoreConfig { bucket: Some("data".into()), ..Default::default() }).unwrap(),
     };
     assert_eq!(unpack_s3_store(&stored).unwrap_err().message.as_deref(), Some("Expected an S3 object store configuration"));
 }

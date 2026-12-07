@@ -9,21 +9,19 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "s3", "backup-object-holds", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-net", "dep:logkeeper-proto"]
+hosted = ["multi", "s3", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-net", "dep:logkeeper-proto"]
 registers-s3 = ["hosted"]
 aws = ["hosted", "dep:rtdb-identity-aws"]
-azure = ["hosted", "dep:rtdb-azure"]
-gcs = ["hosted", "dep:rtdb-gcs"]
-checkpoint-bench = ["rtdb-session/checkpoint-bench", "rtdb-metrics/checkpoint-bench", "rtdb-store-fs?/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
+azure = ["hosted", "dep:rtdb-azure", "dep:rtdb-cloud-identity"]
+gcs = ["hosted", "dep:rtdb-gcs", "dep:rtdb-cloud-identity"]
 multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "serde_json/arbitrary_precision"]
-backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka-connect = ["multi", "dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 s3 = ["dep:rtdb-s3", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
 # Serialization audit: profile heap allocations into BIJECTION_DHAT_DIR.
 dhat-heap = ["dep:dhat"]
 pg-source = ["multi", "dep:rtdb-pg-source"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
-all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object-holds"]
+all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch"]
 
 [dependencies]
 rtdb-blob.workspace = true
@@ -46,6 +44,7 @@ rtdb-keys = { workspace = true, optional = true }
 rtdb-unit-store.workspace = true
 parking_lot.workspace = true
 rtdb-azure = { workspace = true, optional = true }
+rtdb-cloud-identity = { workspace = true, optional = true }
 rtdb-cell.workspace = true
 rtdb-store = { workspace = true, optional = true }
 rtdb-edge = { workspace = true, optional = true }

@@ -43,16 +43,6 @@ impl StorageTrace for ProcessStorageTrace {
         }));
     }
 
-    #[cfg(feature = "checkpoint-bench")]
-    fn write_path_start(&self, database: &str) -> Option<u64> {
-        crate::write_path_trace::start(database)
-    }
-
-    #[cfg(feature = "checkpoint-bench")]
-    fn write_path_record(&self, database: &str, source: i64, stage: &str, at: Option<u64>) {
-        crate::write_path_trace::record(database, source, stage, at);
-    }
-
     fn authority_enabled(&self) -> bool { authority_trace::enabled() }
 
     fn provider_queue(&self, key: &str, bytes: usize, elapsed_ns: u64, end_ns: u64) {

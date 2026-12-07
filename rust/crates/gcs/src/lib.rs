@@ -1,4 +1,5 @@
 mod credential;
+pub mod credential_port;
 mod fork_upload;
 mod retirement;
 
@@ -12,10 +13,19 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GcsConfig { pub project_id: String, pub bucket: String, pub prefix: Option<String> }
+pub struct GcsConfig {
+    pub project_id: String,
+    pub bucket: String,
+    pub prefix: Option<String>,
+    /// Optional explicit GCS API endpoint (Pass L §3.1, I01-33: never hard-coded).
+    #[serde(default)]
+    pub endpoint: Option<String>,
+}
 
 impl GcsConfig {
-    pub fn new(project_id: impl Into<String>, bucket: impl Into<String>) -> Self { Self { project_id: project_id.into(), bucket: bucket.into(), prefix: None } }
+    pub fn new(project_id: impl Into<String>, bucket: impl Into<String>) -> Self {
+        Self { project_id: project_id.into(), bucket: bucket.into(), prefix: None, endpoint: None }
+    }
 
     pub fn object_prefix(&self, storage_root: &ObjectKey) -> Result<ObjectKey> {
         if let Some(prefix) = self.prefix.as_deref().filter(|prefix| !prefix.is_empty()) { ObjectKey::new(prefix.to_owned()).map_err(Anomaly::from)?; }

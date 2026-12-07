@@ -36,16 +36,36 @@ pub fn validate_configuration(text: &str, environment: BTreeMap<String,String>) 
     for (name,database) in [("xtdb",&config.primary)] {
         let Some(Storage::LocalStorage(storage))=database.storage.as_ref() else { return Err("every measured database must use local storage".into()); };
         let Some(Log::LocalLog(log))=database.log.as_ref() else { return Err("filesystem performance requires local logs outside object storage".into()); };
-        let storage_path=storage.path.as_deref().unwrap_or_default();
-        let log_path=log.path.as_deref().unwrap_or_default();
+        let Some(storage_path) = storage.path.as_deref() else {
+            return Err("local storage configuration requires an explicit path".into());
+        };
+        let Some(log_path) = log.path.as_deref() else {
+            return Err("local log configuration requires an explicit path".into());
+        };
+        let Some(storage_epoch) = storage.epoch else {
+            return Err("local storage configuration requires an explicit epoch".into());
+        };
         if !clean_absolute(storage_path) || !Path::new(storage_path).starts_with(root)
             || !clean_absolute(log_path) || Path::new(log_path).starts_with(root) || root.starts_with(log_path)
             || database.external_source.is_some() {
             return Err("database storage/log/source configuration escapes the measured local boundary".into());
         }
-        databases.push(json!({"name":name,"storage_path":storage_path,"storage_epoch":storage.epoch.unwrap_or(0),"log_path":log_path}));
+        databases.push(json!({"name":name,"storage_path":storage_path,"storage_epoch":storage_epoch,"log_path":log_path}));
     }
     Ok(json!({"schema_version":1,"configuration_sha256":format!("{:x}",Sha256::digest(text.as_bytes())),
         "environment_sha256":format!("{:x}",Sha256::digest(environment_bytes)),"mount_target":"/measured-objects","databases":databases,
         "attached_databases_allowed":false,"runtime_configuration_changes_allowed":false}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_paths_are_refused_without_defaulting() {
+        let missing_storage = "log: !Local\n  path: /var/log/rtdb\nstorage: !Local\n  epoch: 1\n";
+        assert!(validate_configuration(missing_storage, BTreeMap::new()).is_err());
+        let missing_log = "log: !Local\n  epoch: 1\nstorage: !Local\n  path: /measured-objects/db\n  epoch: 1\n";
+        assert!(validate_configuration(missing_log, BTreeMap::new()).is_err());
+    }
 }

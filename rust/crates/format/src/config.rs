@@ -6,7 +6,7 @@ use rtdb_value::error::{Anomaly, Result};
 pub use serde_yaml::Value as Yaml;
 
 use crate::database::proto::{self as db, database_config::{Log, Storage}};
-use crate::generated::xtdb::{aws::proto as aws, azure::proto as azure, gcp::proto as gcp, kafka::proto as kafka, postgres::proto as postgres};
+use crate::generated::xtdb::{azure::proto as azure, gcp::proto as gcp, kafka::proto as kafka, postgres::proto as postgres};
 
 /// Decodes the durable database configuration accepted by `ATTACH DATABASE`.
 /// Environment substitution belongs to node configuration and is not performed here.
@@ -100,11 +100,28 @@ pub fn decode_storage(value: Yaml) -> Result<Storage> {
     Ok(storage)
 }
 
-pub const S3_STORE: &str = "xtdb.aws.proto.S3ObjectStoreConfig";
+pub const S3_STORE: &str = "rtdb.s3/config";
 
-pub fn unpack_s3_store(config: &Any) -> Result<aws::S3ObjectStoreConfig> {
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct S3InlineCredentials {
+    pub access_key: Option<String>,
+    pub secret_key: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct S3StoreConfig {
+    pub bucket: Option<String>,
+    pub region: Option<String>,
+    pub prefix: Option<String>,
+    pub endpoint: Option<String>,
+    pub path_style_access_enabled: Option<bool>,
+    pub credentials: Option<S3InlineCredentials>,
+    pub remote: Option<String>,
+}
+
+pub fn unpack_s3_store(config: &Any) -> Result<S3StoreConfig> {
     match config.type_url.rsplit('/').next() {
-        Some(S3_STORE) => Ok(aws::S3ObjectStoreConfig::decode(config.value.as_slice()).map_err(|error| invalid(error.to_string()))?),
+        Some(S3_STORE) => serde_json::from_slice(&config.value).map_err(|error| invalid(error.to_string())),
         _ => Err(invalid("Expected an S3 object store configuration")),
     }
 }
@@ -121,15 +138,18 @@ pub fn decode_object_store(value: Yaml) -> Result<Any> {
             let remote = fields.nullable_string("remote")?;
             let credentials = fields.take_nullable("credentials").map(|value| {
                 let mut credentials = YamlFields::new(value, "credentials")?;
-                let result = aws::S3Credentials { access_key: Some(credentials.required_string("accessKey")?), secret_key: Some(credentials.required_string("secretKey")?) };
+                let result = S3InlineCredentials { access_key: Some(credentials.required_string("accessKey")?), secret_key: Some(credentials.required_string("secretKey")?) };
                 credentials.finish()?;
                 Ok::<_, Anomaly>(result)
             }).transpose()?;
-            let store = aws::S3ObjectStoreConfig {
+            let store = S3StoreConfig {
                 bucket, region, prefix, endpoint, path_style_access_enabled,
                 credentials: if remote.is_some() { None } else { credentials }, remote,
             };
-            pack(S3_STORE, store)
+            Any {
+                type_url: format!("proto.xtdb.com/{S3_STORE}"),
+                value: serde_json::to_vec(&store).map_err(|error| invalid(error.to_string()))?,
+            }
         }
         "!Azure" => {
             let storage_account = Some(fields.required_string("storageAccount")?);

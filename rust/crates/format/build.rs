@@ -31,7 +31,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "xtdb/cols/proto/cols.proto",
         "xtdb/trie.proto",
         "xtdb/proto/basis.proto",
-        "modules/aws/src/main/proto/s3.proto",
         "modules/azure/src/main/proto/azure.proto",
         "modules/google-cloud/src/main/proto/gcs.proto",
         "modules/kafka/src/main/proto/kafka.proto",

@@ -84,6 +84,7 @@ rtdb-record-decode = { path = "crates/record-decode" }
 rtdb-pgwire = { path = "crates/pgwire" }
 rtdb-xtdb-wire = { path = "crates/xtdb-wire" }
 rtdb-host = { path = "crates/multi" }
+rtdb-cloud-identity = { path = "crates/cloud-identity" }
 rtdb-metrics = { path = "crates/metrics" }
 rtdb-native-api = { path = "crates/native-api" }
 rtdb-flight-sql = { path = "crates/flight-sql" }

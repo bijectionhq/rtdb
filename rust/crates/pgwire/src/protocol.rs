@@ -15,8 +15,6 @@ use rtdb_session::BoundSqlArguments;
 use rtdb_session::{AdmittedSqlControl, StatementOptions};
 use rtdb_session::statement_batch::{BatchCommand, BatchControl, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementDiagnostic, StatementToPrepare};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, value::Value};
-#[cfg(feature = "checkpoint-bench")]
-use rtdb_observe::storage_trace;
 use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
 use crate::{GATEWAY_NAMED_PARSE_KIND, GATEWAY_SESSION_STATE_TAG, GATEWAY_SETTINGS_KIND, GATEWAY_SQL_PREPARE_KIND, ServerConfig, connection::{Startup, apply_startup, display_parameter}, error::{cancelled, protocol}, server::CancellationSlot, wire::{Column, Frame, Input, Writer}};
@@ -295,18 +293,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     async fn commit(&mut self) -> Result<()> {
         let _sample = rtdb_observe::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);
         let state = self.session.state_mut();
-        #[cfg(feature = "checkpoint-bench")]
-        let trace = storage_trace::trace();
-        #[cfg(feature = "checkpoint-bench")]
-        let started = trace.and_then(|trace| trace.write_path_start(state.database()));
         let result = state.commit_tx(None).await;
-        #[cfg(feature = "checkpoint-bench")]
-        if let (Some(trace), Some(started), Ok(CommitResult::Executed(tx))) = (trace, started, &result) {
-            let database = state.database();
-            let source = tx.tx_key().tx_id.0;
-            trace.write_path_record(database, source, "pgwire_commit", Some(started));
-            trace.write_path_record(database, source, "pgwire_ack_ready", trace.write_path_start(database));
-        }
         self.end_transaction();
         if let CommitResult::Executed(tx) = result? && let Some(error) = tx.error() { return Err(error.clone()); }
         Ok(())

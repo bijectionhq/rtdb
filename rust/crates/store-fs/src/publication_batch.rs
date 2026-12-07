@@ -291,12 +291,8 @@ impl<'a> LocalPublicationBatch<'a> {
             let store_segments = Arc::clone(self.store.segments());
             let clock = self.store.clock();
             let bytes = std::mem::take(&mut self.segment_bytes);
-            #[cfg(feature = "checkpoint-bench")]
-            let admission = segments::admit_publication(clock).await?;
             self.store.io_region().run(move || segments::publish(
                 &root, &store_segments, pending, bytes, policy, clock,
-                #[cfg(feature = "checkpoint-bench")]
-                admission,
             )).await?;
             self.pending = Some(Vec::new());
             return Ok(());
