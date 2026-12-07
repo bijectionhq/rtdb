@@ -15,7 +15,6 @@ pub mod named;
 pub mod terminal;
 pub mod suspension;
 pub mod quarantine;
-pub mod parked_seal;
 pub mod retry;
 
 /// The format every record this module writes carries (L8).
@@ -136,10 +135,6 @@ impl Registers {
 
     pub fn quarantines(&self) -> quarantine::QuarantineRegisters<'_> {
         quarantine::QuarantineRegisters { store: &self.store }
-    }
-
-    pub fn parked_seals(&self) -> parked_seal::ParkedSealRegisters<'_> {
-        parked_seal::ParkedSealRegisters { store: &self.store }
     }
 }
 

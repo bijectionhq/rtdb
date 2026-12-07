@@ -1702,8 +1702,8 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let basis = RootBasis::Checkpoint(Box::new(checkpoint.clone()));
     fixture.roots.0.lock().unwrap().push(FetchedRoot { bytes: root.clone(), db: address.clone(), through: Lsn(1), chain: end.chain, basis: basis.clone() });
     let kept = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
-    fixture.registers.shared().parked_seals().keep_parked_seal(&Cell::new("cell"), db,
-        &rtdb_store::directory::registers::parked_seal::ParkedSeal::Exact {
+    fixture.registers.control_records().keep_parked_seal(&Cell::new("cell"), db,
+        &rtdb_cell::records::ParkedSeal::Exact {
             writer_epoch: parked.version.0, sealed: kept.bytes().unwrap(),
         }).await.unwrap();
     fixture.log.drop_segment(&segment, checkpoint).await.unwrap();

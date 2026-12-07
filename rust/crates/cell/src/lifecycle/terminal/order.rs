@@ -3,7 +3,8 @@
 use rtdb_store::PutOutcome;
 use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, DbRef, EndCause, Ending, Head, Lsn, Next, PoolId,
     Refusal, Versioned, WriteError};
-use rtdb_store::directory::{Cell, Db, Pool, Tagged, registers::{parked_seal::ParkedSeal, terminal::{Begin, ScopedTerminalRecord, TerminalCause, TerminalDecision, TerminalEvidence, TerminalRecord, TerminalRefusal}}};
+use rtdb_store::directory::{Cell, Db, Pool, Tagged, registers::terminal::{Begin, ScopedTerminalRecord, TerminalCause, TerminalDecision, TerminalEvidence, TerminalRecord, TerminalRefusal}};
+use crate::records::ParkedSeal;
 use crate::registers::Registers;
 use rtdb_log::{
     DatabaseLog, KeeperTime,
@@ -222,7 +223,7 @@ async fn keep_seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decisi
     let evidence = match parked.filter(|parked| terminal_exact(log, decision, parked, at)) {
         Some(parked) => parked.bytes().map(TerminalEvidence::Exact),
         None if fence_only(&head.value, at).is_some() => {
-            match registers.shared().parked_seals().parked_seal(cell, db).await? {
+            match registers.control_records().parked_seal(cell, db).await? {
                 Some(ParkedSeal::FenceBacked(parked)) => {
                     let Head::End { chain, .. } = &head.value else { return Err(undecided()) };
                     let writer_epoch = parked.writer_epoch;

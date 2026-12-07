@@ -3,7 +3,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
 use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_store::{Condition, ObjectStore};
-use rtdb_store::directory::registers::{named::{ForkDisposition, ForkName, NamedRecord}, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
+use crate::records::ParkedSeal;
+use rtdb_store::directory::registers::{named::{ForkDisposition, ForkName, NamedRecord}, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
 use rtdb_testkit::{log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DomainStorage, WriterHandle};
@@ -59,7 +60,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     registers.control_records().claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
     shared.named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
     MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, MaskingMark { erase: Some(1), revocation: None }).await.unwrap();
-    shared.parked_seals().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
+    let parked_seal_key = registers.control_records().parked_seal_key(&cell, db).unwrap().into_string();
+    registers.control_records().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
     shared.quarantines().record(&cell, db, &quarantine).await.unwrap();
     shared.quarantines().record(&cell, neighbour, &quarantine).await.unwrap();
     for key in [SuspensionRegisters::suspension_key(&cell, db), TerminalRegisters::terminal_seal_key(&cell, db), TerminalRegisters::terminal_key(&cell, db)] {
@@ -112,6 +114,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert!(before.contains(&local_name) && !after.contains(&local_name));
     assert!(before.contains(&current_route) && !after.contains(&current_route));
     assert!(before.contains(&drop_key) && !after.contains(&drop_key));
+    assert!(before.contains(&parked_seal_key) && !after.contains(&parked_seal_key));
 
     let db = db.to_string();
     let catalog = include_str!("../../registers.rs").lines()

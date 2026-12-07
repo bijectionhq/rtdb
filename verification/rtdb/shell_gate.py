@@ -1664,7 +1664,7 @@ class ShellTests(unittest.TestCase):
     def test_terminal_fence_is_kept_from_the_parked_register(self):
         for law, original, replacement in (
             ("terminal fence evidence comes from the parked register for the settled epoch and chain",
-             "match registers.shared().parked_seals().parked_seal(cell, db).await? {",
+             "match registers.control_records().parked_seal(cell, db).await? {",
              "match fence_from_ended_head(&head.value) {"),
             ("the terminal fence certificate matches the settled head and its epoch",
              "*end == at && *settled_chain == chain", "*end == at"),

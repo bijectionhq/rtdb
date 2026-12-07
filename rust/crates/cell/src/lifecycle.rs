@@ -25,7 +25,7 @@ use crate::registers::Registers;
 use rtdb_store::PutOutcome;
 use crate::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
-use rtdb_store::directory::registers::parked_seal::ParkedSeal;
+use crate::records::ParkedSeal;
 use rtdb_store::directory::registers::suspension::{ScopeRef, SuspensionRecord, WriterAdmission};
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
@@ -730,7 +730,7 @@ impl CellLifecycle {
     pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         let Some(checkpoint) = head.checkpoint() else { return Ok(None) };
         let CheckpointEvidence::Committed { genesis: header, batch_seal } = &checkpoint.evidence else { return Ok(None) };
-        if let Some(ParkedSeal::Exact { sealed, .. }) = self.registers.shared().parked_seals().parked_seal(&self.options.cell, db).await? {
+        if let Some(ParkedSeal::Exact { sealed, .. }) = self.registers.control_records().parked_seal(&self.options.cell, db).await? {
             let kept = rtdb_log::writer_seal::WriterSeal::decode(&sealed)
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A kept parked seal does not decode"))?;
             if kept.seal.is_some_and(|seal| seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain) {
@@ -1145,7 +1145,7 @@ async fn keep_parked_fence(registers: &Registers, cell: &Cell, log: &DatabaseLog
 }
 
 async fn keep_parked_seal(registers: &Registers, cell: &Cell, db: Db, kept: &ParkedSeal) -> Result<()> {
-    match registers.shared().parked_seals().keep_parked_seal(cell, db, kept).await? {
+    match registers.control_records().keep_parked_seal(cell, db, kept).await? {
         PutOutcome::Applied(_) => Ok(()),
         PutOutcome::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
     }

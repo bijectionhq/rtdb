@@ -76,10 +76,12 @@ pub enum ControlFamily {
     PoolDomain,
     /// Cell-scoped monotone keeper-witnessed census read fence.
     CensusFence,
+    /// Cell-scoped evidence of a database's newest parked end.
+    ParkedSeal,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Route,
         Self::Name,
         Self::NameBinding,
@@ -99,6 +101,7 @@ impl ControlFamily {
         Self::ForkDisposition,
         Self::PoolDomain,
         Self::CensusFence,
+        Self::ParkedSeal,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -139,6 +142,7 @@ impl ControlFamily {
             Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 1),
             Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
             Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
+            Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
         }
     }
 
@@ -309,6 +313,22 @@ fn drop_caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::
         return Err(serde::de::Error::custom("A drop caller label may contain at most 256 bytes"));
     }
     Ok(label)
+}
+
+/// Evidence retained at a database's newest parked head epoch (`ControlFamily::ParkedSeal`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ParkedSeal {
+    Exact { writer_epoch: u64, sealed: Vec<u8> },
+    FenceBacked(rtdb_log::fence_backed::FenceBacked),
+}
+
+impl ParkedSeal {
+    pub fn writer_epoch(&self) -> u64 {
+        match self {
+            Self::Exact { writer_epoch, .. } => *writer_epoch,
+            Self::FenceBacked(evidence) => evidence.writer_epoch,
+        }
+    }
 }
 
 /// Create-only terminal-seal evidence written before the `End{Terminal}` seal (`ControlFamily::TerminalSealEvidence`).
@@ -703,6 +723,7 @@ impl ControlRecords {
     pub fn receipt_watermarks(&self) -> Register<i64> { self.store.family(ControlFamily::ReceiptWatermark.declaration()) }
     pub fn pool_domains(&self) -> Register<PoolDomainRecord> { self.store.family(ControlFamily::PoolDomain.declaration()) }
     pub fn census_fences(&self) -> Register<CensusFenceRecord> { self.store.family(ControlFamily::CensusFence.declaration()) }
+    pub fn parked_seals(&self) -> Register<ParkedSeal> { self.store.family(ControlFamily::ParkedSeal.declaration()) }
 
     pub fn route_key(&self, cell: &Cell, name: &DatabaseName) -> Result<RegisterKey> {
         self.route_key_str(cell, name.as_str())
@@ -734,6 +755,35 @@ impl ControlRecords {
     /// Forgets `db`'s drop record once disposal and the retention window are complete.
     pub async fn forget_drop(&self, pool: &Pool, db: Db) -> Result<()> {
         self.store.delete(&self.drop_key(pool, db)?).await
+    }
+
+    pub fn parked_seal_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
+        ControlFamily::ParkedSeal.key(cell.as_str(), &[&db.to_string()])
+    }
+
+    /// The seal kept at `db`'s newest park, if any.
+    pub async fn parked_seal(&self, cell: &Cell, db: Db) -> Result<Option<ParkedSeal>> {
+        Ok(self.parked_seals().read(&self.parked_seal_key(cell, db)?).await?.map(|kept| kept.value))
+    }
+
+    /// Keeps `seal` for `db`, replacing an earlier epoch's park seal; a racing/newer write conflicts.
+    pub async fn keep_parked_seal(&self, cell: &Cell, db: Db, seal: &ParkedSeal) -> Result<PutOutcome> {
+        let key = self.parked_seal_key(cell, db)?;
+        let reg = self.parked_seals();
+        let observed = reg.read(&key).await?;
+        if let Some(kept) = &observed {
+            if kept.value == *seal {
+                return Ok(PutOutcome::Applied(kept.tag.clone()));
+            }
+            if kept.value.writer_epoch() >= seal.writer_epoch() {
+                return Ok(PutOutcome::Conflict);
+            }
+        }
+        reg.cas(&key, observed.as_ref().map(|kept| &kept.tag), seal).await
+    }
+
+    pub async fn forget_parked_seal(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.store.delete(&self.parked_seal_key(cell, db)?).await
     }
 
     pub fn route_key_str(&self, cell: &Cell, name: &str) -> Result<RegisterKey> {
@@ -1589,5 +1639,35 @@ mod tests {
         assert_eq!(records.dropped(&pool, db2).await.unwrap(), None);
         records.forget_drop(&pool, db1).await.unwrap();
         assert_eq!(records.dropped(&pool, db1).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_later_park_replaces_the_kept_seal_and_old_format_is_refused() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let cell = Cell::new("cell");
+        let db1 = Db(Uuid::from_u128(1));
+        assert_eq!(records.parked_seal(&cell, db1).await.unwrap(), None);
+        let older = ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] };
+        let newer = ParkedSeal::FenceBacked(rtdb_log::fence_backed::FenceBacked {
+            writer_epoch: 2,
+            checkpoint: vec![2],
+        });
+        for seal in [&older, &newer] {
+            let put = records.keep_parked_seal(&cell, db1, seal).await.unwrap();
+            assert!(matches!(put, PutOutcome::Applied(_)));
+            assert_eq!(records.parked_seal(&cell, db1).await.unwrap().as_ref(), Some(seal));
+        }
+        assert_eq!(records.keep_parked_seal(&cell, db1, &older).await.unwrap(), PutOutcome::Conflict);
+        assert_eq!(records.parked_seal(&cell, db1).await.unwrap(), Some(newer));
+        records.forget_parked_seal(&cell, db1).await.unwrap();
+        assert_eq!(records.parked_seal(&cell, db1).await.unwrap(), None);
+
+        let key = records.parked_seal_key(&cell, db1).unwrap();
+        records
+            .store()
+            .put_if(key.as_str(), br#"{"format":1,"value":{"sealed":[1]}}"#.as_slice(), rtdb_store::Condition::Absent)
+            .await
+            .unwrap();
+        assert_eq!(records.parked_seal(&cell, db1).await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 }

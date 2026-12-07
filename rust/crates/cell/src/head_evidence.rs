@@ -4,7 +4,8 @@ use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, Ro
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::directory::{Cell, Db};
 use crate::registers::Registers;
-use rtdb_store::directory::registers::{named::{LossStage, NamedRecord, TenantAccess}, parked_seal::ParkedSeal};
+use rtdb_store::directory::registers::named::{LossStage, NamedRecord, TenantAccess};
+use crate::records::ParkedSeal;
 use crate::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, Result},
@@ -131,7 +132,7 @@ pub async fn parked(
     if !checkpoint.db.same_database(&log.db) { return Ok(None); }
     let header = checkpoint.genesis();
     if *through >= header.base && observed.cut.frame_digest.is_some()
-        && let Some(ParkedSeal::Exact { sealed, .. }) = registers.shared().parked_seals().parked_seal(cell, db).await?
+        && let Some(ParkedSeal::Exact { sealed, .. }) = registers.control_records().parked_seal(cell, db).await?
         && let Some(kept) = WriterSeal::decode(&sealed)
         && &kept.genesis.header() == header && kept.seal.is_some_and(|seal| {
             seal.holds(*through) && seal.last == *through && seal.chain == *chain
