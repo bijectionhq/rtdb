@@ -13,10 +13,15 @@ pub mod basis;
 mod basis_step;
 mod ceiling_step;
 mod event_step;
+mod label_project;
 mod order_step;
+mod rectangle;
 pub mod repr;
 pub mod table_class;
 pub mod time_map;
+
+pub use label_project::project as project_label;
+pub use rectangle::{can_shadow, cut_rectangle, merge_adjacent_valid_time};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "PolygonParts", into = "PolygonParts")]

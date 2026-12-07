@@ -397,6 +397,16 @@ impl Query {
     }
 }
 
+/// Corpus statistics for BM25 scoring.
+///
+/// Index scans always score with `Unit` (row-local, independent of other rows or hidden labels).
+/// `Supplied` is only for explicit caller-supplied statistics in SQL expressions.
+#[derive(Clone, Copy, Debug)]
+pub enum Statistics<'a> {
+    Unit,
+    Supplied(&'a Corpus),
+}
+
 /// Statistics of the documents a score is relative to.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Corpus { pub documents: u64, pub tokens: u64, pub frequencies: BTreeMap<String, u64> }
@@ -460,7 +470,11 @@ pub struct Scorer {
 }
 
 impl Scorer {
-    pub fn new(query: Query, corpus: Option<&Corpus>) -> Self {
+    pub fn new(query: Query, statistics: Statistics<'_>) -> Self {
+        let corpus = match statistics {
+            Statistics::Unit => None,
+            Statistics::Supplied(corpus) => Some(corpus),
+        };
         let average = corpus.filter(|corpus| corpus.documents > 0 && corpus.tokens > 0)
             .map(|corpus| corpus.tokens as f64 / corpus.documents as f64);
         let idfs = query.terms.iter().map(|term| {
@@ -541,9 +555,9 @@ impl RankScorer {
     }
 }
 
-/// BM25 of a document's tokens for a query, relative to a corpus.
-pub fn bm25(query: &Query, document: &[String], corpus: Option<&Corpus>) -> f64 {
-    Scorer::new(query.clone(), corpus).bm25(document)
+/// BM25 of a document's tokens for a query under explicit or unit statistics.
+pub fn bm25(query: &Query, document: &[String], statistics: Statistics<'_>) -> f64 {
+    Scorer::new(query.clone(), statistics).bm25(document)
 }
 
 #[cfg(test)]
@@ -701,20 +715,20 @@ mod tests {
     fn bm25_favours_rarer_terms_and_shorter_documents() {
         let corpus = Corpus { documents: 100, tokens: 1000, frequencies: BTreeMap::from([("common".into(), 90), ("rare".into(), 2)]) };
         let query = Query::parse("common rare");
-        let rare = bm25(&query, &tokens("rare words here"), Some(&corpus));
-        let common = bm25(&query, &tokens("common words here"), Some(&corpus));
+        let rare = bm25(&query, &tokens("rare words here"), Statistics::Supplied(&corpus));
+        let common = bm25(&query, &tokens("common words here"), Statistics::Supplied(&corpus));
         assert!(rare > common, "{rare} > {common}");
-        let short = bm25(&Query::parse("rare"), &tokens("rare"), Some(&corpus));
-        let long = bm25(&Query::parse("rare"), &tokens("rare a b c d e f g h i j k l m n o p q r s t"), Some(&corpus));
+        let short = bm25(&Query::parse("rare"), &tokens("rare"), Statistics::Supplied(&corpus));
+        let long = bm25(&Query::parse("rare"), &tokens("rare a b c d e f g h i j k l m n o p q r s t"), Statistics::Supplied(&corpus));
         assert!(short > long);
-        assert_eq!(bm25(&query, &tokens("nothing"), Some(&corpus)), 0.0);
-        assert!(bm25(&query, &tokens("rare"), None) > 0.0);
+        assert_eq!(bm25(&query, &tokens("nothing"), Statistics::Supplied(&corpus)), 0.0);
+        assert!(bm25(&query, &tokens("rare"), Statistics::Unit) > 0.0);
     }
 
     #[test]
     fn a_rounded_frequency_reversal_still_has_a_conservative_window_bound() {
         let corpus = Corpus { documents: 1, tokens: 1_340_810_819, frequencies: BTreeMap::new() };
-        let scoring = Arc::new(Scorer::new(Query::parse("term"), Some(&corpus)));
+        let scoring = Arc::new(Scorer::new(Query::parse("term"), Statistics::Supplied(&corpus)));
         let scoring_bound = scoring.for_ranking().unwrap();
         let (frequency, length) = (402_652_755, 402_653_208);
         let score = scoring.score(&[frequency], length);
@@ -727,7 +741,7 @@ mod tests {
     #[test]
     fn a_weight_outside_the_proof_domain_cannot_admit_ranked_pruning() {
         let corpus = Corpus { documents: 0, tokens: 0, frequencies: BTreeMap::from([("term".into(), 1)]) };
-        let scoring = Arc::new(Scorer::new(Query::parse("term"), Some(&corpus)));
+        let scoring = Arc::new(Scorer::new(Query::parse("term"), Statistics::Supplied(&corpus)));
         assert!(scoring.for_ranking().is_none());
         assert!(scoring.score(&[1], 1) < 0.0);
     }

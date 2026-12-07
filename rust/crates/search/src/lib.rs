@@ -11,7 +11,6 @@ mod member_bounds;
 pub mod plugin;
 use rtdb_query_scan::rank_cutoff;
 mod rank_windows;
-mod rectangle;
 mod term_directory;
 pub mod runtime;
 

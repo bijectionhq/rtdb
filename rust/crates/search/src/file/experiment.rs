@@ -121,7 +121,7 @@ mod tests {
         }).collect();
         let file = Arc::new(SearchFile::open(build_search_file(&columns, &rows, "ties").unwrap(), &columns).unwrap());
         let matching = Query::parse("invoice");
-        let scoring = Arc::new(Scorer::new(Query::parse("beta missing alpha"), None));
+        let scoring = Arc::new(Scorer::new(Query::parse("beta missing alpha"), rtdb_text::Statistics::Unit));
         let bounds = TemporalBounds { valid_time: Interval::at(Timestamp(1)).unwrap(), system_time: Interval::at(Timestamp(1)).unwrap() };
         let mut summary = WindowSummary::new(&file, &ids).unwrap();
         summary.prepare(&file, "body", scoring.query()).unwrap();

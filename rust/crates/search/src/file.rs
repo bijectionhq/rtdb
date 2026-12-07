@@ -28,7 +28,7 @@ use arrow_ipc::reader::StreamReader;
 use arrow_schema::Schema;
 use rtdb_columnar::{OwnedBatch, shared_batches_allocation_size};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_text::{Corpus, Query, RankScorer, Scorer, stored_length};
+use rtdb_text::{Query, RankScorer, Scorer, Statistics, stored_length};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid}, time::{EventHeader, EventOp, EventPosition, Interval, TemporalBounds}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
@@ -587,11 +587,11 @@ impl SearchFile {
         Ok(self.matched_runs(column, query, bounds)?.iter().collect())
     }
 
-    pub fn scored(&self, column: &str, matching: &Query, scoring: &Query, corpus: Option<&Corpus>, bounds: TemporalBounds) -> Result<Vec<(DocMatch, f64)>> {
+    pub fn scored(&self, column: &str, matching: &Query, scoring: &Query, bounds: TemporalBounds) -> Result<Vec<(DocMatch, f64)>> {
         let Some(column) = self.column(column) else { return Ok(Vec::new()) };
         let mut pages = PostingPages::new(self, column);
         let Some(matching) = Matching::new(matching, |term, positions| pages.get(term, positions))? else { return Ok(Vec::new()) };
-        let mut scorer = ExactScorer::new(&mut pages, Arc::new(Scorer::new(scoring.clone(), corpus)))?;
+        let mut scorer = ExactScorer::new(&mut pages, Arc::new(Scorer::new(scoring.clone(), Statistics::Unit)))?;
         Ok(matching.documents().iter().copied().filter(|&doc| matching.includes(doc) && self.visible(doc, bounds))
             .map(|doc| (self.manifest.doc_match(doc), scorer.score(doc, self.manifest.token_length(doc)))).collect())
     }
@@ -683,16 +683,6 @@ impl SearchFile {
         }
         let matching = MatchingDocuments::Selected(UInt32Array::from(documents[..len].to_vec()), BooleanArray::new(bits.finish(), None));
         Ok(MatchSet { file: Arc::clone(self), column: field, matching, _charge: charge })
-    }
-
-    pub fn corpus(&self, column: &str, query: &Query) -> Result<Corpus> {
-        let Some(index) = self.column(column) else { return Ok(Corpus::default()) };
-        let (documents, tokens) = self.manifest.column_totals(index);
-        let frequencies = query.terms().iter().map(|term| {
-            let frequency = self.manifest.term(index, term).map_or(0, |posting| posting.frequency.into());
-            (term.clone(), frequency)
-        }).collect();
-        Ok(Corpus { documents, tokens, frequencies })
     }
 }
 
@@ -937,7 +927,7 @@ mod tests {
             }
             let query = Query::parse(r#""invoice is overdue""#);
             let scores = |file: &SearchFile| -> Result<Vec<_>> {
-                Ok(file.scored("body", &query, &query, None, all())?.into_iter()
+                Ok(file.scored("body", &query, &query, all())?.into_iter()
                     .map(|(doc, score)| (doc, score.to_bits())).collect())
             };
             assert_eq!(scores(typed)?, scores(on_disk)?);
@@ -966,7 +956,7 @@ mod tests {
         let matching = Query::parse("\"invoice is overdue\"");
         let scoring = Query::parse("invoice overdue");
         for system in [15, 25, 35] {
-            let scored = |file: &SearchFile| file.scored("body", &matching, &scoring, None, at(0, system))
+            let scored = |file: &SearchFile| file.scored("body", &matching, &scoring, at(0, system))
                 .map(|scores| scores.into_iter().map(|(doc, score)| (doc, score.to_bits())).collect::<Vec<_>>());
             assert_eq!(scored(&built)?, scored(&durable)?);
         }
@@ -990,7 +980,7 @@ mod tests {
             Ok(data.slice_with_length(range.start, range.len()))
         }, &columns()).unwrap();
         let query = Query::parse("invoice");
-        let score = |file: &SearchFile| file.scored("body", &query, &query, None, all())
+        let score = |file: &SearchFile| file.scored("body", &query, &query, all())
             .unwrap().into_iter().map(|(hit, score)| (hit.iid, hit.doc, score)).collect::<Vec<_>>();
         assert_eq!(score(&ranged), score(&full));
         let reads = reads.lock().unwrap();
@@ -1103,8 +1093,8 @@ mod tests {
         let expected: Vec<_> = (51..100).map(|s| [0, i64::MAX, s, s + 1])
             .chain([[0, i64::MAX, 100, i64::MAX]]).collect();
         assert_eq!(file.rectangles(body).collect::<Vec<_>>(), expected);
-        assert_eq!(file.corpus("body", &Query::parse("same")).unwrap().documents, 1);
-        assert_eq!(file.corpus("title", &Query::parse("title")).unwrap().documents, 50);
+        assert_eq!(file.manifest.column_totals(file.column("body").unwrap()).0, 1);
+        assert_eq!(file.manifest.column_totals(file.column("title").unwrap()).0, 50);
         assert_eq!(
             write::coalesce(vec![[0, 5, 10, 20], [5, 9, 10, 20], [0, 5, 20, 30], [7, 8, 1, 2]]),
             [[7, 8, 1, 2], [0, 9, 10, 20], [0, 5, 20, 30]],
@@ -1129,15 +1119,14 @@ mod tests {
         let rows = rows();
         let file = open(&rows);
         let scoring = Query::parse("invoice overdue paid absent");
-        let corpus = file.corpus("body", &scoring).unwrap();
         let tokens_of = |doc: u32| (0..rows.len() as u32).find(|row| run(&file, *row) == Some(doc)).map(|row| rows[row as usize].values[1].clone().unwrap()).unwrap();
-        for (doc, score) in file.scored("body", &Query::parse("invoice"), &scoring, Some(&corpus), all()).unwrap() {
-            assert_eq!(score, rtdb_text::bm25(&scoring, &tokens_of(doc.doc), Some(&corpus)), "doc {}", doc.doc);
+        for (doc, score) in file.scored("body", &Query::parse("invoice"), &scoring, all()).unwrap() {
+            assert_eq!(score, rtdb_text::bm25(&scoring, &tokens_of(doc.doc), Statistics::Unit), "doc {}", doc.doc);
         }
         let long: Vec<String> = (0..500).map(|index| if index % 7 == 0 { "invoice".into() } else { format!("w{index}") }).collect();
         let file = open(&[SearchRow { values: vec![None, Some(long.clone())], ..row(9, 0, "", "") }]);
-        let [(_, score)] = file.scored("body", &Query::parse("invoice"), &Query::parse("invoice"), None, all()).unwrap()[..] else { panic!() };
-        assert_eq!(score, rtdb_text::bm25(&Query::parse("invoice"), &long, None), "a long document's stored length is rounded the same way");
+        let [(_, score)] = file.scored("body", &Query::parse("invoice"), &Query::parse("invoice"), all()).unwrap()[..] else { panic!() };
+        assert_eq!(score, rtdb_text::bm25(&Query::parse("invoice"), &long, Statistics::Unit), "a long document's stored length is rounded the same way");
     }
 
     #[test]
@@ -1149,14 +1138,6 @@ mod tests {
         let scores = file.matched_scores("body", &scorer, at(1, 11), None).unwrap()
             .map(|(doc, score)| (doc.iid[0], score.to_bits())).collect::<Vec<_>>();
         assert_eq!(scores, [0usize, 2].map(|id| (id as u8 + 1, scorer.bm25_arrow(&rtdb_text::Analyzer::Simple.analyze(bodies[id])).to_bits())));
-    }
-
-    #[test]
-    fn corpus_statistics_count_runs_tokens_and_term_frequencies() {
-        let corpus = open(&rows()).corpus("body", &Query::parse("overdue invoice")).unwrap();
-        assert_eq!(corpus.documents, 4);
-        assert_eq!(corpus.tokens, 11);
-        assert_eq!(corpus.frequencies, BTreeMap::from([("overdue".into(), 2), ("invoice".into(), 2)]));
     }
 
     #[test]
@@ -1190,9 +1171,8 @@ mod tests {
         for bounds in [all(), at(1, 999_000)] {
             for (matching, scoring) in [("invoice", "invoice overdue"), ("red blue", "red"), ("\"paid late\"", "paid late green"), ("absent", "absent")] {
                 let (matching, scoring) = (Query::parse(matching), Query::parse(scoring));
-                let corpus = file.corpus("body", &scoring).unwrap();
-                let mut expected = file.scored("body", &matching, &scoring, Some(&corpus), bounds).unwrap();
-                let rank_scorer = Arc::new(Scorer::new(scoring.clone(), Some(&corpus))).for_ranking().unwrap();
+                let mut expected = file.scored("body", &matching, &scoring, bounds).unwrap();
+                let rank_scorer = Arc::new(Scorer::new(scoring.clone(), Statistics::Unit)).for_ranking().unwrap();
                 let mut ranked = file.ranked("body", &matching, &rank_scorer, bounds).unwrap();
                 let windows: BTreeMap<u32, f64> = ranked.0.as_ref().map_or_else(BTreeMap::new, |windows| windows.windows.iter().map(|(bound, window)| (*window, *bound)).collect());
                 for (doc, score) in &expected {
@@ -1265,11 +1245,10 @@ mod tests {
         let rows = vec![row(1, 0, "", &long), row(2, 0, "", "overdue")];
         let file = open(&rows);
         for query in [Query::parse(&"x".repeat(70_000)), Query::parse("overdue")] {
-            let corpus = file.corpus("body", &query).unwrap();
             let expected: Vec<u8> = rows.iter().filter(|row| query.matches(row.values[1].as_deref().unwrap())).map(|row| row.iid[0]).collect();
-            let scored = file.scored("body", &query, &query, Some(&corpus), all()).unwrap();
+            let scored = file.scored("body", &query, &query, all()).unwrap();
             assert_eq!(scored.iter().map(|(doc, _)| doc.iid[0]).collect::<Vec<_>>(), expected);
-            for (doc, score) in scored { assert_eq!(score, rtdb_text::bm25(&query, rows[doc.iid[0] as usize - 1].values[1].as_deref().unwrap(), Some(&corpus))); }
+            for (doc, score) in scored { assert_eq!(score, rtdb_text::bm25(&query, rows[doc.iid[0] as usize - 1].values[1].as_deref().unwrap(), Statistics::Unit)); }
         }
     }
 
@@ -1300,7 +1279,7 @@ mod tests {
         assert_eq!((third.value(0, 0).unwrap(), third.value(0, 1).unwrap()), (Some(true), None));
         assert!(set.member(3).is_err());
 
-        let rank_scorer = Arc::new(Scorer::new(query.clone(), None)).for_ranking().unwrap();
+        let rank_scorer = Arc::new(Scorer::new(query.clone(), Statistics::Unit)).for_ranking().unwrap();
         let mut ranked = file.ranked("body", &query, &rank_scorer, at(1, 35)).unwrap();
         let mut handed = Vec::new();
         while ranked.bound().is_some() {
@@ -1356,7 +1335,7 @@ mod tests {
         let pages = Arc::new(SearchFile::open(build_search_file(&indexed, &rows, "new").unwrap(), &indexed).unwrap());
         for matching in ["invoice", "\"overdue invoice\"", "\"invoice overdue\"", "invoice missing"] {
             let matching = Query::parse(matching);
-            let scoring = Arc::new(Scorer::new(Query::parse("paid overdue"), None)).for_ranking().unwrap();
+            let scoring = Arc::new(Scorer::new(Query::parse("paid overdue"), Statistics::Unit)).for_ranking().unwrap();
             let mut ranked = pages.ranked_for_query("body", &matching, &scoring, at(2, 2), true).unwrap();
             let mut got = Vec::new();
             while ranked.bound().is_some() {
@@ -1364,7 +1343,7 @@ mod tests {
                 got.extend(batches.iter().map(|(doc, score)| (doc.doc, score.to_bits())));
             }
             got.sort_unstable();
-            let expected: Vec<_> = pages.scored("body", &matching, scoring.scorer().query(), None, at(2, 2)).unwrap()
+            let expected: Vec<_> = pages.scored("body", &matching, scoring.scorer().query(), at(2, 2)).unwrap()
                 .into_iter().map(|(doc, score)| (doc.doc, score.to_bits())).collect();
             assert_eq!(got, expected);
         }
@@ -1443,7 +1422,7 @@ mod tests {
         let runtime = crate::SearchRuntime::new(16 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let file = runtime.file_with_locator("db", &pool, &key, &columns, Some(&locator)).await.unwrap();
         let matching = Query::parse("invoice");
-        let scorer = Arc::new(Scorer::new(matching.clone(), None)).for_ranking().unwrap();
+        let scorer = Arc::new(Scorer::new(matching.clone(), Statistics::Unit)).for_ranking().unwrap();
         let mut ranked = file.ranked_for_query("body", &matching, &scorer, at(2, 2), true).unwrap();
         assert_eq!(ranked.bound().unwrap().integer_id(), Some(0));
         let hits = ranked.expand(None, &mut 0).await.unwrap();
@@ -1489,7 +1468,7 @@ mod tests {
         let cache = Arc::new(PageCache::new(4 << 20));
         let tree = Arc::new(TreeFile::remote(pool.clone(), key.clone(), cache.clone(), TreeFileSpec { locator: &locator, columns: &columns, identity: "remote-v14", version: 42 }, MemoryBudget::new(64 << 20)).await.unwrap());
         let term = Query::parse("invoice");
-        let scoring = Arc::new(Scorer::new(term.clone(), None)).for_ranking().unwrap();
+        let scoring = Arc::new(Scorer::new(term.clone(), Statistics::Unit)).for_ranking().unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let mut rank = TreeRanked::open(tree.clone(), 0, &term, &scoring, at(2, 2), TreeRankOrder::Integer, &memory).await.unwrap();
         assert_eq!(rank.bound().unwrap().integer_id(), Some(0));

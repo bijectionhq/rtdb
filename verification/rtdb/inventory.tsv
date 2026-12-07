@@ -151,8 +151,9 @@ rust/crates/fold/src/branches/store/writer_fence.rs	hosted_ordinary_multikey_rep
 rust/crates/fold/src/branches/store/writer_fence.rs	hosted_ordinary_replay_pages	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
 rust/crates/fold/src/branches/store/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	EG-W3 move to rust/crates/fold/src/store/writer_fence.rs (a774d655cb) with owner renamed in comments (bba3c7baf5)	inferred	retired
 rust/crates/fold/src/branches/store/writer_fence.rs	store_append_application	verus	move	r-w9-retire-docs	EG-W3 move to rust/crates/fold/src/store/writer_fence.rs (a774d655cb) with owner renamed in comments (bba3c7baf5)	design	retired
-rust/crates/fold-persisted/src/meta/visibility.rs	label_projection	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539); path retargeted after a774d655cb, unverified at current source	design	active
-rust/crates/fold-persisted/src/meta/visibility/winner.rs	label_projection	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539); winner submodule of meta/visibility.rs, unverified at current source	design	active
+rust/crates/fold-core/src/temporal/label_project.rs	label_projection	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539); moved into fold-core::temporal after deleting fold-persisted/src/meta/visibility.rs	design	active
+rust/crates/fold-persisted/src/meta/visibility.rs	label_projection	verus	retire	r-w4-query	deleted with fold-persisted/src/meta/visibility.rs; project moved to fold-core/src/temporal/label_project.rs	design	retired
+rust/crates/fold-persisted/src/meta/visibility/winner.rs	label_projection	verus	retire	r-w4-query	deleted with fold-persisted/src/meta/visibility/winner.rs (Pass J §3.3/§6)	design	retired
 rust/crates/fold/src/branches/winner.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 rust/crates/fold/src/branches/winner.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/visibility/winner.rs (d698104063)	inferred	retired
 rust/crates/fold/src/branches/winner.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
@@ -189,7 +190,7 @@ rust/crates/fold-persisted/src/store/watch/scan.rs	retained_watch_enumeration	ve
 rust/crates/fold-core/src/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
 rust/crates/fold-core/src/writer_fence.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 rust/crates/fold-persisted/src/inventory/tiered_publication.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
-rust/crates/fold-persisted/src/meta/visibility/winner.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+rust/crates/fold-persisted/src/meta/visibility/winner.rs	hosted_held_visible_rows	verus	retire	r-w9-retire-docs	area hosted_held_visible_rows deleted with fold-persisted/src/meta/visibility/winner.rs (Pass J §3.3/§6)	inferred	retired
 rust/crates/fold-persisted/src/meta/visibility/winner.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
 rust/crates/fold-persisted/src/meta/visibility/winner.rs	retired_store_range	verus	retire	r-w9-retire-docs	area retired_store_range deleted at cfe4648e61; was: Bijection Store adapter	design	retired
 rust/crates/maintenance/src/compact/decision_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
@@ -242,7 +243,8 @@ rust/crates/replication/src/retirement_receipt.rs	reclaim_kernel	verus	retire	r-
 rust/crates/replication/src/retirement_receipt.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/search/src/member_bounds.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/search/src/rank_windows.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
-rust/crates/search/src/rectangle.rs	search_visibility	verus	keep	r-w4-query	RTDB.Query	design	active
+rust/crates/fold-core/src/temporal/rectangle.rs	search_visibility	verus	keep	r-w4-query	RTDB.Query	design	active
+rust/crates/search/src/rectangle.rs	search_visibility	verus	retire	r-w4-query	moved to fold-core/src/temporal/rectangle.rs (Pass J §3.3/§6)	design	retired
 rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 rust/crates/storage/src/lease_decision.rs	read_lease	verus	retire	r-w3-storage	legacy cutoff covered by Storage regression during caller migration	design	retired
 rust/crates/storage/src/log/guarded_sample.rs	guarded_append_sample	verus	retire	r-w6-tenure	classic local-clock sample retired after placed log cutover; surviving cutoff in RTDB.Writer.AppendWitness	design	retired
@@ -1329,18 +1331,18 @@ verification/verus/hosted_held_index_apply/laws.rs	hosted_ordinary_replay_pages	
 verification/verus/hosted_held_index_apply/laws.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 verification/verus/hosted_held_index_apply/proof.rs	-	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 verification/verus/hosted_held_index_apply/proof.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
-verification/verus/hosted_held_visible_rows/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
-verification/verus/hosted_held_visible_rows/area.json	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
-verification/verus/hosted_held_visible_rows/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+verification/verus/hosted_held_visible_rows/area.json	-	verus	retire	r-w9-retire-docs	area hosted_held_visible_rows deleted with fold-persisted/src/meta/visibility/winner.rs (Pass J §3.3/§6)	inferred	retired
+verification/verus/hosted_held_visible_rows/area.json	hosted_held_visible_rows	verus	retire	r-w9-retire-docs	area hosted_held_visible_rows deleted with fold-persisted/src/meta/visibility/winner.rs (Pass J §3.3/§6)	inferred	retired
+verification/verus/hosted_held_visible_rows/laws.rs	-	verus	retire	r-w9-retire-docs	area hosted_held_visible_rows deleted with fold-persisted/src/meta/visibility/winner.rs (Pass J §3.3/§6)	inferred	retired
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
-verification/verus/hosted_held_visible_rows/laws.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+verification/verus/hosted_held_visible_rows/laws.rs	hosted_held_visible_rows	verus	retire	r-w9-retire-docs	area hosted_held_visible_rows deleted with fold-persisted/src/meta/visibility/winner.rs (Pass J §3.3/§6)	inferred	retired
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_multikey_replay	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_replay_pages	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
-verification/verus/hosted_held_visible_rows/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
-verification/verus/hosted_held_visible_rows/proof.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+verification/verus/hosted_held_visible_rows/proof.rs	-	verus	retire	r-w9-retire-docs	area hosted_held_visible_rows deleted with fold-persisted/src/meta/visibility/winner.rs (Pass J §3.3/§6)	inferred	retired
+verification/verus/hosted_held_visible_rows/proof.rs	hosted_held_visible_rows	verus	retire	r-w9-retire-docs	area hosted_held_visible_rows deleted with fold-persisted/src/meta/visibility/winner.rs (Pass J §3.3/§6)	inferred	retired
 verification/verus/hosted_ordinary_checkpoint_prefix/area.json	-	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 verification/verus/hosted_ordinary_checkpoint_prefix/area.json	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 verification/verus/hosted_ordinary_checkpoint_prefix/laws.rs	-	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired

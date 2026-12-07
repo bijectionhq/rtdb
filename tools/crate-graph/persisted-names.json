@@ -1074,7 +1074,6 @@
    "rtdb/jvm-half-float",
    "rtdb/key-home",
    "rtdb/key-service-unqualified",
-   "rtdb/label-scope-ranked",
    "rtdb/labelled-time",
    "rtdb/lineage-cycle",
    "rtdb/lineage-deleted",

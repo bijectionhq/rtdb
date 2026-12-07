@@ -21,7 +21,7 @@ use rtdb_budget::{
     memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_columnar::ArrowCell;
-use rtdb_text::{Corpus, Query, Scorer};
+use rtdb_text::{Corpus, Query, Scorer, Statistics};
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime},
     decimal_text::DecimalValue,
@@ -730,7 +730,7 @@ pub fn search_corpus_scorer(
         tokens,
         frequencies,
     };
-    Ok(Scorer::new(query, Some(&corpus)))
+    Ok(Scorer::new(query, Statistics::Supplied(&corpus)))
 }
 
 /// Evaluates a single built-in scalar callable by canonical name against `args` under `ctx`.

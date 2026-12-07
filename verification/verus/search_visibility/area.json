@@ -2,9 +2,9 @@
   "summary": "RTDB's production valid-time rectangle merge retains the system-time origin and preserves pointwise membership under the declared one-event cut.",
   "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws"],
   "required_functions": {
-    "proof::production::merge_adjacent_valid_time": "rust/crates/search/src/rectangle.rs",
-    "proof::production::can_shadow": "rust/crates/search/src/rectangle.rs",
-    "proof::production::cut_rectangle": "rust/crates/search/src/rectangle.rs",
+    "proof::production::merge_adjacent_valid_time": "rust/crates/fold-core/src/temporal/rectangle.rs",
+    "proof::production::can_shadow": "rust/crates/fold-core/src/temporal/rectangle.rs",
+    "proof::production::cut_rectangle": "rust/crates/fold-core/src/temporal/rectangle.rs",
     "proof::laws::can_shadow_matches_rule": "verification/verus/search_visibility/laws.rs",
     "proof::laws::merge_preserves_event_origin": "verification/verus/search_visibility/laws.rs",
     "proof::laws::merge_preserves_visibility_after_a_cut": "verification/verus/search_visibility/laws.rs",
@@ -15,12 +15,12 @@
     "merge_across_system_origins": {
       "defect": "The merge accepts a right rectangle with a different system-time origin.",
       "mutate": [{
-        "file": "rust/crates/search/src/rectangle.rs",
+        "file": "rust/crates/fold-core/src/temporal/rectangle.rs",
         "find": " && left[2] == right[2]",
         "replace": ""
       }],
       "expect": [{
-        "file": "rust/crates/search/src/rectangle.rs",
+        "file": "rust/crates/fold-core/src/temporal/rectangle.rs",
         "function": "merge_adjacent_valid_time",
         "category": "postcondition not satisfied"
       }]
@@ -28,11 +28,11 @@
     "merge_across_system_origins_with_weakened_contract": {
       "defect": "Both the implementation and the local contract allow merging different system-time origins.",
       "mutate": [{
-        "file": "rust/crates/search/src/rectangle.rs",
+        "file": "rust/crates/fold-core/src/temporal/rectangle.rs",
         "find": " && left[2] == right[2]",
         "replace": ""
       }, {
-        "file": "rust/crates/search/src/rectangle.rs",
+        "file": "rust/crates/fold-core/src/temporal/rectangle.rs",
         "find": " && left@[2] == right@[2]",
         "replace": ""
       }],
@@ -49,12 +49,12 @@
     "expire_erasure_at_rectangle_end": {
       "defect": "ERASE only affects rectangles that were still open when it ran.",
       "mutate": [{
-        "file": "rust/crates/search/src/rectangle.rs",
+        "file": "rust/crates/fold-core/src/temporal/rectangle.rs",
         "find": "system_start < event_system && (erase || event_system < system_end)\n}",
         "replace": "system_start < event_system && event_system < system_end\n}"
       }],
       "expect": [{
-        "file": "rust/crates/search/src/rectangle.rs",
+        "file": "rust/crates/fold-core/src/temporal/rectangle.rs",
         "function": "can_shadow",
         "category": "postcondition not satisfied"
       }]
@@ -62,12 +62,12 @@
     "lose_unaffected_valid_span": {
       "defect": "An overlapping put or delete also removes the unaffected valid span to its left.",
       "mutate": [{
-        "file": "rust/crates/search/src/rectangle.rs",
+        "file": "rust/crates/fold-core/src/temporal/rectangle.rs",
         "find": "Some([valid_from, cut_from, system_from, system_to])",
         "replace": "None"
       }],
       "expect": [{
-        "file": "rust/crates/search/src/rectangle.rs",
+        "file": "rust/crates/fold-core/src/temporal/rectangle.rs",
         "function": "cut_rectangle",
         "category": "postcondition not satisfied"
       }]

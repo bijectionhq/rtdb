@@ -12,7 +12,7 @@ use vstd::prelude::*;
             (out->Some_0)@[2] == left@[2] &&
             (out->Some_0)@[3] == left@[3],
 ))]
-pub(crate) fn merge_adjacent_valid_time(left: [i64; 4], right: [i64; 4]) -> Option<[i64; 4]> {
+pub fn merge_adjacent_valid_time(left: [i64; 4], right: [i64; 4]) -> Option<[i64; 4]> {
     if left[1] == right[0] && left[2] == right[2] && left[3] == right[3] {
         Some([left[0], right[1], left[2], left[3]])
     } else {
@@ -23,7 +23,7 @@ pub(crate) fn merge_adjacent_valid_time(left: [i64; 4], right: [i64; 4]) -> Opti
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (system_start < event_system && (erase || event_system < system_end)),
 ))]
-pub(crate) fn can_shadow(system_start: i64, system_end: i64, event_system: i64, erase: bool) -> bool {
+pub fn can_shadow(system_start: i64, system_end: i64, event_system: i64, erase: bool) -> bool {
     system_start < event_system && (erase || event_system < system_end)
 }
 
@@ -55,7 +55,7 @@ verus! {
              && !(rectangle@[2] < event_system
                   && (erase || (event_from <= valid && valid < event_to && event_system <= system)))),
 ))]
-pub(crate) fn cut_rectangle(
+pub fn cut_rectangle(
     rectangle: [i64; 4],
     event_from: i64,
     event_to: i64,

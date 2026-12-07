@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{ColumnId, Field, QualifiedTable, Scan};
-use rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::TableRef, value::Value};
+use rtdb_value::{labels::LabelScope, error::Result, id::TableRef, value::Value};
 
 use {rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::context::Execution};
 
@@ -44,14 +44,12 @@ pub(crate) async fn open(
     scan: &Scan, column: &str, filter: Arc<LabelFilter>, execution: Execution,
     pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>,
 ) -> Result<BoxBatchCursor> {
-    if scan.access.ranked().is_some() {
-        return Err(Anomaly::unsupported("rtdb/label-scope-ranked", "A ranked scan of a label-governed table is not supported"));
-    }
     if scan.table.columns.get(column).is_none() {
         return Ok(rtdb_query_operators::single_batch(None, Arc::clone(&execution.context)));
     }
     let width = scan.columns.len();
     let mut scoped = scan.clone();
+    scoped.access.unranked();
     let label_at = match scoped.columns.iter().position(|field| field.name == column) {
         Some(position) => position,
         None => {

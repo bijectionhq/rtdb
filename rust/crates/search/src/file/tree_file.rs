@@ -1100,7 +1100,7 @@ mod tests {
         let matching = Query::parse("report");
         let scoring = Query::parse("audit");
         let bounds = TemporalBounds { valid_time: Interval::at(Timestamp(2)).unwrap(), system_time: Interval::at(Timestamp(2)).unwrap() };
-        let scorer = Arc::new(Scorer::new(scoring.clone(), None)).for_ranking().unwrap();
+        let scorer = Arc::new(Scorer::new(scoring.clone(), rtdb_text::Statistics::Unit)).for_ranking().unwrap();
         let memory = MemoryBudget::new(1 << 20);
         let mut rank = super::super::TreeRanked::open(Arc::clone(&tree), 0, &matching, &scorer, bounds,
             super::super::TreeRankOrder::Integer, &memory).await.unwrap();
@@ -1111,12 +1111,12 @@ mod tests {
         }
         let flat = super::super::build_search_file(&columns, &rows, "flat").unwrap();
         let flat = super::super::SearchFile::open(flat, &columns).unwrap();
-        let expected = flat.scored("body", &matching, &scoring, None, bounds).unwrap().into_iter()
+        let expected = flat.scored("body", &matching, &scoring, bounds).unwrap().into_iter()
             .map(|(doc, score)| (doc.iid, score.to_bits())).collect::<BTreeMap<_, _>>();
         assert_eq!(actual.len(), rows.len());
         assert_eq!(actual, expected);
         let exact = tree.exact(&columns, 0, &[&matching, &scoring], false, &MemoryBudget::new(32 << 20)).await.unwrap();
-        let scored = exact.scored("body", &matching, &scoring, None, bounds).unwrap().into_iter()
+        let scored = exact.scored("body", &matching, &scoring, bounds).unwrap().into_iter()
             .map(|(doc, score)| (doc.iid, score.to_bits())).collect::<BTreeMap<_, _>>();
         assert_eq!(scored, expected);
     }

@@ -19,7 +19,8 @@ use super::{
     paged::PostingPlan,
     postings::{POSTING_TERMS, PostingBuilder},
 };
-use crate::{member_bounds::MemberStart, rectangle::merge_adjacent_valid_time};
+use crate::member_bounds::MemberStart;
+use rtdb_fold_core::temporal::merge_adjacent_valid_time;
 use crate::term_directory::TermSummaries;
 
 #[derive(Clone, Copy, Eq, PartialEq)]

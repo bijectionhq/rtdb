@@ -258,7 +258,7 @@ mod tests {
     use bytes::Bytes;
     use rtdb_columnar::object_keys::PhysicalObjectName;
     use rtdb_format::cow_page::PageDescriptor;
-    use rtdb_text::{Corpus, Scorer, unit_term_score};
+    use rtdb_text::{Corpus, Scorer, Statistics, unit_term_score};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     #[derive(Default)]
@@ -316,8 +316,8 @@ mod tests {
         let corpus = Corpus { documents: 12, tokens: 60, frequencies: BTreeMap::from([
             ("audit".to_owned(), 4), ("report".to_owned(), 5), ("memo".to_owned(), 1),
         ]) };
-        for corpus in [None, Some(&corpus)] {
-            let scorer = Arc::new(Scorer::new(scoring.clone(), corpus));
+        for statistics in [Statistics::Unit, Statistics::Supplied(&corpus)] {
+            let scorer = Arc::new(Scorer::new(scoring.clone(), statistics));
             let ranking = scorer.for_ranking().unwrap();
             let routes = read_routes(&pages, Some(&root), 0, &matching, &ranking, &runs, &memory).await.unwrap();
             let bounds: BTreeMap<_, _> = routes.iter().collect();

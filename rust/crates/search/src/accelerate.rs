@@ -388,7 +388,7 @@ impl RectangleScratch {
             let current_bytes = self.current.capacity() * size_of::<[i64; 4]>();
             for &rectangle in &self.current {
                 tied |= event.system_from == rectangle[2];
-                for kept in crate::rectangle::cut_rectangle(rectangle, event.valid_from, event.valid_to,
+                for kept in rtdb_fold_core::temporal::cut_rectangle(rectangle, event.valid_from, event.valid_to,
                     event.system_from, event.op == EventOp::Erase).into_iter().flatten() {
                     push_accounted(&mut self.kept, kept, current_bytes, &mut self.charge)?;
                 }
@@ -960,7 +960,7 @@ mod tests {
         assert_eq!(iids, BTreeSet::from([Iid([64; 16])]));
         assert_eq!(by_file(&[trie(0), trie(1)]).count(), 1);
 
-        let rank_scorer = Arc::new(rtdb_text::Scorer::new(query.clone(), None)).for_ranking().unwrap();
+        let rank_scorer = Arc::new(rtdb_text::Scorer::new(query.clone(), rtdb_text::Statistics::Unit)).for_ranking().unwrap();
         let ranked = file.ranked_for_query("body", &query, &rank_scorer, bounds, false).unwrap();
         let mut candidates = Candidates {
             files: vec![(BTreeMap::from([(1, 0)]), ranked)], cutter,

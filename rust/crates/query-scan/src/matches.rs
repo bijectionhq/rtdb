@@ -37,7 +37,7 @@ impl PreparedSearchQuery {
     pub fn parsed(&self) -> Arc<rtdb_text::Query> { Arc::clone(&self.query) }
 
     pub fn scorer(&self) -> &Arc<rtdb_text::Scorer> {
-        self.scorer.get_or_init(|| Arc::new(rtdb_text::Scorer::new(self.query.as_ref().clone(), None)))
+        self.scorer.get_or_init(|| Arc::new(rtdb_text::Scorer::new(self.query.as_ref().clone(), rtdb_text::Statistics::Unit)))
     }
 }
 

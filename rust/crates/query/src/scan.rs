@@ -1304,7 +1304,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let source = snapshot.iter_segments(&table).next().unwrap().row(0).unwrap();
         let version = source.header().unwrap().version();
         let row = crate::ResolvedSearchRow { version, origin: None, location: crate::SearchRowLocation::Live(source), visibility: bounds };
-        let scorer = rtdb_text::Scorer::new(query.clone(), None);
+        let scorer = rtdb_text::Scorer::new(query.clone(), rtdb_text::Statistics::Unit);
         let expected = scorer.bm25_arrow(&rtdb_text::Analyzer::Simple.analyze("open invoice"));
         let result = verifier.verify_ranked(&BTreeSet::from([version.iid]), Some(vec![row]), ColumnId(0), None, &scorer)
             .await.unwrap().unwrap();
@@ -1336,7 +1336,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let (first, second) = (segment.row(0).unwrap(), segment.row(1).unwrap());
         let version = first.header().unwrap().version();
         assert_ne!(second.header().unwrap().version(), version);
-        let scorer = rtdb_text::Scorer::new(query, None);
+        let scorer = rtdb_text::Scorer::new(query, rtdb_text::Statistics::Unit);
 
         let replaced = crate::ResolvedSearchRow { version, origin: None, visibility: bounds,
             location: crate::SearchRowLocation::Persisted { trie: fixture_l0(state.value().live()), page: 0, row: 0 } };

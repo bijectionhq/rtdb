@@ -72,12 +72,15 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
 }
 
 #[tokio::test]
-async fn label_visibility_precedes_expression_errors_and_refuses_ranking() -> Result<()> {
+async fn label_visibility_precedes_expression_errors_and_keeps_ranked_scores_row_local() -> Result<()> {
     let visible = history(false)?;
     let mixed = history(true)?;
     let rank = "SELECT _id, SEARCH_SCORE(body, 'report') AS score FROM docs \
         WHERE MATCH(body, 'report') ORDER BY score DESC, _id LIMIT 1";
-    assert_eq!(query(&mixed, [1], rank).await.unwrap_err().code, "rtdb/label-scope-ranked");
+    let expected_rank = query(&visible, [1], rank).await?;
+    assert_eq!(query(&mixed, [1], rank).await?, expected_rank);
+    assert_eq!(expected_rank.len(), 1);
+    assert_eq!(expected_rank[0][0], Value::I64(1));
 
     let divide = "SELECT _id, 100 / divisor FROM docs ORDER BY _id";
     let public = query(&visible, [1], divide).await?;
