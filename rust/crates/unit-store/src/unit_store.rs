@@ -251,12 +251,6 @@ impl UnitStore {
         LineageStore { units: Self { lineage: Some(lineage), ..self }, lineage }
     }
 
-    /// Forgets every plaintext this node keeps of the custody group `group` that `origin` created; a destroy of the
-    /// group's key calls this before it reports done.
-    pub fn forget_custody(&self, origin: [u8; 16], group: [u8; 16]) {
-        if let Some(cache) = &self.plaintext { cache.evict_custody(origin, group); }
-    }
-
     /// Punctures every page of `object` in the keyring `seal` names, and drops this node's plaintext of it before
     /// returning; every other node stops serving it once its lease of the keyring ends.
     pub async fn puncture_object(&self, object: &ObjectKey, seal: UnitSeal) -> Result<()> {
@@ -293,7 +287,7 @@ impl UnitStore {
                 key,
                 &leased.plaintext,
                 *sealed_digest,
-                EntryTag { custody: None, lineage: leased.lineage },
+                EntryTag { lineage: leased.lineage },
                 leased.until,
             );
         }
@@ -644,9 +638,6 @@ impl LineageStore {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), self.lineage));
         (Arc::clone(&keys), self.units.sealing(keys, tag))
     }
-
-    /// See [`UnitStore::forget_custody`].
-    pub fn forget_custody(&self, origin: [u8; 16], group: [u8; 16]) { self.units.forget_custody(origin, group) }
 }
 
 impl UnitStore {

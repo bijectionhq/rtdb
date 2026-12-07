@@ -106,8 +106,8 @@ pub struct MultiOptions {
     pub time_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
     /// The domain's key service narrowed to this database, which holds its token keys.
     pub token_key_service: DatabaseKeys,
-    /// This database's custody group keys, in the key home under its fork family's lineage.
-    pub custody_keys: Arc<dyn rtdb_unit_store::crypt::CustodyKeys>,
+    /// This database's erase-predicate keys, in the key home under its fork family's lineage.
+    pub predicate_keys: Arc<dyn rtdb_unit_store::crypt::ErasePredicateKeys>,
     /// The most erases of this database that may wait for their erase job before a new one is refused
     /// `Overloaded{erase}`.
     pub erase_backlog: usize,
@@ -305,8 +305,7 @@ impl MultiDatabase {
         let token_keys = Arc::new(StoredTokenKeys::new(
             Arc::clone(&store), options.database.simple().to_string(), options.token_key_service.domain(), 1,
         ));
-        let tokens = TokenAuthority::new(options.database, Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone())
-            .with_custody_keys(Arc::clone(&options.custody_keys));
+        let tokens = TokenAuthority::new(options.database, Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone());
         let catalogs = Catalogs {
             batch_times: Arc::new(ForkBatchTimes),
             monotonic: Arc::clone(&options.monotonic),

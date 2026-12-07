@@ -75,5 +75,5 @@ async fn backup_envelopes_have_their_own_purpose() {
     let context = Context::PortableBackup { header_digest: binding };
     let envelope = seal(&keys, generation, context, b"checkpoint").await.unwrap();
     assert!(open(&keys, generation.domain, context, &envelope).await.is_ok());
-    assert!(open(&keys, generation.domain, Context::CustodyValue { binding }, &envelope).await.is_err());
+    assert!(open(&keys, generation.domain, Context::Crash { object_digest: binding }, &envelope).await.is_err());
 }

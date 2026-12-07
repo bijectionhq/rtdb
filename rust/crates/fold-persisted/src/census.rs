@@ -6,10 +6,7 @@ pub(crate) use fold::{CensusSummary, Row, RowId};
 pub use timeline::RowTimeline;
 use timeline::Contribution;
 
-use rtdb_format::{
-    CUSTODY_GROUP_COLUMN, SystemColumn, census::CensusRegister,
-    protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN},
-};
+use rtdb_format::{CUSTODY_GROUP_COLUMN, SystemColumn, census::CensusRegister};
 use rtdb_value::canonical_size::{document_bytes, value_bytes};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
@@ -340,18 +337,11 @@ pub fn measure(
     let index_bytes = index_bytes(table, definition, &cells, key_bytes)?;
     cells.remove("_id");
     let value_bytes = {
-        let protected = match cells.remove(CUSTODY_PAYLOAD_COLUMN) {
-            Some(Value::Binary(envelope) | Value::FixedSizeBinary(envelope)) =>
-                rtdb_unit_store::crypt::custody_payload_bytes(&envelope)?,
-            None | Some(Value::Undefined) => 0,
-            _ => return Err(invalid()),
-        };
-        for column in [SystemColumn::WrittenBasis.name(), CUSTODY_GROUP_COLUMN, CUSTODY_BINDING_COLUMN] {
+        for column in [SystemColumn::WrittenBasis.name(), CUSTODY_GROUP_COLUMN] {
             cells.remove(column);
         }
         cells.retain(|_, value| !matches!(value, Value::Undefined));
         document_bytes(&cells)?
-            .checked_add(protected as u64).ok_or_else(invalid)?
     };
     Ok((key.to_vec(), RowSize { key_bytes, value_bytes, index_bytes }))
 }

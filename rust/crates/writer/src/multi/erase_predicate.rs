@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_unit_store::crypt::{CustodyKeys, CustodyVault};
+use rtdb_unit_store::crypt::{ErasePredicateKeys, PredicateVault};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_unit_store::cache::BufferPool;
@@ -22,9 +22,9 @@ fn corrupt(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.multi/erase-predicate", error.to_string())
 }
 
-/// The issuer's vault for its erases' predicate keys, read through `custody` by any database of its fork family.
-fn vault(issuer: Uuid, custody: &Arc<dyn CustodyKeys>) -> CustodyVault {
-    CustodyVault::in_home(issuer, Arc::clone(custody))
+/// The issuer's vault for its erases' predicate keys, read through `keys` by any database of its fork family.
+fn vault(issuer: Uuid, keys: &Arc<dyn ErasePredicateKeys>) -> PredicateVault {
+    PredicateVault::new(issuer, Arc::clone(keys))
 }
 
 /// The entities of `table` whose id `predicate` holds in some version at or below `head`'s cut, every system and valid
@@ -44,7 +44,7 @@ impl ErasureView<'_> {
         if erase_ledger::sealed_predicate(store, &self.database.options.domain, issuer, request).await?.is_some() {
             return Ok(());
         }
-        let vault = vault(issuer, &self.database.options.custody_keys);
+        let vault = vault(issuer, &self.database.options.predicate_keys);
         let group = key_id(issuer, request);
         vault.create(group).await?;
         let mut plain = zeroize::Zeroizing::new(Vec::new());
@@ -61,7 +61,7 @@ impl ErasureView<'_> {
         Some(HeadPredicates {
             head,
             buffers: Arc::clone(&self.database.buffers),
-            custody: Arc::clone(&self.database.options.custody_keys),
+            predicate_keys: Arc::clone(&self.database.options.predicate_keys),
             writer: self.database.write_state.writer.is_some().then(|| self.database.flush_read().publications()),
             domain: self.database.options.domain.clone(),
             database: self.database.options.database,
@@ -74,7 +74,7 @@ impl ErasureView<'_> {
 pub(crate) struct HeadPredicates {
     head: HeadState,
     buffers: Arc<BufferPool>,
-    custody: Arc<dyn CustodyKeys>,
+    predicate_keys: Arc<dyn ErasePredicateKeys>,
     writer: Option<Publications>,
     domain: String,
     database: Uuid,
@@ -85,10 +85,10 @@ impl erase_ledger::PredicateResolver for HeadPredicates {
     fn writer(&self) -> bool { self.writer.is_some() }
 
     async fn open(&self, issuer: Uuid, request: [u8; 32], sealed: &[u8]) -> Result<Option<ErasePredicate>> {
-        let (vault, group) = (vault(issuer, &self.custody), key_id(issuer, request));
+        let (vault, group) = (vault(issuer, &self.predicate_keys), key_id(issuer, request));
         if vault.destroyed(group).await? { return Ok(None); }
         let plain = vault.open(group, request, sealed).await?;
-        ciborium::from_reader(plain.bytes.as_slice()).map(Some).map_err(corrupt)
+        ciborium::from_reader(plain.as_slice()).map(Some).map_err(corrupt)
     }
 
     async fn resolve(&self, table: &TableRef, predicate: &ErasePredicate) -> Result<BTreeSet<Iid>> {

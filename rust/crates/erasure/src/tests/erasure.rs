@@ -2076,7 +2076,7 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
 #[tokio::test]
 async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
     use rtdb_store::directory::log_ended::LogEnded;
-    use rtdb_unit_store::crypt::CustodyVault;
+    use rtdb_unit_store::crypt::PredicateVault;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2086,8 +2086,8 @@ async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
     let collector = Collector::over(&cell.storage);
     cell.time_witnesses.sign(&[(3_000, 3_001)]);
 
-    let vault = CustodyVault::in_home(DATABASE, cell.storage.families().custody_keys(DATABASE));
-    vault.revoke([1; 16]).await.unwrap();
+    let vault = PredicateVault::new(DATABASE, cell.storage.families().predicate_keys(DATABASE));
+    vault.destroy([1; 16]).await.unwrap();
     assert_eq!(collector.retained_disposal_until(ended).await, Some(until));
     cell.storage.families().destroy(DATABASE).await.unwrap();
     assert_eq!(collector.retained_disposal_until(ended).await, None);
@@ -2116,7 +2116,7 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
     let ended = cell.end(CHILD).await;
     let erased = crate::erase_rows(&parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
-    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).revoke(key).await.unwrap();
+    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).destroy(key).await.unwrap();
 
     let margin = i64::try_from(crate::passes::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
     let paging_from = erased.erase_by.0 - margin;
@@ -2135,7 +2135,7 @@ async fn a_read_that_must_resolve_a_predicate_whose_key_is_destroyed_is_refused_
     let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     crate::erase_rows(&parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
-    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).revoke(key).await.unwrap();
+    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).destroy(key).await.unwrap();
 
     let before = predicate_spent();
     cell.past_lease();

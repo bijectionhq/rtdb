@@ -3,9 +3,7 @@
 //!
 //! Erasure is the design constraint. An entry never outlives the lease of the keyring that opened it (`L_KEY` on the
 //! lease clock): once the lease ends the entry is dropped and the unit opened again under a fresh read of its keyring,
-//! so a page punctured elsewhere stops being served here within the lease. Each entry is also tagged with the custody
-//! group a cell belongs to where one is known, and the node that destroys a custody key evicts its entries before the
-//! destroy reports done.
+//! so a page punctured elsewhere stops being served here within the lease.
 //!
 //! Plaintext in RAM is a copy too. Enabling the cache turns off core dumps for the process, and each entry's pages are
 //! locked against paging unless the node declares its swap encrypted. A cache that cannot lock its budget and whose
@@ -26,16 +24,8 @@ use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 /// What an entry's plaintext was opened under, which decides when it must go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct EntryTag {
-    pub custody: Option<CustodyTag>,
     /// The fork family whose keyring sealed the unit.
     pub lineage: LineageId,
-}
-
-/// A custody group, named with the database id that created it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CustodyTag {
-    pub origin: [u8; 16],
-    pub group: [u8; 16],
 }
 
 /// How the cache is sized, where it may spill, and whether paging it out to swap is already safe.
@@ -304,11 +294,6 @@ impl PlaintextCache {
         );
     }
 
-    /// Drops every entry of the custody group `group` that `origin` created, resident or spilled, before returning.
-    pub(crate) fn evict_custody(&self, origin: [u8; 16], group: [u8; 16]) {
-        self.evict(|tag| tag.custody == Some(CustodyTag { origin, group }));
-    }
-
     /// Drops every entry of `keys`, resident or spilled, before returning; an open already under way keeps nothing.
     pub(super) fn evict_objects<'a>(&self, keys: impl IntoIterator<Item = &'a ObjectKey>) {
         let mut state = self.state.lock();
@@ -414,7 +399,7 @@ mod tests {
     }
 
     fn tag() -> EntryTag {
-        EntryTag { custody: None, lineage: LineageId([1; 16]) }
+        EntryTag { lineage: LineageId([1; 16]) }
     }
 
     #[test]

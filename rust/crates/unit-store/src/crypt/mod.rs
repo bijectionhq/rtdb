@@ -1,13 +1,13 @@
 //! Storage-layer key adapters and re-exports from `rtdb-keys`.
 
-mod custody;
+mod predicate_keys;
 pub mod due_signing;
 pub mod lineage;
 pub mod lineage_secrets;
 pub mod token_keys;
 pub mod tokens;
 
-pub use custody::{CustodyKeys, CustodyVault, custody_payload_bytes};
+pub use predicate_keys::{ErasePredicateKeys, PredicateVault};
 pub use rtdb_keys::{
     BucketKeyService, BucketPosture, Context, DataKey, DomainKey, ErasureRequirement,
     FaultyKeyService, Generation, GenerationState, KeyBucket, KeyFailure, KeyPosture,

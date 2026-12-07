@@ -390,11 +390,11 @@ impl<'a> ErasePlan<'a> {
             return Err(Anomaly::fault(erase_ledger::PREDICATE_SPENT,
                 format!("The predicate key of the erase at {position} was destroyed before every database of its scope resolved it")));
         }
-        ciborium::from_reader(vault.open(group, request, &sealed).await?.bytes.as_slice()).map_err(corrupt)
+        ciborium::from_reader(vault.open(group, request, &sealed).await?.as_slice()).map_err(corrupt)
     }
 
-    pub(crate) fn predicate_vault(&self, issuer: Uuid) -> rtdb_unit_store::crypt::CustodyVault {
-        rtdb_unit_store::crypt::CustodyVault::in_home(issuer, self.storage.families().custody_keys(issuer))
+    pub(crate) fn predicate_vault(&self, issuer: Uuid) -> rtdb_unit_store::crypt::PredicateVault {
+        rtdb_unit_store::crypt::PredicateVault::new(issuer, self.storage.families().predicate_keys(issuer))
     }
 
     /// Destroys the predicate key of `issuer`'s erase at `position` once it is spent: every rooted member of its scope
@@ -412,7 +412,7 @@ impl<'a> ErasePlan<'a> {
         let scope = entry.scope();
         let erase = PredicateErase { issuer, t_e: entry.t_e, scope: &scope, resolutions: &resolutions };
         if !erase.key_spent(&rooted, &covered) { return Ok(()); }
-        self.predicate_vault(issuer).revoke(key_id(issuer, request)).await
+        self.predicate_vault(issuer).destroy(key_id(issuer, request)).await
     }
 
     /// Answers a pass over `issuer`'s erases at `positions` where `issuer` has no root: done only for a disposed

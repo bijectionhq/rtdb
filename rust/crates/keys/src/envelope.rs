@@ -25,7 +25,6 @@ pub enum Context {
     File { epoch: u64, seq: u64 },
     Manifest { epoch: u64, seq: u64 },
     LogRecord { lsn: u64 },
-    CustodyValue { binding: [u8; 32] },
     PortableBackup { header_digest: [u8; 32] },
     KeyTable { epoch: u64, seq: u64 },
     Source { position: u64 },
@@ -62,10 +61,6 @@ impl Context {
                 bytes.extend_from_slice(&seq.to_be_bytes());
             }
             Self::LogRecord { lsn } => aad::bind_log(&mut bytes, lsn),
-            Self::CustodyValue { binding } => {
-                bytes.push(4);
-                bytes.extend_from_slice(&binding);
-            }
             Self::PortableBackup { header_digest } => {
                 bytes.push(5);
                 bytes.extend_from_slice(&header_digest);

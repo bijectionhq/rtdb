@@ -98,8 +98,6 @@ pub struct TokenAuthority {
     domain: DatabaseId,
     service: Arc<dyn KeyService>,
     keys: Arc<dyn TokenKeyRing<TokenKey>>,
-    /// Where the database's custody group keys live, for a Multi database; a classic one's are generations of `service`.
-    custody: Option<Arc<dyn crate::crypt::CustodyKeys>>,
 }
 
 pub struct TokenIssuer {
@@ -151,18 +149,6 @@ token_payload!(DeploymentErasureEvidence, "rtdb.erasure/deployment", ERASURE_EVI
     Anomaly::incorrect("rtdb/invalid-deployment-erasure", "Invalid deployment erasure evidence"));
 
 impl TokenAuthority {
-    pub fn custody_vault(&self) -> crate::crypt::CustodyVault {
-        match &self.custody {
-            Some(custody) => crate::crypt::CustodyVault::in_home(self.database_id, Arc::clone(custody)),
-            None => crate::crypt::CustodyVault::new(self.database_id, Arc::clone(&self.service)),
-        }
-    }
-
-    /// This authority, whose custody vault keeps its group keys in `custody` rather than in its key service.
-    pub fn with_custody_keys(self, custody: Arc<dyn crate::crypt::CustodyKeys>) -> Self {
-        Self { custody: Some(custody), ..self }
-    }
-
     /// Token keys are generations of `service` in `domain`; `keys` lists their wrapped metadata.
     pub fn new(
         database_id: Uuid,
@@ -175,7 +161,6 @@ impl TokenAuthority {
             domain,
             service,
             keys,
-            custody: None,
         }
     }
 

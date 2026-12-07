@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(keys,unit-store,writer,erasure): delete CustodyVault, CustodyKeys, Context::CustodyValue, and plaintext CustodyTag; add narrow ErasePredicateKeys` (ax-exit). Built: no. From `rust/`, run `cargo test --locked -p rtdb-keys`, `cargo test --locked -p rtdb-unit-store crypt::predicate_keys plaintext_cache unit_store`, `cargo test --locked -p rtdb-erasure`, `cargo test --locked -p rtdb-writer erase_predicate`, and `cargo check --locked -p rtdb-fold-persisted --all-targets`.
+
 - `fix(unit-store,erasure,verification): refuse foreign-database CollectionKey at decode and check database before collection deletion` (lx-storage). Built: no. From `rust/`, run `cargo test --locked -p rtdb-unit-store --lib collection`, `cargo test --locked -p rtdb-erasure settle_retired_objects_refuses_foreign_database_records_and_objects`.
 - `refactor(tx,writer,cell,session,flight-sql,auth,multi): delete funding, decision clock, appointment writes, and managed-workload write path` (ax-exit). Built: no. From `rust/`, run `cargo test --locked -p rtdb-format format_273_predates_funding_decision_clock_and_managed_workload_removal`, `cargo test --locked -p rtdb-auth`, `cargo test --locked -p rtdb-tx`, `cargo test --locked -p rtdb-writer`, `cargo test --locked -p rtdb-cell`, `cargo test --locked -p rtdb-session`, `cargo test --locked -p rtdb-flight-sql`, `cargo test --locked -p rtdb-multi`, `cargo test --locked -p rtdb-unit-store`, and `cargo check --locked -p rtdb-query -p rtdb-resolve -p rtdb-native-api -p rtdb-adapter-server -p rtdb-keys -p rtdb-testkit -p rtdb-e2e --all-targets`. From repo root, run `verus` on `verification/verus/system_time`.
 
