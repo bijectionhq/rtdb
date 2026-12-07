@@ -1793,7 +1793,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C5 — `PoolFeed` LKVIEW-v1 cursors
 
-- status: todo
+- status: claimed RT-B 2026-12-07T17:27
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
 - obligation: `PoolFeed` LKVIEW-v1 opaque `FeedPosition` per-range cursor advancement, closed-range retention drain, successor expansion, and lossless `keeper_floor` repair.
