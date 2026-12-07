@@ -1073,12 +1073,74 @@ class ShellTests(unittest.TestCase):
     def test_the_home_grant_is_todays_reservation(self):
         shell = "funded-clock-range"
         for law, original, replacement in (
+            ("a grant's frame carries its versions and its time",
+             "rtdb_tx::transact::frame::Frame::at(self.version).granted(self.time)",
+             "rtdb_tx::transact::frame::Frame::at(self.version)"),
+            ("resuming sets the last version",
+             "self.last_version = last;",
+             "let _ = last;"),
+            ("a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor",
+             "if version <= self.last_version {",
+             "if version < self.last_version {"),
+            ("a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor",
+             "time: self.pipeline.assign_witnessed_time(witnessed),",
+             "time: Ok(witnessed.upper()),"),
             ("the grant's predecessor is the durable head's cut while nothing is staged, else the staged metadata's head",
              "if self.staged.is_empty() { self.durable.head().cut() } else { self.meta.head() }",
              "self.durable.head().cut()"),
             ("an appended decision takes its grant at the next log position and moves past its version",
              "self.last_version = self.last_version.max(grant.version);",
              "self.last_version = grant.version;"),
+            ("an appended decision takes its grant at the next log position and moves past its version",
+             "self.next = next(stream.own_lsn(grant.version)?)?;",
+             "self.next = next(self.next)?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_an_aligned_replay_turns_multiplexed_at_the_first_multiplexed_frame(self):
+        shell = "aligned-switch"
+        for law, original, replacement in (
+            ("an aligned home replay switches at the first multiplexing frame, before anything of it is read",
+             "            self.begin_multiplexed(lsn)?;\n", "            return Err(invalid(\"unsupported\"));\n"),
+            ("the switch records every retained applied frame on home's stream at its aligned version, then reads multiplexed",
+             "        for at in first..=self.head.0 {\n            self.streams.push(Lsn(at), &stream)?;\n        }\n", "        let _ = (first, stream);\n"),
+            ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
+             "|| cross_shard(record) || stage_2(record))\n}", "|| cross_shard(record))\n}"),
+            ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
+             "if matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) || cross_shard",
+             "if cross_shard"),
+            ("a root of roots or an own stream opens a home replay multiplexed",
+             "|| head.meta.shard_placement().own_streams().next().is_some() {", "{"),
+            ("a replay folds a frame's witness into its fold metadata whenever it replays home's log, and never in a shard's scope",
+             "if self.scope == FoldScope::Home {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed",
+             "if self.multiplexed_from.is_none_or(|from| lsn < from) {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed"),
+            ("a replay folds a frame's witness into its fold metadata whenever it replays home's log, and never in a shard's scope",
+             "if self.scope == FoldScope::Home {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed",
+             "if self.scope == FoldScope::Shard {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed"),
+            ("the switch records every retained applied frame on home's stream at its aligned version, then reads multiplexed",
+             "        self.multiplexed_from = Some(lsn);\n", "        self.multiplexed_from = Some(Lsn(first));\n"),
+            ("a replay read multiplexed from its opening marks the log's start",
+             "        self.multiplexed_from.get_or_insert(Lsn(0));\n", ""),
+            ("an opened replay retaining a multiplexing frame turns multiplexed at its position",
+             "            state.multiplexed_from = Some(first.at);\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
+        shell = "shard-image"
+        for law, original, replacement in (
+            ("a shard root serves an exact read at v only if it covers no version above v",
+             "pub fn serves_exact_read(&self, v: Version) -> bool { self.frontier <= v }",
+             "pub fn serves_exact_read(&self, v: Version) -> bool { let _ = v; true }"),
+            ("an image records its frontier only where it differs from its position, and reads the position otherwise",
+             "self.frontier.unwrap_or(Version(through.0))",
+             "Version(through.0)"),
+            ("a checkpoint publication writes a frontier only where it differs from its position and refuses one equal to it",
+             "if wire.frontier == Some(through) {",
+             "if false && wire.frontier == Some(through) {"),
+            ("image_complete compares versions against the root's frontier",
+             "&& slot.scalars.flushed <= frontier",
+             ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

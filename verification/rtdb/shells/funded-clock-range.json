@@ -18,8 +18,11 @@
         "rust/crates/writer/src/multi.rs"
       ],
       "require": {
+        "a grant's frame carries its versions and its time": "impl\\s+WriteGrant\\s+\\{\\s+pub\\(super\\)\\s+fn\\s+frame\\(self\\)\\s+->\\s+rtdb_tx::transact::frame::Frame\\s+\\{\\s+rtdb_tx::transact::frame::Frame::at\\(self\\.version\\)\\.granted\\(self\\.time\\)\\s+\\}\\s+\\}",
         "a record that is not a decision takes the next log position": "fn\\s+reserve\\(&mut\\s+self\\)\\s+->\\s+Result<Lsn>\\s+\\{\\s+let\\s+at\\s+=\\s+self\\.next;\\s+self\\.next\\s+=\\s+next\\(at\\)\\?;\\s+Ok\\(at\\)\\s+\\}",
-        "an appended decision takes its grant at the next log position and moves past its version": "stream\\.check_aligned\\(self\\.next,\\s+grant\\.version\\)\\?;\\s+self\\.last_version\\s+=\\s+self\\.last_version\\.max\\(grant\\.version\\);\\s+self\\.next\\s+=\\s+next\\(stream\\.own_lsn\\(grant\\.version\\)\\?\\)\\?;"
+        "resuming sets the last version": "fn\\s+resume\\(&mut\\s+self,\\s+last:\\s+Version\\)\\s+\\{\\s+self\\.last_version\\s+=\\s+last;\\s+\\}",
+        "a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor": "fn\\s+grant_witnessed\\(&self,\\s+stream:\\s+FrameCoordinates,\\s+witnessed:\\s+&rtdb_log::Witnessed\\)\\s+->\\s+Result<WriteGrant>\\s+\\{\\s+let\\s+version\\s+=\\s+stream\\.version\\(self\\.next\\)\\?;\\s+if\\s+version\\s+<=\\s+self\\.last_version\\s+\\{[\\s\\S]*?Ok\\(WriteGrant\\s+\\{\\s+version,\\s+time:\\s+self\\.pipeline\\.assign_witnessed_time\\(witnessed\\),\\s+\\}\\)",
+        "an appended decision takes its grant at the next log position and moves past its version": "if\\s+\\*position\\s+!=\\s+grant\\.version\\.0\\s+\\{[\\s\\S]*?stream\\.check_aligned\\(self\\.next,\\s+grant\\.version\\)\\?;\\s+self\\.last_version\\s+=\\s+self\\.last_version\\.max\\(grant\\.version\\);\\s+self\\.next\\s+=\\s+next\\(stream\\.own_lsn\\(grant\\.version\\)\\?\\)\\?;"
       }
     },
     {
