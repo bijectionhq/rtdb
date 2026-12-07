@@ -320,6 +320,48 @@ async fn work_for_a_place_another_shard_owns_is_moved() {
 }
 
 #[tokio::test]
+async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anchor() {
+    use rtdb_tx::transact::{Declaration, Row};
+    use rtdb_value::id::PlacementClass;
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let orders = TableRef::new("public", "orders");
+    let class = PlacementClass::PlaceBy { column: "_id".into() };
+    let declare = Transact {
+        ops: vec![Op::Declare { table: orders.clone(), change: Declaration::Place(class.clone()) }], ..delete(b"declare", Place::Home)
+    };
+    home.transact(&[declare]).await.remove(0).unwrap();
+    let (away, own) = {
+        let head = home.head();
+        let owner = |id: i64| head.meta.shard_placement().owner(head.snapshot.lineage_keys().place_of(&class, &EntityId::Integer(id))).shard;
+        ((0..).find(|id| owner(*id) == ShardId(1)).unwrap(), (0..).find(|id| owner(*id) == ShardId::HOME).unwrap())
+    };
+    let put = |key: &[u8], ids: &[i64]| Transact {
+        ops: vec![Op::Put {
+            table: orders.clone(), if_absent: false,
+            rows: ids.iter().map(|id| Row {
+                id: EntityId::Integer(*id), valid: None, cells: Default::default(), custody_group: None, protected_columns: Vec::new(),
+                custody_payload: None,
+            }).collect(),
+        }],
+        ..delete(key, Place::Home)
+    };
+
+    let refused = home.transact(&[put(b"away", &[own, away]), put(b"own", &[own])]).await;
+    let error = refused[0].as_ref().unwrap_err();
+    assert_eq!(error.code, SHARD_MISROUTED, "the anchor at Home does not vouch for a row at shard 1's place");
+    assert_eq!(error.context.get("shard"), Some(&1u32.into()));
+    assert!(refused[1].is_ok(), "the refusal is the misrouted request's alone: {:?}", refused[1]);
+    let delete_away = Transact {
+        ops: vec![Op::Delete { table: orders.clone(), ids: vec![EntityId::Integer(away)], valid: None }], ..delete(b"delete", Place::Home)
+    };
+    assert_eq!(home.transact(&[delete_away]).await[0].as_ref().unwrap_err().code, SHARD_MISROUTED,
+        "a delete by _id of a table placed by _id lies at its id's place");
+}
+
+#[tokio::test]
 async fn home_forwards_each_shard_its_own_frames_and_the_global_records_only() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();

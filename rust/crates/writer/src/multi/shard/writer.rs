@@ -28,6 +28,10 @@
 //! The writer opens its batch's claims before the grant and verifies each against the places it owns at the head it
 //! decides at: a claim that reaches another shard's places is refused
 //! [`SHARD_CROSS_SHARD`](super::SHARD_CROSS_SHARD) until cross-shard transactions (§6).
+//!
+//! The writer does not take a request's anchor as proof of where its rows lie: a request one of whose rows lies at a
+//! place another shard owns is refused [`SHARD_MISROUTED`](super::SHARD_MISROUTED), definitely, at its admission and
+//! again at its decision.
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -38,7 +42,7 @@ use rtdb_fold_persisted::{
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_log::segment_log::Epoch;
 use rtdb_tx::transact::{
-    Decision, Effect, FundedDecisionInput, FundingInput, Op, Receipt, Terminal, Transact, TransactPipeline, TransactState, TransactionRecord,
+    Cell, Decision, Effect, FundedDecisionInput, FundingInput, Op, Receipt, Terminal, Transact, TransactPipeline, TransactState, TransactionRecord,
     workload,
 };
 use rtdb_unit_store::cache::BufferPool;
@@ -55,8 +59,8 @@ use entry::{Kind, Ready, TerminalClock, receipt_of};
 
 use super::read::{ShardProgress, ShardReader};
 use super::port::{
-    AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale, moved,
-    stale,
+    AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale, misrouted,
+    moved, stale,
 };
 
 /// The most transactions one batch decides: the pipeline's speculative suffix.
@@ -725,7 +729,8 @@ impl ShardWriter {
     }
 
     /// Routes by the request's anchor place (§3 step 1): a place another shard owns is refused `Moved` with the
-    /// placement map's version, and so is any operation but row work on a shard other than home.
+    /// placement map's version, and so is any operation but row work on a shard other than home. The anchor is not
+    /// trusted for the rows: a row at a place another shard owns is refused [`SHARD_MISROUTED`](super::SHARD_MISROUTED).
     fn route(&self, request: &Transact) -> Result<()> {
         let placement = self.head().meta.shard_placement();
         let owner = placement.owner(request.anchor);
@@ -734,6 +739,9 @@ impl ShardWriter {
         }
         if self.shard != ShardId::HOME && home_only(request) {
             return Err(moved(placement.version(), ShardId::HOME));
+        }
+        if let Some(place) = misplaced_row(request, self.head(), self.shard) {
+            return Err(misrouted(placement.version(), placement.owner(place).shard));
         }
         Ok(())
     }
@@ -806,6 +814,64 @@ pub(super) fn stream_record(record: &Record) -> Result<Option<TransactionRecord>
         Record::Refuse { tx } => Some(TransactionRecord::Refuse { tx: tx.0 }),
         _ => None,
     })
+}
+
+/// The first place a row of a placed table that `request` writes lies at and `shard` does not own by `head`'s
+/// placement map (SHARD-v1 §3, §7): a put at its locality value's place, a delete or an erase by `_id` of a table
+/// placed by `_id` at its id's place, a placed erase at its locality value's place, and an erase by iid at its iid's
+/// prefix. A row whose place the request does not name is left to the decision: a locality cell the decision fills in,
+/// and a delete or an erase by `_id` alone of a table placed by another column, which the decision keys only where a
+/// put of the same request named its place, and otherwise refuses. A row of a home table is not checked: in stage 1 a
+/// row of a table no `PLACE BY` places lies where its request's anchor routes it.
+fn misplaced_row(request: &Transact, head: &HeadState, shard: ShardId) -> Option<Place> {
+    let placement = head.meta.shard_placement();
+    let keys = head.snapshot.lineage_keys();
+    let rows_of = |table: &TableRef| rtdb_keys::lineage::RowIids::new(keys.table(table), head.snapshot.placement(table).clone());
+    let prefix_of = |iid: &rtdb_value::id::Iid| {
+        let mut prefix = [0; 4];
+        prefix.copy_from_slice(&iid.0[..4]);
+        Place::At(prefix)
+    };
+    let mut places = Vec::new();
+    for op in request.ops.iter().chain(&request.otherwise) {
+        match op {
+            Op::Put { table, rows, .. } => {
+                let iids = rows_of(table);
+                if iids.class().is_home() {
+                    continue;
+                }
+                for row in rows {
+                    let locality = match iids.locality_column() {
+                        None => Some(row.id.clone()),
+                        Some(column) => match row.cells.get(column) {
+                            Some(Cell::Value(value)) => value.entity_id().ok(),
+                            _ => None,
+                        },
+                    };
+                    places.extend(locality.map(|locality| iids.place(&locality)));
+                }
+            }
+            Op::Delete { table, ids, .. } | Op::Erase { table, ids, .. } => {
+                let iids = rows_of(table);
+                if iids.class().column() == Some("_id") {
+                    places.extend(ids.iter().map(|id| iids.place(id)));
+                }
+            }
+            Op::ErasePlaced { table, rows, .. } => {
+                let iids = rows_of(table);
+                if !iids.class().is_home() {
+                    places.extend(rows.iter().map(|row| iids.place(&row.locality)));
+                }
+            }
+            Op::EraseIids { table, iids } => {
+                if !head.snapshot.placement(table).is_home() {
+                    places.extend(iids.iter().map(prefix_of));
+                }
+            }
+            _ => {}
+        }
+    }
+    places.into_iter().find(|place| placement.owner(*place).shard != shard)
 }
 
 /// Whether `request` does anything but row work: a definition, custody, a store, a source, an adapter submission or a

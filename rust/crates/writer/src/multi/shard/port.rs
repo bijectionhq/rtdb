@@ -17,6 +17,10 @@ pub const SHARD_STALE: &str = "rtdb.shard/stale";
 pub const SHARD_MOVED: &str = "rtdb.shard/moved";
 /// The code of the refusal a stage-1 shard writer gives work it does not run yet: a validation or a funded write.
 pub const SHARD_UNSUPPORTED: &str = "rtdb.shard/unsupported";
+/// The code of the definite refusal a shard writer gives a request whose anchor place it owns and one of whose rows
+/// lies at a place another shard owns: routed by its anchor alone it would come back to the same writer, so it is not
+/// routed again. Its context names the placement map's version and the shard that owns the row's place.
+pub const SHARD_MISROUTED: &str = "rtdb.shard/misrouted";
 
 pub(super) fn stale(message: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, SHARD_STALE, message.to_owned())
@@ -24,6 +28,12 @@ pub(super) fn stale(message: &str) -> Anomaly {
 
 pub(super) fn moved(placement: u64, owner: ShardId) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, SHARD_MOVED, "The place belongs to another shard")
+        .with_context("placement", placement.into())
+        .with_context("shard", owner.0.into())
+}
+
+pub(super) fn misrouted(placement: u64, owner: ShardId) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, SHARD_MISROUTED, "A row of the request lies at a place another shard owns")
         .with_context("placement", placement.into())
         .with_context("shard", owner.0.into())
 }
