@@ -233,6 +233,43 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
     assert_eq!(moved.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 })), "a later put of a key in range");
 }
 
+/// At N = 2 home's writer runs adapter submissions and granted serving writes: a receipt-only submission is answered
+/// when home's writer gives it, an exact retry replays it, an epoch other than home's writer epoch is fenced, and a
+/// grant is checked against home's writer epoch and its expiry as today's writer checks it.
+#[tokio::test]
+async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on_home_s_writer() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"l", b"two")]);
+    let granted = rtdb_tx::transact::Transact::adapter(PRINCIPAL, submission(&cell, &writer, 3, vec![], vec![put_value(b"m", b"three")]));
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+    let pipeline = crate::WritePipeline::new(writer);
+
+    let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+    assert!(seal.is_none());
+    let (retried, _) = pipeline.adapter_submit(epoch, PRINCIPAL, first, adapter::SubmitSeal::Exact, None).await.unwrap();
+    assert!(retried.replayed);
+    assert_eq!(retried.basis, receipt.basis);
+
+    let fenced = pipeline.adapter_submit(epoch + 1, PRINCIPAL, second.clone(), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap_err();
+    assert_eq!(fenced.code, ADAPTER_FENCED);
+    let (written, _) = pipeline.adapter_submit(epoch, PRINCIPAL, second, adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    assert!(written.basis.position() > receipt.basis.position());
+
+    let expired = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp::MIN).await.unwrap_err();
+    assert_eq!(expired.code, "rtdb.auth/workload-grant");
+    let committed = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp::MAX).await.unwrap();
+    assert!(!committed.replayed);
+    let replayed = pipeline.transact_at_epoch(granted, epoch, Timestamp::MAX).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!(replayed.basis, committed.basis);
+}
+
 #[tokio::test]
 async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
     let cell = Cell::new();

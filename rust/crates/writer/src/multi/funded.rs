@@ -159,6 +159,49 @@ impl Writes<'_> {
     }
 }
 
+impl super::MultiDatabase {
+    /// A funded transaction for the shard writer that owns it, at N > 1 (SHARD-v1 §3): the route checks what the
+    /// database holds as today's writer does (the funded offers, the armed erasure, the keepers' time), and the writer
+    /// verifies the funding and the appointment at the head it decides at. A scoped funded transaction is refused
+    /// [`SHARD_UNSUPPORTED`](super::shard::SHARD_UNSUPPORTED): its receipt is projected into its scope by the database,
+    /// which a shard writer's answer does not pass through in stage 1.
+    pub(super) async fn shard_funded(
+        &self, transact: Transact, scoped: bool, owner: [u8; 32], command: FundingCommand,
+        managed: Option<Box<workload::ManagedAppointment>>,
+    ) -> Result<super::shard::ShardRequest> {
+        if scoped {
+            return Err(rtdb_value::error::Anomaly::unsupported(super::shard::SHARD_UNSUPPORTED,
+                "A database of shards runs no scoped funded transaction in stage 1"));
+        }
+        let limits = self.db_log.cell_limits()?;
+        let clock: Arc<dyn DecisionClock> = Arc::clone(&self.write_state.decision_clock);
+        if command.is_appointment() && !self.write_view().supports_funded_appointment() {
+            return Err(rtdb_tx::transact::appointment_unavailable());
+        }
+        if !self.write_view().supports_funded_transact() || !clock.funded_offers_for(self.database_id()).await {
+            return Err(funding_unsupported());
+        }
+        self.erasure().require_armed_erasure()?;
+        let keeper_upper = self.keeper_time().await?.upper;
+        let (funding, claims, appointment_reads, features) = match managed.as_deref() {
+            Some(appointment) => {
+                let FundingCommand::Appointment(appointment_command) = command else { return Err(rtdb_tx::transaction_api::workload::denied()) };
+                (FundingInput::managed_appointment(appointment_command, appointment),
+                    self.custody.tokens().verify_workload_claims(transact.claims(), appointment.claim_binding()?).await,
+                    appointment.read_keys(&self.options.lineage_keys), MANAGED_APPOINTMENT_FEATURES)
+            }
+            None => (FundingInput::new(command, owner), self.custody.tokens().verify_claims_in(transact.claims(), None).await,
+                std::collections::BTreeSet::new(), self.write_view().write_features()),
+        };
+        let entry = super::shard::FundedEntry {
+            command, funding, managed, appointment_reads, claims, features,
+            record_limit: limits.max_record_bytes.saturating_sub(ENVELOPE_BYTES), clock, keeper_upper,
+            memory: Arc::clone(&self.options.memory),
+        };
+        Ok(super::shard::ShardRequest::Funded { transact, entry: Box::new(entry) })
+    }
+}
+
 impl WriteView<'_> {
     pub fn supports_funded_transact(&self) -> bool {
         self.database.db_log.cell_limits().is_ok_and(|limits| limits.max_record_bytes > ENVELOPE_BYTES)

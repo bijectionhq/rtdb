@@ -4654,3 +4654,73 @@ async fn a_store_append_under_a_claimed_writer_is_staged_and_its_keys_read_back(
     assert_eq!(store_keys_listed(&writer).await, vec![b"one".to_vec(), b"two".to_vec()], "the writer reads its flushed key index");
     assert_eq!(store_keys_listed(&cell.reader(DATABASE).await).await, vec![b"one".to_vec(), b"two".to_vec()]);
 }
+
+/// At N = 2 a funded booking and the consume that spends its offer run on home's writer, which verifies the funding at
+/// its own head and settles the consume at its terminal, decided by the witness of home's append, as today's writer
+/// does at N = 1.
+#[tokio::test]
+async fn a_database_of_two_shards_books_and_consumes_a_funded_offer_on_home_s_writer() {
+    use rtdb_tx::transact::FundingCommand;
+    use rtdb_tx::transaction_api::settlement::Outcome;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let predecessor = writer.apply_transaction(&put(1, 1, "predecessor")).await.unwrap().basis;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    assert_eq!(writer.role(), Role::Follower, "home appends for every shard");
+    cell.at(1_000_000);
+    cell.time_witnesses.sign(&[(1_000_000, 1_000_010)]);
+    cell.logs.log().lock().unwrap().set_time(1_000_010);
+    let pipeline = crate::WritePipeline::new(writer);
+
+    let booking = pipeline.transact_funded(funded(2), None, [3; 32], FundingCommand::Book { predecessor, booking: [7; 16] })
+        .await.unwrap();
+    assert!(matches!(booking.outcome, Outcome::Then), "{booking:?}");
+    assert!(booking.decision_clock.is_some_and(|offer| offer.before() == Timestamp(OFFER_CUTOFF)));
+
+    cell.at(IN_OFFER.0);
+    cell.time_witnesses.sign(&[IN_OFFER]);
+    cell.logs.log().lock().unwrap().set_time(IN_OFFER.1);
+    let consumed = pipeline.transact_funded(funded(2), None, [3; 32], FundingCommand::Consume { booking: [7; 16] }).await.unwrap();
+    assert!(matches!(consumed.outcome, Outcome::Then), "{consumed:?}");
+    assert!(consumed.basis.position() > booking.basis.position() + 1, "the consume's receipt publishes at its terminal");
+    let again = pipeline.transact_funded(funded(2), None, [3; 32], FundingCommand::Consume { booking: [7; 16] }).await.unwrap();
+    assert_eq!(again.basis, consumed.basis, "a retry replays the settled consume");
+}
+
+/// At N = 2 home's writer prepares a workload request at its own head and answers it as today's writer answers it at
+/// N = 1; an expired one is refused by the route as today's writer refuses it.
+#[tokio::test]
+async fn a_database_of_two_shards_answers_a_workload_request_on_home_s_writer_as_one_shard_does() {
+    use rtdb_tx::transact::workload;
+    use rtdb_tx::transaction_api::workload::{Family, Point};
+    let status = |expires_at| workload::Request {
+        point: Point { table: table(), id: EntityId::Integer(1), valid_at: Timestamp(0) },
+        namespace: [5; 32],
+        expires_at,
+        operation: workload::Operation::Status { key: vec![1], family: Family::Write },
+    };
+    let outcome = |reply: Result<workload::Reply>| match reply {
+        Ok(workload::Reply::Receipt(receipt)) => Ok(Some(receipt.basis.position())),
+        Ok(_) => Ok(None),
+        Err(error) => Err(error.code),
+    };
+    let mut answers = Vec::new();
+    for shards in [1, 2] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "row")).await.unwrap();
+        if shards > 1 {
+            writer.options.shards = std::num::NonZeroU32::new(shards).unwrap();
+            writer.start_shards().await.unwrap();
+        }
+        let pipeline = crate::WritePipeline::new(writer);
+        let current = outcome(pipeline.workload(status(Timestamp::MAX)).await);
+        let expired = outcome(pipeline.workload(status(Timestamp::MIN)).await);
+        assert!(expired.is_err(), "an expired workload request is refused");
+        answers.push((current, expired));
+    }
+    assert_eq!(answers[0], answers[1], "N = 2 answers the workload request as N = 1 does");
+}

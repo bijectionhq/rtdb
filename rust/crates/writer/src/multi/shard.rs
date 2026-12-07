@@ -60,13 +60,14 @@ pub use read::{
 };
 pub use runtime::ShardRuntime;
 pub use lane::REROUTES;
+pub(crate) use lane::Reply as ShardReply;
 pub use sharded::{PlacementPolicy, ProposedSplit, Sharded};
 pub use park::{merge_for_park, wake_stream};
 pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, adopt, fail_over, give_back, merge_into_home, retire,
     split, stream_shard, successor_node, take_back,
 };
-pub use writer::{SHARD_TAIL_BELOW_HEAD, ShardWriter, ShardWriterParts};
+pub use writer::{FundedEntry, SHARD_TAIL_BELOW_HEAD, ShardRequest, ShardWriter, ShardWriterParts, WorkloadEntry};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::meta::FoldMeta;

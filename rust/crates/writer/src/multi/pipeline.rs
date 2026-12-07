@@ -3,6 +3,7 @@ mod row_deadlines;
 mod serial;
 
 use serial::TransactionOrder;
+use super::shard::{ShardReply, ShardRequest};
 
 use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_tx::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
@@ -836,13 +837,63 @@ async fn run(
         // is running and every command takes today's path.
         let command = if database.sharded.is_some() {
             match command {
-                Command::Transact(work) => {
-                    database.shard_dispatch(work.request, work.reply);
+                // A scoped transaction's receipt is projected into its scope by the database, which a shard writer's
+                // answer does not pass through in stage 1.
+                Command::Transact(work) if work.scope.is_some() => {
+                    let _ = work.reply.send(Err(Anomaly::unsupported(super::shard::SHARD_UNSUPPORTED,
+                        "A database of shards runs no scoped transaction in stage 1")));
                     continue;
                 }
-                Command::ServingSubmit { reply, .. } => {
-                    let _ = reply.send(Err(Anomaly::unsupported(super::shard::SHARD_UNSUPPORTED,
-                        "A database of shards admits no granted serving write in stage 1")));
+                Command::Transact(work) => {
+                    database.shard_dispatch(ShardRequest::Plain(work.request), ShardReply::Receipt(work.reply));
+                    continue;
+                }
+                Command::ServingSubmit { request, epoch, expiry, reply } => {
+                    match database.shard_granted(epoch, expiry).await {
+                        Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: *request, expiry }, ShardReply::Receipt(reply)),
+                        Err(error) => drop(reply.send(Err(error))),
+                    }
+                    continue;
+                }
+                Command::Funded { transaction, scope, owner, command, managed, reply } => {
+                    match Box::pin(database.shard_funded(transaction, scope.is_some(), owner, command, managed)).await {
+                        Ok(request) => database.shard_dispatch(request, ShardReply::Receipt(reply)),
+                        Err(error) => drop(reply.send(Err(error))),
+                    }
+                    continue;
+                }
+                Command::Workload(request, reply) => {
+                    match Box::pin(database.shard_workload(*request)).await {
+                        Ok(request) => database.shard_dispatch(request, ShardReply::Workload(reply)),
+                        Err(error) => drop(reply.send(Err(error))),
+                    }
+                    continue;
+                }
+                Command::AdapterSubmit { epoch, principal, submit, seal, grant_expiry, reply } => {
+                    let request = match database.shard_adapter(epoch, Transact::adapter(principal, *submit), grant_expiry).await {
+                        Ok(request) => request,
+                        Err(error) => {
+                            let _ = reply.send(Err(error));
+                            continue;
+                        }
+                    };
+                    let (receipt, answer) = oneshot::channel();
+                    database.shard_dispatch(request, ShardReply::Receipt(receipt));
+                    let answer = async move { answer.await.unwrap_or_else(|_| Err(pipeline_closed())) };
+                    match seal {
+                        // The pipeline goes on at once; the answer is forwarded when home's writer gives it.
+                        rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => {
+                            drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
+                        }
+                        // The seal reads the log holding the receipt's batch, so it waits for the receipt.
+                        rtdb_tx::adapter_request::SubmitSeal::Exact => {
+                            let result = match answer.await {
+                                Ok(receipt) => database.write_view().adapter_exact_seal(&receipt).await.map(|seal| (receipt, seal)),
+                                Err(error) => Err(error),
+                            };
+                            let _ = reply.send(result);
+                        }
+                    }
                     continue;
                 }
                 Command::Flush(reply) => {
@@ -1540,6 +1591,37 @@ impl WriteView<'_> {
         let state = self.database.durable_transactions().clone();
         let mut admission = Admission::read(&self.database.options.memory)?;
         read_until(state.head(), &self.database.buffers, &mut admission, first, |set| query(&state, set)).await
+    }
+}
+
+impl MultiDatabase {
+    /// A workload request for home's writer at N > 1 (SHARD-v1 §3): the route verifies its claims and checks its
+    /// expiry by the keepers' time, as today's writer does, and home's writer prepares it at its own head. A workload
+    /// transaction that anchors its receipt at a place is refused `rtdb.place/anchor-unsupported`.
+    pub(super) async fn shard_workload(&self, request: workload::Request) -> Result<super::shard::ShardRequest> {
+        if let workload::Operation::Submit { transaction: Some(transaction), .. } = &request.operation
+            && !transaction.anchor.is_home()
+        {
+            return Err(Anomaly::incorrect(rtdb_tx::transact::ANCHOR_UNSUPPORTED,
+                "A workload transaction may not anchor its receipt at a place yet"));
+        }
+        let claims = match &request.operation {
+            workload::Operation::Submit { authority: authority @ WorkloadAuthority::OriginalFamilyWrite { .. }, transaction: Some(transaction), .. } => {
+                let scope = authority.original_family_claim_scope(request.namespace)?;
+                self.custody.tokens().verify_original_family_claims(transaction.claims(), &scope).await
+            }
+            workload::Operation::Submit { authority, transaction: Some(transaction), .. } => {
+                let binding = authority.assignment_binding()?.ok_or_else(workload_denied)?;
+                self.custody.tokens().verify_workload_claims(transaction.claims(), binding).await
+            }
+            _ => self.custody.tokens().verify_claims_in(std::iter::empty(), None).await,
+        };
+        let keeper_upper = self.keeper_time().await?.upper;
+        request.check_expiry(keeper_upper)?;
+        let read_keys = request.read_keys(&self.options.lineage_keys);
+        Ok(super::shard::ShardRequest::Workload(Box::new(super::shard::WorkloadEntry {
+            request, read_keys, claims, keeper_upper, memory: Arc::clone(&self.options.memory),
+        })))
     }
 }
 

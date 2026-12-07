@@ -34,11 +34,11 @@ use rtdb_tx::{replay::{Committed, ReplayError}, transact::{Receipt, Transact, Tr
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{Lsn, Version}};
 
 use super::super::{MultiDatabase, Parked, flush::Publications};
-use super::lane::{Job, Lane, Queue, Routes};
+use super::lane::{Job, Lane, Queue, Reply, Routes};
 use super::runtime::ShardFactory;
 use super::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, Merged, SHARD_UNSUPPORTED, SegmentHomeLog, ShardFlush, ShardPort,
-    ShardReads, ShardWriter, ShardWriterParts, TOPOLOGY_INVALID, TrimGate, TrimLedger, adopt, child_catalog, fail_over, merge_for_park,
+    ShardReads, ShardRequest, ShardWriter, ShardWriterParts, TOPOLOGY_INVALID, TrimGate, TrimLedger, adopt, child_catalog, fail_over, merge_for_park,
     merge_into_home, restore, roots_for_fork, split,
 };
 
@@ -153,7 +153,7 @@ impl Sharded {
     /// `HOME` and for every operation only home runs, starting every writer at rest first; the writer answers on
     /// `reply`. A writer that answers `Moved` catches up on the placement map and the request is routed again; past
     /// [`REROUTES`](super::REROUTES) the `Moved` is the answer. Waits on nothing: the pipeline goes on at once.
-    pub(crate) fn dispatch(&mut self, request: Transact, reply: oneshot::Sender<Result<Receipt>>) {
+    pub(crate) fn dispatch(&mut self, request: ShardRequest, reply: Reply) {
         self.resume();
         self.routes.dispatch(Job { request, hops: 0, reply });
     }
@@ -162,7 +162,7 @@ impl Sharded {
     /// the trim gate asks: the serial entry point, after which every writer can be looked at ([`Sharded::writer`]).
     pub async fn transact(&mut self, request: &Transact) -> Result<Receipt> {
         let (reply, answer) = oneshot::channel();
-        self.dispatch(request.clone(), reply);
+        self.dispatch(ShardRequest::Plain(request.clone()), Reply::Receipt(reply));
         let reply = answer.await
             .unwrap_or_else(|_| Err(Anomaly::fault("rtdb/transaction-order", "A shard writer answers every request")));
         self.rest().await?;
@@ -461,11 +461,56 @@ impl MultiDatabase {
 
     /// Routes `request` to the queue of the shard writer that owns its anchor place ([`Sharded::dispatch`]), which
     /// answers on `reply`; at N = 1 it is refused, as no shard runtime runs.
-    pub(crate) fn shard_dispatch(&mut self, request: Transact, reply: oneshot::Sender<Result<Receipt>>) {
+    pub(crate) fn shard_dispatch(&mut self, request: ShardRequest, reply: Reply) {
         match self.sharded.as_deref_mut() {
             Some(sharded) => sharded.dispatch(request, reply),
-            None => drop(reply.send(Err(Anomaly::unsupported(SHARD_UNSUPPORTED,
-                "The database runs one shard: no shard runtime is running")))),
+            None => reply.send(Err(Anomaly::unsupported(SHARD_UNSUPPORTED,
+                "The database runs one shard: no shard runtime is running"))),
+        }
+    }
+
+    /// Home's writer epoch, under which home appends for every shard: the epoch a grant names at N > 1.
+    fn home_writer_epoch(&self) -> Result<u64> {
+        self.sharded.as_deref().map(|sharded| sharded.home().home_epoch().0)
+            .ok_or_else(|| Anomaly::unsupported(SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))
+    }
+
+    /// A granted serving write's grant at N > 1, checked as today's writer checks it before its decision: it names
+    /// home's writer epoch, the suspension register admits it, and it has not expired. The shard writer checks the
+    /// expiry again at its admission.
+    pub(crate) async fn shard_granted(&self, epoch: u64, expiry: rtdb_value::timestamp::Timestamp) -> Result<()> {
+        self.home_writer_epoch()?;
+        self.require_scope(epoch).await?;
+        if (self.clock)() >= expiry {
+            return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+                "The workload grant expired before the writer decision"));
+        }
+        Ok(())
+    }
+
+    /// An adapter submission at N > 1, which home runs: one that anchors its receipt at a place is refused
+    /// `rtdb.place/anchor-unsupported`, a granted one is checked as [`Self::shard_granted`], and any other must name
+    /// home's writer epoch, or it is refused [`ADAPTER_FENCED`](rtdb_value::error::ADAPTER_FENCED) as today's writer
+    /// refuses an epoch it no longer holds.
+    pub(crate) async fn shard_adapter(
+        &self, epoch: u64, transact: Transact, grant_expiry: Option<rtdb_value::timestamp::Timestamp>,
+    ) -> Result<ShardRequest> {
+        if transact.adapter_anchored() {
+            return Err(Anomaly::incorrect(rtdb_tx::transact::ANCHOR_UNSUPPORTED,
+                "An adapter submission may not anchor its receipt at a place yet"));
+        }
+        match grant_expiry {
+            Some(expiry) => {
+                self.shard_granted(epoch, expiry).await?;
+                Ok(ShardRequest::Granted { transact, expiry })
+            }
+            None => {
+                let home_epoch = self.home_writer_epoch()?;
+                if epoch != home_epoch {
+                    return Err(super::super::adapter_submit::fenced(Some(home_epoch)));
+                }
+                Ok(ShardRequest::Plain(transact))
+            }
         }
     }
 

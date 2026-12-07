@@ -14,12 +14,12 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_tx::transact::{Receipt, Transact};
+use rtdb_tx::transact::{Receipt, workload};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-use super::writer::{BATCH, home_only};
+use super::writer::{BATCH, ShardRequest, home_only};
 use super::{Home, SHARD_MOVED, ShardReader, ShardWriter, TrimGate};
 
 /// How many times a request a writer answered `Moved` is routed again: once for the move it raced, once more for a
@@ -28,10 +28,28 @@ pub const REROUTES: usize = 2;
 
 /// A request on its way to the writer of the shard that owns it, and where its answer goes.
 pub(crate) struct Job {
-    pub(crate) request: Transact,
+    pub(crate) request: ShardRequest,
     /// How many times a writer answered it `Moved` and it was routed again.
     pub(crate) hops: usize,
-    pub(crate) reply: oneshot::Sender<Result<Receipt>>,
+    pub(crate) reply: Reply,
+}
+
+/// Where a request's answer goes: a transaction's receipt, or a workload request's answer.
+pub(crate) enum Reply {
+    Receipt(oneshot::Sender<Result<Receipt>>),
+    Workload(oneshot::Sender<Result<workload::Reply>>),
+}
+
+impl Reply {
+    pub(crate) fn send(self, answer: Result<workload::Reply>) {
+        match self {
+            Self::Receipt(sender) => drop(sender.send(answer.and_then(|answer| match answer {
+                workload::Reply::Receipt(receipt) => Ok(receipt),
+                _ => Err(Anomaly::fault("rtdb/transaction-order", "A transaction is answered by its receipt")),
+            }))),
+            Self::Workload(sender) => drop(sender.send(answer)),
+        }
+    }
 }
 
 /// The requests routed to one shard and not yet taken by its writer.
@@ -46,10 +64,13 @@ pub(crate) struct Routes {
 impl Routes {
     pub(crate) fn new(home: Arc<Home>) -> Self { Self { home, queues: Mutex::new(BTreeMap::new()) } }
 
-    /// The shard whose writer runs `request` (SHARD-v1 §3 step 1): home for `HOME` and for every operation only home
-    /// runs, otherwise the owner of its anchor place by home's committed placement map.
-    pub(crate) fn owner(&self, request: &Transact) -> ShardId {
-        if home_only(request) { ShardId::HOME } else { self.home.route(request.anchor).shard }
+    /// The shard whose writer runs `request` (SHARD-v1 §3 step 1): home for `HOME`, for every operation only home
+    /// runs and for a workload request, otherwise the owner of its anchor place by home's committed placement map.
+    pub(crate) fn owner(&self, request: &ShardRequest) -> ShardId {
+        match request.transact() {
+            Some(transact) if !home_only(transact) => self.home.route(transact.anchor).shard,
+            _ => ShardId::HOME,
+        }
     }
 
     /// A new queue for `shard`, which its writer's lane drains; requests routed to `shard` go to it from now on.
@@ -71,8 +92,8 @@ impl Routes {
             None => Some(job),
         };
         if let Some(job) = unrouted {
-            drop(job.reply.send(Err(Anomaly::new(AnomalyCategory::Busy, SHARD_MOVED,
-                format!("Shard {} owns the request's place, and no writer of it runs here", shard.0)))));
+            job.reply.send(Err(Anomaly::new(AnomalyCategory::Busy, SHARD_MOVED,
+                format!("Shard {} owns the request's place, and no writer of it runs here", shard.0))));
         }
     }
 
@@ -134,14 +155,14 @@ async fn drive(
                 Err(_) => break,
             }
         }
-        let (requests, waiting): (Vec<Transact>, Vec<(usize, oneshot::Sender<Result<Receipt>>)>) =
+        let (requests, waiting): (Vec<ShardRequest>, Vec<(usize, Reply)>) =
             jobs.into_iter().map(|Job { request, hops, reply }| (request, (hops, reply))).unzip();
-        let replies = writer.transact(&requests).await;
+        let replies = writer.run(&requests).await;
         let mut moved = Vec::new();
         for ((request, (hops, reply)), result) in requests.into_iter().zip(waiting).zip(replies) {
             match result {
                 Err(error) if error.code == SHARD_MOVED && hops < REROUTES => moved.push(Job { request, hops: hops + 1, reply }),
-                result => drop(reply.send(result)),
+                result => reply.send(result),
             }
         }
         if !moved.is_empty() {
@@ -149,7 +170,7 @@ async fn drive(
             // for the same move.
             match writer.catch_up().await {
                 Ok(()) => moved.into_iter().for_each(|job| routes.dispatch(job)),
-                Err(error) => moved.into_iter().for_each(|job| drop(job.reply.send(Err(error.clone())))),
+                Err(error) => moved.into_iter().for_each(|job| job.reply.send(Err(error.clone()))),
             }
         }
         if !trim.must_flush().is_empty() {

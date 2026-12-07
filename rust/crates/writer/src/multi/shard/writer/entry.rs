@@ -1,0 +1,236 @@
+//! What each kind of write adds to a shard writer's decision (SHARD-v1 §3): a granted serving write's expiry, a funded
+//! write's funding, which the writer verifies at the head it decides at, and a workload request, which the writer
+//! prepares there, as today's writer does at its own head.
+//!
+//! The router checks what the database holds (the grant's epoch, the funding route's offers, the keepers' time) and
+//! the writer what its shard's head holds. A funded or a workload request runs alone in its batch, so its preparation
+//! is never behind a decision of the same batch.
+
+use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
+
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_persisted::{persisted::{ReadKey, prefetch}, table_catalog::Admission};
+use rtdb_tx::DecisionClock;
+use rtdb_tx::transact::{FundingCommand, FundingInput, Receipt, Transact, TransactState, TransactionRecord, read_until, workload};
+use rtdb_tx::transaction_api::workload::{Family as WorkloadFamily, denied as workload_denied};
+use rtdb_unit_store::crypt::tokens::VerifiedClaims;
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+
+use super::super::port::SHARD_UNSUPPORTED;
+use super::ShardWriter;
+
+/// A request routed to a shard writer.
+pub enum ShardRequest {
+    /// An ordinary transaction.
+    Plain(Transact),
+    /// A serving write under a workload grant, refused once the grant expires before its decision.
+    Granted { transact: Transact, expiry: Timestamp },
+    /// A funded transaction: an offer it spends, a booking, or a managed appointment's command.
+    Funded { transact: Transact, entry: Box<FundedEntry> },
+    /// A workload request, prepared at home's head: an answer, or the transaction it appends.
+    Workload(Box<WorkloadEntry>),
+}
+
+impl ShardRequest {
+    /// The transaction the request runs: `None` for a workload request, whose transaction its preparation makes.
+    pub fn transact(&self) -> Option<&Transact> {
+        match self {
+            Self::Plain(transact) | Self::Granted { transact, .. } | Self::Funded { transact, .. } => Some(transact),
+            Self::Workload(_) => None,
+        }
+    }
+
+    /// Whether the request runs alone in its batch: a funded or a workload request, verified or prepared at the head
+    /// its decision is taken at.
+    pub(super) fn alone(&self) -> bool { matches!(self, Self::Funded { .. } | Self::Workload(_)) }
+}
+
+/// What a funded transaction brings to its shard writer, checked by the router against what the database holds.
+pub struct FundedEntry {
+    pub command: FundingCommand,
+    pub funding: FundingInput,
+    /// The managed appointment the command runs under, checked current at the writer's head.
+    pub managed: Option<Box<workload::ManagedAppointment>>,
+    /// The keys that show the appointment current; empty without one.
+    pub appointment_reads: BTreeSet<ReadKey>,
+    pub claims: VerifiedClaims,
+    pub features: &'static [&'static str],
+    /// The largest transaction record the decision may write.
+    pub record_limit: usize,
+    pub clock: Arc<dyn DecisionClock>,
+    /// The keepers' time the router read: a floor of the time the appointment is checked current at.
+    pub keeper_upper: Timestamp,
+    pub memory: Arc<MemoryBudget>,
+}
+
+/// What a workload request brings to home's writer.
+pub struct WorkloadEntry {
+    pub request: workload::Request,
+    /// The keys its preparation and its terminal's check read.
+    pub read_keys: BTreeSet<ReadKey>,
+    pub claims: VerifiedClaims,
+    /// The keepers' time the router read: a floor of the time its expiry is checked at.
+    pub keeper_upper: Timestamp,
+    pub memory: Arc<MemoryBudget>,
+}
+
+/// A request ready to decide.
+pub(super) struct Ready<'a> {
+    pub(super) transact: Cow<'a, Transact>,
+    pub(super) kind: Kind<'a>,
+}
+
+pub(super) enum Kind<'a> {
+    Plain,
+    Granted { expiry: Timestamp },
+    Funded(&'a FundedEntry),
+    Workload { entry: &'a WorkloadEntry, admission: Box<workload::Admission> },
+}
+
+impl Kind<'_> {
+    /// A granted serving write's grant must outlive its decision.
+    pub(super) fn check_grant(&self, now: Timestamp) -> Result<()> {
+        match self {
+            Self::Granted { expiry } if now >= *expiry => Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+                "The workload grant expired before the writer decision")),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether the request asks a framed grant `(v, v + 1)`: its original stays pending until its terminal.
+    pub(super) fn framed(&self, transact: &Transact) -> bool {
+        match self {
+            Self::Plain | Self::Granted { .. } => transact.takes_terminal(None),
+            Self::Funded(entry) => entry.command.takes_terminal(),
+            Self::Workload { admission, .. } => transact.takes_terminal(Some(admission)),
+        }
+    }
+
+    /// The claims the request's own route verified: `None` for one whose claims the batch opens.
+    pub(super) fn claims(&self) -> Option<&VerifiedClaims> {
+        match self {
+            Self::Plain | Self::Granted { .. } => None,
+            Self::Funded(entry) => Some(&entry.claims),
+            Self::Workload { entry, .. } => Some(&entry.claims),
+        }
+    }
+
+    /// What decides the terminal of the timed write appended as `record`, at `index` in its batch: the keepers'
+    /// witness at the append that held it (§5); none for a funded original no guard binds, as today's writer settles
+    /// it; the witness, if a workload's terminal check still passes by it.
+    pub(super) fn terminal_clock(&self, record: &[u8], index: usize) -> Result<TerminalClock> {
+        Ok(match self {
+            Self::Plain | Self::Granted { .. } => TerminalClock::Witness,
+            Self::Funded(_) => match TransactionRecord::decode(record)? {
+                TransactionRecord::Tx(tx) if tx.funded_guard()?.is_none() => TerminalClock::Unguarded,
+                TransactionRecord::Tx(_) => TerminalClock::Witness,
+                _ => return Err(Anomaly::fault("rtdb/transaction-order", "The funded command must append one resolved transaction")),
+            },
+            Self::Workload { .. } => TerminalClock::Checked(index),
+        })
+    }
+}
+
+/// What decides a timed write's terminal ([`Kind::terminal_clock`]).
+#[derive(Clone, Copy, Debug)]
+pub(super) enum TerminalClock {
+    Witness,
+    Unguarded,
+    /// The witness if the workload request at this index of the batch still passes its terminal check by it.
+    Checked(usize),
+}
+
+impl ShardWriter {
+    /// `request` ready to decide, or its answer: a workload request is prepared at the head, after this writer settled
+    /// what its last batch left unknown.
+    pub(super) async fn ready<'a>(&mut self, request: &'a ShardRequest) -> std::result::Result<Ready<'a>, Result<workload::Reply>> {
+        match request {
+            ShardRequest::Plain(transact) => Ok(Ready { transact: Cow::Borrowed(transact), kind: Kind::Plain }),
+            ShardRequest::Granted { transact, expiry } => Ok(Ready { transact: Cow::Borrowed(transact), kind: Kind::Granted { expiry: *expiry } }),
+            ShardRequest::Funded { transact, entry } => Ok(Ready { transact: Cow::Borrowed(transact), kind: Kind::Funded(entry) }),
+            ShardRequest::Workload(entry) => {
+                if let Err(error) = self.settle().await {
+                    return Err(Err(error));
+                }
+                match self.prepare_workload(entry).await {
+                    Ok(Ok(ready)) => Ok(ready),
+                    Ok(Err(reply)) => Err(Ok(reply)),
+                    Err(error) => Err(Err(error)),
+                }
+            }
+        }
+    }
+
+    /// Prepares a workload request at this writer's head, as today's writer does at its own: its answer, or the
+    /// transaction it appends. A custody or original-family write with a cutoff prepares its custody against the
+    /// witnessed clock, which a shard writer does not hold yet: refused [`SHARD_UNSUPPORTED`].
+    async fn prepare_workload<'a>(&self, entry: &'a WorkloadEntry) -> Result<std::result::Result<Ready<'a>, workload::Reply>> {
+        let durable = self.pipeline.durable().clone();
+        let decision_time = (self.clock)().max(durable.cut().system_time.next()?);
+        entry.request.check_expiry(entry.keeper_upper.max(decision_time))?;
+        let mut reads = Admission::read(&entry.memory)?;
+        let (prepared, _) = read_until(durable.head(), &self.buffers, &mut reads, entry.read_keys.clone(),
+            |set| entry.request.prepare(&durable, set, decision_time)).await?;
+        match prepared {
+            workload::Prepared::Answer(reply) => Ok(Err(reply)),
+            workload::Prepared::Append { transaction, admission } => {
+                if matches!(admission.family(), WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite)
+                    && admission.cutoff().is_some()
+                {
+                    return Err(Anomaly::unsupported(SHARD_UNSUPPORTED,
+                        "A database of shards prepares no timed custody workload write in stage 1"));
+                }
+                Ok(Ok(Ready { transact: Cow::Owned(transaction), kind: Kind::Workload { entry, admission: Box::new(admission) } }))
+            }
+        }
+    }
+
+    /// Verifies a funded request's funding at this writer's head, as today's writer does before its decision, and a
+    /// managed appointment current before and after: the funding the decision spends.
+    pub(super) async fn verify_funding(&self, request: &Transact, entry: &FundedEntry, admission: &mut Admission) -> Result<FundingInput> {
+        let durable = self.pipeline.durable().clone();
+        let mut funding = entry.funding;
+        if let Some(appointment) = &entry.managed {
+            let FundingCommand::Appointment(command) = entry.command else { return Err(workload_denied()) };
+            self.appointment_current(appointment, entry, &durable, Timestamp::MIN).await?;
+            appointment.check_request(&durable, request, command)?;
+        }
+        let keys = TransactState::funding_read_keys(request, &funding, None);
+        let evidence = prefetch(durable.head(), &self.buffers, &keys, durable.cut(), admission).await?;
+        funding.verify(request, &durable, &evidence, None, entry.clock.as_ref()).await;
+        if let Some(appointment) = &entry.managed {
+            self.appointment_current(appointment, entry, &durable, funding.appointment_observed_at().unwrap_or(Timestamp::MIN)).await?;
+        }
+        Ok(funding)
+    }
+
+    async fn appointment_current(
+        &self, appointment: &workload::ManagedAppointment, entry: &FundedEntry, durable: &TransactState, at: Timestamp,
+    ) -> Result<()> {
+        let now = entry.keeper_upper.max(durable.cut().system_time.next()?).max(at);
+        let mut reads = Admission::read(&entry.memory)?;
+        read_until(durable.head(), &self.buffers, &mut reads, entry.appointment_reads.clone(),
+            |set| appointment.check_current(durable, set, now)).await?;
+        Ok(())
+    }
+
+    /// The clock a workload's terminal is decided by: the witness `upper` if its terminal check passes by it at this
+    /// writer's head, which holds its original, and otherwise none, which voids it.
+    pub(super) async fn workload_terminal_clock(&self, entry: &WorkloadEntry, upper: Timestamp) -> Timestamp {
+        let durable = self.pipeline.durable().clone();
+        let checked = match Admission::read(&entry.memory) {
+            Ok(mut reads) => read_until(durable.head(), &self.buffers, &mut reads, entry.read_keys.clone(),
+                |set| entry.request.check_terminal(&durable, set, upper, &entry.claims)).await.map(drop),
+            Err(error) => Err(error),
+        };
+        if checked.is_ok() { upper } else { Timestamp::MAX }
+    }
+}
+
+/// The receipt a plain transaction's answer carries.
+pub(super) fn receipt_of(reply: workload::Reply) -> Result<Receipt> {
+    match reply {
+        workload::Reply::Receipt(receipt) => Ok(receipt),
+        _ => Err(Anomaly::fault("rtdb/transaction-order", "A transaction is answered by its receipt")),
+    }
+}

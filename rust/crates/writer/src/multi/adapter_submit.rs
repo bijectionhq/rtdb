@@ -16,7 +16,7 @@ use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result};
 
 use super::{pipeline::{Writes, WriteView}, Role, seat::{SeatLifecycle, Seating}};
 
-fn fenced(current: Option<u64>) -> Anomaly {
+pub(super) fn fenced(current: Option<u64>) -> Anomaly {
     let error = Anomaly::new(AnomalyCategory::Conflict, ADAPTER_FENCED, "The adapter writer binding was superseded");
     match current {
         Some(epoch) => error.with_context("epoch", epoch.into()),
