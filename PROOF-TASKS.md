@@ -1947,7 +1947,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 F3: every genesis is sealed at offset 0
 
-- status: claimed RT-A 2026-12-07T19:54Z
+- status: written 96b70a5de0
 - files: `rust/crates/tx/src/log_entry.rs` (`SegmentLog::encode_genesis`), `verification/rtdb/shells/frame-address.json`
 - obligation: `encode_genesis` refuses with `rtdb.log/plain-commitment` any genesis, `Created`, `Forked` or `EmptyLoss`, whose coordinates give `version(lsn) != lsn`, so every genesis frame has offset 0: a fork has no root and takes the default stream, and the genesis frame fixes the offset (`through = fork.at` gives lsn = version). So the birth address the fork filter is staged at (`FrameAddress::birth(lsn)`) is the address its genesis frame is sealed under at every reachable fork. This supersedes the F3-forked-offset coordinate-carrying ruling above.
 - maps-to: SHARD-v1 §3 step 4 and §11 F3; `tx/src/replay.rs:328-347,396-402,1145-1150`, `writer/src/multi/seat.rs:422,441-466`, `writer.rs:702-713`.
