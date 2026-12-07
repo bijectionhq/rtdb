@@ -253,4 +253,106 @@ theorem a_ttl_delete_by_id_is_today_s_unless_placed_by_a_column (iids : Iids Id 
       stageEffect iids (.byColumn column place) (.delete id) = none :=
   ⟨rfl, rfl, rfl⟩
 
+/-- `Candidate::key_placed_erase`: the row's noted iid after keying an erase, `none` where it refuses. A home
+table's row and one of a table placed by id are keyed as `key_placed` keys them with no cells. A row of a table placed
+by another column is keyed at the place of the locality value an `Op::ErasePlaced` names (`note_placed`, which refuses
+a second iid), else only where an earlier write of the decision keyed it. -/
+def keyPlacedErase [DecidableEq Iid] (iids : Iids Id Place Iid) (placement : Placement Id Place) (id : Id)
+    (locality : Option Id) (noted : Option Iid) : Option (Option Iid) :=
+  match placement with
+  | .home => (keyPlaced iids .home id none).map (·.or noted)
+  | .byId place => (keyPlaced iids (.byId place) id none).map (·.or noted)
+  | .byColumn _ place =>
+    match locality with
+    | some value =>
+      let iid := iids.placed (place value) id
+      match noted with
+      | none => some (some iid)
+      | some held => if held = iid then some (some iid) else none
+    | none => if noted.isSome then some noted else none
+
+/-- The erase `Candidate::erase` pushes: `Effect::EraseIid` at `Reads::entity_iid` for a table placed by another
+column, `Effect::Erase` by `_id` otherwise. -/
+inductive EraseEffect (Key Index : Type) where
+  | erase (id : Key)
+  | eraseIid (iid : Index)
+
+def eraseEffect (iids : Iids Id Place Iid) (placement headClass : Placement Id Place) (noted : Option Iid) (id : Id) :
+    Option (EraseEffect Id Iid) :=
+  match placement with
+  | .home => some (.erase id)
+  | .byId _ => some (.erase id)
+  | .byColumn _ _ => (entityIid iids headClass noted id).map .eraseIid
+
+/-- `stage_over`'s erase arms: `TransactionBuffer::erase` at `row_iid` with no cells, `erase_iid` at its iid. -/
+def stageErase (iids : Iids Id Place Iid) (placement : Placement Id Place) : EraseEffect Id Iid → Option Iid
+  | .erase id => stageDelete iids placement id
+  | .eraseIid iid => some iid
+
+/-- An `Op::ErasePlaced` naming a column-placed row's locality value stages its erase at the iid its put staged. -/
+theorem an_erase_placed_stages_where_the_put_did [DecidableEq Iid] {iids : Iids Id Place Iid} {column : Nat}
+    {place : Id → Place} {headClass : Placement Id Place} {id : Id} {cells : Cells Id} {value : Id}
+    {noted keyed : Option Iid} (named : cells.id = id) (located : cells.locality column = some value)
+    (keying : keyPlacedErase iids (.byColumn column place) id (some value) noted = some keyed) :
+    ∃ effect, eraseEffect iids (.byColumn column place) headClass keyed id = some effect ∧
+      stageErase iids (.byColumn column place) effect = stagePut iids (.byColumn column place) cells := by
+  have staged : stagePut iids (.byColumn column place) cells = some (iids.placed (place value) id) := by
+    subst named
+    simp [stagePut, rowIid, located]
+  have noted' : keyed = some (iids.placed (place value) id) := by
+    cases noted with
+    | none =>
+      simp only [keyPlacedErase] at keying
+      cases keying
+      rfl
+    | some held =>
+      simp only [keyPlacedErase] at keying
+      split at keying
+      · cases keying
+        rfl
+      · cases keying
+  subst noted'
+  exact ⟨.eraseIid (iids.placed (place value) id), rfl, staged.symm⟩
+
+/-- An `Op::Erase` by `_id` that follows a put of the same request erases at the iid the put keyed and staged. -/
+theorem an_erase_after_a_put_stages_where_the_put_did [DecidableEq Iid] {iids : Iids Id Place Iid} {column : Nat}
+    {place : Id → Place} {headClass : Placement Id Place} {id : Id} {cells : Cells Id} {keyed : Option Iid}
+    {noted : Option Iid} (named : cells.id = id)
+    (putKeying : keyPlaced iids (.byColumn column place) id (some cells) = some keyed)
+    (keying : keyPlacedErase iids (.byColumn column place) id none (keyed.or noted) = some (keyed.or noted)) :
+    ∃ effect, eraseEffect iids (.byColumn column place) headClass (keyed.or noted) id = some effect ∧
+      stageErase iids (.byColumn column place) effect = stagePut iids (.byColumn column place) cells := by
+  have same := a_put_is_read_and_staged_at_one_iid (headClass := headClass) (noted := noted) named
+    (fun home => by cases home) putKeying
+  cases read : entityIid iids headClass (keyed.or noted) id with
+  | none =>
+    have refused : stagePut iids (.byColumn column place) cells = none := by rw [← same, read]
+    subst named
+    cases found : cells.locality column with
+    | none => simp [keyPlaced, rowIid, found] at putKeying
+    | some value => simp [stagePut, rowIid, found] at refused
+  | some iid =>
+    refine ⟨.eraseIid iid, by simp [eraseEffect, read], ?_⟩
+    show some iid = stagePut iids (.byColumn column place) cells
+    rw [← same, read]
+
+/-- An erase by `_id` alone of a column-placed row no earlier write of the decision keyed is refused. -/
+theorem an_unkeyed_erase_by_id_of_a_column_placed_row_is_refused [DecidableEq Iid] (iids : Iids Id Place Iid)
+    (column : Nat) (place : Id → Place) (id : Id) :
+    keyPlacedErase iids (.byColumn column place) id none none = none :=
+  rfl
+
+/-- A home table's erase, and one of a table placed by id, is `Effect::Erase` by `_id`, staged where the row's put
+staged; at N = 1 every erase stages as before. -/
+theorem an_erase_by_id_is_today_s_unless_placed_by_a_column {iids : Iids Id Place Iid}
+    {placement headClass : Placement Id Place} {id : Id} {cells : Cells Id} {noted : Option Iid}
+    (named : cells.id = id) (notColumn : ∀ column place, placement ≠ .byColumn column place) :
+    eraseEffect iids placement headClass noted id = some (.erase id) ∧
+      stageErase iids placement (.erase id) = stagePut iids placement cells := by
+  subst named
+  cases placement with
+  | home => exact ⟨rfl, rfl⟩
+  | byId place => exact ⟨rfl, rfl⟩
+  | byColumn column place => exact absurd rfl (notColumn column place)
+
 end RTDB.Writer.PlacedKeys

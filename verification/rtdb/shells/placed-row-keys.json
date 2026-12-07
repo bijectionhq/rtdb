@@ -9,7 +9,8 @@
         "the buffer keys a row under the class it declares, else its base's": "pub\\s+fn\\s+placement\\(&self,\\s+table:\\s+&TableRef\\)\\s+->\\s+PlacementClass\\s+\\{\\s+match\\s+self\\.tables\\.get\\(table\\)\\s+\\{\\s+Some\\(pending\\)\\s+if\\s+!pending\\.placement\\.is_home\\(\\)\\s+=>\\s+pending\\.placement\\.clone\\(\\),\\s+_\\s+=>\\s+self\\.base\\.placement\\(table\\),\\s+\\}\\s+\\}",
         "the buffer's row iid is row_iid under its class": "pub\\s+fn\\s+row_iid\\(&self,\\s+table:\\s+&TableRef,\\s+id:\\s+&EntityId,\\s+document:\\s+Option<&StructFields<Value>>\\)\\s+->\\s+Result<Iid>\\s+\\{\\s+row_iid\\(self\\.base\\.lineage_keys\\(\\),\\s+table,\\s+&self\\.placement\\(table\\),\\s+id,\\s+document\\)\\s+\\}",
         "a staged put is keyed by its _id with its cells and a staged delete by its id alone": "fn\\s+put_with_id\\([^)]*\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+iid\\s+=\\s+self\\.row_iid\\(&table,\\s+&id,\\s+Some\\(&document\\)\\)\\?;[\\s\\S]*?pub\\s+fn\\s+delete\\(&mut\\s+self,\\s+table:\\s+TableRef,\\s+id:\\s+&EntityId,\\s+valid_time:\\s+Interval\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+iid\\s+=\\s+self\\.row_iid\\(&table,\\s+id,\\s+None\\)\\?;",
-        "declaring a placement records it on the buffer's table": "self\\.tables\\.entry\\(table\\)\\.or_default\\(\\)\\.placement\\s+=\\s+class;"
+        "declaring a placement records it on the buffer's table": "self\\.tables\\.entry\\(table\\)\\.or_default\\(\\)\\.placement\\s+=\\s+class;",
+        "the buffer erases a row by _id at its row_iid with no cells": "pub\\s+fn\\s+erase\\(\\&mut\\s+self,\\s+table:\\s+TableRef,\\s+id:\\s+\\&EntityId\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+iid\\s+=\\s+self\\.row_iid\\(\\&table,\\s+id,\\s+None\\)\\?;\\s*self\\.erase_iid\\(\\&table,\\s+iid\\)"
       }
     },
     {
@@ -23,7 +24,10 @@
         "a table the arm touched, or one holding rows or a definition, is not placed": "if\\s+self\\.view\\.meta\\(\\)\\.definition\\(table,\\s+self\\.view\\.meta\\(\\)\\.head\\(\\)\\.basis\\)\\.is_some\\(\\)\\s+\\|\\|\\s+self\\.touched\\.contains\\(table\\)\\s+\\|\\|\\s+!self\\.entities\\(table\\)\\?\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(immutable\\(",
         "placing a table pushes its Place effect": "self\\.placements\\.insert\\(table\\.clone\\(\\),\\s+class\\.clone\\(\\)\\);\\s+self\\.effects\\.push\\(Effect::Place\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+placement:\\s+class\\.clone\\(\\)\\s+\\}\\);",
         "every row effect touches its table": "Effect::Delete\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id:\\s+id\\.clone\\(\\),\\s+valid\\s+\\},\\s+\\}\\);\\s+\\}\\s+self\\.touched\\.insert\\(table\\.clone\\(\\)\\);[\\s\\S]*?self\\.effects\\.push\\(Effect::DeletePlaced\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id,\\s+iid,\\s+valid\\s+\\}\\);\\s+self\\.touched\\.insert\\(table\\.clone\\(\\)\\);[\\s\\S]*?self\\.effects\\.push\\(effect\\);\\s+self\\.touched\\.insert\\(table\\.clone\\(\\)\\);",
-        "the TTL's trailing delete of a column-placed table is a DeletePlaced at the decision's entity_iid, else a Delete by _id": "let\\s+by_column\\s+=\\s+self\\.placement\\(table\\)\\.column\\(\\)\\.is_some_and\\(\\|column\\|\\s+column\\s+!=\\s+\"_id\"\\);[\\s\\S]*?Some\\(cells\\)\\s+=>\\s+Effect::Put\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+valid,\\s+cells\\s+\\},[\\s\\S]*?None\\s+if\\s+by_column\\s+=>\\s+Effect::DeletePlaced\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id:\\s+id\\.clone\\(\\),\\s+iid:\\s+self\\.view\\.reads\\.entity_iid\\(table,\\s+&id\\)\\?,\\s+valid\\s+\\},\\s+None\\s+=>\\s+Effect::Delete\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id:\\s+id\\.clone\\(\\),\\s+valid\\s+\\},"
+        "the TTL's trailing delete of a column-placed table is a DeletePlaced at the decision's entity_iid, else a Delete by _id": "let\\s+by_column\\s+=\\s+self\\.placement\\(table\\)\\.column\\(\\)\\.is_some_and\\(\\|column\\|\\s+column\\s+!=\\s+\"_id\"\\);[\\s\\S]*?Some\\(cells\\)\\s+=>\\s+Effect::Put\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+valid,\\s+cells\\s+\\},[\\s\\S]*?None\\s+if\\s+by_column\\s+=>\\s+Effect::DeletePlaced\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id:\\s+id\\.clone\\(\\),\\s+iid:\\s+self\\.view\\.reads\\.entity_iid\\(table,\\s+&id\\)\\?,\\s+valid\\s+\\},\\s+None\\s+=>\\s+Effect::Delete\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id:\\s+id\\.clone\\(\\),\\s+valid\\s+\\},",
+        "key_placed_erase keys a home or id-placed row as key_placed does, a column-placed row at its named locality value, else only where the decision keyed it": "fn\\s+key_placed_erase\\(\\&self,\\s+table:\\s+\\&TableRef,\\s+id:\\s+\\&EntityId,\\s+locality:\\s+Option<\\&EntityId>\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+class\\s+=\\s+self\\.placement\\(table\\);\\s*if\\s+class\\.column\\(\\)\\.is_none_or\\(\\|column\\|\\s+column\\s+==\\s+\"_id\"\\)\\s+\\{\\s+return\\s+self\\.key_placed\\(table,\\s+id,\\s+None\\);\\s+\\}\\s*let\\s+keys\\s+=\\s+self\\.view\\.head\\.snapshot\\.lineage_keys\\(\\);\\s*match\\s+locality\\.and_then\\(\\|locality\\|\\s+rtdb_keys::lineage::RowIids::new\\(keys\\.table\\(table\\),\\s+class\\)\\.of\\(id,\\s+Some\\(locality\\)\\)\\)\\s+\\{\\s*Some\\(iid\\)\\s+=>\\s+self\\.view\\.reads\\.note_placed\\(table,\\s+id,\\s+iid\\),\\s*None\\s+if\\s+self\\.view\\.reads\\.placed_iid\\(table,\\s+id\\)\\.is_some\\(\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s*None\\s+=>\\s+Err\\(Anomaly::incorrect\\(rtdb_value::id::PLACEMENT_LOCALITY,",
+        "an erase by _id keys without a locality value and an ErasePlaced with its row's": "Op::Erase\\s+\\{\\s+table,\\s+ids,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?self\\.key_placed_erase\\(table,\\s+id,\\s+None\\)\\?;\\s*self\\.erase_entity\\(table,\\s+id,\\s+\\&definition\\)\\?;[\\s\\S]*?Op::ErasePlaced\\s+\\{\\s+table,\\s+rows,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?self\\.key_placed_erase\\(table,\\s+\\&row\\.id,\\s+Some\\(\\&row\\.locality\\)\\)\\?;\\s*self\\.erase_entity\\(table,\\s+\\&row\\.id,\\s+\\&definition\\)\\?;",
+        "a column-placed row is erased at the iid the decision keyed it at, every other row by its _id": "let\\s+effect\\s+=\\s+match\\s+self\\.placement\\(table\\)\\.column\\(\\)\\s+\\{\\s*Some\\(column\\)\\s+if\\s+column\\s+!=\\s+\"_id\"\\s+=>\\s+Effect::EraseIid\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+iid:\\s+self\\.view\\.reads\\.entity_iid\\(table,\\s+id\\)\\?\\s+\\},\\s*_\\s+=>\\s+Effect::Erase\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id:\\s+id\\.clone\\(\\)\\s+\\},"
       }
     },
     {
@@ -35,7 +39,9 @@
         "a decision reads a row at the iid it keyed, else at row_iid under the head's class": "pub\\(crate\\)\\s+fn\\s+entity_iid\\(&self,\\s+table:\\s+&TableRef,\\s+id:\\s+&EntityId\\)\\s+->\\s+Result<Iid>\\s+\\{\\s+if\\s+let\\s+Some\\(iid\\)\\s+=\\s+self\\.placed_iid\\(table,\\s+id\\)\\s+\\{\\s+return\\s+Ok\\(iid\\);\\s+\\}\\s+rtdb_fold_persisted::live::row_iid\\(&self\\.lineage_keys,\\s+table,\\s+self\\.catalog\\.placement\\(table\\),\\s+id,\\s+None\\)\\s+\\}",
         "staging declares a Place effect's placement before the effects after it": "Effect::Place\\s+\\{\\s+table,\\s+placement\\s+\\}\\s+=>\\s+\\{\\s+buffer\\.declare_table\\(table\\.clone\\(\\),\\s+std::iter::empty::<String>\\(\\)\\)\\?;\\s+buffer\\.declare_placement\\(table\\.clone\\(\\),\\s+placement\\.clone\\(\\)\\)\\?;\\s+\\}",
         "staging writes puts and deletes by their _id and a placed delete at its iid": "Effect::Put\\s+\\{\\s+table,\\s+valid,\\s+cells\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?buffer\\.put\\(table\\.clone\\(\\),\\s+cells\\.clone\\(\\),\\s+\\*valid\\)\\?;[\\s\\S]*?Effect::Delete\\s+\\{\\s+table,\\s+id,\\s+valid\\s+\\}\\s+=>\\s+buffer\\.delete\\(table\\.clone\\(\\),\\s+id,\\s+\\*valid\\)\\?,\\s+Effect::DeletePlaced\\s+\\{\\s+table,\\s+iid,\\s+valid,\\s+\\.\\.\\s+\\}\\s+=>\\s+buffer\\.delete_iid\\(table,\\s+\\*iid,\\s+\\*valid\\)\\?,",
-        "the reads take their head's keys and catalog": "set,\\s+lineage_keys:\\s+head\\.snapshot\\.lineage_keys\\(\\)\\.clone\\(\\),\\s+catalog:\\s+Arc::clone\\(head\\.snapshot\\.shared_table_catalog\\(\\)\\),"
+        "the reads take their head's keys and catalog": "set,\\s+lineage_keys:\\s+head\\.snapshot\\.lineage_keys\\(\\)\\.clone\\(\\),\\s+catalog:\\s+Arc::clone\\(head\\.snapshot\\.shared_table_catalog\\(\\)\\),",
+        "staging erases by _id at row_iid and an EraseIid at its iid": "Effect::Erase\\s+\\{\\s+table,\\s+id\\s+\\}\\s+=>\\s+\\{\\s*buffer\\.erase\\(table\\.clone\\(\\),\\s+id\\)\\?;[\\s\\S]*?Effect::EraseIid\\s+\\{\\s+table,\\s+iid\\s+\\}\\s+=>\\s+\\{\\s*buffer\\.erase_iid\\(table,\\s+\\*iid\\)\\?;",
+        "note_placed keys without moving the row": "pub\\(crate\\)\\s+fn\\s+note_placed\\(\\&self,\\s+table:\\s+\\&TableRef,\\s+id:\\s+\\&EntityId,\\s+iid:\\s+Iid\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*self\\.note_keyed\\(table,\\s+id,\\s+iid,\\s+PlacedWrite::Other\\)"
       }
     },
     {
@@ -45,6 +51,22 @@
       "require": {
         "a snapshot's placement is its table catalog's": "pub\\s+fn\\s+placement\\(&self,\\s+table:\\s+&TableRef\\)\\s+->\\s+&rtdb_value::id::PlacementClass\\s+\\{\\s+self\\.visible\\.table_catalog\\.placement\\(table\\)\\s+\\}",
         "a snapshot's shared table catalog is its table catalog": "pub\\s+fn\\s+shared_table_catalog\\(&self\\)\\s+->\\s+&Arc<TableCatalog>\\s+\\{\\s+&self\\.visible\\.table_catalog\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/lineage.rs"
+      ],
+      "require": {
+        "a row's iid at its locality value is the table's iid at that value's place": "pub\\s+fn\\s+of\\(\\&self,\\s+id:\\s+\\&EntityId,\\s+locality:\\s+Option<\\&EntityId>\\)\\s+\\->\\s+Option<Iid>\\s+\\{\\s*match\\s+self\\.class\\.column\\(\\)\\s+\\{\\s*None\\s+=>\\s+Some\\(self\\.iids\\.of\\(id\\)\\),\\s*Some\\(\"_id\"\\)\\s+=>\\s+Some\\(self\\.iids\\.at\\(self\\.iids\\.key\\.place_of\\(\\&self\\.class,\\s+id\\),\\s+id\\)\\),\\s*Some\\(_\\)\\s+=>\\s+locality\\.map\\(\\|locality\\|\\s+self\\.iids\\.at\\(self\\.iids\\.key\\.place_of\\(\\&self\\.class,\\s+locality\\),\\s+id\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/resolve/src/lower.rs"
+      ],
+      "require": {
+        "a session erase of a row with a known locality value lowers to ErasePlaced, else to Erase by _id": "StoredOperation::Erase\\s+=>\\s+\\{\\s*let\\s+id\\s+=\\s+id_of\\(\\&event\\.iid\\)\\?;\\s*match\\s+localities\\.get\\(table\\)\\.and_then\\(\\|localities\\|\\s+localities\\.get\\(\\&event\\.iid\\)\\)\\.cloned\\(\\)\\s+\\{\\s*Some\\(locality\\)\\s+=>\\s+\\{\\s*let\\s+row\\s+=\\s+PlacedEntity\\s+\\{\\s+id,\\s+locality\\s+\\};[\\s\\S]*?_\\s+=>\\s+ops\\.push\\(Op::ErasePlaced\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+rows:\\s+vec!\\[row\\],\\s+permit_digest:\\s+None\\s+\\}\\),[\\s\\S]*?_\\s+=>\\s+ops\\.push\\(Op::Erase\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+ids:\\s+vec!\\[id\\],\\s+permit_digest:\\s+None\\s+\\}\\),"
       }
     }
   ]

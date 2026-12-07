@@ -1271,6 +1271,7 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: for every row of a table placed by a column other than `_id`, the iid an erase stages (`Effect::EraseIid`) is the iid its put staged (`TransactionBuffer::row_iid` over the put's cells), whether the erase names the row's locality value (`Op::ErasePlaced`) or follows a put of the same request (`Op::Erase` after `key_placed`); an erase by `_id` alone of such a row that no earlier write of the decision keyed is refused `rtdb.place/locality`; and a home table's or a table placed by id's erase still stages `Effect::Erase`, so at N = 1 every erase stages exactly as before.
 - maps-to: SHARD-v1 §7 (iid row) and §11 F5.
 - mutation-controls: stage a placed erase as `Effect::Erase` by `_id`, key `Op::ErasePlaced` at the home iid of its `_id`, or let an `Op::Erase` by `_id` alone of an unkeyed placed row stage.
+- note (RT-A): `session_ops` moved to `rust/crates/resolve/src/lower.rs`, and the `ordered_effect_composition` Lean binding was deleted with the ordered-Store engine; the obligation is proved in `RTDB.Writer.PlacedKeys` and bound in `shells/placed-row-keys.json`.
 
 ## SHARD-v1 §8: merge re-admission keeps producer-relative erase checks sound
 

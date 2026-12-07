@@ -1253,6 +1253,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_placed_row_is_erased_at_its_place(self):
+        shell = "placed-row-keys"
+        for law, original, replacement in (
+            ("a column-placed row is erased at the iid the decision keyed it at, every other row by its _id",
+             'Some(column) if column != "_id" => Effect::EraseIid { table: table.clone(), iid: self.view.reads.entity_iid(table, id)? },',
+             ""),
+            ("key_placed_erase keys a home or id-placed row as key_placed does, a column-placed row at its named locality value, else only where the decision keyed it",
+             "Some(iid) => self.view.reads.note_placed(table, id, iid),",
+             "Some(_) => self.view.reads.note_placed(table, id, keys.table(table).of(id)),"),
+            ("key_placed_erase keys a home or id-placed row as key_placed does, a column-placed row at its named locality value, else only where the decision keyed it",
+             "None if self.view.reads.placed_iid(table, id).is_some() => Ok(()),", "None => Ok(()),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_frame_payload_opens_only_at_its_version_line_address(self):
         shell = "frame-address"
         for law, original, replacement in (
