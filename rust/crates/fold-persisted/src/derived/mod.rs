@@ -1,3 +1,4 @@
+pub mod entity_history;
 mod job;
 mod staged;
 

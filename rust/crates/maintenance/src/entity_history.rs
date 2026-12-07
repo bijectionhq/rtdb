@@ -2,13 +2,14 @@ use std::{fs::File, io::BufWriter, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, log::proto::ArtefactRecord};
+use rtdb_format::{entity_history, log::proto::ArtefactRecord};
 use rtdb_columnar::object_keys::ArtefactOwner;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::derived::DerivedPublisher;
 use rtdb_fold_persisted::derived::StagedDerived;
+use rtdb_fold_persisted::derived::entity_history::EntityHistoryBuilder;
 use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_scratch::ScratchRegion;
@@ -26,11 +27,11 @@ pub struct EntityHistoryArtefacts;
 impl ArtefactKind<PartitionValue> for EntityHistoryArtefacts {
     fn name(&self) -> &str { rtdb_columnar::object_keys::ENTITY_HISTORY_KIND }
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
-        Ok(Arc::new(EntityHistoryBuilder { store: database.store, memory: database.memory }))
+        Ok(Arc::new(EntityHistoryPublication { store: database.store, memory: database.memory }))
     }
 }
 
-struct EntityHistoryBuilder {
+struct EntityHistoryPublication {
     store: Arc<dyn ObjectStore>,
     memory: Arc<MemoryBudget>,
 }
@@ -41,7 +42,7 @@ fn definition(table: TableRef) -> ArtefactDefinition {
 }
 
 #[async_trait]
-impl ArtefactBuilder<PartitionValue> for EntityHistoryBuilder {
+impl ArtefactBuilder<PartitionValue> for EntityHistoryPublication {
     fn retire_with_owner(&self, _: &ArtefactRecord) -> bool { true }
 
     async fn definitions(&self, value: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {
@@ -62,7 +63,7 @@ impl ArtefactBuilder<PartitionValue> for EntityHistoryBuilder {
 /// An entity history written to local disk, before it is stored.
 struct Staged { _directory: Arc<tempfile::TempDir>, output: std::path::PathBuf, record: ArtefactRecord }
 
-impl EntityHistoryBuilder {
+impl EntityHistoryPublication {
     async fn stage(&self, job: &ArtefactJob, source: ArtefactSource<'_>, value: &Arc<PartitionValue>,
         cancellation: &CancellationToken) -> Result<Staged> {
         let ArtefactOwner::Trie(trie) = &job.owner else { return Err(crate::invalid("Entity history covers one primary trie")); };
@@ -99,14 +100,13 @@ impl EntityHistoryBuilder {
             let _directory = worker_directory;
             input.read(&memory, &token, |mut input| {
                 let file = File::create(&writer_path).map_err(crate::invalid)?;
-                let mut writer = HistoryWriter::new(BufWriter::new(file), owner, &memory)?;
                 input.reader.project_event_payload(&[]);
-                for page in 0..input.reader.page_count() {
+                let pages = (0..input.reader.page_count()).map(|page| {
                     if token.is_cancelled() { return Err(crate::closed()); }
                     let batch = read_page(&mut input.reader, page, &memory)?;
-                    writer.append(u32::try_from(page).map_err(crate::invalid)?, &EventBatch::new(batch.batch().clone())?)?;
-                }
-                let (sink, root) = writer.finish()?;
+                    Ok((u32::try_from(page).map_err(crate::invalid)?, batch))
+                });
+                let (sink, root) = EntityHistoryBuilder::build(BufWriter::new(file), owner, pages, &memory)?;
                 let size = i64::try_from(sink.get_ref().metadata().map_err(crate::invalid)?.len()).map_err(crate::invalid)?;
                 Ok((root, size))
             })
