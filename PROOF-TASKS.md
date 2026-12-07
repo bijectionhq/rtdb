@@ -1184,7 +1184,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 F1: `image_complete` against a root's frontier
 
-- status: claimed RT-A 2026-12-07T19:05
+- status: written e12ffc98b1
 - files: `rust/crates/fold-persisted/src/pages/pages/tables.rs` (`TableTries::image_complete`, now `frontier`), `rust/crates/fold-core/src/install.rs` (`image_complete`), `rust/crates/budget/src/kernel.rs` (`RootPublish { frontier: Version, through: Lsn }`), callers `rust/crates/writer/src/multi/flush.rs` (`park_as`, `publish_catalog`), `verification/rtdb/RTDB/Repr/Flush.lean` (`imageComplete`).
 - obligation: `image_complete` compares versions only: `last_write ≤ flushed ≤ frontier`, where `frontier` is the root's version and never its log position `through`. Type the Lean `imageComplete` bound as a version, and prove `announce_image_covers_prefix` with the history filtered by version. In aligned mode `frontier = through + d`, and with `d = 0` the existing theorem is the instance.
 - maps-to: SHARD-v1 §8 and §11 F1 (engine audit A7); `dev/doc/db.allium` root publication.
@@ -1192,7 +1192,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 F1: `accepts_erase_position` compares versions
 
-- status: todo
+- status: claimed RT-A 2026-12-07T19:25
 - files: `rust/crates/fold-core/src/publish_step.rs` (`accepts_erase_position`, spec `erase_position_matches`), caller `rust/crates/fold-persisted/src/pages/pages.rs` (`BoundedCatalog::step`, the `Erase` and `Revoke` arms), `rust/crates/tx/src/replay.rs` (`step_catalog`, which steps at `stream.version(lsn)`), `verification/verus/fold/laws.rs`, `verification/rtdb/link/areas/catalog_publish/Equivalences.lean`.
 - obligation: the catalog folds each event at the version of its record under the stream map, so `catalog`, `applying` and `erase` are all versions and `applying == erase` holds exactly when the erase's catalog event folds at its own transaction record. State the spec over versions, and add the split-stream form the engine audit A40 names for when the catalog folds at log positions: `accepts_erase_position(catalog_folded: Lsn, applying: Lsn, erase: Version, erase_lsn: Lsn) = catalog_folded <= applying && applying == erase_lsn`, with `erase_lsn = stream.lsn(erase)`. Prove that with an aligned map (`version = lsn + d`) the two forms agree, and that with `d = 0` the existing proof is the instance.
 - maps-to: SHARD-v1 §11 F1 (engine audit A39, A40); `dev/doc/db.allium` erasure.
