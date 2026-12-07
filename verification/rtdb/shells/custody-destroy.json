@@ -32,10 +32,10 @@
       ],
       "require": {
         "the batch predicate rejects erasures and validation-only transactions": "fn\\s+batchable\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.request\\.uses_erasure\\(\\)\\s+\\&\\&\\s+!self\\.request\\.validates_only\\(\\)\\s+\\}",
-        "the writer routes only batchable commands to a burst": "Command::Transact\\(work\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s*Box::pin\\(burst\\(&mut database,\\s+&status,",
-        "a nonbatchable command waits for the serial method before it replies": "Command::Transact\\(work\\)\\s+=>\\s+\\{\\s+let order = work\\.scope\\.as_ref\\(\\)\\.map_or\\(TransactionOrder::Local, \\|scope\\| TransactionOrder::Scoped\\(scope\\.authority\\(\\)\\)\\);\\s+let result = Box::pin\\(database\\.apply_serial_transaction\\(&work\\.request, order\\)\\)\\.await;\\s+status\\.publish\\(&database\\);\\s+let _ = work\\.reply\\.send\\(result\\);",
-        "a command arriving during an append joins only if it is batchable": "Some\\(Command::Transact\\(work\\)\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+group\\s+=\\s+vec!\\[work\\];\\s+fill\\(input,\\s+barrier,\\s+\\&mut\\s+group,\\s+CAPACITY\\s+\\-\\s+occupied\\);\\s+stage_batch\\(database,\\s+\\&mut\\s+staged,\\s+\\&mut\\s+joined,\\s+group\\)\\.await;\\s+\\}\\s+Some\\(command\\)\\s+=>\\s+\\*barrier\\s+=\\s+Some\\(command\\),",
-        "filling a burst stops at a nonbatchable command": "Ok\\(Command::Transact\\(work\\)\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+queued\\.push\\(work\\),\\s+Ok\\(command\\)\\s+=>\\s+\\*barrier\\s+=\\s+Some\\(command\\),"
+        "the writer routes only batchable commands to a burst": "Submission::Write\\(work\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s*Box::pin\\(burst\\(&mut database,\\s+&status,",
+        "a nonbatchable command waits for the serial method before it replies": "Submission::Write\\(work\\)\\s+=>\\s+\\{\\s+let order = work\\.scope\\.as_ref\\(\\)\\.map_or\\(TransactionOrder::Local, \\|scope\\| TransactionOrder::Scoped\\(scope\\.authority\\(\\)\\)\\);\\s+let result = Box::pin\\(database\\.apply_serial_transaction\\(&work\\.request, order\\)\\)\\.await;\\s+status\\.publish\\(&database\\);\\s+let _ = work\\.reply\\.send\\(result\\);",
+        "a command arriving during an append joins only if it is batchable": "Some\\(Submission::Write\\(work\\)\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+group\\s+=\\s+vec!\\[work\\];\\s+fill\\(input,\\s+barrier,\\s+\\&mut\\s+group,\\s+CAPACITY\\s+\\-\\s+occupied\\);\\s+stage_batch\\(database,\\s+\\&mut\\s+staged,\\s+\\&mut\\s+joined,\\s+group\\)\\.await;\\s+\\}\\s+Some\\(submission\\)\\s+=>\\s+\\*barrier\\s+=\\s+Some\\(submission\\),",
+        "filling a burst stops at a nonbatchable command": "Ok\\(Submission::Write\\(work\\)\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+queued\\.push\\(work\\),\\s+Ok\\(submission\\)\\s+=>\\s+\\*barrier\\s+=\\s+Some\\(submission\\),"
       }
     },
     {

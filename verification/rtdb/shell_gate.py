@@ -2367,7 +2367,7 @@ class ShellTests(unittest.TestCase):
             shell, "the batch predicate rejects erasures and validation-only transactions", gate,
             ("!self.request.validates_only()", "!self.request.uses_erasure()"),
         )
-        queued = "Ok(Command::Transact(work)) if work.batchable() => queued.push(work),"
+        queued = "Ok(Submission::Write(work)) if work.batchable() => queued.push(work),"
         self.check_rejected_replacements(
             shell, "filling a burst stops at a nonbatchable command", queued,
             (queued.replace(" if work.batchable()", ""),),

@@ -118,7 +118,7 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "the actor rolls its owned seat": "pub async fn roll\\(&self\\) -> Result<Roll> \\{\\s*self\\.ordered\\(\\|db\\| Box::pin\\(async move \\{ db\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await \\}\\)\\)\\.await"
+        "the actor rolls its owned seat": "(?s)Self::Roll\\(reply\\) => \\{\\s*let result = db\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await;.*?pub async fn roll\\(&self\\) -> Result<Roll> \\{\\s*self\\.call_control\\(WriterControl::Roll\\)\\.await"
       }
     }
   ]

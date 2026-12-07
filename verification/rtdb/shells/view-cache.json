@@ -68,7 +68,15 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<\\x27_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let \\(head, mark\\) = self\\.ordered\\(move \\|database\\| Box::pin\\(async move \\{.*?if let Some\\(home\\) = database\\.sharded\\(\\)\\.and_then\\(\\|sharded\\| sharded\\.home_head\\(\\)\\) \\{\\s*return Ok\\(\\(home, database\\.ledger_reads\\.mark\\(\\)\\)\\);\\s*\\}\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.ledger_reads\\.mark\\(\\)\\)\\)"
+        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<\\x27_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let \\(head, mark\\) = self\\s*\\.request\\(\\|reply\\| Submission::Control\\(Box::new\\(ports::WriterControl::PlannedHead \\{ cut, reply \\}\\)\\)\\)\\s*\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "planned head control confirms the same settled writer head it returns": "(?s)Self::PlannedHead \\{ cut, reply \\} => \\{.*?if let Some\\(home\\) = database\\.sharded\\(\\)\\.and_then\\(\\|sharded\\| sharded\\.home_head\\(\\)\\) \\{\\s*return Ok\\(\\(home, database\\.ledger_reads\\.mark\\(\\)\\)\\);\\s*\\}\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.ledger_reads\\.mark\\(\\)\\)\\)"
       }
     },
     {
@@ -191,7 +199,7 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "receipt lookup waits on the actor before replying": "pub async fn tx_status\\(&self, key: &\\[u8\\]\\) -> Result<Receipt> \\{\\s*let key = key\\.to_vec\\(\\);\\s*self\\.ordered\\(move \\|db\\| Box::pin\\(async move \\{ db\\.writes\\(\\)\\.tx_status\\(&key\\)\\.await \\}\\)\\)\\.await"
+        "receipt lookup waits on the actor before replying": "(?s)Self::TxStatus \\{ key, reply \\} => \\{\\s*let result = db\\.writes\\(\\)\\.tx_status\\(&key\\)\\.await;.*?pub async fn tx_status\\(&self, key: &\\[u8\\]\\) -> Result<Receipt> \\{\\s*let key = key\\.to_vec\\(\\);\\s*self\\.call_control\\(\\|reply\\| WriterControl::TxStatus \\{ key, reply \\}\\)\\.await"
       }
     }
   ]

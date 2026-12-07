@@ -42,7 +42,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "the writer decides submitted erasure requests through apply_erasure": "Command::SubmitErasure\\(request, reply\\) => \\{\\s*let result = Box::pin\\(async \\{ database\\.writes\\(\\)\\.apply_erasure\\(&request\\)\\.await \\}\\)\\.await;\\s*status\\.publish\\(&database\\);\\s*let _ = reply\\.send\\(result\\);"
+        "the writer decides submitted erasure requests through apply_erasure": "Submission::Erasure\\(request, reply\\) => \\{\\s*let result = Box::pin\\(async \\{ database\\.writes\\(\\)\\.apply_erasure\\(&request\\)\\.await \\}\\)\\.await;\\s*status\\.publish\\(&database\\);\\s*let _ = reply\\.send\\(result\\);"
       }
     },
     {
@@ -50,7 +50,7 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "the actor orders erasure requests between write groups": "pub async fn submit_erasure\\(&self, request: rtdb_tx::request::ErasureRequest\\) -> Result<Receipt> \\{\\s*self\\.request\\(\\|reply\\| Command::SubmitErasure\\(Box::new\\(request\\), reply\\)\\)\\.await"
+        "the actor orders erasure requests between write groups": "pub async fn submit_erasure\\(&self, request: rtdb_tx::request::ErasureRequest\\) -> Result<Receipt> \\{\\s*self\\.request\\(\\|reply\\| Submission::Erasure\\(Box::new\\(request\\), reply\\)\\)\\.await"
       }
     }
   ]
