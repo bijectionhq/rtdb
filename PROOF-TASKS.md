@@ -1130,7 +1130,7 @@ No prover runs until the final pass: a written task names its checker command in
 ## Bound the placed reclaim certification register
 
 - status: written 0f68c19d6b (except the fork-inherited positions sub-status below)
-- status (fork-inherited positions): todo
+- status (fork-inherited positions): claimed RT-A 2026-12-07T18:00
 - ruling: (coordinator 2026-12-07, on RT-A's question) a fork's inherited positions are those at or below the child's birth edge (its fork cut).
   They are covered by the parent's register, because forks protect by reachability; the child register's bound covers only its own positions above the birth edge.
   Prove the child bound over positions above the birth edge, and a lemma that inherited positions are outside the child register's domain and inside the parent's.
