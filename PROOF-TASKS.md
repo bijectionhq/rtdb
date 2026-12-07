@@ -1379,7 +1379,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: count the read's requests before the round instead of after (a frame the round saw is then missing from the head); settle the guard before `acknowledge` (the M1 test then sees B's head below its pending version); skip `await_complete` in `fresh_across` (the B1 test then answers before B's grant commits); skip the epoch check in `stream_round` (a fenced writer then answers).
 
 ### Audit-4 B4: a pool watch persists the issuing owner and its stream
-status: todo
+status: todo (moot after aa14ee7eba pending coordinator re-rule (RT-A 2026-12-07: the legacy pool watch was cut over to `rtdb_cell::pool_feed`; `cell/src/pool_watch`, `multi/src/logkeeper_logs/watch.rs`, `row_feed`, `keeper_ranges`, `collect_owner_pages` and `poll_row_feed` no longer exist, and `adapter-server/src/heads/route/pool_watch.rs` now drives `PoolFeedVerifier`/`FeedPosition`; the surviving obligations belong with Pass C5, which is blocked on source))
 Obligation: Poll and position sampling address only owners of the intersecting head-feed leaves.
 A continuation keeps its issuing stream, owner, generation and exclusive sequence until an owner page is consumed.
 A parent cursor can address a child without interpreting the parent's numeric position in the child stream.
@@ -1422,7 +1422,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## AUDIT4-B4: a busy shard preserves the pool watch position
 
-- status: todo
+- status: todo (moot after aa14ee7eba pending coordinator re-rule (RT-A 2026-12-07: the legacy pool watch was cut over to `rtdb_cell::pool_feed`; `cell/src/pool_watch`, `multi/src/logkeeper_logs/watch.rs`, `row_feed`, `keeper_ranges`, `collect_owner_pages` and `poll_row_feed` no longer exist, and `adapter-server/src/heads/route/pool_watch.rs` now drives `PoolFeedVerifier`/`FeedPosition`; the surviving obligations belong with Pass C5, which is blocked on source))
 - files: `rust/crates/adapter-server/src/heads/route/pool_watch.rs`, `pool_watch/row_feed.rs`.
 - obligation: If any selected keeper shard replies Busy, the selection yields a retryable refusal and publishes no cursor or snapshot reset, even if a sibling's cursor expired. Recovery from a keeper expiry can start only after all selected shards have answered without a retryable refusal.
 - maps-to: `collect_owner_pages`, `PoolWatch::sources`, `PoolWatch::poll_row_feed`.
@@ -1609,7 +1609,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## AUDIT4-B4 keeper range continuation
 
-status: todo
+status: todo (moot after aa14ee7eba pending coordinator re-rule (RT-A 2026-12-07: the legacy pool watch was cut over to `rtdb_cell::pool_feed`; `cell/src/pool_watch`, `multi/src/logkeeper_logs/watch.rs`, `row_feed`, `keeper_ranges`, `collect_owner_pages` and `poll_row_feed` no longer exist, and `adapter-server/src/heads/route/pool_watch.rs` now drives `PoolFeedVerifier`/`FeedPosition`; the surviving obligations belong with Pass C5, which is blocked on source))
 obligation: Each selected Logkeeper range birth has one exclusive cursor even when several selected intervals intersect it.
 A predecessor remains present until its terminal page is fully consumed.
 A merge successor replaces its terminal predecessors only when all predecessors held in the selection have terminated.
