@@ -1707,7 +1707,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## RESTORE-CHAIN: authenticated restore chain walk to birth or RestorableFloor
 
-- status: claimed RT-B 2026-12-07T17:38 (unblocked by 374e2d8db9)
+- status: written d3244e7ae5 (against 374e2d8db9; the first control, an entry accepted after a birth-terminated link, is now refused by the unmodified verifier: `an_entry_after_a_birth_terminated_link_is_refused`)
 - files: `rust/crates/cell/src/seal_history.rs` (`SealHistory::restore_chain`, `ChainEnd`, `RestoreChainPage`), `rust/crates/cell/src/head_access.rs` (`HeadAccess::restore_chain`), `rust/crates/adapter-server/src/heads/route/seal_history.rs` (`BoundHeads::restore_chain_page`), `rust/crates/adapter-server/src/protocol/seal_evidence.rs` (`verify_restore_chain_page`, `verify_restorable_floor`), `rust/crates/adapter-server/src/protocol/validate.rs` (`restore_chain_request`, `restore_chain_reply`) (lane moved-restore-opening, RESTORE-OPEN-v2).
 - obligation: each link's `previous_marker` equals its predecessor's `marker_position`; the walk ends either at `Birth` (oldest link has `previous_marker == None`) or at `Floor` carrying valid authenticated `RestorableFloor` evidence whose floor lies strictly above the retired predecessor marker, never silent truncation; `restore_chain` and `last_restore` enforce exactly `HeadEvidence` read authorization.
 - maps-to: `allium/rtdb-multi.allium` restore chain and restorable floor; `rust/proto/rtdb.adapter.v1.proto` `RestoreChainPage`.
