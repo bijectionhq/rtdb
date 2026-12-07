@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
-use rtdb_testkit::snapshot::over_bare_snapshot;
+use rtdb_fold_persisted::read::over_bare_snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;

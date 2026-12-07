@@ -64,7 +64,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
 
     let database = |erasures: &[(TableRef, Iid, EraseMark)]| {
         DatabaseSnapshot::from_read(
-            rtdb_testkit::snapshot::over_bare_snapshot(masked_snapshot(snapshot.clone(), erasures)),
+            rtdb_fold_persisted::read::over_bare_snapshot(masked_snapshot(snapshot.clone(), erasures)),
             Arc::clone(&storage),
             crate::open_source,
         )
@@ -195,7 +195,7 @@ async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keep
         ],
     );
     let database = DatabaseSnapshot::from_read(
-        rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
+        rtdb_fold_persisted::read::over_bare_snapshot(snapshot),
         storage,
         crate::open_source,
     );
@@ -241,7 +241,7 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
         &[(table.clone(), events[1].iid, EraseMark { time: erase_time, ordinal: 0 })],
     );
     let database = DatabaseSnapshot::from_read(
-        rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
+        rtdb_fold_persisted::read::over_bare_snapshot(snapshot),
         storage,
         crate::open_source,
     );

@@ -39,7 +39,6 @@ rtdb-effects.workspace = true
 rtdb-keys.workspace = true
 rtdb-read-tiers.workspace = true
 rtdb-log.workspace = true
-rtdb-testkit.workspace = true
 arrow-ipc.workspace = true
 
 [lints]

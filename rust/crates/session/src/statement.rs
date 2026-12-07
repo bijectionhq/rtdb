@@ -1141,7 +1141,7 @@ mod shared_plan_tests {
     }
 
     fn session(databases: &[(&str, &PartitionState)], default: &str, timezone: &str) -> Arc<QueryContext> {
-        let snapshots = databases.iter().map(|(name, state)| ((*name).to_owned(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))).collect::<BTreeMap<_, _>>();
+        let snapshots = databases.iter().map(|(name, state)| ((*name).to_owned(), DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))).collect::<BTreeMap<_, _>>();
         let catalog = CatalogSnapshot::new(default, snapshots, false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(100), timezone, QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap()
     }

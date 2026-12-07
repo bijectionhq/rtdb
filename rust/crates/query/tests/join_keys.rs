@@ -693,7 +693,7 @@ async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_sp
         }
         state.apply(&tx.stage().unwrap()).unwrap();
     }
-    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
     let scan = |first, system_time| {

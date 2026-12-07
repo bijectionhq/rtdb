@@ -186,7 +186,7 @@ mod tests {
             state.apply(&tx.stage().unwrap()).unwrap();
         }
         let database = DatabaseSnapshot::new(
-            vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())],
+            vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())],
             Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())),
             rtdb_query::open_source,
         );

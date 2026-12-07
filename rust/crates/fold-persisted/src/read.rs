@@ -225,6 +225,19 @@ pub fn within_floor(cut: Cut, floor: Timestamp) -> Result<()> {
     Err(history_window(floor))
 }
 
+/// A read of `snapshot` alone, under an empty catalog over an in-memory store and empty fold metadata: no floor,
+/// definition, cap or revocation of a real database applies beyond what the snapshot carries.
+/// It scans a snapshot built by hand through the one read entry; a served database is never read this way.
+pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
+    let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::new());
+    let catalog = crate::catalog::BoundedCatalog::empty(
+        rtdb_budget::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), store, snapshot.lineage_keys().object_names().clone(),
+        crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+    );
+    let root = HeadState { snapshot, catalog: Arc::new(catalog), meta: Arc::new(FoldMeta::new([0; 16])) };
+    read(&root, None, root.cut()).expect("a bare snapshot has no floor to refuse")
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_value::error::HISTORY_WINDOW;

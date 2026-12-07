@@ -1405,7 +1405,7 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
 
     let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
-        rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
+        rtdb_fold_persisted::read::over_bare_snapshot(snapshot),
         Arc::clone(&storage),
         crate::open_source,
     ))]), false)?.with_read_lease(Arc::clone(&lease));
@@ -1456,7 +1456,7 @@ mod accelerator_tests {
 
     fn context(partitions: Vec<Snapshot>) -> Arc<QueryContext> {
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
-        let reads = partitions.into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect();
+        let reads = partitions.into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect();
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, crate::open_source))]), false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
             .with_indexes(Arc::from([Arc::new(Index) as Arc<dyn crate::IndexAccess>]))
@@ -1483,7 +1483,7 @@ mod accelerator_tests {
     fn a_read_across_shards_lists_each_shard_s_state_once_and_one_shard_lists_every_partition() {
         let empty = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap().value().snapshot();
         let (home, shard) = (empty.clone().with_trie_catalog(view(&[false])), empty.with_trie_catalog(view(&[false, false])));
-        let read = |snapshot: &Snapshot| rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone());
+        let read = |snapshot: &Snapshot| rtdb_fold_persisted::read::over_bare_snapshot(snapshot.clone());
         let share = |placed: bool, home: bool| PartitionShare::Shard { placed: placed.then(|| (Iid([0; 16]), Iid([0xff; 16]))), home };
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let sharded = DatabaseSnapshot::sharded(vec![

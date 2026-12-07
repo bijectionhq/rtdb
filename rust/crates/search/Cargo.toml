@@ -46,7 +46,6 @@ rtdb-unit-store.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 rtdb-vector.workspace = true
-rtdb-testkit.workspace = true
 
 [lints]
 workspace = true

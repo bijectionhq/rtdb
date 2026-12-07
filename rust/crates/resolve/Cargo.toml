@@ -33,7 +33,6 @@ tokio-util.workspace = true
 rtdb-effects.workspace = true
 rtdb-store.workspace = true
 rtdb-unit-store.workspace = true
-rtdb-testkit.workspace = true
 prost.workspace = true
 tempfile.workspace = true
 tokio.workspace = true

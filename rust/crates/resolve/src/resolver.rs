@@ -234,7 +234,7 @@ mod tests {
     use std::collections::BTreeSet;
     use rtdb_columnar::EntityIdRef;
     use rtdb_value::{id::Iid, position::TxId, time::EventOp};
-    use rtdb_testkit::snapshot::over_bare_snapshot;
+    use rtdb_fold_persisted::read::over_bare_snapshot;
     use super::*;
 
     pub(super) struct NoRoleChecks;

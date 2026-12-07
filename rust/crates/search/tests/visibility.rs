@@ -51,7 +51,7 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
     let governed = snapshot.clone().with_label_columns([(docs(), "label".into())].into());
     let catalog = CatalogSnapshot::new(
         "xtdb",
-        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(governed)], storage, rtdb_query::open_source))]),
+        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(governed)], storage, rtdb_query::open_source))]),
         false,
     )?;
     let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
@@ -110,7 +110,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
         } else {
             snapshot.clone()
         };
-        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snap)], Arc::clone(&storage), rtdb_query::open_source);
+        let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], Arc::clone(&storage), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
         QueryContext::new(
             catalog,
@@ -176,7 +176,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
             } else {
                 snapshot
             };
-            let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snap)], storage, rtdb_query::open_source);
+            let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], storage, rtdb_query::open_source);
             let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
             let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
             let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?;

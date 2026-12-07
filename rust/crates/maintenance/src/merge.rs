@@ -1298,12 +1298,15 @@ mod tests {
         writer.write(&page).map_err(crate::invalid)?;
         let bytes = writer.into_inner().map_err(crate::invalid)?;
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
-        let store = rtdb_testkit::filesystem::open(directory.path())?;
-        let key = ObjectKey::new("data.arrow")?;
-        store.put(&key, bytes.into()).await?;
-        let mapped = store.local_file(&key).await?.unwrap();
-        let copied = store.local_file(&key).await?.unwrap();
-        store.delete(&key).await?;
+        let path = directory.path().join("data.arrow");
+        std::fs::write(&path, &bytes).map_err(crate::invalid)?;
+        let length = bytes.len() as u64;
+        let open = || -> Result<rtdb_unit_store::LocalFile> {
+            let file = std::fs::File::open(&path).map_err(crate::invalid)?;
+            // SAFETY: the test writes the file once above and never changes it while either handle lives.
+            Ok(unsafe { rtdb_unit_store::LocalFile::from_immutable(file, 0..length) })
+        };
+        let (mapped, copied) = (open()?, open()?);
 
         let memory = MemoryBudget::new(8 << 20);
         for (file, retain) in [(mapped, true), (copied, false)] {
@@ -1323,7 +1326,6 @@ mod tests {
             assert_eq!(retained.used_bytes(), 0);
             assert_eq!(memory.used_bytes(), 0);
         }
-        store.close_and_wait().await;
         Ok(())
     }
 
