@@ -6,7 +6,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use crate::meta::{Visibility};
 use crate::snapshot::ReadBasis;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, coord::Cut as Basis}, rtdb_budget::{memory::MemoryBudget, kernel::LabelScope}};
+use {rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
 
 use super::{ReadKey, ReadSet, batch_time, prefetch, projected_basis};
 

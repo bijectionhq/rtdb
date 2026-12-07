@@ -21,8 +21,7 @@ use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_format::census::COUNTER_FIELD;
 use rtdb_tx::adapter_request::VALUE_CELL;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_budget::kernel::LabelScope,
+    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
 
 use super::adapter_read::ADAPTER_READ_BYTES;

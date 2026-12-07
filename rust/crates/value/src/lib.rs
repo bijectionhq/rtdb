@@ -17,6 +17,7 @@ pub mod hash;
 pub mod id;
 pub mod instant_text;
 pub mod interval_step;
+pub mod labels;
 pub mod lineage;
 #[cfg(feature = "arrow")]
 pub mod list_value;

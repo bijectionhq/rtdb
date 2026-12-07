@@ -1,9 +1,8 @@
 use rtdb_fold_persisted::{meta::{FoldMetaView, Visibility, scoped_publication_version}, persisted::visible_to_labels};
 use rtdb_format::data::StoredEvent;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,
-    rtdb_budget::kernel::LabelScope,
     rtdb_fold_persisted::scoped_hold::ScopedHold,
 };
 

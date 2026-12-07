@@ -1,8 +1,7 @@
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, TokenIssuer};
 use {
-    rtdb_value::{error::Result, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
+    rtdb_value::{labels::LabelScope, error::Result, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
     rtdb_keys::claims::{Claim, ClaimEvidence},
-    rtdb_budget::kernel::LabelScope,
 };
 
 /// A database's paging and custody evidence, bound to its token authority.

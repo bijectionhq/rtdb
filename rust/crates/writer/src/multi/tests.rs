@@ -2192,7 +2192,7 @@ async fn scoped_validation_uses_the_serial_path_without_appending() {
     let pipeline = crate::WriterHandle::new(writer);
     let mut request = put(1, 1, "validation");
     request.ops.clear();
-    let labels = rtdb_budget::kernel::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
+    let labels = rtdb_value::labels::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
 
     let receipt = pipeline.transact_scoped(request, labels, [7; 32]).await.unwrap();
     assert_eq!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
@@ -5012,7 +5012,7 @@ async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_ap
     let log = writer.db_log.clone();
     let before = log.head().await.unwrap();
     let pipeline = crate::WriterHandle::new(writer);
-    let labels = || rtdb_budget::kernel::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
+    let labels = || rtdb_value::labels::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
 
     let scoped = pipeline.transact_scoped(put(2, 2, "scoped"), labels(), [7; 32]).await.unwrap_err();
     assert_eq!(scoped.code, super::shard::SHARD_UNSUPPORTED, "{scoped:?}");

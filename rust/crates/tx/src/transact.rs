@@ -7,10 +7,9 @@ pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, CustodyOccur
 use rtdb_format::protected_row::CustodyPayload;
 use {rtdb_reclaim::erase::settlement::Erasure, crate::transaction_api::settlement::Outcome};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::{Interval, TimedLogCutoff}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::{Interval, TimedLogCutoff}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_keys::claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier},
     rtdb_format::SystemColumn,
-    rtdb_budget::kernel::LabelScope,
 };
 pub use rtdb_fold_persisted::valid_time::{ValidTime, ValidTimeBound};
 use serde::{Deserialize, Serialize, Serializer};

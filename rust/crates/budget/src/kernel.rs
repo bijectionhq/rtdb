@@ -1,10 +1,8 @@
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::LabelScope, timestamp::Timestamp};
 use rtdb_value::{zone::ZoneId, coord::{Lsn, Version, WriterEpoch}};
 
 pub type Time = Timestamp;
@@ -71,26 +69,6 @@ pub struct Basis {
     pub seen: Version,
     pub cap: Time,
     pub valid: Selector,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LabelScope {
-    pub read: BTreeSet<Vec<u8>>,
-    pub write: BTreeSet<Vec<u8>>,
-}
-
-impl LabelScope {
-    pub fn main_read_database_id(&self, database_database_id: [u8; 16]) -> [u8; 16] {
-        use sha2::{Digest, Sha256};
-        let mut hash = Sha256::new();
-        hash.update(b"rtdb.v1/main-merged-visibility");
-        hash.update(&database_database_id);
-        for label in &self.read {
-            hash.update(&(label.len() as u64).to_be_bytes());
-            hash.update(label);
-        }
-        hash.finalize()[..16].try_into().expect("SHA-256 contains 16 bytes")
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -364,6 +342,8 @@ pub struct Framed<V> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     #[test]

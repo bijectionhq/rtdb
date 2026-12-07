@@ -103,7 +103,7 @@ mod tests {
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
         let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
-        let labels = rtdb_budget::kernel::LabelScope::default();
+        let labels = rtdb_value::labels::LabelScope::default();
         let database_id = head.cut().basis.database_id();
         let cap = storage.projected(&head, &memory, &labels,
             Cut { basis: Basis::new(database_id, 2), system_time: Timestamp(20) }).await.unwrap();
@@ -125,7 +125,7 @@ mod tests {
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
         let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
-        let labels = rtdb_budget::kernel::LabelScope::default();
+        let labels = rtdb_value::labels::LabelScope::default();
         let tip = head.cut();
         let cap = storage.projected(&head, &memory, &labels,
             Cut { basis: Basis::new(tip.basis.database_id(), 2), system_time: Timestamp(20) }).await.unwrap();

@@ -34,8 +34,8 @@ use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_observe::diagnostic_trace;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
-    rtdb_budget::{memory::MemoryReservation, kernel::LabelScope},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
+    rtdb_budget::memory::MemoryReservation,
     rtdb_log::selection::At,
     rtdb_keys::claims::ClaimVerifier,
 };
@@ -3006,7 +3006,7 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
 /// label the scope reads.
 async fn project_scoped_receipt(
     head: &rtdb_fold_persisted::head::HeadState, storage: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>, mut receipt: Receipt,
-    labels: &rtdb_budget::kernel::LabelScope,
+    labels: &LabelScope,
 ) -> Result<Receipt> {
     let cut = rtdb_value::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time };
     let position = rtdb_fold_persisted::persisted::projected_basis(head, storage, memory, cut, labels).await?;

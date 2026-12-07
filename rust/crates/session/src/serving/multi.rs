@@ -1333,7 +1333,7 @@ mod tests {
         use rtdb_tx::transact::{Declaration, Guard, Version};
         use rtdb_tx::transaction_api::REQUIREMENT_FAILED;
         use rtdb_fold_persisted::meta::Visibility;
-        use rtdb_budget::kernel::LabelScope;
+        use rtdb_value::labels::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
@@ -2256,7 +2256,7 @@ mod tests {
     async fn both_heads_give_a_scoped_read_the_same_label_filter() {
         use rtdb_tx::transact::Declaration;
         use rtdb_fold_persisted::meta::Visibility;
-        use rtdb_budget::kernel::LabelScope;
+        use rtdb_value::labels::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
@@ -2733,7 +2733,7 @@ mod tests {
         ], "the flushed write and the live one, each at its position");
         assert!(touches.iter().all(|touch| touch.visible && !touch.withheld && touch.latest_erasure.is_none()));
 
-        let outside = rtdb_budget::kernel::LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
+        let outside = rtdb_value::labels::LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
         let AdapterChanges::Touches { touches: scoped, .. } = driver.adapter_changes(request(0, Some(outside)), &cancel).await.unwrap() else {
             panic!("no restore lies under the cursor")
         };

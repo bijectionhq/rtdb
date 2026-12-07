@@ -6,8 +6,8 @@ use rtdb_fold_persisted::{HeadState, inventory::CatalogTrie, persisted::{self, K
 use rtdb_format::data::{EventBatch, StoredEvent};
 use rtdb_unit_store::cache::BufferPool;
 use {
-    rtdb_value::{id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Cut as Basis},
-    rtdb_budget::{memory::MemoryBudget, kernel::LabelScope},
+    rtdb_value::{labels::LabelScope, id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_budget::memory::MemoryBudget,
     rtdb_value::coord::TimedCut as Cut,
     rtdb_columnar::object_keys::TableSlug,
 };
