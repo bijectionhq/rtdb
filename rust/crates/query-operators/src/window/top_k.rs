@@ -12,7 +12,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, PhysicalNode, PhysicalOperator, Schema, SortExpr, WindowExpr, WindowFunction};
 use rtdb_value::{error::{AnomalyKind, Result}, logical::{LogicalType, ScalarType}, value::Value};
 
-use super::{INPUT_ORDER_REUSED, WindowPartitions, WindowPlan, window_size};
+use super::{WindowPartitions, WindowPlan, window_size};
 use rtdb_query_columnar::keys::KeyWork;
 use crate::{invalid, sort::SortOptions};
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by, poll_nested_batch};
@@ -183,6 +183,7 @@ pub struct TopKWindow {
     projected: bool,
     context: Arc<dyn KeyWork + Send>,
     options: SortOptions,
+    observation: Arc<dyn crate::trace::OperatorObservation>,
 }
 
 impl TopKWindow {
@@ -191,7 +192,13 @@ impl TopKWindow {
     ) -> Result<Self> {
         let partitions = WindowPartitions::new(schema, partition_by, context.as_ref())?;
         Ok(Self { state: State::Pending { input, partitions, reopen }, limit, positions: (0..schema.len()).collect(),
-            rank_name: rank.field.name.clone(), projected, context, options })
+            rank_name: rank.field.name.clone(), projected, context, options,
+            observation: crate::trace::discarding_operator_observation() })
+    }
+
+    pub fn observing(mut self, observation: Arc<dyn crate::trace::OperatorObservation>) -> Self {
+        self.observation = observation;
+        self
     }
 
     async fn select<const N: usize>(
@@ -310,7 +317,11 @@ impl BatchCursor for TopKWindow {
                 NumericOrder::Pair(order) => self.select(input, partitions, order).await,
             };
             self.state = match selected {
-                Ok(Some(output)) => output,
+                Ok(Some(output)) => {
+                    self.observation.set_value(crate::trace::OperatorCounter::InputOrderReused, 0);
+                    self.observation.set_value(crate::trace::OperatorCounter::RowNumberLimit, self.limit.count as u64);
+                    output
+                }
                 Ok(None) => State::Ordinary(reopen().await?),
                 Err(error) if error.is(AnomalyKind::ResourceExhausted) => State::Ordinary(reopen().await?),
                 Err(error) => return Err(error),
@@ -321,17 +332,6 @@ impl BatchCursor for TopKWindow {
             State::Ordinary(window) => poll_nested_batch(window.as_mut()).await,
             State::Finished => Ok(None),
             State::Pending { .. } => unreachable!(),
-        }
-    }
-
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        match &self.state {
-            State::Selected { .. } => {
-                span.attribute(INPUT_ORDER_REUSED, rtdb_observe::TraceValue::Unsigned(0));
-                span.attribute("cursor.window.row_number_limit", rtdb_observe::TraceValue::Unsigned(self.limit.count as u64));
-            }
-            State::Ordinary(window) => window.trace_attributes(span),
-            _ => {}
         }
     }
 }

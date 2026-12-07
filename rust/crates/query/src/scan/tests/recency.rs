@@ -81,8 +81,10 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
     let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
     for (cut, expected) in [(historical.system_from, 1), (superseded, 2)] {
         let snapshot = compacted.clone().with_system_time_cap(Some(cut))?;
-        let (mut scan, execution, _) =
+        let (mut scan, mut execution, memory) =
             descriptor_scan(snapshot, table.clone(), Arc::clone(&storage));
+        let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
+        execution.analysis = Some(Arc::clone(&analysis));
         scan.valid_time = TemporalFilter::At(at(superseded.0 + 100));
         scan.system_time = TemporalFilter::At(at(superseded.0 + 200));
         let mut cursor = ScanCursor::open(scan, execution, None).await?;
@@ -90,7 +92,7 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
         assert_eq!(page.len, 1);
         assert_eq!(page.columns[0].value(0)?, Value::I64(expected));
         assert!(cursor.next_batch().await?.is_none());
-        assert_eq!(cursor.scan_counts().unwrap().files_used, 1);
+        assert_eq!(analysis.scan_counts().files_used, 1);
     }
     Ok(())
 }

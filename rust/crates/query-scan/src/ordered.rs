@@ -19,5 +19,5 @@ pub trait OrderedCandidates: Send {
 #[async_trait]
 pub trait OrderedBatches: Send {
     async fn next_batch(&mut self) -> Result<Option<OwnedBatch>>;
-    fn trace_attributes(&self, _span: &mut dyn rtdb_observe::TraceSpan) {}
+    fn row_counts(&self) -> (u64, u64) { (0, 0) }
 }

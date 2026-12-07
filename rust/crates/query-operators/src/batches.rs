@@ -6,13 +6,19 @@ use rtdb_query_columnar::keys::{BatchKeyIndex, KeyWork};
 use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, PredicateSelection, poll_nested_batch};
 use rtdb_value::error::Result;
 
-use crate::{EmittedRelation, RuntimeSchema, expression_execution::ExpressionExecution, invalid};
+use crate::{EmittedRelation, RuntimeSchema, expression_execution::ExpressionExecution, invalid,
+    trace::{OperatorFlag, OperatorObservation}};
 
 pub struct BatchUnion { left: Option<BoxBatchCursor>, right: BoxBatchCursor }
 
 impl BatchUnion {
     pub fn new(left: BoxBatchCursor, right: BoxBatchCursor) -> Self {
         Self { left: Some(left), right }
+    }
+
+    pub fn observing(self, observation: &dyn OperatorObservation) -> Self {
+        observation.set_flag(OperatorFlag::UnionAllColumnar, true);
+        self
     }
 }
 
@@ -52,12 +58,6 @@ impl BatchCursor for BatchLimit {
             return batch.slice(skipped, count, self.context.memory()).map(Some);
         }
     }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        if let Some(input) = &self.input { input.trace_attributes(span); }
-    }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> {
-        self.input.as_ref().and_then(|input| input.scan_counts())
-    }
 }
 
 #[async_trait]
@@ -73,9 +73,6 @@ impl BatchCursor for BatchUnion {
             if batch.len != 0 { return Ok(Some(batch)); }
         }
         Ok(None)
-    }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        span.attribute("union_all_columnar", rtdb_observe::TraceValue::Boolean(true));
     }
 }
 

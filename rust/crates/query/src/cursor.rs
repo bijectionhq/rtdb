@@ -422,7 +422,9 @@ impl PreparedQuery {
         }
         let parameters = Arc::new(bind(&context.memory)?);
         let runtime_schema = self.emit(parameters.types(), &context.memory, EmissionMode::Execution)?;
-        let analysis = if matches!(&self.output, QueryOutput::Analyze(_)) { Some(crate::analysis::AnalysisNode::new(&self.physical, &context)?) } else { None };
+        let analysis = if matches!(&self.output, QueryOutput::Analyze(_)) || crate::trace::operator_evidence_enabled(&context) {
+            Some(crate::analysis::AnalysisNode::new(&self.physical, &context)?)
+        } else { None };
         let execution = Execution { context: Arc::clone(&context), parameters, outer: rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };
         let cancellation = context.cancellation.clone();
         let owner = context.owner_cancellation.clone();
@@ -775,8 +777,6 @@ impl rtdb_query_columnar::BatchCursor for RowBatchedColumns {
         }
         rtdb_query_columnar::gather::gather_batch_spans(sources, &spans, rows, memory)
     }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 struct ColumnOutput {

@@ -1,7 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque}, ops::ControlFlow, sync::Arc};
 
 use arrow_array::{Array, builder::Float64Builder};
-use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
 use futures::StreamExt;
@@ -13,15 +12,16 @@ use rtdb_format::{data::PutText, metadata::{LeafStatistics, MetadataNode, iid_pa
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use rtdb_plan::{Expr, Field, OwnedPage, PageBuilder, QualifiedTable, Scan, ScanCounts, Schema, TemporalFilter};
+use rtdb_plan::{Expr, Field, OwnedPage, PageBuilder, QualifiedTable, Scan, Schema, TemporalFilter};
 use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
 use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_columnar::object_keys::TrieKey;
 
-use crate::{invalid, CandidateIids, CandidateScores, Head, MatchAnswers, OpenedRange, PageRange, PageTest, RangeFile,
-    RangePageRead, RangeReadBatch, SCAN_LOOK_AHEAD_TASKS, ScanPage, ScanSource, ScanTask, ScanTaskPlan,
-    check_page_order, file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
-    page_temporal, resolved_match_column, resolved_text, summarize_headers};
+use crate::{invalid, CandidateIids, CandidateScores, Head, JoinFilterHeaders, JoinFilterObservation, MatchAnswers,
+    OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, SCAN_LOOK_AHEAD_TASKS, ScanCounts,
+    ScanObservation, ScanPage, ScanSource, ScanTask, ScanTaskPlan, check_page_order, file_iid_range, gather,
+    gather_with_funded_columns, history_column, may_satisfy_not_null, observation::visit_arrow_buffers, page_temporal,
+    resolved_match_column, resolved_text, summarize_headers};
 
 const SCAN_BATCH_PAGES: usize = 4;
 
@@ -59,7 +59,6 @@ pub struct ScanPolicy {
     pub history: ScanHistory,
     pub range_event_positions: bool,
     pub bypass_temporal_pruning: bool,
-    pub observe_operators: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -323,38 +322,6 @@ impl<F: PartitionFilter> FilteredScan<F> {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct ProjectionEvidence {
-    pub decoded_bytes: u64,
-    pub gathered_bytes: u64,
-    pub selected_rows: u64,
-}
-
-impl ProjectionEvidence {
-    pub fn add(&mut self, other: Self) {
-        self.decoded_bytes = self.decoded_bytes.saturating_add(other.decoded_bytes);
-        self.gathered_bytes = self.gathered_bytes.saturating_add(other.gathered_bytes);
-        self.selected_rows = self.selected_rows.saturating_add(other.selected_rows);
-    }
-
-    pub fn decoded(&mut self, batch: &arrow_array::RecordBatch) {
-        for column in batch.columns() {
-            visit_arrow_buffers(&column.to_data(), &mut |buffer| {
-                self.decoded_bytes = self.decoded_bytes.saturating_add(buffer.len() as u64);
-            });
-        }
-    }
-}
-
-fn visit_arrow_buffers(data: &arrow_data::ArrayData, visit: &mut impl FnMut(&Buffer)) {
-    for buffer in data.buffers().iter().chain(data.nulls().map(arrow_buffer::NullBuffer::buffer)) {
-        visit(buffer);
-    }
-    for child in data.child_data() {
-        visit_arrow_buffers(child, visit);
-    }
-}
-
 /// What one partition's scan reads, fixed when it opens.
 #[derive(Clone)]
 pub struct PartitionRead<W: ScanEvaluator> {
@@ -382,9 +349,9 @@ pub struct PartitionScan<W: ScanEvaluator> {
     output: VecDeque<rtdb_query_columnar::ColumnBatch>,
     output_reservation: Option<Arc<MemoryReservation>>,
     filter: Option<FilteredScan<W::Filter>>,
-    pub evidence: Option<ProjectionEvidence>,
-    pub counts: ScanCounts,
-    observe_join_iids: bool,
+    observation: Arc<dyn ScanObservation>,
+    join_filter: Option<Arc<dyn JoinFilterObservation>>,
+    read_any_rows: bool,
     /// Parallel to the scan's matches: the query (`None` where it is null, so MATCH is too), and an accelerator's answers for some of the partition's data files.
     matches: Vec<ScanMatch>,
     ranking: Option<RankProjection>,
@@ -395,20 +362,18 @@ pub struct PartitionScan<W: ScanEvaluator> {
 }
 
 impl<W: ScanEvaluator> PartitionScan<W> {
-    pub fn new(read: PartitionRead<W>) -> Self {
+    pub fn new(read: PartitionRead<W>, observation: Arc<dyn ScanObservation>) -> Self {
         let slots = vec![None; read.scan.columns.len()];
-        let observe_join_iids = read.pushdowns.is_some() && read.policy.observe_operators;
         Self { read, matches: Vec::new(), ranking: None, candidate_iids: None, slots, metadata_time: None, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
-            output: VecDeque::new(), output_reservation: None, filter: None, evidence: None, counts: ScanCounts::default(), observe_join_iids }
+            output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter: None, read_any_rows: false }
     }
     pub fn projected(mut self, matches: Vec<ScanMatch>, ranking: Option<RankProjection>,
-        candidates: Option<CandidateIids>, slots: Vec<Option<usize>>, observe: bool, observe_join_iids: bool) -> Self {
+        candidates: Option<CandidateIids>, slots: Vec<Option<usize>>, join_filter: Option<Arc<dyn JoinFilterObservation>>) -> Self {
         self.matches = matches;
         self.ranking = ranking;
         self.candidate_iids = candidates;
         self.slots = slots;
-        self.evidence = observe.then(ProjectionEvidence::default);
-        self.observe_join_iids = observe_join_iids;
+        self.join_filter = join_filter;
         self
     }
 
@@ -594,8 +559,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         drop(combined);
         drop(summary_reservation);
         let file_count = selected.len();
-        self.counts.files_pruned = (tries.len() - file_count) as u64;
-        self.counts.files_used = file_count as u64;
+        self.observation.record_scan(ScanCounts {
+            files_pruned: (tries.len() - file_count) as u64,
+            files_used: file_count as u64,
+            ..ScanCounts::default()
+        });
         let mut files = FileDescriptors::default();
         for index in selected {
             let trie = &tries[index];
@@ -686,7 +654,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     fn scan_ahead(&mut self, index: usize, pruning: PruningOptions) -> Result<Option<RangeReadBatch>> {
-        if self.counts.rows_read == 0 || self.read.confined.is_some() || self.read.scan.access.points().is_some()
+        if !self.read_any_rows || self.read.confined.is_some() || self.read.scan.access.points().is_some()
             || self.candidate_iids.is_some() || self.read.pushdowns.is_some()
         {
             return Ok(None);
@@ -776,7 +744,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     admitted = Some((Arc::clone(&batch), charged.bytes()));
                 }
                 charge = decoded.reservation;
-                if let Some(evidence) = &mut self.evidence { evidence.decoded(batch.arrow()); }
+                if self.observation.observes_projection() {
+                    let mut delta = ScanCounts::default();
+                    delta.record_decoded(batch.arrow());
+                    self.observation.record_scan(delta);
+                }
                 ActiveRows::File(batch)
             }
         };
@@ -860,8 +832,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if let Some(iid) = pruning.iid.filter(|_| !pruning.bypass_temporal_pruning) {
             self.prune_covered_iid_pages(&mut selected, iid).await?;
         }
-        self.counts.pages_pruned = self.counts.pages_pruned.saturating_add((task.pages.len() - selected.len()) as u64);
-        self.counts.pages_used = self.counts.pages_used.saturating_add(selected.len() as u64);
+        self.observation.record_scan(ScanCounts {
+            pages_pruned: (task.pages.len() - selected.len()) as u64,
+            pages_used: selected.len() as u64,
+            ..ScanCounts::default()
+        });
         selected.sort_by_key(|index| (matches!(self.pages.entries[*index].source,PageSource::Live { .. }),self.pages.entries[*index].priority,*index));
         let filter = filter.filter(|_| selected.iter().any(|index| {
             let PageSource::File { file, page, .. } = self.pages.entries[*index].source else { return false; };
@@ -907,7 +882,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             };
             self.load(index, wire, filter).await?;
             let rows = &self.loaded[&index].rows;
-            self.counts.rows_read = self.counts.rows_read.saturating_add(rows.len() as u64);
+            if !rows.is_empty() {
+                self.read_any_rows = true;
+                self.observation.record_scan(ScanCounts { rows_read: rows.len() as u64, ..ScanCounts::default() });
+            }
             groups.push(Vec::new());
             group_reservations.push(self.read.evaluator.memory().reserve(256)?);
             let low = rows.seek(0, |header| header.iid < range_lower)?;
@@ -949,7 +927,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 filters.sorted_iid_probe(&self.read.scan.columns, self.read.canonical_entity_iids, range_lower)
             })
         } else { None };
-        let observe_join_iids = self.observe_join_iids && join_iids.is_some();
+        let join_filter_headers = join_iids.is_some().then_some(self.join_filter.as_ref()).flatten();
         let mut rejected_iids = 0u64;
         let mut next = heads.pop();
         while let Some(head) = next.take() {
@@ -972,7 +950,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             } else if let Some(iids) = self.read.scan.access.points() {
                 if !iids.contains(&head.header.iid) { continue; }
             } else if let Some(probe) = &mut join_iids && !probe.matches(head.header.iid) {
-                if observe_join_iids { rejected_iids = rejected_iids.saturating_add(1); }
+                if join_filter_headers.is_some() { rejected_iids = rejected_iids.saturating_add(1); }
                 continue;
             }
             // A fork ancestor's assertion above the fork's cap is no state of the fork; its erases still apply.
@@ -1036,9 +1014,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 }
             }
         }
-        if observe_join_iids {
-            self.counts.join_iid_headers_checked = self.counts.join_iid_headers_checked.saturating_add(visited as u64);
-            self.counts.join_iid_headers_rejected = self.counts.join_iid_headers_rejected.saturating_add(rejected_iids);
+        if let Some(headers) = join_filter_headers {
+            headers.record_headers(JoinFilterHeaders { checked: visited as u64, rejected: rejected_iids });
         }
         // A page is kept for the tasks still to come that read it: those above this one.
         self.loaded.retain(|index,_| self.pages.entries[*index].upper > task.range.upper);
@@ -1126,7 +1103,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             Ok(None)
         })?;
         let flow = arrow_flow::sample();
-        if self.evidence.is_some() || flow.is_some() {
+        let observes_projection = self.observation.observes_projection();
+        if observes_projection || flow.is_some() {
             let mut output_buffers = BTreeMap::<BufferIdentity, u64>::new();
             let mut retains_positions = false;
             for column in &output.columns {
@@ -1148,11 +1126,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 }
             }
             let bytes = output_buffers.into_values().fold(0u64, u64::saturating_add);
-            if let Some(evidence) = &mut self.evidence {
-                evidence.gathered_bytes = evidence.gathered_bytes.saturating_add(bytes);
-                if filtered && retains_positions {
-                    evidence.selected_rows = evidence.selected_rows.saturating_add(output.len as u64);
-                }
+            if observes_projection {
+                let selected_rows = if filtered && retains_positions { output.len as u64 } else { 0 };
+                self.observation.record_scan(ScanCounts {
+                    gathered_bytes: bytes,
+                    selected_rows,
+                    ..ScanCounts::default()
+                });
             }
             if let Some(flow) = flow {
                 flow.record("rtdb.scan/gather", arrow_flow::Measures {

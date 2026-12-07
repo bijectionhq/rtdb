@@ -24,8 +24,6 @@ impl PageCursor for RowPageCursor {
         if page.len() == 0 { return Ok(None); }
         Ok(Some(page.finish()))
     }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 #[cfg(test)]

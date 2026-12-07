@@ -3,10 +3,10 @@ use std::{collections::VecDeque, sync::Arc};
 use arrow_schema::DataType;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_plan::{Scan, ScanCounts, ScanPath};
+use rtdb_plan::{Scan, ScanPath};
 use rtdb_query_columnar::{BatchCursor, ColumnBatch, gather::{GatherCustody, gather_rows}};
 use rtdb_query_operators::join_filters::Pushdowns;
-use rtdb_query_scan::{CandidateIids, CandidateScores, ConstantEvaluator, PartitionRead, PartitionScan, PreparedSearchQuery, RankProjection, ScanFragment, ScanMatch, ScanPart, ScanParts, basis::bounds};
+use rtdb_query_scan::{CandidateIids, CandidateScores, ConstantEvaluator, JoinFilterBuild, JoinFilterObservation, PartitionRead, PartitionScan, PreparedSearchQuery, RankProjection, ScanFragment, ScanMatch, ScanObservation, ScanPart, ScanParts, basis::bounds};
 use {rtdb_value::{error::{AnomalyKind, Result}, time::TemporalBounds}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use crate::{accelerate::{ExecutionConstants, SearchQueries,
@@ -45,10 +45,12 @@ impl ScanProjection {
         PrimaryAccess { candidate_iids: iids.candidates().cloned(), ranking: self.ranking.clone(), matches }
     }
 
-    fn open(&self, read: PartitionRead<Execution>, access: PrimaryAccess, observe: bool, observe_join_iids: bool)
-        -> PartitionScan<Execution> {
-        PartitionScan::new(read).projected(
-            access.matches, access.ranking, access.candidate_iids, self.slots.clone(), observe, observe_join_iids)
+    fn open(
+        &self, read: PartitionRead<Execution>, access: PrimaryAccess,
+        observation: Arc<dyn ScanObservation>, join_filter: Option<Arc<dyn JoinFilterObservation>>,
+    ) -> PartitionScan<Execution> {
+        PartitionScan::new(read, observation).projected(
+            access.matches, access.ranking, access.candidate_iids, self.slots.clone(), join_filter)
     }
 }
 
@@ -60,7 +62,6 @@ pub(crate) struct PrimaryPartition {
 #[async_trait::async_trait]
 impl BatchCursor for PrimaryPartition {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { self.scan.next_batch().await }
-    fn scan_counts(&self) -> Option<ScanCounts> { Some(self.scan.counts) }
 }
 
 pub(crate) async fn open_primary_partition(
@@ -80,7 +81,7 @@ pub(crate) async fn open_primary_partition(
     let bounds = bounds(&scan, snapshot, execution).await?;
     let primary = projection.primary(iids);
     let read = partition_read(scan, execution, snapshot, storage, bounds, &primary, pushdowns, canonical)?;
-    let scan = projection.open(read, primary, false, false);
+    let scan = projection.open(read, primary, execution.scan_observation(), None);
     Ok(PrimaryPartition { scan, _reservation: reservation })
 }
 
@@ -118,17 +119,19 @@ impl ScanCursor {
         let canonical_entity_iids = scan.access.points().is_none() && iids.candidates().is_none()
             && pushdowns.as_ref().is_some_and(|filters| filters.needs_entity_iid_proof(&scan.columns))
             && database_partitions.iter().all(|snapshot| snapshot.has_canonical_entity_iids(&scan.table.name.table));
-        let observe = crate::trace::operator_evidence_enabled(&execution.context);
-        let join_iid_evidence = if observe {
-            pushdowns.as_ref().and_then(|filters| filters.iid_evidence(&scan.columns, canonical_entity_iids,
+        let observation = execution.scan_observation();
+        let join_filter = pushdowns.as_ref()
+            .and_then(|filters| filters.iid_evidence(&scan.columns, canonical_entity_iids,
                 scan.access.points().is_some() || iids.candidates().is_some()))
-        } else { None };
-        let observe_join_iids = join_iid_evidence.as_ref().is_some_and(|evidence| evidence.admitted != 0);
+            .and_then(|evidence| observation.record_join_filter_build(JoinFilterBuild {
+                distinct_keys: evidence.build_distinct,
+                complete: evidence.complete,
+                admitted: evidence.admitted,
+            }));
         if let (Some(analysis), Some(pushdowns)) = (&execution.analysis, &pushdowns) {
             analysis.set_pushdowns(pushdowns, &scan.columns, canonical_entity_iids, &execution.context.memory)?;
         }
         let name = scan.table.name.database.clone();
-        let source = format!("{}.{}", scan.table.name.table.schema, scan.table.name.table.table);
         let search_queries = SearchQueries::default();
         let constants = ExecutionConstants { execution: &execution, search_queries: &search_queries };
         let projection = ScanProjection::prepare(&scan, &constants).await?;
@@ -140,14 +143,13 @@ impl ScanCursor {
             memory.scope_with_limit((memory.limit_bytes() / 32).min(4 * 1024 * 1024))
         });
         let verifiers: Vec<_> = database_partitions.iter().map(|partition| ScanVerifier {
-            scan: &scan, execution: &execution, constants: &constants, pushdowns: pushdowns.clone(), partition, storage, canonical_entity_iids, counts: Default::default(),
+            scan: &scan, execution: &execution, constants: &constants, pushdowns: pushdowns.clone(), partition, storage, canonical_entity_iids, observation: Arc::clone(&observation),
             ranked_projection_memory: ranked_projection_memory.as_ref(),
         }).collect();
         let mut winners = if rank_source {
             AccessPathSelection::ranked(&verifiers, database).await?
         } else { None };
         let mut parts = VecDeque::new();
-        let mut verified_counts = ScanCounts::default();
         for (partition, verifier) in verifiers.iter().enumerate() {
             let snapshot = verifier.partition;
             // The rows of the table this partition serves (SHARD-v1 §4): every row but in a read across shards.
@@ -162,7 +164,6 @@ impl ScanCursor {
                 (path, OpenedPartition::Primary(projection.primary(iids)))
             };
             if let Some(analysis) = &execution.analysis { analysis.record_scan_path(path)?; }
-            verified_counts.add(*verifier.counts.lock());
             let primary = match opened {
                 OpenedPartition::Empty => continue,
                 OpenedPartition::Rows(batch) => {
@@ -184,20 +185,23 @@ impl ScanCursor {
             };
             match split {
                 Some((depth, basis)) => for prefix in depth.prefixes() {
-                    let fallback = projection.open(PartitionRead { confined: Some(prefix.range()), ..read.clone() }, projection.primary(iids), observe, observe_join_iids);
+                    let fallback = projection.open(PartitionRead { confined: Some(prefix.range()), ..read.clone() }, projection.primary(iids), Arc::clone(&observation), join_filter.clone());
                     let origin = execution.context.catalog.fragment_origin.clone();
                     let request = Arc::new(ScanFragment::of(&scan, prefix, basis, origin, bounds, &execution.context.timezone));
                     parts.push_back(ScanPart::fragment(request, fallback));
                 },
-                None => parts.push_back(ScanPart::Local(projection.open(read, primary, observe, observe_join_iids))),
+                None => parts.push_back(ScanPart::Local(projection.open(read, primary, Arc::clone(&observation), join_filter.clone()))),
             }
         }
         let restoring_indexes = if accelerate && !execution.context.indexes.is_empty() {
             database_partitions.iter().filter(|partition| partition.trie_catalog().fork_capped())
                 .map(|partition| partition.trie_catalog().restoring_indexes().remaining() as u64).sum()
         } else { 0 };
-        let parts = ScanParts::new(parts, fragmenter, verified_counts, Arc::clone(&execution.context.memory));
-        Ok(Self { parts, database: name, source, restoring_indexes, join_iid_evidence, _reservation: reservation })
+        if restoring_indexes != 0 {
+            observation.record_restoring_indexes(restoring_indexes);
+        }
+        let parts = ScanParts::new(parts, fragmenter, observation, Arc::clone(&execution.context.memory));
+        Ok(Self { parts, _reservation: reservation })
     }
 }
 

@@ -13,7 +13,6 @@ rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 arrow-data.workspace = true
 event-listener = "5.4"
-rtdb-observe.workspace = true
 tokio-util.workspace = true
 arrow-buffer.workspace = true
 serde.workspace = true

@@ -83,7 +83,7 @@ impl AccessPathSelection<'_> {
         let constants = &ExecutionConstants { execution, search_queries: &search_queries };
         let bounds = bounds(scan, snapshot, execution).await?;
         let verifier = ScanVerifier { scan, execution, constants, pushdowns: None, partition: snapshot, storage, canonical_entity_iids: false,
-            counts: Default::default(), ranked_projection_memory: None };
+            observation: execution.scan_observation(), ranked_projection_memory: None };
         let request = crate::ScanRequest {
             database: &scan.table.name.database, scan, snapshot, storage, bounds, memory: &context.memory,
             current_time: context.current_time, cancellation: &context.cancellation,

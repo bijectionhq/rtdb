@@ -8,8 +8,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{JoinPlanEvidence, PhysicalNode, PhysicalOperator};
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_value::error::Result;
-use crate::{QueryContext};
-use rtdb_plan::{BoxPageCursor, OwnedPage, PageCursor};
+use crate::{QueryContext, analysis::AnalysisNode};
 
 pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
     context.tracing.parent.is_some() && context.tracing.query_tracer().is_some()
@@ -95,47 +94,42 @@ pub(crate) fn operator_trace(physical: &PhysicalNode, context: &Arc<QueryContext
     trace.join_evidence = physical.logical().join_evidence();
     Some(trace)
 }
-pub(crate) fn wrap(input: BoxPageCursor, physical: &PhysicalNode, context: &Arc<QueryContext>) -> BoxPageCursor {
-    match operator_trace(physical, context) { Some(trace) => Box::new(TracedCursor { input: Some(input), trace }), None => input }
+pub(crate) fn wrap_batches(
+    input: rtdb_query_columnar::BoxBatchCursor,
+    node: Option<Arc<AnalysisNode>>,
+    physical: &PhysicalNode,
+    context: &Arc<QueryContext>,
+) -> rtdb_query_columnar::BoxBatchCursor {
+    match operator_trace(physical, context) {
+        Some(trace) => Box::new(TracedBatches { input: Some(input), node, trace }),
+        None => input,
+    }
 }
-
-pub(crate) fn wrap_batches(input: rtdb_query_columnar::BoxBatchCursor, physical: &PhysicalNode, context: &Arc<QueryContext>) -> rtdb_query_columnar::BoxBatchCursor {
-    match operator_trace(physical, context) { Some(trace) => Box::new(TracedBatches { input, trace }), None => input }
+struct TracedBatches {
+    input: Option<rtdb_query_columnar::BoxBatchCursor>,
+    node: Option<Arc<AnalysisNode>>,
+    trace: CursorTrace,
 }
-struct TracedBatches { input: rtdb_query_columnar::BoxBatchCursor, trace: CursorTrace }
 
 #[async_trait]
 impl rtdb_query_columnar::BatchCursor for TracedBatches {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         self.trace.start();
         let started = self.trace.pull();
-        let result = self.input.next_batch().await;
+        let result = self.input.as_mut().expect("open traced cursor owns input").next_batch().await;
         if let Ok(batch) = &result { self.trace.completed(started, batch.as_ref().map(|batch| batch.len)); }
         result
     }
-    fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
+    fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
+        self.input.as_mut().expect("open traced cursor owns input").skip_complete_pages(rows)
+    }
 }
 impl Drop for TracedBatches {
     fn drop(&mut self) {
-        if let Some(span) = &mut self.trace.span { self.input.trace_attributes(span.as_mut()); }
-    }
-}
-struct TracedCursor { input: Option<BoxPageCursor>, trace: CursorTrace }
-#[async_trait]
-impl PageCursor for TracedCursor {
-    async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
-        self.trace.start(); let started = self.trace.pull();
-        let result = self.input.as_mut().expect("open traced cursor owns input").next_page().await;
-        if let Ok(page) = &result { self.trace.completed(started, page.as_ref().map(OwnedPage::len)); }
-        result
-    }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.as_ref().and_then(|input| input.scan_counts()) }
-}
-impl Drop for TracedCursor {
-    fn drop(&mut self) {
-        if let (Some(input), Some(span)) = (&self.input, &mut self.trace.span) { input.trace_attributes(span.as_mut()); }
         self.input = None;
+        if let (Some(node), Some(span)) = (&self.node, &mut self.trace.span) {
+            node.write_trace_attributes(span.as_mut());
+        }
     }
 }
 

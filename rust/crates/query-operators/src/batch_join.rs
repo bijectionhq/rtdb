@@ -385,6 +385,16 @@ struct Spec {
     work: Arc<dyn JoinWork>,
     hash: JoinHash,
     spill_stats: Option<JoinSpillStats>,
+    observation: Arc<dyn crate::trace::OperatorObservation>,
+}
+
+impl Drop for Spec {
+    fn drop(&mut self) {
+        if let Some(stats) = &self.spill_stats {
+            self.observation.add_counter(crate::trace::OperatorCounter::SpillBytesWritten, stats.bytes_written);
+            stats.replay.record(self.observation.as_ref());
+        }
+    }
 }
 
 impl BatchJoin {
@@ -395,7 +405,12 @@ impl BatchJoin {
         let spill_stats = execution.context.observes_operators().then(JoinSpillStats::default);
         Self { state: State::Build { build, probe, layout }, spec: Spec { order, build_keys, probe_keys, widths, kind: JoinKind::Inner, count_only: false,
             projected, swapped: false, _original_layout_charge: None, theta: ThetaTests::default(), residual: None, execution, work, hash: JoinHash::Vector,
-            spill_stats } }
+            spill_stats, observation: crate::trace::discarding_operator_observation() } }
+    }
+
+    pub fn observing(mut self, observation: Arc<dyn crate::trace::OperatorObservation>) -> Self {
+        self.spec.observation = observation;
+        self
     }
 }
 
@@ -1068,13 +1083,6 @@ impl BatchCursor for BatchJoin {
                 }
                 State::Done => return Ok(None),
             }
-        }
-    }
-
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        if let Some(stats) = &self.spec.spill_stats {
-            crate::trace::OperatorCounter::SpillBytesWritten.record(span, stats.bytes_written);
-            stats.replay.record(span);
         }
     }
 }

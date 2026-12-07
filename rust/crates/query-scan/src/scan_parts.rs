@@ -1,11 +1,10 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_plan::ScanCounts;
 use rtdb_query_columnar::ColumnBatch;
 use rtdb_value::error::Result;
 
-use crate::{FragmentDispatch, PartitionScan, ScanEvaluator, ProjectionEvidence, ScanFragment, ScanFragmenter, invalid};
+use crate::{FragmentDispatch, PartitionScan, ScanCounts, ScanEvaluator, ScanFragment, ScanFragmenter, ScanObservation, invalid};
 
 /// One source of a scan's rows: a partition this node reads, or a fragment of one that another node may read for it.
 pub enum ScanPart<W: ScanEvaluator> {
@@ -19,7 +18,7 @@ pub struct Fragment<W: ScanEvaluator> { request: Arc<ScanFragment>, fallback: Pa
 enum FragmentState {
     Pending,
     Dispatched(FragmentDispatch),
-    Remote { batches: VecDeque<ColumnBatch>, evidence: Option<ProjectionEvidence> },
+    Remote { batches: VecDeque<ColumnBatch> },
     Local,
     Failed,
 }
@@ -33,19 +32,19 @@ impl<W: ScanEvaluator> Fragment<W> {
         let work = Box::pin(rtdb_columnar::arrow_flow::traced(work));
         self.state = FragmentState::Dispatched(fragmenter.start(work));
     }
-    async fn next_batch(&mut self, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
+    async fn next_batch(&mut self, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<Option<ColumnBatch>> {
         if matches!(self.state, FragmentState::Dispatched(_)) {
             let FragmentState::Dispatched(dispatch) = std::mem::replace(&mut self.state, FragmentState::Failed) else { unreachable!() };
-            self.state = Self::answered(dispatch, memory, self.fallback.evidence.is_some()).await?;
+            self.state = Self::answered(dispatch, memory, observation).await?;
         }
         match &mut self.state {
-            FragmentState::Remote { batches, .. } => Ok(batches.pop_front()),
+            FragmentState::Remote { batches } => Ok(batches.pop_front()),
             FragmentState::Pending | FragmentState::Local => self.fallback.next_batch().await,
             FragmentState::Dispatched(_) => Err(invalid("fragment-state", "A dispatched fragment was not awaited")),
             FragmentState::Failed => Err(invalid("fragment-state", "A failed fragment has no further rows")),
         }
     }
-    async fn answered(dispatch: FragmentDispatch, memory: &Arc<MemoryBudget>, observe: bool) -> Result<FragmentState> {
+    async fn answered(dispatch: FragmentDispatch, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<FragmentState> {
         let bytes = match dispatch.await {
             Ok(Some(reply)) => reply.await,
             Ok(None) => return Ok(FragmentState::Local),
@@ -54,12 +53,15 @@ impl<W: ScanEvaluator> Fragment<W> {
         match bytes {
             Ok(bytes) => {
                 let bytes = bytes.into_ipc_buffer();
-                let mut evidence = observe.then(ProjectionEvidence::default);
-                let batches = match &mut evidence {
-                    Some(evidence) => rtdb_query_columnar::decode_batches_observed(bytes, memory, |batch| evidence.decoded(batch))?,
-                    None => rtdb_query_columnar::decode_batches(bytes, memory)?,
+                let batches = if observation.observes_projection() {
+                    let mut delta = ScanCounts::default();
+                    let batches = rtdb_query_columnar::decode_batches_observed(bytes, memory, |batch| delta.record_decoded(batch))?;
+                    observation.record_scan(delta);
+                    batches
+                } else {
+                    rtdb_query_columnar::decode_batches(bytes, memory)?
                 };
-                Ok(FragmentState::Remote { batches: batches.into(), evidence })
+                Ok(FragmentState::Remote { batches: batches.into() })
             }
             Err(error) if matches!(error.code.as_str(), "rtdb/erased-under-view" | "rtdb/basis-retired") => Err(error),
             Err(error) if error.category == rtdb_value::error::AnomalyCategory::Unavailable => Ok(FragmentState::Local),
@@ -88,30 +90,21 @@ impl<W: ScanEvaluator> ScanPart<W> {
             Self::Resolved(_) => None,
         }
     }
-
-    fn counts(&self) -> ScanCounts { self.partition().map_or_else(ScanCounts::default, |partition| partition.counts) }
-
-    fn evidence(&self) -> Option<ProjectionEvidence> {
-        match self {
-            Self::Local(partition) => partition.evidence,
-            Self::Fragment(Fragment { state: FragmentState::Remote { evidence, .. }, .. }) => *evidence,
-            Self::Fragment(fragment) => fragment.fallback.evidence,
-            Self::Resolved(_) => None,
-        }
-    }
 }
 
 pub struct ScanParts<W: ScanEvaluator> {
     parts: VecDeque<ScanPart<W>>,
     fragmenter: Option<Arc<dyn ScanFragmenter>>,
-    completed: ScanCounts,
-    completed_evidence: Option<ProjectionEvidence>,
+    observation: Arc<dyn ScanObservation>,
     memory: Arc<MemoryBudget>,
 }
 
 impl<W: ScanEvaluator> ScanParts<W> {
-    pub fn new(parts: VecDeque<ScanPart<W>>, fragmenter: Option<Arc<dyn ScanFragmenter>>, completed: ScanCounts, memory: Arc<MemoryBudget>) -> Self {
-        Self { parts, fragmenter, completed, completed_evidence: None, memory }
+    pub fn new(
+        parts: VecDeque<ScanPart<W>>, fragmenter: Option<Arc<dyn ScanFragmenter>>,
+        observation: Arc<dyn ScanObservation>, memory: Arc<MemoryBudget>,
+    ) -> Self {
+        Self { parts, fragmenter, observation, memory }
     }
 
     pub fn is_empty(&self) -> bool { self.parts.is_empty() }
@@ -143,26 +136,12 @@ impl<W: ScanEvaluator> ScanParts<W> {
         while let Some(part) = self.parts.front_mut() {
             let batch = match part {
                 ScanPart::Local(partition) => partition.next_batch().await?,
-                ScanPart::Fragment(fragment) => fragment.next_batch(&self.memory).await?,
+                ScanPart::Fragment(fragment) => fragment.next_batch(&self.memory, self.observation.as_ref()).await?,
                 ScanPart::Resolved(batch) => batch.take(),
             };
             if let Some(batch) = batch { return Ok(Some(batch)); }
-            self.completed.add(part.counts());
-            if let Some(evidence) = part.evidence() {
-                self.completed_evidence.get_or_insert_default().add(evidence);
-            }
             self.parts.pop_front();
         }
         Ok(None)
-    }
-
-    pub fn counters(&self) -> (ScanCounts, Option<ProjectionEvidence>) {
-        let mut counts = self.completed;
-        let mut evidence = self.completed_evidence;
-        for part in &self.parts {
-            counts.add(part.counts());
-            if let Some(part) = part.evidence() { evidence.get_or_insert_default().add(part); }
-        }
-        (counts, evidence)
     }
 }

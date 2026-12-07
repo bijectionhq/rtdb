@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter};
-use rtdb_observe::{TraceSpan, TraceValue};
+use rtdb_query_operators::trace::OperatorCounter;
 use {rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value}, rtdb_budget::memory::MemoryBudget};
 use crate::{context::Execution, invalid};
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, poll_nested_batch};
@@ -109,6 +109,14 @@ struct MembershipSpill {
     build_partition: usize,
     probe_partition: usize,
     ready: Option<(std::collections::VecDeque<ColumnBatch>, Arc<rtdb_budget::memory::MemoryReservation>)>,
+}
+
+impl Drop for BatchMembership {
+    fn drop(&mut self) {
+        if let Some(stats) = &self.spill_replay {
+            stats.record(self.execution.operator_observation().as_ref());
+        }
+    }
 }
 
 impl BatchMembership {
@@ -298,12 +306,6 @@ impl BatchCursor for BatchMembership {
             }
         }
     }
-
-    fn trace_attributes(&self, span: &mut dyn TraceSpan) {
-        if let Some(stats) = &self.spill_replay {
-            stats.record(span);
-        }
-    }
 }
 struct MarkRow<'a> {
     probe: rtdb_query_operators::expressions::BatchRow<'a>,
@@ -414,6 +416,14 @@ enum SharedState {
 enum CandidatePages {
     Memory(Vec<ColumnBatch>, Arc<rtdb_budget::memory::MemoryReservation>),
     Spill { file: Arc<rtdb_query_operators::spill::SpillFile>, width: usize, multiple_pages: bool },
+}
+
+impl Drop for SharedBatchMark {
+    fn drop(&mut self) {
+        if let Some(frames) = self.candidate_replay_frames {
+            self.execution.operator_observation().add_counter(OperatorCounter::MarkSpillCandidateReplayFrames, frames);
+        }
+    }
 }
 
 impl SharedBatchMark {
@@ -542,12 +552,6 @@ impl BatchCursor for SharedBatchMark {
                 }
                 SharedState::Done => return Ok(None),
             }
-        }
-    }
-
-    fn trace_attributes(&self, span: &mut dyn TraceSpan) {
-        if let Some(frames) = self.candidate_replay_frames {
-            span.attribute("cursor.mark_spill.candidate_replay_frames", TraceValue::Unsigned(frames));
         }
     }
 }

@@ -7,9 +7,9 @@ use rtdb_fold_persisted::{inventory::TrieState, live::RowSource, snapshot::Snaps
 use rtdb_fold_core::{temporal::ResolvedRow};
 use rtdb_format::data::PutText;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_plan::{Expr, Scan, ScanCounts, Schema};
+use rtdb_plan::{Expr, Scan, Schema};
 use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}};
-use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PageSource, PartitionScan, PointPages, PointRowRead, PreparedSearchQuery, basis::bounds, gather_with_funded_columns, resolved_match_column};
+use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PageSource, PartitionScan, PointPages, PointRowRead, PreparedSearchQuery, ScanCounts, ScanObservation, basis::bounds, gather_with_funded_columns, resolved_match_column};
 use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::{EventOp, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 
 use crate::{context::Execution, invalid, scan::{PushdownFilters, admission::ScanAdmission, bind_partition, include_iid, open::{PrimaryPartition, open_primary_partition}}};
@@ -25,7 +25,7 @@ pub(crate) struct ScanVerifier<'a> {
     pub(crate) partition: &'a Snapshot,
     pub(crate) storage: &'a Arc<BufferPool>,
     pub(crate) canonical_entity_iids: bool,
-    pub(crate) counts: parking_lot::Mutex<ScanCounts>,
+    pub(crate) observation: Arc<dyn ScanObservation>,
     pub(crate) ranked_projection_memory: Option<&'a Arc<MemoryBudget>>,
 }
 
@@ -145,7 +145,6 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
                 visible[position] = true;
             }
         }
-        if let Some(counts) = cursor.scan_counts() { self.counts.lock().add(counts); }
         drop(cursor);
         Ok(Some(iids.select_visible(&visible, memory)?))
     }
@@ -235,7 +234,7 @@ impl ScanVerifier<'_> {
         let mut read = bind_partition(self.partition.clone(), Arc::clone(self.storage), scan, self.execution.clone(), bounds)?;
         read.pushdowns = self.pushdowns.clone().map(PushdownFilters);
         read.canonical_entity_iids = self.canonical_entity_iids;
-        let mut scan = PartitionScan::new(read);
+        let mut scan = PartitionScan::new(read, Arc::clone(&self.observation));
         let mut resolved = Vec::new();
         while let Some(task) = scan.next_resolved_task(None).await? {
             for (group, rows) in task.groups.iter().enumerate() {
@@ -256,7 +255,6 @@ impl ScanVerifier<'_> {
                 }
             }
         }
-        self.counts.lock().add(scan.counts);
         Ok(resolved)
     }
 
@@ -385,7 +383,6 @@ impl ScanVerifier<'_> {
                 }
             }
         }
-        if let Some(counts) = cursor.scan_counts() { self.counts.lock().add(counts); }
         Ok(rtdb_query_scan::CandidateScores::new(selected.finish(), scores.finish(), reservation)
             .with_ids(ranked_ids.map(|mut ids| ids.finish())))
     }
@@ -481,9 +478,11 @@ impl ScanVerifier<'_> {
                 resolved_match_column(name, query.as_deref().map(PreparedSearchQuery::query), &resolved, &sources, memory, |_, _, _| None).map(|column| (column, None))
             }).transpose()
         })?;
-        let mut counts = self.counts.lock();
-        counts.pages_used = counts.pages_used.saturating_add(pages_used as u64);
-        counts.rows_read = counts.rows_read.saturating_add(resolved.len() as u64);
+        self.observation.record_scan(ScanCounts {
+            pages_used: pages_used as u64,
+            rows_read: resolved.len() as u64,
+            ..ScanCounts::default()
+        });
         Ok(result)
     }
 }

@@ -1055,6 +1055,22 @@ pub(crate) struct Execution {
     pub analysis: Option<Arc<crate::analysis::AnalysisNode>>,
 }
 
+impl Execution {
+    pub(crate) fn scan_observation(&self) -> Arc<dyn rtdb_query_scan::ScanObservation> {
+        match &self.analysis {
+            Some(node) => Arc::clone(node) as Arc<dyn rtdb_query_scan::ScanObservation>,
+            None => rtdb_query_scan::discarding_scan_observation(),
+        }
+    }
+
+    pub(crate) fn operator_observation(&self) -> Arc<dyn rtdb_query_operators::trace::OperatorObservation> {
+        match &self.analysis {
+            Some(node) => Arc::clone(node) as Arc<dyn rtdb_query_operators::trace::OperatorObservation>,
+            None => rtdb_query_operators::trace::discarding_operator_observation(),
+        }
+    }
+}
+
 pub(crate) struct ApplyArguments {
     schema: Arc<RuntimeSchema>,
     arguments: Vec<(usize, rtdb_plan::Expr)>,

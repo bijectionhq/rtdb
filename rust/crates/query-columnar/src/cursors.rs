@@ -55,9 +55,6 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
         }
         crate::gather::gather_batch_spans(sources, &spans, rows, memory)
     }
-
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 pub struct BatchProject { input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget> }
@@ -73,6 +70,4 @@ impl BatchCursor for BatchProject {
         batch.project(&self.positions, &self.memory).map(Some)
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }

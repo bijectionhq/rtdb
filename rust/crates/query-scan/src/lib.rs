@@ -1,8 +1,12 @@
 mod fragment;
 mod heap_key;
+mod observation;
 mod page_metadata;
 mod projection;
 mod scan_tasks;
+
+pub use observation::{DiscardingScanObservation, JoinFilterBuild, JoinFilterHeaders, JoinFilterObservation,
+    OrderedScanCounts, OrderedScanMode, ScanCounts, ScanObservation, discarding_scan_observation};
 
 pub use heap_key::{Head, OrderedHead};
 pub use scan_tasks::{PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
@@ -34,7 +38,7 @@ pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork,
 
 mod partition;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy,
-    ProjectionEvidence, RankProjection, ScanMatch, point_resolver, projects_retained_metadata};
+    RankProjection, ScanMatch, point_resolver, projects_retained_metadata};
 
 mod scores;
 pub use scores::{CandidateScores, SnapshotRow};

@@ -149,7 +149,7 @@ impl ScanFilter {
     }
 }
 
-use rtdb_plan::ScanCounts;
+use rtdb_query_scan::{OrderedScanCounts, OrderedScanMode, ScanObservation};
 
 /// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
 pub(crate) struct ScanParameters<'a>(pub(crate) rtdb_expr::Parameters<'a>);
@@ -169,11 +169,6 @@ fn persisted_bytes(snapshot: &Snapshot) -> u64 {
 /// `fragmenter` is held until the first pull dispatches the fragments.
 pub(crate) struct ScanCursor {
     parts: ScanParts<Execution>,
-    database: String,
-    source: String,
-    /// The files the scanned partitions read under a fork's cap, whose accelerators stand aside until they are rewritten.
-    restoring_indexes: u64,
-    join_iid_evidence: Option<rtdb_query_operators::join_filters::JoinIidEvidence>,
     _reservation: Arc<MemoryReservation>,
 }
 pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan: Scan, execution: Execution,
@@ -188,7 +183,6 @@ pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan:
         history,
         range_event_positions: context.catalog.admits_range_event_positions(&scan.table.name),
         bypass_temporal_pruning: context.options.bypass_temporal_pruning,
-        observe_operators: crate::trace::operator_evidence_enabled(context),
     };
     let source = context.catalog.database(database)?.source_for(&storage);
     Ok(PartitionRead { snapshot, storage, scan, evaluator: execution, source, policy, bounds,
@@ -198,14 +192,16 @@ pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan:
 /// `scan` of one partition's `snapshot` alone, its temporal filters evaluated here.
 pub(crate) async fn open_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan: Scan, execution: Execution) -> Result<PartitionScan<Execution>> {
     let bounds = bounds(&scan, &snapshot, &execution).await?;
-    Ok(PartitionScan::new(bind_partition(snapshot, storage, scan, execution, bounds)?))
+    let observation = execution.scan_observation();
+    Ok(PartitionScan::new(bind_partition(snapshot, storage, scan, execution, bounds)?, observation))
 }
 
 /// The scan another node asked this one for: its fragment's rows within the bounds that node evaluated.
 pub(crate) fn open_fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragment: &ScanFragment, execution: Execution) -> Result<BoxBatchCursor> {
+    let observation = execution.scan_observation();
     let mut read = bind_partition(snapshot, storage, fragment.scan.clone(), execution.clone(), fragment.bounds)?;
     read.confined = Some(fragment.prefix.range());
-    let mut scan = PartitionScan::new(read);
+    let mut scan = PartitionScan::new(read, observation);
     let schema = Arc::new(Schema::new(fragment.scan.columns.clone())?);
     let Some(predicates) = Predicates::conjunction(Arc::clone(&schema), &fragment.scan.predicates) else {
         return Ok(Box::new(scan));
@@ -261,11 +257,24 @@ pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usi
 
 fn open_ordered(output: OrderedScan, scan: &Scan, execution: &Execution,
     window: std::ops::Range<usize>, positions: &[usize]) -> Result<BoxBatchCursor> {
+    let observation = execution.scan_observation();
     Ok(match output {
         OrderedScan::Covered(batches) => {
-            Box::new(CoveredBatches { batches, context: Arc::clone(&execution.context) })
+            observation.record_ordered(OrderedScanCounts {
+                seek: true,
+                mode: Some(OrderedScanMode::Covered),
+                sliced_rows: 0,
+                gathered_rows: 0,
+            });
+            Box::new(CoveredBatches { batches, context: Arc::clone(&execution.context), observation })
         }
         OrderedScan::Payload { candidates, verify } => {
+            observation.record_ordered(OrderedScanCounts {
+                seek: true,
+                mode: Some(OrderedScanMode::PayloadBatches),
+                sliced_rows: 0,
+                gathered_rows: 0,
+            });
             let mut payload = scan.clone();
             let predicate = verify.then(|| {
                 scan.predicates.iter().chain(scan.access.ordered().iter().flat_map(|top| &top.residuals))
@@ -297,6 +306,19 @@ fn open_ordered(output: OrderedScan, scan: &Scan, execution: &Execution,
 struct CoveredBatches {
     batches: Box<dyn OrderedBatches>,
     context: Arc<crate::QueryContext>,
+    observation: Arc<dyn ScanObservation>,
+}
+
+impl Drop for CoveredBatches {
+    fn drop(&mut self) {
+        let (sliced_rows, gathered_rows) = self.batches.row_counts();
+        self.observation.record_ordered(OrderedScanCounts {
+            seek: true,
+            mode: Some(OrderedScanMode::Covered),
+            sliced_rows,
+            gathered_rows,
+        });
+    }
 }
 
 #[async_trait]
@@ -304,12 +326,6 @@ impl rtdb_query_columnar::BatchCursor for CoveredBatches {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         self.context.check_cancelled()?;
         self.batches.next_batch().await?.map(rtdb_query_columnar::ColumnBatch::from_owned).transpose()
-    }
-
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        span.attribute("scan_ordered_seek", rtdb_observe::TraceValue::Boolean(true));
-        span.attribute("scan_ordered_covered", rtdb_observe::TraceValue::Boolean(true));
-        self.batches.trace_attributes(span);
     }
 }
 
@@ -389,7 +405,7 @@ impl rtdb_query_columnar::BatchCursor for OrderedPayload {
                     let constants = &ExecutionConstants { execution: &self.execution, search_queries: &search_queries };
                     let verifier = ScanVerifier { scan, execution: &self.execution, constants, pushdowns: None,
                         partition: snapshot, storage: &database.storage, canonical_entity_iids: false,
-                        counts: Default::default(), ranked_projection_memory: None };
+                        observation: self.execution.scan_observation(), ranked_projection_memory: None };
                     let read = PointRead { verifier: &verifier, database };
                     point = match read.read(bounds, keys).await? {
                         PointOutcome::Declined => None,
@@ -404,7 +420,7 @@ impl rtdb_query_columnar::BatchCursor for OrderedPayload {
                 if self.source.is_none() {
                     let read_bounds = bounds(&self.scan, snapshot, &self.execution).await?;
                     let read = bind_partition(snapshot.clone(), Arc::clone(&database.storage), self.scan.clone(), self.execution.clone(), read_bounds)?;
-                    self.source = Some(Box::new(PartitionScan::new(read)));
+                    self.source = Some(Box::new(PartitionScan::new(read, self.execution.scan_observation())));
                 }
                 let source = self.source.as_mut().unwrap();
                 let rtdb_plan::ScanAccess::Points { iids: keys, .. } = point_scan.access else { unreachable!("Ordered candidates are a point scope"); };
@@ -470,44 +486,11 @@ impl rtdb_query_columnar::BatchCursor for OrderedPayload {
         }
         Ok(None)
     }
-
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        span.attribute("scan_ordered_seek", rtdb_observe::TraceValue::Boolean(true));
-        span.attribute("scan_ordered_payload_batches", rtdb_observe::TraceValue::Boolean(true));
-    }
 }
 
 #[async_trait]
 impl BatchCursor for ScanCursor {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> { ScanCursor::next_batch(self).await }
-
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        use rtdb_query_operators::trace::OperatorCounter;
-        let (counts, evidence) = self.parts.counters();
-        span.attribute("scan_db", rtdb_observe::TraceValue::Text(&self.database));
-        span.attribute("scan_source", rtdb_observe::TraceValue::Text(&self.source));
-        if self.restoring_indexes != 0 {
-            span.attribute("scan_restoring_indexes", rtdb_observe::TraceValue::Unsigned(self.restoring_indexes));
-        }
-        if let Some(evidence) = evidence {
-            OperatorCounter::ScanDecodedBytes.record(span, evidence.decoded_bytes);
-            OperatorCounter::ScanGatheredBytes.record(span, evidence.gathered_bytes);
-            OperatorCounter::ScanSelectedRows.record(span, evidence.selected_rows);
-        }
-        for (name, value) in [("scan_files_pruned", counts.files_pruned), ("scan_files_used", counts.files_used), ("scan_pages_pruned", counts.pages_pruned), ("scan_pages_used", counts.pages_used), ("scan_rows_read", counts.rows_read)] { span.attribute(name, rtdb_observe::TraceValue::Unsigned(value)); }
-        if let Some(evidence) = &self.join_iid_evidence {
-            OperatorCounter::JoinFilterBuildDistinctKeys.record(span, evidence.build_distinct);
-            OperatorCounter::JoinFilterBuildDistinctKeysComplete.record(span, u64::from(evidence.complete));
-            OperatorCounter::JoinFilterAdmittedIids.record(span, evidence.admitted);
-            if evidence.admitted != 0 {
-                OperatorCounter::JoinFilterCheckedHeaders.record(span, counts.join_iid_headers_checked);
-                OperatorCounter::JoinFilterRejectedHeaders.record(span, counts.join_iid_headers_rejected);
-            }
-        }
-    }
-    fn scan_counts(&self) -> Option<ScanCounts> {
-        Some(self.parts.counters().0)
-    }
 }
 
 
@@ -1480,7 +1463,10 @@ use rtdb_query_operators::expression_execution::OuterRows;
             assert_eq!(memory.used_bytes(), before_cursor);
         }
 
-        let mut cursor = ScanCursor::open(scan, execution.clone(), None).await.unwrap();
+        let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
+        let mut observed_execution = execution.clone();
+        observed_execution.analysis = Some(Arc::clone(&analysis));
+        let mut cursor = ScanCursor::open(scan, observed_execution, None).await.unwrap();
         assert_eq!(memory.used_bytes(), cursor_open);
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_page().await.unwrap() {
@@ -1492,7 +1478,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             rows.extend(page.rows().iter().map(|row| row.values[0].clone()));
         }
         assert_eq!(rows, [Value::I64(1), Value::I64(2), Value::I64(3)]);
-        let counts = cursor.scan_counts().unwrap();
+        let counts = analysis.scan_counts();
         assert_eq!(counts.files_used, files_used as u64);
         assert_eq!((counts.pages_used, counts.rows_read), (3, 3));
         assert!(cursor.parts.is_empty());
@@ -1738,6 +1724,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, mut execution, _) = descriptor_scan(absorbed_fixture_snapshot(&state), table, Arc::clone(&storage));
         Arc::make_mut(&mut execution.context).memory = Arc::clone(&memory);
+        let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
+        execution.analysis = Some(Arc::clone(&analysis));
         scan.access.restrict([events[0].iid, events[2].iid].into());
         let logical = scan.columns[0].data_type.clone();
         let field = rtdb_columnar::to_field("v", &logical).unwrap();
@@ -1756,7 +1744,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             assert_eq!(rtdb_columnar::read_value(&field, result.as_ref(), row).unwrap(), *expected);
         }
         assert!(cursor.next_batch().await.unwrap().is_none());
-        let counts = cursor.scan_counts().unwrap();
+        let counts = analysis.scan_counts();
         assert_eq!((counts.files_used, counts.pages_used, counts.rows_read), (1, 1, 3));
         assert!(crate::open_source(&storage).cached_page(&key, 0).is_none());
     }
@@ -2032,7 +2020,9 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let snapshot = absorbed_fixture_snapshot(&state);
         assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.artefact(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND,
             &rtdb_columnar::object_keys::entity_history_id(), rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION).is_none()));
-        let (mut scan, execution, _) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)));
+        let (mut scan, mut execution, memory) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)));
+        let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
+        execution.analysis = Some(Arc::clone(&analysis));
         let at = |micros| TemporalFilter::At(Expr::Literal(Value::Timestamp { value: micros, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }));
         (scan.valid_time, scan.system_time) = (at(150), at(150));
         scan.access.restrict([events[1].iid].into());
@@ -2041,7 +2031,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let [rtdb_query_columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else { panic!("Expected a projected Arrow column"); };
         assert_eq!(array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap().values().as_ref(), &[2]);
         assert!(cursor.next_batch().await.unwrap().is_none());
-        let counts = cursor.scan_counts().unwrap();
+        let counts = analysis.scan_counts();
         assert_eq!((counts.files_used, counts.pages_used, counts.rows_read), (0, 1, 1), "the point path reads one page and opens no scan");
     }
 
@@ -3515,13 +3505,15 @@ use rtdb_query_operators::expression_execution::OuterRows;
         newer.operation = StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(7))]));
         write.append(table.clone(), newer).unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
-        let (mut scan, execution, _) = descriptor_scan(write.snapshot().unwrap(), table, storage);
+        let (mut scan, mut execution, memory) = descriptor_scan(write.snapshot().unwrap(), table, storage);
+        let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
+        execution.analysis = Some(Arc::clone(&analysis));
         scan.access.restrict([events[0].iid].into());
         scan.system_time = TemporalFilter::Default;
         let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
         assert_eq!(cursor.next_page().await.unwrap().unwrap().rows()[0].values, [Value::I64(7)]);
         assert!(cursor.next_page().await.unwrap().is_none());
-        let counts = cursor.scan_counts().unwrap();
+        let counts = analysis.scan_counts();
         assert_eq!((counts.pages_used, counts.rows_read), (1, 1));
         assert!(counts.pages_pruned > 0);
     }
@@ -3589,7 +3581,9 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(mixed.segments(&table).len(), 1);
         assert_eq!(mixed.segments(&table)[0].trie().leaves().len(), 1);
         let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
-        let (scan, execution, memory) = descriptor_scan(mixed, table, Arc::clone(&storage));
+        let (scan, mut execution, memory) = descriptor_scan(mixed, table, Arc::clone(&storage));
+        let analysis = crate::analysis::AnalysisNode::scan_for_test("xtdb", "public.docs", false, &memory);
+        execution.analysis = Some(Arc::clone(&analysis));
         let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
         let baseline = memory.used_bytes();
         let candidate = std::mem::size_of::<&CatalogTrie>() + 256;
@@ -3617,7 +3611,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             rows.extend(page.rows().iter().map(|row| row.values[0].clone()));
         }
         assert_eq!(rows, [Value::I64(1), Value::I64(2), Value::I64(3), Value::I64(4)]);
-        assert_eq!(cursor.scan_counts().unwrap().files_used, 1);
+        assert_eq!(analysis.scan_counts().files_used, 1);
         drop(cursor);
         assert_eq!(memory.used_bytes(), 0);
     }

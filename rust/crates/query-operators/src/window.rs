@@ -14,8 +14,6 @@ pub use order::{InputOrder, WindowPlan};
 mod top_k;
 pub use top_k::{RowNumberLimit, TopKWindow};
 
-const INPUT_ORDER_REUSED: &str = "cursor.window.input_order_reused";
-
 pub struct BatchWindow {
     input: Option<BoxBatchCursor>,
     schema: Schema,
@@ -23,7 +21,8 @@ pub struct BatchWindow {
     expressions: Vec<WindowExpr>,
     ready: Option<(VecDeque<ColumnBatch>, Arc<MemoryReservation>)>,
     ordered_input: Option<(InputOrder, WindowSort)>,
-    reused_input_order: Option<bool>,
+    observes_operators: bool,
+    observation: Arc<dyn crate::trace::OperatorObservation>,
     work: Arc<dyn SortWork>,
 }
 
@@ -61,9 +60,16 @@ impl BatchWindow {
             Some(proof) => (input, Some((proof, sort))),
             None => (sort.open(input, Arc::clone(&work))?, None),
         };
-        let reused_input_order = observes_operators.then_some(false);
         Ok(Self { input: Some(input), schema, partition_column, expressions: expressions.to_vec(), ready: None,
-            ordered_input, reused_input_order, work })
+            ordered_input, observes_operators, observation: crate::trace::discarding_operator_observation(), work })
+    }
+
+    pub fn observing(mut self, observation: Arc<dyn crate::trace::OperatorObservation>) -> Self {
+        if self.observes_operators {
+            observation.set_value(crate::trace::OperatorCounter::InputOrderReused, 0);
+        }
+        self.observation = observation;
+        self
     }
 
     async fn evaluate(&mut self, mut input: BoxBatchCursor) -> Result<(VecDeque<ColumnBatch>, Arc<MemoryReservation>)> {
@@ -107,7 +113,9 @@ impl BatchWindow {
         }
         drop(input);
         let reused_order = ordered_input.take().is_some() && total != 0;
-        if let Some(reused) = &mut self.reused_input_order { *reused = reused_order; }
+        if self.observes_operators {
+            self.observation.set_value(crate::trace::OperatorCounter::InputOrderReused, u64::from(reused_order));
+        }
 
         let mut partitions = Vec::new();
         let mut partition_storage = memory.reserve(0)?;
@@ -374,12 +382,6 @@ impl BatchCursor for BatchWindow {
         let batch = self.ready.as_mut().and_then(|(ready, _)| ready.pop_front());
         if batch.is_none() { self.ready = None; }
         Ok(batch)
-    }
-
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        if let Some(reused) = self.reused_input_order {
-            span.attribute(INPUT_ORDER_REUSED, rtdb_observe::TraceValue::Unsigned(u64::from(reused)));
-        }
     }
 }
 

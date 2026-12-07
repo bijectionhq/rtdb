@@ -38,17 +38,13 @@ use rtdb_query_functions::projection_values::ProjectionValues;
 #[cfg(test)]
 use rtdb_query_functions::projection_values::ProjectionCells;
 use crate::expression_execution::ExpressionExecution;
-use crate::trace::OperatorCounter;
+use crate::trace::{OperatorCounter, OperatorObservation, discarding_operator_observation};
 #[cfg(test)]
 use fixtures::fixture_context;
 #[cfg(test)]
 pub(crate) mod fixtures;
 #[cfg(test)]
 mod group_projection_tests;
-
-pub trait FilterStageObservation: Send + Sync {
-    fn observe_stage(&self, elapsed: std::time::Duration, rows: Option<usize>) -> Result<()>;
-}
 
 #[test]
 fn a_boolean_predicate_selection_keeps_only_valid_true_bits() {
@@ -82,30 +78,40 @@ pub struct BatchFilter {
     compiled: Arc<[Option<rtdb_query_functions::Predicate>]>,
     admissions: Option<Arc<[crate::Admission]>>, execution: ExpressionExecution,
     stage_analysis: Option<FilterStageAnalysis>,
+    observation: Arc<dyn OperatorObservation>,
+    #[cfg(test)]
     scalar_fallbacks: Option<u64>,
     conjunction: bool,
 }
 struct FilterStageAnalysis {
-    stages: Vec<Option<Arc<dyn FilterStageObservation>>>,
+    stages: Vec<Option<Arc<dyn OperatorObservation>>>,
     clock: &'static dyn HostClock,
 }
 
 impl BatchFilter {
     pub fn new(input: BoxBatchCursor, schema: rtdb_plan::Schema, predicate: rtdb_plan::Expr, execution: ExpressionExecution) -> Self {
         let compiled: Arc<[Option<rtdb_query_functions::Predicate>]> = Arc::from([rtdb_query_functions::Predicate::bind(&predicate, &schema)]);
+        #[cfg(test)]
         let scalar_fallbacks = execution.context.observes_operators().then_some(0);
-        Self { input, schema: Arc::new(schema), stages: vec![predicate].into(), compiled, admissions: None, execution, stage_analysis: None, scalar_fallbacks, conjunction: false }
+        Self { input, schema: Arc::new(schema), stages: vec![predicate].into(), compiled, admissions: None, execution, stage_analysis: None, observation: discarding_operator_observation(), #[cfg(test)] scalar_fallbacks, conjunction: false }
     }
     /// Applies a compiled plan's predicates, sharing their plan-time bindings and admissions with every execution of that plan.
     pub fn admitted(input: BoxBatchCursor, predicates: &crate::Predicates, execution: ExpressionExecution) -> Self {
+        #[cfg(test)]
         let scalar_fallbacks = execution.context.observes_operators().then_some(0);
         Self { input, schema: Arc::clone(&predicates.schema), stages: Arc::clone(&predicates.stages),
             compiled: Arc::clone(&predicates.compiled),
-            admissions: Some(Arc::clone(&predicates.admissions)), execution, stage_analysis: None, scalar_fallbacks,
+            admissions: Some(Arc::clone(&predicates.admissions)), execution, stage_analysis: None, observation: discarding_operator_observation(),
+            #[cfg(test)] scalar_fallbacks,
             conjunction: predicates.conjunction }
     }
+    pub fn observing(mut self, observation: Arc<dyn OperatorObservation>) -> Self {
+        observation.add_counter(OperatorCounter::PredicateScalarFallbacks, 0);
+        self.observation = observation;
+        self
+    }
     /// Measures each stage, innermost first, as the filter it was fused from; `None` leaves a stage to its operator's wrapper.
-    pub fn observing_stages(mut self, stages: Vec<Option<Arc<dyn FilterStageObservation>>>, clock: &'static dyn HostClock) -> Self {
+    pub fn observing_stages(mut self, stages: Vec<Option<Arc<dyn OperatorObservation>>>, clock: &'static dyn HostClock) -> Self {
         debug_assert_eq!(stages.len(), self.stages.len());
         if stages.iter().any(Option::is_some) {
             self.stage_analysis = Some(FilterStageAnalysis { stages, clock });
@@ -143,10 +149,18 @@ impl BatchCursor for BatchFilter {
             };
             for (index, predicate) in self.stages.iter().enumerate() {
                 let admission = self.admissions.as_ref().map(|admissions| &admissions[index]);
+                let mut fallbacks = 0u64;
                 let selection = admitted_predicate_selection_counted(
                     &batch, predicate, &self.schema, &self.execution, self.compiled[index].as_ref(), admission,
-                    self.scalar_fallbacks.as_mut(),
+                    Some(&mut fallbacks),
                 ).await?;
+                if fallbacks != 0 {
+                    self.observation.add_counter(OperatorCounter::PredicateScalarFallbacks, fallbacks);
+                    #[cfg(test)]
+                    if let Some(count) = &mut self.scalar_fallbacks {
+                        *count = count.saturating_add(fallbacks);
+                    }
+                }
                 if selection.count() == 0 {
                     if self.conjunction { self.prepare_unreached(index + 1)?; }
                     self.observe_stages(index, stages, started, None)?;
@@ -159,14 +173,6 @@ impl BatchCursor for BatchFilter {
         }
     }
     fn remaining(&self) -> Option<rtdb_value::order::OrderBound> { self.input.remaining() }
-
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        self.input.trace_attributes(span);
-        if let Some(count) = self.scalar_fallbacks {
-            OperatorCounter::PredicateScalarFallbacks.record(span, count);
-        }
-    }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 /// The rows `predicate` holds at, `Ok(None)` where the row evaluator computes it.
@@ -4803,6 +4809,7 @@ pub struct BatchExpressions {
     cosine: Option<Vec<Option<crate::cosine::Projection>>>,
     functions: Arc<[Option<rtdb_query_functions::Projection>]>, functions_clocked: bool,
     admissions: Arc<[crate::Admission]>, execution: ExpressionExecution, validate_input: bool,
+    observation: Arc<dyn OperatorObservation>,
     scalar_fallbacks: Option<u64>,
 }
 impl BatchExpressions {
@@ -4815,7 +4822,7 @@ impl BatchExpressions {
         let admissions = expressions.iter().map(crate::Admission::of).collect();
         let clocked = (!has_clock).then(|| Arc::clone(&expressions));
         let scalar_fallbacks = execution.context.observes_operators().then_some(0);
-        Self { input, schema: Arc::new(schema), expressions, clocked, cosine: None, functions, functions_clocked: !has_clock, admissions, execution, validate_input: false, scalar_fallbacks }
+        Self { input, schema: Arc::new(schema), expressions, clocked, cosine: None, functions, functions_clocked: !has_clock, admissions, execution, validate_input: false, observation: discarding_operator_observation(), scalar_fallbacks }
     }
     /// Computes a compiled plan's projections, sharing their plan-time bindings and admissions with every execution of that plan.
     pub fn admitted(input: BoxBatchCursor, projections: &crate::Projections, execution: ExpressionExecution) -> Self {
@@ -4823,7 +4830,12 @@ impl BatchExpressions {
         let scalar_fallbacks = execution.context.observes_operators().then_some(0);
         Self { input, schema: Arc::clone(&projections.schema), expressions: Arc::clone(&projections.expressions), clocked, cosine: None,
             functions: Arc::clone(&projections.functions), functions_clocked: !projections.has_clock,
-            admissions: Arc::clone(&projections.admissions), execution, validate_input: false, scalar_fallbacks }
+            admissions: Arc::clone(&projections.admissions), execution, validate_input: false, observation: discarding_operator_observation(), scalar_fallbacks }
+    }
+    pub fn observing(mut self, observation: Arc<dyn OperatorObservation>) -> Self {
+        observation.add_counter(OperatorCounter::ProjectionScalarFallbacks, 0);
+        self.observation = observation;
+        self
     }
     pub fn validating_input(mut self, validate: bool) -> Self {
         self.validate_input = validate;
@@ -5066,8 +5078,11 @@ impl BatchCursor for BatchExpressions {
             let retained = lease.bytes();
             let value_slots = batch.len.checked_mul(std::mem::size_of::<Value>()).ok_or_else(size_error)?;
             let primitive_bound = batch.len.checked_mul(9).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
-            if let Some(fallbacks) = &mut self.scalar_fallbacks && batch.len != 0 {
-                *fallbacks = fallbacks.saturating_add(1);
+            if batch.len != 0 {
+                self.observation.add_counter(OperatorCounter::ProjectionScalarFallbacks, 1);
+                if let Some(fallbacks) = &mut self.scalar_fallbacks {
+                    *fallbacks = fallbacks.saturating_add(1);
+                }
             }
             // The bounded score writer must leave at least as much room for row evaluation as the value buffer would.
             if crate::cosine::has_score_output(expression, primitive_bound <= value_slots)
@@ -5130,13 +5145,6 @@ impl BatchCursor for BatchExpressions {
         drop(batch);
         finish_expression_page(columns, owners, len, base, reservation, memory).map(Some)
     }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        self.input.trace_attributes(span);
-        if let Some(count) = self.scalar_fallbacks {
-            OperatorCounter::ProjectionScalarFallbacks.record(span, count);
-        }
-    }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 fn grow_projection_row(lease: &mut MemoryReservation, bytes: usize) -> Result<()> {
@@ -5285,8 +5293,6 @@ impl BatchCursor for RetainedBatchState {
         self.input.next_batch().await
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
 pub fn project_group_keys(

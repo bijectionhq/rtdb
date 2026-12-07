@@ -7,7 +7,6 @@ use rtdb_plan::{ColumnId, Field, QualifiedTable, Scan};
 use rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::TableRef, value::Value};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::context::Execution};
-use rtdb_plan::ScanCounts;
 
 /// Label visibility (π_L) as a scan option: a row version of a governed table is visible iff its label is one the scope reads.
 #[derive(Clone, Debug)]
@@ -92,10 +91,6 @@ impl BatchCursor for LabelScoped {
         }
         Ok(None)
     }
-
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
-
-    fn scan_counts(&self) -> Option<ScanCounts> { self.input.scan_counts() }
 }
 
 #[cfg(test)]

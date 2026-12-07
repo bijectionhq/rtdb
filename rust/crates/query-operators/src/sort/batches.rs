@@ -38,6 +38,7 @@ pub struct BatchSort {
     /// Sorts one block in memory however large, never spilling: the in-memory sort of an operator
     /// XTDB never spills.
     in_memory: bool,
+    observation: Arc<dyn crate::trace::OperatorObservation>,
 }
 
 impl BatchSort {
@@ -78,7 +79,17 @@ impl BatchSort {
             semantic_page_rows: None,
             spill_pending: None,
             in_memory: false,
+            observation: crate::trace::discarding_operator_observation(),
         })
+    }
+
+    pub fn observing(mut self, observation: Arc<dyn crate::trace::OperatorObservation>) -> Self {
+        use crate::trace::OperatorFlag;
+        observation.set_flag(OperatorFlag::SortColumnar, true);
+        observation.set_flag(OperatorFlag::SortArrowKeys, false);
+        observation.set_flag(OperatorFlag::SortColumnarSpill, false);
+        self.observation = observation;
+        self
     }
 
     pub fn preserving_pages(mut self) -> Self {
@@ -196,6 +207,7 @@ impl BatchSort {
             runs.push(Self::spill(&self.plan, &self.projection, tail).await?)?;
         }
         self.spilled = true;
+        self.observation.set_flag(crate::trace::OperatorFlag::SortColumnarSpill, true);
         while runs.files.len() > 1 {
             let Runs { files, reservation: _inputs } = runs;
             let mut files = files.into_iter();
@@ -371,15 +383,6 @@ impl BatchCursor for BatchSort {
             return batch.select(&mask, context.memory()).map(Some);
         }
         Ok(None)
-    }
-
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        span.attribute("sort_columnar", rtdb_observe::TraceValue::Boolean(true));
-        span.attribute("sort_arrow_keys", rtdb_observe::TraceValue::Boolean(false));
-        span.attribute(
-            "sort_columnar_spill",
-            rtdb_observe::TraceValue::Boolean(self.spilled),
-        );
     }
 }
 

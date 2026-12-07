@@ -6,7 +6,6 @@ use arrow_schema::{Schema as ArrowSchema, SchemaRef};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_format::ipc::RecordSpans;
 use rtdb_plan::Schema;
-use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
 use {
@@ -40,10 +39,11 @@ impl ReplayStats {
         self.probe_frames = self.probe_frames.saturating_add(1);
     }
 
-    pub fn record(&self, span: &mut dyn TraceSpan) {
-        span.attribute("cursor.join_spill.build_replay_frames", TraceValue::Unsigned(self.build_frames));
-        span.attribute("cursor.join_spill.probe_replay_frames", TraceValue::Unsigned(self.probe_frames));
-        span.attribute("cursor.join_spill.peak_build_partition_rows", TraceValue::Unsigned(self.peak_build_partition_rows));
+    pub fn record(&self, observation: &dyn crate::trace::OperatorObservation) {
+        use crate::trace::OperatorCounter;
+        observation.add_counter(OperatorCounter::JoinSpillBuildReplayFrames, self.build_frames);
+        observation.add_counter(OperatorCounter::JoinSpillProbeReplayFrames, self.probe_frames);
+        observation.set_max_counter(OperatorCounter::JoinSpillPeakBuildPartitionRows, self.peak_build_partition_rows);
     }
 }
 
