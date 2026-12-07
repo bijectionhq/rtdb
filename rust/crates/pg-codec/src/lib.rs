@@ -142,9 +142,8 @@ pub fn decode_argument(
         if value.retained_bytes()? > charge.bytes() { return Err(size_error()); }
         let logical = value.logical_type();
         let values = std::slice::from_ref(&value);
-        let bound = charge.bytes().checked_add(rtdb_columnar::estimate_builder_bytes(&logical, values)?).ok_or_else(size_error)?;
-        Arc::get_mut(&mut charge).expect("Bind column owns its reservation").grow_to(bound)?;
-        (rtdb_columnar::to_field(name, &logical)?, rtdb_columnar::build_array(&logical, values)?)
+        let built = rtdb_columnar::build_funded_column(&logical, values, charge.budget())?;
+        (rtdb_columnar::to_field(name, &logical)?, Arc::clone(built.array()))
     };
     Ok((field, array, charge))
 }

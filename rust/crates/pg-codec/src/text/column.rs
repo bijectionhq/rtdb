@@ -7,7 +7,8 @@ use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeListArray, ListArray, N
         IntervalYearMonthType, Time64NanosecondType, TimestampMicrosecondType}};
 use arrow_buffer::{IntervalMonthDayNano, NullBuffer, NullBufferBuilder, OffsetBuffer, i256};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
-use rtdb_columnar::BatchBuilder;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::FundedColumn;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}};
 use crate::{PgType, errors::DATE_OUT_OF_RANGE};
 
@@ -185,27 +186,36 @@ fn list<'a, B: ArrayBuilder>(
     Ok(Arc::new(list))
 }
 
-/// Appends a source column with its native field metadata and writer reservation.
+fn fund_column(bound: usize, memory: &Arc<MemoryBudget>, build: impl FnOnce() -> Result<ArrayRef>) -> Result<FundedColumn> {
+    let mut charge = memory.reserve(bound)?;
+    let array = build()?;
+    let retained = array.get_array_memory_size();
+    let grant = Arc::get_mut(&mut charge).expect("pg text column owns its reservation");
+    if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
+    FundedColumn::admit_transport(array, charge, None)
+}
+
+/// Appends a source column with its native field metadata, funded on `memory`.
 /// The cell provider may be called more than once for a row.
 pub fn read_source_text_column<'a>(
     name: &str, oid: u32, count: usize, mut cell: impl FnMut(usize) -> Result<Option<&'a str>>,
-    output: &mut BatchBuilder,
-) -> Result<Option<(Field, ArrayRef)>> {
+    memory: &Arc<MemoryBudget>,
+) -> Result<Option<(Field, FundedColumn)>> {
     let result = match oid {
         3910 => {
             let (_, largest) = text_lengths(count, &mut cell)?;
             let bound = column_scratch(count, 2 * size_of::<i64>() + 1, largest, 4)?;
             let mut field = None;
-            let array = output.column(bound, || {
+            let column = fund_column(bound, memory, || {
                 let (column_field, array) = ranges(name, count, cell)?;
                 field = Some(column_field);
                 Ok(array)
             })?;
-            (field.expect("range column has a field"), array)
+            (field.expect("range column has a field"), column)
         }
-        17 => scalar_column(name, count, cell, output, bytea, |_| ScalarType::Binary, |bytes| bytes.len(),
+        17 => scalar_column(name, count, cell, memory, bytea, |_| ScalarType::Binary, |bytes| bytes.len(),
             |_, rows| Ok(Arc::new(rows.into_iter().collect::<BinaryArray>())))?,
-        2950 => scalar_column(name, count, cell, output, parse_uuid, |_| ScalarType::Uuid, |_| 0,
+        2950 => scalar_column(name, count, cell, memory, parse_uuid, |_| ScalarType::Uuid, |_| 0,
             |_, rows| {
                 let mut builder = FixedSizeBinaryBuilder::with_capacity(rows.len(), 16);
                 for uuid in rows {
@@ -214,27 +224,27 @@ pub fn read_source_text_column<'a>(
                 }
                 Ok(Arc::new(builder.finish()))
             })?,
-        1082 => scalar_column(name, count, cell, output, rtdb_value::calendar::CivilDate::parse_iso, |_| ScalarType::DateDay, |_| 0,
+        1082 => scalar_column(name, count, cell, memory, rtdb_value::calendar::CivilDate::parse_iso, |_| ScalarType::DateDay, |_| 0,
             |_, rows| native_array::<Date32Type, _>(rows, |date| i32::try_from(date.epoch_day()).map_err(|_| {
                 Anomaly::from_code(DATE_OUT_OF_RANGE, format!("Date {date} is outside the range of its Arrow date type"))
             })))?,
-        1114 => scalar_column(name, count, cell, output, local_timestamp_micros,
+        1114 => scalar_column(name, count, cell, memory, local_timestamp_micros,
             |_| ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: None }, |_| 0,
             |_, rows| native_array::<TimestampMicrosecondType, _>(rows, Ok))?,
-        1184 => scalar_column(name, count, cell, output, zoned_timestamp_micros,
+        1184 => scalar_column(name, count, cell, memory, zoned_timestamp_micros,
             |(_, zone)| ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(zone.clone()) }, |(_, zone)| zone.len(),
             |field, rows| {
                 let values = rows.into_iter().map(|row| row.map(|(micros, _)| micros)).collect::<PrimitiveArray<TimestampMicrosecondType>>();
                 Ok(Arc::new(values.with_data_type(field.data_type().clone())))
             })?,
-        1186 => scalar_column(name, count, cell, output, interval,
+        1186 => scalar_column(name, count, cell, memory, interval,
             |&(_, days, nanos)| interval_type(days, nanos), |_| 0,
             |field, rows| match field.data_type() {
                 DataType::Interval(arrow_schema::IntervalUnit::YearMonth) =>
                     native_array::<IntervalYearMonthType, _>(rows, |(months, _, _)| Ok(months)),
                 _ => native_array::<IntervalMonthDayNanoType, _>(rows, |(months, days, nanos)| Ok(IntervalMonthDayNano::new(months, days, nanos))),
             })?,
-        1700 => scalar_column(name, count, cell, output, parse_decimal,
+        1700 => scalar_column(name, count, cell, memory, parse_decimal,
             |value| ScalarType::Decimal { precision: value.precision, scale: value.scale, bit_width: value.bit_width },
             |value| value.unscaled.len(), |field, rows| {
                 let decimal_width = |_| Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
@@ -252,13 +262,13 @@ pub fn read_source_text_column<'a>(
             })?,
         _ => {
             let Some(bound) = plain_text_scratch(oid, count, &mut cell)? else { return Ok(None); };
-            let array = output.column(bound, || {
+            let column = fund_column(bound, memory, || {
                 let array = read_text_column(oid, count, cell)?.expect("supported direct text layout");
                 Ok(if !matches!(oid, 1021 | 1022) && array.null_count() == count {
                     Arc::new(NullArray::new(count))
                 } else { array })
             })?;
-            (source_field(name, &array), array)
+            (source_field(name, column.array()), column)
         }
     };
     Ok(Some(result))
@@ -345,21 +355,21 @@ fn plain_text_scratch<'a>(
 /// The cell provider may be called more than once for a row.
 pub fn read_vector_column<'a>(
     name: &str, typmod: i32, count: usize, mut cell: impl FnMut(usize) -> Result<Option<&'a str>>,
-    output: &mut BatchBuilder,
-) -> Result<(Field, ArrayRef)> {
+    memory: &Arc<MemoryBudget>,
+) -> Result<(Field, FundedColumn)> {
     if typmod == -1 {
         let components = (0..count).try_fold(0usize, |total, row| {
             let elements = cell(row)?.map(component_limit).transpose()?.unwrap_or_default();
             total.checked_add(elements).ok_or_else(text_allocation_overflow)
         })?;
         let bound = column_scratch(count, 8, components, 4 * size_of::<f32>())?;
-        let array = output.column(bound, || {
+        let column = fund_column(bound, memory, || {
             list(count, cell, true, PrimitiveBuilder::<Float32Type>::with_capacity(0), |builder, text| {
                 for component in vector_components(text, None)? { builder.append_value(component?); }
                 Ok(())
             })
         })?;
-        return Ok((source_field(name, &array), array));
+        return Ok((source_field(name, column.array()), column));
     }
 
     text_lengths(count, &mut cell)?;
@@ -369,7 +379,7 @@ pub fn read_vector_column<'a>(
         .and_then(|size| size.checked_add(count.checked_mul(2)?))
         .and_then(|size| size.checked_add(4096))
         .ok_or_else(|| invalid("pgvector column allocation overflow"))?;
-    let array = output.column(scratch, || {
+    let column = fund_column(scratch, memory, || {
         let mut builder = PrimitiveBuilder::<Float32Type>::with_capacity(total);
         let mut present = Vec::with_capacity(count);
         for row in 0..count {
@@ -385,8 +395,8 @@ pub fn read_vector_column<'a>(
         let validity = present.contains(&false).then(|| NullBuffer::from(present));
         Ok(Arc::new(FixedSizeListArray::try_new(child, typmod, Arc::new(builder.finish()), validity).map_err(invalid)?))
     })?;
-    let field = Field::new(name, array.data_type().clone(), array.null_count() != 0);
-    Ok((field, array))
+    let field = Field::new(name, column.data_type().clone(), column.array().null_count() != 0);
+    Ok((field, column))
 }
 
 pub(super) fn vector_width(typmod: i32) -> Result<usize> {
@@ -418,16 +428,16 @@ fn native_array<T: ArrowPrimitiveType, P>(rows: Vec<Option<P>>, mut decode: impl
 
 fn scalar_column<'a, P>(
     name: &str, count: usize, mut cell: impl FnMut(usize) -> Result<Option<&'a str>>,
-    output: &mut BatchBuilder, mut parse: impl FnMut(&'a str) -> Result<P>,
+    memory: &Arc<MemoryBudget>, mut parse: impl FnMut(&'a str) -> Result<P>,
     scalar: impl Fn(&P) -> ScalarType, heap: impl Fn(&P) -> usize,
     build: impl Fn(&Field, Vec<Option<P>>) -> Result<ArrayRef>,
-) -> Result<(Field, ArrayRef)> {
+) -> Result<(Field, FundedColumn)> {
     let (payload, _) = text_lengths(count, &mut cell)?;
     // A parsed decimal retains its coefficient at the selected physical width.
     let row_bytes = size_of::<(usize, Option<P>)>() + 32;
     let bytes = column_scratch(count, row_bytes, payload, 8)?
         .checked_add(name.len()).ok_or_else(text_allocation_overflow)?;
-    let mut scratch = output.reserve_scratch(bytes)?;
+    let mut scratch = memory.reserve(bytes)?;
     let mut types = rtdb_value::ordered::OrderedSet::new();
     let mut rows = Vec::with_capacity(count);
     for row in 0..count {
@@ -449,7 +459,6 @@ fn scalar_column<'a, P>(
     }
     let logical = if rows.is_empty() { LogicalType::Nothing } else { LogicalType::from_legs(types.iter().cloned()) };
     let field = rtdb_columnar::to_field(name, &logical)?;
-    output.retain_metadata(Arc::get_mut(&mut scratch).expect("scalar decode owns its reservation"), field.size())?;
     let leg_count = types.len();
     let payload = rows.iter().try_fold(0usize, |total, (_, value)| {
         total.checked_add(value.as_ref().map_or(0, &heap)).ok_or_else(text_allocation_overflow)
@@ -459,7 +468,7 @@ fn scalar_column<'a, P>(
     let bound = column_scratch(count, row_bytes, payload, 4)?
         .checked_add(leg_count.checked_mul(1024).ok_or_else(text_allocation_overflow)?)
         .ok_or_else(text_allocation_overflow)?;
-    let array = output.column(bound, || {
+    let column = fund_column(bound, memory, || {
         match field.data_type() {
             DataType::Null => Ok(Arc::new(NullArray::new(count)) as ArrayRef),
             DataType::Union(fields, UnionMode::Dense) => {
@@ -482,7 +491,7 @@ fn scalar_column<'a, P>(
             _ => build(&field, rows.into_iter().map(|(_, value)| value).collect()),
         }
     })?;
-    Ok((field, array))
+    Ok((field, column))
 }
 
 fn ranges<'a>(
@@ -544,8 +553,8 @@ mod tests {
             let logical = LogicalType::join_all(&values.iter().map(Value::logical_type).collect::<Vec<_>>());
             let legacy_field = rtdb_columnar::to_field("value", &logical).unwrap();
             let legacy = rtdb_columnar::copy_array(&logical, &values).unwrap();
-            let mut output = BatchBuilder::new(4096, &memory).unwrap();
-            let (field, actual) = read_source_text_column("value", oid, rows.len(), |row| Ok(rows[row]), &mut output).unwrap().unwrap();
+            let (field, actual) = read_source_text_column("value", oid, rows.len(), |row| Ok(rows[row]), &memory).unwrap().unwrap();
+            let actual = Arc::clone(actual.array());
             let ipc = |field: Field, array| {
                 let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![array]).unwrap();
                 rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap()
@@ -559,19 +568,18 @@ mod tests {
     #[test]
     fn source_column_preserves_array_failures_and_dynamic_transit() {
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let mut output = BatchBuilder::new(4096, &memory).unwrap();
         let first = read_text(1007, "{bad}").unwrap_err();
         let error = read_source_text_column("value", 1007, 2, |row| {
             Ok(Some(["{bad}", "{{1},{2}}"][row]))
-        }, &mut output).unwrap_err();
+        }, &memory).unwrap_err();
         assert_eq!(error, first);
         for text in ["{{1},{2}}", "[0:1]={1,2}"] {
             assert_eq!(
-                read_source_text_column("value", 1007, 1, |_| Ok(Some(text)), &mut output).unwrap_err(),
+                read_source_text_column("value", 1007, 1, |_| Ok(Some(text)), &memory).unwrap_err(),
                 read_text(1007, text).unwrap_err(),
             );
         }
-        assert!(read_source_text_column("value", 16384, 1, |_| Ok(Some(r#"["^ ","a",1]"#)), &mut output).unwrap().is_none(),
+        assert!(read_source_text_column("value", 16384, 1, |_| Ok(Some(r#"["^ ","a",1]"#)), &memory).unwrap().is_none(),
             "OID 16384 has no source text column decoder");
     }
 }
