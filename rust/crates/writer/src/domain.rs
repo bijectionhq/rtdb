@@ -9,8 +9,8 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_unit_store::crypt::{KeyService, database_keys::DatabaseKeys};
 use rtdb_store::directory::{Cell, Db, Registers};
-use rtdb_unit_store::{read_tiers::ReadTiers, cache::BufferPool};
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore, read_tiers_for};
 use rtdb_unit_store::keyrings::{LeaseClock, UnitKeyrings};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
@@ -59,9 +59,9 @@ pub struct DomainOptions {
     pub derived_kinds: rtdb_fold_persisted::derived::DerivedKinds,
     /// The node's or worker's disk cache, which the domain's units are read through as stored, and through which the
     /// zone's peers it consults; `None` reads every object from the provider.
-    pub read_cache: Option<Arc<rtdb_unit_store::disk_cache::DiskCache>>,
-    /// The node's plaintext cache (DEC-E6), which the domain's units are kept in once opened; `None` opens every read.
-    pub plaintext_cache: Option<Arc<rtdb_unit_store::plaintext_cache::PlaintextCache>>,
+    pub read_cache: Option<Arc<rtdb_read_tiers::DiskCache>>,
+    /// The node's plaintext tier (DEC-E6, Pass L §3.3), bound at `UnitStore::open`.
+    pub plaintext_tier: PlaintextTier,
     /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
     /// and answers with its parent's lineage secret, so that it shares its parent's iids.
     pub lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
@@ -86,8 +86,8 @@ pub struct PlacedDomainInputs {
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub disposal_pace: Duration,
     pub derived_kinds: rtdb_fold_persisted::derived::DerivedKinds,
-    pub read_cache: Option<Arc<rtdb_unit_store::disk_cache::DiskCache>>,
-    pub plaintext_cache: Option<Arc<rtdb_unit_store::plaintext_cache::PlaintextCache>>,
+    pub read_cache: Option<Arc<rtdb_read_tiers::DiskCache>>,
+    pub plaintext_tier: PlaintextTier,
     pub lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
     pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
 }
@@ -107,7 +107,7 @@ impl DomainOptions {
             disposal_pace: inputs.disposal_pace,
             derived_kinds: inputs.derived_kinds,
             read_cache: inputs.read_cache,
-            plaintext_cache: inputs.plaintext_cache,
+            plaintext_tier: inputs.plaintext_tier,
             lineage_secrets: inputs.lineage_secrets,
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
@@ -206,16 +206,12 @@ impl DomainStorage {
         let lease_clock = Arc::clone(keyrings.clock());
         let reclaim_registers = Registers::new(Arc::clone(&store) as Arc<dyn rtdb_store::ObjectStore>);
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
-        let units = UnitStore::new(Arc::clone(&store), keyrings);
+        let units = UnitStore::open(Arc::clone(&store), keyrings, options.plaintext_tier.clone())?;
         let units = match &options.read_cache {
             Some(cache) => {
                 let namespace = ObjectKey::new(format!("domain/{}", domain.as_str()))?;
-                units.with_read_tiers(Arc::new(ReadTiers::new(Arc::clone(cache), namespace, store)?))
+                units.with_read_tiers(read_tiers_for(Arc::clone(cache), namespace, store))
             }
-            None => units,
-        };
-        let units = match &options.plaintext_cache {
-            Some(cache) => units.with_plaintext_cache(Arc::clone(cache)),
             None => units,
         };
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());

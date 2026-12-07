@@ -201,7 +201,7 @@ impl RetainedBytes {
 #[async_trait]
 pub trait ObjectStore: ReservedReads {
     /// Publishes the unit `name`: a data file, catalog page or derived artefact, laid out in pages as `form` declares.
-    /// A sealing store seals it first; a leaf stores the bytes as given, through [`crate::raw_unit`].
+    /// A sealing store seals it first; a leaf stores the bytes as given.
     async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit>;
     async fn put_unit_file(&self, name: &UnitName, form: ObjectForm, source: &Path) -> Result<StoredUnit>;
     async fn put_unit_scratch(&self, name: &UnitName, form: ObjectForm, source: &rtdb_scratch::ScratchFile) -> Result<StoredUnit> {

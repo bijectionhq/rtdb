@@ -135,6 +135,36 @@ impl ReadTiers {
         self.provider.head(key).await
     }
 
+    /// Reads the whole sealed object `key` through disk cache -> peer -> provider, caching on miss.
+    pub async fn read_whole(&self, key: &ObjectKey) -> Result<Bytes> {
+        if let Some(hit) = self.local(key) {
+            return Ok(hit);
+        }
+        if let Some(peer) = self.peer(key).await {
+            self.keep(key, &peer);
+            return Ok(peer);
+        }
+        let _admission = self.io.admit()?;
+        let bytes = self.provider.read(key, None).await?;
+        self.cache.record_miss(bytes.len() as u64);
+        self.keep(key, &bytes);
+        Ok(bytes)
+    }
+
+    /// Reads sealed byte `range` of `key` through disk cache -> peer -> provider.
+    pub async fn read_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+        if let Some(hit) = self.local_range(key, range.clone()) {
+            return Ok(hit);
+        }
+        if let Some(peer) = self.cache.peer_range(&self.cache_key(key)?, range.clone()).await {
+            return Ok(peer.bytes);
+        }
+        let _admission = self.io.admit_scheduled(range.end.saturating_sub(range.start)).await?;
+        let bytes = self.provider.read(key, Some(range)).await?;
+        self.cache.record_miss(bytes.len() as u64);
+        Ok(bytes)
+    }
+
     /// Concrete reserved-read method: reads `range` from disk cache, peer, or provider,
     /// retaining the caller's `ReadReservation` across any admitted provider I/O.
     pub async fn read_reserved_range(
@@ -174,13 +204,13 @@ impl ReadTiers {
         reservation.finish(bytes)
     }
 
-    /// Concrete reserved-read method for streaming scan ranges.
+    /// Concrete reserved-read method for streaming scan ranges, checking any published frame digest.
     pub fn read_reserved_scan_ranges(
         self: Arc<Self>,
         read: ScanRead,
     ) -> BoxStream<'static, Result<RetainedBytes>> {
         futures::stream::iter(read.ranges)
-            .then(move |ScanRange { range, reservation, .. }| {
+            .then(move |ScanRange { range, reservation, frames, .. }| {
                 let tiers = Arc::clone(&self);
                 let key = read.key.clone();
                 let length = read.length;
@@ -193,7 +223,23 @@ impl ReadTiers {
                             length,
                         });
                     }
-                    tiers.read_reserved_range(&key, range, reservation).await
+                    let retained = tiers.read_reserved_range(&key, range.clone(), reservation).await?;
+                    for frame in frames {
+                        if frame.range.start >= range.start && frame.range.end <= range.end {
+                            let start = (frame.range.start - range.start) as usize;
+                            let end = (frame.range.end - range.start) as usize;
+                            if let Some(slice) = retained.as_slice().get(start..end) {
+                                if rtdb_blob::object::sha256(slice) != frame.sha256 {
+                                    tiers.forget(&key);
+                                    return Err(Error::CorruptUnit {
+                                        key: key.to_string(),
+                                        reason: "scan range differs from its published digest".into(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    Ok(retained)
                 }
             })
             .boxed()

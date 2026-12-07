@@ -16,9 +16,9 @@ use rtdb_cell::registers::Registers;
 use rtdb_identity::{NodeIdentity, Standing, PeerPolicy};
 use crate::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, DomainObjects, NodeConfiguration, PeerCacheSettings}};
 use rtdb_unit_store::{IoRegion, ObjectStore};
-use rtdb_unit_store::disk_cache::DiskCache;
+use rtdb_read_tiers::DiskCache;
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
-use rtdb_unit_store::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock};
+use rtdb_unit_store::plaintext_cache::{PlaintextCacheConfig, PlaintextTier, SpillConfig};
 use rtdb_erasure::ByReachability;
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
 use rtdb_store_fs::LocalStore;
@@ -91,25 +91,21 @@ pub async fn domain_storage(
             crate::node_assembly::default_artefact_kinds(crate::node_assembly::SearchFileFormat::default()),
         )?,
         read_cache: cache.cloned(),
-        plaintext_cache: plaintext_cache(settings, memory)?,
+        plaintext_tier: match &settings.plaintext_cache {
+            None => PlaintextTier::Off,
+            Some(cache) => PlaintextTier::enabled(
+                PlaintextCacheConfig {
+                    memory_bytes: cache.memory_bytes,
+                    spill: cache.spill_path.clone().map(|directory| SpillConfig { directory, bytes: cache.spill_bytes }),
+                    swap_encrypted: cache.swap_encrypted,
+                },
+                memory.scope(),
+            ),
+        },
         lineage_secrets,
         erase_inflight: EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
     });
     DomainStorage::new(domain, store, Arc::new(keys), keyrings, options, Arc::new(ByReachability))
-}
-
-/// The plaintext cache `settings` configure, charged to `memory`; `None` where none is configured or the node
-/// may not run one (DEC-E6), which `PlaintextCache::enable` warns of.
-fn plaintext_cache(
-    settings: &crate::config::DomainStorageSettings, memory: &Arc<MemoryBudget>,
-) -> Result<Option<Arc<PlaintextCache>>> {
-    let Some(cache) = &settings.plaintext_cache else { return Ok(None) };
-    let config = PlaintextCacheConfig {
-        memory_bytes: cache.memory_bytes,
-        spill: cache.spill_path.clone().map(|directory| SpillConfig { directory, bytes: cache.spill_bytes }),
-        swap_encrypted: cache.swap_encrypted,
-    };
-    Ok(PlaintextCache::enable(&config, memory.scope(), Arc::new(SystemPageLock))?)
 }
 
 struct OpenedProviderObjectStore(rtdb_blob::OpenedProvider);

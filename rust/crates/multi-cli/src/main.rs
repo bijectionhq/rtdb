@@ -20,7 +20,7 @@ use rtdb_host::process::{self, IngressSettings};
 use rtdb_host::worker::{WorkerSettings, run_worker};
 use rtdb_cell::zone_peers;
 use rtdb_host::config::{DiskCacheSettings, NodeConfiguration};
-use rtdb_unit_store::disk_cache::DiskCache;
+use rtdb_read_tiers::DiskCache;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 

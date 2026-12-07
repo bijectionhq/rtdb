@@ -580,10 +580,8 @@ A crate directory that is gone, and whose allowlisted files all reappear at the 
 
 ### 9.4a Raw writes of a sealed family
 
-`sealed.py` flags production code outside `storage` that names `rtdb_unit_store::raw_unit`, the write that stores a unit's bytes as given and that only a leaf store's `put_unit` calls.
-Above storage a sealed family (`~objects/`, `catalog/`, `data/<d>/erase-ledger/`, `data/<d>/patches/`) is written only as a `UnitName` through `put_unit`, and the unit store refuses the family's `put`, `write` and `put_file`, so a sealed family cannot reach a provider unsealed from there.
-Test code and the test-only features are skipped, so a test double may store its units raw.
-`sealed.allow` holds the counts per file, none at this commit; `sealed.py --check` fails when a file gains one, and `sealed.py --write` records the counts that fell.
+Raw writes of sealed families were previously guarded by a static lint over a `raw_unit` helper.
+With Pass L's disjoint-prefix spaces (`UnitSpace` owned by `UnitStore`, separate from `ImmutableSpace` and `RegisterSpace`), a raw write of a sealed family is unrepresentable in the type system, so `raw_unit` and the former sealed-write lint have been removed.
 
 ### 9.5 Feature-aware closure
 

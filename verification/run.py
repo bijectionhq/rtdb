@@ -1329,7 +1329,7 @@ def main():
         "rust/crates/query-scan/src/partition.rs",
         "rust/crates/query/tests/scan.rs",
         "rust/crates/session/src/node_runtime.rs",
-        "rust/crates/unit-store/src/io_region.rs",
+        "rust/crates/blob/src/io_region.rs",
         "rust/crates/maintenance/src/merge.rs",
         "rust/crates/maintenance/src/merge/planner.rs",
         "rust/crates/format/src/trie/bucketer.rs",

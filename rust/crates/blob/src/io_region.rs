@@ -462,3 +462,203 @@ impl IoRegion {
         receiver.await.map_err(|error| Error::Task(error.to_string()))?
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{future::{Future, poll_fn}, task::Poll};
+
+    struct HeldDrop {
+        entered: Option<tokio::sync::oneshot::Sender<()>>,
+        release: std::sync::mpsc::Receiver<()>,
+    }
+    impl Drop for HeldDrop {
+        fn drop(&mut self) { self.entered.take().unwrap().send(()).unwrap(); self.release.recv().unwrap(); }
+    }
+
+    #[tokio::test]
+    async fn hosted_io_lane_keeps_a_provider_request_available_during_checkpoint_uploads() {
+        let lane = IoLane::cell();
+        let owner = IoRegion::new();
+        let region = owner.child_in_lane(lane.clone());
+        let mut uploads = Vec::new();
+        for _ in 0..13 {
+            uploads.push(lane.admit(IoClass::Background, 1, None).await.unwrap());
+        }
+        let mut background = Box::pin(IoRegion::in_class(IoClass::Background, region.run_async_sized(1, async { Ok(7) })));
+        assert!(futures::poll!(&mut background).is_pending());
+        assert_eq!(region.run_async(async { Ok(5) }).await.unwrap(), 5);
+        drop(uploads);
+        assert_eq!(background.await.unwrap(), 7);
+        owner.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn raw_read_retains_its_opened_provider_and_exact_target_after_cancellation() {
+        let region = IoRegion::new();
+        let owner = Arc::new(String::from("root"));
+        let ownership = Arc::downgrade(&owner);
+        let key = crate::key::ObjectKey::new("blocks/b00.binpb").unwrap();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (finish, finished) = std::sync::mpsc::channel();
+        let read = {
+            let region = region.clone();
+            tokio::spawn(async move {
+                region.read(owner, key, move |root, key| {
+                    assert_eq!(root.as_str(), "root");
+                    assert_eq!(key.as_str(), "blocks/b00.binpb");
+                    entered.send(()).unwrap();
+                    finished.recv().unwrap();
+                    Ok(())
+                }).await
+            })
+        };
+        started.await.unwrap();
+        read.abort();
+        assert!(read.await.unwrap_err().is_cancelled());
+        assert!(ownership.upgrade().is_some());
+        finish.send(()).unwrap();
+        region.close_and_wait().await;
+        assert!(ownership.upgrade().is_none());
+    }
+
+    #[tokio::test]
+    async fn drain_waits_for_cancelled_result_destruction() {
+        let region = IoRegion::new();
+        let retained = Arc::new(());
+        let owner = Arc::downgrade(&retained);
+        let (working, started) = tokio::sync::oneshot::channel();
+        let (finish_work, work_release) = std::sync::mpsc::channel();
+        let (dropping, drop_started) = tokio::sync::oneshot::channel();
+        let (finish_drop, drop_release) = std::sync::mpsc::channel();
+        let mut request = Box::pin(IoRegion::retaining(retained, region.run_blocking(move || {
+            working.send(()).unwrap(); work_release.recv().unwrap();
+            Ok(HeldDrop { entered: Some(dropping), release: drop_release })
+        })));
+        poll_fn(|context| { assert!(request.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
+        started.await.unwrap(); drop(request); finish_work.send(()).unwrap();
+        drop_started.await.unwrap();
+        assert!(owner.upgrade().is_some());
+        let mut close = Box::pin(region.close_and_wait());
+        poll_fn(|context| { assert!(close.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
+        finish_drop.send(()).unwrap(); close.await;
+        assert!(owner.upgrade().is_none());
+    }
+
+    #[tokio::test]
+    async fn delivered_result_is_owned_by_the_caller_after_drain() {
+        let region = IoRegion::new();
+        let result = region.run_blocking(|| Ok(Arc::new(()))).await.unwrap();
+        let weak = Arc::downgrade(&result);
+        region.close_and_wait().await;
+        assert!(weak.upgrade().is_some());
+        drop(result); assert!(weak.upgrade().is_none());
+    }
+
+    #[tokio::test]
+    async fn panicking_worker_releases_the_region_and_reports_the_join_failure() {
+        let region = IoRegion::new();
+        let result: Result<()> = region.run_blocking(|| panic!("injected I/O failure")).await;
+        assert!(matches!(result, Err(Error::Task(_))));
+        region.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn cancelled_async_waiter_keeps_admitted_work_until_its_final_effect() {
+        let region = IoRegion::new();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (release, finish) = tokio::sync::oneshot::channel();
+        let result = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let completed = Arc::clone(&result);
+        let mut request = Box::pin(region.run_async(async move {
+            entered.send(()).unwrap();
+            finish.await.unwrap();
+            completed.store(true, std::sync::atomic::Ordering::Release);
+            Ok(())
+        }));
+        poll_fn(|context| { assert!(request.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
+        started.await.unwrap();
+        drop(request);
+        let mut close = Box::pin(region.close_and_wait());
+        poll_fn(|context| { assert!(close.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
+        assert!(matches!(region.run_async(async { Ok(()) }).await, Err(Error::Closed(_))));
+        assert!(!result.load(std::sync::atomic::Ordering::Acquire));
+        release.send(()).unwrap();
+        close.await;
+        assert!(result.load(std::sync::atomic::Ordering::Acquire));
+    }
+
+    #[tokio::test]
+    async fn panicking_async_operation_releases_admission_and_reports_join_failure() {
+        let region = IoRegion::new();
+        let result: Result<()> = region.run_async(async { panic!("injected asynchronous I/O failure") }).await;
+        assert!(matches!(result, Err(Error::Task(_))));
+        region.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn parent_close_rejects_descendants_without_waiting_for_idle_handles() {
+        let parent = IoRegion::new();
+        let child = parent.child();
+        let grandchild = child.child();
+        parent.close_and_wait().await;
+        assert!(matches!(child.admit(), Err(Error::Closed(_))));
+        assert!(matches!(grandchild.admit(), Err(Error::Closed(_))));
+        grandchild.close_and_wait().await;
+        child.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn child_drain_retains_cancelled_work_without_closing_siblings() {
+        let parent = IoRegion::new();
+        let child = parent.child();
+        let sibling = parent.child();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (release, finish) = tokio::sync::oneshot::channel();
+        let mut request = Box::pin(child.run_async(async move { entered.send(()).unwrap(); finish.await.unwrap(); Ok(()) }));
+        poll_fn(|context| { assert!(request.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
+        started.await.unwrap();
+        drop(request);
+        let mut child_close = Box::pin(child.close_and_wait());
+        poll_fn(|context| { assert!(child_close.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
+        assert!(matches!(child.admit(), Err(Error::Closed(_))));
+        sibling.run_async(async { Ok(()) }).await.unwrap();
+        let mut parent_close = Box::pin(parent.close_and_wait());
+        poll_fn(|context| { assert!(parent_close.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
+        assert!(matches!(sibling.admit(), Err(Error::Closed(_))));
+        release.send(()).unwrap();
+        child_close.await;
+        parent_close.await;
+    }
+
+    #[tokio::test]
+    async fn combined_admissions_retain_cancelled_result_destruction_in_both_regions() {
+        let first = IoRegion::new();
+        let second = IoRegion::new();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (release, finish) = std::sync::mpsc::channel();
+        let (dropping, drop_started) = tokio::sync::oneshot::channel();
+        let (finish_drop, drop_release) = std::sync::mpsc::channel();
+        let admission = first.admit().unwrap().and(second.admit().unwrap());
+        let mut request = Box::pin(IoRegion::run_admitted(admission, move || {
+            entered.send(()).unwrap();
+            finish.recv().unwrap();
+            Ok(HeldDrop { entered: Some(dropping), release: drop_release })
+        }));
+        poll_fn(|context| { assert!(request.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
+        started.await.unwrap();
+        drop(request);
+        release.send(()).unwrap();
+        drop_started.await.unwrap();
+        let mut first_close = Box::pin(first.close_and_wait());
+        let mut second_close = Box::pin(second.close_and_wait());
+        poll_fn(|context| {
+            assert!(first_close.as_mut().poll(context).is_pending());
+            assert!(second_close.as_mut().poll(context).is_pending());
+            Poll::Ready(())
+        }).await;
+        finish_drop.send(()).unwrap();
+        first_close.await;
+        second_close.await;
+    }
+}

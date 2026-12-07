@@ -5,7 +5,8 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_effects::{Monotonic, Tick};
 use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter};
 use rtdb_value::error::Result;
-use rtdb_unit_store::{cache::CacheBudget, disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic}};
+use rtdb_read_tiers::disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic};
+use rtdb_unit_store::cache::CacheBudget;
 
 /// Upstream's `RemoteBufferPool` counters and the bytes the disk cache fetched without keeping, in the order `traffic_totals` lists them.
 const TRAFFIC: [&str; 4] = ["disk-cache-misses", "buffer-pool.network.read", "buffer-pool.network.write", "disk-cache-unkept-bytes"];

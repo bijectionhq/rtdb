@@ -13,7 +13,7 @@ use uuid::Uuid;
 async fn adapter_evidence_is_sealed_by_its_publication() {
     let raw = Arc::new(MemoryStore::default());
     let keys = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
-    let store = UnitStore::new(raw.clone(), keys.clone());
+    let store = UnitStore::open(raw.clone(), keys.clone(), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
     let database = Uuid::from_u128(1);
     let retry = [7; 32];
     let key = ObjectKey::new(format!("{}/restores/{}", receipt_seals::prefix("d", database), "07".repeat(32))).unwrap();

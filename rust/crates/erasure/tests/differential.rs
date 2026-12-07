@@ -78,7 +78,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         disposal_pace: Duration::from_secs(60),
         derived_kinds: Default::default(),
         read_cache: None,
-        plaintext_cache: None,
+        plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
         lineage_secrets: Arc::new(rtdb_testkit::keys::TestLineageSecret),
         erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
         erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,

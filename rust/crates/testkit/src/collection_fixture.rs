@@ -102,7 +102,7 @@ pub fn collection_fixture(
         disposal_pace: Duration::from_secs(60),
         derived_kinds: Default::default(),
         read_cache: None,
-        plaintext_cache: None,
+        plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
         lineage_secrets,
         erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
         erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,

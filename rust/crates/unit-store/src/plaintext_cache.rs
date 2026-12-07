@@ -167,6 +167,28 @@ pub(super) enum ExpectedDigest<'a> {
     Sealed(&'a [u8; 32]),
 }
 
+/// Whether a [`crate::unit_store::UnitStore`] keeps opened unit plaintext in RAM/spill (Pass L §3.3, invariant 16).
+///
+/// The tier is constructed only inside [`crate::unit_store::UnitStore::open`]; no standalone public constructor exists.
+#[derive(Clone)]
+pub enum PlaintextTier {
+    /// Open every unit read directly from the sealed tiers without keeping opened plaintext.
+    Off,
+    /// Enable the plaintext cache under `config`, charging `budget` and locking pages with `page_lock`.
+    On {
+        config: PlaintextCacheConfig,
+        budget: Arc<MemoryBudget>,
+        page_lock: Arc<dyn PageLock>,
+    },
+}
+
+impl PlaintextTier {
+    /// Enables the plaintext tier using [`SystemPageLock`].
+    pub fn enabled(config: PlaintextCacheConfig, budget: Arc<MemoryBudget>) -> Self {
+        Self::On { config, budget, page_lock: Arc::new(SystemPageLock) }
+    }
+}
+
 /// Passive: the opened units of one node, behind one lock.
 pub struct PlaintextCache {
     capacity: usize,
@@ -180,7 +202,7 @@ impl PlaintextCache {
     /// The cache `config` describes, or `None` with a warning where it may not run: core dumps cannot be turned off,
     /// or its budget cannot be locked against paging and the swap is not declared encrypted. A spill directory is
     /// emptied, since whatever a previous process left there is sealed under a key that died with it.
-    pub fn enable(config: &PlaintextCacheConfig, memory: Arc<MemoryBudget>, lock: Arc<dyn PageLock>) -> Result<Option<Arc<Self>>> {
+    pub(crate) fn enable(config: &PlaintextCacheConfig, memory: Arc<MemoryBudget>, lock: Arc<dyn PageLock>) -> Result<Option<Arc<Self>>> {
         if let Err(error) = disable_core_dumps() {
             tracing::warn!(%error, "Core dumps cannot be turned off; the plaintext cache stays off");
             return Ok(None);

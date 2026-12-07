@@ -80,7 +80,7 @@ impl TestCell {
             disposal_pace: Duration::from_secs(5 * 60),
             derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(artefact_kinds).unwrap(),
             read_cache: None,
-            plaintext_cache: None,
+            plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
             lineage_secrets: Arc::new(crate::keys::TestLineageSecret),
             erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,

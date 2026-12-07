@@ -35,11 +35,11 @@ pub struct ServerHandle {
     primary_pgwire: Option<rtdb_pgwire::ServerHandle>,
     flight: Option<rtdb_flight_sql::ServerHandle>,
     cancellation: CancellationToken,
-    disk_cache: Option<Arc<rtdb_unit_store::disk_cache::DiskCache>>,
+    disk_cache: Option<Arc<rtdb_read_tiers::DiskCache>>,
 }
 impl ServerHandle {
     pub fn node(&self) -> &Node { &self.node }
-    pub fn disk_cache(&self) -> Option<&Arc<rtdb_unit_store::disk_cache::DiskCache>> { self.disk_cache.as_ref() }
+    pub fn disk_cache(&self) -> Option<&Arc<rtdb_read_tiers::DiskCache>> { self.disk_cache.as_ref() }
 
     pub fn authenticator(&self) -> &Arc<Authenticator> { &self.auth }
     pub fn metrics(&self) -> &Arc<Registry> { &self.metrics }

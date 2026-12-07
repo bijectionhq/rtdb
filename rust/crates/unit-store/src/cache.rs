@@ -433,7 +433,12 @@ impl BufferPool {
     }
 
     pub fn versioned_view_key(&self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion) -> Result<ObjectKey> {
-        crate::disk_cache::versioned_key(key, version)
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        const VERSIONED_KEYS: &str = "~rtdb-versioned";
+        let scope = URL_SAFE_NO_PAD.encode(key.as_str());
+        let encoded = serde_json::to_vec(version).map_err(|error| Error::Task(error.to_string()))?;
+        let identity = URL_SAFE_NO_PAD.encode(ring::digest::digest(&ring::digest::SHA256, &encoded));
+        ObjectKey::new(format!("{VERSIONED_KEYS}/{scope}/{identity}"))
     }
 
     pub async fn scan_versioned_range(

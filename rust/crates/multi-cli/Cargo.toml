@@ -24,6 +24,7 @@ rtdb-source-state.workspace = true
 rtdb-value.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
+rtdb-read-tiers.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-cell.workspace = true
 rtdb-store.workspace = true

@@ -524,9 +524,9 @@ impl CompactionExecutor for SegmentCompactor {
         let job = job.clone();
         let cancellation = cancellation.child_token();
         let _cancel_on_drop = cancellation.clone().drop_guard();
-        let work = IoRegion::inherit_reading(async move {
+        let work = rtdb_unit_store::delivery::PlaintextView::inherit(IoRegion::inherit_reading(async move {
             IoRegion::reading(view, executor.execute_job(&job, snapshot, &cancellation)).await
-        });
+        }));
         let runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || runtime.block_on(work)).await.map_err(|error| {
             rtdb_value::error::Anomaly::fault("rtdb.maintenance/compaction-worker", format!("Compaction worker failed: {error}"))
@@ -1155,8 +1155,19 @@ mod tests {
 
     #[async_trait]
     impl ObjectStore for WholeInput {
-        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
+            let stored = rtdb_unit_store::StoredUnit { sha256: rtdb_store::sha256(&bytes), length: bytes.len() as u64, sealed: None };
+            self.put(name.key(), bytes).await?;
+            Ok(stored)
+        }
+        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
+            let path = source.to_path_buf();
+            let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
+                .await
+                .map_err(|error| rtdb_blob::error::Error::Task(error.to_string()))??;
+            self.put_file(name.key(), source).await?;
+            Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
+        }
     }
 
     #[async_trait::async_trait]
@@ -1321,8 +1332,10 @@ mod tests {
         let remote = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         remote.put(&key, bytes).await?;
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
-        let cache = rtdb_unit_store::disk_cache::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20), rtdb_testkit::monotonic())?;
-        let store = cache.scope(ObjectKey::new("db")?, remote)?;
+        let cache = rtdb_read_tiers::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20), rtdb_testkit::monotonic())?;
+        let store = rtdb_unit_store::unit_store::cached_store(
+            rtdb_unit_store::unit_store::read_tiers_for(Arc::clone(&cache), ObjectKey::new("db")?, remote),
+        );
         let memory = MemoryBudget::new(32 << 20);
         let window_bytes = INPUT_WINDOW_BYTES as usize;
         let retained = primary_data_budget(&memory);
@@ -1380,8 +1393,10 @@ mod tests {
         let remote = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         remote.put(&key, bytes.clone()).await.unwrap();
         let directory = tempfile::tempdir().unwrap();
-        let cache = rtdb_unit_store::disk_cache::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), rtdb_testkit::monotonic()).unwrap();
-        let store = cache.scope(ObjectKey::new("db")?, remote).unwrap();
+        let cache = rtdb_read_tiers::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), rtdb_testkit::monotonic()).unwrap();
+        let store = rtdb_unit_store::unit_store::cached_store(
+            rtdb_unit_store::unit_store::read_tiers_for(Arc::clone(&cache), ObjectKey::new("db")?, remote),
+        );
         assert!(store.keeps_scan_ranges(&key));
         let memory = MemoryBudget::new(64 << 20);
         let retained = primary_data_budget(&memory);

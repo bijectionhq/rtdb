@@ -109,8 +109,19 @@ macro_rules! memory_store_fixture {
         #[async_trait]
         impl ObjectStore for MemoryStore {
 
-            async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-            async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+            async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
+                let stored = StoredUnit { sha256: rtdb_store::sha256(&bytes), length: bytes.len() as u64, sealed: None };
+                self.put(name.key(), bytes).await?;
+                Ok(stored)
+            }
+            async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> {
+                let path = source.to_path_buf();
+                let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
+                    .await
+                    .map_err(|error| Error::Task(error.to_string()))??;
+                self.put_file(name.key(), source).await?;
+                Ok(StoredUnit { sha256, length, sealed: None })
+            }
         }
 
         impl ReservedReads for MemoryStore {

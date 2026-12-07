@@ -7,17 +7,16 @@ use rtdb_budget::memory::MemoryBudget;
 
 use std::sync::Arc;
 use bytes::Bytes;
-use rtdb_unit_store::read_tiers::ReadTiers;
+use rtdb_read_tiers::{DiskCache, Geometry, ReadTiers};
 use rtdb_unit_store::ObjectStore;
 use rtdb_blob::{key::ObjectKey, error::Result};
 use rtdb_unit_store::ReservedReads;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{ObjectRead, StoredObject, ExpectedObject, sha256};
 use rtdb_blob::error::Error;
-use rtdb_unit_store::disk_cache::Geometry;
 use rtdb_read_tiers::peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers};
 use rtdb_testkit::keyrings::ManualClock;
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore, read_tiers_for};
 use rtdb_unit_store::{keyrings::UnitKeyrings, unit::UnitHeader};
 
 const LINEAGE: rtdb_budget::kernel::LineageId = rtdb_budget::kernel::LineageId([6; 16]);
@@ -57,8 +56,19 @@ impl rtdb_store::ObjectStore for Provider {
 
 #[async_trait]
 impl ObjectStore for Provider {
-    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
+        let stored = rtdb_unit_store::StoredUnit { sha256: sha256(&bytes), length: bytes.len() as u64, sealed: None };
+        self.put(name.key(), bytes).await?;
+        Ok(stored)
+    }
+    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
+        let path = source.to_path_buf();
+        let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
+            .await
+            .map_err(|error| Error::Task(error.to_string()))??;
+        self.put_file(name.key(), source).await?;
+        Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
+    }
 }
 
 #[async_trait::async_trait]
@@ -77,10 +87,10 @@ struct InProcess(Arc<DiskCache>);
 #[async_trait]
 impl PeerTransport for InProcess {
     async fn fetch(&self, _peer: SocketAddr, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
-        Ok(self.0.cached(key, range).map(|b| Bytes::copy_from_slice(b.as_slice())))
+        Ok(self.0.cached(key, range))
     }
     async fn fetch_object(&self, _peer: SocketAddr, key: &ObjectKey) -> Result<Option<Bytes>> {
-        Ok(self.0.cached_object(key).map(|b| Bytes::copy_from_slice(b.as_slice())))
+        Ok(self.0.cached_object(key))
     }
 }
 
@@ -112,8 +122,8 @@ impl Domain {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache::open_with(directory.path(), 256 << 20, Arc::clone(&self.memory), Geometry::default(), rtdb_testkit::monotonic()).unwrap();
         let provider: Arc<dyn ObjectStore> = self.provider.clone();
-        let tiers = Arc::new(ReadTiers::new(Arc::clone(&cache), ObjectKey::new("domain/test").unwrap(), Arc::clone(&provider)).unwrap());
-        let units = UnitStore::new(provider, Arc::clone(&self.keys)).with_read_tiers(Arc::clone(&tiers));
+        let tiers = read_tiers_for(Arc::clone(&cache), ObjectKey::new("domain/test").unwrap(), Arc::clone(&provider));
+        let units = UnitStore::open(provider, Arc::clone(&self.keys), PlaintextTier::Off).unwrap().with_read_tiers(Arc::clone(&tiers));
         Node { _directory: directory, cache, tiers, units }
     }
 

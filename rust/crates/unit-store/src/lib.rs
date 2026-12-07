@@ -6,23 +6,17 @@ extern crate self as rtdb_unit_store;
 pub mod crypt;
 pub mod cache;
 pub mod delivery;
-pub mod disk_cache;
-pub mod read_tiers;
 pub mod plaintext_cache;
 pub mod unit_store;
 
 pub mod allocation;
 pub mod artefact_io;
-mod io_lane;
-pub mod io_region;
 pub mod layout;
 pub mod object_store;
 pub mod page_view;
-pub(crate) mod read_lease;
 pub mod passthrough;
 pub mod publication;
 pub mod provider_publication;
-pub mod raw_unit;
 pub mod ledger;
 pub mod retirement;
 mod reserved_reads;
@@ -36,9 +30,8 @@ pub mod receipt_seals;
 pub mod seal_archive;
 pub mod search_staging;
 
-pub use io_lane::{IoClass, IoLane};
-pub use io_region::{HeldView, IoRegion};
-pub use read_lease::ReadLease;
+pub use rtdb_blob::io_region;
+pub use rtdb_blob::{HeldView, IoClass, IoLane, IoRegion, ReadLease};
 pub use reserved_reads::ReservedReads;
 pub use object_store::{LocalFile, LocalFileReader, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit, ObjectReadAllocation};
 

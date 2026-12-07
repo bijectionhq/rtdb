@@ -119,7 +119,11 @@ macro_rules! writer_cell_fixture {
 
             /// The cell's store as a node reads it: its units opened under their keyrings.
             pub fn units(&self) -> Arc<dyn rtdb_unit_store::ObjectStore> {
-                Arc::new(rtdb_unit_store::unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
+                Arc::new(rtdb_unit_store::unit_store::UnitStore::open(
+                    self.store.clone(),
+                    Arc::clone(&self.keyrings),
+                    rtdb_unit_store::unit_store::PlaintextTier::Off,
+                ).unwrap())
             }
 
             pub fn new() -> Self {
@@ -176,7 +180,7 @@ macro_rules! writer_cell_fixture {
                     disposal_pace: Duration::from_secs(60),
                     derived_kinds: Default::default(),
                     read_cache: None,
-                    plaintext_cache: None,
+                    plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
                     lineage_secrets,
                     erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
                     erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,

@@ -10,7 +10,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_read_tiers::peer_cache::{
     MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers,
 };
-use rtdb_unit_store::disk_cache::DiskCache;
+use rtdb_read_tiers::DiskCache;
 use rtdb_value::error::Result;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -155,7 +155,7 @@ pub(crate) async fn serve_peer_connection<S: AsyncRead + AsyncWrite + Unpin>(
             Some(bytes) => {
                 stream.write_u8(HIT).await.map_err(wire_error)?;
                 stream.write_u32(bytes.len() as u32).await.map_err(wire_error)?;
-                stream.write_all(bytes.as_slice()).await.map_err(wire_error)?;
+                stream.write_all(&bytes).await.map_err(wire_error)?;
             }
             None => stream.write_u8(MISS).await.map_err(wire_error)?,
         }

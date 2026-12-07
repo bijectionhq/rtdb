@@ -4309,8 +4309,7 @@ dependencies = [
  "arrow-schema",
  "bytes",
  "prost",
- "prost-build",
- "protoc-bin-vendored",
+ "rtdb-wire",
 ]
 
 [[package]]
@@ -4464,6 +4463,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-crypto",
  "rtdb-effects",
  "rtdb-erasure",
  "rtdb-fold-core",
@@ -4638,6 +4638,7 @@ dependencies = [
  "logkeeper-contract",
  "parking_lot",
  "rtdb-cell",
+ "rtdb-crypto",
  "rtdb-identity",
  "rtdb-value",
  "tokio",
@@ -4679,7 +4680,6 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-observe",
  "rtdb-reclaim",
- "rtdb-search",
  "rtdb-source-state",
  "rtdb-store",
  "rtdb-testkit",
@@ -4792,6 +4792,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-cell",
  "rtdb-columnar",
+ "rtdb-crypto",
  "rtdb-effects",
  "rtdb-flight-sql",
  "rtdb-fold-persisted",
@@ -5214,6 +5215,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-log",
+ "rtdb-read-tiers",
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-testkit",
@@ -5264,6 +5266,7 @@ dependencies = [
  "rtdb-host",
  "rtdb-keys",
  "rtdb-metrics",
+ "rtdb-read-tiers",
  "rtdb-source-state",
  "rtdb-store",
  "rtdb-unit-store",
@@ -5289,11 +5292,10 @@ dependencies = [
  "futures",
  "lz4_flex",
  "prost",
- "prost-build",
  "prost-types",
- "protoc-bin-vendored",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-crypto",
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-keys",
@@ -5301,6 +5303,7 @@ dependencies = [
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-value",
+ "rtdb-wire",
  "serde",
  "serde_json",
  "tokio",
@@ -5467,6 +5470,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-cell",
  "rtdb-columnar",
+ "rtdb-crypto",
  "rtdb-effects",
  "rtdb-format",
  "rtdb-observe",
@@ -6166,6 +6170,7 @@ dependencies = [
  "openssl",
  "openssl-sys",
  "rtdb-budget",
+ "rtdb-crypto",
  "rtdb-value",
  "rustls 0.23.46",
  "rustls-webpki 0.103.17",
@@ -6327,6 +6332,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-wire"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "prost",
+ "prost-build",
+ "prost-types",
+ "protoc-bin-vendored",
+ "rtdb-value",
+ "serde_json",
+]
+
+[[package]]
 name = "rtdb-writer"
 version = "0.1.0"
 dependencies = [
@@ -6353,6 +6371,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-observe",
+ "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-source-state",
  "rtdb-store",

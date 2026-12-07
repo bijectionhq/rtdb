@@ -5,16 +5,18 @@
 //! blocks and footer, else 64 KiB runs. Page `p` is leaf `p` of the unit's object in its keyring, so a page is the unit of
 //! encryption, and a puncture of one leaf leaves the unit's other pages opening.
 //!
-//! A chunk of a page's own bytes is sealed under that page key's `seal_key` of the header's random salt; a chunk of
-//! top-level column `c` under the page key's `chunk_key` for `c`, keyed again by the salt. Each sealing therefore has its
-//! own keys, and the counter nonce never repeats under one. Every chunk authenticates the digest of the header and chunk
-//! table, and the object key, so neither can be moved to another object; only the last chunk is sealed as last, so a
-//! truncated unit does not open.
+//! A chunk of a page's own bytes is sealed under that page key's `seal_key` of the header's salt; a chunk of
+//! top-level column `c` under the page key's `chunk_key` for `c`, keyed again by the salt. Unit seals derive the salt
+//! deterministically from `(salt_key, object, plaintext_sha256, layout_digest)` via `rtdb_seal::derive_unit_salt`
+//! (Pass L §3.4, Amendment 4), so identical retries produce identical bytes while distinct plaintexts, layouts or
+//! object names derive independent salts and never reuse an AES-GCM nonce. Every chunk authenticates the digest of the
+//! header and chunk table, and the object key, so neither can be moved to another object; only the last chunk is sealed
+//! as last, so a truncated unit does not open.
 
 use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, hkdf_sha256};
 use std::{
     collections::BTreeSet,
-    io::{Read, Write},
+    io::{Read, Seek, SeekFrom, Write},
     ops::Range,
 };
 
@@ -112,9 +114,7 @@ pub fn stored_length(object: &ObjectKey, prefix: &[u8]) -> rtdb_blob::error::Res
 }
 
 impl UnitHeader {
-    fn fresh(object: &ObjectKey, seal: UnitSeal, layout: &PageLayout) -> rtdb_blob::error::Result<Self> {
-        let mut salt = [0; 16];
-        SystemRandom::new().fill(&mut salt).map_err(|_| Error::Task("No randomness for a unit salt".into()))?;
+    fn with_salt(object: &ObjectKey, seal: UnitSeal, layout: &PageLayout, salt: [u8; 16]) -> rtdb_blob::error::Result<Self> {
         let too_large = || Error::Task(format!("Unit {object} exceeds its keyring's {MAX_PAGES} pages"));
         let pages = u32::try_from(layout.page_count()).map_err(|_| too_large())?;
         if u64::from(pages) > MAX_PAGES || layout.chunk_count() as u64 > MAX_CHUNKS {
@@ -131,6 +131,35 @@ impl UnitHeader {
         let mut header = Self { seal, length: start, salt, pages, entries, digest: [0; 32] };
         header.digest = digest(&header.encode());
         Ok(header)
+    }
+
+    fn derived(
+        keyring: &Keyring,
+        object: &ObjectKey,
+        seal: UnitSeal,
+        layout: &PageLayout,
+        plaintext_digest: Option<&[u8; 32]>,
+    ) -> rtdb_blob::error::Result<Self> {
+        let salt = match plaintext_digest {
+            Some(plaintext_digest) => {
+                let salt_key = unit_salt_key(keyring, seal, object)?;
+                let layout_digest = layout_digest(layout);
+                rtdb_seal::derive_unit_salt(&salt_key, object.as_str(), plaintext_digest, &layout_digest)
+            }
+            None => {
+                let mut salt = [0; 16];
+                SystemRandom::new().fill(&mut salt).map_err(|_| Error::Task("No randomness for a unit salt".into()))?;
+                salt
+            }
+        };
+        Self::with_salt(object, seal, layout, salt)
+    }
+
+    #[cfg(test)]
+    fn fresh(object: &ObjectKey, seal: UnitSeal, layout: &PageLayout) -> rtdb_blob::error::Result<Self> {
+        let mut salt = [0; 16];
+        SystemRandom::new().fill(&mut salt).map_err(|_| Error::Task("No randomness for a unit salt".into()))?;
+        Self::with_salt(object, seal, layout, salt)
     }
 
     /// The header `bytes` begins with, which holds at least its chunk table ([`header_bytes`]).
@@ -243,6 +272,80 @@ fn digest(bytes: &[u8]) -> [u8; 32] {
     ring::digest::digest(&SHA256, bytes).as_ref().try_into().expect("SHA-256 has 32 bytes")
 }
 
+/// Derives the unit salt key for `(seal, object)` from page 0 of the keyring under a dedicated HKDF domain.
+fn unit_salt_key(keyring: &Keyring, seal: UnitSeal, object: &ObjectKey) -> rtdb_blob::error::Result<[u8; 32]> {
+    let page0 = keyring
+        .page_key(Leaf { object: u32::from(seal.object), page: 0 })
+        .map_err(|error| key_error(object, error))?;
+    let base = page0.seal_key(&[0u8; 16]);
+    Ok(*hkdf_sha256(&[], base.as_bytes(), &[b"rtdb/unit-salt-key/v1"])
+        .map_err(|_| Error::Task("HKDF refused a unit salt key".into()))?)
+}
+
+/// Canonical SHA-256 commitment to a unit's page and chunk layout.
+fn layout_digest(layout: &PageLayout) -> [u8; 32] {
+    let mut ctx = Context::new(&SHA256);
+    ctx.update(&(layout.page_count() as u32).to_be_bytes());
+    ctx.update(&(layout.chunk_count() as u32).to_be_bytes());
+    for (page_idx, chunks) in layout.pages().iter().enumerate() {
+        for (chunk_idx, Chunk { length, of }) in chunks.iter().enumerate() {
+            ctx.update(&length.to_be_bytes());
+            ctx.update(&of_code(*of).to_be_bytes());
+            ctx.update(&[u8::from(chunk_idx == 0 || page_idx == 0 && chunk_idx == 0)]);
+        }
+    }
+    ctx.finish().as_ref().try_into().expect("SHA-256 has 32 bytes")
+}
+
+fn hash_seekable<R: Read + Seek>(reader: &mut R) -> std::io::Result<[u8; 32]> {
+    let start = reader.stream_position()?;
+    let mut ctx = Context::new(&SHA256);
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        ctx.update(&buf[..n]);
+    }
+    reader.seek(SeekFrom::Start(start))?;
+    Ok(ctx.finish().as_ref().try_into().expect("SHA-256 has 32 bytes"))
+}
+
+/// Plaintext reader for [`seal_stream`] that optionally provides its SHA-256 digest without consuming its stream,
+/// enabling deterministic unit-salt derivation (Pass L §3.4).
+pub trait SealSource: Read {
+    fn plaintext_digest(&mut self) -> std::io::Result<Option<[u8; 32]>> {
+        Ok(None)
+    }
+}
+
+impl SealSource for &[u8] {
+    fn plaintext_digest(&mut self) -> std::io::Result<Option<[u8; 32]>> {
+        Ok(Some(digest(self)))
+    }
+}
+
+impl<T: AsRef<[u8]>> SealSource for std::io::Cursor<T> {
+    fn plaintext_digest(&mut self) -> std::io::Result<Option<[u8; 32]>> {
+        let pos = usize::try_from(self.position()).unwrap_or(usize::MAX);
+        let slice = self.get_ref().as_ref();
+        Ok(Some(digest(slice.get(pos..).unwrap_or(&[]))))
+    }
+}
+
+impl SealSource for std::fs::File {
+    fn plaintext_digest(&mut self) -> std::io::Result<Option<[u8; 32]>> {
+        hash_seekable(self).map(Some)
+    }
+}
+
+impl SealSource for rtdb_scratch::ScratchReader {
+    fn plaintext_digest(&mut self) -> std::io::Result<Option<[u8; 32]>> {
+        hash_seekable(self).map(Some)
+    }
+}
+
 struct Frames<'a> {
     keyring: &'a Keyring,
     object: &'a ObjectKey,
@@ -318,8 +421,9 @@ pub fn seal(
     if layout.length() != plaintext.len() as u64 {
         return Err(Error::Task(format!("The page layout of unit {object} does not tile its plaintext")));
     }
-    if keyring.current().is_none() { return Ok(Err(LeaseEnded)) }
-    let header = UnitHeader::fresh(object, seal, layout)?;
+    let Some(initial) = keyring.current() else { return Ok(Err(LeaseEnded)) };
+    let plaintext_digest = digest(plaintext);
+    let header = UnitHeader::derived(initial, object, seal, layout, Some(&plaintext_digest))?;
     let mut sealed = Vec::with_capacity(usize::try_from(header.sealed_length()).unwrap_or(0));
     sealed.extend_from_slice(&header.encode());
     for (chunk, entry) in header.entries.iter().enumerate() {
@@ -335,13 +439,14 @@ pub fn seal(
 /// Seals the plaintext `source` yields, laid out in `layout`'s pages, into `sink`, and returns the SHA-256 digest and
 /// length of the sealed bytes.
 pub fn seal_stream(
-    keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, source: &mut impl Read,
+    keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, source: &mut impl SealSource,
     sink: &mut impl Write,
 ) -> rtdb_blob::error::Result<Result<([u8; 32], u64), LeaseEnded>> {
-    if keyring.current().is_none() { return Ok(Err(LeaseEnded)) }
-    let header = UnitHeader::fresh(object, seal, layout)?;
-    let mut digest = Context::new(&SHA256);
+    let Some(initial) = keyring.current() else { return Ok(Err(LeaseEnded)) };
     let io = |error| Error::io("unit", error);
+    let plaintext_digest = source.plaintext_digest().map_err(io)?;
+    let header = UnitHeader::derived(initial, object, seal, layout, plaintext_digest.as_ref())?;
+    let mut digest = Context::new(&SHA256);
     let encoded = header.encode();
     sink.write_all(&encoded).map_err(io)?;
     digest.update(&encoded);
@@ -548,5 +653,29 @@ mod tests {
         let name = object("~objects/a/5");
         assert!(UnitHeader::fresh(&name, SEAL, &PageLayout::fixed(MAX_PAGES * FIXED_PAGE_BYTES)).is_ok());
         assert!(matches!(UnitHeader::fresh(&name, SEAL, &PageLayout::fixed(MAX_PAGES * FIXED_PAGE_BYTES + 1)), Err(Error::Task(_))));
+    }
+
+    #[test]
+    fn unit_sealing_is_deterministic_across_memory_and_stream_and_distinct_across_inputs() {
+        let keys = keyring();
+        let name = object("~objects/det/0");
+        let other = object("~objects/det/1");
+        let body = plaintext(FIXED_PAGE_BYTES as usize + 17);
+        let mut altered = body.clone();
+        altered[0] ^= 1;
+        let layout = PageLayout::fixed(body.len() as u64);
+
+        let first = seal(&keys, SEAL, &name, &layout, &body).unwrap().unwrap();
+        let second = seal(&keys, SEAL, &name, &layout, &body).unwrap().unwrap();
+        assert_eq!(first, second, "identical unit seals produce byte-identical output");
+
+        let mut streamed = Vec::new();
+        seal_stream(&keys, SEAL, &name, &layout, &mut &body[..], &mut streamed).unwrap().unwrap();
+        assert_eq!(&first[..], &streamed[..], "in-memory and streamed seals derive the same salt");
+
+        let diff_body = seal(&keys, SEAL, &name, &layout, &altered).unwrap().unwrap();
+        let diff_object = seal(&keys, SEAL, &other, &layout, &body).unwrap().unwrap();
+        assert_ne!(UnitHeader::parse(&name, &first).unwrap().salt, UnitHeader::parse(&name, &diff_body).unwrap().salt);
+        assert_ne!(UnitHeader::parse(&name, &first).unwrap().salt, UnitHeader::parse(&other, &diff_object).unwrap().salt);
     }
 }

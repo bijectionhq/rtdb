@@ -2454,7 +2454,14 @@ mod tests {
             self.inner.put(key, stored).await?;
             Ok(rtdb_unit_store::StoredUnit { sha256, length: bytes.len() as u64, sealed: None })
         }
-        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
+            let path = source.to_path_buf();
+            let (sha256, length) = tokio::task::spawn_blocking(move || rtdb_store::file_sha256(&path))
+                .await
+                .map_err(|error| rtdb_blob::error::Error::Task(error.to_string()))??;
+            self.put_file(name.key(), source).await?;
+            Ok(rtdb_unit_store::StoredUnit { sha256, length, sealed: None })
+        }
     }
 
     impl ReservedReads for Sealing {}

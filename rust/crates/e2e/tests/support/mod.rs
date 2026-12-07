@@ -438,7 +438,7 @@ impl Cell {
                 rtdb_host::node_assembly::default_artefact_kinds(rtdb_host::node_assembly::SearchFileFormat::default()),
             )?,
             read_cache: None,
-            plaintext_cache: None,
+            plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
             lineage_secrets,
             erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,

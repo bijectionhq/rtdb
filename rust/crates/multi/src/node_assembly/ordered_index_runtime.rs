@@ -19,7 +19,9 @@ impl DecodeScheduler for TokioDecode {
     fn decode(&self, work: DecodeWork) -> DecodeWork {
         match Handle::try_current() {
             Ok(runtime) if runtime.runtime_flavor() == RuntimeFlavor::MultiThread => {
-                let task = AbortOnDropHandle::new(runtime.spawn(IoRegion::inherit_reading(work)));
+                let task = AbortOnDropHandle::new(runtime.spawn(
+                    rtdb_unit_store::delivery::PlaintextView::inherit(IoRegion::inherit_reading(work)),
+                ));
                 Box::pin(async move {
                     task.await.map_err(|error| Anomaly::fault(
                         "rtdb.ordered-index/format", format!("Ordered index page decode task failed: {error}"),

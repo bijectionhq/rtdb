@@ -2,7 +2,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_metrics::Registry;
 use rtdb_value::error::Result;
-use rtdb_unit_store::disk_cache::DiskCache;
+use rtdb_read_tiers::DiskCache;
 
 use crate::config::NodeConfiguration;
 

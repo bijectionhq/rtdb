@@ -14,7 +14,11 @@ macro_rules! writer_case_helpers {
         /// The units `cell`'s store holds that `before` did not, opened through the domain's keyrings.
         pub(super) async fn opened_since(cell: &Cell, before: &std::collections::BTreeSet<String>) -> Vec<(String, bytes::Bytes)> {
             let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
-            let units = rtdb_unit_store::unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
+            let units = rtdb_unit_store::unit_store::UnitStore::open(
+                Arc::clone(&raw),
+                Arc::clone(&cell.keyrings),
+                rtdb_unit_store::unit_store::PlaintextTier::Off,
+            ).unwrap();
             let mut opened = Vec::new();
             for name in unit_names(cell).await.difference(before) {
                 let key = rtdb_blob::key::ObjectKey::new(name.clone()).unwrap();

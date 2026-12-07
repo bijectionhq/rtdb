@@ -1007,7 +1007,7 @@ async fn a_unit_copied_to_another_name_does_not_open() {
     writer.apply_transaction(&put(1, 1, "bound to its name")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
-    let units = rtdb_unit_store::unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
+    let units = rtdb_unit_store::unit_store::UnitStore::open(Arc::clone(&raw), Arc::clone(&cell.keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
     let name = unit_names(&cell).await.into_iter().find(|name| name.starts_with("~objects/")).expect("a data unit");
     let (original, copy) = (rtdb_blob::key::ObjectKey::new(name).unwrap(),
         rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(11).simple())).unwrap());
@@ -2903,8 +2903,11 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
     let unit = files.iter().find(|file| rtdb_unit_store::unit_name::is_unit(file)).expect("the flush sealed a data unit").clone();
     let copy = Arc::new(MemoryStore::default());
     copy.put(&unit, cell.store.read_object(&unit, ObjectRead::Whole).await.unwrap()).await.unwrap();
-    let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_unit_store::ObjectStore>,
-        Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))));
+    let opened = || UnitStore::open(
+        Arc::clone(&copy) as Arc<dyn rtdb_unit_store::ObjectStore>,
+        Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))),
+        rtdb_unit_store::unit_store::PlaintextTier::Off,
+    ).unwrap();
     assert!(opened().read_object(&unit, ObjectRead::Whole).await.is_ok(), "the copy opens while its object is live");
     let records = rtdb_blob::key::ObjectKey::new(format!("collection/retired/{}", DATABASE.simple())).unwrap();
 
@@ -2940,15 +2943,18 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     let lineage = UnitHeader::parse(&unit, &cell.store.read_object(&unit, ObjectRead::Whole).await.unwrap()).unwrap().seal.lineage;
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
     let keys = Arc::new(PublicationKeys::new(Arc::clone(&keyrings), lineage));
-    let sealing = UnitStore::new(Arc::clone(&raw), Arc::clone(&keyrings))
+    let sealing = UnitStore::open(Arc::clone(&raw), Arc::clone(&keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap()
         .sealing(Arc::clone(&keys), rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&raw), DATABASE, Some(0)));
     let orphan = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(orphan.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
     keys.publish().await.unwrap();
     let copy = Arc::new(MemoryStore::default());
     copy.put(&orphan, cell.store.read_object(&orphan, ObjectRead::Whole).await.unwrap()).await.unwrap();
-    let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_unit_store::ObjectStore>,
-        Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))));
+    let opened = || UnitStore::open(
+        Arc::clone(&copy) as Arc<dyn rtdb_unit_store::ObjectStore>,
+        Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))),
+        rtdb_unit_store::unit_store::PlaintextTier::Off,
+    ).unwrap();
     assert!(opened().read_object(&orphan, ObjectRead::Whole).await.is_ok());
     failing.store(true, Ordering::SeqCst);
     assert!(Reclamation::over(cell.passes.storage()).collect_db(&cell.logs.observer(DATABASE)).await.is_err(), "the pass fails once the key home refuses its punctures");
@@ -2980,8 +2986,11 @@ async fn deleting_an_object_that_shares_a_reachable_objects_keyring_entry_does_n
     rtdb_unit_store::upload_tags::tag(cell.store.as_ref(), DATABASE, 0, &orphan).await.unwrap();
     let copy = Arc::new(MemoryStore::default());
     copy.put(&unit, sealed).await.unwrap();
-    let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_unit_store::ObjectStore>,
-        Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()))));
+    let opened = || UnitStore::open(
+        Arc::clone(&copy) as Arc<dyn rtdb_unit_store::ObjectStore>,
+        Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()))),
+        rtdb_unit_store::unit_store::PlaintextTier::Off,
+    ).unwrap();
 
     Reclamation::over(cell.passes.storage()).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(cell.store.read_object(&orphan, ObjectRead::Whole).await.is_err(), "the orphan goes");
@@ -3408,7 +3417,7 @@ fn owed(obligations: &[rtdb_store::directory::obligations::Obligation], reason: 
 #[tokio::test]
 async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_keyrings_retirement_on_another() {
     use rtdb_unit_store::keyrings::L_KEY;
-    use rtdb_unit_store::{plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig}, unit_store::UnitStore};
+    use rtdb_unit_store::{plaintext_cache::{PageLock, PlaintextCacheConfig, PlaintextTier}, unit_store::UnitStore};
     struct Granted;
     impl PageLock for Granted {
         fn lock(&self, _: &[u8]) -> std::io::Result<()> { Ok(()) }
@@ -3424,14 +3433,13 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
     let clock = Arc::new(rtdb_testkit::keyrings::ManualClock::default());
     let keyrings = Arc::new(UnitKeyrings::with_clock(Arc::clone(cell.keyrings.lineages()), clock.clone()));
     let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
-    let cache = PlaintextCache::enable(&config, rtdb_budget::memory::MemoryBudget::new(1 << 20), Arc::new(Granted)).unwrap()
-        .expect("the lock is granted");
-    let node_b = UnitStore::new(Arc::clone(&raw), keyrings).with_plaintext_cache(Arc::clone(&cache));
+    let tier = PlaintextTier::On { config, budget: rtdb_budget::memory::MemoryBudget::new(1 << 20), page_lock: Arc::new(Granted) };
+    let node_b = UnitStore::open(Arc::clone(&raw), keyrings, tier).unwrap();
     let rings = unit_rings(&cell).await;
     let (unit, ring) = rings.iter().find(|(name, _)| name.starts_with("~objects/")).expect("the flush sealed a data unit");
     let unit = rtdb_blob::key::ObjectKey::new(unit.clone()).unwrap();
     node_b.read_object(&unit, ObjectRead::Whole).await.unwrap();
-    assert!(cache.resident_bytes() > 0, "node B caches the plaintext under its lease of the keyring");
+    assert!(node_b.plaintext_resident_bytes() > 0, "node B caches the plaintext under its lease of the keyring");
 
     cell.keyrings.retire(*ring).await.unwrap();
     assert!(node_b.read_object(&unit, ObjectRead::Whole).await.is_ok(), "within its lease node B still serves what it cached");
@@ -3623,7 +3631,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
     let secrets = [(DATABASE, [1; 32]), (OTHER, [2; 32])];
     let cell = Cell::with_lineage_secrets(Arc::new(Lineages(secrets.into())));
     let store: Arc<dyn rtdb_unit_store::ObjectStore> =
-        Arc::new(rtdb_unit_store::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings)));
+        Arc::new(rtdb_unit_store::unit_store::UnitStore::open(cell.store.clone(), Arc::clone(&cell.keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap());
     let mut reached = Vec::new();
     let mut tops = Vec::new();
     for (db_id, secret) in secrets {
