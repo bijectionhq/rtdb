@@ -43,6 +43,7 @@ use super::*;
 use rtdb_value::position::Version;
 
 /// What the pipeline asks the driver to do with one request.
+#[derive(Debug)]
 pub enum Decision {
     /// Reply now: a replayed receipt for an acknowledged key, or a validation answered at the
     /// durable head. Nothing is appended.
@@ -1433,5 +1434,13 @@ mod reclaim_tests {
         pipeline.acknowledge(2).unwrap();
         assert_eq!(pipeline.durable().head().meta.census_fold().moment_time(), Timestamp(5_000));
         assert_eq!(pipeline.meta().census_fold().moment_time(), Timestamp(5_000));
+    }
+
+    #[test]
+    fn decision_implements_debug() {
+        let decision = Decision::NeedReads(BTreeSet::new());
+        assert!(format!("{decision:?}").contains("NeedReads"));
+        let err: Result<Decision> = Err(Anomaly::incorrect("rtdb.test/debug", "refused"));
+        assert_eq!(err.unwrap_err().code, "rtdb.test/debug");
     }
 }
