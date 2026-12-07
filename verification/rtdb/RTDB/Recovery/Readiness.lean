@@ -77,4 +77,28 @@ theorem activated_writer_uses_replayed_image
   obtain ⟨rfl, leading, sealed⟩ := (readiness_honest state.cut head target linearizable writer sealedMine).1 served ready
   exact ⟨leading, sealed, installed.1, installed.2⟩
 
+/-- SHARD-v1 F1 (engine audit A49): `head` is the log head's frontier, `stream.version(head)`. Against the log head
+`headLsn` under the aligned map `version = lsn + offset`, readiness reads the head as its version. -/
+def readinessAtLogHead (cut headLsn offset : Nat) (linearizable : Bool) (sealedMine : Option Nat)
+    (target : Nat) (writer : Bool) : Verdict :=
+  readiness cut (headLsn + offset) linearizable sealedMine target writer
+
+/-- With `d = 0` the existing statement is the instance. -/
+theorem readiness_at_offset_zero_is_the_existing_statement (cut head : Nat) (linearizable : Bool)
+    (sealedMine : Option Nat) (target : Nat) (writer : Bool) :
+    readinessAtLogHead cut head 0 linearizable sealedMine target writer =
+      readiness cut head linearizable sealedMine target writer := rfl
+
+/-- Under `d > 0` a linearizable reader at the head's frontier is fresh, and passing the raw log head regresses it. -/
+theorem a_reader_at_the_head_frontier_is_fresh (head offset : Nat) (positive : 0 < offset) :
+    readinessAtLogHead (head + offset) head offset true none (head + offset) false = .fresh (head + offset) ∧
+      readiness (head + offset) head true none (head + offset) false = .regressed := by
+  constructor
+  · unfold readinessAtLogHead readiness
+    rw [if_neg (fun held => Nat.lt_irrefl _ held.2), if_neg (fun held => Bool.false_ne_true held.1),
+      if_pos ⟨rfl, rfl⟩]
+  · have below : head < head + offset := by omega
+    unfold readiness
+    rw [if_pos ⟨rfl, below⟩]
+
 end RTDB.Recovery.Readiness

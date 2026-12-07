@@ -1,7 +1,35 @@
-use crate::{ack::may_acknowledge, admission_bounds::fold_matches, ready::{Readiness, readiness}};
+use crate::{ack::may_acknowledge, admission_bounds::fold_matches, ready::{Readiness, aligned_version, expected_readiness, expected_readiness_at_log_head, readiness}};
 use vstd::prelude::*;
 
 verus! {
+
+/// With `d = 0` the head's frontier is the head, so the existing statement is the instance.
+pub proof fn readiness_at_offset_zero_is_the_existing_statement(
+    cut: u64, head: u64, linearizable: bool, sealed_mine: Option<u64>, target: u64, writer: bool,
+)
+    ensures expected_readiness_at_log_head(cut, head, 0, linearizable, sealed_mine, target, writer)
+        == expected_readiness(cut, head, linearizable, sealed_mine, target, writer),
+{
+}
+
+/// Under `d > 0` a linearizable reader at the head's frontier is fresh.
+pub proof fn a_reader_at_the_head_frontier_is_fresh(head: u64, offset: u64)
+    requires 0 < offset, head + offset <= u64::MAX,
+    ensures expected_readiness_at_log_head(aligned_version(head, offset), head, offset, true, None, aligned_version(head, offset), false)
+        == Readiness::Fresh(aligned_version(head, offset)),
+{
+}
+
+/// Passing the raw log head under `d > 0` regresses the same reader.
+pub fn the_raw_log_head_regresses_a_fresh_reader(head: u64, offset: u64)
+    requires 0 < offset, head + offset <= u64::MAX,
+{
+    let frontier = head + offset;
+    let verdict = readiness(frontier, frontier, true, None, frontier, false);
+    assert(verdict == Readiness::Fresh(frontier));
+    let raw = readiness(frontier, head, true, None, frontier, false);
+    assert(raw is Regressed);
+}
 
 pub fn admit_requires_fold(announced: &[u8; 32], decoded: &[u8; 32])
     requires announced@ != decoded@,

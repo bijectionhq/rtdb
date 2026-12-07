@@ -19,6 +19,9 @@
     "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
     "proof::laws::acknowledged_head_cannot_prove_regression": "verification/verus/fold/laws.rs",
     "proof::laws::admit_requires_fold": "verification/verus/fold/laws.rs",
+    "proof::laws::readiness_at_offset_zero_is_the_existing_statement": "verification/verus/fold/laws.rs",
+    "proof::laws::a_reader_at_the_head_frontier_is_fresh": "verification/verus/fold/laws.rs",
+    "proof::laws::the_raw_log_head_regresses_a_fresh_reader": "verification/verus/fold/laws.rs",
     "proof::laws::readiness_has_no_grant": "verification/verus/fold/laws.rs",
     "proof::laws::sealed_but_unapplied_is_never_writable": "verification/verus/fold/laws.rs",
     "proof::laws::unapplied_record_cannot_be_acknowledged": "verification/verus/fold/laws.rs",
@@ -34,6 +37,23 @@
     "proof::select::eligible_position": "rust/crates/fold-core/src/select.rs"
   },
   "controls": {
+    "readiness_reads_the_raw_log_head": {
+      "defect": "Readiness compares a reader's version with the head's log position under a nonzero offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ready.rs",
+          "find": "    expected_readiness(cut, aligned_version(head_lsn, offset), linearizable, sealed_mine, target, writer)\n",
+          "replace": "    expected_readiness(cut, head_lsn, linearizable, sealed_mine, target, writer)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/laws.rs",
+          "function": "a_reader_at_the_head_frontier_is_fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "skip_fold_check": {
       "defect": "The first differing digest byte is treated as a match.",
       "mutate": [

@@ -13,19 +13,21 @@ pub enum Readiness {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+/// `cut` is a reader's version and `head_frontier` is the log head's frontier, `stream.version(head)`, never the
+/// head's log position (engine audit A49), so `Regressed`, `Fresh` and `Replaying` compare versions only.
 pub open spec fn expected_readiness(
     cut: u64,
-    head: u64,
+    head_frontier: u64,
     linearizable: bool,
     sealed_mine: Option<u64>,
     target: u64,
     writer: bool,
 ) -> Readiness {
-    if linearizable && head < cut {
+    if linearizable && head_frontier < cut {
         Readiness::Regressed
     } else if writer && sealed_mine == Some(cut) {
         Readiness::Writable(cut)
-    } else if linearizable && cut == head {
+    } else if linearizable && cut == head_frontier {
         Readiness::Fresh(cut)
     } else if cut < target {
         Readiness::Replaying { cut, target }
@@ -33,8 +35,27 @@ pub open spec fn expected_readiness(
         Readiness::AtCut(cut)
     }
 }
+
+/// The aligned stream map's version of a log position: `stream.version(lsn) = lsn + offset`.
+pub open spec fn aligned_version(lsn: u64, offset: u64) -> u64 {
+    (lsn + offset) as u64
 }
 
+/// The readiness against the log head `head_lsn` under the aligned map: the head enters as its frontier.
+pub open spec fn expected_readiness_at_log_head(
+    cut: u64,
+    head_lsn: u64,
+    offset: u64,
+    linearizable: bool,
+    sealed_mine: Option<u64>,
+    target: u64,
+    writer: bool,
+) -> Readiness {
+    expected_readiness(cut, aligned_version(head_lsn, offset), linearizable, sealed_mine, target, writer)
+}
+}
+
+/// `head` is the log head's frontier, `stream.version(head)`: whoever wires this passes the version, never the Lsn.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == expected_readiness(cut, head, linearizable, sealed_mine, target, writer),
 ))]
