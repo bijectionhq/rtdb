@@ -49,13 +49,6 @@ fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp) ->
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref())
 }
 
-pub fn require_custody(head: &CapturedHead, evidence: bool) -> Result<()> {
-    if head.has_custody_groups() && !evidence {
-        return Err(protected_read_required());
-    }
-    Ok(())
-}
-
 /// The bytes reading a hold's publication row may take.
 const PUBLICATION_READ_BYTES: u64 = 1 << 20;
 
@@ -70,10 +63,6 @@ async fn scoped_hold_publication(
     };
     let reads = storage.point_histories(head, at, [(table.clone(), hold.publication.iid)], PUBLICATION_READ_BYTES).await?;
     Ok(scoped_publication_version(hold, reads.point(table, hold.publication.iid)?, at.system_time, visibility, labels).cloned())
-}
-
-fn protected_read_required() -> Anomaly {
-    Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "rtdb/scoped-custody", "Protected scoped reads require custody evidence")
 }
 
 #[cfg(test)]

@@ -256,8 +256,7 @@ impl ScanCursor {
 
 pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usize, offset: usize, positions: &[usize]) -> Result<Option<rtdb_query_columnar::BoxBatchCursor>> {
     ScanAdmission::require_table(&execution.context.catalog, scan)?;
-    if projects_archive_history(scan) || execution.context.label_filter(&scan.table.name).is_some()
-        || execution.context.cell_opener(&scan.table.name).is_some() { return Ok(None); }
+    if projects_archive_history(scan) || execution.context.label_filter(&scan.table.name).is_some() { return Ok(None); }
     let Some(output) = AccessPathSelection::ordered(scan, execution, offset..limit, positions).await? else { return Ok(None); };
     let cursor = open_ordered(output, scan, execution, offset..limit, positions)?;
     if let Some(analysis) = &execution.analysis { analysis.record_scan_path(rtdb_plan::ScanPath::Ordered)?; }

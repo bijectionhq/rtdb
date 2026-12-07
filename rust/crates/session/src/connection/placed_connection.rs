@@ -170,10 +170,10 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
             basis.require_applied(database, read.tx_basis())?;
             self.build_query_context(database, &held, read, basis, cut, cancellation)
         };
-        let delivery = |attachment, groups, inflight| {
+        let delivery = |attachment, inflight| {
             Arc::new(crate::serving::HeldQueryDelivery::new(
                 self.runtime_clock(), Arc::clone(self.catalog()), database.to_owned(), attachment,
-                Arc::clone(held.placement_token()), groups, Some(inflight),
+                Arc::clone(held.placement_token()), Some(inflight),
             )) as Arc<dyn rtdb_query::QueryDeliveryGuard>
         };
         crate::open_captured_context(

@@ -41,7 +41,7 @@ impl DatabaseHandle {
 }
 
 fn require_plain_follower(meta: &impl FoldMetaView) -> Result<()> {
-    if meta.has_custody_groups() || meta.has_visibility_history() {
+    if meta.has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
     }
     Ok(())

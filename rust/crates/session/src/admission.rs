@@ -1,9 +1,8 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
-    rtdb_fold_persisted::custody_release::CustodyGroupId,
     rtdb_log::selection::At,
     rtdb_tx::transaction_api::{NativeReceipt, NativeTxStatus, request, workload::{Authority, denied}},
 };
@@ -50,7 +49,6 @@ pub fn admit<'a>(
             Admitted::Labelled(ports, ServingScope {
                 labels: scope.labels().clone(),
                 receipt_namespace: scope.receipt_namespace(),
-                custody_evidence: false,
                 hold: None,
             })
         }
@@ -138,18 +136,18 @@ impl Admitted<'_> {
     }
 
     pub async fn check_query_delivery(
-        &self, basis: Basis, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>,
+        &self, basis: Basis, generation: Option<u64>,
     ) -> Result<()> {
         self.check_still_attached()?;
         if let Self::Workload(..) = self {
             let cut = self.workload_cut().await?;
-            if !groups.is_empty() || basis.database_id() != cut.basis.database_id() || basis > cut.basis {
+            if basis.database_id() != cut.basis.database_id() || basis > cut.basis {
                 return Err(Anomaly::unsupported("rtdb/unsupported", "managed-workload.read-root"));
             }
         }
-        if generation.is_some() || !groups.is_empty() {
+        if generation.is_some() {
             let ports = self.ports();
-            ports.database.serving().query().check_read_delivery(generation, groups, ports.cancellation).await?;
+            ports.database.serving().query().check_read_delivery(generation, ports.cancellation).await?;
         }
         self.check_still_attached()
     }
@@ -178,11 +176,7 @@ impl Admitted<'_> {
             }
             Self::Workload(_, _) => {
                 let (page, cut) = change.poll_workload(feed, ports.node.runtime_clock(), cancellation, || async {
-                    let cut = self.workload_cut().await?;
-                    if cut.custody_groups.is_some() {
-                        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/unavailable", "The Original Changes attachment is unavailable"));
-                    }
-                    Ok(cut)
+                    self.workload_cut().await
                 }, std::convert::identity, interrupted).await?;
                 let now = ports.node.now();
                 let source = QuerySource::new(At::Exactly(cut.basis), Reads::Tables(change.read_tables()));

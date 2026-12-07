@@ -38,7 +38,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
     let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
     let delivery = |attachment: &Arc<Database>| HeldQueryDelivery::new(
         node.runtime_clock(), Arc::clone(node.catalog()), "tenant".into(), Arc::downgrade(attachment),
-        Arc::clone(LocalAttachment::placement_token(attachment.as_ref())), BTreeSet::new(), None,
+        Arc::clone(LocalAttachment::placement_token(attachment.as_ref())), None,
     );
     let under_a = delivery(&produced);
     assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &produced), "the producing attachment delivers while current");

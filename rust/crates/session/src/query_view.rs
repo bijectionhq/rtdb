@@ -1,8 +1,7 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead, EngineParts};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::sharded_read::ShardCuts;
@@ -12,16 +11,13 @@ use rtdb_query::{DatabaseSnapshot, QueryContext};
 use rtdb_fold_persisted::read::partition_share::PartitionShare;
 use {rtdb_value::{instant_text::Instant, error::Result, id::TableRef, timestamp::Timestamp, coord::Cut as Basis}, rtdb_keys::claims::Claim};
 
-use crate::{feeds::CustodyContributors, custody::CustodyScan, HeldQueryRead, ScopedLabels};
+use crate::{HeldQueryRead, ScopedLabels};
 
 /// The head a session capture reads against and the cut it selected there: each of its statements makes its own tables
 /// resident against the head.
 pub struct QueryHead {
     pub head: CapturedHead,
     pub cut: Cut,
-    pub custody_groups: BTreeSet<CustodyGroupId>,
-    /// Set where the head holds custody groups: a context reading `head` installs it to open the sealed rows.
-    pub custody_scan: Option<CustodyScan>,
     pub key_generation: Option<u64>,
     /// Set on a capture of a database written across shards (SHARD-v1 §4): every shard's cut at the read's version,
     /// `head` being the primary part's and `cut` the read's own. `None` at one shard, which reads `head` alone.
@@ -43,13 +39,9 @@ pub struct QueryView {
     pub snapshot: DatabaseRead,
     pub cut: Cut,
     pub claim: Option<Claim>,
-    pub custody_groups: BTreeSet<CustodyGroupId>,
-    pub custody_contributors: Option<CustodyContributors>,
     pub scoped_source_basis: Option<Basis>,
     /// Set on a label-scoped read: the query context drops what the scope cannot read as it scans.
     pub label_filter: Option<ScopedLabels>,
-    /// Set where the cut may hold custody-sealed rows: the query context opens them as it scans.
-    pub custody_scan: Option<CustodyScan>,
     pub key_generation: Option<u64>,
 }
 

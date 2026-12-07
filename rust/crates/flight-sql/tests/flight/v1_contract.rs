@@ -362,7 +362,6 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         async fn check_read_delivery(
             &self,
             generation: Option<u64>,
-            _groups: &std::collections::BTreeSet<[u8; 16]>,
             _cancellation: &tokio_util::sync::CancellationToken,
         ) -> Result<()> {
             let call = self.delivery_calls.fetch_add(1, Ordering::SeqCst) + 1;

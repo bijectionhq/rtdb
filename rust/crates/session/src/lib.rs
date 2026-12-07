@@ -4,7 +4,6 @@ mod admission;
 pub use admission::{Admitted, AdmittedStatus, Ports, admit, check_attachment};
 
 pub mod connection;
-pub mod custody;
 pub mod cut;
 pub mod feeds;
 pub mod serving;

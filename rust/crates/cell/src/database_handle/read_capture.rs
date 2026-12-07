@@ -91,16 +91,6 @@ impl CapturedHead {
         self.0.meta.has_visibility_history()
     }
 
-    pub fn has_custody_groups(&self) -> bool {
-        self.0.meta.has_custody_groups()
-    }
-
-    pub fn feeds_custody_tables(&self, tables: &BTreeSet<TableRef>) -> bool {
-        let meta = &self.0.meta;
-        meta.has_custody_groups() && (tables.is_empty()
-            || tables.iter().any(|table| meta.has_custody_relation(table, &self.0.snapshot.addresses())))
-    }
-
     pub async fn read(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
         read(&self.0, cut, tables).await
     }

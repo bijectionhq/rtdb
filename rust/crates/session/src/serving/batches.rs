@@ -107,7 +107,7 @@ mod tests {
         let database_id = head.cut().basis.database_id();
         let cap = storage.projected(&head, &memory, &labels,
             Cut { basis: Basis::new(database_id, 2), system_time: Timestamp(20) }).await.unwrap();
-        let scope = ServingScope { labels, receipt_namespace: [0; 32], custody_evidence: true, hold: None };
+        let scope = ServingScope { labels, receipt_namespace: [0; 32], hold: None };
         let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None };
         let request = Changes {
             tables: BTreeSet::new(), after: Some(cap), until: None,

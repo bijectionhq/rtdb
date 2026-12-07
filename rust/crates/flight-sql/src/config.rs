@@ -2,11 +2,10 @@ use std::{net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::node_runtime::Database;
-use std::collections::BTreeSet;
 
 use rtdb_cell::database_handle::{read_progress::InflightBasis, read_tokens::ReadTokens};
 use rtdb_session::{QueryView, cut::QuerySource, serving::Attachment};
-use {rtdb_value::timestamp::Timestamp, rtdb_fold_persisted::custody_release::CustodyGroupId};
+use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
 use rtdb_session::QueryFiles;
 use rtdb_value::error::{Anomaly, Result};
@@ -36,7 +35,7 @@ pub trait ExactReplicaRead: Send + Sync {
     async fn open(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryView>;
 
     async fn check_read_delivery(
-        &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
+        &self, generation: Option<u64>, cancellation: &CancellationToken,
     ) -> Result<()>;
 
     async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()>;
@@ -53,9 +52,9 @@ impl ExactReplicaRead for Attachment {
     }
 
     async fn check_read_delivery(
-        &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
+        &self, generation: Option<u64>, cancellation: &CancellationToken,
     ) -> Result<()> {
-        self.query().check_read_delivery(generation, groups, cancellation).await
+        self.query().check_read_delivery(generation, cancellation).await
     }
 
     async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {

@@ -5,7 +5,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::scoped_hold::ScopedHold;
-use rtdb_cell::database_handle::visibility::{check_hold, event_visible, label_columns, open_hold, require_custody};
+use rtdb_cell::database_handle::visibility::{check_hold, event_visible, label_columns, open_hold};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_query::LabelFilter;
 use {
@@ -42,7 +42,6 @@ pub struct ScopedQuery {
 pub struct ServingScope {
     pub labels: LabelScope,
     pub receipt_namespace: [u8; 32],
-    pub custody_evidence: bool,
     pub hold: Option<[u8; 16]>,
 }
 
@@ -58,7 +57,6 @@ impl ServingScope {
     pub async fn query(
         &self, head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, source: QuerySource, now: Timestamp,
     ) -> Result<(ScopedQuery, Basis)> {
-        require_custody(head, self.custody_evidence)?;
         let raw = match source.at {
             At::Latest | At::Linearizable => head.cut(),
             At::AtLeast(projected) => {
@@ -177,11 +175,9 @@ impl ServingScope {
         };
         Ok(ChangePage {
             restored: bound.restored,
-            scoped_custody: Some((head.cut().basis, BTreeSet::new())),
             groups,
             through: Basis::new(projected_head.database_id(), through),
             complete: !more && until.is_none_or(|until| until <= projected_head.position()),
-            custody_groups: BTreeSet::new(),
             key_generation: source.generation,
         })
     }

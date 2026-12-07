@@ -1,8 +1,7 @@
-use std::{collections::BTreeSet, sync::{Arc, Weak}};
+use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use rtdb_cell::{LocalCatalog, PlacementToken};
-use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::time::Instant;
@@ -18,7 +17,6 @@ pub struct HeldQueryDelivery<A: ServingAttachment> {
     attachment: Weak<A>,
     /// The placement the producing attachment continued.
     token: Arc<PlacementToken>,
-    groups: BTreeSet<CustodyGroupId>,
     /// What the read delivers under, where it holds a snapshot of rows.
     inflight: Option<InflightBasis>,
 }
@@ -30,14 +28,13 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
         name: String,
         attachment: Weak<A>,
         token: Arc<PlacementToken>,
-        groups: BTreeSet<CustodyGroupId>,
         inflight: Option<InflightBasis>,
     ) -> Self {
-        Self { clock, catalog, name, attachment, token, groups, inflight }
+        Self { clock, catalog, name, attachment, token, inflight }
     }
 
     /// The attachment that delivers: the producing one while it is current, or the one a reopen replaced it with in
-    /// the same placement, waited for up to [`REOPEN_WAIT`]. A roll changes neither masking nor custody, which
+    /// the same placement, waited for up to [`REOPEN_WAIT`]. A roll does not change masking, which
     /// production bound; any other attachment, or none, is refused.
     pub async fn delivering(&self) -> Result<Arc<A>> {
         if let Some(attachment) = self.attachment.upgrade()
@@ -64,7 +61,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let query = attachment.serving().query();
-        query.check_read_delivery(None, &self.groups, cancellation).await?;
+        query.check_read_delivery(None, cancellation).await?;
         if let Some(basis) = &self.inflight { query.check_erased_since(basis, cancellation).await?; }
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
@@ -73,7 +70,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let query = attachment.serving().query();
-        let permit = query.release_read(None, &self.groups, cancellation).await?;
+        let permit = query.release_read(None, cancellation).await?;
         if let Some(basis) = &self.inflight { query.check_erased_since(basis, cancellation).await?; }
         self.catalog.with_current_attachment(&attachment, || Ok(permit))
     }

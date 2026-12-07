@@ -2,7 +2,6 @@ use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use {rtdb_value::coord::TimedCut as Cut, rtdb_log::applied_cut::RestoreMark};
-use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
@@ -30,11 +29,8 @@ fn history_event_time_uses_the_projected_timestamp() {
     assert_eq!(history_event_time(&field, &batch, 1, "UTC").unwrap(), Timestamp(7));
 }
 
-pub type CustodyContributors = BTreeSet<(CustodyGroupId, [u8; 32])>;
-
 pub struct WorkloadReadCut {
     pub basis: Basis,
-    pub custody_groups: Option<BTreeSet<CustodyGroupId>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -132,11 +128,9 @@ pub struct ChangePage {
     /// The restore the page's cursor crosses, reported ahead of every group: every batch after its time up to its
     /// record reads as never written. A cursor at its position reads on without a rebuild.
     pub restored: Option<RestoreMark>,
-    pub scoped_custody: Option<(Basis, CustodyContributors)>,
     pub groups: Vec<ChangeGroup>,
     pub through: Basis,
     pub complete: bool,
-    pub custody_groups: BTreeSet<CustodyGroupId>,
     pub key_generation: Option<u64>,
 }
 
@@ -314,11 +308,9 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<
     };
     Ok(ChangePage {
         restored: bound.restored,
-        scoped_custody: None,
         groups: page,
         through: Basis::new(database_id, through),
         complete: next.is_none() && until.is_none_or(|until| until <= head),
-        custody_groups: BTreeSet::new(),
         key_generation: source.generation,
     })
 }

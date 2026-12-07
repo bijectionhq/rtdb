@@ -4,7 +4,7 @@ use {
     rtdb_keys::claims::{Claim, ClaimEvidence},
 };
 
-/// A database's paging and custody evidence, bound to its token authority.
+/// A database's paging and claim evidence, bound to its token authority.
 #[derive(Clone)]
 pub struct ReadTokens(TokenAuthority);
 
@@ -25,10 +25,6 @@ impl ReadTokens {
 
     pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {
         self.0.issuer().await?.seal_scoped_claim(basis, scope).await
-    }
-
-    pub fn custody_keys(&self) -> super::custody_reads::CustodyReadKeys {
-        self.0.custody_vault().into()
     }
 
     pub async fn issuer(&self) -> Result<ReadTokenIssuer> {

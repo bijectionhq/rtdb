@@ -148,11 +148,9 @@ pub async fn merged_change_page(streams: &[StreamFeed<'_>], request: &Changes) -
     };
     Ok(ChangePage {
         restored: bound.restored,
-        scoped_custody: None,
         groups: page,
         through: Basis::new(database_id, through),
         complete: next.is_none() && until.is_none_or(|until| until <= head),
-        custody_groups: BTreeSet::new(),
         key_generation: home.source.generation,
     })
 }

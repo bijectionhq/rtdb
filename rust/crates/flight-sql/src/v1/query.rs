@@ -1,6 +1,6 @@
 use rtdb_auth::GrantKind;
 use rtdb_native_api::{error, tokens::cursor_expired, transact::require_main_source};
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
@@ -18,7 +18,6 @@ use rtdb_session::{cut::{QuerySource, Reads}, query_arguments::{QueryArguments, 
 use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
 #[cfg(test)]
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use {rtdb_value::{labels::LabelScope, timestamp::Timestamp, coord::Cut as Basis}, rtdb_log::selection::At, rtdb_keys::claims::ClaimEvidence};
 use sha2::{Digest, Sha256};
 use tonic::{Response, Status};
@@ -109,7 +108,6 @@ struct OpenedQuery {
     page: PageToken,
     limit: u64,
     trailer: proto::QueryTrailer,
-    custody_groups: BTreeSet<CustodyGroupId>,
     key_generation: Option<u64>,
     scoped_hold_until: Option<Timestamp>,
     exact_read: Option<Arc<super::exact_read::ExactRead>>,
@@ -143,7 +141,7 @@ impl Service {
         request: proto::QueryRequest,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let (opened, first) = self.open_first_batch(&call, request).await.map_err(|status| call.error(status))?;
-        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, custody_groups, key_generation, scoped_hold_until, exact_read, inflight } = opened;
+        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, key_generation, scoped_hold_until, exact_read, inflight } = opened;
         let memory = match &target {
             QueryTarget::Catalog(_) => call.memory().clone(),
             QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
@@ -157,7 +155,7 @@ impl Service {
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(error::map_status)?;
             let schema_frame = wire::schema_data(&schema, &memory).map_err(error::map_status)?;
-            service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref(), inflight.as_ref()).await?;
+            service.check_target_delivery(&call, &target, page.basis, key_generation, exact_read.as_deref(), inflight.as_ref()).await?;
             service.check_hold_deadline(scoped_hold_until)?;
             call.handoff(initial, cutoff).map_err(error::map_status)?;
             yield schema_frame;
@@ -194,7 +192,7 @@ impl Service {
                 for item in data {
                     if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
                     let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
-                    service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref(), inflight.as_ref()).await?;
+                    service.check_target_delivery(&call, &target, page.basis, key_generation, exact_read.as_deref(), inflight.as_ref()).await?;
                     service.check_hold_deadline(scoped_hold_until)?;
                     call.handoff(grant, cutoff).map_err(error::map_status)?;
                     yield item;
@@ -209,7 +207,7 @@ impl Service {
             if skip != 0 { Err(cursor_expired())?; }
             if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
             let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
-            service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref(), inflight.as_ref()).await?;
+            service.check_target_delivery(&call, &target, page.basis, key_generation, exact_read.as_deref(), inflight.as_ref()).await?;
             service.check_hold_deadline(scoped_hold_until)?;
             call.handoff(grant, cutoff).map_err(error::map_status)?;
             yield trailer(trailer_msg);
@@ -257,11 +255,11 @@ impl Service {
 
     async fn check_target_delivery(
         &self, call: &Call, target: &QueryTarget, basis: Basis, generation: Option<u64>,
-        groups: &BTreeSet<CustodyGroupId>, read: Option<&super::exact_read::ExactRead>, inflight: Option<&InflightBasis>,
+        read: Option<&super::exact_read::ExactRead>, inflight: Option<&InflightBasis>,
     ) -> Result<(), Status> {
         match target {
             QueryTarget::Catalog(database) => {
-                self.check_scoped_query_delivery(call, database, basis, generation, groups, read).await?;
+                self.check_scoped_query_delivery(call, database, basis, generation, read).await?;
                 if let Some(inflight) = inflight {
                     database.serving().query().check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
                 }
@@ -269,7 +267,7 @@ impl Service {
             }
             QueryTarget::ExactReplica(replica) => {
                 self.check_target_attachment(call, target)?;
-                replica.read.check_read_delivery(generation, groups, &call.cancellation).await.map_err(error::anomaly)?;
+                replica.read.check_read_delivery(generation, &call.cancellation).await.map_err(error::anomaly)?;
                 if let Some(inflight) = inflight {
                     replica.read.check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
                 }
@@ -292,7 +290,7 @@ impl Service {
 
     async fn check_scoped_query_delivery(
         &self, call: &Call, database: &Arc<Database>, basis: Basis, generation: Option<u64>,
-        groups: &BTreeSet<CustodyGroupId>, read: Option<&super::exact_read::ExactRead>,
+        read: Option<&super::exact_read::ExactRead>,
     ) -> Result<(), Status> {
         if let Some(read) = read {
             read.check()?;
@@ -304,15 +302,15 @@ impl Service {
             }
             return Err(error::unsupported(super::exact_read::FEATURE));
         }
-        self.check_query_delivery(call, database, basis, generation, groups).await
+        self.check_query_delivery(call, database, basis, generation).await
     }
 
-    pub(super) async fn check_query_delivery(&self, call: &Call, database: &Arc<Database>, basis: Basis, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>) -> Result<(), Status> {
+    pub(super) async fn check_query_delivery(&self, call: &Call, database: &Arc<Database>, basis: Basis, generation: Option<u64>) -> Result<(), Status> {
         #[cfg(feature = "multi")]
         if let Some(route) = self.follower() {
             return route.reader.check_delivery(basis, self.0.node.now(), &call.cancellation).await.map_err(error::anomaly);
         }
-        self.admit_attached(call, database, Verb::Query)?.check_query_delivery(basis, generation, groups)
+        self.admit_attached(call, database, Verb::Query)?.check_query_delivery(basis, generation)
             .await.map_err(error::anomaly)
     }
 
@@ -388,7 +386,7 @@ impl Service {
             Arc::clone(&replica.memory), clock, &call.cancellation,
         ).and_then(|read| read.with_wire_cut(cut, clock.into())).map_err(error::anomaly)?
             .with_query_cpu(replica.cpu.as_ref())
-            .with_scoped_rows(&call.database, view.label_filter.as_ref(), view.custody_scan.as_ref())
+            .with_scoped_rows(&call.database, view.label_filter.as_ref())
             .map_err(error::anomaly)?;
         let parameters = request.params_ipc.map(|bytes| {
             QueryArguments::from_ipc(Buffer::from(call.retain_request_bytes(bytes)), context.memory()).map_err(error::anomaly)
@@ -411,7 +409,6 @@ impl Service {
             page,
             limit,
             trailer,
-            custody_groups: view.custody_groups,
             key_generation: view.key_generation,
             scoped_hold_until: None,
             exact_read: None,
@@ -516,7 +513,6 @@ impl Service {
             return Err(error::unsupported(super::APPLIED_POSITION));
         }
         if let Some(scope) = admitted.scope_mut() {
-            scope.custody_evidence = false;
             scope.hold = scoped_hold.as_ref().map(|hold| hold.id);
         }
         let authority = if request.track || request.page.is_some() || request.observe_receiver_clock {
@@ -563,7 +559,7 @@ impl Service {
             None => (None, None),
         };
         let mut shared_plans = None;
-        let (context, page, cut, scoped_claim, custody_groups, key_generation, custody_contributors, scoped_source_basis, follower_evidence, inflight) = if let Some(read) = &exact_read {
+        let (context, page, cut, scoped_claim, key_generation, scoped_source_basis, follower_evidence, inflight) = if let Some(read) = &exact_read {
             let (at, _, offset) = applied_at(selection, continuation, read.time)?;
             let At::Exactly(basis) = at else {
                 return Err(error::unsupported(super::exact_read::FEATURE));
@@ -571,7 +567,7 @@ impl Service {
             let context = read.page_context(basis, request.track, &call.cancellation)?;
             let page = PageToken { basis, clock: read.time, offset, request: request_hash };
             let progress = request.observe_applied_position.then(|| (basis.position(), read.assignment.clone()));
-            (context, page, read.time, None, BTreeSet::new(), None, None, None, progress, None)
+            (context, page, read.time, None, None, None, progress, None)
         } else {
             let now = self.0.node.now();
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
@@ -595,15 +591,10 @@ impl Service {
                 }.map_err(error::anomaly)?;
                 (context, clock)
             };
-            let context = context.with_scoped_rows(&call.database, view.label_filter.as_ref(), view.custody_scan.as_ref()).map_err(error::anomaly)?;
+            let context = context.with_scoped_rows(&call.database, view.label_filter.as_ref()).map_err(error::anomaly)?;
             let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
-            (context, page, cut, view.claim, view.custody_groups, view.key_generation, view.custody_contributors, view.scoped_source_basis, follower, Some(inflight))
+            (context, page, cut, view.claim, view.key_generation, view.scoped_source_basis, follower, Some(inflight))
         };
-        if request.require_clear_rank_input && (
-            !custody_groups.is_empty() || !custody_contributors.as_ref().is_some_and(BTreeSet::is_empty)
-        ) {
-            return Err(error::unsupported(super::CLEAR_RANK_INPUT));
-        }
         let parameters = request.params_ipc.map(|bytes| {
             QueryArguments::from_ipc(Buffer::from(call.retain_request_bytes(bytes)), context.memory()).map_err(error::anomaly)
         }).transpose()?;
@@ -646,7 +637,7 @@ impl Service {
             ranked_ivf: None,
         };
         let labels = admitted.scope().map(|scope| scope.labels.clone());
-        Ok(OpenedQuery { cursor, target: QueryTarget::Catalog(database), issuer, labels, page, limit, trailer, custody_groups, key_generation, scoped_hold_until: scoped_hold.map(|hold| hold.expires_at), exact_read, inflight })
+        Ok(OpenedQuery { cursor, target: QueryTarget::Catalog(database), issuer, labels, page, limit, trailer, key_generation, scoped_hold_until: scoped_hold.map(|hold| hold.expires_at), exact_read, inflight })
     }
 }
 
@@ -750,7 +741,7 @@ mod tests {
             let view = rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot());
             let context = StatementRead::from_view(
                 "xtdb", &QueryFiles::from(rtdb_cell::database_handle::read_files::DatabaseFiles::from(storage)), Some(view.into()), memory, Timestamp(3), &CancellationToken::new(),
-            ).unwrap().with_scoped_rows("xtdb", labels, None).unwrap();
+            ).unwrap().with_scoped_rows("xtdb", labels).unwrap();
             let prepared = prepare_read("SELECT _id FROM docs ORDER BY _id", &context, &[], None).unwrap();
             let (mut cursor, _) = context.execute_query(&prepared, None, false).await.unwrap();
             let mut ids = Vec::new();

@@ -30,7 +30,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the Multi feed reads and unmasks each page on its selected head": "(?s)impl FeedPort<'_>\\s*\\{(?:(?!\\n\\}).)*?request\\.poll_attachment\\(self\\.0\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.0\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\|\\s*async move\\s*\\{\\s*let head = self\\.0\\.current_head\\(\\)\\.await\\?;\\s*let mut page = change_page\\(self\\.0\\.change_source\\(&head\\),\\s*request\\)\\.await\\?;\\s*if let Some\\(scan\\) = CustodyScan::at\\(&head,\\s*self\\.0\\.tokens\\.custody_keys\\(\\)\\)\\s*\\{\\s*scan\\.open_changes\\(&mut page\\)\\.await\\?;",
+        "the Multi feed reads each page on its selected head": "(?s)impl FeedPort<'_>\\s*\\{(?:(?!\\n\\}).)*?request\\.poll_attachment\\(self\\.0\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.0\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\|\\s*async move\\s*\\{\\s*let head = self\\.0\\.current_head\\(\\)\\.await\\?;\\s*change_page\\(self\\.0\\.change_source\\(&head\\),\\s*request\\)\\.await",
         "the Multi change source retains its head argument": "fn change_source[^\\n]*-> ChangeSource<'a> \\{\\s*ChangeSource \\{ head, storage: &self\\.storage,"
       }
     },
@@ -73,7 +73,7 @@
       "require": {
         "the unscoped feed opens its read context and reconfirms the attachment before reading": "(?s)Self::Unscoped\\(_\\) => \\{\\s*let context = cancellation\\.run_until_cancelled\\(\\s*ports\\.node\\.wire_query_context\\(database\\.name\\(\\), ports\\.principal, false, cancellation\\),\\s*\\)\\.await\\.ok_or_else\\(interrupted\\)\\?\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*feed\\.changes_with_delivery\\(change, context, cancellation\\)\\.await",
         "workload cut validates the same attachment and assignment before and after the ordered read": "(?s)pub async fn workload_cut\\(&self\\) -> Result<WorkloadReadCut> \\{.*?self\\.check_still_attached\\(\\)\\?;\\s*let grant = grant\\.grant\\(\\);\\s*let \\(authority, point, expires_at\\) = grant\\.assignment\\(ports\\.database\\.name\\(\\), ports\\.database\\.database_id\\(\\), ports\\.node\\.now\\(\\)\\)\\?;\\s*let cut = ports\\.database\\.serving\\(\\)\\.write\\(\\)\\.read_workload_cut\\(\\s*point, grant\\.receipt_namespace\\(\\), expires_at, authority, ports\\.cancellation,\\s*\\)\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*Ok\\(cut\\)",
-        "the workload feed re-admits before polling and opens the delivery view at the returned cut": "(?s)let \\(page, cut\\) = change\\.poll_workload\\(feed, ports\\.node\\.runtime_clock\\(\\), cancellation, \\|\\| async \\{\\s*let cut = self\\.workload_cut\\(\\)\\.await\\?;\\s*if cut\\.custody_groups\\.is_some\\(\\) \\{.*?\\}\\s*Ok\\(cut\\)\\s*\\}.*?let source = QuerySource::new\\(At::Exactly\\(cut\\.basis\\), Reads::Tables\\(change\\.read_tables\\(\\)\\)\\);\\s*let view = database\\.serving\\(\\)\\.query\\(\\)\\.query_workload_root\\(source, cut, now, cancellation\\)\\.await\\?"
+        "the workload feed re-admits before polling and opens the delivery view at the returned cut": "(?s)let \\(page, cut\\) = change\\.poll_workload\\(feed, ports\\.node\\.runtime_clock\\(\\), cancellation, \\|\\| async \\{\\s*self\\.workload_cut\\(\\)\\.await\\s*\\}.*?let source = QuerySource::new\\(At::Exactly\\(cut\\.basis\\), Reads::Tables\\(change\\.read_tables\\(\\)\\)\\);\\s*let view = database\\.serving\\(\\)\\.query\\(\\)\\.query_workload_root\\(source, cut, now, cancellation\\)\\.await\\?"
       }
     }
   ]

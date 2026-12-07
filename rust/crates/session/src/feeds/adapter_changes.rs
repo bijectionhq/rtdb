@@ -132,7 +132,7 @@ pub async fn read_adapter_changes_from_floor(
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
     let erasures = RangeErasures::new(head, table);
-    let withheld = scope.is_some() && head.has_custody_groups();
+    let withheld = false;
     for (lo, hi) in ranges {
         let held = set.range(table, lo, hi.as_deref().unwrap_or_default())?;
         let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();

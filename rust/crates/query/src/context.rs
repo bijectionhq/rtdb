@@ -683,7 +683,6 @@ pub struct QueryContext {
     plaintext: Option<Arc<PlaintextView>>,
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
     label_filter: Option<Arc<crate::LabelFilter>>,
-    cell_opener: Option<Arc<dyn crate::CellOpener>>,
 }
 
 fn default_server_identity() -> rtdb_expr::ServerIdentity {
@@ -740,7 +739,7 @@ impl QueryContext {
         let timezone = timezone.into();
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
         let statement_instant = rtdb_expr::StatementInstant::observed_instant(current_time, None);
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, label_filter: None, cell_opener: None }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, label_filter: None }))
     }
 
     pub fn with_session_env(mut self: Arc<Self>, session_env: Arc<rtdb_expr::SessionEnv>) -> Arc<Self> {
@@ -841,16 +840,6 @@ impl QueryContext {
     pub fn with_label_filter(mut self: Arc<Self>, filter: crate::LabelFilter) -> Arc<Self> {
         Arc::make_mut(&mut self).label_filter = Some(Arc::new(filter));
         self
-    }
-    /// Scans opened from this context pass each row version of `opener`'s governed tables through it before yielding it.
-    pub fn with_cell_opener(mut self: Arc<Self>, opener: Arc<dyn crate::CellOpener>) -> Arc<Self> {
-        Arc::make_mut(&mut self).cell_opener = Some(opener);
-        self
-    }
-    /// The opener governing `table`, with the columns beyond the scan's own that it needs.
-    /// Whether or not one governs `table`, the scan drops the protected versions of the custody groups its read revoked.
-    pub(crate) fn cell_opener(&self, table: &QualifiedTable) -> Option<(Vec<String>, Arc<dyn crate::CellOpener>)> {
-        crate::cell_opener::revoked_custody(&self.catalog, table, self.cell_opener.clone())
     }
     pub(crate) fn label_filter(&self, table: &QualifiedTable) -> Option<(&str, &Arc<crate::LabelFilter>)> {
         let filter = self.label_filter.as_ref()?;

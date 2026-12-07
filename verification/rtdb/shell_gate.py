@@ -1432,9 +1432,9 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("terminal-split", law, original, (replacement,))
 
     def test_feed_rejects_a_page_from_another_head(self):
-        read = "let mut page = change_page(self.0.change_source(&head), request).await?;"
+        read = "change_page(self.0.change_source(&head), request).await"
         self.check_rejected_replacements(
-            "change-feed", "the Multi feed reads and unmasks each page on its selected head",
+            "change-feed", "the Multi feed reads each page on its selected head",
             read, (read.replace("&head", "&other_head"),),
         )
 
@@ -1495,7 +1495,7 @@ class ShellTests(unittest.TestCase):
     def test_replica_delivery_has_no_default(self):
         required = (
             "async fn check_read_delivery(\n"
-            "        &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,\n"
+            "        &self, generation: Option<u64>, cancellation: &CancellationToken,\n"
             "    ) -> Result<()>;"
         )
         self.check_rejected_replacements(
@@ -1507,14 +1507,14 @@ class ShellTests(unittest.TestCase):
     def test_replica_delivery_must_use_the_query_port(self):
         self.check_rejected_replacements(
             "view-cache", "the replica attachment forwards delivery to the query port",
-            "self.query().check_read_delivery(generation, groups, cancellation).await", ("Ok(())",),
+            "self.query().check_read_delivery(generation, cancellation).await", ("Ok(())",),
             control_id="view-cache/replica-delivery-forwards-to-query-port",
         )
 
-    def test_protected_delivery_checks_groups_before_releasing_plaintext(self):
+    def test_read_delivery_enters_writer_gate_before_releasing_plaintext(self):
         self.check_rejected_replacements(
-            "view-cache", "protected delivery checks each custody group against the attachment before releasing the guarded plaintext",
-            "self.0.tokens.custody_keys().check_delivery(&head, groups).await?;", ("",),
+            "view-cache", "read delivery enters the writer gate before releasing guarded plaintext",
+            "let admitted = self.0.writer_gate.enter()?;", ("let admitted = None;",),
         )
 
     def test_retained_replay_rejects_decoding_past_the_selected_end(self):

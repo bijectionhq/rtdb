@@ -14,7 +14,6 @@ use std::sync::{Arc, Weak};
 use async_trait::async_trait;
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_cell::database_handle::read_progress::InflightBasis;
-use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_sql::PreparedDml;
 use rtdb_tx::{scheduled_operation::{ScheduledOperation, ScheduledWrite}, resolution::{ResolvedWrite, ShardBase}, values::TxOp};
@@ -67,7 +66,6 @@ pub struct PlacedBatchRead {
 
 pub struct PlacedWrite<A: PlacedWriteHost> {
     attachment: Weak<A>,
-    groups: BTreeSet<CustodyGroupId>,
     staged: Staged<A>,
 }
 
@@ -111,8 +109,8 @@ impl Across {
 pub async fn open_placed_write<A: PlacedWriteHost>(database: &Arc<A>, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken) -> Result<OpenWrite<PlacedWrite<A>>> {
     let driver = database.serving();
     let options = SubmitOptions { user_metadata: None, ..options };
-    let (staged, groups) = open_batch(database.as_ref(), driver, options, now, cancellation).await?;
-    Ok(OpenWrite::new(PlacedWrite { attachment: Arc::downgrade(database), groups, staged }))
+    let staged = open_batch(database.as_ref(), driver, options, now, cancellation).await?;
+    Ok(OpenWrite::new(PlacedWrite { attachment: Arc::downgrade(database), staged }))
 }
 
 #[async_trait]
@@ -132,7 +130,7 @@ impl<A: PlacedWriteHost> OpenWriteBackend for PlacedWrite<A> {
     fn capture(&self, timezone: String) -> Result<QueryBasis<QueryCapture<A, QueryHead>>> {
         let PlacedBatchRead { read, inflight, current_time, claim_reads } = A::batch_read(&self.staged.batch)?;
         let capture = TransactionCapture {
-            attachment: self.attachment.clone(), read, inflight, groups: self.groups.clone(), current_time, claim_reads,
+            attachment: self.attachment.clone(), read, inflight, current_time, claim_reads,
         };
         Ok(QueryBasis {
             snapshot: rtdb_value::position::TimeBasis::default(), current_time: capture.current_time.into(),
@@ -185,7 +183,7 @@ struct FreshRead<'a, A, F> {
 #[async_trait]
 impl<A: PlacedWriteHost, F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for FreshRead<'_, A, F> {
     async fn resolve(&mut self) -> Result<ClaimedWrite> {
-        let (mut staged, _) = open_batch(self.database.as_ref(), self.driver, self.options.clone(), (self.now)(), self.cancellation).await?;
+        let mut staged = open_batch(self.database.as_ref(), self.driver, self.options.clone(), (self.now)(), self.cancellation).await?;
         for operation in self.operations {
             apply_staged(self.database.as_ref(), &mut staged, ScheduledOperation::from(operation.clone())).await?;
         }
@@ -197,24 +195,21 @@ impl<A: PlacedWriteHost, F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for 
 /// reads as one.
 async fn open_batch<A: PlacedWriteHost>(
     database: &A, driver: &Attachment, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken,
-) -> Result<(Staged<A>, BTreeSet<CustodyGroupId>)> {
+) -> Result<Staged<A>> {
     let view = driver.query().open(QuerySource::new(At::Linearizable, Reads::Unknown), false, now, cancellation).await?;
-    if view.custody_scan.is_some() {
-        return Err(Anomaly::unsupported("rtdb.multi/session-custody", "A session write cannot resolve against custody-sealed rows"));
-    }
     let across = view.snapshot.shard_parts().is_some()
         .then(|| Across { view: view.snapshot.clone(), places: Some(BTreeSet::new()) });
-    let (batch, groups) = batch_at(database, view, now, options)?;
-    Ok((Staged { batch, across }, groups))
+    let batch = batch_at(database, view, now, options)?;
+    Ok(Staged { batch, across })
 }
 
 /// The batch resolving against `view`'s read: at one shard against it, and across shards against every part of it as
 /// one read.
-fn batch_at<A: PlacedWriteHost>(database: &A, view: QueryView, now: Timestamp, options: SubmitOptions) -> Result<(A::Batch, BTreeSet<CustodyGroupId>)> {
+fn batch_at<A: PlacedWriteHost>(database: &A, view: QueryView, now: Timestamp, options: SubmitOptions) -> Result<A::Batch> {
     if let Some(shards) = view.snapshot.shard_base() {
-        return Ok((database.open_across(shards, now, options)?, view.custody_groups));
+        return database.open_across(shards, now, options);
     }
-    Ok((database.open_batch(view.snapshot, now, options)?, view.custody_groups))
+    database.open_batch(view.snapshot, now, options)
 }
 
 /// Applies `operation` to the write's batch; across shards, once the places it names are added to the write's.

@@ -105,21 +105,15 @@ impl WritePort<'_> {
     pub async fn read_workload_cut(
         &self, point: &Point, namespace: [u8; 32], expires_at: Timestamp, granted: &Authority, cancellation: &CancellationToken,
     ) -> Result<WorkloadReadCut> {
-        let (operation, custody_groups) = match granted {
-            Authority::ReadRoot { fence, writer } => (
-                Operation::ReadRoot { fence: fence.clone(), writer: writer.clone() }, None,
-            ),
-            Authority::ReadCustody { fence, writer, groups } => (
-                Operation::ReadCustody { fence: fence.clone(), writer: writer.clone(), groups: groups.clone() },
-                Some(groups.iter().copied().collect()),
-            ),
+        let operation = match granted {
+            Authority::ReadRoot { fence, writer } => Operation::ReadRoot { fence: fence.clone(), writer: writer.clone() },
             _ => return Err(denied()),
         };
         let request = managed_workload::Request::new(point.clone(), namespace, expires_at, operation);
         let managed_workload::Reply::ReadCut(cut) = self.managed_workload(request, cancellation).await? else {
             return Err(denied());
         };
-        Ok(WorkloadReadCut { basis: cut.basis, custody_groups })
+        Ok(WorkloadReadCut { basis: cut.basis })
     }
 
     pub async fn appointment_ready(&self, appointment: &AppointmentAccess) -> Result<bool> {

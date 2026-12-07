@@ -18,7 +18,6 @@ use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, maintenance::
 use rtdb_cell::database_handle::{read_capture::CapturedHead, sharded_read, transaction::OrderedTransaction};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
@@ -31,7 +30,7 @@ use work_gate::WriterWorkGate;
 
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_cell::AdapterLifecycle;
-use crate::{Adapter, custody::CustodyScan, QueryHead, QueryView, ServingScope, cut::{self, QuerySource}};
+use crate::{Adapter, QueryHead, QueryView, ServingScope, cut::{self, QuerySource}};
 
 
 pub struct Attachment {
@@ -104,13 +103,12 @@ impl MultiFollower {
             cancellation.run_until_cancelled(async {
                 let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
                 let (head, selection) = self.select(&source, now).await?;
-                let custody_scan = CustodyScan::at(&head, self.serving.tokens.custody_keys());
                 Ok(match selection {
                     Selection::Head(cut) =>
-                        QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None, shards: None },
+                        QueryHead { head, cut, key_generation: None, shards: None },
                     Selection::Shards(cuts) => QueryHead {
                         head: cuts.primary().map_or(head, |part| part.head.clone()), cut: cuts.cut,
-                        custody_groups: BTreeSet::new(), custody_scan, key_generation: None, shards: Some(Arc::new(cuts)),
+                        key_generation: None, shards: Some(Arc::new(cuts)),
                     },
                 })
             }).await.ok_or_else(interrupted)?
@@ -128,9 +126,9 @@ impl MultiFollower {
                     Selection::Shards(cuts) => (cuts.read(&cut::tables(&head, &source.reads, &self.serving.memory)?).await?, cuts.cut),
                 };
                 Ok(QueryView {
-                    snapshot, cut: selected, claim: None, custody_groups: BTreeSet::new(),
-                    custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
-                    custody_scan: CustodyScan::at(&head, self.serving.tokens.custody_keys()), key_generation: None,
+                    snapshot, cut: selected, claim: None,
+                    scoped_source_basis: None, label_filter: None,
+                    key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -193,7 +191,6 @@ enum Selection {
 /// Passive value: what an unscoped read's gates admitted against one head.
 struct AdmittedRead {
     selected: Cut,
-    custody_scan: Option<CustodyScan>,
 }
 
 impl Attachment {
@@ -305,7 +302,7 @@ impl Attachment {
     async fn admit_read(&self, head: &CapturedHead, source: &QuerySource) -> Result<AdmittedRead> {
         let selected = rtdb_cell::database_handle::read_capture::resolve(head, &self.storage, source.at).await?;
         cut::require_erasures_masked(head, selected, &source.reads, &self.memory).await?;
-        Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head, self.tokens.custody_keys()) })
+        Ok(AdmittedRead { selected })
     }
 
     async fn open_query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
@@ -314,11 +311,10 @@ impl Attachment {
                 if let Some(head) = self.open_sharded_head(at).await? {
                     return Ok(head);
                 }
-                let (head, AdmittedRead { selected, custody_scan }) =
+                let (head, AdmittedRead { selected }) =
                     self.admitted_reply(&QuerySource::new(at, cut::Reads::Unknown)).await?;
                 Ok(QueryHead {
-                    head: head.as_ref().clone(), cut: selected, custody_groups: BTreeSet::new(),
-                    custody_scan, key_generation: None, shards: None,
+                    head: head.as_ref().clone(), cut: selected, key_generation: None, shards: None,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -350,11 +346,10 @@ impl Attachment {
         let tables = cut::tables(&home, &source.reads, &self.memory)?;
         cuts.require_erasures_masked(&tables).await?;
         let snapshot = cuts.read(&tables).await?;
-        let custody_scan = CustodyScan::at(&home, self.tokens.custody_keys());
         drop(home);
         Ok(Some(QueryView {
-            snapshot, cut: cuts.cut, claim: self.view_claim(cuts.cut, track).await?, custody_groups: BTreeSet::new(),
-            custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan,
+            snapshot, cut: cuts.cut, claim: self.view_claim(cuts.cut, track).await?,
+            scoped_source_basis: None, label_filter: None,
             key_generation: None,
         }))
     }
@@ -376,11 +371,10 @@ impl Attachment {
         let home = self.sharded_home(at).await?;
         let cuts = sharded_read::select(&reads, &reads.every_shard(), &self.storage, at).await?;
         cuts.require_erasures_masked(&cut::tables(&home, &cut::Reads::Unknown, &self.memory)?).await?;
-        let custody_scan = CustodyScan::at(&home, self.tokens.custody_keys());
         let head = cuts.primary().map_or_else(|| home.as_ref().clone(), |part| part.head.clone());
         drop(home);
         Ok(Some(QueryHead {
-            head, cut: cuts.cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None,
+            head, cut: cuts.cut, key_generation: None,
             shards: Some(Arc::new(cuts)),
         }))
     }
@@ -400,13 +394,13 @@ impl Attachment {
     }
 
     async fn open_admitted(&self, reply: Arc<CapturedHead>, admitted: AdmittedRead, source: &QuerySource, track: bool) -> Result<QueryView> {
-        let AdmittedRead { selected, custody_scan } = admitted;
+        let AdmittedRead { selected } = admitted;
         let snapshot = cut::read(&reply, selected, &source.reads, &self.memory).await?;
         drop(reply);
         let claim = self.view_claim(selected, track).await?;
         Ok(QueryView {
-            snapshot, cut: selected, claim, custody_groups: BTreeSet::new(),
-            custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan,
+            snapshot, cut: selected, claim,
+            scoped_source_basis: None, label_filter: None,
             key_generation: None,
         })
     }
@@ -499,8 +493,8 @@ impl QueryPort<'_> {
         self.0.open_query_head(at, now, cancellation).await
     }
 
-    pub async fn check_read_delivery(&self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
-        self.release_read(None, groups, cancellation).await.map(drop)
+    pub async fn check_read_delivery(&self, _generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
+        self.release_read(None, cancellation).await.map(drop)
     }
 
     pub async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {
@@ -511,15 +505,11 @@ impl QueryPort<'_> {
     }
 
     pub async fn release_read(
-        &self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
+        &self, _generation: Option<u64>, cancellation: &CancellationToken,
     ) -> Result<Option<rtdb_keys::plaintext_delivery::ReleasePermit>> {
         cancellation.run_until_cancelled(async {
             let admitted = self.0.writer_gate.enter()?;
             let started = self.0.runtime_now();
-            if !groups.is_empty() {
-                let head = self.0.current_head().await?;
-                self.0.tokens.custody_keys().check_delivery(&head, groups).await?;
-            }
             Ok(admitted.map(|hold| rtdb_cell::database_handle::delivery::release_permit(started, hold, self.0.clock)))
         }).await.ok_or_else(interrupted)?
     }
@@ -553,11 +543,7 @@ impl FeedPort<'_> {
             }
             request.poll_attachment(self.0.watch_applied(), || self.0.runtime_now(), cancellation, interrupted, || async move {
                 let head = self.0.current_head().await?;
-                let mut page = change_page(self.0.change_source(&head), request).await?;
-                if let Some(scan) = CustodyScan::at(&head, self.0.tokens.custody_keys()) {
-                    scan.open_changes(&mut page).await?;
-                }
-                Ok(page)
+                change_page(self.0.change_source(&head), request).await
             }).await
         }).await
     }
@@ -572,11 +558,7 @@ impl FeedPort<'_> {
         let streams: Vec<StreamFeed<'_>> = heads.iter()
             .map(|(born, head)| StreamFeed { source: self.0.change_source(head), born: *born, complete: fresh.version.0 })
             .collect();
-        let mut page = merged_change_page(&streams, request).await?;
-        if let Some(scan) = heads.first().and_then(|(_, home)| CustodyScan::at(home, self.0.tokens.custody_keys())) {
-            scan.open_changes(&mut page).await?;
-        }
-        Ok(page)
+        merged_change_page(&streams, request).await
     }
 
     pub async fn changes_with_delivery(
@@ -704,10 +686,7 @@ impl QueryPort<'_> {
                     snapshot,
                     cut: selected,
                     claim: None,
-                    custody_groups: cut.custody_groups.clone().unwrap_or_default(),
-                    custody_contributors: Some(BTreeSet::new()),
                     scoped_source_basis: None, label_filter: None,
-                    custody_scan: CustodyScan::at(&head, self.0.tokens.custody_keys()),
                     key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
@@ -726,9 +705,7 @@ impl FeedPort<'_> {
         self.0.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.0.current_head().await?;
-                if head.has_label_history() || cut.database_id() != self.0.database_id
-                    || head.feeds_custody_tables(&request.tables)
-                {
+                if head.has_label_history() || cut.database_id() != self.0.database_id {
                     return Err(workload_denied());
                 }
                 if request.after.is_some_and(|after| after.position() > cut.position()) {
@@ -883,9 +860,8 @@ impl QueryPort<'_> {
                             };
                             return Ok(QueryView {
                                 snapshot: view.snapshot, cut: view.cut, claim,
-                                custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
                                 scoped_source_basis: Some(raw), label_filter: Some(view.labels),
-                                custody_scan: None, key_generation: None,
+                                key_generation: None,
                             });
                         }
                         Err(error) if error.is(AnomalyKind::BasisAhead) && self.0.runtime_now() < deadline => {
@@ -926,11 +902,7 @@ impl FeedPort<'_> {
             let request = &request;
             request.poll_attachment(self.0.watch_applied(), || self.0.runtime_now(), cancellation, interrupted, || async move {
                 let head = self.0.current_head().await?;
-                let mut page = scope.changes(self.0.change_source(&head), request).await?;
-                if let Some(scan) = CustodyScan::at(&head, self.0.tokens.custody_keys()) {
-                    scan.open_changes(&mut page).await?;
-                }
-                Ok(page)
+                scope.changes(self.0.change_source(&head), request).await
             }).await
         }).await
     }
@@ -1044,14 +1016,13 @@ mod tests {
         cell.create(id).await;
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory))
             .with_writer_gate();
-        let groups = BTreeSet::new();
         let cancellation = CancellationToken::new();
-        let permit = writer.query().release_read(None, &groups, &cancellation).await.unwrap().unwrap();
+        let permit = writer.query().release_read(None, &cancellation).await.unwrap().unwrap();
 
         let drain = writer.drain_writer();
         tokio::pin!(drain);
         assert!(futures::poll!(drain.as_mut()).is_pending());
-        assert!(matches!(writer.query().release_read(None, &groups, &cancellation).await,
+        assert!(matches!(writer.query().release_read(None, &cancellation).await,
             Err(error) if error.code == "rtdb.multi/owned-writer-closing"));
 
         drop(permit);
@@ -1064,17 +1035,16 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
-        let groups = BTreeSet::new();
         let cancellation = CancellationToken::new();
-        assert!(writer.query().release_read(None, &groups, &cancellation).await.unwrap().is_none());
+        assert!(writer.query().release_read(None, &cancellation).await.unwrap().is_none());
 
         let gate = Arc::new(WriterWorkGate::default());
         let writer = Attachment { writer_gate: WriterGate::Shared(Arc::clone(&gate)), ..writer };
         assert!(writer.drain_writer().await.is_err());
-        assert!(writer.query().release_read(None, &groups, &cancellation).await.unwrap().is_some());
+        assert!(writer.query().release_read(None, &cancellation).await.unwrap().is_some());
 
         gate.close();
-        assert!(matches!(writer.query().release_read(None, &groups, &cancellation).await,
+        assert!(matches!(writer.query().release_read(None, &cancellation).await,
             Err(error) if error.code == "rtdb.multi/owned-writer-closing"));
     }
 
@@ -1356,7 +1326,7 @@ mod tests {
         };
         let scope = ServingScope {
             labels: LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) },
-            receipt_namespace: [7; 32], custody_evidence: false, hold: None,
+            receipt_namespace: [7; 32], hold: None,
         };
         let receipt = driver.write().transact_scoped(labelled(2, 1, 1).into(), scope.clone(), &cancel).await.unwrap();
         assert_eq!(receipt.outcome, Outcome::Then);
@@ -1634,20 +1604,10 @@ mod tests {
         JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls))
     }
 
-    async fn fixture_custody_vault(cell: &TestCell, attachment: &Attachment) -> rtdb_unit_store::crypt::CustodyVault {
-        cell.storage().reader_database(Uuid::from_bytes(attachment.database_id())).await.unwrap().token_authority().custody_vault()
-    }
-
     async fn notes_tainted(writer: &Attachment) -> bool {
         writer.handle.coalesced_head().await.unwrap();
         let reply = writer.maintenance().applied_head().await.unwrap();
         reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
-    }
-
-    async fn notes_revoked(writer: &Attachment) -> bool {
-        writer.handle.coalesced_head().await.unwrap();
-        let reply = writer.maintenance().applied_head().await.unwrap();
-        reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().revoked().contains(&true)
     }
 
     /// Runs, in this process, every compaction the writer's newest root offers, which includes the erasure rewrite.
@@ -1878,139 +1838,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_fork_child_reads_its_row_of_a_group_its_parent_revoked_after_the_fork_as_absent_with_or_without_opening_it() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        cell.create(parent_id).await;
-        let parent = Attachment::new(DatabaseHandle::open(cell.writer(parent_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
-        let cancellation = CancellationToken::new();
-        let group = [5; 16];
-        fixture_custody_vault(&cell, &parent).await.create(group).await.unwrap();
-        parent.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
-        parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
-        let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-        let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
-        let mut protected = note(3, 1, "revoked");
-        let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
-        rows[0].custody_group = Some(group);
-        rows[0].protected_columns = vec!["secret".into()];
-        rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
-        child.write().transact(protected.into(), &cancellation).await.unwrap();
-
-        let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory(group).unwrap().sha256;
-        parent.handle.transact(single(4, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
-        cell.past_lease();
-        let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        let installed = view.custody_scan.clone().expect("the child holds custody groups");
-        let mut read = titles(view, &cell).await;
-        read.sort_by_key(|title| format!("{title:?}"));
-        assert_eq!(read, vec![Value::Utf8("kept".into())], "without an opener");
-
-        let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot.into_engine_read()], Arc::clone(&cell.buffers), rtdb_query::open_source))]), false).unwrap();
-        let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
-        let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &cancellation).unwrap();
-        let context = installed.install("xtdb", context).unwrap();
-        let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
-        let mut opened = 0;
-        while let Some(result) = rows.next_batch().await.unwrap() { opened += result.batch().num_rows(); }
-        assert_eq!(opened, 1, "through the opener, the revoked row is dropped rather than refused");
-    }
-
-    #[tokio::test]
-    async fn a_fork_childs_mirror_reads_its_row_of_a_group_its_parent_revoked_after_the_mirror_as_absent() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        cell.create(parent_id).await;
-        let parent = Attachment::new(DatabaseHandle::open(cell.writer(parent_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
-        let cancellation = CancellationToken::new();
-        let group = [5; 16];
-        fixture_custody_vault(&cell, &parent).await.create(group).await.unwrap();
-        parent.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
-        parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
-        let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-        let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
-        let mut protected = note(3, 1, "revoked");
-        let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
-        rows[0].custody_group = Some(group);
-        rows[0].protected_columns = vec!["secret".into()];
-        rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
-        let written = child.write().transact(protected.into(), &cancellation).await.unwrap().basis;
-        let mirrored = child.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
-        let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
-        assert!(titles(view, &cell).await.contains(&Value::Utf8("revoked".into())));
-
-        let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory(group).unwrap().sha256;
-        parent.handle.transact(single(4, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
-        cell.past_lease();
-        assert!(child.handle.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's revocation counts as masking past the mirror");
-        let view = child.query().open(notes_at(At::Exactly(written)), false, Timestamp(10), &cancellation).await.unwrap();
-        assert_eq!(titles(view, &cell).await, vec![Value::Utf8("kept".into())]);
-    }
-
-    #[tokio::test]
-    async fn a_fork_child_reads_a_row_of_a_group_its_parent_revoked_before_the_fork_as_absent_without_opening_it() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        cell.create(parent_id).await;
-        let parent = Attachment::new(DatabaseHandle::open(cell.writer(parent_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
-        let cancellation = CancellationToken::new();
-        let group = [5; 16];
-        fixture_custody_vault(&cell, &parent).await.create(group).await.unwrap();
-        parent.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
-        let mut protected = note(2, 1, "revoked");
-        let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
-        rows[0].custody_group = Some(group);
-        rows[0].protected_columns = vec!["secret".into()];
-        rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
-        parent.write().transact(protected.into(), &cancellation).await.unwrap();
-        parent.write().transact(note(3, 2, "kept").into(), &cancellation).await.unwrap();
-        let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory(group).unwrap().sha256;
-        parent.handle.transact(single(4, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
-        let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-        let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
-        let own = child.write().transact(note(5, 3, "own").into(), &cancellation).await.unwrap().basis;
-
-        for reply in both_heads(&child, At::Exactly(own)).await {
-            let view = child.open_view(reply, &notes_at(At::Exactly(own)), false).await.unwrap();
-            let mut read = titles(view, &cell).await;
-            read.sort_by_key(|title| format!("{title:?}"));
-            assert_eq!(read, vec![Value::Utf8("kept".into()), Value::Utf8("own".into())]);
-        }
-    }
-
-    #[tokio::test]
-    async fn a_read_below_a_revocation_its_files_are_not_yet_rewritten_for_is_served_with_the_row_absent() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        cell.create(id).await;
-        let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
-        let cancellation = CancellationToken::new();
-        let group = [5; 16];
-        fixture_custody_vault(&cell, &writer).await.create(group).await.unwrap();
-        writer.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
-        let mut protected = note(2, 1, "revoked");
-        let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
-        rows[0].custody_group = Some(group);
-        rows[0].protected_columns = vec!["secret".into()];
-        rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
-        let written = writer.write().transact(protected.into(), &cancellation).await.unwrap().basis;
-        writer.maintenance().retained_root(None).await.unwrap();
-        let inventory_sha256 = writer.maintenance().applied_head().await.unwrap().meta.custody_inventory(group).unwrap().sha256;
-        writer.handle.transact(single(3, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
-        assert!(notes_revoked(&writer).await, "the revocation tainted the flushed file holding the row");
-
-        let view = writer.query().open(notes_at(At::Exactly(written)), false, Timestamp(10), &cancellation).await.unwrap();
-        assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
-    }
-
-    #[tokio::test]
     async fn a_fork_childs_change_page_shows_no_image_of_a_row_its_parent_erased_after_the_fork() {
         let (cell, clock, parent) = clocked_writer().await;
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
@@ -2061,36 +1888,20 @@ mod tests {
 
     /// A parent and its fork child, whose leases on the parent's masking mark start half a key lease after its leases on
     /// the keys of the rows it inherits: the child reads the rows, then re-reads the parent's mark afresh with a flush.
-    async fn a_child_whose_key_leases_end_before_its_mark_lease(custody: bool)
+    async fn a_child_whose_key_leases_end_before_its_mark_lease()
         -> (TestCell, Attachment, Attachment) {
         use rtdb_unit_store::keyrings::L_KEY;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         cell.create(parent_id).await;
-        let parent = cell.writer(parent_id, 1).await;
-        let parent = Attachment::new(DatabaseHandle::open(if custody { parent.with_row_custody().unwrap() } else { parent }), Arc::clone(&cell.memory));
+        let parent = Attachment::new(DatabaseHandle::open(cell.writer(parent_id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
-        let group = [5; 16];
-        if custody {
-            fixture_custody_vault(&cell, &parent).await.create(group).await.unwrap();
-            parent.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
-        } else {
-            parent.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap();
-        }
+        parent.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap();
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
         parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-        let child = cell.writer(child_id, 1).await;
-        let child = Attachment::new(DatabaseHandle::open(if custody { child.with_row_custody().unwrap() } else { child }), Arc::clone(&cell.memory));
-        if custody {
-            let mut protected = note(3, 1, "revoked");
-            let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
-            rows[0].custody_group = Some(group);
-            rows[0].protected_columns = vec!["secret".into()];
-            rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
-            child.write().transact(protected.into(), &cancellation).await.unwrap();
-        }
+        let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         child.write().transact(note(4, 3, "own").into(), &cancellation).await.unwrap();
         let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(opened_titles(view, &cell).await.unwrap().len(), 3, "the child leases the keys of every row it reads");
@@ -2099,13 +1910,11 @@ mod tests {
         (cell, parent, child)
     }
 
-    /// The titles `view` reads through a buffer pool of its own, opening its sealed rows.
+    /// The titles `view` reads through a buffer pool of its own.
     async fn opened_titles(view: QueryView, cell: &TestCell) -> Result<Vec<Value>> {
-        let installed = view.custody_scan.clone();
         let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot.into_engine_read()], cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source))]), false)?;
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
         let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
-        let context = match installed { Some(scan) => scan.install("xtdb", context)?, None => context };
         let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
         let mut values = Vec::new();
         while let Some(result) = rows.next_batch().await? {
@@ -2121,7 +1930,7 @@ mod tests {
     #[tokio::test]
     async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_a_row_its_parent_erased_and_punctured_as_absent() {
         use rtdb_unit_store::keyrings::L_KEY;
-        let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(false).await;
+        let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease().await;
         let cancellation = CancellationToken::new();
         parent.write().transact(erase_note(5, 1).into(), &cancellation).await.unwrap();
         let outcome = cell.collector().run_erasures(Uuid::from_u128(1)).await.unwrap().into_values().next().unwrap();
@@ -2129,47 +1938,6 @@ mod tests {
         cell.advance_lease(L_KEY / 2);
         let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(opened_titles(view, &cell).await.unwrap(), vec![Value::Utf8("kept".into()), Value::Utf8("own".into())]);
-    }
-
-    #[tokio::test]
-    async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_its_row_of_a_group_its_parent_revoked_as_absent() {
-        use rtdb_unit_store::keyrings::L_KEY;
-        let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
-        let cancellation = CancellationToken::new();
-        let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory([5; 16]).unwrap().sha256;
-        parent.handle.transact(single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 }).into()).await.unwrap();
-        cell.advance_lease(L_KEY / 2);
-        let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        assert_eq!(opened_titles(view, &cell).await.unwrap(), vec![Value::Utf8("kept".into()), Value::Utf8("own".into())]);
-    }
-
-    #[tokio::test]
-    async fn a_read_at_a_cut_before_its_parent_revoked_and_destroyed_a_group_reads_the_groups_rows_as_absent() {
-        use rtdb_unit_store::keyrings::L_KEY;
-        let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
-        let cancellation = CancellationToken::new();
-        let before = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap().cut;
-        let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory([5; 16]).unwrap().sha256;
-        parent.handle.transact(single(5, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 }).into()).await.unwrap();
-        assert!(fixture_custody_vault(&cell, &parent).await.destroyed([5; 16]).await.unwrap(), "the revocation destroyed the key at once");
-        cell.advance_lease(L_KEY / 2);
-        let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
-        for at in [At::Exactly(before.basis), At::AsOf(before.system_time)] {
-            let view = child.query().open(QuerySource::new(at, notes()), false, Timestamp(10), &cancellation).await.unwrap();
-            assert_eq!(opened_titles(view, &cell).await.unwrap(), vec![Value::Utf8("kept".into()), Value::Utf8("own".into())],
-                "a read held at {at:?}, from before the revocation, masks the group's rows rather than erroring");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_childs_row_whose_key_its_parent_destroyed_without_revoking_its_group_still_refuses_unit_unreadable() {
-        use rtdb_unit_store::keyrings::L_KEY;
-        let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
-        let cancellation = CancellationToken::new();
-        fixture_custody_vault(&cell, &parent).await.revoke([5; 16]).await.unwrap();
-        cell.advance_lease(L_KEY / 2);
-        let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        assert_eq!(opened_titles(view, &cell).await.unwrap_err().code, rtdb_fold_persisted::meta::UNIT_UNREADABLE);
     }
 
     /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.
@@ -2231,28 +1999,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn both_heads_read_a_revoked_custody_group_as_revoked_through_a_custody_scan() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        cell.create(id).await;
-        let database = cell.writer(id, 1).await.with_row_custody().unwrap();
-        let group = [5; 16];
-        database.token_authority().custody_vault().create(group).await.unwrap();
-        let writer = Attachment::new(DatabaseHandle::open(database), Arc::clone(&cell.memory));
-        writer.handle.transact(single(1, Op::CreateCustodyGroup { group }).into()).await.unwrap();
-        let written = writer.handle.transact(write(2, "one", None).into()).await.unwrap();
-        let inventory_sha256 = writer.maintenance().applied_head().await.unwrap().meta.custody_inventory(group).unwrap().sha256;
-        writer.handle.transact(single(3, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
-
-        for reply in both_heads(&writer, At::Exactly(written.basis)).await {
-            assert_eq!(reply.require_live_custody_group(group).unwrap_err().code, rtdb_keys::plaintext_delivery::erased_under_view().code);
-            let view = writer.open_view(reply, &notes_at(At::Exactly(written.basis)), false).await.unwrap();
-            assert!(view.custody_scan.is_some());
-            assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
-        }
-    }
-
-    #[tokio::test]
     async fn both_heads_give_a_scoped_read_the_same_label_filter() {
         use rtdb_tx::transact::Declaration;
         use rtdb_fold_persisted::meta::Visibility;
@@ -2273,7 +2019,7 @@ mod tests {
         let raw = writer.write().transact(labelled.into(), &cancel).await.unwrap();
         let scope = ServingScope {
             labels: LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) },
-            receipt_namespace: [7; 32], custody_evidence: false, hold: None,
+            receipt_namespace: [7; 32], hold: None,
         };
 
         let mut filters = Vec::new();

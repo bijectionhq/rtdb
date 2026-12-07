@@ -10,7 +10,7 @@ use rtdb_sql::DeferredStatementSyntax;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, pg::PgType, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{BoundSqlArguments, custody::CustodyScan, connection::{NativeSession, NativeSessionBackend, QueryBasis}, PreparedSql, QueryFiles, QueryHead, ScopedLabels, SharedPlans, StatementOptions, cut};
+use crate::{BoundSqlArguments, connection::{NativeSession, NativeSessionBackend, QueryBasis}, PreparedSql, QueryFiles, QueryHead, ScopedLabels, SharedPlans, StatementOptions, cut};
 
 /// A captured statement basis shared by preparation and execution.
 #[derive(Clone)]
@@ -71,17 +71,16 @@ impl StatementRead {
     }
 
     pub async fn retain_head(
-        database: &str, files: &QueryFiles, mut head: QueryHead, memory: Arc<MemoryBudget>,
+        database: &str, files: &QueryFiles, head: QueryHead, memory: Arc<MemoryBudget>,
         deadline: Instant, cancellation: &CancellationToken,
     ) -> Result<Self> {
-        let custody = head.custody_scan.take();
         let loaded = head.unloaded().await?;
         let snapshot = crate::query_view::engine_snapshot(loaded, files.storage());
         let time = head.cut.system_time;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?
             .with_statement_residency(Arc::new(cut::HeadResidency::new(head, database.to_owned())));
         let read = Self(QueryContext::new(catalog, memory, time, "UTC", QueryOptions::default(), cancellation)?)
-            .with_wire_cut(time, time.into())?.with_scoped_rows(database, None, custody.as_ref())?;
+            .with_wire_cut(time, time.into())?;
         read.0.retain_wire_scope(deadline).await?;
         Ok(read)
     }
@@ -105,16 +104,13 @@ impl StatementRead {
     }
 
     pub fn with_scoped_rows(
-        self, database: &str, labels: Option<&ScopedLabels>, custody: Option<&CustodyScan>,
+        self, database: &str, labels: Option<&ScopedLabels>,
     ) -> Result<Self> {
         let context = match labels {
             Some(labels) => self.0.with_label_filter(labels.filter(database)),
             None => self.0,
         };
-        match custody {
-            Some(scan) => scan.install(database, context).map(Self),
-            None => Ok(Self(context)),
-        }
+        Ok(Self(context))
     }
 
     pub fn check_cancelled(&self) -> Result<()> {
