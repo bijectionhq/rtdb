@@ -1846,7 +1846,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V6: global records stamped at home's version on every shard
 
-- status: todo
+- status: claimed RT-B 2026-12-07T16:00
 - files: `rust/crates/fold-persisted/src/meta/fold_meta.rs` (`FoldMeta::apply_global`, `FoldMeta::lookup_basis`, `FoldMeta::table`), `rust/crates/fold-persisted/src/meta/fold_meta/view.rs` (`definition`, `tables`, `custody_placements`), `rust/crates/fold-persisted/src/meta/fold_meta/custody.rs` (`custody_inventory`), `rust/crates/fold-persisted/src/meta/fold_meta/restore.rs` (`restored_global_replica`), `rust/crates/fold-persisted/src/head.rs` (`HeadState::restored_shard`), `rust/crates/fold-persisted/src/read.rs`, `rust/crates/tx/src/transact/state.rs` and `rust/crates/writer/src/speculation.rs` (`fold_global`), `rust/crates/tx/src/replay.rs` (`Committed::fold_global`, `fold_global_effects`), `rust/crates/writer/src/multi/shard/exact.rs` (`fold_global`, `fold_table_free_meta`), `rust/crates/writer/src/multi/shard/writer.rs` (`ShardWriter::apply_global`).
 - obligation: On a shard other than home, every effect of home's global record at `vg` (definition, catalog change, custody group creation and revocation, a replica restore's catalog change) carries the basis `(db, vg)` and home's time, never the shard's own head, and the shard's own cut is unchanged by the fold. Every positional metadata lookup at the head reads every folded global record (`lookup_basis(head) = ⊤`); one at any other basis `b` reads exactly the effects stamped at or below `b`. Hence a basis home issued compares with the shard's `defined_at`, `changed_catalog`, `custody_revocations` and `latest_custody_revocation` as with home's. A replica restore takes custody back to home's `(position, cap)`, unclamped by the shard's head. At N = 1 `apply_global(e, head.position, head.time) = apply(e)` byte for byte and `lookup_basis` is the identity on every stamp home holds (all at or below its head).
 - maps-to: SHARD-v1 V6, §8 "Restore", §13 A4; claim-basis v2 review counterexample 1.
@@ -1854,7 +1854,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V6: an idle shard records home's restore
 
-- status: claimed RT-B 2026-12-07T15:00
+- status: written 0e0fd6facf (in place, the mark is home's under the premise that a shard head after the cap is at or above the restored batch, from the one (v, t) order; stated as a hypothesis of `every_shard_records_home_s_restore`)
 - files: `rust/crates/fold-persisted/src/meta/fold_meta/restore.rs` (`FoldMeta::restored_global_replica`, `Lineage::undone_restore`), `rust/crates/fold-persisted/src/head.rs` (`HeadState::restored_shard`).
 - obligation: Every shard folding home's `Restored{position, cap}` at `at` holds the restore mark `(position, cap, at)` in its lineage, whether it restores in place or only its global replica, with the same eviction past `MAX_RESTORES` and kept-fork names as `FoldMeta::restored`; so `check_not_undone(p)` refuses exactly `position < p < at` on every shard as on home, and the shard's next restore chains to `at`. The replica keeps its rows, files, fork caps and pins. N = 1 is untouched: only a shard other than home restores a replica.
 - maps-to: SHARD-v1 V6, §8 "Restore"; claim-basis v2 review counterexample 2.
