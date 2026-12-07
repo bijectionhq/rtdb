@@ -2139,6 +2139,9 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut database = wake(&cell, &handle, cold).await;
+    let parked = database.seat_lifecycle().park_cold().await.unwrap();
+    let cold = database.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let mut database = wake(&cell, &handle, cold).await;
     log.expire(segment(&handle).await.id);
 
     for attempt in ["expired", "retried"] {

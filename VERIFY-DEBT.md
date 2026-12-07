@@ -2397,3 +2397,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `test(writer): check parent custody destroy before reclaim_keys in parked-child revocation test` (eg-s8/writer-fails2). Built: no. From `rust/`, run `RUST_MIN_STACK=16777216 cargo test --locked -p rtdb-writer --lib a_parked_child_discovers_its_parents_revocation_on_reopen_and_rewrites_its_rows`.
 
 - Per commit: `fix(writer): look up durable row retries before admission` (ex-writer, E §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer --lib a_durable_row_retry_is_answered_before_parking_refuses_admission` in the final pass.
+- Per commit: `test(writer): expire a fresh post-birth segment in the expired-segment seated test` (eg-s8/writer-fails2). Built: no. From `rust/`, run `RUST_MIN_STACK=16777216 cargo test --locked -p rtdb-writer --lib seated::an_expired_segment_refuses_every_write_without_withdrawing_its_writer_until_it_reseals`.
