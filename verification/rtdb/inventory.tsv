@@ -96,11 +96,11 @@ rust/crates/format/src/publication_identity.rs	catalog_cut	verus	merge	r-w2-fold
 rust/crates/format/src/publication_identity.rs	certified_checkpoint	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 rust/crates/format/src/publication_identity.rs	fold	verus	retire	r-w2-replication	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 rust/crates/format/src/publication_identity.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
-rust/crates/format/src/reset_retirement_step.rs	reclaim_kernel	verus	keep	r-w2-replication	P25 retained source binding after classic replication removal	design	active
+rust/crates/format/src/reset_retirement_step.rs	reclaim_kernel	verus	retire	r-w2-replication	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
 rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/format/src/stage_binding.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
 rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
-rust/crates/format/src/trie_retirement_step.rs	reclaim_kernel	verus	keep	r-w2-replication	P25 retained source binding after classic replication removal	design	active
+rust/crates/format/src/trie_retirement_step.rs	reclaim_kernel	verus	retire	r-w2-replication	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
 rust/crates/format/src/trie_retirement_step.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/fold-persisted/src/store/closure_fence/admission.rs	erase_kernel	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: RTDB.Erase exact closure floor coverage (b173a4a68c)	design	retired
 rust/crates/fold/src/branches/store/effect_key.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
@@ -164,7 +164,7 @@ rust/crates/fold/src/branches/winner.rs	hosted_same_incarnation_writer_replaceme
 rust/crates/fold/src/branches/winner.rs	retired_store_range	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/visibility/winner.rs (d698104063)	design	retired
 rust/crates/fold/src/branches/winner.rs	root_store_tombstone	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
 rust/crates/fold-core/src/publish_step.rs	catalog_publish	verus	keep	r-w5-compaction	RTDB.Repr.Catalog	design	active
-rust/crates/fold-persisted/src/meta/format_floor.rs	fold_format_floor	verus	keep	r-w2-fold	RTDB.Core.FoldMetaLaws	design	active
+rust/crates/fold-persisted/src/meta/format_floor.rs	fold_format_floor	verus	retire	r-w2-fold	input deleted at a9d799238c; was: RTDB.Core.FoldMetaLaws	design	retired
 rust/crates/fold-persisted/src/live/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/fold-persisted/src/catalog/trie_catalog/naming/reset_epochs.rs	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/fold-persisted/src/row_address.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -217,8 +217,9 @@ rust/crates/query/src/owned_range_order.rs	temporal_admission	verus	retire	r-w4-
 rust/crates/query-operators/src/sort/rank_cutoff.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query/src/settings/retained_position.rs	retained_control_position	verus	retire	r-w9-retire-docs	area retained_control_position deleted at 6b28d62a2d; was: hosted platform	design	retired
 rust/crates/session/src/shared_plan_entries.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
-rust/crates/reclaim/src/decision.rs	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
-rust/crates/reclaim/src/erase.rs	erase_kernel	verus	keep	r-w7-erase	RTDB.Erase	design	active
+rust/crates/reclaim/src/decision.rs	reclaim_kernel	verus	retire	r-w3-reclaim	input deleted at d2aee7a227; was: P25 retained source binding after classic replication removal	design	retired
+rust/crates/reclaim/src/erase.rs	erase_kernel	verus	retire	r-w7-erase	area erase_kernel deleted at d2aee7a227; was: RTDB.Erase	design	retired
+rust/crates/reclaim/src/history.rs	reclaim_kernel	verus	keep	pass-D	RTDB.Reclaim history-floor read refusal (d2aee7a227)	design	active
 rust/crates/replication/src/admission_step.rs	replica_admission	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 rust/crates/replication/src/catalog_cut.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/replication/src/catalog_cut.rs	certified_checkpoint	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
@@ -270,12 +271,12 @@ rust/crates/format/src/trie/leaf_split_step.rs	iid_partition	verus	keep	r-w5-com
 rust/crates/format/src/trie/partition_step.rs	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/format/src/trie/summary_step.rs	page_summary	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
 rust/crates/tx/src/adapter/bounded_add.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve bounded add (ff4048cdaf)	design	active
-rust/crates/tx/src/guard_attribution.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
+rust/crates/tx/src/guard_attribution.rs	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
 rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	area direct_archive_plan deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
-rust/crates/tx/src/idempotency_window.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
+rust/crates/tx/src/idempotency_window.rs	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
 rust/crates/tx/src/control_order.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/resolver/footprint_grant.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	keep	r-w4-temporal	P25 retained source binding after classic replication removal	design	active
+rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	retire	r-w4-temporal	input deleted at 1c9fa2327f; was: P25 retained source binding after classic replication removal	design	retired
 rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/resolve/src/resolver/resolution_candidate.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
@@ -1239,10 +1240,10 @@ verification/verus/envelope/area.json	-	verus	keep	r-w7-erase	RTDB.Erase.Envelop
 verification/verus/envelope/area.json	envelope	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
 verification/verus/envelope/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
 verification/verus/envelope/proof.rs	envelope	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
-verification/verus/erase_kernel/area.json	-	verus	keep	r-w7-erase	RTDB.Erase	design	active
-verification/verus/erase_kernel/area.json	erase_kernel	verus	keep	r-w7-erase	RTDB.Erase	design	active
-verification/verus/erase_kernel/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase	design	active
-verification/verus/erase_kernel/proof.rs	erase_kernel	verus	keep	r-w7-erase	RTDB.Erase	design	active
+verification/verus/erase_kernel/area.json	-	verus	retire	r-w7-erase	input deleted at d2aee7a227; was: RTDB.Erase	design	retired
+verification/verus/erase_kernel/area.json	erase_kernel	verus	retire	r-w7-erase	input deleted at d2aee7a227; was: RTDB.Erase	design	retired
+verification/verus/erase_kernel/proof.rs	-	verus	retire	r-w7-erase	input deleted at d2aee7a227; was: RTDB.Erase	design	retired
+verification/verus/erase_kernel/proof.rs	erase_kernel	verus	retire	r-w7-erase	input deleted at d2aee7a227; was: RTDB.Erase	design	retired
 verification/verus/fold/applied_watermark.rs	-	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/fold/applied_watermark.rs	fold	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/fold/area.json	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
@@ -1264,10 +1265,10 @@ verification/verus/fold/transaction_completion.rs	-	verus	retire	r-w2-fold	class
 verification/verus/fold/transaction_completion.rs	fold	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/fold/writer_recovery.rs	-	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/fold/writer_recovery.rs	fold	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
-verification/verus/fold_format_floor/area.json	-	verus	keep	r-w2-fold	RTDB.Core.FoldMetaLaws	design	active
-verification/verus/fold_format_floor/area.json	fold_format_floor	verus	keep	r-w2-fold	RTDB.Core.FoldMetaLaws	design	active
-verification/verus/fold_format_floor/proof.rs	-	verus	keep	r-w2-fold	RTDB.Core.FoldMetaLaws	design	active
-verification/verus/fold_format_floor/proof.rs	fold_format_floor	verus	keep	r-w2-fold	RTDB.Core.FoldMetaLaws	design	active
+verification/verus/fold_format_floor/area.json	-	verus	retire	r-w2-fold	input deleted at a9d799238c; was: RTDB.Core.FoldMetaLaws	design	retired
+verification/verus/fold_format_floor/area.json	fold_format_floor	verus	retire	r-w2-fold	input deleted at a9d799238c; was: RTDB.Core.FoldMetaLaws	design	retired
+verification/verus/fold_format_floor/proof.rs	-	verus	retire	r-w2-fold	input deleted at a9d799238c; was: RTDB.Core.FoldMetaLaws	design	retired
+verification/verus/fold_format_floor/proof.rs	fold_format_floor	verus	retire	r-w2-fold	input deleted at a9d799238c; was: RTDB.Core.FoldMetaLaws	design	retired
 verification/verus/footprint_grant_order/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/footprint_grant_order/area.json	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/footprint_grant_order/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
@@ -1407,14 +1408,14 @@ verification/verus/hosted_transaction_evidence/laws.rs	-	verus	retire	r-w9-retir
 verification/verus/hosted_transaction_evidence/laws.rs	hosted_transaction_evidence	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	retired
 verification/verus/hosted_transaction_evidence/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	retired
 verification/verus/hosted_transaction_evidence/proof.rs	hosted_transaction_evidence	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	retired
-verification/verus/idempotency_window/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-verification/verus/idempotency_window/area.json	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-verification/verus/idempotency_window/laws.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-verification/verus/idempotency_window/laws.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-verification/verus/idempotency_window/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve receipt projection (4a7f29eab8)	design	active
-verification/verus/idempotency_window/link_projection.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.Resolve receipt projection (4a7f29eab8)	design	active
-verification/verus/idempotency_window/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-verification/verus/idempotency_window/proof.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
+verification/verus/idempotency_window/area.json	-	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
+verification/verus/idempotency_window/area.json	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
+verification/verus/idempotency_window/laws.rs	-	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
+verification/verus/idempotency_window/laws.rs	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
+verification/verus/idempotency_window/link_projection.rs	-	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.Resolve receipt projection (4a7f29eab8)	design	retired
+verification/verus/idempotency_window/link_projection.rs	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.Resolve receipt projection (4a7f29eab8)	design	retired
+verification/verus/idempotency_window/proof.rs	-	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
+verification/verus/idempotency_window/proof.rs	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
 verification/verus/iid_partition/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/iid_partition/area.json	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/iid_partition/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -1541,8 +1542,8 @@ verification/verus/receiver_clock/proof.rs	receiver_clock	verus	move	r-w6-tenure
 verification/verus/reclaim_kernel/area.json	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
 verification/verus/reclaim_kernel/catalog_retention_laws.rs	-	verus	retire	r-w3-reclaim	block retention laws GC-1-GROUP and GC-2-LATEST lost with maintenance/src/retention.rs at 116a1d18f0; reachability collection has no block horizon	design	retired
 verification/verus/reclaim_kernel/catalog_retention_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	block retention laws GC-1-GROUP and GC-2-LATEST lost with maintenance/src/retention.rs at 116a1d18f0; reachability collection has no block horizon	design	retired
-verification/verus/reclaim_kernel/footprint_grant_laws.rs	-	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
-verification/verus/reclaim_kernel/footprint_grant_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
+verification/verus/reclaim_kernel/footprint_grant_laws.rs	-	verus	retire	r-w3-reclaim	input deleted at 1c9fa2327f; was: P25 retained source binding after classic replication removal	design	retired
+verification/verus/reclaim_kernel/footprint_grant_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	input deleted at 1c9fa2327f; was: P25 retained source binding after classic replication removal	design	retired
 verification/verus/reclaim_kernel/laws.rs	-	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
 verification/verus/reclaim_kernel/laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
 verification/verus/reclaim_kernel/proof.rs	-	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
@@ -1554,12 +1555,12 @@ verification/verus/reclaim_kernel/replay_closure_laws.rs	-	verus	keep	r-w3-recla
 verification/verus/reclaim_kernel/replay_closure_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	retired
 verification/verus/reclaim_kernel/replay_closure_program.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	retired
 verification/verus/reclaim_kernel/replay_closure_program.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	retired
-verification/verus/reclaim_kernel/reset_retirement_laws.rs	-	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
-verification/verus/reclaim_kernel/reset_retirement_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
+verification/verus/reclaim_kernel/reset_retirement_laws.rs	-	verus	retire	r-w3-reclaim	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
+verification/verus/reclaim_kernel/reset_retirement_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
 verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	-	verus	retire	r-w3-reclaim	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
-verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	-	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
-verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
+verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	-	verus	retire	r-w3-reclaim	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
+verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
 verification/verus/recovered_writer_activation/README.md	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/area.json	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
