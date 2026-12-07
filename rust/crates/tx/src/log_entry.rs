@@ -439,7 +439,10 @@ mod tests {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0 });
         assert!(gates_shard_grants(&place, None).unwrap());
-        assert!(gates_shard_grants(&Record::Restored { cap: 4, position: Version(3), at: rtdb_value::position::Lsn(10), root: [1; 32], kept: None, scope_change: None }, None).unwrap());
+        assert!(gates_shard_grants(&Record::Restored {
+            cap: 4, position: Version(3), at: rtdb_value::position::Lsn(10), root: [1; 32], kept: None, scope_change: None,
+            census: vec![rtdb_format::log_record::PersistedCensus { shard: ShardId::HOME, digest: [1; 32] }],
+        }, None).unwrap());
         assert!(gates_shard_grants(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }, None).unwrap());
         for retention in [Record::HistoryWindow { micros: 1 }, Record::Beacon, Record::Shard(ShardRecord::VersionLease { through_version: 9, through_micros: 1 }), Record::Shard(ShardRecord::Void { slot: 2 })] {
             assert!(!gates_shard_grants(&retention, None).unwrap(), "{retention:?}");
@@ -496,7 +499,10 @@ mod tests {
         let head = QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
         assert!(head.agrees_through(committed).unwrap());
 
-        let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored { cap: 4, position: rtdb_value::position::Version(3), at: rtdb_value::position::Lsn(10), root: [1; 32], kept: None, scope_change: None }];
+        let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored {
+            cap: 4, position: rtdb_value::position::Version(3), at: rtdb_value::position::Lsn(10), root: [1; 32], kept: None, scope_change: None,
+            census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
+        }];
         let head = QuorumHead { head: committed + 2, last_masking: last_masking(&tail) };
         assert!(!head.agrees_through(committed).unwrap());
     }

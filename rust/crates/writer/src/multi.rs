@@ -351,6 +351,18 @@ impl MultiDatabase {
         self.flush_read().advance_history_floor(writer_epoch).await.map(drop)
     }
 
+    pub(in crate::multi) async fn persist_census_snapshot(
+        &self, writer_epoch: WriterEpoch, at: u64, census: &rtdb_fold_persisted::census::CensusFold,
+    ) -> Result<rtdb_budget::kernel::Digest> {
+        let publication = self.flush_read().publications_under(writer_epoch).publication();
+        let (digest, keys) = rtdb_fold_persisted::pages::write_census_snapshot(
+            self.options.database, census, self.catalogs.lineage_keys.object_names(), &publication.store,
+        ).await?;
+        publication.keys.publish().await?;
+        rtdb_unit_store::unrooted::record(self.store.as_ref(), self.options.database, at, &keys).await?;
+        Ok(digest)
+    }
+
     pub async fn edit_census_register(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
         self.require_admitted(false)?;
         if self.sharded.is_some() {
@@ -361,8 +373,11 @@ impl MultiDatabase {
         let head = self.head();
         if head.meta.census_register() == &declaration { return Ok(()); }
         let previous = head.meta.census_register().version();
-        head.rebuild_census_register(previous, declaration.clone(), &self.buffers, &self.options.memory, None).await?;
-        self.writes().append_control(epoch, Record::CensusRegister { previous, declaration }).await?;
+        let census = head.rebuild_census_register(previous, declaration.clone(), &self.buffers, &self.options.memory, None).await?;
+        let at = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
+        let digest = self.persist_census_snapshot(epoch, at, &census).await?;
+        let census = vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest }];
+        self.writes().append_control(epoch, Record::CensusRegister { previous, declaration, census }).await?;
         self.flush_writer().flush().await?;
         self.flush_writer().publish_catalog(epoch).await?;
         Ok(())

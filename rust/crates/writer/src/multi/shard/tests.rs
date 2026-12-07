@@ -55,6 +55,17 @@ impl Database {
         Self { home, log, store: Arc::new(MemoryStore::default()) }
     }
 
+    /// Persists an empty census fold at `cap` for every shard in `shards` so test-constructed global records validate.
+    async fn persist_empty_census(&self, cap: Timestamp, shards: &[ShardId]) -> Vec<rtdb_format::log_record::PersistedCensus> {
+        let mut census = rtdb_fold_persisted::census::CensusFold::empty(rtdb_format::census::CensusRegister::ungrouped());
+        census.advance(cap).unwrap();
+        let keys = rtdb_testkit::keys::lineage_keys();
+        let (digest, _) = rtdb_fold_persisted::pages::write_census_snapshot(
+            uuid::Uuid::from_bytes([1; 16]), &census, keys.object_names(), &self.store,
+        ).await.unwrap();
+        shards.iter().map(|&shard| rtdb_format::log_record::PersistedCensus { shard, digest }).collect()
+    }
+
     /// A writer for `shard` under `epoch`, over an empty head, caught up on what home forwards it.
     async fn writer(&self, shard: ShardId, epoch: u64) -> ShardWriter {
         self.writer_on(shard, epoch, Arc::clone(&self.home) as Arc<dyn ShardPort>).await

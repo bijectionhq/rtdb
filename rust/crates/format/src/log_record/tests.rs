@@ -59,6 +59,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
             previous: 1, declaration: crate::census::CensusRegister::new(2, vec![
                 crate::census::CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() },
             ]).unwrap(),
+            census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [13; 32] }],
         },
         Record::FlushCut { through_tx: rtdb_value::position::Version(u64::MAX), seal: [12; BATCH_SEAL_BYTES] },
         Record::Beacon,
@@ -66,14 +67,21 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::HistoryPin { name: "feed".into(), time: 150, expires: 300, after: Some(Version(7)), original_at: None },
         Record::HistoryPin { name: "feed".into(), time: 150, expires: 350, after: Some(Version(7)), original_at: Some(Version(8)) },
         Record::HistoryPinReleased { name: "nightly".into() },
-        Record::Restored { cap: 150, position: Version(3), at: Lsn(9), root: [9; 32], kept: None, scope_change: None },
-        Record::Restored { cap: 150, position: Version(3), at: Lsn(9), root: [9; 32], kept: Some(KeptFork { child: Uuid::from_u128(10), name: "orders-before".into() }), scope_change: None },
+        Record::Restored {
+            cap: 150, position: Version(3), at: Lsn(9), root: [9; 32], kept: None, scope_change: None,
+            census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [14; 32] }],
+        },
+        Record::Restored {
+            cap: 150, position: Version(3), at: Lsn(9), root: [9; 32],
+            kept: Some(KeptFork { child: Uuid::from_u128(10), name: "orders-before".into() }), scope_change: None,
+            census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [15; 32] }],
+        },
         Record::EraseRecorded { at: Version(u64::MAX), ledger_at: u64::MAX - 1, masked_through: u64::MAX },
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
         Record::Punctured { issuer: Uuid::from_u128(11), erase: Version(4) },
     ];
     // Fields 2, 3, 6, 9, 10, 11, 12, 13, 17, 18, 19, 20, 25, 27, 35 and 40 stay unused.
-    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 42, 42, 42, 32, 29, 26, 28, 31, 36, 33, 33, 33, 34, 41, 41, 37, 38, 39];
+    let fields = [1u32, 4, 5, 7, 8, 14, 52, 15, 16, 21, 22, 23, 24, 42, 42, 42, 32, 29, 26, 28, 53, 31, 36, 33, 33, 33, 34, 41, 41, 37, 38, 39];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
@@ -179,11 +187,34 @@ fn a_restore_record_carries_the_scopes_retry_and_surviving_receipt() {
             pool: "pool".into(), cell: "cell".into(), cut_time_micros: Some(150), kept_database: Some([7; 16]),
             proof: Some(RestoreCutProof::Exact(RestoredCutSeal { frame_digest: [3; 32], sealed: vec![4, 5] })),
         }),
+        census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [6; 32] }],
     };
     let mut encoded = record.encode().unwrap();
     assert_eq!(Record::decode(&encoded).unwrap(), record);
     encoded[RECORD_HEADER.len() - 1] = 1;
     assert_eq!(Record::decode(&encoded).unwrap_err().code, "rtdb.format/invalid-log-envelope");
+}
+
+#[test]
+fn restored_and_census_register_records_refuse_missing_persisted_census() {
+    let restore = Record::Restored {
+        cap: 150, position: Version(3), at: Lsn(9), root: [9; 32], kept: None, scope_change: None, census: Vec::new(),
+    };
+    assert_eq!(restore.encode().unwrap_err().code, "rtdb.format/invalid-log-envelope");
+    let edit = Record::CensusRegister {
+        previous: 1, declaration: crate::census::CensusRegister::new(2, Vec::new()).unwrap(), census: Vec::new(),
+    };
+    assert_eq!(edit.encode().unwrap_err().code, "rtdb.format/invalid-log-envelope");
+
+    // Wire bytes for Restored (field 41: 0xca 0x02) and CensusRegister (field 53: 0xaa 0x03) without persisted census.
+    let mut old_restore = RECORD_HEADER.to_vec();
+    old_restore.extend_from_slice(&[0xca, 0x02, 36, 0x10, 3, 0x22, 32]);
+    old_restore.extend_from_slice(&[9; 32]);
+    assert_eq!(Record::decode(&old_restore).unwrap_err().code, "rtdb.format/invalid-log-envelope");
+
+    let mut old_edit = RECORD_HEADER.to_vec();
+    old_edit.extend_from_slice(&[0xaa, 0x03, 4, 0x08, 1, 0x10, 2]);
+    assert_eq!(Record::decode(&old_edit).unwrap_err().code, "rtdb.format/invalid-log-envelope");
 }
 
 #[test]
@@ -447,7 +478,10 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::ForkReleased { child: Uuid::from_u128(2) }, Global),
         (Record::Forked { parent: Uuid::from_u128(2), at: Lsn(1), root: [0; 32], cap: None, filter: None }, Global),
         (Record::ForkMaterialized { at: Version(1) }, Global),
-        (Record::Restored { cap: 1, position: Version(1), at: Lsn(2), root: [0; 32], kept: None, scope_change: None }, Global),
+        (Record::Restored {
+            cap: 1, position: Version(1), at: Lsn(2), root: [0; 32], kept: None, scope_change: None,
+            census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }],
+        }, Global),
         (Record::FormatFloor { version: 2 }, Global),
         (Record::EraseRecorded { at: Version(1), ledger_at: 1, masked_through: 1 }, Global),
         (Record::Punctured { issuer: Uuid::from_u128(3), erase: Version(1) }, Global),

@@ -1579,10 +1579,10 @@ rule HeadsReadNeverWakes {
     -- Compaction preserves the logical totals of the cut.
     -- The materialized rows begin in fresh level-zero files without derived index files.
     -- Restore carries the database's register into its restored fold.
-    -- Restore rebuilds the census at the surviving cut under the caps and erasures of the restored view.
+    -- Restore rebuilds the census at the surviving cut under the caps and erasures of the restored view, and persists its paged snapshot before appending so replay reads no rows.
     -- Each shard maintains the contributions of its owned places.
     -- A database census merges the totals of its active shards at the common recorded cut.
-    -- EditCensusRegister rebuilds against each owned cut and orders a declaration with a version higher than the active version.
+    -- EditCensusRegister rebuilds against each owned cut, persists each shard's paged census snapshot before appending, and orders a declaration with a version higher than the active version.
     -- The prior declaration and its totals remain active during the rebuild.
     -- The writer installs the replacement declaration and its totals together.
     -- Fold metadata retains the history of census registers across edits, rolling back to the cut's register on historical forks and restores.

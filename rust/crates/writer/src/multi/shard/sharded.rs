@@ -589,17 +589,34 @@ impl Sharded {
 
 impl MultiDatabase {
     pub(in crate::multi) async fn edit_sharded_census(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
+        let epoch = self.authority()?;
         let buffers = Arc::clone(&self.buffers);
         let memory = Arc::clone(&self.options.memory);
+        let publication = self.flush_read().publications_under(epoch).publication();
+        let database = self.options.database;
+        let names = self.catalogs.lineage_keys.object_names().clone();
+        let store = Arc::clone(&self.store);
         let sharded = self.sharded_or_refuse()?;
         sharded.rest().await?;
         let home = sharded.writer(ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         if home.head().meta.census_register() != &declaration {
             let previous = home.head().meta.census_register().version();
+            let mut rebuilt = Vec::with_capacity(sharded.writers.len());
             for (&shard, writer) in &sharded.writers {
-                writer.head().rebuild_census_register(previous, declaration.clone(), &buffers, &memory, Some(shard)).await?;
+                let fold = writer.head().rebuild_census_register(previous, declaration.clone(), &buffers, &memory, Some(shard)).await?;
+                rebuilt.push((shard, fold));
             }
-            sharded.home.begin_global(Record::CensusRegister { previous, declaration })?.commit().await?;
+            let mut census = Vec::with_capacity(rebuilt.len());
+            let mut keys = Vec::new();
+            for (shard, fold) in rebuilt {
+                let (digest, written) = rtdb_fold_persisted::pages::write_census_snapshot(database, &fold, &names, &publication.store).await?;
+                keys.extend(written);
+                census.push(rtdb_format::log_record::PersistedCensus { shard, digest });
+            }
+            publication.keys.publish().await?;
+            let pending = sharded.home.begin_global(Record::CensusRegister { previous, declaration, census })?;
+            rtdb_unit_store::unrooted::record(store.as_ref(), database, pending.version().0, &keys).await?;
+            pending.commit().await?;
         }
         for writer in sharded.writers.values_mut() { writer.catch_up().await?; }
         sharded.flush_all().await?;
@@ -629,7 +646,7 @@ impl MultiDatabase {
                 let frames = tail_across(&source, log.as_ref(), shard, Version(stream.since), listed.frontier, through).await?;
                 let globals = super::topology::global_records(&source, listed.frontier, through).await?;
                 let mut shard_state = TransactState::new(head, Arc::clone(&self.options.memory));
-                super::fold_exact(&mut shard_state, &frames, &globals, through, shard, &self.buffers).await?;
+                super::fold_exact(&mut shard_state, &frames, &globals, through, shard).await?;
                 shard_state.head().clone()
             } else {
                 Committed::open_shard(&self.db_log, &self.catalogs, self.options.adapter_receipt_retention, state.head, home, shard)

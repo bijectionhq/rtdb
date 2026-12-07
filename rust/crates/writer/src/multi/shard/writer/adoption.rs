@@ -207,7 +207,7 @@ impl ShardWriter {
     /// global records after the cap, goes back to the cap whatever its own head. A shard with rows after the cap must
     /// have an empty live index: the restore flushes it first.
     pub(super) async fn apply_restored(&mut self, version: Version, record: &Record) -> Result<()> {
-        let Record::Restored { cap, position, at, root, kept, scope_change } = record else { return Ok(()) };
+        let Record::Restored { cap, position, at, root, kept, scope_change, census } = record else { return Ok(()) };
         let restore = rtdb_fold_persisted::meta::Restore {
             position: position.0, cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
             kept: kept.as_ref().map(|kept| rtdb_fold_persisted::meta::KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
@@ -215,7 +215,7 @@ impl ShardWriter {
         };
         let durable = self.pipeline.durable();
         let restored = durable.head().restored_shard(restore.clone())?;
-        let census = restored.census_at_restore(&restore, &self.buffers, durable.memory(), Some(self.shard)).await?;
+        let census = restored.load_restore_census(&restore, census, Some(self.shard)).await?;
         self.rebase(restored.with_census(census))
     }
 

@@ -866,11 +866,9 @@ impl ShardWriter {
                 self.pipeline.fold_control(rtdb_tx::replay::stage_2_effect(stage_2, global.version)?)?;
             }
             Record::Restored { .. } => self.apply_restored(global.version, &global.record).await?,
-            Record::CensusRegister { previous, declaration } => {
+            Record::CensusRegister { previous, declaration, census } => {
                 let durable = self.pipeline.durable();
-                let census = durable.head().rebuild_census_register(
-                    *previous, declaration.clone(), &self.buffers, durable.memory(), Some(self.shard),
-                ).await?;
+                let census = durable.head().load_edited_census(*previous, declaration, census, Some(self.shard)).await?;
                 self.rebase(durable.head().clone().with_edited_census(global.version.0, census))?;
             }
             Record::Tx { payload, .. } => {

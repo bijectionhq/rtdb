@@ -27,10 +27,6 @@ fn empty_state(database: &Database) -> TransactState {
     TransactState::new(head, MemoryBudget::new(1 << 24))
 }
 
-fn buffers(database: &Database) -> Arc<rtdb_unit_store::cache::BufferPool> {
-    Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, &rtdb_testkit::TestHostClock))
-}
-
 #[tokio::test]
 async fn an_exact_read_across_shards_starts_each_shard_at_a_root_below_the_version_and_adds_its_stream_through_it() {
     let database = Database::new();
@@ -69,7 +65,7 @@ async fn an_exact_read_across_shards_starts_each_shard_at_a_root_below_the_versi
     assert_eq!(frames.iter().map(|frame| frame.version.0).collect::<Vec<_>>(), vec![b1]);
     assert_eq!(globals.iter().map(|global| global.version.0).collect::<Vec<_>>(), vec![1, 2], "the two Place records");
     let mut state = empty_state(&database);
-    fold_exact(&mut state, &frames, &globals, v, ShardId(2), &buffers(&database)).await.unwrap();
+    fold_exact(&mut state, &frames, &globals, v, ShardId(2)).await.unwrap();
     assert_eq!(state.cut().basis.position(), b1);
     assert_eq!(state.head().meta.shard_placement().owner(TWO).shard, ShardId(2));
 
@@ -82,7 +78,7 @@ async fn shard_one_at(database: &Database, indexes: &StreamIndexes, v: Version) 
     let plan = plan_exact(Version(0), &[root(ShardId(1), Version(0))], &BTreeSet::from([ShardId(1)]), indexes, v).unwrap();
     let (frames, globals) = exact_suffix(&*database.log, &plan[0], v).await.unwrap();
     let mut state = empty_state(database);
-    fold_exact(&mut state, &frames, &globals, v, ShardId(1), &buffers(database)).await.unwrap();
+    fold_exact(&mut state, &frames, &globals, v, ShardId(1)).await.unwrap();
     state
 }
 
@@ -94,9 +90,10 @@ async fn an_exact_read_across_a_restore_reads_the_shard_s_undone_batches_as_neve
     let kept = version(&one.transact(&[delete(b"a1", ONE)]).await[0]);
     let cap = one.head().cut().system_time;
     let undone = version(&one.transact(&[delete(b"a2", ONE)]).await[0]);
+    let census = database.persist_empty_census(cap, &[ShardId::HOME, ShardId(1)]).await;
     // Home's global `Restored` back to shard 1's first batch; the shard writer itself never applies it here.
     let restored = database.home.begin_global(Record::Restored {
-        cap: cap.0, position: Version(kept), at: rtdb_value::position::Lsn(0), root: [0; 32], kept: None, scope_change: None,
+        cap: cap.0, position: Version(kept), at: rtdb_value::position::Lsn(0), root: [0; 32], kept: None, scope_change: None, census,
     }).unwrap().commit().await.unwrap().through;
     assert!(kept < undone && undone < restored.0);
 

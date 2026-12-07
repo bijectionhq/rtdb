@@ -1210,6 +1210,107 @@ async fn an_exact_shared_fork_opens_with_its_historical_register_and_no_row_read
 }
 
 #[tokio::test]
+async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_reads() {
+    use rtdb_store::ObjectStore as _;
+
+    // Cold restore: reading the exposed parked head reads no rows.
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    let expected = writer.head().meta.census_aggregate().clone();
+    writer.flush_writer().flush().await.unwrap();
+    writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let predecessor = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
+    let (cold_restored, _) = restorer.forks().restore_cold(&handle, first.system_time, predecessor.version).await.unwrap();
+    cell.store.disable_row_reads();
+    let reader = cell.storage.recorded_reader_at_head(handle, cold_restored).await.unwrap();
+    assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
+
+    // Sealing read: replaying an uncheckpointed Restored frame reads no rows.
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    let expected = writer.head().meta.census_aggregate().clone();
+    writer.flush_writer().flush().await.unwrap();
+    writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
+    let restored = writer.forks().restore_to(first.system_time, None).await.unwrap();
+    let roots_prefix = rtdb_fold_persisted::placed_roots::roots_prefix_key(DATABASE).unwrap();
+    for object in cell.store.list(Some(&roots_prefix)).await.unwrap() {
+        if let Some(through) = object.key.as_str().rsplit('/').next().and_then(|s| s.parse::<u64>().ok())
+            && through > restored.at
+        {
+            cell.store.delete(&object.key).await.unwrap();
+        }
+    }
+    let hot = handle.head().await.unwrap();
+    let (sealing, _writer) = seal_hot(&handle, hot.version).await;
+    assert!(sealing.value.recorded().0 > restored.at);
+    cell.store.disable_row_reads();
+    let reader = cell.storage.recorded_reader_at_head(handle, sealing).await.unwrap();
+    assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
+}
+
+#[tokio::test]
+async fn a_register_edit_persists_its_census_for_cold_and_sealing_reads_without_row_reads() {
+    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_store::ObjectStore as _;
+
+    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "all".into(), prefix: Vec::new() }]).unwrap();
+
+    // Cold read after a register edit and park reads no rows.
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    writer.edit_census_register(replacement.clone()).await.unwrap();
+    let expected = writer.head().meta.census_aggregate().clone();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let cold_edited = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    cell.store.disable_row_reads();
+    let reader = cell.storage.recorded_reader_at_head(handle, cold_edited).await.unwrap();
+    assert_eq!(reader.head().meta.census_register(), &replacement);
+    assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
+
+    // Sealing read: replaying an uncheckpointed CensusRegister frame reads no rows.
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let before = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let before_through = before.value.recorded().0;
+    let mut writer = wake(&cell, &handle, before).await;
+    writer.edit_census_register(replacement.clone()).await.unwrap();
+    let expected = writer.head().meta.census_aggregate().clone();
+    let roots_prefix = rtdb_fold_persisted::placed_roots::roots_prefix_key(DATABASE).unwrap();
+    for object in cell.store.list(Some(&roots_prefix)).await.unwrap() {
+        if let Some(through) = object.key.as_str().rsplit('/').next().and_then(|s| s.parse::<u64>().ok())
+            && through > before_through
+        {
+            cell.store.delete(&object.key).await.unwrap();
+        }
+    }
+    let hot = handle.head().await.unwrap();
+    let (sealing, _writer) = seal_hot(&handle, hot.version).await;
+    assert!(sealing.value.recorded().0 > before_through);
+    cell.store.disable_row_reads();
+    let reader = cell.storage.recorded_reader_at_head(handle, sealing).await.unwrap();
+    assert_eq!(reader.head().meta.census_register(), &replacement);
+    assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
+}
+
+#[tokio::test]
 async fn a_fork_below_the_parents_history_floor_is_refused_history_window() {
     let cell = Cell::new();
     let log = Mem::new();

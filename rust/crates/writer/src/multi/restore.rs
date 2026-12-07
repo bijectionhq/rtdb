@@ -84,8 +84,19 @@ impl Forks<'_> {
                 point.head.meta.apply(FoldMetaEffect::ForkPinned { child: kept.child.into_bytes(), pin: PinnedRoot { at: point.at, root: point.root } })?;
             }
             let position = rtdb_fold_persisted::persisted::batch_at(&point.head, &self.database.buffers, point.cap).await?;
+            let at_lsn = self.database.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next;
+            let at_version = self.database.state().stream.version(at_lsn)?;
+            let restore = Restore {
+                position, cap: point.cap, at: at_version.0, through: point.at, root: point.root,
+                kept: kept.as_ref().map(|kept| rtdb_fold_persisted::meta::KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
+                scope_change: None,
+            };
+            let restored = point.head.restored(restore.clone())?;
+            let census = restored.census_at_restore(&restore, &self.database.buffers, &self.database.options.memory, None).await?;
+            let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let record = Record::Restored {
                 cap: point.cap.0, position: rtdb_value::position::Version(position), at: rtdb_value::position::Lsn(point.at), root: point.root, kept: kept.clone(), scope_change: None,
+                census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest }],
             };
             self.database.writes().append_control(writer_epoch, record).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
@@ -250,11 +261,22 @@ impl Forks<'_> {
                     _ => time,
                 };
                 let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
+                let cap_time = cap.unwrap_or(Timestamp::MIN);
+                let version = self.database.state().stream.version(at)?;
+                let restore = Restore {
+                    position: to.position, cap: cap_time, at: version.0, through: parked.root_publish.through.0, root: parked.root_publish.root,
+                    kept: None, scope_change: Some(record_scope.clone()),
+                };
+                let restored = self.database.state().transactions.head().restored(restore.clone())?;
+                let census = restored.census_at_restore(&restore, &self.database.buffers, &self.database.options.memory, None).await?;
+                let epoch = WriterEpoch { epoch: Epoch(scope.successor_epoch) };
+                let digest = self.database.persist_census_snapshot(epoch, at.0, &census).await?;
                 let mut entry = Entry {
                     epoch: Epoch(scope.successor_epoch), witnessed: Vec::new(), fork_filter_digest: None, coordinates: Default::default(),
                     record: Record::Restored {
-                        cap: cap.unwrap_or(Timestamp::MIN).0, position: rtdb_value::position::Version(to.position), at: parked.root_publish.through,
+                        cap: cap_time.0, position: rtdb_value::position::Version(to.position), at: parked.root_publish.through,
                         root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
+                        census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest }],
                     },
                 };
                 let frame = self.database.db_log.encode(at, self.database.state().stream, &mut entry, None, (self.database.clock)().0).await?;

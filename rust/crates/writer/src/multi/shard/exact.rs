@@ -5,13 +5,12 @@
 //!
 //! At N = 1 the plan is home's alone: its root and its one stream's suffix, today's exact read.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_fold_persisted::{meta::{KeptFork, RestoreRecord, place_effect}, pages::{ShardRoot, exact_read_root}};
 use rtdb_tx::{replay::StreamIndexes, transact::{Effect, TransactState, TransactionRecord}};
-use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
 
 use super::port::{CommittedFrame, GlobalRecord};
@@ -94,7 +93,6 @@ pub async fn exact_suffix(log: &dyn StreamTail, part: &ExactShard, v: Version) -
 /// [`HeadState::restored_shard`]: rtdb_fold_persisted::head::HeadState::restored_shard
 pub async fn fold_exact(
     state: &mut TransactState, frames: &[CommittedFrame], globals: &[GlobalRecord], v: Version, own: ShardId,
-    buffers: &Arc<BufferPool>,
 ) -> Result<()> {
     // Home's part carries the restores in its own frames; every other part in home's global records.
     let undone: Vec<(u64, Version)> = frames.iter().map(|frame| (frame.version, &frame.record))
@@ -110,7 +108,7 @@ pub async fn fold_exact(
     // A cross-shard share folds at its slot's version (SHARD-v1 §6), however late its `Apply` landed.
     for frame in frames.iter().filter(|frame| folds_at(frame) <= v) {
         while let Some(global) = globals.next_if(|global| global.version < frame.version) {
-            fold_global(state, global, own, buffers).await?;
+            fold_global(state, global, own).await?;
         }
         if reads_unwritten(frame.version) {
             fold_table_free_meta(state, &frame.record)?;
@@ -126,13 +124,13 @@ pub async fn fold_exact(
                 state.apply(*slot, record)?;
             }
             Record::Shard(ShardRecord::Place { .. }) | Record::Restored { .. } | Record::CensusRegister { .. } => {
-                fold_global(state, &GlobalRecord { version: frame.version, record: frame.record.clone() }, own, buffers).await?;
+                fold_global(state, &GlobalRecord { version: frame.version, record: frame.record.clone() }, own).await?;
             }
             _ => {}
         }
     }
     for global in globals {
-        fold_global(state, global, own, buffers).await?;
+        fold_global(state, global, own).await?;
     }
     Ok(())
 }
@@ -145,22 +143,22 @@ fn folds_at(frame: &CommittedFrame) -> Version {
     }
 }
 
-async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: ShardId, buffers: &Arc<BufferPool>) -> Result<()> {
+async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: ShardId) -> Result<()> {
     match &global.record {
         Record::Shard(ShardRecord::Place { places, shard, epoch }) => state.fold_place(place_effect(places, *shard, *epoch, global.version.0), own),
-        Record::Restored { cap, position, at, root, kept, scope_change } => {
+        Record::Restored { cap, position, at, root, kept, scope_change, census } => {
             let restore = RestoreRecord {
                 position: position.0, cap: Timestamp(*cap), at: global.version.0, through: at.0, root: *root,
                 kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
                 scope_change: scope_change.clone(),
             };
             let restored = state.head().restored_shard(restore.clone())?;
-            let census = restored.census_at_restore(&restore, buffers, state.memory(), Some(own)).await?;
+            let census = restored.load_restore_census(&restore, census, Some(own)).await?;
             state.rebase(restored.with_census(census))
         }
-        Record::CensusRegister { previous, declaration } => {
+        Record::CensusRegister { previous, declaration, census } => {
             let head = state.head();
-            let census = head.rebuild_census_register(*previous, declaration.clone(), buffers, state.memory(), Some(own)).await?;
+            let census = head.load_edited_census(*previous, declaration, census, Some(own)).await?;
             state.rebase(head.clone().with_edited_census(global.version.0, census))
         }
         record => fold_table_free_meta(state, record),

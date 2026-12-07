@@ -44,6 +44,13 @@ pub struct KeptFork {
     pub name: String,
 }
 
+/// The persisted census snapshot digest for one shard, written before appending the record that installs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PersistedCensus {
+    pub shard: crate::log_record::shard::ShardId,
+    pub digest: [u8; 32],
+}
+
 /// All fields measured in log positions are unsigned LSN values.
 /// All wall-clock fields are UTC microseconds.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -146,6 +153,7 @@ pub enum Record {
         root: [u8; 32],
         kept: Option<KeptFork>,
         scope_change: Option<RestoreScopeChange>,
+        census: Vec<PersistedCensus>,
     },
     /// From here on, a reader needs format `version` or newer; an older reader stops at this record.
     FormatFloor {
@@ -172,6 +180,7 @@ pub enum Record {
     CensusRegister {
         previous: u32,
         declaration: crate::census::CensusRegister,
+        census: Vec<PersistedCensus>,
     },
     /// A flush cut froze the live rows through the transaction at version `through_tx` and the fold at the record before this one,
     /// the committed tip `T` the cut's root covers: later rows go to a new live segment, and the cut's `Publish` records

@@ -102,6 +102,16 @@ struct CensusRegister {
     version: u32,
     #[prost(message, repeated, tag = "3")]
     groups: Vec<CensusGroup>,
+    #[prost(message, repeated, tag = "4")]
+    census: Vec<PersistedCensus>,
+}
+
+#[derive(Message)]
+struct PersistedCensus {
+    #[prost(uint32, tag = "1")]
+    shard: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    digest: Vec<u8>,
 }
 
 #[derive(Message)]
@@ -160,6 +170,8 @@ struct Restored {
     kept_name: String,
     #[prost(message, optional, tag = "7")]
     scope_change: Option<RestoreScope>,
+    #[prost(message, repeated, tag = "8")]
+    census: Vec<PersistedCensus>,
 }
 
 #[derive(Message)]
@@ -477,20 +489,22 @@ impl TryFrom<&super::Record> for Record {
                 original_at: original_at.map(|at| at.0),
             }),
             HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
-            Restored { cap, position, at, root, kept, scope_change } => Kind::Restored(self::Restored {
+            Restored { cap, position, at, root, kept, scope_change, census } => Kind::Restored(self::Restored {
                 cap: *cap, position: position.0, at: at.0, root: root.to_vec(),
                 kept: kept.as_ref().map_or_else(Vec::new, |kept| kept.child.as_bytes().to_vec()),
                 kept_name: kept.as_ref().map_or_else(String::new, |kept| kept.name.clone()),
                 scope_change: scope_change.as_ref().map(RestoreScope::from),
+                census: encode_census(census)?,
             }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
-            CensusRegister { previous, declaration } => Kind::CensusRegister(self::CensusRegister {
+            CensusRegister { previous, declaration, census } => Kind::CensusRegister(self::CensusRegister {
                 previous: *previous,
                 version: declaration.version(),
                 groups: declaration.groups().iter().map(|group| CensusGroup {
                     name: group.name.clone(), prefix: group.prefix.clone(),
                 }).collect(),
+                census: encode_census(census)?,
             }),
             FlushCut { through_tx, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: through_tx.0, seal: seal.to_vec() }),
             Beacon => Kind::Beacon(self::Beacon {}),
@@ -596,6 +610,7 @@ impl TryFrom<Record> for super::Record {
                         (false, false) => Some(super::KeptFork { child: uuid(&restored.kept)?, name: restored.kept_name }),
                         _ => return Err(invalid("A kept fork has both a child and a name")),
                     },
+                    census: decode_census(restored.census)?,
                 },
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
@@ -603,6 +618,7 @@ impl TryFrom<Record> for super::Record {
                     previous: register.previous,
                     declaration: crate::census::CensusRegister::new(register.version, register.groups.into_iter()
                         .map(|group| crate::census::CensusGroup { name: group.name, prefix: group.prefix }).collect())?,
+                    census: decode_census(register.census)?,
                 },
                 Kind::FlushCut(cut) => Self::FlushCut {
                     through_tx: Version(cut.tx_lsn),
@@ -666,6 +682,38 @@ impl TryFrom<Pin> for super::Pin {
 
 fn uuid(bytes: &[u8]) -> Result<Uuid> {
     Uuid::from_slice(bytes).map_err(|err| invalid(err.to_string()))
+}
+
+fn encode_census(census: &[super::PersistedCensus]) -> Result<Vec<PersistedCensus>> {
+    if census.is_empty() {
+        return Err(invalid("A restore or census register record carries its persisted census snapshots"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut encoded = Vec::with_capacity(census.len());
+    for entry in census {
+        if !seen.insert(entry.shard) {
+            return Err(invalid("A record names a shard's persisted census more than once"));
+        }
+        encoded.push(PersistedCensus { shard: entry.shard.0, digest: entry.digest.to_vec() });
+    }
+    Ok(encoded)
+}
+
+fn decode_census(census: Vec<PersistedCensus>) -> Result<Vec<super::PersistedCensus>> {
+    if census.is_empty() {
+        return Err(invalid("A restore or census register record carries its persisted census snapshots"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut decoded = Vec::with_capacity(census.len());
+    for entry in census {
+        let shard = crate::log_record::shard::ShardId(entry.shard);
+        if !seen.insert(shard) {
+            return Err(invalid("A record names a shard's persisted census more than once"));
+        }
+        let digest = entry.digest.try_into().map_err(|_| invalid("A persisted census digest has 32 bytes"))?;
+        decoded.push(super::PersistedCensus { shard, digest });
+    }
+    Ok(decoded)
 }
 
 #[cfg(test)]

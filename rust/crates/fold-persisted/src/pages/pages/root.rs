@@ -411,6 +411,11 @@ impl BoundedCatalog {
     /// The fold metadata of the installed image, if one was recorded.
     pub fn fold_meta<M: RootMetadata>(&self) -> Result<Option<M>> { self.root.fold_meta() }
 
+    /// Reads a standalone persisted census snapshot written under `database` before a restore or register edit.
+    pub async fn read_census_snapshot(&self, database: uuid::Uuid, digest: Digest) -> Result<crate::census::CensusFold> {
+        super::census_pages::read_snapshot(&self.store, database, digest).await
+    }
+
     /// `σ_cat`: what an `RootPublish` names as `fold`, binding the top page with the intake high-water marks and the history
     /// floor, so replay to the same position reproduces it.
     /// Refuses as [`BoundedCatalog::top_digest`] does.

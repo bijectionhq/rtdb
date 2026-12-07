@@ -298,8 +298,9 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_listing_each_shard_s_root() {
     assert!(roots_for_fork(&alone.home.placement(), &RootAt, &mut [], &[], Version(1)).await.unwrap().is_empty());
 }
 
-fn restored(cap: i64) -> Record {
-    Record::Restored { cap, position: Version(0), at: rtdb_value::position::Lsn(0), root: [0; 32], kept: None, scope_change: None }
+async fn restored(database: &Database, cap: i64, shards: &[ShardId]) -> Record {
+    let census = database.persist_empty_census(Timestamp(cap), shards).await;
+    Record::Restored { cap, position: Version(0), at: rtdb_value::position::Lsn(0), root: [0; 32], kept: None, scope_change: None, census }
 }
 
 #[tokio::test]
@@ -313,7 +314,7 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
 
     // A shard holding unflushed rows is flushed first; when it cannot be, the record is released and nothing waits on it.
     let flush = NoFlush::default();
-    let refused = restore(&database.home, &flush, std::slice::from_mut(&mut two), restored(500)).await.unwrap_err();
+    let refused = restore(&database.home, &flush, std::slice::from_mut(&mut two), restored(&database, 500, &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap_err();
     assert_eq!(refused.code, NO_FLUSH);
     let granted = tokio::time::timeout(std::time::Duration::from_secs(5), database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)))
         .await.expect("a released Restored gates no grant").unwrap();
@@ -324,7 +325,7 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
     assert_eq!(restore(&database.home, &flush, &mut [], Record::Beacon).await.unwrap_err().code, TOPOLOGY_INVALID);
 
     // Restored to a time after every batch: no shard has a row to undo, and each takes the record at its version.
-    let bound = restore(&database.home, &flush, std::slice::from_mut(&mut one), restored(1_000_000_000)).await.unwrap();
+    let bound = restore(&database.home, &flush, std::slice::from_mut(&mut one), restored(&database, 1_000_000_000, &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap();
     assert_eq!(one.globals_through(), bound.through, "a given writer applies the Restored at once");
     let later = ok(two.transact(&[delete(b"b", TWO)]).await);
     assert!(later > bound.through.0);
@@ -360,7 +361,7 @@ async fn a_restore_undoes_a_definition_an_idle_shard_applied_after_the_cap() {
         "the shard's replica is stamped at the time home's record took");
 
     // Shard 1 is idle since before the cap: it has no row to undo, but the definition it applied after the cap is undone.
-    let bound = restore(&database.home, &RootAt, std::slice::from_mut(&mut one), restored(cap.0)).await.unwrap();
+    let bound = restore(&database.home, &RootAt, std::slice::from_mut(&mut one), restored(&database, cap.0, &[ShardId::HOME, ShardId(1)]).await).await.unwrap();
     assert_eq!(one.globals_through(), bound.through);
     assert_eq!(one.head().cut().basis.position(), written, "the idle shard's own rows stay");
     assert!(one.head().meta.defined_at(&table).is_none(), "the restore takes the shard's definitions back to the cap, as home's");

@@ -268,6 +268,43 @@ impl HeadState {
         self.census_for_places(|place| placement.owner(place).shard == shard)
     }
 
+    pub async fn read_census_snapshot(&self, digest: rtdb_budget::kernel::Digest) -> Result<crate::census::CensusFold> {
+        let database = uuid::Uuid::from_bytes(self.cut().basis.database_id());
+        self.catalog.read_census_snapshot(database, digest).await
+    }
+
+    pub async fn load_restore_census(
+        &self, restore: &RestoreRecord, persisted: &[rtdb_format::log_record::PersistedCensus],
+        shard: Option<rtdb_format::log_record::shard::ShardId>,
+    ) -> Result<crate::census::CensusFold> {
+        let own = shard.unwrap_or(rtdb_format::log_record::shard::ShardId::HOME);
+        let entry = persisted.iter().find(|entry| entry.shard == own)
+            .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The restore record carries no persisted census for this shard"))?;
+        let census = self.read_census_snapshot(entry.digest).await?;
+        if census.aggregate().register() != self.meta.census_register() || census.time() != restore.cap {
+            return Err(Anomaly::fault("rtdb.census/snapshot-mismatch", "The persisted restore census disagrees with the restored cut or register"));
+        }
+        Ok(census)
+    }
+
+    pub async fn load_edited_census(
+        &self, previous: u32, declaration: &rtdb_format::census::CensusRegister,
+        persisted: &[rtdb_format::log_record::PersistedCensus],
+        shard: Option<rtdb_format::log_record::shard::ShardId>,
+    ) -> Result<crate::census::CensusFold> {
+        if self.meta.census_register().version() != previous || declaration.version() <= previous {
+            return Err(Anomaly::incorrect("rtdb.census/register-version", "A census edit must advance the active register version"));
+        }
+        let own = shard.unwrap_or(rtdb_format::log_record::shard::ShardId::HOME);
+        let entry = persisted.iter().find(|entry| entry.shard == own)
+            .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The census register edit carries no persisted census for this shard"))?;
+        let census = self.read_census_snapshot(entry.digest).await?;
+        if census.aggregate().register() != declaration || census.time() != self.meta.census_fold().time() {
+            return Err(Anomaly::fault("rtdb.census/snapshot-mismatch", "The persisted register census disagrees with the cut or declaration"));
+        }
+        Ok(census)
+    }
+
     pub async fn census_at_restore(
         &self, restore: &RestoreRecord, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
         memory: &Arc<rtdb_budget::memory::MemoryBudget>, shard: Option<rtdb_format::log_record::shard::ShardId>,

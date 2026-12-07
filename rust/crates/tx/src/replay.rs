@@ -299,7 +299,6 @@ fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayErr
 /// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the log above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub struct Committed {
     pub transactions: TransactState,
-    restore_reads: Arc<BufferPool>,
     prepared_census: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
     pub floor: Lsn,
     pub log_floor: Lsn,
@@ -414,7 +413,6 @@ impl Committed {
         Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
-            restore_reads: Arc::new(BufferPool::new(Arc::clone(&catalogs.store), 16 << 20, catalogs.clock)),
             prepared_census: None,
             floor,
             log_floor: floor,
@@ -895,7 +893,7 @@ impl Committed {
             Record::Refuse { tx } => {
                 self.timed_globals.remove(tx);
             }
-            Record::Restored { cap, position, at, root, kept, scope_change } => {
+            Record::Restored { cap, position, at, root, kept, scope_change, .. } => {
                 let restore = Restore {
                     position: position.0, cap: Timestamp(*cap), at: version.0, through: at.0, root: *root,
                     kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
@@ -1027,7 +1025,7 @@ impl Committed {
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
     pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
-        if let Record::Restored { cap, position, at, root, kept, scope_change } = &entry.record
+        if let Record::Restored { cap, position, at, root, kept, scope_change, census } = &entry.record
             && self.folds(entry.coordinates.stream) != Folds::Nothing
         {
             let version = self.version_of(lsn, entry)?;
@@ -1046,11 +1044,11 @@ impl Committed {
                     FoldScope::Home => self.multiplexed.then_some(ShardId::HOME),
                     FoldScope::Shard(shard) => Some(shard),
                 };
-                let census = restored.census_at_restore(&restore, &self.restore_reads, self.transactions.memory(), shard).await?;
+                let census = restored.load_restore_census(&restore, census, shard).await?;
                 self.prepared_census = Some((version, census));
             }
         }
-        if let Record::CensusRegister { previous, declaration } = &entry.record
+        if let Record::CensusRegister { previous, declaration, census } = &entry.record
             && self.folds(entry.coordinates.stream) != Folds::Nothing
         {
             let version = self.version_of(lsn, entry)?;
@@ -1059,9 +1057,7 @@ impl Committed {
                     FoldScope::Home => self.multiplexed.then_some(ShardId::HOME),
                     FoldScope::Shard(shard) => Some(shard),
                 };
-                let census = self.transactions.head().rebuild_census_register(
-                    *previous, declaration.clone(), &self.restore_reads, self.transactions.memory(), shard,
-                ).await?;
+                let census = self.transactions.head().load_edited_census(*previous, declaration, census, shard).await?;
                 self.prepared_census = Some((version, census));
             }
         }
@@ -1274,7 +1270,7 @@ impl Committed {
                     self.transactions.fold_control(effect)?;
                 }
             }
-            Record::Restored { cap, position, at, root, kept, scope_change } => {
+            Record::Restored { cap, position, at, root, kept, scope_change, .. } => {
                 if !self.rooted(frame_version) {
                     if let Some(scope) = scope_change {
                         use rtdb_format::log_record::restore::RestoreCutProof;

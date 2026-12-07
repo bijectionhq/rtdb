@@ -124,6 +124,16 @@ pub fn root_ref(db_id: uuid::Uuid, through: u64, digest: [u8; 32]) -> ObjectRef 
     ObjectRef { name: root_name(database_id(db_id), Lsn(through)), digest }
 }
 
+/// Persists `census` as content-addressed catalog pages under `database` and returns its root digest and object keys.
+pub async fn write_census_snapshot(
+    database: uuid::Uuid,
+    census: &crate::census::CensusFold,
+    names: &ObjectNameKey,
+    store: &Arc<dyn rtdb_unit_store::ObjectStore>,
+) -> Result<(Digest, Vec<ObjectKey>)> {
+    census_pages::write_snapshot(database, census, names, store).await
+}
+
 /// What one catalog image reaches that a later one does not (`retired_*`), and the reverse (`added_*`), from
 /// [`BoundedCatalog::changes_to`]. Pages are named by their stored keys, published objects by their names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -2041,6 +2051,47 @@ mod tests {
         let changes = reopened.changes_to(&next).await?;
         assert!(changes.retired_pages.len() < 32);
         assert_eq!(next.fold_meta::<FoldMeta>()?.unwrap().census_aggregate().ungrouped().live_keys, 4095);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats() -> Result<()> {
+        use crate::census::{CensusFold, RowSize};
+        use rtdb_format::census::CensusRegister;
+        use rtdb_value::{id::Iid, time::Interval};
+
+        let store = Arc::new(MemoryStore::default());
+        let unit_store: Arc<dyn rtdb_unit_store::ObjectStore> = store.clone();
+        let raw_store: Arc<dyn ObjectStore> = store;
+        let keys = rtdb_testkit::keys::object_name_key();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let db = uuid::Uuid::from_u128(19);
+        let catalog = BoundedCatalog::empty(super::database_id(db), registry(), Arc::clone(&raw_store), keys.clone(), cache);
+
+        let mut census = CensusFold::empty(CensusRegister::ungrouped());
+        let at = Timestamp(10);
+        let valid = Interval::new(at, Timestamp::MAX)?;
+        let size = RowSize { key_bytes: 9, value_bytes: 17, index_bytes: 0 };
+        census.advance(at)?;
+        for n in 0..200u32 {
+            let mut iid = [0; 16];
+            iid[..4].copy_from_slice(&n.to_le_bytes());
+            census.put((Iid::MIN, Iid(iid)), b"k", at, valid, size)?;
+        }
+        let (digest, written) = write_census_snapshot(db, &census, &keys, &unit_store).await?;
+        assert!(written.len() > 2);
+        let loaded = catalog.read_census_snapshot(db, digest).await?;
+        assert_eq!(loaded.time(), census.time());
+        assert_eq!(loaded.aggregate(), census.aggregate());
+        assert_eq!(loaded.rows(), census.rows());
+
+        let root_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::database_id(db).0), hex(&keys.name(&digest))))?;
+        let mut wrong = raw_store.read_object(&root_key, rtdb_store::ObjectRead::Whole).await?.to_vec();
+        wrong[4] = 2;
+        let wrong_digest = sha256(&wrong);
+        let wrong_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::database_id(db).0), hex(&keys.name(&wrong_digest))))?;
+        raw_store.put(&wrong_key, Bytes::from(wrong)).await?;
+        assert_eq!(catalog.read_census_snapshot(db, wrong_digest).await.unwrap_err().code, "rtdb.catalog/corrupt-page");
         Ok(())
     }
 

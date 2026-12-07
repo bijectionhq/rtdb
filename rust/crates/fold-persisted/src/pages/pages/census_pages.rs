@@ -2,15 +2,21 @@ use std::{collections::{BTreeMap, HashSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::{OrdMap, ordmap::DiffItem};
-use rtdb_budget::kernel::ObjectName;
-use rtdb_value::error::Result;
+use rtdb_budget::kernel::{DatabaseId, Digest, ObjectName};
+use rtdb_columnar::page_layout::ObjectForm;
+use rtdb_keys::lineage::ObjectNameKey;
+use rtdb_store::{ObjectRead, key::ObjectKey};
+use rtdb_unit_store::unit_name::UnitName;
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use crate::census::{Row, RowId};
-use super::{PageRef, PageStore, WireRef, corrupt, decode, delta_page, encode, root::RootImage};
+use crate::census::{CensusFold, CensusSummary, Row, RowId};
+use super::{PageRef, PageStore, WireRef, corrupt, decode, delta_page, encode, hex, root::RootImage, sha256};
 
 const LEAF_ROWS: usize = 64;
 const KEY_BYTES: usize = 32;
+const SNAPSHOT_FORMAT: u32 = 1;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct CensusPages {
@@ -228,4 +234,122 @@ impl Node {
 
 fn key_at((table, iid): RowId, depth: usize) -> u8 {
     if depth < 16 { iid.0[depth] } else { table.0[depth - 16] }
+}
+
+#[derive(Serialize, Deserialize)]
+enum SnapshotPage {
+    Leaf(Vec<(RowId, Row)>),
+    Branch(Vec<(u8, Digest)>),
+    Root {
+        format: u32,
+        summary: CensusSummary,
+        rows: Option<Digest>,
+    },
+}
+
+fn snapshot_key(catalog_id: DatabaseId, names: &ObjectNameKey, digest: &Digest) -> Result<ObjectKey> {
+    ObjectKey::new(format!("catalog/{}/census-{}", hex(&catalog_id.0), hex(&names.name(digest))))
+        .map_err(|error| Anomaly::fault("rtdb.catalog/page-key", error.to_string()))
+}
+
+fn pack_snapshot(pages: &mut BTreeMap<Digest, Bytes>, depth: usize, rows: Vec<(RowId, Row)>) -> Result<Digest> {
+    let page = if rows.len() <= LEAF_ROWS {
+        SnapshotPage::Leaf(rows)
+    } else {
+        let mut groups = BTreeMap::<_, Vec<_>>::new();
+        for (id, row) in rows {
+            groups.entry(key_at(id, depth)).or_default().push((id, row));
+        }
+        let children = groups.into_iter()
+            .map(|(key, rows)| Ok((key, pack_snapshot(pages, depth + 1, rows)?)))
+            .collect::<Result<Vec<_>>>()?;
+        SnapshotPage::Branch(children)
+    };
+    let bytes = encode(&page)?;
+    let digest = sha256(&bytes);
+    pages.entry(digest).or_insert(bytes);
+    Ok(digest)
+}
+
+pub(super) async fn write_snapshot(
+    database: Uuid,
+    census: &CensusFold,
+    names: &ObjectNameKey,
+    store: &Arc<dyn rtdb_unit_store::ObjectStore>,
+) -> Result<(Digest, Vec<ObjectKey>)> {
+    let mut pages = BTreeMap::new();
+    let rows = if census.rows().is_empty() {
+        None
+    } else {
+        Some(pack_snapshot(&mut pages, 0, census.rows().iter().map(|(&id, row)| (id, row.clone())).collect())?)
+    };
+    let root = encode(&SnapshotPage::Root { format: SNAPSHOT_FORMAT, summary: census.summary(), rows })?;
+    let digest = sha256(&root);
+    pages.entry(digest).or_insert(root);
+    let catalog_id = super::database_id(database);
+    let mut keys = Vec::with_capacity(pages.len());
+    for (page_digest, bytes) in pages {
+        let key = snapshot_key(catalog_id, names, &page_digest)?;
+        store.put_unit(&UnitName::new(key.clone())?, ObjectForm::Opaque, bytes).await?;
+        keys.push(key);
+    }
+    Ok((digest, keys))
+}
+
+fn read_snapshot_rows<'a>(
+    store: &'a PageStore,
+    catalog_id: DatabaseId,
+    digest: Digest,
+    path: &'a mut Vec<u8>,
+    rows: &'a mut OrdMap<RowId, Row>,
+) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+    Box::pin(async move {
+        let key = snapshot_key(catalog_id, &store.names, &digest)?;
+        let bytes = store.objects.read_object(&key, ObjectRead::Expecting(&digest)).await?;
+        match decode(&bytes)? {
+            SnapshotPage::Leaf(leaf) => {
+                if leaf.is_empty() || leaf.len() > LEAF_ROWS || !leaf.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+                    return Err(corrupt("A census leaf has invalid row bounds or order"));
+                }
+                for (id, row) in leaf {
+                    if !path.iter().enumerate().all(|(depth, &key)| key_at(id, depth) == key)
+                        || rows.insert(id, row).is_some()
+                    {
+                        return Err(corrupt("A census row belongs to another page"));
+                    }
+                }
+            }
+            SnapshotPage::Branch(branch) => {
+                if path.len() == KEY_BYTES || branch.is_empty() || !branch.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+                    return Err(corrupt("A census branch has invalid depth or order"));
+                }
+                for (key, child) in branch {
+                    path.push(key);
+                    read_snapshot_rows(store, catalog_id, child, path, rows).await?;
+                    path.pop();
+                }
+            }
+            SnapshotPage::Root { .. } => return Err(corrupt("A census snapshot nests a root page")),
+        }
+        Ok(())
+    })
+}
+
+pub(super) async fn read_snapshot(store: &PageStore, database: Uuid, digest: Digest) -> Result<CensusFold> {
+    let catalog_id = super::database_id(database);
+    let key = snapshot_key(catalog_id, &store.names, &digest)?;
+    let bytes = store.objects.read_object(&key, ObjectRead::Expecting(&digest)).await?;
+    let SnapshotPage::Root { format, summary, rows: root } = decode(&bytes)? else {
+        return Err(corrupt("A census snapshot does not begin with a root page"));
+    };
+    if format != SNAPSHOT_FORMAT {
+        return Err(corrupt("The census snapshot uses an unknown page format"));
+    }
+    let mut rows = OrdMap::new();
+    if let Some(root) = root {
+        read_snapshot_rows(store, catalog_id, root, &mut Vec::new(), &mut rows).await?;
+    }
+    let mut census = CensusFold::from(summary);
+    census.install_rows(rows)?;
+    Ok(census)
 }

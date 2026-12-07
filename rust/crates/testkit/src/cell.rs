@@ -810,6 +810,7 @@ impl RestoreStorage for FakeStorage {
             let root = root_digest(&root_at(through));
             let bytes = rtdb_format::log_record::Record::Restored {
                 position: rtdb_value::position::Version(to.position), cap: cap.0, at: rtdb_value::position::Lsn(through.0), root, kept: None, scope_change: Some(scope_change.clone()),
+                census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [0; 32] }],
             }.encode()?;
             let frame_digest = rtdb_fold_core::digest::stored_frame_digest(&bytes);
             let (hot, writer) = log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.map_err(write_error)?.into_parts();
