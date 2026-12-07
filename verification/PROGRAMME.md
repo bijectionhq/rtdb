@@ -139,7 +139,7 @@ Source and external transaction resolution request a store catalog hold before e
 The local ledger fixture verifies that the transaction and its cursor retain the hold, then observes the floor advance after cursor drop and a subsequent stale capture refused.
 
 **Start from:** `storage/src/io_region.rs` and `reclaim/src/ledger/authenticated.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, and `fold/src/partition.rs`.
-The bounded configurations cover serving leases and retained reader I/O. [RTDBTakeover lease](tla/RTDBTakeover_lease.cfg) · [RTDBReclaim reader](tla/RTDBReclaim-reader.cfg) · [RTDBReclaim reader sweep](tla/RTDBReclaim-reader-sweep-exact.cfg)
+The bounded configurations cover retained reader I/O; the segment head lease is in [scoped delivery](rtdb/RTDB/Serve/ScopedDelivery.lean). [RTDBReclaim reader](tla/RTDBReclaim-reader.cfg) · [RTDBReclaim reader sweep](tla/RTDBReclaim-reader-sweep-exact.cfg)
 
 **Open obligations:**
 
@@ -610,9 +610,8 @@ The live authenticated path must bind that same cut through the segment or Cold-
 
 Goal: state and witness the progress guarantees RTDB adopts, and verify the optional contracts the owner adopted.
 
-The [takeover progress profile](tla/RTDBTakeover_progress.cfg) checks the original guarded Writer claim and eventual writable service under its fairness assumptions.
-The [Kafka progress profile](tla/RTDBTakeover_kafka_progress.cfg) checks the sequenced Default claim.
-Both check that serving follows catch-up and that the new tenure covers acknowledged history.
+The composed kernel checks eventual seating of its minimal append-only writer under its fairness assumptions; the Kafka log and its sequenced claim left with Classic mode (Pass P M.3).
+The [replay bindings](rtdb/RTDB/Recovery/MultiBindings.lean) check that serving follows the won head and the applied prefix, and the [seat roll](rtdb/RTDB/Writer/SeatRoll.lean) that a fencer's end covers every acknowledged append.
 The Multi release gate must substantiate those obligations with the current keeper fence, head-version comparison and applied writer transition.
 It must also exercise an old acknowledgement or submission racing a version-pinned handoff, with a retry after the successor becomes writable. [Current Multi writer path](../dev/doc/rtdb-multi-writer-driven.md#kernel-rollout)
 The in-process Multi suite uses real keeper state machines and the public lifecycle, `rtdb.v1.Transact` and pgwire read paths.
@@ -626,8 +625,8 @@ The scenario still has to exercise the drop through that path and check unreadab
 | Earlier obligation | Current coverage |
 | --- | --- |
 | Provider deadline and clock margin before collection | [Rooted I/O](rtdb/RTDB/Reclaim/Process.lean) keeps dependencies through drain. The [serving lease](rtdb/RTDB/Serve/Lease.lean) supplies the strict cutoff and rate margin for bounded stale service. |
-| Writer startup independent of the last recorded stamp | [Takeover stamps](tla/RTDBTakeover_stamps.cfg) checks `StartIndependentOfRecordedStamp` and monotone recorded times. |
-| Holder admission during an activation outage | [Serving lease controls](tla/RTDBTakeover_control_response_time.cfg) check `NoLateService`, and the [receipt authority control](tla/RTDBTakeoverReceipts_control_directory.cfg) checks the separate outage guard. |
+| Writer startup independent of the last recorded stamp | `rtdb_tx::time::assign` steps past the predecessor instead of waiting: the `system_time` laws and [`shells/witnessed-assignment.json`](rtdb/shells/witnessed-assignment.json). |
+| Holder admission during an activation outage | Gone by design: a seat is an expected-version head seal and the activation directory is gone (Pass C I05-05). Late service is bounded by the [segment head lease](rtdb/RTDB/Serve/ScopedDelivery.lean). |
 | Clock-anchor prefix and concurrent confirmation | [Fresh basis](rtdb/RTDB/Read/Fresh.lean) proves acknowledged-prefix coverage from one linearizable observation. The current currency study still checks monotone anchors, pending observations and confirmation with a competing observer. |
 
 1. LIVE-1: give an eligible request in stable service a progress witness, plus a mutation that disables the needed progress step or fairness assumption.

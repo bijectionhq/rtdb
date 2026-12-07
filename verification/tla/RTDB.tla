@@ -1,29 +1,68 @@
 ------------------------------ MODULE RTDB ------------------------------
 EXTENDS Naturals, Sequences
 
-CONSTANTS MaxPosition, MaxEpoch, MaxTime, Quiet, Window, Drain,
-          TakeoverMode, TakeoverScenario, ReclaimProfile,
-          TakeoverControl, ReclaimMutation, CompactionMutation, EraseMutation,
+CONSTANTS MaxPosition, MaxEpoch, ReclaimProfile,
+          ReclaimMutation, CompactionMutation, EraseMutation,
           HistoryMutation, HistoryCopyOnRead
 
-VARIABLES history, authority, nodes, acknowledged, sealed, clock, lease,
+VARIABLES history, authority, nodes, acknowledged,
           reclaim, compaction, publication, publishedCut, erasure
 
-TakeoverVars == <<history, authority, nodes, acknowledged, sealed, clock, lease>>
-Vars == <<TakeoverVars, reclaim, compaction, publication, publishedCut, erasure>>
+WriterVars == <<history, authority, nodes, acknowledged>>
+Vars == <<WriterVars, reclaim, compaction, publication, publishedCut, erasure>>
 
-Takeover == INSTANCE RTDBTakeover WITH journal <- history,
-    Mode <- TakeoverMode, Scenario <- TakeoverScenario, Control <- TakeoverControl,
-    MaxHead <- MaxPosition
 Reclaiming == INSTANCE RTDBReclaim WITH state <- reclaim,
     Profile <- ReclaimProfile, Mutation <- ReclaimMutation
 Compacting == INSTANCE RTDBCompaction WITH Mutation <- CompactionMutation
 Erasing == INSTANCE RTDBErase WITH state <- erasure, Mutation <- EraseMutation
 
 LogHead == Len(history)
+
+\* The kernel's writer is a minimal append-only history (PROOF-TASKS.md, Pass C6): a seat is the head seal at the
+\* next writer epoch, an append takes the next position under the current epoch from a writer that has applied the
+\* whole history, and an acknowledgement follows application. The production takeover laws are bound to their
+\* surviving sources (seat roll, scoped delivery, replay bindings, witnessed assignment, Pass C2 and C3).
+Writers == {"left", "right"}
+Nobody == "nobody"
+Preferred == "right"
+
+WriterInit ==
+    /\ history = <<>>
+    /\ authority = [epoch |-> 0, holder |-> Nobody]
+    /\ nodes = [w \in Writers |-> [seat |-> 0, applied |-> 0, pending |-> 0]]
+    /\ acknowledged = {}
+
+Seat(w) ==
+    /\ w = Preferred /\ authority.holder = Nobody /\ authority.epoch < MaxEpoch
+    /\ authority' = [epoch |-> authority.epoch + 1, holder |-> w]
+    /\ nodes' = [nodes EXCEPT ![w].seat = authority.epoch + 1]
+    /\ UNCHANGED <<history, acknowledged>>
+
+Apply(w) ==
+    /\ nodes[w].applied < LogHead
+    /\ nodes' = [nodes EXCEPT ![w].applied = @ + 1]
+    /\ UNCHANGED <<history, authority, acknowledged>>
+
+AppendBatch(w) ==
+    /\ authority.holder = w /\ nodes[w].seat = authority.epoch
+    /\ nodes[w].pending = 0 /\ nodes[w].applied = LogHead /\ LogHead < MaxPosition
+    /\ history' = Append(history, [epoch |-> authority.epoch, owner |-> w, basis |-> LogHead])
+    /\ nodes' = [nodes EXCEPT ![w].pending = LogHead + 1]
+    /\ UNCHANGED <<authority, acknowledged>>
+
+Acknowledge(w) ==
+    LET p == nodes[w].pending IN
+    /\ p \in 1..LogHead /\ p <= nodes[w].applied
+    /\ history[p].owner = w /\ history[p].epoch = nodes[w].seat
+    /\ acknowledged' = acknowledged \cup {[at |-> p, applied |-> nodes[w].applied]}
+    /\ nodes' = [nodes EXCEPT ![w].pending = 0]
+    /\ UNCHANGED <<history, authority>>
+
+WriterNext == \E w \in Writers : Seat(w) \/ Apply(w) \/ AppendBatch(w) \/ Acknowledge(w)
+
 PublicationPosition == 2
 AppliedCut ==
-    LET positions == {nodes[w].applied : w \in Takeover!Writers}
+    LET positions == {nodes[w].applied : w \in Writers}
     IN CHOOSE largest \in positions : \A p \in positions : p <= largest
 
 CompactionEnabled == 0 < AppliedCut
@@ -33,7 +72,7 @@ OldRootCleared == "old" \notin Reclaiming!ActualReach
 ErasureEnabled == 0 < Reclaiming!head
 
 Init ==
-    /\ Takeover!Init
+    /\ WriterInit
     /\ Reclaiming!Init
     /\ Compacting!Init
     /\ publication = [position |-> 0, output |-> Compacting!Idle]
@@ -64,7 +103,7 @@ PreparePublication ==
 AppendPublication ==
     /\ CompactionEnabled /\ LogHead + 1 = PublicationPosition
     /\ reclaim.ledger.epoch = authority.epoch
-    /\ \E writer \in Takeover!Writers : Takeover!AppendBatch(writer, 0)
+    /\ \E writer \in Writers : AppendBatch(writer)
     /\ \E output \in Compacting!Outputs:
         /\ Compacting!Admit(output)
         /\ publication' = [position |-> Len(history'), output |-> output]
@@ -74,25 +113,25 @@ ReclaimStep(action) ==
     /\ action
     /\ reclaim'.term = reclaim.term
     /\ reclaim'.ledger.epoch # reclaim.ledger.epoch =>
-        ~authority.custody /\ reclaim'.ledger.epoch = authority.epoch
+        reclaim'.ledger.epoch = authority.epoch
     /\ reclaim'.ledger.granted # reclaim.ledger.granted =>
-        ~authority.custody /\ reclaim.ledger.epoch = authority.epoch
+        reclaim.ledger.epoch = authority.epoch
     /\ erasure.granted => OldRootCleared'
-    /\ UNCHANGED <<TakeoverVars, compaction, publication, publishedCut, erasure>>
+    /\ UNCHANGED <<WriterVars, compaction, publication, publishedCut, erasure>>
 
 CompactionStep(action) ==
     /\ CompactionEnabled
     /\ action
-    /\ UNCHANGED <<TakeoverVars, reclaim, publication, publishedCut, erasure>>
+    /\ UNCHANGED <<WriterVars, reclaim, publication, publishedCut, erasure>>
 
 EraseStep ==
     /\ ErasureEnabled
     /\ Erasing!NextAt(AppliedCut)
     /\ erasure'.granted => OldRootCleared
-    /\ UNCHANGED <<TakeoverVars, reclaim, compaction, publication, publishedCut>>
+    /\ UNCHANGED <<WriterVars, reclaim, compaction, publication, publishedCut>>
 
 Next ==
-    \/ WriterStep(Takeover!Next)
+    \/ WriterStep(WriterNext)
     \/ ReclaimStep(Reclaiming!NextAt(ReclaimableCut))
     \/ CompactionStep(PreparePublication
         \/ (\E output \in Compacting!Outputs : Compacting!EndProducer(output))
@@ -117,8 +156,7 @@ ErasureFair ==
 
 Spec ==
     /\ Safety
-    /\ WF_TakeoverVars(Takeover!Tick)
-    /\ WF_TakeoverVars(Takeover!Promote)
+    /\ WF_Vars(WriterStep(Seat(Preferred)))
     /\ WF_reclaim(ReclaimStep(Reclaiming!EndSession))
     /\ \A x \in Reclaiming!Names:
         /\ WF_reclaim(ReclaimStep(Reclaiming!Collect(x)))
@@ -126,7 +164,7 @@ Spec ==
         /\ WF_reclaim(ReclaimStep(Reclaiming!Settle(x)))
     /\ WF_compaction(CompactionStep(PreparePublication))
     /\ WF_Vars(AppendPublication)
-    /\ WF_Vars(WriterStep(\E writer \in Takeover!Writers : Takeover!Apply(writer)))
+    /\ WF_Vars(WriterStep(\E writer \in Writers : Apply(writer)))
     /\ ErasureFair
 
 TypeOK ==
@@ -142,20 +180,23 @@ TypeOK ==
 AcknowledgedIsApplied ==
     \A ack \in acknowledged: ack.at \in 1..ack.applied /\ ack.applied <= LogHead
 
+\* Records are ordered by epoch and one writer owns each epoch's records.
+OneEffectiveTenure ==
+    \A i, j \in 1..LogHead : i <= j =>
+      /\ history[i].epoch <= history[j].epoch
+      /\ history[i].epoch = history[j].epoch => history[i].owner = history[j].owner
+
+\* Each record is appended at the next position, after its writer applied every earlier one.
+ResolveBasis == \A i \in 1..LogHead : history[i].basis = i - 1
+
+\* Every record was appended by a seated writer under an epoch the authority has reached.
+AppendedUnderASeat ==
+    \A i \in 1..LogHead : history[i].owner \in Writers /\ history[i].epoch \in 1..authority.epoch
+
 WriterSafety ==
-    /\ Takeover!OneEffectiveTenure
-    /\ Takeover!AcksCovered
-    /\ Takeover!ResolveBasis
-    /\ Takeover!StampsIncreasing
-    /\ Takeover!AppendAfterInstall
-    /\ Takeover!ServeAfterCatchUp
-    /\ Takeover!CustodyNoRecords
-    /\ Takeover!FreshReadCovers
-    /\ Takeover!GuardedSealWaited
-    /\ Takeover!StartIndependentOfRecordedStamp
-    /\ Takeover!LeaseClearedOnRestart
-    /\ Takeover!NoLateService
-    /\ Takeover!LiveReaderHasObject
+    /\ OneEffectiveTenure
+    /\ ResolveBasis
+    /\ AppendedUnderASeat
 
 ReclaimSafety ==
     /\ Reclaiming!NoGrantInReach
@@ -190,11 +231,11 @@ ErasureSafety ==
 \* The old key is destroyed before the collector deletes its ciphertext in this workload.
 SmokeNext ==
     IF acknowledged = {} THEN
-        WriterStep(Takeover!Next)
+        WriterStep(WriterNext)
     ELSE IF compaction.published = Compacting!Idle THEN
         \/ CompactionStep(PreparePublication)
         \/ AppendPublication
-        \/ (publication.position > 0 /\ WriterStep(Takeover!Apply(Takeover!Preferred)))
+        \/ (publication.position > 0 /\ WriterStep(Apply(Preferred)))
     ELSE IF reclaim.ledger.floor = 0 THEN
         ReclaimStep((Reclaiming!head < ReclaimableCut /\ Reclaiming!Publish)
                     \/ Reclaiming!ReleaseRecovery \/ Reclaiming!Trim)
@@ -218,7 +259,7 @@ SmokeErasureFair ==
     /\ WF_erasure(SmokeErasureEnabled /\ Erasing!Receipt)
 
 SmokeSpec == Init /\ [][SmokeNext]_Vars /\ WF_Vars(SmokeNext) /\ SmokeErasureFair
-Serving == Takeover!EventuallyServing
+Serving == <>(authority.holder = Preferred)
 Collected == Reclaiming!EventuallySettled
 Compacted == Compacting!EventuallyCompacted
 Erased == Erasing!EventuallyComplete
@@ -229,16 +270,13 @@ HistoryCheck == INSTANCE RTDBHistoryChecks WITH checked <- history,
     Requests <- 1..MaxPosition, MaxTerm <- MaxEpoch,
     Mutation <- HistoryMutation, CopyOnRead <- HistoryCopyOnRead
 
-HistoryIdle == <<authority, nodes, acknowledged, sealed, clock, lease,
+HistoryIdle == <<authority, nodes, acknowledged,
                  reclaim, compaction, publication, publishedCut, erasure>>
 HistoryInit ==
     /\ HistoryCheck!Init
     /\ authority = 0
     /\ nodes = 0
     /\ acknowledged = 0
-    /\ sealed = 0
-    /\ clock = 0
-    /\ lease = 0
     /\ reclaim = 0
     /\ compaction = 0
     /\ publication = 0

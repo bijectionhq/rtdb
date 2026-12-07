@@ -325,7 +325,6 @@ lean-type-join-intersect-scalar-legs
 # Retired in af94a30c9f, source at f24e2f64f8: lean-typed-replay-closure-skip-first-checkpointless-block
 tlc-ack-after-append
 tlc-active-loglet-read-index
-tlc-age-only-collection
 tlc-apply-before-readback
 tlc-archive-custody-release-before-drain
 tlc-archive-custody-settle-before-withdrawal
@@ -451,7 +450,6 @@ tlc-compaction-overlap-complete
 tlc-compaction-overlap-reachable
 tlc-compaction-overlap-watermarks
 tlc-complete-compaction-group
-tlc-coordinated-reader-pin
 tlc-copied-reader
 # tlc-delegated-scan retired after the delegated scan port.
 # tlc-delegated-scan-ahead retired after the delegated scan port.
@@ -640,15 +638,6 @@ tlc-placed-attempt-lookup-ignores-principal
 tlc-placed-attempt-outcome
 tlc-placed-attempt-recovered-witness
 tlc-placed-attempt-visible-before-commit
-tlc-placed-basis-issued-at-intake
-tlc-placed-basis-issued-before-apply
-tlc-placed-directory-outage-witness
-tlc-placed-read-accepts-sealed-loglet
-tlc-placed-read-skips-apply
-tlc-placed-read-skips-quorum
-tlc-placed-receipt-closed-before-replay
-tlc-placed-receipt-reused-intake
-tlc-placed-serving-authority
 tlc-prepared-replay
 tlc-prepared-replay-early-refusal
 tlc-prepared-replay-later-trim-witness
@@ -942,7 +931,6 @@ tlc-source-retirement-late-completion-witness
 tlc-source-retirement-replacement-witness
 tlc-source-retirement-serialized-path
 tlc-source-retirement-task-stop-is-not-settlement
-tlc-stale-follower-admission
 tlc-stale-term
 tlc-terminal-namespace-early-write
 tlc-terminal-namespace-enrollment
@@ -989,4 +977,3 @@ tlc-unversioned-retirement-purge-before-disposal
 tlc-unversioned-retirement-settle-on-missing
 tlc-unversioned-retirement-unfenced-read
 tlc-validated
-tlc-validated-reader-lease

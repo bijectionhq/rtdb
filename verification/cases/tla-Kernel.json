@@ -3,7 +3,6 @@
     "tool": "tlc",
     "source": "verification/tla/RTDB.tla",
     "files": [
-      "verification/tla/RTDBTakeover.tla",
       "verification/tla/RTDBReclaim.tla",
       "verification/tla/RTDBCompaction.tla",
       "verification/tla/RTDBErase.tla",

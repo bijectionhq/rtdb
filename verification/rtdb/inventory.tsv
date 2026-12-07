@@ -1055,34 +1055,34 @@ verification/tla/RTDBReclaim-unversioned-retirement.cfg	-	tla	keep	r-w3-reclaim	
 verification/tla/RTDBReclaim-withhold-settlement.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim.tla	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaimReplay.tla	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
-verification/tla/RTDBTakeover.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover.tla	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeoverReceipts.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeoverReceipts.tla	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeoverReceipts_control_apply.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeoverReceipts_control_close.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeoverReceipts_control_directory.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeoverReceipts_control_intake.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeoverReceipts_control_slot.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_check.py	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_ack.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_age_only.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_catchup.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_drain.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_guard.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_install.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_response_time.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_restart.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_stale_follower.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_stale_read.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_stamp_carry.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_control_stamp_gate.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_kafka.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_kafka_progress.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_lease.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_progress.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_stamps.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
-verification/tla/RTDBTakeover_witness_hidden_commit.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover.tla	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeoverReceipts.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeoverReceipts.tla	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeoverReceipts_control_apply.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeoverReceipts_control_close.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeoverReceipts_control_directory.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeoverReceipts_control_intake.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeoverReceipts_control_slot.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_check.py	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_ack.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_age_only.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_catchup.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_drain.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_guard.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_install.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_response_time.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_restart.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_stale_follower.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_stale_read.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_stamp_carry.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_control_stamp_gate.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_kafka.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_kafka_progress.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_lease.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_progress.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_stamps.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
+verification/tla/RTDBTakeover_witness_hidden_commit.cfg	-	tla	retire	r-w6-tenure	RTDB.tla WriterNext / Pass C6 bindings	design	retired
 verification/tla/ReadBack.cfg	-	tla	port	r-w2-fold	RTDB.Recovery / RTDB.Read.Ack	inferred	active
 verification/tla/ReadBack.tla	-	tla	port	r-w2-fold	RTDB.Recovery / RTDB.Read.Ack	inferred	active
 verification/tla/ReadCurrencyAnchor.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
