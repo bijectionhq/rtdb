@@ -14,6 +14,8 @@ pub(crate) mod source;
 
 pub(crate) enum Decision {
     Answer(Receipt),
+    /// Non-terminal refusal when `witnessed_lo < not_before`: writes nothing and receipts nothing.
+    NotYet { retry_after: std::time::Duration },
     /// `cut` is where the record publishes: its own position, or the terminal slot of a timed write.
     Append { position: u64, tx: ResolvedTransact, cut: Cut },
 }
@@ -87,6 +89,14 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             decision => Some(decision),
         }
     } else { None };
+    if !funded_request {
+        let Window { not_before, before: window_before } = request.window;
+        if not_before.zip(window_before).is_none_or(|(start, end)| start < end)
+            && let Some(retry_after) = crate::decide::check_not_before(not_before, now)
+        {
+            return Ok(Decision::NotYet { retry_after });
+        }
+    }
     if workload.is_some() {
         for claim in request.claims() { claims.verify(claim)?; }
     }
@@ -263,10 +273,8 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     if before.is_some_and(|before| time >= before) {
         return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/window-expired", "The transaction window has expired"));
     }
-    if let Some(start) = not_before.filter(|start| sample < *start) {
-        let delay = u64::try_from(start.0.saturating_sub(sample.0)).unwrap_or(0);
-        return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/window-pending", "The transaction window has not opened")
-            .with_retry_after(std::time::Duration::from_micros(delay)));
+    if let Some(retry_after) = crate::decide::check_not_before(not_before, sample) {
+        return Err(crate::decide::window_pending(retry_after));
     }
 
     let guard_time = if request.require.iter().any(|feature| feature == FUNDED_APPOINTMENT) {

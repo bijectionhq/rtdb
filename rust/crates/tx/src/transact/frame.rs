@@ -18,6 +18,9 @@ pub enum Decision {
     /// Reply now: a replayed receipt for an acknowledged key, or a validation answered at the
     /// durable head. Nothing is appended.
     Answer(Receipt),
+    /// Non-terminal `not_before` refusal (`witnessed_lo < not_before`): writes nothing and
+    /// receipts nothing; the caller retries under the same key after `retry_after`.
+    NotYet { retry_after: std::time::Duration },
     /// Append `record` at `position`, in position order. Reply with the receipt that
     /// acknowledgement releases once `position` is durable.
     Append { position: u64, record: Bytes },

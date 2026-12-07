@@ -1540,6 +1540,49 @@ async fn a_keeper_whose_clock_runs_ahead_never_brings_an_after_t_action_forward(
 }
 
 #[tokio::test]
+async fn witness_straddling_not_before_returns_window_pending_without_receipt_and_commits_once_lo_reaches_bound() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let fast = segment(&handle).await.members()[0].keeper;
+    writer.clock = Arc::new(|| Timestamp(900_000_000));
+    log.set_time(1_000);
+    log.skew(fast, 500);
+
+    let mut request = put(1, 1, "straddling");
+    request.window.not_before = Some(Timestamp(1_200));
+    let head_before = writer.db_log.head().await.unwrap();
+
+    // Witness interval [1_000, 1_500] straddles not_before = 1_200: lo < N must refuse window-pending
+    // with retry_after = N - lo, leaving log head and receipt ledger untouched.
+    let pending = writer.apply_transaction(&request).await.unwrap_err();
+    assert_eq!(pending.code, "rtdb/window-pending");
+    assert_eq!(pending.category, AnomalyCategory::Busy);
+    assert_eq!(pending.retry_after(), Some(std::time::Duration::from_micros(200)));
+    assert_eq!(writer.db_log.head().await.unwrap(), head_before);
+    assert_eq!(
+        writer.writes().tx_status(&request.key).await.unwrap_err().code,
+        "rtdb/unknown-transaction"
+    );
+
+    // Once lo reaches 1_200 (interval [1_200, 1_700]), the same key commits with t >= hi >= lo >= N.
+    log.set_time(1_200);
+    let applied = writer.apply_transaction(&request).await.unwrap();
+    assert!(matches!(&applied.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
+    assert!(applied.system_time >= Timestamp(1_700));
+    assert!(applied.system_time >= Timestamp(1_200));
+
+    // Durable ledger lookup runs before the window check: a retry of the durable key replays,
+    // and a different body under the same key conflicts.
+    let replayed = writer.apply_transaction(&request).await.unwrap();
+    assert_eq!(replayed, Receipt { replayed: true, ..applied });
+    let mut conflicting = put(1, 2, "different-body");
+    conflicting.window.not_before = Some(Timestamp(1_200));
+    assert_eq!(writer.apply_transaction(&conflicting).await.unwrap_err().code, "rtdb/idempotency-key");
+}
+
+#[tokio::test]
 async fn the_witnessed_interval_a_writer_folded_survives_replay_into_its_successor() {
     let cell = Cell::new();
     let log = Mem::new();

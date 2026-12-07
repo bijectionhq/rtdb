@@ -458,6 +458,9 @@ impl ShardWriter {
                 record
             }
             Ok(Decision::Answer(receipt)) => return Ok(Decided::Answered(Ok(receipt))),
+            Ok(Decision::NotYet { retry_after }) => {
+                return Ok(Decided::Answered(Err(rtdb_tx::decide::window_pending(retry_after))));
+            }
             Ok(Decision::NeedReads(_)) => {
                 return Err(Anomaly::fault("rtdb/transaction-order", "A decision asked for reads after its read rounds ended"));
             }

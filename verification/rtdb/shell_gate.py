@@ -470,7 +470,7 @@ class ShellTests(unittest.TestCase):
             ("a decision takes its grant only at the granted position, aligned with the next log position",
              "if *position != grant.version.0 {", "if false {"),
             ("a deadline-free row or catalog write is witnessed by the keepers",
-             "if !(request.is_row_or_catalog_write() || physical_erase)", "if !physical_erase"),
+             "if !(request.is_row_or_catalog_write() || physical_erase || request.window.not_before.is_some())", "if !physical_erase"),
             ("a single witnessed write decides at its witnessed grant's frame",
              "DecisionContext::for_write(grant.frame().with_commit_ts(commit_ts), now, write_ctx)",
              "DecisionContext::for_write(Frame::at(grant.version).with_commit_ts(commit_ts), now, write_ctx)"),

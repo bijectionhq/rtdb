@@ -159,6 +159,34 @@ async fn placed_row_write_waits_for_the_witnessed_not_before_bound() {
 }
 
 #[tokio::test]
+async fn decide_group_respects_witnessed_not_before_without_taking_a_position() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut database = cell.writer(DATABASE, 1).await;
+    cell.at(1_000);
+    database.clock = Arc::new(|| Timestamp(900_000_000));
+    let head_before = database.head().cut().basis.position();
+    let writer = WriterHandle::new(database);
+
+    let mut request = put(7, 7, "batched-not-before");
+    request.window.not_before = Some(Timestamp(2_500));
+
+    let pending = writer.transact(request.clone()).await.unwrap_err();
+    assert_eq!(pending.code, "rtdb/window-pending");
+    assert_eq!(pending.category, AnomalyCategory::Busy);
+    assert_eq!(pending.retry_after(), Some(std::time::Duration::from_micros(1_500)));
+    assert_eq!(writer.applied_head().await.unwrap().cut().basis.position(), head_before);
+    assert_eq!(writer.tx_status(&request.key).await.unwrap_err().code, "rtdb/unknown-transaction");
+
+    cell.at(2_500);
+    let applied = writer.transact(request.clone()).await.unwrap();
+    assert!(matches!(&applied.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
+    assert!(applied.system_time >= Timestamp(2_500));
+    let replayed = writer.transact(request).await.unwrap();
+    assert_eq!(replayed, Receipt { replayed: true, ..applied });
+}
+
+#[tokio::test]
 async fn placed_writer_advances_the_replayed_system_time_after_clock_regression() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

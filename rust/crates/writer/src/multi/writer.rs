@@ -1659,7 +1659,7 @@ impl WriteView<'_> {
     }
 
     async fn retry_receipt(&self, request: &Transact, scope: Option<ScopedTransact<'_>>) -> Result<Option<Receipt>> {
-        if !(request.is_row_or_catalog_write() || request.uses_erasure()) {
+        if request.adapter_submit().is_some() {
             return Ok(None);
         }
         if self.database.seat.health.prefix().is_none() {
@@ -1691,11 +1691,21 @@ impl WriteView<'_> {
     }
 
     async fn write_witness(&self, request: &Transact) -> Result<Option<rtdb_log::Witnessed>> {
-        let physical_erase = request.erasure_only();
-        if !(request.is_row_or_catalog_write() || physical_erase) || request.window.before.is_some() {
+        if request.adapter_submit().is_some() {
             return Ok(None);
         }
-        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let physical_erase = request.erasure_only();
+        if !(request.is_row_or_catalog_write() || physical_erase || request.window.not_before.is_some())
+            || (request.window.before.is_some() && request.window.not_before.is_none())
+        {
+            return Ok(None);
+        }
+        let Some(writer) = self.database.write_state.writer.as_ref() else {
+            if request.validates_only() {
+                return Ok(None);
+            }
+            return Err(no_writer());
+        };
         writer.keeper_time.bounded().await.map(Some)
     }
 }
@@ -1878,6 +1888,7 @@ impl Writes<'_> {
         let witnessed = self.database.write_view().write_witness(request).await?;
         let now = match witnessed {
             Some(time) => time.lower(),
+            None if request.window.not_before.is_some() => self.database.keeper_time().await?.lower,
             None => (self.database.clock)(),
         };
         let features = self.database.write_view().write_features();
@@ -1905,6 +1916,7 @@ impl Writes<'_> {
                 |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
             ).await? {
                 Decision::Answer(receipt) => Ok(Planned::Answer(receipt)),
+                Decision::NotYet { retry_after } => Err(rtdb_tx::decide::window_pending(retry_after)),
                 Decision::Append { .. } | Decision::NeedReads(_) => Err(order_error("Validation allocated a log record")),
             };
         }
@@ -1917,6 +1929,7 @@ impl Writes<'_> {
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let grant = match witnessed {
+            Some(time) if request.takes_terminal(None) => writer.grant_witnessed_timed(stream, &time)?,
             Some(time) => writer.grant_witnessed(stream, &time)?,
             None => writer.grant(stream, GrantRequest::of(request, now, request.takes_terminal(None)))?,
         };
@@ -1965,6 +1978,7 @@ impl Writes<'_> {
                 };
                 let now = match witnessed {
                     Some(time) => time.lower(),
+                    None if request.window.not_before.is_some() => self.database.keeper_time().await?.lower,
                     None => (self.database.clock)(),
                 };
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
@@ -1973,6 +1987,7 @@ impl Writes<'_> {
                 let commit_ts = commit_ts.max(writer.pipeline.meta().census_fold().moment_time());
                 let commit_ts = witnessed.map_or(commit_ts, |time| commit_ts.max(time.upper()));
                 let grant = match witnessed {
+                    Some(time) if request.takes_terminal(None) => writer.grant_witnessed_timed(stream, &time)?,
                     Some(time) => writer.grant_witnessed(stream, &time)?,
                     None => writer.grant(stream, GrantRequest::of(request, now, request.takes_terminal(None)))?,
                 };
@@ -2856,6 +2871,7 @@ impl WriteView<'_> {
 pub(super) fn into_tx_decision(decision: SpeculationDecision) -> Result<Decision> {
     match decision {
         SpeculationDecision::Answer(receipt) => Ok(Decision::Answer(receipt)),
+        SpeculationDecision::NotYet { retry_after } => Ok(Decision::NotYet { retry_after }),
         SpeculationDecision::Append { position, record } => Ok(Decision::Append { position, record }),
         SpeculationDecision::NeedReads(keys) => Ok(Decision::NeedReads(keys)),
         SpeculationDecision::Publication(_) => Err(order_error("A transaction request produced a publication decision")),
@@ -2867,6 +2883,7 @@ pub(super) fn into_tx_decision(decision: SpeculationDecision) -> Result<Decision
 pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: FrameCoordinates) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),
+        Decision::NotYet { retry_after } => return Err(rtdb_tx::decide::window_pending(retry_after)),
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
         Decision::Append { position, record } => Planned::Append(Append {
             created_genesis: false,

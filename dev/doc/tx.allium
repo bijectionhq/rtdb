@@ -378,7 +378,8 @@
 -- SQL system time is strictly increasing per partition.
 -- An automatic assignment uses the observed time or the successor of the preceding time, whichever is later.
 -- A placed ordinary row or catalog write without a deadline assigns the later of the keeper-witnessed upper bound and the preceding system time's successor.
--- An ordinary row or catalog write without a deadline returns window-pending without recording a receipt until the witnessed lower bound reaches its not_before.
+-- Every write carrying not_before returns non-terminal NotYet (rtdb/window-pending, category Busy, retry_after = not_before - lo) without staging a record or writing a receipt until the keeper-witnessed lower bound reaches not_before, and commits only with system time at least hi >= lo >= not_before.
+-- Ledger lookup runs before the not_before window check so a durable receipt always replays and a conflicting body under a durable key refuses conflict.
 -- This includes writes resolved by a session whose retry fingerprint identifies the intent before resolution.
 -- A retry of such a write is matched to its durable receipt before parking or write pressure can refuse admission.
 -- A physical erase retry also consults its durable receipt before admission, and an armed erase returns its original deadline.

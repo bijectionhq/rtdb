@@ -790,6 +790,11 @@ impl ShardWriter {
                     released.extend(grant.terminal);
                     Planned::Reply(Ok(receipt))
                 }
+                Ok(Decision::NotYet { retry_after }) => {
+                    released.push(grant.version);
+                    released.extend(grant.terminal);
+                    Planned::Reply(Err(rtdb_tx::decide::window_pending(retry_after)))
+                }
                 Ok(Decision::NeedReads(_)) => {
                     return Err(Anomaly::fault("rtdb/transaction-order", "A decision asked for reads after its read rounds ended"));
                 }

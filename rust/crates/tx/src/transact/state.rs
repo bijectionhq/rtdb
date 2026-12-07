@@ -18,6 +18,8 @@ use super::*;
 pub enum Resolved {
     /// Reply now: a replayed receipt, or a validation answered at the head. Nothing is written.
     Answered(Receipt),
+    /// Non-terminal refusal when `witnessed_lo < not_before`: writes nothing and receipts nothing.
+    NotYet { retry_after: std::time::Duration },
     /// Append the record; `StagedWrite` is what it adds to the live index once it publishes.
     Decided(PreparedAppend, Arc<StagedWrite>),
     /// The decision reads keys the read set lacks: prefetch them into the same admission and resolve again.
@@ -661,6 +663,7 @@ pub(crate) fn prepare(
     }
     match result? {
         super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
+        super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
         super::decide::Decision::Append { position, tx, cut } => {
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
             let row = stored.row(tx.receipt_namespace)?;

@@ -12,7 +12,7 @@ fn main() {}
 const CORRESPONDENCE: &[&str] = &[
     include_str!("../../../rust/crates/tx/src/decision_clock.rs"),
     include_str!("../../../rust/crates/tx/src/time.rs"),
-    include_str!("../../../rust/crates/tx/src/transact/pipeline.rs"),
+    include_str!("../../../rust/crates/writer/src/speculation.rs"),
     include_str!("../../../rust/crates/tx/src/transact/decide.rs"),
     include_str!("../../../rust/crates/tx/src/transact/funding.rs"),
     include_str!("../../../rust/crates/tx/src/transact/funding/appointment.rs"),

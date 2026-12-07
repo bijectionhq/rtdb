@@ -10,11 +10,11 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/pipeline.rs"
+        "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "the predecessor is the newest staged decision while any is staged": "pub\\s*fn\\s*predecessor\\(\\&self\\)\\s*\\->\\s*Cut\\s*\\{\\s*if\\s*self\\.staged\\.is_empty\\(\\)\\s*\\{\\s*self\\.durable\\.head\\(\\)\\.cut\\(\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.meta\\.head\\(\\)\\s*\\}\\s*\\}",
-        "a witnessed time steps past the pipeline's predecessor": "pub\\s*fn\\s*assign_witnessed_time\\(\\&self,\\s*witnessed:\\s*\\&rtdb_log::Witnessed\\)\\s*\\->\\s*GrantedTime\\s*\\{[\\s\\S]*?let\\s*predecessor\\s*=\\s*self\\.predecessor\\(\\);\\s*let\\s*previous\\s*=\\s*\\(predecessor\\.basis\\.position\\(\\)\\s*>\\s*0\\)\\s*\\.then\\(\\|\\|\\s*SystemTime::from_persisted\\(predecessor\\.system_time\\)\\)[\\s\\S]*?assign\\(previous,\\s*witnessed\\)\\.map\\(SystemTime::into_persisted\\)"
+        "the predecessor is the newest staged decision while any is staged": "pub\\(crate\\)\\s*fn\\s*predecessor\\(\\&self\\)\\s*\\->\\s*Cut\\s*\\{\\s*if\\s*self\\.staged\\.is_empty\\(\\)\\s*\\{\\s*self\\.durable\\.head\\(\\)\\.cut\\(\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.meta\\.head\\(\\)\\s*\\}\\s*\\}",
+        "a witnessed time steps past the pipeline's predecessor": "pub\\(crate\\)\\s*fn\\s*assign_witnessed_time\\(\\&self,\\s*witnessed:\\s*\\&rtdb_log::Witnessed\\)\\s*\\->\\s*GrantedTime\\s*\\{[\\s\\S]*?let\\s*predecessor\\s*=\\s*self\\.predecessor\\(\\);\\s*let\\s*previous\\s*=\\s*\\(predecessor\\.basis\\.position\\(\\)\\s*>\\s*0\\)\\s*\\.then\\(\\|\\|\\s*SystemTime::from_persisted\\(predecessor\\.system_time\\)\\)[\\s\\S]*?assign\\(previous,\\s*witnessed\\)\\.map\\(SystemTime::into_persisted\\)"
       }
     },
     {
@@ -31,7 +31,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "a deadline-free row or catalog write is witnessed by the keepers": "if\\s*!\\(request\\.is_row_or_catalog_write\\(\\)\\s*\\|\\|\\s*physical_erase\\)\\s*\\|\\|\\s*request\\.window\\.before\\.is_some\\(\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*let\\s*writer\\s*=\\s*self\\.database\\.write_state\\.writer\\.as_ref\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*writer\\.keeper_time\\.bounded\\(\\)\\.await\\.map\\(Some\\)",
+        "a deadline-free row or catalog write is witnessed by the keepers": "if\\s*!\\(request\\.is_row_or_catalog_write\\(\\)\\s*\\|\\|\\s*physical_erase\\s*\\|\\|\\s*request\\.window\\.not_before\\.is_some\\(\\)\\)\\s*\\|\\|\\s*\\(request\\.window\\.before\\.is_some\\(\\)\\s*&&\\s*request\\.window\\.not_before\\.is_none\\(\\)\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*let\\s*Some\\(writer\\)\\s*=\\s*self\\.database\\.write_state\\.writer\\.as_ref\\(\\)\\s*else\\s*\\{[\\s\\S]*?\\};\\s*writer\\.keeper_time\\.bounded\\(\\)\\.await\\.map\\(Some\\)",
         "a single witnessed write decides at its witnessed grant's frame": "Some\\(time\\)\\s*=>\\s*writer\\.grant_witnessed\\(stream,\\s*\\&time\\)\\?,\\s*None\\s*=>\\s*writer\\.grant\\(stream,\\s*GrantRequest::of\\(request,\\s*now,\\s*request\\.takes_terminal\\(None\\)\\)\\)\\?,\\s*\\};\\s*let\\s*\\(head,\\s*reads\\)\\s*=\\s*writer\\.pipeline\\.read_keys_for\\(\\&kernel,\\s*scope\\)\\?;\\s*let\\s*context\\s*=\\s*rtdb_tx::decide::DecisionContext::for_write\\(grant\\.frame\\(\\)\\.with_commit_ts\\(commit_ts\\),\\s*now,\\s*write_ctx\\);[\\s\\S]*?writer\\.took\\(stream,\\s*grant,\\s*\\&decision\\)\\?;",
         "a grouped witnessed write decides at its witnessed grant's frame": "Some\\(time\\)\\s*=>\\s*writer\\.grant_witnessed\\(stream,\\s*\\&time\\)\\?,\\s*None\\s*=>\\s*writer\\.grant\\(stream,\\s*GrantRequest::of\\(request,\\s*now,\\s*request\\.takes_terminal\\(None\\)\\)\\)\\?,\\s*\\};\\s*let\\s*kernel\\s*=\\s*Request::Write\\(Box::new\\(request\\.clone\\(\\)\\)\\);\\s*let\\s*\\(head,\\s*reads\\)\\s*=\\s*writer\\.pipeline\\.read_keys_for\\(\\&kernel,\\s*None\\)\\?;\\s*let\\s*context\\s*=\\s*rtdb_tx::decide::DecisionContext::for_write\\(\\s*grant\\.frame\\(\\)\\.with_commit_ts\\(commit_ts\\),\\s*now,\\s*rtdb_tx::decide::WriteContext::new\\(features,\\s*claims,\\s*None\\),\\s*\\);[\\s\\S]*?writer\\.took\\(stream,\\s*grant,\\s*\\&decision\\)\\?;"
       }

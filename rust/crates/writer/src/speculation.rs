@@ -38,6 +38,8 @@ use rtdb_value::{
 pub(crate) enum SpeculationDecision {
     /// Reply now: a replayed receipt for an acknowledged key, or a validation answered at the durable head.
     Answer(Receipt),
+    /// Non-terminal `not_before` refusal (`witnessed_lo < not_before`): writes nothing and receipts nothing.
+    NotYet { retry_after: std::time::Duration },
     /// Append `record` at `position`, in position order.
     Append { position: u64, record: Bytes },
     /// The trie-catalog decision for a [`Request::Publication`].
@@ -50,6 +52,7 @@ impl From<Decision> for SpeculationDecision {
     fn from(decision: Decision) -> Self {
         match decision {
             Decision::Answer(receipt) => Self::Answer(receipt),
+            Decision::NotYet { retry_after } => Self::NotYet { retry_after },
             Decision::Append { position, record } => Self::Append { position, record },
             Decision::NeedReads(keys) => Self::NeedReads(keys),
         }
@@ -342,6 +345,7 @@ impl SpeculativeHead {
             let head = self.durable_read()?;
             return match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
                 Dispatched::Answered(receipt) => Ok(SpeculationDecision::Answer(receipt)),
+                Dispatched::NotYet { retry_after } => Ok(SpeculationDecision::NotYet { retry_after }),
                 Dispatched::NeedReads(keys) => Ok(SpeculationDecision::NeedReads(keys)),
                 Dispatched::Decided(..) | Dispatched::Publication(_) => {
                     Err(order_error("A validation cannot append"))
@@ -354,13 +358,14 @@ impl SpeculativeHead {
         let frame = context.frame;
         let scoped = matches!(request, Request::Write(_)) && context.write.authority.is_some();
         let head = self.speculative()?;
-        let resolved = match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
-            Dispatched::Answered(receipt) => Resolved::Answered(receipt),
-            Dispatched::NeedReads(keys) => Resolved::NeedReads(keys),
-            Dispatched::Decided(prepared, write) => Resolved::Decided(prepared, write),
+        let (prepared, write) = match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
+            Dispatched::Answered(receipt) => return Ok(SpeculationDecision::Answer(receipt)),
+            Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),
+            Dispatched::NeedReads(keys) => return Ok(SpeculationDecision::NeedReads(keys)),
+            Dispatched::Decided(prepared, write) => (prepared, write),
             Dispatched::Publication(_) => return Err(order_error("Transaction dispatch produced a publication")),
         };
-        self.stage_resolved(frame, identity, resolved, None, scoped, false).map(SpeculationDecision::from)
+        self.stage_decided(frame, identity, prepared, write, None, scoped, false).map(SpeculationDecision::from)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -456,12 +461,28 @@ impl SpeculativeHead {
         scoped: bool,
         funded: bool,
     ) -> Result<Decision> {
-        let position = frame.position.0;
         let (prepared, write) = match resolved {
             Resolved::Answered(receipt) => return Ok(Decision::Answer(receipt)),
+            Resolved::NotYet { retry_after } => return Ok(Decision::NotYet { retry_after }),
             Resolved::NeedReads(keys) => return Ok(Decision::NeedReads(keys)),
             Resolved::Decided(prepared, write) => (prepared, write),
         };
+        self.stage_decided(frame, identity, prepared, write, record_limit, scoped, funded)
+    }
+
+    /// Stages a decided append (`PreparedAppend` + `StagedWrite`) onto the speculative head.
+    /// Non-terminal outcomes such as `NotYet` cannot reach this function by type.
+    fn stage_decided(
+        &mut self,
+        frame: Frame,
+        identity: TxKey,
+        prepared: PreparedAppend,
+        write: Arc<StagedWrite>,
+        record_limit: Option<usize>,
+        scoped: bool,
+        funded: bool,
+    ) -> Result<Decision> {
+        let position = frame.position.0;
         if write.retained_batch_bytes() > self.staging_room {
             return Err(rtdb_fold_persisted::table_catalog::pressure::WritePressure::UnpublishedBytes.into_anomaly());
         }
@@ -749,6 +770,7 @@ mod tests {
                     )?;
                 }
                 SpeculationDecision::Answer(receipt) => return Ok(Decision::Answer(receipt)),
+                SpeculationDecision::NotYet { retry_after } => return Ok(Decision::NotYet { retry_after }),
                 SpeculationDecision::Append { position, record } => return Ok(Decision::Append { position, record }),
                 SpeculationDecision::Publication(_) => unreachable!("write never produces publication"),
             }

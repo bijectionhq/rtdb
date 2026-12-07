@@ -16,7 +16,7 @@ use rtdb_fold_persisted::{
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_value::{
     coord::{Cut as Basis, Version},
-    error::Result,
+    error::{Anomaly, AnomalyCategory, Result},
     timestamp::Timestamp,
 };
 
@@ -88,10 +88,31 @@ impl<'a> DecisionContext<'a> {
     }
 }
 
+/// Checks a request's lower window bound `not_before` against the keeper-witnessed lower bound `witnessed_lo`.
+///
+/// Returns `Some(retry_after)` (`not_before - witnessed_lo`) when `witnessed_lo < not_before`, admitting only when
+/// `witnessed_lo >= not_before`. Because `time::assign` returns at least `witnessed.upper() >= witnessed.lower()`,
+/// a committed write is never before `not_before`.
+pub fn check_not_before(not_before: Option<Timestamp>, witnessed_lo: Timestamp) -> Option<Duration> {
+    let start = not_before?;
+    (witnessed_lo < start).then(|| {
+        let delay = u64::try_from(start.0.saturating_sub(witnessed_lo.0)).unwrap_or(0);
+        Duration::from_micros(delay)
+    })
+}
+
+/// Non-terminal `Busy` refusal returned when `witnessed_lo < not_before`.
+pub fn window_pending(retry_after: Duration) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Busy, "rtdb/window-pending", "The transaction window has not opened")
+        .with_retry_after(retry_after)
+}
+
 /// The passive outcome of dispatching any closed [`Request`] through [`dispatch_request`].
 pub enum Dispatched {
     /// Reply now: a replayed receipt or a validation answered at the durable head.
     Answered(Receipt),
+    /// Non-terminal refusal when `witnessed_lo < not_before`: writes nothing and receipts nothing.
+    NotYet { retry_after: Duration },
     /// Prefetch these keys at the decision head and call [`dispatch_request`] again.
     NeedReads(BTreeSet<ReadKey>),
     /// Append the prepared record; `StagedWrite` is what it adds to the live index.
@@ -138,6 +159,7 @@ pub fn dispatch_request(
     })?;
     Ok(match resolved {
         Resolved::Answered(receipt) => Dispatched::Answered(receipt),
+        Resolved::NotYet { retry_after } => Dispatched::NotYet { retry_after },
         Resolved::NeedReads(keys) => Dispatched::NeedReads(keys),
         Resolved::Decided(prepared, write) => Dispatched::Decided(prepared, write),
     })
@@ -500,5 +522,81 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(horizon_err.code, "rtdb/horizon-above-holds");
+    }
+
+    #[tokio::test]
+    async fn not_before_straddling_witness_returns_not_yet_with_no_receipt_and_commits_once_lo_reaches_bound() {
+        let (_store, buffers, memory, mut state) = setup();
+        let claims = NoClaims;
+
+        let mut req_tx = put_doc(11, 77);
+        req_tx.window.not_before = Some(Timestamp(1_000));
+        let request = Request::Write(Box::new(req_tx.clone()));
+
+        // Witness interval [900, 1_200] straddles not_before = 1_000: assigned time would be 1_200 >= 1_000,
+        // yet lo = 900 < 1_000 must return Dispatched::NotYet { retry_after: 100us } with nothing staged or receipted.
+        let straddling_frame = Frame::at(Version(1)).granted(Ok(Timestamp(1_200))).with_commit_ts(Timestamp(1_200));
+        let outcome = decide_all(
+            &state,
+            &buffers,
+            &memory,
+            &request,
+            DecisionContext::for_write(straddling_frame, Timestamp(900), WriteContext::new(&[], &claims, None)),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(outcome, Dispatched::NotYet { retry_after } if retry_after == Duration::from_micros(100)));
+        assert_eq!(state.cut().basis.position(), 0);
+
+        // Once lo reaches 1_000 with hi = 1_300, the write commits with t = 1_300 >= hi >= lo >= not_before.
+        let ready_frame = Frame::at(Version(1)).granted(Ok(Timestamp(1_300))).with_commit_ts(Timestamp(1_300));
+        let Dispatched::Decided(prepared, _) = decide_all(
+            &state,
+            &buffers,
+            &memory,
+            &request,
+            DecisionContext::for_write(ready_frame, Timestamp(1_000), WriteContext::new(&[], &claims, None)),
+        )
+        .await
+        .unwrap()
+        else {
+            panic!("write with lo >= not_before should decide to append");
+        };
+        assert_eq!(prepared.position(), 1);
+        let applied = state.apply(1, prepared.into_record()).unwrap().unwrap();
+        assert_eq!(applied.outcome, Outcome::Then);
+        assert!(applied.system_time >= Timestamp(1_300));
+        assert!(applied.system_time >= Timestamp(1_000));
+
+        // Ledger lookup runs before the window check: a retry of the durable key with lo < not_before still replays,
+        // and a different body under the same durable key conflicts.
+        let replay_frame = Frame::at(Version(2)).granted(Ok(Timestamp(1_400))).with_commit_ts(Timestamp(1_400));
+        let Dispatched::Answered(replayed) = decide_all(
+            &state,
+            &buffers,
+            &memory,
+            &request,
+            DecisionContext::for_write(replay_frame, Timestamp(500), WriteContext::new(&[], &claims, None)),
+        )
+        .await
+        .unwrap()
+        else {
+            panic!("durable receipt must bypass not_before check");
+        };
+        assert!(replayed.replayed);
+        assert_eq!(replayed.basis, applied.basis);
+
+        let mut conflicting_tx = put_doc(11, 99);
+        conflicting_tx.window.not_before = Some(Timestamp(1_000));
+        let conflict = decide_all(
+            &state,
+            &buffers,
+            &memory,
+            &Request::Write(Box::new(conflicting_tx)),
+            DecisionContext::for_write(replay_frame, Timestamp(500), WriteContext::new(&[], &claims, None)),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(conflict.code, "rtdb/idempotency-key");
     }
 }
