@@ -4,7 +4,7 @@ use rtdb_store::directory::{Db, Millis};
 use crate::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalRecord};
 use rtdb_value::error::{Anomaly, AnomalyCategory, CUT_RETIRED, CUT_UNSEALABLE, Result};
-use rtdb_value::lineage::ForkFilter;
+use rtdb_history::lineage::ForkFilter;
 
 use logkeeper_contract::{Lsn, WriteError};
 use rtdb_log::{log_error, restorable_floor::RestorableFloor, write_error};
@@ -404,7 +404,7 @@ impl CellLifecycle {
 
 #[cfg(test)]
 mod admission_tests {
-    use rtdb_value::lineage::{ForkFilter, ForkKeyRange};
+    use rtdb_history::lineage::{ForkFilter, ForkKeyRange};
 
     #[test]
     fn cell_admits_at_most_sixty_four_canonical_ranges() {

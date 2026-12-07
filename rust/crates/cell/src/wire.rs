@@ -60,7 +60,7 @@ pub enum Act {
         cut: TerminalCut,
         evidence: Vec<u8>,
         expires_at: Millis,
-        filter: rtdb_value::lineage::ForkFilter,
+        filter: rtdb_history::lineage::ForkFilter,
     },
     AttachFork { name: String, db: Db },
     ReadForkBirth { child: Db },

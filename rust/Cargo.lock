@@ -4708,6 +4708,7 @@ dependencies = [
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-history",
  "rtdb-host",
  "rtdb-identity",
  "rtdb-keys",
@@ -5089,6 +5090,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-value",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
 ]
 

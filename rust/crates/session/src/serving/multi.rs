@@ -2720,7 +2720,7 @@ mod tests {
             meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root},
         };
         use rtdb_format::census::{CensusGroup, CensusRegister};
-        use rtdb_value::lineage::ForkFilter;
+        use rtdb_history::lineage::ForkFilter;
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({

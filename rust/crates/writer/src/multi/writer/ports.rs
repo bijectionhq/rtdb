@@ -15,11 +15,12 @@ use rtdb_store::directory::{
 };
 use rtdb_tx::transact::workload::ManagedAppointment;
 use {
+    rtdb_history::lineage::ForkFilter,
     rtdb_log::writer_seal::WriterSeal,
     rtdb_tx::adapter_request::{AdapterHandoff, AdapterWriter},
     rtdb_value::{
         coord::TimedCut as Cut,
-        lineage::{Digest, ForkFilter, LineageDbId},
+        lineage::{Digest, LineageDbId},
         timestamp::Timestamp,
     },
 };

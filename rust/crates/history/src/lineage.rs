@@ -1,4 +1,7 @@
+mod fork_filter;
 pub mod fork_pins;
+
+pub use fork_filter::{ForkFilter, ForkKeyRange};
 
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -7,7 +10,6 @@ use rtdb_format::schema::{Framed, Schema, SchemaId};
 use rtdb_value::{
     coord::{Cut, DatabaseId, Lsn, TimedCut, Version, WriterEpoch},
     error::{Anomaly, Result},
-    lineage::ForkFilter,
     timestamp::Timestamp,
 };
 

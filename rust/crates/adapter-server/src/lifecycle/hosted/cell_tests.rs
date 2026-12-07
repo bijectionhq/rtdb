@@ -1042,7 +1042,7 @@ async fn replay_recovers_a_sealed_fork_and_leaves_its_reserved_sibling_unborn() 
 }
 
 fn prefix_range(prefix: &[u8]) -> proto::ByteRange {
-    let range = rtdb_value::lineage::ForkKeyRange::prefix(prefix);
+    let range = rtdb_history::lineage::ForkKeyRange::prefix(prefix);
     proto::ByteRange { start: range.start.into(), end: range.end.map(Into::into) }
 }
 

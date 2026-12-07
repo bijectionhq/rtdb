@@ -134,7 +134,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/lineage.rs"
+        "rust/crates/history/src/lineage/fork_filter.rs"
       ],
       "require": {
         "fork filter enforces sorted non-overlapping non-adjacent ranges and canonical bytes": "if\\s+self\\.ranges\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?for\\s+range\\s+in\\s+\\&self\\.ranges\\s+\\{\\s+range\\.check\\(\\)\\?;\\s+\\}\\s+for\\s+pair\\s+in\\s+self\\.ranges\\.windows\\(2\\)\\s+\\{\\s+let\\s+Some\\(prev_end\\)\\s+=\\s+\\&pair\\[0\\]\\.end\\s+else\\s+\\{[\\s\\S]*?if\\s+prev_end\\s+>=\\s+\\&pair\\[1\\]\\.start\\s+\\{[\\s\\S]*?if\\s+filter\\.split_bytes\\(\\)\\?\\.as_slice\\(\\)\\s+!=\\s+bytes\\s+\\{"
@@ -169,7 +169,7 @@
         "rust/crates/adapter-server/src/protocol/validate.rs"
       ],
       "require": {
-        "fork request and receipt validation bind key ranges to the birth filter digest": "if\\s+!request\\.key_ranges\\.is_empty\\(\\)\\s+\\{\\s+require\\(\\s+request\\.key_ranges\\.len\\(\\)\\s+<=\\s+rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES,[\\s\\S]*?\\)\\?;\\s+let\\s+ranges\\s+=\\s+request\\.key_ranges\\.iter\\(\\)[\\s\\S]*?rtdb_value::lineage::ForkFilter::new\\(ranges\\)[\\s\\S]*?point\\.filter\\.is_some\\(\\)\\s+!=\\s+!request\\.key_ranges\\.is_empty\\(\\)"
+        "fork request and receipt validation bind key ranges to the birth filter digest": "if\\s+!request\\.key_ranges\\.is_empty\\(\\)\\s+\\{\\s+require\\(\\s+request\\.key_ranges\\.len\\(\\)\\s+<=\\s+rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES,[\\s\\S]*?\\)\\?;\\s+let\\s+ranges\\s+=\\s+request\\.key_ranges\\.iter\\(\\)[\\s\\S]*?rtdb_history::lineage::ForkFilter::new\\(ranges\\)[\\s\\S]*?point\\.filter\\.is_some\\(\\)\\s+!=\\s+!request\\.key_ranges\\.is_empty\\(\\)"
       }
     },
     {

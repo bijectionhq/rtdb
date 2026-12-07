@@ -191,7 +191,7 @@ pub(crate) fn created_birth_evidence(
 }
 
 pub(crate) fn birth_evidence(
-    child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>, filter: Option<rtdb_value::lineage::ForkFilter>,
+    child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>, filter: Option<rtdb_history::lineage::ForkFilter>,
 ) -> proto::ForkBirthEvidence {
     use rtdb_history::lineage::{ForkOrigin, ForkPoint};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
@@ -237,7 +237,7 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
 
 #[test]
 fn a_birth_header_verifies_without_the_record_key_or_salt() {
-    let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_value::lineage::ForkFilter::prefix(b"orders/")));
+    let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_history::lineage::ForkFilter::prefix(b"orders/")));
     let opened = verify_fork_birth(&receipt).unwrap();
     let cut = opened.branch().unwrap();
     assert_eq!((opened.child().0, cut.cut.basis.database.0, cut.cut.basis.version.0, cut.time_micros()), ([6; 16], [8; 16], 21, Some(77)));
@@ -252,7 +252,7 @@ fn a_birth_header_verifies_without_the_record_key_or_salt() {
 
 #[test]
 fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
-    use rtdb_value::lineage::{ForkFilter, ForkKeyRange};
+    use rtdb_history::lineage::{ForkFilter, ForkKeyRange};
     let filter = ForkFilter::new(vec![
         ForkKeyRange::new(b"patient-100".to_vec(), Some(b"patient-200".to_vec())).unwrap(),
         ForkKeyRange::new(b"patient-400".to_vec(), None).unwrap(),

@@ -362,7 +362,7 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
 
 fn assert_filtered_genesis(
     log: &rtdb_log::segment_log::SegmentLog, at: logkeeper_contract::Lsn, opened: &[u8],
-    fork: &rtdb_fold_persisted::placed_roots::ForkRoot, filter: rtdb_value::lineage::ForkFilter,
+    fork: &rtdb_fold_persisted::placed_roots::ForkRoot, filter: rtdb_history::lineage::ForkFilter,
 ) {
     use rtdb_format::schema::Schema;
     use rtdb_history::{Entry, lineage::{ForkCatalog, ForkFilterOpening}};
@@ -390,7 +390,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, put_birth_root};
     use rtdb_format::census::{CensusGroup, CensusRegister};
     use rtdb_tx::log_entry::RecordLog;
-    use rtdb_value::lineage::ForkFilter;
+    use rtdb_history::lineage::ForkFilter;
 
     let cell = Cell::new();
     let register = CensusRegister::new(1, vec![
@@ -489,7 +489,7 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
     use rtdb_fold_persisted::placed_roots::{ColdRoot, put_birth_root};
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_tx::log_entry::RecordLog;
-    use rtdb_value::lineage::{ForkFilter, ForkKeyRange};
+    use rtdb_history::lineage::{ForkFilter, ForkKeyRange};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1335,7 +1335,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     };
     use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusGroup, CensusRegister};
     use rtdb_value::coord::TimedCut as Cut;
-    use rtdb_value::lineage::ForkFilter;
+    use rtdb_history::lineage::ForkFilter;
 
     fn assert_zero_integral(aggregate: &Aggregate, at: Timestamp) {
         let t = at.0 as u128;

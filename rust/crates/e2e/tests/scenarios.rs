@@ -2038,7 +2038,7 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
     use rtdb_store::directory::registers::{terminal::TerminalCut};
-    use {rtdb_format::log_record::restore::RestoreCutProof, rtdb_log::sealed_frame::SealedBirth, rtdb_value::lineage::ForkFilter};
+    use {rtdb_format::log_record::restore::RestoreCutProof, rtdb_history::lineage::ForkFilter, rtdb_log::sealed_frame::SealedBirth};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -2240,7 +2240,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     use rtdb_cell::wire::TerminalAnswer;
     use rtdb_log::{restorable_floor::RestorableFloor, sealed_frame::SealedBirth};
     use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
-    use rtdb_value::{error::{CUT_RETIRED, CUT_UNSEALABLE}, lineage::ForkFilter};
+    use {rtdb_history::lineage::ForkFilter, rtdb_value::error::{CUT_RETIRED, CUT_UNSEALABLE}};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();

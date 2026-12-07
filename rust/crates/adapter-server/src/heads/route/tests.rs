@@ -309,7 +309,7 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
 async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasure() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root, recovery::Won}};
     use rtdb_testkit::placed::TestCell;
-    use {rtdb_value::coord::TimedCut as Cut, rtdb_value::{lineage::ForkFilter, timestamp::Timestamp}};
+    use {rtdb_history::lineage::ForkFilter, rtdb_value::{coord::TimedCut as Cut, timestamp::Timestamp}};
 
     let cell = TestCell::new(Arc::new(|| Timestamp(100)));
     let storage = cell.storage();
@@ -346,8 +346,8 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let mut parent_reader = storage.reader_database(parent).await.unwrap();
     let origin = parent_reader.forks().cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![
-        rtdb_value::lineage::ForkKeyRange::prefix(b"private account"),
-        rtdb_value::lineage::ForkKeyRange::new(b"public/".to_vec(), None).unwrap(),
+        rtdb_history::lineage::ForkKeyRange::prefix(b"private account"),
+        rtdb_history::lineage::ForkKeyRange::new(b"public/".to_vec(), None).unwrap(),
     ]).unwrap();
     let root = parent_reader.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut).await.unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), child, &root).await.unwrap();
@@ -379,7 +379,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
 fn a_split_feed_head_carries_only_the_ordered_child_digests() {
     use prost::Message;
     use rtdb_cell::pool_watch::HeadObservation;
-    use {rtdb_history::lineage::fork_filter_digest, rtdb_value::lineage::ForkFilter};
+    use rtdb_history::lineage::{ForkFilter, fork_filter_digest};
     use super::pool_watch::wire_head;
 
     let parent = address(Db(Uuid::from_u128(1)));

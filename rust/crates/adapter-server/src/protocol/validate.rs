@@ -1462,11 +1462,11 @@ pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
             request.key_ranges.len() <= rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES,
             "adapter fork filter admits at most 64 key ranges",
         )?;
-        let ranges = request.key_ranges.iter().map(|range| rtdb_value::lineage::ForkKeyRange {
+        let ranges = request.key_ranges.iter().map(|range| rtdb_history::lineage::ForkKeyRange {
             start: range.start.to_vec(),
             end: range.end.as_ref().map(|end| end.to_vec()),
         }).collect();
-        rtdb_value::lineage::ForkFilter::new(ranges)
+        rtdb_history::lineage::ForkFilter::new(ranges)
             .and_then(|filter| rtdb_cell::lifecycle::admit_fork_filter(&filter))
             .map_err(|error| invalid_request_status(error.message.unwrap_or_default()))?;
     }
@@ -1886,7 +1886,7 @@ mod seal_terminal_tests {
             birth: Some(seal_evidence::tests::birth_evidence(
                 [3; 16], fork.parent_cut.as_ref().unwrap().database_id.as_ref().try_into().unwrap(),
                 fork.parent_cut.as_ref().unwrap().position, None,
-                Some(rtdb_value::lineage::ForkFilter::range(vec![0, 255], None).unwrap()),
+                Some(rtdb_history::lineage::ForkFilter::range(vec![0, 255], None).unwrap()),
             )),
         };
         let requested = fork(3);

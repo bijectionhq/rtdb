@@ -455,7 +455,7 @@ impl DomainStorage {
     }
 
     pub(crate) async fn stage_fork_filter(
-        &self, database: Uuid, parent: Uuid, at: logkeeper_contract::Lsn, filter: &rtdb_value::lineage::ForkFilter,
+        &self, database: Uuid, parent: Uuid, at: logkeeper_contract::Lsn, filter: &rtdb_history::lineage::ForkFilter,
     ) -> Result<([u8; 32], bytes::Bytes)> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), parent).await?;
         self.log_record_keys(database, founder).stage_fork_filter(rtdb_log::frame_header::FrameAddress::birth(at), filter).await

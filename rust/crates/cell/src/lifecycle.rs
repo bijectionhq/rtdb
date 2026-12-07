@@ -31,7 +31,7 @@ use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
-use {rtdb_value::lineage::{ForkFilter, LineageDbId}, rtdb_log::log_address};
+use {rtdb_history::lineage::ForkFilter, rtdb_value::lineage::LineageDbId, rtdb_log::log_address};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::{

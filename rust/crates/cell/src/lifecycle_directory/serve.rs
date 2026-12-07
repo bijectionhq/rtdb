@@ -5,7 +5,8 @@ use rtdb_store::directory::registers::dropped::DropRecord;
 use rtdb_store::directory::registers::named::{ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource};
 use rtdb_store::directory::registers::{suspension::{Resume, Suspension}, terminal::TerminalRecord};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, lineage::ForkFilter},
+    rtdb_history::lineage::ForkFilter,
+    rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result},
     rtdb_log::sealed_frame::SealedBirth,
     rtdb_source_state::Cursor,
     rtdb_format::census::CensusRegister,

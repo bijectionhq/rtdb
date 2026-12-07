@@ -133,8 +133,8 @@ fn order(mode: i32) -> ServingResult<Order> {
     }
 }
 
-fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_value::lineage::ForkFilter>> {
-    use rtdb_value::lineage::{ForkFilter, ForkKeyRange};
+fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_history::lineage::ForkFilter>> {
+    use rtdb_history::lineage::{ForkFilter, ForkKeyRange};
     if request.key_ranges.is_empty() {
         return Ok(None);
     }

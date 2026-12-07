@@ -427,7 +427,7 @@ mod tests {
     #[test]
     fn opened_fork_requires_the_salt_derived_from_its_record() {
         use rtdb_history::lineage::{FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, fork_filter_digest};
-        use rtdb_value::{coord::{Cut, TimedCut}, lineage::ForkFilter, timestamp::Timestamp};
+        use {rtdb_history::lineage::ForkFilter, rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp}};
 
         let database = uuid::Uuid::from_u128(1);
         let filter = ForkFilter::prefix(b"orders/");
