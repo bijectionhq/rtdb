@@ -103,9 +103,13 @@ macro_rules! writer_case_helpers {
 
         /// `lost`'s `End` naming `successor` as its declared-loss successor, as a checked head reads it.
         pub(super) fn lost_to(lost: Uuid, successor: Uuid) -> rtdb_log::lost_end::LostEnd {
+            lost_to_at(lost, successor, logkeeper_contract::Lsn(1))
+        }
+
+        pub(super) fn lost_to_at(lost: Uuid, successor: Uuid, end: logkeeper_contract::Lsn) -> rtdb_log::lost_end::LostEnd {
             let named = rtdb_log::log_address::successor_ref(logkeeper_contract::PoolId::new("pool").unwrap(), successor);
             let head = logkeeper_contract::Head::End {
-                end: logkeeper_contract::Lsn(1), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
+                end, root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
                 cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, last_masking: logkeeper_contract::Lsn(0),
             };
             rtdb_log::lost_end::LostEnd::checked(lost, &head).unwrap()

@@ -8,13 +8,13 @@ use uuid::Uuid;
 
 use {rtdb_budget::kernel::Digest, crate::erase::arm::RecordedErase};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Coverage {
     Known,
     Unknown,
 }
 
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 
 /// A readback of a committed frame, including the actual leaf its ciphertext opens with.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -209,6 +209,7 @@ impl Clip {
 pub struct DisposalCut {
     pub through: u64,
     pub checkpoint: Option<(u64, Digest)>,
+    pub coverage: Coverage,
 }
 
 fn insert<T: Clone + Eq>(map: &mut BTreeMap<u64, T>, at: u64, value: &T) -> Result<()> {
@@ -407,15 +408,18 @@ impl<'a> PlacedReclaim<'a> {
                 );
                 covered.then_some(next).ok_or_else(uncertified)
             };
-            let mut next = match ended {
+            let (mut next, coverage) = match ended {
                 Ended::Dropped(drop) => match drop.kind() {
-                    EndKind::Dropped => certified_history()?,
+                    EndKind::Dropped => (certified_history()?, Coverage::Known),
                     EndKind::Unborn | EndKind::UnsealedFork =>
-                        old.cloned().unwrap_or_else(|| PlacedHistory::new(self.database, 0)),
+                        (old.cloned().unwrap_or_else(|| PlacedHistory::new(self.database, 0)), Coverage::Known),
                 },
-                Ended::Lost(_loss) => certified_history()?,
+                Ended::Lost(_loss) => match certified_history() {
+                    Ok(next) => (next, Coverage::Known),
+                    Err(_) => (old.cloned().unwrap_or_else(|| PlacedHistory::new(self.database, 0)), Coverage::Unknown),
+                },
             };
-            next.disposal = Some(DisposalCut { through: cut, checkpoint });
+            next.disposal = Some(DisposalCut { through: cut, checkpoint, coverage });
             Ok(next)
         }).await.map(drop)
     }
@@ -638,6 +642,12 @@ mod tests {
     #[test]
     fn placed_reclaim_refuses_an_uncompacted_register_image() {
         let previous = br#"{"format":3,"value":{"revision":1,"sealed":[]}}"#;
+        assert_eq!(decode_at::<SealedRevision>(FORMAT, previous).err().unwrap().code, "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
+    fn placed_reclaim_refuses_format_4_without_disposal_coverage() {
+        let previous = br#"{"format":4,"value":{"revision":1,"sealed":[]}}"#;
         assert_eq!(decode_at::<SealedRevision>(FORMAT, previous).err().unwrap().code, "rtdb.directory/format-unsupported");
     }
 }

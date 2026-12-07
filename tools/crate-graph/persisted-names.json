@@ -1,5 +1,5 @@
 {
- "format_version": 263,
+ "format_version": 264,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -4445,6 +4445,8 @@
    "ConflictKind::read-expired",
    "ConflictKind::serialization-failure",
    "ConflictKind::suspended",
+   "ConnectionProof::Anonymous",
+   "ConnectionProof::Keyed",
    "ControlAccessOptions::ReadOnly",
    "ControlAccessOptions::ReadWrite",
    "ControlCommitMode::Async",
@@ -4479,6 +4481,8 @@
    "CopyFormat::TransitMsgpack",
    "CopyOutFormat::ArrowStream",
    "CopyOutFormat::HistoryLabelDictionaryV1",
+   "Coverage::Known",
+   "Coverage::Unknown",
    "CustodyReleasePhase::Cancelled",
    "CustodyReleasePhase::Disposed",
    "CustodyReleasePhase::Private",

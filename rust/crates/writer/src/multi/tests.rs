@@ -3102,12 +3102,13 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
         .filter(|key| key.as_str().starts_with("~objects/")).cloned().collect();
     assert!(!reached.is_empty(), "the successor is born on the lost database's published files");
 
-    let refused = Reclamation::over(cell.passes.storage()).release_lost(lost_to(DATABASE, CHILD)).await.unwrap_err();
+    let witness = lost_to_at(DATABASE, CHILD, cell.committed(DATABASE).await);
+    let refused = Reclamation::over(cell.passes.storage()).release_lost(witness).await.unwrap_err();
     assert_eq!(refused.code, rtdb_erasure::LOSS_SUCCESSOR_UNROOTED, "no release before the successor has a root of its own");
     assert!(!rtdb_unit_store::disposal::released(cell.store.as_ref(), DATABASE).await.unwrap());
 
     root_the_successor(&cell).await;
-    Reclamation::over(cell.passes.storage()).release_lost(lost_to(DATABASE, CHILD)).await.unwrap();
+    Reclamation::over(cell.passes.storage()).release_lost(witness).await.unwrap();
     assert!(!rtdb_unit_store::root_registry::has_registered_root(cell.store.as_ref(), DATABASE).await.unwrap(), "the lost database's roots are deregistered");
     for at_micros in [10 + 120_000_011, 10 + 180_000_016, 10 + 240_000_021] {
         cell.at(at_micros);
@@ -3129,7 +3130,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let reclamation = Reclamation::over(cell.passes.storage());
-    let witness = lost_to(DATABASE, CHILD);
+    let witness = lost_to_at(DATABASE, CHILD, cell.committed(DATABASE).await);
     let retry = [7; 32];
     rtdb_unit_store::receipt_seals::record_restore(cell.units().as_ref(), "test", DATABASE, &retry, bytes::Bytes::from_static(b"seal"))
         .await.unwrap();
@@ -3159,7 +3160,7 @@ async fn a_disposal_retries_the_released_predecessor_while_a_fork_edge_keeps_it(
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let reclamation = Reclamation::over(cell.passes.storage());
-    reclamation.release_lost(lost_to(DATABASE, CHILD)).await.unwrap();
+    reclamation.release_lost(lost_to_at(DATABASE, CHILD, cell.committed(DATABASE).await)).await.unwrap();
     let pending = Uuid::from_u128(42);
     rtdb_unit_store::crypt::lineage::open_edge(store, DATABASE, pending, 0, None).await.unwrap();
 
@@ -3183,10 +3184,11 @@ async fn dropping_an_unrooted_loss_successor_releases_and_collects_its_predecess
     assert!(!rtdb_unit_store::root_registry::has_registered_root(store, CHILD).await.unwrap());
     let dropped = cell.end(CHILD).await;
     let reclamation = Reclamation::over(cell.passes.storage());
-    reclamation.release_lost_to_dropped(lost_to(DATABASE, OTHER), dropped).await.unwrap();
+    let end = cell.committed(DATABASE).await;
+    reclamation.release_lost_to_dropped(lost_to_at(DATABASE, OTHER, end), dropped).await.unwrap();
     assert!(!rtdb_unit_store::disposal::released(store, DATABASE).await.unwrap());
 
-    reclamation.release_lost_to_dropped(lost_to(DATABASE, CHILD), dropped).await.unwrap();
+    reclamation.release_lost_to_dropped(lost_to_at(DATABASE, CHILD, end), dropped).await.unwrap();
     assert!(rtdb_unit_store::disposal::released(store, DATABASE).await.unwrap());
     Collector::over(cell.passes.storage()).dispose(dropped).await.unwrap();
     assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);

@@ -438,17 +438,22 @@ impl Reclamation<'_> {
     async fn collection_evidence(&self, db: Uuid, through: Option<u64>) -> Result<CollectionEvidence<'_>> {
         let store = self.storage.store().as_ref();
         let decision = match self.storage.placed_reclaim(db)?.history().await? {
-            Some(history) if history.disposal().is_some() => RemovalDecision::Disposed,
-            Some(history) => match (through, rtdb_fold_persisted::placed_roots::newest_root(store, db).await?) {
-                (Some(through), Some(root)) => {
-                    let after = root.root_publish.through.0;
-                    if history.collection((after, root.root_publish.root), through) == Coverage::Known {
-                        RemovalDecision::Live { history, after, through }
-                    } else {
-                        RemovalDecision::Unknown
+            Some(history) => match history.disposal() {
+                Some(disposal) => match disposal.coverage {
+                    Coverage::Known => RemovalDecision::Disposed,
+                    Coverage::Unknown => RemovalDecision::Unknown,
+                },
+                None => match (through, rtdb_fold_persisted::placed_roots::newest_root(store, db).await?) {
+                    (Some(through), Some(root)) => {
+                        let after = root.root_publish.through.0;
+                        if history.collection((after, root.root_publish.root), through) == Coverage::Known {
+                            RemovalDecision::Live { history, after, through }
+                        } else {
+                            RemovalDecision::Unknown
+                        }
                     }
-                }
-                _ => RemovalDecision::Unknown,
+                    _ => RemovalDecision::Unknown,
+                },
             },
             None => RemovalDecision::Unknown,
         };
@@ -1079,8 +1084,8 @@ impl Reclamation<'_> {
         }
         if !released(store, db_id).await? {
             let rooted = SuccessorRooted::read(store, lost).await?;
-            super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;
             self.certify_loss_disposal(lost).await?;
+            super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;
             self.release(rooted).await?;
         } else {
             self.finish_disposal(db_id).await?;
@@ -1098,18 +1103,15 @@ impl Reclamation<'_> {
         if lost.successor() != dropped.db() || released(store, db_id).await? || disposal(store, db_id).await? != Disposal::Undisposed {
             return Ok(());
         }
-        super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;
         self.certify_loss_disposal(lost).await?;
+        super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;
         self.record_loss_release(db_id).await
     }
 
     async fn certify_loss_disposal(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<()> {
         let checkpoint = rtdb_fold_persisted::placed_roots::newest_root(self.storage.store().as_ref(), lost.db()).await?
             .map(|root| (root.root_publish.through.0, root.root_publish.root));
-        match self.storage.placed_reclaim(lost.db())?.authorize_disposal(lost.into(), checkpoint).await {
-            Err(error) if error.code == "rtdb.storage/reclaim-uncertified" => Ok(()),
-            result => result,
-        }
+        self.storage.placed_reclaim(lost.db())?.authorize_disposal(lost.into(), checkpoint).await
     }
 
     async fn release(&self, rooted: SuccessorRooted) -> Result<()> {

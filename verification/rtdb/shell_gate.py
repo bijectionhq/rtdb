@@ -438,6 +438,11 @@ class ShellTests(unittest.TestCase):
             shell, "armed acknowledgements beyond the cut block every end kind",
             guard, (guard.replace("if ", "if !matches!(ended, Ended::Dropped(drop) if drop.kind() == EndKind::UnsealedFork) && ", 1),),
         )
+        uncertified_loss = "Err(_) => (old.cloned().unwrap_or_else(|| PlacedHistory::new(self.database, 0)), Coverage::Unknown),"
+        self.check_rejected_replacements(
+            shell, "only staging ends may authorize a positive cut with empty history",
+            uncertified_loss, (uncertified_loss.replace("Coverage::Unknown", "Coverage::Known"),),
+        )
 
     def test_placed_timed_append_requires_its_own_witness_and_a_strict_cutoff(self):
         upper = "let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));"
@@ -919,6 +924,8 @@ class ShellTests(unittest.TestCase):
              "Ok(!history.names_object(*after, *through, key))", "Ok(true)"),
             ("the evidence is live only under known coverage from the newest root's exact anchor",
              "if history.collection((after, root.root_publish.root), through) == Coverage::Known {", "if true {"),
+            ("the evidence is live only under known coverage from the newest root's exact anchor",
+             "Coverage::Unknown => RemovalDecision::Unknown,", "Coverage::Unknown => RemovalDecision::Disposed,"),
             ("retirement checks the evidence before deleting",
              "                if !evidence.permits_removal(&key).await? {\n                    left = true;\n                    continue;\n                }\n", ""),
             ("orphan collection checks the evidence before puncturing and deleting",
@@ -1396,7 +1403,16 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
-        scoped = "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n            self.certify_loss_disposal(lost).await?;\n            self.release(rooted).await?;"
+        scoped = (
+            "self.certify_loss_disposal(lost).await?;\n"
+            "            super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
+            "            self.release(rooted).await?;"
+        )
+        drop_release = (
+            "self.certify_loss_disposal(lost).await?;\n"
+            "        super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
+            "        self.record_loss_release(db_id).await"
+        )
         rooted = "let rooted = SuccessorRooted::read(store, lost).await?;"
         self.check_rejected_replacements(
             "lost-roots", "the release refuses an unrooted successor before any release edit",
@@ -1404,7 +1420,38 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "lost-roots", "the release refuses an unrooted successor before any release edit",
-            scoped, (scoped.split("\n", 1)[1],),
+            scoped, (
+                "self.certify_loss_disposal(lost).await?;\n            self.release(rooted).await?;",
+                # Retire a loss before recording its disposal.
+                "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
+                "            self.release(rooted).await?;\n"
+                "            self.certify_loss_disposal(lost).await?;",
+                "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
+                "            self.certify_loss_disposal(lost).await?;\n"
+                "            self.release(rooted).await?;",
+            ),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", "a checked drop releases only the predecessor that names it",
+            drop_release, (
+                # Retire a loss before recording its disposal.
+                "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
+                "        self.record_loss_release(db_id).await?;\n"
+                "        self.certify_loss_disposal(lost).await",
+                "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
+                "        self.certify_loss_disposal(lost).await?;\n"
+                "        self.record_loss_release(db_id).await",
+            ),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", "loss disposal authorization records placed disposal without swallowing refusals",
+            "self.storage.placed_reclaim(lost.db())?.authorize_disposal(lost.into(), checkpoint).await",
+            (
+                'match self.storage.placed_reclaim(lost.db())?.authorize_disposal(lost.into(), checkpoint).await {\n'
+                '            Err(error) if error.code == "rtdb.storage/reclaim-uncertified" => Ok(()),\n'
+                '            result => result,\n'
+                '        }',
+            ),
         )
 
     def test_loss_release_retry_cannot_collect_before_deregistration(self):

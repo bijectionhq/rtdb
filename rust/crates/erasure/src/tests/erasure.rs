@@ -1926,7 +1926,7 @@ async fn an_unborn_fork_records_its_empty_resolution_before_disposal() {
 
 #[tokio::test]
 async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_database_keeps_its_roots() {
-    let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
+    let (cell, mut parent, child, early) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);
     let erased = crate::erase_rows(&parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     parent.retained_root(None).await.unwrap();
@@ -1938,6 +1938,17 @@ async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_data
     cell.time_witnesses.sign(&[(3_000, 3_001)]);
     let refused = Reclamation::over(&cell.storage).release_lost(lost_to(CHILD, DATABASE)).await.unwrap_err();
     assert_eq!((refused.code.as_str(), refused.category), (crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION, rtdb_value::error::AnomalyCategory::Busy));
+    assert_eq!(
+        cell.storage.placed_reclaim(CHILD).unwrap().history().await.unwrap().unwrap().disposal(),
+        Some(rtdb_reclaim::collection::placed::DisposalCut {
+            through: 1,
+            checkpoint: Some(early),
+            coverage: rtdb_reclaim::collection::placed::Coverage::Unknown,
+        }),
+        "disposal authorization is recorded before predicate resolution and retirement"
+    );
+    assert!(!rtdb_unit_store::retirements::pending(cell.store.as_ref(), CHILD).await.unwrap().iter()
+        .any(|(_, record)| record.at == rtdb_unit_store::retirements::DISPOSED_AT));
     assert!(!rtdb_unit_store::disposal::released(cell.store.as_ref(), CHILD).await.unwrap(), "a release that cannot resolve leaves the roots");
 }
 

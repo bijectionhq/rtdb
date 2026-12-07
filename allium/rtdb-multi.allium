@@ -525,6 +525,7 @@ rule CollectUnreachableObjects {
         -- The database reports physical bytes held solely by unknown coverage in collection status and the reclaim bytes gauge.
         -- The placed reclaim register authenticates range evidence, arm and clip decisions and the terminal disposal cut against one revision.
         -- Terminal disposal consumes the decision at the checked terminal cut before retiring roots or sweeping physical bytes.
+        -- Every ended database, including a declared loss, records its placed disposal decision before predicate resolution, final retirement and its tombstone; an uncertified loss records Unknown coverage and removes no objects.
         -- An unborn retirement or an unsealed fork whose checked end equals its inherited cut can authorize disposal with empty history.
         -- An armed acknowledgement beyond the disposal cut blocks authorization for every end kind.
 }

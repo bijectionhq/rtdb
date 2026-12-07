@@ -149,6 +149,85 @@ async fn disposal_uses_the_terminal_cuts_certification() {
 }
 
 #[tokio::test]
+async fn a_loss_release_with_uncertified_coverage_records_disposal_before_retirement_and_removes_no_objects() {
+    use logkeeper_contract::{Lsn, PoolId, RootBasis};
+    use rtdb_budget::kernel::{LineageId, UnitSeal, log_database_id};
+    use rtdb_reclaim::{
+        collection::placed::{Coverage, DisposalCut, ReplicaFrame},
+        erase::{arm::admit_erase_recorded, settlement::Erasure},
+    };
+
+    let (cell, store) = fixture();
+    let store = store.as_ref();
+    let untracked = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
+    cell.create(DATABASE).await;
+    cell.create(untracked).await;
+    cell.create(CHILD).await;
+    register_roots(store, CHILD, 1, [(1, [1; 32])], None, Vec::new(), 0).await.unwrap();
+
+    let loss_at = |db: Uuid, end: u64| {
+        let named = rtdb_log::log_address::successor_ref(PoolId::new("pool").unwrap(), CHILD);
+        let head = Head::End {
+            end: Lsn(end), root: None, chain: [0; 32], basis: RootBasis::Empty,
+            cause: EndCause::Lost { successor: Some(named) }, last_masking: Lsn(0),
+        };
+        LostEnd::checked(db, &head).unwrap()
+    };
+
+    let object = Passthrough::collection("release-test/uncertified-loss").unwrap();
+    object.write(store, Bytes::from_static(b"pending")).await.unwrap();
+    let record = Retirement::new(1, [0; 32], BTreeSet::from([object.key().clone()]), BTreeSet::new());
+    retirements::record(store, DATABASE, &record).await.unwrap();
+
+    let frame = |position: u8| ReplicaFrame {
+        digest: [position; 32],
+        seal: UnitSeal { lineage: LineageId(DATABASE.into_bytes()), keyring: [position; 16], object: 0 },
+        objects: BTreeSet::new(),
+        is_restore: false,
+    };
+    let reclaim = cell.storage().placed_reclaim(DATABASE).unwrap();
+    reclaim.install_writer(1).await.unwrap();
+    let recorded = admit_erase_recorded(log_database_id(DATABASE.into_bytes()), 2, 1, 1, Some((2, Some(Erasure::Pending)))).unwrap();
+    reclaim.record_readback(1, 1, &frame(1), None, None).await.unwrap();
+    reclaim.record_readback(1, 3, &frame(3), None, Some(recorded)).await.unwrap();
+
+    let reclamation = Reclamation::over(cell.storage());
+    assert_eq!(reclamation.release_lost(loss_at(DATABASE, 2)).await.unwrap_err().code, "rtdb.storage/reclaim-uncertified");
+    assert!(reclaim.history().await.unwrap().unwrap().disposal().is_none());
+    assert!(!retirements::pending(store, DATABASE).await.unwrap().iter().any(|(_, record)| record.at == retirements::DISPOSED_AT));
+    assert!(!rtdb_unit_store::disposal::released(store, DATABASE).await.unwrap());
+    assert!(!disposed(store, DATABASE).await.unwrap());
+
+    let collected = reclamation.release_lost(loss_at(DATABASE, 999)).await.unwrap();
+    assert_eq!(
+        reclaim.history().await.unwrap().unwrap().disposal(),
+        Some(DisposalCut { through: 999, checkpoint: None, coverage: Coverage::Unknown }),
+    );
+    assert!(retirements::pending(store, DATABASE).await.unwrap().iter().any(|(_, record)| record.at == retirements::DISPOSED_AT));
+    assert!(rtdb_unit_store::disposal::released(store, DATABASE).await.unwrap());
+    assert!(disposed(store, DATABASE).await.unwrap());
+    assert_eq!(collected.deleted, 0);
+    assert!(collected.bytes_held_unknown >= 7);
+    assert!(store.head_fresh(object.key()).await.is_ok());
+    assert!(matches!(reclamation.collect_disposed(DATABASE).await.unwrap(), super::DisposalProgress::Remaining { .. }));
+    assert!(store.head_fresh(object.key()).await.is_ok());
+
+    let untracked_object = Passthrough::collection("release-test/uncertified-loss-empty").unwrap();
+    untracked_object.write(store, Bytes::from_static(b"pending")).await.unwrap();
+    let untracked_record = Retirement::new(1, [0; 32], BTreeSet::from([untracked_object.key().clone()]), BTreeSet::new());
+    retirements::record(store, untracked, &untracked_record).await.unwrap();
+    let untracked_collected = reclamation.release_lost(loss_at(untracked, 999)).await.unwrap();
+    assert_eq!(
+        cell.storage().placed_reclaim(untracked).unwrap().history().await.unwrap().unwrap().disposal(),
+        Some(DisposalCut { through: 999, checkpoint: None, coverage: Coverage::Unknown }),
+    );
+    assert!(retirements::pending(store, untracked).await.unwrap().iter().any(|(_, record)| record.at == retirements::DISPOSED_AT));
+    assert_eq!(untracked_collected.deleted, 0);
+    assert!(untracked_collected.bytes_held_unknown >= 7);
+    assert!(store.head_fresh(untracked_object.key()).await.is_ok());
+}
+
+#[tokio::test]
 async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     let (cell, store) = fixture();
     let store = store.as_ref();
