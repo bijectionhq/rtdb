@@ -13,7 +13,8 @@ use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use rtdb_geometry::{GeometryWork, KeyRange};
-use rtdb_columnar::binary_cell;
+use rtdb_columnar::{binary_cell, builders::{FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedInt64Builder}};
+use rtdb_budget::credit::Credit;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EncodedEvent, EventRef, PutColumn}, ipc::{ArrowFileWriter, PageDecoder}, log::proto::ArtefactRecord};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::EventOp, id::Iid};
@@ -175,18 +176,27 @@ impl Postings {
             let gather = rows.as_ref().filter(|rows| {
                 !rows.values().iter().enumerate().all(|(index, &row)| row as usize == first + index)
             });
-            let copies = if gather.is_some() { 4 } else { 3 };
-            let _scratch = memory.reserve(length * ROW_BYTES * copies + (64 << 10))?;
-            let columns = [&partitions as &dyn Array, &cells, &iids]
-                .into_iter()
-                .map(|array| {
-                    if let Some(rows) = gather {
-                        arrow_select::take::take(array, rows, None).map_err(corrupt)
-                    } else {
-                        Ok(array.slice(first, length))
-                    }
-                })
-                .collect::<Result<Vec<_>>>()?;
+            let _scratch = memory.reserve(length * ROW_BYTES * 3 + (64 << 10))?;
+            let columns = if let Some(rows) = gather {
+                let credit = Credit::new(memory);
+                let mut selected_partitions = FundedFixedSizeBinaryBuilder::with_capacity(&credit, length, 32)?;
+                let mut selected_cells = FundedInt64Builder::with_capacity(&credit, length)?;
+                let mut selected_iids = FundedFixedSizeBinaryBuilder::with_capacity(&credit, length, 16)?;
+                for &row in rows.values() {
+                    let row = row as usize;
+                    selected_partitions.append_value(partitions.value(row))?;
+                    selected_cells.append_value(cells.value(row))?;
+                    selected_iids.append_value(iids.value(row))?;
+                }
+                vec![
+                    Arc::clone(selected_partitions.finish()?.array()),
+                    Arc::clone(selected_cells.finish()?.array()),
+                    Arc::clone(selected_iids.finish()?.array()),
+                ]
+            } else {
+                [&partitions as &dyn Array, &cells, &iids]
+                    .into_iter().map(|array| array.slice(first, length)).collect()
+            };
             let batch = RecordBatch::try_new(Arc::clone(&schema), columns).map_err(corrupt)?;
             let fence = PostingColumns::new(&batch)?.fence(&check)?;
             let (range, digest) = writer.write_hashed_page(&batch)?;
@@ -632,6 +642,34 @@ mod tests {
         assert!(fence.overlaps(Some(SELECTED), &upper));
         assert!(!fence.overlaps(Some(SELECTED), &lower));
         assert!(!fence.overlaps(Some(OTHER), &upper));
+    }
+
+    #[test]
+    fn postings_sort_and_deduplicate_noncontiguous_rows() {
+        let memory = MemoryBudget::new(4 << 20);
+        let mut postings = Postings::new(&memory).unwrap();
+        postings.append(OTHER, WANTED, &[8]).unwrap();
+        postings.append(SELECTED, WANTED, &[5, 2, 5]).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let (length, stats) = postings.write(
+            |schema, limit, memory| ArrowFileWriter::new_bounded_reserved(file.reopen().unwrap(), schema, limit, memory),
+            &CancellationToken::new(),
+        ).unwrap();
+        let bytes = std::fs::read(file.path()).unwrap();
+        let root = Root::decode(&stats, length).unwrap();
+        let trailer = bytes.len() - TRAILER_BYTES;
+        let start = trailer - footer_length(&bytes[trailer..]).unwrap();
+        let decoder = posting_decoder(&bytes[start..trailer], root.start).unwrap();
+        let range = decoder.page_range(0).unwrap();
+        let batch = decoder.decode_page(0, arrow_buffer::Buffer::from_vec(
+            bytes[range.start as usize..range.end as usize].to_vec(),
+        )).unwrap();
+        let columns = super::PostingColumns::new(&batch).unwrap();
+        assert_eq!(batch.num_rows(), 3);
+        assert_eq!(columns.partitions.value(0), &SELECTED.0);
+        assert_eq!(columns.partitions.value(1), &SELECTED.0);
+        assert_eq!(columns.partitions.value(2), &OTHER.0);
+        assert_eq!(columns.cells.values().as_ref(), &[2, 5, 8]);
     }
 
     fn write_fixture(memory: &Arc<MemoryBudget>) -> (Vec<u8>, Root, Vec<Range<u64>>) {

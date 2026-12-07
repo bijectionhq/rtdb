@@ -6593,7 +6593,6 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
- "arrow-select",
  "async-trait",
  "bytes",
  "rtdb-budget",
