@@ -416,8 +416,9 @@ impl SignerCustody for SeedCustody {
 
 #[tokio::test]
 async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
+    use rtdb_auth::ChainBearer;
     use rtdb_cell::grant_roots::GrantRoots;
-    use rtdb_crypto::KeyDigest;
+    use rtdb_crypto::{ConnectionProof, KeyDigest};
     use rtdb_trust::capability::{PoolSigner, RootCeiling, RootRule};
     use rtdb_value::names::{CellName, PoolName};
 
@@ -428,22 +429,29 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     let first = PoolSigner::new(1, &[1; 32]);
     let second = PoolSigner::new(2, &[2; 32]);
     let watch = fixture.heads.pool_watch.get().unwrap();
-    let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
+    let wall_now = watch.wall.now();
+    let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
     grants.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
     watch.roots.for_version(1).await.unwrap();
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let principal = |signer: &PoolSigner, pool: &str| {
+    let admit = |signer: &PoolSigner, pool: &str| {
         let pool_name = PoolName::try_from(pool.to_owned()).unwrap();
         let ticket = signer.issue(&cell, &pool_name, [1; 16], vec![1], KeyDigest::from([7; 32]), now).unwrap();
-        auth.authenticate_capability_chain(&ticket.encode_cbor(), Some([7; 32]), now).unwrap()
+        auth.admit_capability_chain(
+            &ticket.encode_cbor(),
+            ConnectionProof::Keyed([7; 32]),
+            ChainBearer::KeyOnly,
+            &watch.roots,
+            wall_now,
+        )
     };
     let route = HeadsRoute(fixture.heads.clone());
-    let old = route.bind(principal(&first, "pool"), None);
-    let new = route.bind(principal(&second, "pool"), None);
-    let foreign = route.bind(principal(&first, "elsewhere"), None);
+    let old = route.bind(admit(&first, "pool").unwrap(), None);
+    assert!(admit(&second, "pool").is_err());
+    let foreign = route.bind(admit(&first, "elsewhere").unwrap(), None);
     let unscoped = route.bind(reader(&["orders"]).await, None);
     let request = proto::GrantRootsRequest { pool: "pool".into() };
     let before = old.grant_roots(request.clone()).await.unwrap();
@@ -458,11 +466,12 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     assert!(foreign.grant_roots(request.clone()).await.is_err());
 
     grants.activate_signer(&pool, 2, &SeedCustody(2)).await.unwrap();
-    assert!(new.grant_roots(request.clone()).await.is_err());
+    assert!(admit(&second, "pool").is_err());
     assert_eq!(old.grant_roots(request.clone()).await.unwrap(), before);
     watch.roots.roots_rotated(2);
     assert!(old.grant_roots(request.clone()).await.is_err());
     watch.roots.for_version(2).await.unwrap();
+    let new = route.bind(admit(&second, "pool").unwrap(), None);
     assert_eq!(new.grant_roots(request).await.unwrap().version, 2);
 }
 
@@ -476,7 +485,12 @@ struct FootprintCall {
 impl ExchangeCall<Attachment, Principal, DeliveryGrant, DeliveryCutoff> for FootprintCall {
     fn origin(&self) -> RequestOrigin { RequestOrigin { proof: rtdb_crypto::ConnectionProof::Keyed([7; 32]), ..Default::default() } }
     fn principal(&self) -> &Arc<Principal> { &self.principal }
-    fn authenticate_subscription(&self, _: &[u8]) -> Result<Arc<Principal>> { unreachable!() }
+    fn authenticate_subscription<'a>(
+        &'a self,
+        _: &'a [u8],
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Arc<Principal>>> + Send + 'a>> {
+        unreachable!()
+    }
     fn database_name(&self) -> &str { self.database.unwrap_or_default() }
     fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
@@ -551,7 +565,10 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         ceiling: RootCeiling { coverage: coverage.clone(), rights },
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
-    let now = rtdb_value::timestamp::Timestamp(fixture.heads.pool_watch.get().unwrap().wall.now().as_micros());
+    let watch = fixture.heads.pool_watch.get().unwrap();
+    watch.roots.for_version(1).await.unwrap();
+    let wall_now = watch.wall.now();
+    let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let pool_name = PoolName::try_from("pool".to_owned()).unwrap();
     let leaf = Leaf {
@@ -571,13 +588,11 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let raw = chain.encode_cbor();
-    assert!(auth.authenticate_capability_chain(&raw, None, now).is_err());
-    let wrong_key = auth.authenticate_capability_chain(&raw, Some([8; 32]), now).unwrap();
-    let principal = auth.authenticate_capability_chain(&raw, Some([7; 32]), now).unwrap();
-    assert!(principal.authorize_database("orders", DatabaseAccess::Read).is_err());
+    assert!(auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Anonymous, rtdb_auth::ChainBearer::KeyOnly, &watch.roots, wall_now).is_err());
+    assert!(auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Keyed([8; 32]), rtdb_auth::ChainBearer::KeyOnly, &watch.roots, wall_now).is_err());
+    let principal = auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Keyed([7; 32]), rtdb_auth::ChainBearer::KeyOnly, &watch.roots, wall_now).unwrap();
+    assert!(principal.authorize_right("orders", Right::Read).is_err());
     let route = Arc::new(HeadsRoute(fixture.heads.clone()));
-    let wrong_fp = route.bind(wrong_key, None).retained_footprint(vec![query(allowed)]).await.unwrap();
-    assert!(matches!(wrong_fp[0].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
     let server = crate::AdapterServer::<Attachment> {
         heads: Some(route.clone()), read: Some(Arc::new(crate::NodeRead)), ..Default::default()
     };
@@ -603,8 +618,6 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         ("rtdb.data.v1.sealed_changes", changes.encode_to_vec(), None),
         ("rtdb.data.v1.read", read.encode_to_vec(), Some("orders")),
     ] {
-        let verb = if database.is_some() { rtdb_auth::Verb::Adapter } else { rtdb_auth::Verb::PoolAdapter };
-        assert!(principal.permits(verb, database).is_ok(), "{command}");
         let mut request = footprint_exchange_request(command, body);
         if database.is_some() {
             request.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, "1".parse().unwrap());
@@ -981,7 +994,13 @@ async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
-    let principal = auth.authenticate_capability_chain(&chain.encode_cbor(), Some([7; 32]), now).unwrap();
+    let principal = auth.admit_capability_chain(
+        &chain.encode_cbor(),
+        rtdb_crypto::ConnectionProof::Keyed([7; 32]),
+        rtdb_auth::ChainBearer::KeyOnly,
+        &watch.roots,
+        watch.wall.now(),
+    ).unwrap();
     let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
     let id = Bytes::copy_from_slice(db.0.as_bytes());
     let mut subscription = backend.subscribe(proto::SubscribeRequest {
@@ -1045,6 +1064,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
+    watch.roots.for_version(1).await.unwrap();
     let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let pool_name = PoolName::try_from("pool".to_owned()).unwrap();
@@ -1064,7 +1084,13 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
-    let principal = auth.authenticate_capability_chain(&chain.encode_cbor(), Some([7; 32]), now).unwrap();
+    let principal = auth.admit_capability_chain(
+        &chain.encode_cbor(),
+        rtdb_crypto::ConnectionProof::Keyed([7; 32]),
+        rtdb_auth::ChainBearer::KeyOnly,
+        &watch.roots,
+        watch.wall.now(),
+    ).unwrap();
     let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
     let intervals = vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }];
     let position = backend.feed_position(proto::FeedPositionRequest {
@@ -1259,6 +1285,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
+    watch.roots.for_version(1).await.unwrap();
     let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let pool_name = PoolName::try_from("pool".to_owned()).unwrap();
@@ -1278,7 +1305,13 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
-    let principal = auth.authenticate_capability_chain(&chain.encode_cbor(), Some([7; 32]), now).unwrap();
+    let principal = auth.admit_capability_chain(
+        &chain.encode_cbor(),
+        rtdb_crypto::ConnectionProof::Keyed([7; 32]),
+        rtdb_auth::ChainBearer::KeyOnly,
+        &watch.roots,
+        watch.wall.now(),
+    ).unwrap();
     let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let through = backend.feed_position(proto::FeedPositionRequest {
@@ -1387,24 +1420,27 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
 }
 
 #[tokio::test]
-async fn workload_scope_tracks_a_wake_without_waking_the_parked_database() {
+async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
     let fixture = Fixture::new();
     let db = fixture.create("parked", 19).await;
-    let id = *db.0.as_bytes();
+    let id = Bytes::copy_from_slice(db.0.as_bytes());
     let principal = reader(&["parked"]).await;
+    let other = reader(&["other"]).await;
     let before = fixture.log.head(&address(db)).await.unwrap().unwrap();
     fixture.take();
 
-    let parked = fixture.heads.current(&principal, "parked", id).await.unwrap();
-    assert_eq!((parked.pool.as_str(), parked.database_id, parked.writer_epoch), ("pool", id, before.version.0));
+    let route = HeadsRoute(Arc::clone(&fixture.heads));
+    let parked = route.bind(Arc::clone(&principal), None).serving_scope(id.clone()).await.unwrap();
+    let parked_ref = parked.r#ref.as_ref().unwrap();
+    assert_eq!((parked.pool.as_str(), parked_ref.database_id.as_ref(), parked_ref.writer_epoch), ("pool", db.0.as_bytes().as_slice(), before.version.0));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
     assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold(..)));
-    assert!(fixture.heads.current(&principal, "other", id).await.is_err());
+    assert!(route.bind(other, None).serving_scope(id.clone()).await.is_err());
 
     let (_, writer) = fixture.log.seal(&address(db), before.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let _writer = writer.expect("the wake installed a writer");
-    let awake = fixture.heads.current(&principal, "parked", id).await.unwrap();
-    assert!(awake.writer_epoch > parked.writer_epoch);
+    let awake = route.bind(principal, None).serving_scope(id).await.unwrap();
+    assert!(awake.r#ref.unwrap().writer_epoch > parked_ref.writer_epoch);
 }
 
 #[tokio::test]
@@ -2216,7 +2252,10 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         ceiling: RootCeiling { coverage: Coverage::Pool, rights },
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
-    let now = rtdb_value::timestamp::Timestamp(fixture.heads.pool_watch.get().unwrap().wall.now().as_micros());
+    let watch = fixture.heads.pool_watch.get().unwrap();
+    watch.roots.for_version(1).await.unwrap();
+    let wall_now = watch.wall.now();
+    let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
@@ -2236,7 +2275,13 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         };
         let signed = Signed::sign(&leaf, key.signer()).unwrap();
         let chain = Chain::single_leaf(cell_name.clone(), pool_name.clone(), leaf.root.clone(), 1, vec![signed]).unwrap();
-        auth.authenticate_capability_chain(&chain.encode_cbor(), Some([7; 32]), now).unwrap()
+        auth.admit_capability_chain(
+            &chain.encode_cbor(),
+            rtdb_crypto::ConnectionProof::Keyed([7; 32]),
+            rtdb_auth::ChainBearer::KeyOnly,
+            &watch.roots,
+            wall_now,
+        ).unwrap()
     };
 
     let moved_key = rtdb_log::feed_key::at_birth(&[], moved.0);

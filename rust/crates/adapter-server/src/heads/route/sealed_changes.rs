@@ -17,19 +17,17 @@ impl BoundHeads {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
-        match self.principal.workload_grant() {
-            Some(grant) if matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct) => {
-                let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-                watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
-                Ok(watch.serving_pool().to_owned())
-            }
-            Some(_) => Err(Reason::Forbidden(Empty {})),
-            None => self.heads.access.sealed_binding(id, self.principal.user_id(), |name| {
-                self.principal.authorize_database(name, DatabaseAccess::Read).is_ok()
+        if self.principal.is_capability() {
+            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
+            Ok(watch.serving_pool().to_owned())
+        } else {
+            self.heads.access.sealed_binding(id, self.principal.user_id(), |name| {
+                self.principal.authorize_right(name, Right::Read).is_ok()
             }).await.map_err(|error| refusal(&error))?.map(|binding| binding.pool).map_err(|failure| match failure {
                 BindingRefusal::Gone(gone) => crate::heads::name_gone(gone),
                 BindingRefusal::Unauthorized => Reason::Unauthorized(Empty {}),
-            }),
+            })
         }
     }
 
@@ -54,7 +52,7 @@ impl BoundHeads {
         }
         let target = request.through.unwrap_or(terminal);
         let ranges = request.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect();
-        let scope = self.principal.label_scope().map(|scope| scope.labels().clone());
+        let scope = self.principal.labels_on("").scope().cloned();
         let read = AdapterChangesRequest {
             table: rtdb_value::id::TableRef::new(&table.schema, &table.name),
             ranges,

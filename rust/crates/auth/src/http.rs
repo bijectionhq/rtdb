@@ -92,10 +92,11 @@ impl HttpTransport for NativeHttp {
             if chunk.len() > self.maximum_response_bytes - bytes.len() { return Err(body_limit()); }
             bytes.extend_from_slice(&chunk);
         }
-        let decode_bound = bytes.len().checked_mul(256).and_then(|size| size.checked_add(1024)).ok_or_else(body_limit)?;
-        let reservation = self.memory.reserve(decode_bound)?;
-        let body = serde_json::from_slice(&bytes).map_err(|_| Anomaly::incorrect("rtdb.auth/invalid-response", "OIDC endpoint returned invalid JSON"))?;
-        if json_bytes(&body)? > reservation.bytes() { return Err(Anomaly::fault("rtdb.auth/json-allocation", "JSON decoding exceeded reserved allocation")); }
+        let body: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| Anomaly::incorrect("rtdb.auth/invalid-response", "OIDC endpoint returned invalid JSON"))?;
+        drop(bytes);
+        drop(_bytes_reservation);
+        let reservation = self.memory.reserve(json_bytes(&body)?)?;
         Ok(HttpResponse { status, body, _reservation: reservation })
     }
 }

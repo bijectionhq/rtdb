@@ -14,7 +14,6 @@ use rtdb_trust::{
     rights::Right,
     trust_roots::{AdmittedCapability, TrustRootFreshness},
 };
-use rtdb_auth::VerifiedWorkloadGrant;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_cell::head_access::{SuspensionChange, suspension_change};
 use {rtdb_log::feed_key::FeedInterval, rtdb_value::key_range::KeyRange};
@@ -121,10 +120,9 @@ impl PoolWatch {
     pub(super) async fn position(
         &self, node: &NodeHeads, principal: &Principal, request: proto::FeedPositionRequest,
     ) -> Reply<proto::PoolWatchPosition> {
-        let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
         let target_ranges = key_ranges(&ranges)?;
-        let capability = self.admit(node, grant, &request.pool, &ranges, AccessTarget::Feed(&target_ranges)).await?;
+        let capability = self.admit(node, principal, &request.pool, AccessTarget::Feed(&target_ranges))?;
         let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
         let heads = log.head_tails(&ranges).await.map_err(head_feed_refusal)?;
@@ -160,15 +158,21 @@ impl PoolWatch {
         Ok(position)
     }
 
-    async fn admit(
-        &self, node: &NodeHeads, grant: &VerifiedWorkloadGrant, pool: &str, ranges: &[FeedInterval], target: AccessTarget<'_>,
+    fn admit(
+        &self, node: &NodeHeads, principal: &Principal, pool: &str, target: AccessTarget<'_>,
     ) -> Reply<AdmittedCapability> {
         if pool != self.pool.as_str() {
             return Err(Reason::InvalidRequest(Empty {}));
         }
-        grant.admit_feed(node.access.cell(), self.pool.as_str(), ranges, rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()))
-            .map_err(|_| Reason::Forbidden(Empty {}))?;
-        grant.admit_capability(node, self.pool.as_str(), target, Right::Read, self.wall.as_ref()).await.map_err(|error| refusal(&error))
+        let capability = principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
+        if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let rights = capability.rights_on(target, self.wall.now()).map_err(|error| refusal(&error))?;
+        if !rights.contains(Right::Read) {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        Ok(capability.clone())
     }
 
 
@@ -183,7 +187,6 @@ impl PoolWatch {
         database: Option<uuid::Uuid>, cursors: &'a DatabaseCursors,
     ) -> futures::future::BoxFuture<'a, Reply<ReadPage>> {
         Box::pin(async move {
-            let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
             let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
             let target_ranges = key_ranges(&ranges)?;
             let target = database.map_or(AccessTarget::Feed(&target_ranges), |db| AccessTarget::Database {
@@ -191,7 +194,7 @@ impl PoolWatch {
                 birth_key: &ranges[0].start,
                 labels: &LabelCoverage::All,
             });
-            let capability = self.admit(node, grant, &request.pool, &ranges, target).await?;
+            let capability = self.admit(node, principal, &request.pool, target)?;
             let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
                 .ok_or(Reason::Unavailable(Empty {}))?;
             let mut position = match request.position {
@@ -211,9 +214,9 @@ impl PoolWatch {
             let mut full = false;
             loop {
                 let mut sources = self.sources(node, &log, &ranges, &position, database.is_some()).await?;
-                let mut context = (self, node, &log, grant, &capability, ranges.as_slice(), database, cursors, &mut changes);
+                let mut context = (self, node, &log, &capability, ranges.as_slice(), database, cursors, &mut changes);
                 let drain = page::drain(&mut sources, position.next_source, &mut context, |context, entry| Box::pin(async move {
-                    let (watch, node, log, grant, capability, ranges, database, cursors, changes) = context;
+                    let (watch, node, log, capability, ranges, database, cursors, changes) = context;
                     let bytes = entry.encoded_bytes();
                     if changes.consumed_bytes > 0 && bytes > CHANGE_BYTES.saturating_sub(changes.consumed_bytes) {
                         return Ok(Applied::PageFull);
@@ -221,7 +224,7 @@ impl PoolWatch {
                     let applied = if database.is_some_and(|db| db != rtdb_log::log_address::database(entry.address())) {
                         Applied::Consumed
                     } else {
-                        watch.apply(node, log, grant, capability, ranges, entry, cursors, changes).await?
+                        watch.apply(node, log, capability, ranges, entry, cursors, changes).await?
                     };
                     if matches!(applied, Applied::Consumed) {
                         changes.consumed_bytes += bytes;
@@ -339,15 +342,18 @@ impl PoolWatch {
     }
 
     async fn apply(
-        &self, node: &NodeHeads, log: &PoolWatchLog, grant: &VerifiedWorkloadGrant, capability: &AdmittedCapability,
+        &self, node: &NodeHeads, log: &PoolWatchLog, capability: &AdmittedCapability,
         ranges: &[FeedInterval], entry: &Entry,
         cursors: &DatabaseCursors, changes: &mut PageChanges,
     ) -> Reply<Applied> {
         if !ranges.iter().any(|range| range.contains(entry.key())) { return Ok(Applied::Consumed); }
         let now = self.wall.now();
-        grant.admit_feed_change(entry.key(), rtdb_value::timestamp::Timestamp(now.as_micros())).map_err(|_| Reason::Forbidden(Empty {}))?;
-        capability.check(now).map_err(|error| refusal(&error))?;
-        let id = Bytes::copy_from_slice(&entry.address().db.0.to_be_bytes());
+        let db_id = entry.address().db.0.to_be_bytes();
+        let target = AccessTarget::Database { id: db_id, birth_key: entry.key(), labels: &LabelCoverage::All };
+        if !capability.rights_on(target, now).map_err(|error| refusal(&error))?.contains(Right::Read) {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let id = Bytes::copy_from_slice(&db_id);
         let mut state = changes.cursor(cursors, &id).cloned()
             .unwrap_or_else(|| proto::PoolWatchDatabaseCursor { database_id: id.clone(), ..Default::default() });
         let mut life = None;

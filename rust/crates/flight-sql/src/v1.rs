@@ -6,7 +6,7 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, ROW_VISIBILITY};
 use rtdb_session::node_runtime::Database;
-use rtdb_auth::{DatabaseAccess, GrantKind, Verb};
+use rtdb_auth::{LabelCoverage, Right};
 use rtdb_session::{StatementRead, query_arguments::ReadPlanCache};
 use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use {rtdb_value::timestamp::Timestamp, rtdb_native_api::capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
@@ -18,7 +18,6 @@ mod changes;
 pub(crate) mod exact_read;
 mod query;
 mod scoped_hold;
-mod workload;
 
 const API: &str = "rtdb.v1";
 const RECEIVER_CLOCK: &str = "query.receiver-clock";
@@ -41,27 +40,6 @@ impl Service {
         // Each arm boxes its own future, so a call allocates its arm's state rather than the
         // largest arm's.
         let outcome = match action.r#type.as_str() {
-            CAPABILITIES if call.session.caller.principal.workload_grant().is_some() => Box::pin(async {
-                decode_action_body::<proto::CapabilitiesRequest>(action.body)?;
-                self.require_workload_root_read(&call).await?;
-                let features = vec![
-                    "managed-workload.read-root", "query", "query.linearizable", "changes", changes::PROGRESS_ONLY,
-                    "query.track", "query.page", APPLIED_POSITION, changes::APPLIED_POSITIONS,
-                    rtdb_native_api::capability_names::QUERY_WRITTEN_BASIS,
-                ];
-                Ok(proto::CapabilitiesResponse {
-                    api: API.into(),
-                    features: features.into_iter().map(str::to_owned).collect(),
-                    limits: Some(proto::Limits {
-                        max_page_rows: MAX_PAGE_ROWS,
-                        max_change_groups: MAX_CHANGE_GROUPS,
-                        max_wait_millis: MAX_WAIT.as_millis() as u64,
-                        min_key_bytes: 16,
-                        max_key_bytes: 64,
-                    }),
-                    server_time_micros: self.0.node.now().0,
-                }.encode_to_vec())
-            }).await,
             CAPABILITIES => Box::pin(async {
                 decode_action_body::<proto::CapabilitiesRequest>(action.body)?;
                 let mut features = Vec::new();
@@ -95,10 +73,10 @@ impl Service {
                         ].map(str::to_owned));
                     }
                 }
-                let scoped = call.session.caller.principal.label_scope().is_some();
+                let scoped = matches!(call.session.caller.principal.labels_on(&call.database), LabelCoverage::Only(_));
                 if scoped {
                     let admitted = self.0.node.catalog().database(&call.database).is_ok_and(|database| {
-                        self.admit_attached(&call, &database, Verb::Capabilities).is_ok()
+                        self.admit_attached(&call, &database, Right::Read).is_ok()
                     });
                     features.retain(|feature| admitted && matches!(feature.as_str(), ROW_VISIBILITY | "query" |
                         "query.track" | "query.page" | "query.linearizable" | "changes" | "transact" |
@@ -129,7 +107,7 @@ impl Service {
                 .and_then(|request| self.close_exact_read(&call, &request.scope)),
             SCOPED_HOLD => rtdb_budget::future::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
             TRANSACT => rtdb_budget::future::boxed(|| self.v1_transact(&call, action.body)).await,
-            MANAGED_WORKLOAD => rtdb_budget::future::boxed(|| self.managed_workload_action(&call, action.body)).await,
+            MANAGED_WORKLOAD => Err(error::unsupported("managed-workload")),
             TX_STATUS => match decode_action_body(action.body) {
                 Ok(request) => rtdb_budget::future::boxed(|| self.v1_tx_status(&call, request)).await,
                 Err(status) => Err(status),
@@ -144,14 +122,13 @@ impl Service {
     async fn v1_transact(&self, call: &Call, source: Bytes) -> Result<Vec<u8>, Status> {
         let request: proto::TransactRequest = decode_action_body(source)?;
         check_key(&request.key)?;
-        let access = if request.ops.is_empty() && request.otherwise.is_empty() {
-            DatabaseAccess::Read
+        let right = if request.ops.is_empty() && request.otherwise.is_empty() {
+            Right::Read
         } else {
-            DatabaseAccess::Write
+            Right::Write
         };
-        let verb = Verb::Transaction(access);
-        let database = self.wire_attachment(call, verb).await?;
-        let admitted = self.admit_attached(call, &database, verb)?;
+        let database = self.wire_attachment(call, right).await?;
+        let admitted = self.admit_attached(call, &database, right)?;
         let request = transact::request(request, call.memory())?;
         let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(error::anomaly)?;
         let receipt = admitted.transact(transaction).await.map_err(error::anomaly)?;
@@ -165,12 +142,11 @@ impl Service {
     ) -> Result<Vec<u8>, Status> {
         check_key(&request.key)?;
         let anchor = transact::status_anchor(&mut request, call.memory())?;
-        let database = self.wire_attachment(call, Verb::TxStatus).await?;
-        let admitted = self.admit_attached(call, &database, Verb::TxStatus)?;
+        let database = self.wire_attachment(call, Right::Write).await?;
+        let admitted = self.admit_attached(call, &database, Right::Write)?;
         match admitted.tx_status(request.key, anchor, None, None).await.map_err(error::anomaly)? {
             AdmittedStatus::Unscoped(status) => Ok(transact::transaction_status(status, false)?.encode_to_vec()),
             AdmittedStatus::Labelled(status) => Ok(transact::transaction_status(status, true)?.encode_to_vec()),
-            AdmittedStatus::Workload(receipt) => Ok(transact::receipt(receipt).encode_to_vec()),
         }
     }
 
@@ -195,30 +171,27 @@ impl Service {
         &self,
         call: &Call,
         layer: proto::Layer,
-        verb: Verb,
+        right: Right,
     ) -> Result<Arc<Database>, Status> {
         require_main_source(layer)?;
         #[cfg(feature = "multi")]
         if let Some(follower) = self.follower() {
             return follower.current(&self.0.node).map_err(error::anomaly);
         }
-        let database = self.wire_attachment(call, verb).await?;
-        let admitted = self.admit_attached(call, &database, verb)?;
-        if let Admitted::Workload(..) = admitted {
-            admitted.workload_cut().await.map_err(error::anomaly)?;
-        }
+        let database = self.wire_attachment(call, right).await?;
+        self.admit_attached(call, &database, right)?;
         Ok(database)
     }
 
     pub(super) async fn wire_attachment(
         &self,
         call: &Call,
-        verb: Verb,
+        right: Right,
     ) -> Result<Arc<Database>, Status> {
         if self.follower_only() || call.session.fresh_replica {
             return Err(error::unsupported("rtdb.v1.route"));
         }
-        call.session.caller.principal.permits(verb, Some(&call.database)).map_err(error::anomaly)?;
+        call.session.caller.principal.authorize_right(&call.database, right).map_err(error::anomaly)?;
         self.admit_database(&call.database)
             .await
             .map_err(error::map_status)?;
@@ -229,12 +202,12 @@ impl Service {
         } else {
             self.0.node.catalog().database(&call.database).map_err(error::anomaly)?
         };
-        self.admit_attached(call, &database, verb)?;
+        self.admit_attached(call, &database, right)?;
         Ok(database)
     }
 
-    fn admit_attached<'a>(&'a self, call: &'a Call, database: &'a Arc<Database>, verb: Verb) -> Result<Admitted<'a>, Status> {
-        rtdb_session::admit(&call.session.caller, database, verb, &self.0.node, &call.cancellation).map_err(error::anomaly)
+    fn admit_attached<'a>(&'a self, call: &'a Call, database: &'a Arc<Database>, right: Right) -> Result<Admitted<'a>, Status> {
+        rtdb_session::admit(&call.session.caller, database, right, &self.0.node, &call.cancellation).map_err(error::anomaly)
     }
 
     async fn wire_context(
@@ -243,7 +216,9 @@ impl Service {
         database: &Arc<Database>,
         linearizable: bool,
     ) -> Result<StatementRead, Status> {
-        if call.session.caller.principal.label_scope().is_some() { return Err(error::unsupported(ROW_VISIBILITY)); }
+        if matches!(call.session.caller.principal.labels_on(&call.database), LabelCoverage::Only(_)) {
+            return Err(error::unsupported(ROW_VISIBILITY));
+        }
         let context = call
             .cancellation
             .run_until_cancelled(self.0.node.wire_query_context(

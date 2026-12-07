@@ -31,15 +31,12 @@ Other database reads and writes have no database-specific role gate in the pinne
 The native `SessionIdentity` hook remains available for an explicitly supplied application policy.
 Configured users and superuser flags are exposed through a charged `AuthUsers` snapshot without password material.
 
-OIDC supports password, client-credentials, device, and refresh-token grants.
-An issuer can attach `rtdb_label_scope` to its UserInfo response.
-The scope names the `database`, its `database id` as 16 bytes, and separate `read` and `write` sets of nonempty byte-string labels.
-Each byte string in the JSON response is an array of integers from 0 through 255.
-The credential must expire and the caller must authenticate again after expiry to obtain a fresh scope.
-Flight routes without scoped serving support refuse credentials with this claim.
-An unrestricted session refresh checks the replacement token's UserInfo and requires a new session if it carries a scope.
-The optional managed workload configuration reserves a client ID prefix for exact issuer-authenticated grants.
-See link:../../../dev/doc/rtdb-managed-workload-grants.adoc[the managed workload grant contract] for configuration, lifetime, and operation admission.
+OIDC supports password, client-credentials, device, and refresh-token grants for authentication only.
+RTDB interprets no custom issuer claims: OIDC verifies the issuer, optional audience, and UserInfo `sub` to produce an issuer-qualified `AccountIdentity::Oidc`.
+A `Trust` rule grants configured access to chainless connections only and confers no identity on a capability chain; to give chain sessions an account identity, put a proving method on the rule.
+A `Trust` rule confers the named account's full configured access; to grant an address less, match it to an account whose policy grants less.
+To let a `(user, address)` log in only with a capability chain, leave it unmatched by any rule; to refuse chains on a listener, offer no possession-only client authentication on it so its connections are `ConnectionProof::Anonymous`.
+External issuers that delegate scoped access are registered roots in `rtdb-trust` signing canonical COSE_Sign1 capability chains admitted against the connection's TLS-proved `KeyDigest`.
 The OIDC account identity combines the configured issuer URL with the provider's userinfo subject.
 Expiry uses the provider clock and is strict: a token expires after its expiry instant.
 A missing refresh token in a successful refresh retains the previous token.

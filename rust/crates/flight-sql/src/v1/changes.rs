@@ -8,7 +8,7 @@ use arrow_buffer::{Buffer, OffsetBuffer};
 use arrow_flight::FlightData;
 use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit as ArrowTime};
 use rtdb_native_api::{error::{self, cursor_expired}, flight::wire};
-use rtdb_auth::Verb;
+use rtdb_auth::Right;
 use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::Database;
 use {
@@ -31,7 +31,7 @@ impl Service {
         request: proto::ChangesRequest,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let database = self
-            .wire_database(&call, proto::Layer::Merged, Verb::Changes)
+            .wire_database(&call, proto::Layer::Merged, Right::Read)
             .await
             .map_err(|status| call.error(status))?;
         self.applied_changes(call, database, request).await
@@ -46,7 +46,7 @@ impl Service {
         let progress_only = request.progress_only;
         let observe_positions = request.observe_applied_positions;
         let (page, images, context, initial, headers, cutoff) = async {
-            let admitted = self.admit_attached(&call, &database, Verb::Changes)?;
+            let admitted = self.admit_attached(&call, &database, Right::Read)?;
             if observe_positions && (
                 admitted.scope().is_some()
                     || call.session.fresh_replica

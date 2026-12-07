@@ -1,7 +1,12 @@
 use std::sync::Arc;
 use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
-use rtdb_auth::{AccountIdentity, Authenticator, CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal};
-use rtdb_auth::SessionIdentity;
+use rtdb_auth::{
+    AccountIdentity, Authenticator, CAPABILITY_CHAIN_HEADER, ChainBearer,
+    MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal, SessionIdentity,
+    TrustRootLookup,
+};
+use rtdb_crypto::ConnectionProof;
+use rtdb_effects::WallTime;
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
@@ -78,16 +83,49 @@ impl Authentication {
     }
 
     #[cfg(feature = "multi")]
-    pub fn subscription_principal(
-        &self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_value::timestamp::Timestamp,
+    pub async fn subscription_principal(
+        &self,
+        raw: &[u8],
+        proof: ConnectionProof,
+        bearer: ChainBearer,
+        roots: &dyn TrustRootLookup,
+        now: WallTime,
     ) -> rtdb_value::error::Result<Arc<Principal>> {
-        self.authenticator.authenticate_capability_chain(raw, certificate, now)
+        self.authenticator.admit_capability_chain_with_lookup(raw, proof, bearer, roots, now).await
     }
 
-    pub fn authenticate_capability_chain(
-        &self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_value::timestamp::Timestamp,
+    pub async fn authenticate_capability_chain(
+        &self,
+        raw: &[u8],
+        proof: ConnectionProof,
+        credentials: &Credentials<'_>,
+        peer: Option<&str>,
+        roots: Option<&dyn TrustRootLookup>,
+        now: WallTime,
     ) -> Result<Arc<Caller<Principal>>, Status> {
-        let principal = self.authenticator.authenticate_capability_chain(raw, certificate, now).map_err(auth_error)?;
+        let Some(roots) = roots else {
+            return Err(unauthenticated("capability chains require configured trust roots"));
+        };
+        let bearer = match credentials {
+            Credentials::None => ChainBearer::KeyOnly,
+            Credentials::Bearer(_) => return Err(unauthenticated("unknown session")),
+            Credentials::Basic { user, secret, .. } => {
+                match self.authenticator.resolve_password(user, secret, peer).await.map_err(auth_error)? {
+                    MethodOutcome::Proved(account) => ChainBearer::Account(account),
+                    MethodOutcome::Named(_) | MethodOutcome::NoRule => ChainBearer::KeyOnly,
+                }
+            }
+            Credentials::Client { id, secret, .. } => {
+                match self.authenticator.resolve_client_credentials(id, secret, peer).await.map_err(auth_error)? {
+                    MethodOutcome::Proved(account) => ChainBearer::Account(account),
+                    MethodOutcome::Named(_) | MethodOutcome::NoRule => ChainBearer::KeyOnly,
+                }
+            }
+        };
+        let principal = self.authenticator
+            .admit_capability_chain_with_lookup(raw, proof, bearer, roots, now)
+            .await
+            .map_err(auth_error)?;
         Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(Uuid::new_v4()), principal, mac: None }))
     }
     fn trust(&self, user: Option<&str>, peer: Option<&str>) -> Result<Arc<Principal>, Status> {
@@ -126,7 +164,6 @@ pub(crate) fn unauthenticated(message: impl Into<String>) -> Status { Status::un
 #[cfg(test)]
 mod tests {
     use super::*;
-    use base64::engine::general_purpose::STANDARD;
 
     #[test]
     fn a_capability_chain_header_is_single_and_bounded() {
@@ -144,7 +181,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn label_scope_survives_flight_credential_authentication() {
+    async fn oidc_client_credentials_ignore_custom_claims_and_authenticate_account() {
         use rtdb_auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
         use rtdb_budget::memory::MemoryBudget;
         use serde_json::json;
@@ -161,10 +198,7 @@ mod tests {
                     }),
                     HttpRequest::Form { .. } => json!({"access_token":"token", "expires_in":60}),
                     HttpRequest::Get { bearer: Some(_), .. } => {
-                        let database_id = [1; 16];
-                        json!({ "sub":"client", "rtdb_label_scope": {
-                            "database":"main", "database_id":database_id, "read":[[1]], "write":[],
-                        } })
+                        json!({ "sub":"client", "rtdb_label_scope": { "ignored": true } })
                     }
                 };
                 HttpResponse::new(200, body, &self.0)
@@ -175,21 +209,22 @@ mod tests {
         let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".parse().unwrap(),
             issuer_ca_pem: None,
+            audience: None,
             client_id: "rtdb".into(),
             client_secret: Secret::new("configured"),
             rules: vec![MethodRule::any(Method::ClientCredentials)],
-            workload_grants: None,
         }), memory.clone(), rtdb_testkit::wall(), Arc::new(Issuer(memory))).await.unwrap();
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
         let credentials = Credentials::parse(&request).unwrap();
         let caller = Authentication::new(authenticator).authenticate(&credentials, None).await.unwrap();
-        assert!(caller.principal.label_scope().is_some());
-        assert!(caller.principal.authorize_database("main", rtdb_auth::DatabaseAccess::Read).is_err());
+        assert_eq!(caller.principal.user_id(), Some("client"));
+        assert!(caller.principal.configured_account().is_some());
+        assert!(caller.principal.capability().is_none());
     }
 
     #[tokio::test]
-    async fn trust_and_password_logins_produce_configured_principal_without_workload_grant() {
+    async fn trust_and_password_logins_produce_configured_principal() {
         use rtdb_auth::{AuthConfig, NativeHttp, Secret};
         use rtdb_budget::memory::MemoryBudget;
         use std::time::Duration;
@@ -203,10 +238,8 @@ mod tests {
             let auth = Authenticator::open(AuthConfig::SingleRootUser { password }, memory.clone(), rtdb_testkit::wall(), http).await.unwrap();
             let caller = Authentication::new(auth).authenticate(&credentials, None).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("xtdb"));
-            assert!(caller.principal.workload_grant().is_none());
-            assert!(caller.principal.label_scope().is_none());
-            let workload_refusal = rtdb_native_api::error::anomaly(rtdb_tx::transaction_api::workload::denied());
-            assert_eq!(workload_refusal.code(), tonic::Code::PermissionDenied);
+            assert!(caller.principal.capability().is_none());
+            assert!(caller.principal.configured_account().is_some());
         }
     }
 
@@ -293,6 +326,7 @@ mod tests {
         let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".parse().unwrap(),
             issuer_ca_pem: None,
+            audience: None,
             client_id: "rtdb".into(),
             client_secret: Secret::new("configured"),
             rules: vec![
@@ -300,7 +334,6 @@ mod tests {
                 MethodRule { method: Method::DeviceAuth, user: Some("dev".into()), remote_address: None },
                 MethodRule { method: Method::Password, user: Some("client".into()), remote_address: None },
             ],
-            workload_grants: None,
         }), memory.clone(), rtdb_testkit::wall(), Arc::new(Issuer(memory))).await.unwrap();
         let auth = Authentication::new(authenticator);
 
@@ -380,10 +413,10 @@ mod tests {
                 let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
                     issuer_url: "https://issuer.example".parse().unwrap(),
                     issuer_ca_pem: None,
+                    audience: None,
                     client_id: "rtdb".into(),
                     client_secret: Secret::new("configured"),
                     rules,
-                    workload_grants: None,
                 }), Arc::clone(&memory), rtdb_testkit::wall(), Arc::new(Issuer(memory))).await.unwrap();
                 Authentication::new(authenticator)
             }

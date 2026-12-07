@@ -59,7 +59,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
 
 #[tokio::test]
 async fn request_admission_expires_when_its_attachment_reopens() {
-    use rtdb_auth::{AuthConfig, Authenticator, Verb};
+    use rtdb_auth::{AuthConfig, Authenticator, Right};
     use rtdb_session::{connection::{Caller, CallerOwner}, admit};
     use tokio_util::sync::CancellationToken;
 
@@ -76,7 +76,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
         owner: CallerOwner::Anonymous, principal: auth.authenticate_default_trust().unwrap(), mac: None,
     };
     let cancellation = CancellationToken::new();
-    let admitted = admit(&caller, &database, Verb::Query, &node, &cancellation).unwrap();
+    let admitted = admit(&caller, &database, Right::Read, &node, &cancellation).unwrap();
     admitted.check_still_attached().unwrap();
 
     let source = rtdb_session::cut::QuerySource::new(rtdb_log::selection::At::Latest, rtdb_session::cut::Reads::Unknown);
@@ -87,5 +87,5 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     node.detach_local("tenant".into()).await.unwrap();
     let next = attach(&node, &cell, "tenant", id, 3, 2).await;
     assert!(admitted.check_still_attached().is_err());
-    assert!(admit(&caller, &next, Verb::Query, &node, &cancellation).is_ok());
+    assert!(admit(&caller, &next, Right::Read, &node, &cancellation).is_ok());
 }

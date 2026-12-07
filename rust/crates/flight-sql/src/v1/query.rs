@@ -1,4 +1,3 @@
-use rtdb_auth::GrantKind;
 use rtdb_native_api::{error::{self, cursor_expired}, transact::require_main_source};
 use std::sync::Arc;
 
@@ -10,11 +9,10 @@ use rtdb_cell::database_handle::read_tokens::ReadTokenIssuer;
 use rtdb_value::coord::PageToken;
 use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_session::node_runtime::Database;
-use rtdb_auth::Verb;
+use rtdb_auth::Right;
 use rtdb_session::Admitted;
 use rtdb_session::{QueryView, ResultCursor, StatementRead};
-use rtdb_auth::SessionIdentity;
-use rtdb_session::{cut::{QuerySource, Reads}, query_arguments::{QueryArguments, prepare_read}};
+use rtdb_session::{cut::{QuerySource, Reads}, query_arguments::QueryArguments};
 use rtdb_session::restart::{ReadRestarts, after_delivery};
 #[cfg(test)]
 use rtdb_unit_store::cache::BufferPool;
@@ -313,7 +311,7 @@ impl Service {
         if let Some(route) = self.follower() {
             return route.reader.check_delivery(basis, self.0.node.now(), &call.cancellation).await.map_err(error::anomaly);
         }
-        self.admit_attached(call, database, Verb::Query)?.check_query_delivery(basis, generation)
+        self.admit_attached(call, database, Right::Read)?.check_query_delivery(basis, generation)
             .await.map_err(error::anomaly)
     }
 
@@ -342,7 +340,7 @@ impl Service {
             return Err(error::unsupported("query.exact-read"));
         }
         call.session.caller.principal
-            .authorize_database(&call.database, rtdb_auth::DatabaseAccess::Read)
+            .authorize_right(&call.database, Right::Read)
             .map_err(error::anomaly)?;
         let replica = self.exact_replica(call)?;
         let authority = if request.page.is_some() {
@@ -454,21 +452,6 @@ impl Service {
         ) {
             return Err(error::unsupported(super::exact_read::FEATURE));
         }
-        let workload = call.session.caller.principal.workload_grant();
-        if workload.is_some() && (
-            !matches!(selection, Some(Selection::Exactly(_) | Selection::Linearizable(_) | Selection::AtLeast(_)))
-                || request.require_clear_rank_input
-                || request.verify_ranked_artefacts
-                || request.ranked_ivf.is_some()
-        ) {
-            return Err(error::unsupported("managed-workload.read-root"));
-        }
-        if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::CustodyReader))
-            && (!matches!(selection, Some(Selection::Exactly(_))) || request.track || request.page.is_some()
-                || request.observe_receiver_clock || request.observe_applied_position)
-        {
-            return Err(error::unsupported("managed-workload.read-custody"));
-        }
         if self.follower_only() {
             if matches!(selection, Some(Selection::Linearizable(_) | Selection::AsOfMicros(_))) {
                 return Err(error::unsupported("query.follower-source"));
@@ -477,10 +460,10 @@ impl Service {
                 return Err(error::unsupported("query.follower-authority"));
             }
         }
-        let database = self.wire_database(call, layer, Verb::Query).await?;
+        let database = self.wire_database(call, layer, Right::Read).await?;
         let exact_read = request.exact_read_scope.as_deref()
             .map(|handle| self.exact_read(call, &database, handle)).transpose()?;
-        let mut admitted = self.admit_attached(call, &database, Verb::Query)?;
+        let mut admitted = self.admit_attached(call, &database, Right::Read)?;
         let scoped_hold = match request.scoped_hold.as_deref() {
             Some(handle) => {
                 let scope = admitted.scope().ok_or_else(super::scoped_hold::hold_unavailable)?;
@@ -524,20 +507,7 @@ impl Service {
         let scope = admitted.scope().map_or(raw_scope, |scope| {
             uuid::Uuid::from_bytes(scope.labels.main_read_database_id(*raw_scope.as_bytes()))
         });
-        let workload_binding = admitted.workload_binding().map_err(error::anomaly)?;
-        let request_hash = {
-            let request_hash = fingerprint(&request);
-            if let Some((namespace, binding)) = workload_binding {
-                let mut hash = Sha256::new();
-                hash.update(b"rtdb.v1/workload-root-query\0");
-                hash.update(namespace);
-                hash.update(binding);
-                hash.update(request_hash);
-                hash.finalize().into()
-            } else {
-                request_hash
-            }
-        };
+        let request_hash = fingerprint(&request);
         let (limit, after) = match &request.page {
             Some(page) if (1..=MAX_PAGE_ROWS).contains(&page.limit) => {
                 (u64::from(page.limit), page.after.as_slice())
@@ -585,7 +555,7 @@ impl Service {
                 (context, clock)
             } else {
                 let clock = if exact { cut } else { clock };
-                let context = if self.follower_only() || workload.is_some() {
+                let context = if self.follower_only() {
                     StatementRead::from_view(&call.database, &database.query_files(), Some(view.snapshot), Arc::clone(call.memory()), clock, &call.cancellation).map_err(error::anomaly)?.with_wire_cut(cut, clock.into())
                 } else {
                     shared_plans = Some(self.0.node.shared_plans());
@@ -601,11 +571,7 @@ impl Service {
             QueryArguments::from_ipc(Buffer::from(call.retain_request_bytes(bytes)), context.memory()).map_err(error::anomaly)
         }).transpose()?;
         let types = parameters.as_ref().map_or(&[][..], QueryArguments::types);
-        let prepared = if workload.is_some() {
-            prepare_read(&request.sql, &context, types, shared_plans).map_err(error::anomaly)?
-        } else {
-            self.0.v1.plans.prepare(scope, &request.sql, &context, types, shared_plans).map_err(error::anomaly)?
-        };
+        let prepared = self.0.v1.plans.prepare(scope, &request.sql, &context, types, shared_plans).map_err(error::anomaly)?;
         let (cursor, footprint) = context.execute_query(&prepared, parameters.as_ref(), request.track).await.map_err(error::anomaly)?;
         let claim = if admitted.scope().is_some() && request.track {
             let claim = scoped_claim.ok_or_else(|| error::unsupported("query.track"))?;
@@ -616,11 +582,7 @@ impl Service {
                 scope: rtdb_keys::claims::claim_scope(page.basis),
                 footprint,
             };
-            let claim = if let Some((_, binding)) = workload_binding {
-                issuer.seal_workload_claim(&evidence, binding).await.map_err(error::anomaly)?
-            } else {
-                issuer.seal_claim(&evidence).await.map_err(error::anomaly)?
-            };
+            let claim = issuer.seal_claim(&evidence).await.map_err(error::anomaly)?;
             let value = claim.into_bytes();
             Some(proto::Claim { value })
         } else { None };

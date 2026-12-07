@@ -1,9 +1,9 @@
-use rtdb_effects::{Monotonic, WallClock};
-use rtdb_trust::trust_roots::{AdmittedCapability, TrustRootFreshness};
+use rtdb_effects::WallClock;
+use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{grant_roots::RemoteFootprintRoots, head_access::{
     Census, CensusAt, CensusContents, FootprintBound, FootprintInventory, FootprintUnknown,
 }, head_evidence::NameGone};
-use rtdb_trust::capability::{AccessTarget, LabelCoverage};
+use rtdb_trust::{capability::{AccessTarget, LabelCoverage}, rights::Right};
 
 use super::*;
 use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
@@ -19,9 +19,8 @@ impl NodeHeads {
 }
 
 struct FootprintGrant<'a> {
-    grant: &'a VerifiedWorkloadGrant,
+    capability: &'a AdmittedCapability,
     pool: &'a str,
-    roots: Arc<TrustRootFreshness>,
     wall: Arc<dyn WallClock>,
 }
 
@@ -53,22 +52,17 @@ impl BoundHeads {
     }
 
     async fn footprint_grant(&self) -> Reply<Option<FootprintGrant<'_>>> {
-        let Some(grant) = self.principal.workload_grant() else { return Ok(None); };
+        let Some(capability) = self.principal.capability() else { return Ok(None); };
         let node = &self.heads;
-        let (pool, version) = grant.footprint_root(node.access.cell()).ok_or(Reason::Unauthorized(Empty {}))?;
+        if capability.cell().as_str() != node.access.cell() {
+            return Err(Reason::Unauthorized(Empty {}));
+        }
         let watch = node.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-        let roots = if watch.serving_pool() == pool {
-            watch.roots.for_version(version).await.map_err(|error| refusal(&error))?
-        } else {
-            let source = node.remote_footprint_roots.get().ok_or(Reason::Unavailable(Empty {}))?;
-            let started = watch.monotonic.now();
-            let root_set = source.read(pool).await.map_err(|error| refusal(&error))?
-                .ok_or(Reason::Unauthorized(Empty {}))?;
-            let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&watch.monotonic)));
-            roots.install(root_set, started);
-            roots
-        };
-        Ok(Some(FootprintGrant { grant, pool, roots, wall: Arc::clone(&watch.wall) }))
+        Ok(Some(FootprintGrant {
+            capability,
+            pool: capability.pool().as_str(),
+            wall: Arc::clone(&watch.wall),
+        }))
     }
 
     async fn footprint_access(&self, database_id: &Bytes, grant: Option<&FootprintGrant<'_>>) -> Reply<FootprintAccess> {
@@ -77,22 +71,28 @@ impl BoundHeads {
         let node = &self.heads;
         let unauthorized = || Reason::Unauthorized(Empty {});
         let (binding, capability) = if let Some(grant) = grant {
-            let admit = |key: &[u8]| grant.grant.admit_footprint(
-                &grant.roots,
-                node.access.cell(),
-                grant.pool,
-                AccessTarget::Database { id: *database.as_bytes(), birth_key: key, labels: &LabelCoverage::All },
-                grant.wall.now(),
-            );
+            let admit = |key: &[u8]| {
+                let target = AccessTarget::Database {
+                    id: *database.as_bytes(),
+                    birth_key: key,
+                    labels: &LabelCoverage::All,
+                };
+                grant.capability
+                    .rights_on(target, grant.wall.now())
+                    .ok()
+                    .filter(|rights| rights.contains(Right::ReadFootprint))
+                    .map(|_| grant.capability.clone())
+                    .ok_or_else(unauthorized)
+            };
             match node.access.footprint_binding(database).await.map_err(|error| refusal(&error))? {
                 Ok(binding) if binding.pool == grant.pool => {
                     let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
-                    let capability = admit(&key).map_err(|_| unauthorized())?;
+                    let capability = admit(&key)?;
                     (binding, Some((capability, Arc::clone(&grant.wall))))
                 }
                 Ok(binding) => {
                     let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
-                    admit(&key).map_err(|_| unauthorized())?;
+                    admit(&key)?;
                     let Some(_) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {
                         return Err(unauthorized());
                     };
@@ -102,7 +102,7 @@ impl BoundHeads {
                     let Some((key, destination)) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {
                         return Err(unauthorized());
                     };
-                    admit(&key).map_err(|_| unauthorized())?;
+                    admit(&key)?;
                     return Err(crate::heads::name_gone(NameGone::Moved(destination)));
                 }
             }

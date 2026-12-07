@@ -358,7 +358,7 @@ async fn startup<N: NativeSessionHost>(
                 };
                 let principal = match (parsed.capability_chain.as_deref(), proved_principal) {
                     (None, Some(principal)) => principal,
-                    (chain, _) => auth.admit_login(outcome, chain, proof, node.wall_now())?,
+                    (chain, _) => auth.admit_login(outcome, chain, proof, None, node.wall_now()).await?,
                 };
                 let identity: Arc<dyn SessionIdentity> = principal;
                 let mut session = node.open_session(database, identity)?;

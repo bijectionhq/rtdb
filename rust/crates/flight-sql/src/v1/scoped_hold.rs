@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::Attachment;
 use rtdb_session::ServingScope;
-use rtdb_auth::Verb;
+use rtdb_auth::Right;
 use rtdb_fold_persisted::scoped_hold::{HoldRequest, PublicationRow, ScopedHold, ScopedHoldCommand};
 use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis};
 use serde::Deserialize;
@@ -59,9 +59,9 @@ impl Service {
         let _charge = call.reserve(bytes.len() * 3 + 1024)?;
         let request: Request = serde_json::from_slice(bytes)
             .map_err(|_| error::incorrect("Invalid projected hold request"))?;
-        let database = self.wire_attachment(call, Verb::ScopedAction).await?;
+        let database = self.wire_attachment(call, Right::Read).await?;
         let driver = database.serving();
-        let admitted = self.admit_attached(call, &database, Verb::ScopedAction)?;
+        let admitted = self.admit_attached(call, &database, Right::Read)?;
         let scope = admitted.scope().ok_or_else(hold_unavailable)?;
         let reply = match request {
             Request::Retain {

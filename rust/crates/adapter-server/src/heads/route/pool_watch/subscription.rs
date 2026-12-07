@@ -40,17 +40,21 @@ impl PoolWatch {
     pub(in crate::heads::route) async fn confirm_interval(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<FeedInterval> {
-        let forbidden = || denied("The feed grant does not admit this database");
-        let grant = principal.workload_grant().ok_or_else(forbidden)?;
+        let forbidden = || denied("The capability does not admit this database");
+        let capability = principal.capability().ok_or_else(forbidden)?;
+        if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
+            return Err(forbidden());
+        }
         let key = node.access.birth_feed_key(db).await?.ok_or_else(forbidden)?;
         let interval = database_interval(key);
-        grant.admit_feed(node.access.cell(), self.pool.as_str(), std::slice::from_ref(&interval), rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()))?;
         let target = AccessTarget::Database {
             id: *db.as_bytes(),
             birth_key: &interval.start,
             labels: &LabelCoverage::All,
         };
-        grant.admit_capability(node, self.pool.as_str(), target, Right::Read, self.wall.as_ref()).await?;
+        if !capability.rights_on(target, self.wall.now())?.contains(Right::Read) {
+            return Err(forbidden());
+        }
         Ok(interval)
     }
 
@@ -114,15 +118,16 @@ impl Subscriber {
         let node = Arc::clone(&self.node);
         let watch = node.pool_watch.get().ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
         loop {
-            let grant = self.principal.workload_grant().ok_or_else(|| denied("Subscribe requires a feed grant"))?;
-            grant.admit_feed_change(&self.interval.start, rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros()))?;
+            let capability = self.principal.capability().ok_or_else(|| denied("Subscribe requires a capability"))?;
+            let target = AccessTarget::Database {
+                id: *self.database.as_bytes(),
+                birth_key: &self.interval.start,
+                labels: &LabelCoverage::All,
+            };
+            if !capability.rights_on(target, watch.wall.now())?.contains(Right::Read) {
+                return Err(denied("The capability does not admit this database"));
+            }
             if let Some(event) = self.pending.pop_front() {
-                let target = AccessTarget::Database {
-                    id: *self.database.as_bytes(),
-                    birth_key: &self.interval.start,
-                    labels: &LabelCoverage::All,
-                };
-                grant.admit_capability(node.as_ref(), watch.pool.as_str(), target, Right::Read, watch.wall.as_ref()).await?;
                 return Ok(Some(event));
             }
             if self.ended {

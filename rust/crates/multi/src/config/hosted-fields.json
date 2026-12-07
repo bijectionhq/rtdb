@@ -7,21 +7,8 @@
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     },
     "!OpenIdConnect": {
-      "issuerUrl": true, "issuerCaCertificate": true, "clientId": true, "clientSecret": true,
-      "rules": [{"method": true, "user": true, "remoteAddress": true}],
-      "workloadGrants": {
-        "audience": true, "clientIdPrefix": true,
-        "assignment": {"relation": true, "rowId": true, "validAtMicros": true}
-      }
-    },
-    "!ManagedWorkloadOidc": {
-      "create": {"issuerUrl": true, "issuerCaCertificate": true, "audience": true, "clientIdPrefix": true},
-      "assignment": {
-        "issuerUrl": true, "issuerCaCertificate": true, "audience": true, "clientIdPrefix": true,
-        "authorityPoint": {"relation": true, "rowId": true, "validAtMicros": true},
-        "fundedAppointmentClientIdPrefix": true
-      },
-      "scopedAudience": {"issuerUrl": true, "issuerCaCertificate": true, "clientIdPrefix": true}
+      "issuerUrl": true, "issuerCaCertificate": true, "audience": true, "clientId": true, "clientSecret": true,
+      "rules": [{"method": true, "user": true, "remoteAddress": true}]
     }
   }},
   "compactor": {"threads": true},

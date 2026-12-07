@@ -22,7 +22,10 @@ pub struct RequestOrigin {
 pub trait ExchangeCall<D, P, Grant, Cutoff>: Send + Sync {
     fn origin(&self) -> RequestOrigin;
     fn principal(&self) -> &Arc<P>;
-    fn authenticate_subscription(&self, capability_chain: &[u8]) -> rtdb_value::error::Result<Arc<P>>;
+    fn authenticate_subscription<'a>(
+        &'a self,
+        capability_chain: &'a [u8],
+    ) -> Pin<Box<dyn std::future::Future<Output = rtdb_value::error::Result<Arc<P>>> + Send + 'a>>;
     fn database_name(&self) -> &str;
     fn cancellation(&self) -> &CancellationToken;
     fn memory(&self) -> &Arc<MemoryBudget>;

@@ -86,51 +86,37 @@ fn adapter_request(
 }
 
 #[derive(Debug)]
-struct NoScopeLookup;
+struct NoRootLookup;
 
 #[async_trait::async_trait]
-impl rtdb_auth::WorkloadScopeLookup for NoScopeLookup {
-    async fn current(
-        &self, _: &rtdb_auth::Principal, _: &str, _: [u8; 16],
-    ) -> rtdb_value::error::Result<rtdb_auth::CurrentWorkloadScope> {
-        panic!("a request missing its grant or epoch must be refused before the head lookup")
+impl rtdb_auth::TrustRootLookup for NoRootLookup {
+    async fn roots_for(
+        &self, _: &str, _: &str, _: u64,
+    ) -> rtdb_value::error::Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
+        panic!("a capability chain on an anonymous connection must be refused before looking up trust roots")
     }
 }
 
 #[tokio::test]
-async fn managed_adapter_reads_and_submits_require_the_header_and_grant() {
+async fn capability_chain_on_anonymous_connection_is_refused_before_root_lookup() {
     let running = Running::start_with_placements(
         Some("secret"),
         FlightConfig {
             adapter: Some(Arc::new(AdapterServer {
                 read: Some(Arc::new(SurvivingRead)),
-                submit: Some(Arc::new(OrderedSubmit::default())),
-                changes: Some(Arc::new(rtdb_adapter_server::NodeChanges)),
-                workload_scope: Some(Arc::new(NoScopeLookup)),
+                trust_roots: Some(Arc::new(NoRootLookup)),
                 ..Default::default()
             })),
+            trust_roots: Some(Arc::new(NoRootLookup)),
             ..Default::default()
         },
         &["tenant"],
     ).await;
-    let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-    for command in ["read", "submit", "changes"] {
-        let frames = || adapter_request(&format!("rtdb.data.v1.{command}"), [proto::Empty {}]);
-        let request = client.request(stream::iter(frames()));
-        let missing_epoch = client.client.do_exchange(request).await.unwrap_err();
-        assert_eq!(missing_epoch.code(), Code::InvalidArgument, "{command}");
-        let decoded = decode_status_refusal(&missing_epoch).expect("header failure carries typed Refusal");
-        assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
-        assert!(matches!(decoded.reason, Some(proto::refusal::Reason::InvalidRequest(_))));
-
-        let mut request = client.request(stream::iter(frames()));
-        request.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, "9".parse().unwrap());
-        let missing_grant = client.client.do_exchange(request).await.unwrap_err();
-        assert_eq!(missing_grant.code(), Code::PermissionDenied, "{command}");
-        let decoded = decode_status_refusal(&missing_grant).expect("grant failure carries typed Refusal");
-        assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
-        assert!(matches!(decoded.reason, Some(proto::refusal::Reason::Forbidden(_))));
-    }
+    let mut client = Client::connect_with_database(&running.server, None, Some("tenant")).await;
+    let mut request = client.request(stream::iter(adapter_request("rtdb.data.v1.read", [proto::Empty {}])));
+    request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, "not-a-chain".parse().unwrap());
+    let err = client.client.do_exchange(request).await.unwrap_err();
+    assert_eq!(err.code(), Code::Unauthenticated);
     running.stop().await;
 }
 

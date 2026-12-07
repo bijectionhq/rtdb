@@ -6,77 +6,17 @@ use rtdb_host::config::{KeyVaultSettings, NodeConfiguration, RemoteConfig, parse
 
 fn decode(yaml: &str) -> rtdb_value::error::Result<NodeConfiguration> { NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH) }
 
-const MANAGED_WORKLOAD_OIDC: &str = r#"
+#[test]
+fn managed_workload_oidc_tag_is_refused() {
+    let yaml = r#"
 authn: !ManagedWorkloadOidc
   create:
     issuerUrl: https://create.example.invalid/
     issuerCaCertificate: create fixture CA
     audience: create-cell
     clientIdPrefix: create-
-  assignment:
-    issuerUrl: https://assignment.example.invalid/
-    issuerCaCertificate: assignment fixture CA
-    audience: assignment-cell
-    clientIdPrefix: assignment-
-    authorityPoint:
-      relation: public.bj_installation
-      rowId: authority
-      validAtMicros: 0
 "#;
-
-const SCOPED_AUDIENCE_ISSUER: &str = r#"  scopedAudience:
-    issuerUrl: https://audience.example.invalid/
-    issuerCaCertificate: audience fixture CA
-    clientIdPrefix: audience-
-"#;
-
-#[test]
-fn managed_workload_oidc_enrolls_an_independent_scoped_audience_issuer() {
-    let yaml = format!("{MANAGED_WORKLOAD_OIDC}{SCOPED_AUDIENCE_ISSUER}");
-    let AuthConfig::ManagedWorkloadOidc(auth) = decode(&yaml).unwrap().auth else { panic!("expected managed workload OIDC"); };
-    let audience = auth.scoped_audience().unwrap();
-    assert_eq!(audience.issuer_url().as_str(), "https://audience.example.invalid/");
-    assert_eq!(audience.client_id_prefix(), "audience-");
-
-    for invalid in [
-        yaml.replace("clientIdPrefix: audience-", "clientIdPrefix: create-scope-"),
-        yaml.replace("clientIdPrefix: audience-", "clientIdPrefix: assignment"),
-        yaml.replace("clientIdPrefix: audience-", "clientIdPrefix: bad:scope"),
-        yaml.replace("https://audience.example.invalid/", "https://CREATE.example.invalid:443/scope"),
-        yaml.replace("https://audience.example.invalid/", "http://audience.example.invalid/"),
-        yaml.replace("    issuerCaCertificate: audience fixture CA\n", ""),
-    ] {
-        assert!(decode(&invalid).is_err());
-    }
-}
-
-#[test]
-fn managed_workload_oidc_has_disjoint_issuer_enrollments_and_one_authority_point() {
-    let config = decode(MANAGED_WORKLOAD_OIDC).unwrap();
-    let AuthConfig::ManagedWorkloadOidc(auth) = config.auth else { panic!("expected managed workload OIDC"); };
-    assert_eq!(auth.create().issuer_url().as_str(), "https://create.example.invalid/");
-    assert_eq!(auth.create().grants().audience(), "create-cell");
-    assert!(auth.create().grants().assignment().is_none());
-    assert_eq!(auth.assignment().issuer_url().as_str(), "https://assignment.example.invalid/");
-    assert_eq!(auth.assignment().grants().client_id_prefix(), "assignment-");
-    let point = rtdb_tx::transaction_api::workload::Point::new(
-        "public.bj_installation", "authority".into(), rtdb_value::timestamp::Timestamp(0),
-    ).unwrap();
-    assert_eq!(auth.assignment().grants().assignment(), Some(&point));
-
-    for prefix in ["create-".into(), "create-assignment-".into(), "cre".into(), "''".into(), "bad:prefix".into(), "a".repeat(129)] {
-        let yaml = MANAGED_WORKLOAD_OIDC.replace("clientIdPrefix: assignment-", &format!("clientIdPrefix: {prefix}"));
-        assert!(decode(&yaml).is_err(), "accepted prefix {prefix}");
-    }
-    for (original, replacement) in [
-        ("https://assignment.example.invalid/", "https://CREATE.example.invalid:443/other-path"),
-        ("https://assignment.example.invalid/", "http://assignment.example.invalid/"),
-        ("issuerCaCertificate: assignment fixture CA", "issuerCaCertificate: ''"),
-        ("    issuerCaCertificate: create fixture CA\n", ""),
-        ("    authorityPoint:", "    unexpectedAuthorityPoint:"),
-    ] {
-        assert!(decode(&MANAGED_WORKLOAD_OIDC.replace(original, replacement)).is_err());
-    }
+    assert!(decode(yaml).is_err());
 }
 
 #[test]
@@ -401,7 +341,7 @@ fn startup_auth_rules_remain_ordered_and_default_oidc_to_reference_trust() {
     let config = decode("authn: !OpenIdConnect\n  issuerUrl: http://localhost:8080/realm\n  clientId: db\n  clientSecret: secret").unwrap();
     let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
     assert_eq!(config.rules[0].method, Method::Trust);
-    assert!(config.workload_grants.is_none());
+    assert!(config.audience.is_none());
 }
 
 #[test]
@@ -415,15 +355,12 @@ fn startup_bounds_private_oidc_issuer_trust_to_https() {
 }
 
 #[test]
-fn startup_configures_an_explicit_workload_audience_and_client_prefix() {
+fn oidc_accepts_optional_audience_and_refuses_workload_grants() {
     let oidc = "authn: !OpenIdConnect\n  issuerUrl: https://issuer.example/realm\n  clientId: db\n  clientSecret: secret";
-    let config = decode(&format!("{oidc}\n  workloadGrants: {{audience: cell, clientIdPrefix: workload-}}")).unwrap();
+    let config = decode(&format!("{oidc}\n  audience: cell")).unwrap();
     let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
-    let grants = config.workload_grants.unwrap();
-    assert_eq!(grants.audience(), "cell");
-    assert_eq!(grants.client_id_prefix(), "workload-");
-    assert!(decode(&format!("{oidc}\n  workloadGrants: {{audience: cell}}")).is_err());
-    assert!(decode(&format!("{oidc}\n  workloadGrants: {{audience: cell, clientIdPrefix: '', extra: true}}")).is_err());
+    assert_eq!(config.audience.as_deref(), Some("cell"));
+    assert!(decode(&format!("{oidc}\n  workloadGrants: {{audience: cell, clientIdPrefix: workload-}}")).is_err());
 }
 
 #[test]
@@ -580,21 +517,6 @@ fn an_out_of_range_listener_port_is_the_reference_illegal_argument() {
         assert_eq!((error.code.as_str(), error.message), ("xtdb.error/illegal-arg", Some(format!("Port value out of range: {port}"))), "{yaml}");
     }
     assert!(decode("server: {port: -1}").is_ok());
-}
-
-#[test]
-fn assignment_coordinates_come_from_operator_configuration() {
-    let oidc = "authn: !OpenIdConnect\n  issuerUrl: https://issuer.example/realm\n  clientId: db\n  clientSecret: secret\n  rules: [{method: CLIENT_CREDENTIALS}]\n  workloadGrants:\n    audience: cell\n    clientIdPrefix: workload-";
-    let config = decode(&format!("{oidc}\n    assignment: {{relation: public.bj_installation, rowId: authority, validAtMicros: 0}}")).unwrap();
-    let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
-    let grants = config.workload_grants.unwrap();
-    let point = grants.assignment().unwrap();
-    assert_eq!(point.table.to_string(), "public.bj_installation");
-    assert_eq!(point.valid_at, rtdb_value::timestamp::Timestamp(0));
-    assert!(decode(&format!("{}\n    assignment: {{relation: public.bj_installation, rowId: authority, validAtMicros: 0}}",
-        oidc.replace("CLIENT_CREDENTIALS", "TRUST"))).is_err());
-    assert!(decode(&format!("{oidc}\n    assignment: {{relation: bj_installation, rowId: authority, validAtMicros: 0}}")).is_err());
-    assert!(decode(&format!("{oidc}\n    assignment: {{relation: public.bj_installation, rowId: authority}}")).is_err());
 }
 
 #[test]

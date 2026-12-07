@@ -1,25 +1,38 @@
 use std::collections::BTreeMap;
-use rtdb_auth::{AddressBlock, AuthConfig, ManagedWorkloadOidcConfig, Method, MethodRule, OidcConfig, PasswordHash, ScopedAudienceIssuerConfig, Secret, WorkloadGrantConfig, WorkloadIssuerConfig};
+use rtdb_auth::{AddressBlock, AuthConfig, Method, MethodRule, OidcConfig, PasswordHash, Secret};
 use rtdb_format::config::{Yaml, YamlFields, scalar_string};
-use rtdb_tx::transaction_api::workload::Point;
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_trust::rights::{Right, RightSet};
+use rtdb_value::error::{Anomaly, Result};
 use super::invalid;
 
-pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig { AuthConfig::SingleRootUser { password: environment("RTDB_PASSWORD").map(Secret::new) } }
+pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig {
+    AuthConfig::SingleRootUser { password: environment("RTDB_PASSWORD").map(Secret::new) }
+}
 pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>) -> Result<AuthConfig> {
     let (tag, mut fields) = YamlFields::tagged(value, "authn")?;
     let config = match tag.as_str() {
         "!SingleRootUser" => {
-            let password = match fields.take("password") { None => environment("RTDB_PASSWORD").map(Secret::new), Some(Yaml::Null) => None, Some(value) => Some(Secret::new(scalar_string(&value, "password")?)) };
+            let password = match fields.take("password") {
+                None => environment("RTDB_PASSWORD").map(Secret::new),
+                Some(Yaml::Null) => None,
+                Some(value) => Some(Secret::new(scalar_string(&value, "password")?)),
+            };
             AuthConfig::SingleRootUser { password }
         }
         "!UserList" => {
             let mut users = BTreeMap::new();
             for (name, value) in YamlFields::new(fields.require("users")?, "users")?.into_entries() {
-                let Yaml::Tagged(tagged) = value else { return Err(invalid("Password hashes require !Argon2id or !BCrypt tags")); };
+                let Yaml::Tagged(tagged) = value else {
+                    return Err(invalid("Password hashes require !Argon2id or !BCrypt tags"));
+                };
                 let encoded = scalar_string(&tagged.value, "password hash")?;
-                let hash = if tagged.tag == "Argon2id" { PasswordHash::Argon2id(encoded) } else if tagged.tag == "BCrypt" { PasswordHash::BCrypt(encoded) } else { return Err(invalid("Password hashes require !Argon2id or !BCrypt tags")); };
+                let hash = if tagged.tag == "Argon2id" {
+                    PasswordHash::Argon2id(encoded)
+                } else if tagged.tag == "BCrypt" {
+                    PasswordHash::BCrypt(encoded)
+                } else {
+                    return Err(invalid("Password hashes require !Argon2id or !BCrypt tags"));
+                };
                 users.insert(name, hash);
             }
             let mut grants = rtdb_auth::Grants::new();
@@ -46,10 +59,10 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                 issuer_url: fields.required_string("issuerUrl")?.parse()
                     .map_err(|_| invalid("issuerUrl must be an absolute URL"))?,
                 issuer_ca_pem: fields.nullable_string("issuerCaCertificate")?,
+                audience: fields.nullable_string("audience")?,
                 client_id: fields.required_string("clientId")?,
                 client_secret: Secret::new(fields.required_string("clientSecret")?),
                 rules: rules(fields.sequence("rules")?, Method::Trust)?,
-                workload_grants: fields.take("workloadGrants").map(workload_grants).transpose()?,
             };
             if let Some(ca) = &config.issuer_ca_pem
                 && (config.issuer_url.scheme() != "https" || ca.trim().is_empty() || ca.len() > 64 * 1024)
@@ -57,86 +70,28 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                 return Err(invalid("issuerCaCertificate requires an HTTPS issuer and a PEM bundle up to 64 KiB"));
             }
             AuthConfig::OpenIdConnect(config)
-        },
-        "!ManagedWorkloadOidc" => {
-            let create = workload_issuer(fields.require("create")?, "authn.create", false)?;
-            let assignment = workload_issuer(fields.require("assignment")?, "authn.assignment", true)?;
-            let mut config = ManagedWorkloadOidcConfig::new(create, assignment)?;
-            if let Some(scope) = fields.take("scopedAudience") {
-                let mut scope = YamlFields::new(scope, "authn.scopedAudience")?;
-                let issuer = scope.required_string("issuerUrl")?.parse()
-                    .map_err(|_| invalid("issuerUrl must be an absolute URL"))?;
-                config = config.with_scoped_audience(ScopedAudienceIssuerConfig::new(
-                    issuer, scope.required_string("issuerCaCertificate")?, scope.required_string("clientIdPrefix")?,
-                )?)?;
-                scope.finish()?;
-            }
-            AuthConfig::ManagedWorkloadOidc(Box::new(config))
         }
         _ => return Err(invalid(format!("Unknown authentication configuration tag '{tag}'"))),
     };
     fields.finish()?;
-    if let AuthConfig::OpenIdConnect(oidc) = &config
-        && let Some(grants) = &oidc.workload_grants
-    {
-        grants.validate_rules(&oidc.rules)?;
-    }
     Ok(config)
-}
-
-fn workload_grants(value: Yaml) -> Result<WorkloadGrantConfig> {
-    let mut fields = YamlFields::new(value, "workloadGrants")?;
-    let mut config = WorkloadGrantConfig::new(
-        fields.required_string("audience")?,
-        fields.required_string("clientIdPrefix")?,
-    )?;
-    if let Some(assignment) = fields.take("assignment") {
-        config = config.with_assignment(authority_point(assignment, "workloadGrants.assignment")?);
-    }
-    fields.finish()?;
-    Ok(config)
-}
-
-fn workload_issuer(value: Yaml, path: &str, assignment: bool) -> Result<WorkloadIssuerConfig> {
-    let mut fields = YamlFields::new(value, path)?;
-    let issuer = fields.required_string("issuerUrl")?.parse()
-        .map_err(|_| invalid("issuerUrl must be an absolute URL"))?;
-    let ca = fields.required_string("issuerCaCertificate")?;
-    let mut grants = WorkloadGrantConfig::new(
-        fields.required_string("audience")?,
-        fields.required_string("clientIdPrefix")?,
-    )?;
-    if assignment {
-        grants = grants.with_assignment(authority_point(fields.require("authorityPoint")?, "authn.assignment.authorityPoint")?);
-        if let Some(prefix) = fields.string("fundedAppointmentClientIdPrefix")? {
-            grants = grants.with_funded_appointment_client_prefix(prefix)?;
-        }
-        if let Some(prefix) = fields.string("feedClientIdPrefix")? {
-            grants = grants.with_feed_client_prefix(prefix)?;
-        }
-    }
-    fields.finish()?;
-    WorkloadIssuerConfig::new(issuer, ca, grants)
-}
-
-fn authority_point(value: Yaml, path: &str) -> Result<Point> {
-    let mut fields = YamlFields::new(value, path)?;
-    let relation = fields.required_string("relation")?;
-    let row_id = fields.required_string("rowId")?;
-    let valid_at = fields.required_string("validAtMicros")?.parse()
-        .map_err(|_| invalid(format!("{path}.validAtMicros must be an integer")))?;
-    fields.finish()?;
-    Point::new(&relation, row_id, Timestamp(valid_at))
 }
 
 fn rules(values: Option<Vec<Yaml>>, default: Method) -> Result<Vec<MethodRule>> {
     values.map(|values| values.into_iter().map(|value| {
         let mut fields = YamlFields::new(value, "authentication rule")?;
         let method = match fields.required_string("method")?.as_str() {
-            "TRUST" => Method::Trust, "PASSWORD" => Method::Password, "DEVICE_AUTH" => Method::DeviceAuth, "CLIENT_CREDENTIALS" => Method::ClientCredentials,
+            "TRUST" => Method::Trust,
+            "PASSWORD" => Method::Password,
+            "DEVICE_AUTH" => Method::DeviceAuth,
+            "CLIENT_CREDENTIALS" => Method::ClientCredentials,
             _ => return Err(invalid("Unknown authentication method")),
         };
-        let rule = MethodRule { method, user: fields.nullable_string("user")?, remote_address: fields.nullable_string("remoteAddress")?.as_deref().map(AddressBlock::parse).transpose()? };
+        let rule = MethodRule {
+            method,
+            user: fields.nullable_string("user")?,
+            remote_address: fields.nullable_string("remoteAddress")?.as_deref().map(AddressBlock::parse).transpose()?,
+        };
         fields.finish()?;
         Ok::<_, Anomaly>(rule)
     }).collect()).unwrap_or_else(|| Ok(vec![MethodRule::any(default)]))

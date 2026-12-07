@@ -21,9 +21,8 @@ impl PoolWatch {
         memory: Arc<MemoryBudget>,
     ) -> Reply<PoolFeedSubscription> {
         let ranges: Vec<_> = selection.intervals.iter().map(interval).collect();
-        let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let target_ranges = key_ranges(&ranges)?;
-        self.admit(&node, grant, &selection.pool, &ranges, AccessTarget::Feed(&target_ranges)).await?;
+        self.admit(&node, &principal, &selection.pool, AccessTarget::Feed(&target_ranges))?;
         let signal = node.access.feed_signal(&self.pool, ranges.into())
             .ok_or(Reason::Unavailable(Empty {}))?;
         let cursors = database_cursors(std::mem::take(&mut selection.databases));

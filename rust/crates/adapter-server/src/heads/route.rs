@@ -10,8 +10,8 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
-use rtdb_auth::{CurrentWorkloadScope, DatabaseAccess, GrantKind, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
-use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch, keeper_refusal};
+use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
+use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -81,7 +81,7 @@ impl NodeHeads {
             .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?;
         Ok(self.access.binding(db, principal.user_id(), |name| match expected_name {
             Some(expected) => expected == name,
-            None => principal.authorize_database(name, DatabaseAccess::Read).is_ok(),
+            None => principal.authorize_right(name, Right::Read).is_ok(),
         }).await?.map_err(|failure| match failure {
             BindingRefusal::Gone(gone) => super::name_gone(gone),
             BindingRefusal::Unauthorized => Reason::Unauthorized(Empty {}),
@@ -102,28 +102,13 @@ struct BoundHeads {
 
 impl BoundHeads {
     async fn fork_filter_pool(&self, child: &[u8], id: uuid::Uuid) -> Reply<String> {
-        match self.principal.workload_grant() {
-            Some(grant) if matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct) && self.writer_epoch.is_none() => {
-                let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-                watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
-                Ok(watch.serving_pool().to_owned())
-            }
-            Some(grant) if matches!(grant.kind(), GrantKind::Serving | GrantKind::Direct) => {
-                let Binding { pool, .. } = self.heads.resolve(&self.principal, child, Some(grant.database()))
-                    .await.map_err(|error| refusal(&error))??;
-                if !grant.admits_scope_confirmation(child, &pool) {
-                    return Err(Reason::Forbidden(Empty {}));
-                }
-                let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-                let epoch = self.writer_epoch.ok_or(Reason::Forbidden(Empty {}))?;
-                VerifiedWorkloadGrant::admit_serving(
-                    &self.principal, Some(self.heads.as_ref()), grant.database(), epoch, ServingGrantRoute::AdapterRead, watch.wall.as_ref(),
-                ).await.map_err(|error| refusal(&error))?;
-                Ok(pool)
-            }
-            Some(_) => Err(Reason::Forbidden(Empty {})),
-            None => self.heads.resolve(&self.principal, child, None).await.map_err(|error| refusal(&error))?
-                .map(|binding| binding.pool),
+        if self.principal.is_capability() {
+            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
+            Ok(watch.serving_pool().to_owned())
+        } else {
+            self.heads.resolve(&self.principal, child, None).await.map_err(|error| refusal(&error))?
+                .map(|binding| binding.pool)
         }
     }
 }
@@ -177,11 +162,19 @@ impl HeadsBackend for BoundHeads {
 
     async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Reply<proto::GrantRootSet> {
         if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
-        let grant = self.principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
+        let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-        if request.pool != watch.pool { return Err(Reason::Forbidden(Empty {})); }
-        let held = grant.read_grant_roots(&watch.roots, self.heads.access.cell(), &request.pool, watch.wall.now())
-            .map_err(|error| refusal(&error))?;
+        if request.pool != watch.pool
+            || capability.cell().as_str() != self.heads.access.cell()
+            || capability.pool().as_str() != request.pool
+        {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let now = watch.wall.now();
+        if !capability.rights_on(AccessTarget::PublicRoots, now).map_err(|error| refusal(&error))?.contains(Right::ReadPublicRoots) {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let held = capability.observed_roots(now).map_err(|error| refusal(&error))?;
         let mut roots = Vec::with_capacity(held.roots().len() + usize::from(held.pool_signer().is_some()));
         if let Some(slot) = held.pool_signer() {
             roots.push(proto::GrantRoot {
@@ -247,43 +240,25 @@ impl HeadsBackend for BoundHeads {
     }
 
     async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
-        let grant = self.principal.workload_grant();
-        let (db, pool) = if grant.is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) {
+        let (db, pool) = if let Some(capability) = self.principal.capability() {
             let db = uuid::Uuid::from_slice(&database_id).map_err(|_| Reason::Unauthorized(Empty {}))?;
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-            watch.confirm_interval(&self.heads, &self.principal, db).await.map_err(|error| refusal(&error))?;
-            (db, watch.serving_pool().to_owned())
-        } else {
-            let name = grant.map(|grant| grant.database());
-            let Binding { database: db, pool, feed_key } = self.heads.resolve(&self.principal, &database_id, name).await.map_err(|error| refusal(&error))??;
-            if let Some(grant) = grant {
-                if !grant.admits_scope_confirmation(&database_id, pool.as_str()) {
-                    if let Some(source_pool) = grant.serving_pool()
-                        && grant.admits_scope_confirmation(&database_id, source_pool)
-                        && let Some((birth_key, _)) = self.heads.access.moved_from(source_pool, db).await.map_err(|error| refusal(&error))?
-                    {
-                        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-                        let target = rtdb_trust::capability::AccessTarget::Database {
-                            id: *db.as_bytes(),
-                            birth_key: &birth_key,
-                            labels: &rtdb_trust::capability::LabelCoverage::All,
-                        };
-                        if grant.admit_capability(self.heads.as_ref(), source_pool, target, rtdb_trust::rights::Right::Read, watch.wall.as_ref()).await.is_ok()
-                        {
-                            return Err(super::name_gone(NameGone::Moved(pool)));
-                        }
-                    }
-                    return Err(Reason::Unauthorized(Empty {}));
-                }
-                let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-                let target = rtdb_trust::capability::AccessTarget::Database {
-                    id: *db.as_bytes(),
-                    birth_key: &feed_key,
-                    labels: &rtdb_trust::capability::LabelCoverage::All,
-                };
-                grant.admit_capability(self.heads.as_ref(), pool.as_str(), target, rtdb_trust::rights::Right::Read, watch.wall.as_ref())
-                    .await.map_err(|error| refusal(&error))?;
+            if capability.cell().as_str() != self.heads.access.cell() {
+                return Err(Reason::Unauthorized(Empty {}));
             }
+            if watch.confirm_interval(&self.heads, &self.principal, db).await.is_ok() {
+                (db, watch.serving_pool().to_owned())
+            } else if let Some((birth_key, dest_pool)) = self.heads.access.moved_from(capability.pool().as_str(), db).await.map_err(|error| refusal(&error))? {
+                let target = AccessTarget::Database { id: *db.as_bytes(), birth_key: &birth_key, labels: &LabelCoverage::All };
+                if capability.rights_on(target, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::Read)) {
+                    return Err(super::name_gone(NameGone::Moved(dest_pool)));
+                }
+                return Err(Reason::Unauthorized(Empty {}));
+            } else {
+                return Err(Reason::Unauthorized(Empty {}));
+            }
+        } else {
+            let Binding { database: db, pool, .. } = self.heads.resolve(&self.principal, &database_id, None).await.map_err(|error| refusal(&error))??;
             (db, pool)
         };
         let epoch = match self.heads.access.serving_epoch(&pool, db).await.map_err(|error| refusal(&error))? {
@@ -299,39 +274,24 @@ impl HeadsBackend for BoundHeads {
 }
 
 #[async_trait::async_trait]
-impl WorkloadScopeLookup for NodeHeads {
-    async fn current_named(&self, principal: &Principal, database: &str) -> Result<CurrentWorkloadScope> {
-        let db = self.access.bound_database(database).await?.ok_or_else(no_binding)?;
-        self.current(principal, database, *db.as_bytes()).await
+impl TrustRootLookup for NodeHeads {
+    async fn roots_for(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
+        if cell != self.access.cell() {
+            return Err(rtdb_trust::trust_roots::unavailable());
+        }
+        let watch = self.pool_watch.get().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
+        if watch.serving_pool() == pool {
+            watch.roots.for_version(version).await
+        } else {
+            let source = self.remote_footprint_roots.get().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
+            let started = watch.monotonic.now();
+            let root_set = source.read(pool).await?
+                .ok_or_else(rtdb_trust::trust_roots::unavailable)?;
+            let roots = Arc::new(rtdb_trust::trust_roots::TrustRootFreshness::new(Arc::clone(&watch.monotonic)));
+            roots.install(root_set, started);
+            Ok(roots)
+        }
     }
-
-    async fn current(&self, principal: &Principal, database: &str, database_id: [u8; 16]) -> Result<CurrentWorkloadScope> {
-        let Binding { database: db, pool, feed_key } = self.resolve(principal, &database_id, Some(database)).await?
-            .map_err(|_| no_binding())?;
-        let writer_epoch = match self.access.serving_epoch(&pool, db).await? {
-            ServingEpoch::Current(epoch) => epoch,
-            ServingEpoch::Moved(dest) => return Err(
-                Anomaly::gone("The database moved to another pool")
-                    .with_context("cause", "moved".into())
-                    .with_context("pool", dest.into()),
-            ),
-            ServingEpoch::Ended => return Err(Anomaly::ended()),
-            ServingEpoch::Absent | ServingEpoch::Retired => return Err(keeper_refusal(Refusal::NotFound)),
-        };
-        let feed_key = rtdb_log::feed_key::at_birth(&feed_key, db);
-        Ok(CurrentWorkloadScope { pool, database_id: *db.as_bytes(), writer_epoch, feed_key })
-    }
-    async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
-        let watch = self.pool_watch.get().filter(|watch| cell == self.access.cell() && pool == watch.pool.as_str())
-            .ok_or_else(rtdb_trust::trust_roots::unavailable)?;
-        watch.roots.for_version(version).await
-    }
-
-}
-
-fn no_binding() -> Anomaly {
-    Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
-        "The workload grant has no current database binding")
 }
 
 impl std::fmt::Debug for NodeHeads {

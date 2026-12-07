@@ -124,7 +124,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         Some(logs.clone()), rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
     ));
     let mut configuration = configuration.with_adapter_heads(Arc::new(rtdb_adapter_server::heads::route::HeadsRoute(Arc::clone(&heads))));
-    configuration.workload_scope = Some(heads.clone());
+    configuration.trust_roots = Some(heads.clone());
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
     let defaults = AgentOptions::default();

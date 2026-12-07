@@ -1,8 +1,6 @@
 use bytes::Bytes;
-use rtdb_auth::WorkloadOperation;
 use rtdb_native_api::{
-    admin::v1 as proto,
-    deployment::{create_deployment, decode_admin_body, deployment_id, dispatch_admin_action, workload_may},
+    deployment::dispatch_admin_action,
     error,
 };
 use tonic::Status;
@@ -13,9 +11,7 @@ impl Service {
     pub(crate) fn has_admin_route(&self, call: &Call) -> bool {
         let principal = &call.session.caller.principal;
         self.0.config.deployment_admin.is_some()
-            && principal.user_id().is_some()
-            && principal.label_scope().is_none()
-            && principal.workload_grant().is_none()
+            && principal.configured_account().is_some()
             && !call.session.fresh_replica
     }
 
@@ -26,18 +22,6 @@ impl Service {
         body: Bytes,
     ) -> Result<Vec<u8>, Status> {
         let principal = &call.session.caller.principal;
-        if let Some(grant) = principal.workload_grant() {
-            if !workload_may(name) || call.session.fresh_replica {
-                return Err(Status::permission_denied("The session cannot create a managed deployment"));
-            }
-            let request: proto::CreateDeploymentRequest = decode_admin_body(body)?;
-            let database_id = request.database_id.as_deref()
-                .ok_or_else(|| error::incorrect("An explicit deployment id is required for this grant"))
-                .and_then(deployment_id)?;
-            grant.admit(WorkloadOperation::CreateDeployment, &request.deployment, database_id, self.0.node.now())
-                .map_err(error::anomaly)?;
-            return create_deployment(self.0.config.deployment_lifecycle.as_deref(), request).await;
-        }
         let authority = self
             .0
             .config
@@ -49,6 +33,13 @@ impl Service {
                 "The session cannot administer deployments",
             ));
         }
-        dispatch_admin_action(name, body, principal.as_ref(), authority.as_ref(), self.0.config.deployment_lifecycle.as_deref()).await
+        dispatch_admin_action(
+            name,
+            body,
+            principal.as_ref(),
+            authority.as_ref(),
+            self.0.config.deployment_lifecycle.as_deref(),
+        )
+        .await
     }
 }

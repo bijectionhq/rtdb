@@ -1,4 +1,3 @@
-use rtdb_auth::GrantKind;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::ops::Deref;
@@ -23,14 +22,13 @@ use crate::protocol::{
 };
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
-use rtdb_auth::{Principal, ServingAdmission, ServingGrantRoute, VerifiedWorkloadGrant, WorkloadScopeLookup};
-use rtdb_effects::{WallClock, WallTime};
+use rtdb_auth::{Coverage, Principal, Right, TrustRootLookup};
+use rtdb_effects::WallTime;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::feeds::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
 use rtdb_cell::AdapterLifecycle;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::{Adapter, AdapterAttachment, AdapterLifecycleAttachment};
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::feeds::{AdapterRow, AdapterWork};
 use rtdb_session::{feeds::{AdapterReadDelivery, AdapterReadGrant}};
 use rtdb_value::error::Anomaly;
@@ -100,7 +98,7 @@ pub struct AdapterServer<D: AdapterAttachment> {
     pub hold: Option<Arc<dyn AdapterHoldRoute<D>>>,
     pub lifecycle: Option<Arc<dyn AdapterLifecycleRoute>>,
     pub heads: Option<Arc<dyn AdapterHeadsRoute>>,
-    pub workload_scope: Option<Arc<dyn WorkloadScopeLookup>>,
+    pub trust_roots: Option<Arc<dyn TrustRootLookup>>,
     pub ingress: Option<Arc<dyn AdapterIngress>>,
 }
 
@@ -115,7 +113,7 @@ impl<D: AdapterAttachment> Default for AdapterServer<D> {
             hold: None,
             lifecycle: None,
             heads: None,
-            workload_scope: None,
+            trust_roots: None,
             ingress: None,
         }
     }
@@ -132,7 +130,7 @@ impl<D: AdapterAttachment> Debug for AdapterServer<D> {
             .field("hold", &self.hold)
             .field("lifecycle", &self.lifecycle)
             .field("heads", &self.heads)
-            .field("workload_scope", &self.workload_scope)
+            .field("trust_roots", &self.trust_roots)
             .field("ingress", &self.ingress)
             .finish()
     }
@@ -421,7 +419,10 @@ fn lower_erase(principal: &Principal, request: &EraseRequest) -> Result<rtdb_tx:
     });
     let mut key = Sha256::new();
     key.update(b"rtdb.adapter.v1.erase\0");
-    key.update(principal.user_id().unwrap_or_default().as_bytes());
+    match principal.user_id() {
+        Some(user) => key.update(user.as_bytes()),
+        None => key.update(principal.receipt_namespace().as_bytes()),
+    }
     key.update(b"\0");
     key.update(&request.retry_key);
     Ok(rtdb_tx::adapter_erase::EraseRows {
@@ -542,7 +543,10 @@ pub struct NodeHold;
 fn feed_pin_name(principal: &Principal, hold_id: u64) -> String {
     let mut name = Sha256::new();
     name.update(b"rtdb.adapter.v1.hold\0");
-    name.update(principal.user_id().unwrap_or_default().as_bytes());
+    match principal.user_id() {
+        Some(user) => name.update(user.as_bytes()),
+        None => name.update(principal.receipt_namespace().as_bytes()),
+    }
     name.update(b"\0");
     name.update(hold_id.to_be_bytes());
     name.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
@@ -637,7 +641,10 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
-        let principal = rtdb_tx::adapter_request::principal_digest(&call.principal.user_id().unwrap_or_default());
+        let principal = match call.principal.user_id() {
+            Some(user) => rtdb_tx::adapter_request::principal_digest(user),
+            None => call.principal.receipt_namespace().into_bytes(),
+        };
         let kind = request.seal_evidence();
         let seal = match kind {
             proto::SealKind::Covering => rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly,
@@ -645,7 +652,7 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
         };
         let (receipt, exact) = call.adapter()
             .adapter_submit(writer.epoch.0, principal, submit, seal,
-                call.serving_admission.as_ref().map(ServingAdmission::expires_at), &call.cancellation).await
+                call.principal.capability().map(|cap| rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros())), &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         match receipt_submit(writer.database, &receipt)? {
             SubmitResult::Applied(applied) => {
@@ -769,7 +776,7 @@ async fn poll_adapter_changes(
     let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
     let ranges = request.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect();
     // The service admits no label-scoped principal to the adapter today; its scope filters the feed should it be.
-    let scope = principal.label_scope().map(|scope| scope.labels().clone());
+    let scope = principal.labels_on("").scope().cloned();
     let read = AdapterChangesRequest {
         table: rtdb_value::id::TableRef::new(&table.schema, &table.name), ranges, after: request.after, through: request.through, scope,
     };
@@ -1089,10 +1096,11 @@ enum WriteRoute<D: AdapterAttachment> {
 }
 
 impl<D: AdapterAttachment> RegisteredRoute<D> {
-    fn access(&self) -> DatabaseAccess {
+    fn right(&self) -> Right {
         match self {
-            Self::Read(_) => DatabaseAccess::Read,
-            Self::Write(_) => DatabaseAccess::Write,
+            Self::Read(_) => Right::Read,
+            Self::Write(WriteRoute::Handoff(_)) => Right::HandoffWriter,
+            Self::Write(_) => Right::Write,
         }
     }
 }
@@ -1106,7 +1114,6 @@ pub struct AdapterCall<A> {
     database: A,
     pub principal: Arc<Principal>,
     pub cancellation: CancellationToken,
-    serving_admission: Option<ServingAdmission>,
     /// The writer epoch the call is bound to; `None` for a call under the database's own
     /// authority.
     pub writer_epoch: Option<u64>,
@@ -1150,16 +1157,33 @@ impl<D: AdapterLifecycleAttachment> AdapterWriteCall<D> {
 }
 
 impl AdapterCall<()> {
-    fn bind<A>(self, database: A) -> rtdb_value::error::Result<AdapterCall<A>>
+    fn bind<A>(self, database: A, needed: Right) -> rtdb_value::error::Result<AdapterCall<A>>
     where
         A: Deref,
         A::Target: AdapterAttachment,
     {
-        let Self { monotonic, wall, database: (), principal, cancellation, serving_admission, writer_epoch } = self;
-        if let Some(admission) = &serving_admission {
-            admission.check(database.database_id(), wall.now())?;
+        let Self { monotonic, wall, database: (), principal, cancellation, writer_epoch } = self;
+        if let Some(capability) = principal.capability() {
+            let now = wall.now();
+            capability.check(now)?;
+            if !capability.rights().contains(needed) {
+                return Err(Anomaly::new(
+                    rtdb_value::error::AnomalyCategory::Forbidden,
+                    "rtdb.auth/capability",
+                    "The capability does not grant the required right",
+                ));
+            }
+            if let Coverage::Database { id, .. } = capability.coverage()
+                && *id != database.database_id()
+            {
+                return Err(Anomaly::new(
+                    rtdb_value::error::AnomalyCategory::Forbidden,
+                    "rtdb.auth/capability",
+                    "The capability does not cover this database",
+                ));
+            }
         }
-        Ok(AdapterCall { monotonic, wall, database, principal, cancellation, serving_admission, writer_epoch })
+        Ok(AdapterCall { monotonic, wall, database, principal, cancellation, writer_epoch })
     }
 }
 
@@ -1176,9 +1200,9 @@ where
     async fn bound_scope(&self) -> Outcome<()> {
         let Some(epoch) = self.writer_epoch else { return Ok(()) };
         self.adapter()
-            .adapter_scope(epoch, self.serving_admission.as_ref().map(ServingAdmission::pool)).await.map_err(|error| refusal_of(&error))?;
-        if let Some(admission) = &self.serving_admission {
-            admission.check(self.database.database_id(), self.wall.now()).map_err(|error| refusal_of(&error))?;
+            .adapter_scope(epoch, self.principal.capability().map(|cap| cap.pool().as_str())).await.map_err(|error| refusal_of(&error))?;
+        if let Some(capability) = self.principal.capability() {
+            capability.check(self.wall.now()).map_err(|error| refusal_of(&error))?;
         }
         Ok(())
     }
@@ -1229,37 +1253,29 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             return self.adapter_heads_exchange(call, None, first, requests).await;
         }
         let principal = call.principal().clone();
-        let workload = principal.workload_grant();
-        let scoped = workload.is_some();
-        let serving_admission = match verb {
-            _ if workload.is_some_and(|grant| grant.kind() == GrantKind::Footprint) =>
-                return Err(call.error(forbidden_status("The workload grant admits only footprint commands"))),
-            Some(Verb::GrantRoots | Verb::Capabilities) => None,
-            _ if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::PlacementFence(_))) =>
-                return Err(call.error(forbidden_status("The workload grant does not admit this adapter command"))),
-            Some(verb @ (Verb::Read | Verb::Submit | Verb::Changes)) if scoped || self.workload_scope.is_some() => {
-                let route = match verb {
-                    Verb::Read => ServingGrantRoute::AdapterRead,
-                    Verb::Changes => ServingGrantRoute::AdapterChanges,
-                    _ => ServingGrantRoute::AdapterSubmit,
-                };
-                let epoch = wire::require_writer_epoch(writer_epoch).map_err(|error| call.error(pre(error)))?;
-                let wall = call.wall();
-                Some(VerifiedWorkloadGrant::admit_serving(
-                    &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, wall.as_ref(),
-                ).await.map_err(|error| call.error(pre_anomaly(error)))?)
+        if let Some(capability) = principal.capability() {
+            match verb {
+                Some(Verb::GrantRoots | Verb::Capabilities) => {}
+                Some(Verb::Read | Verb::Changes | Verb::ChangesMany | Verb::PoolWatch | Verb::PoolHeadReplay
+                    | Verb::FeedPosition | Verb::WatchSession | Verb::SealedChanges | Verb::PendingRowDues
+                    | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Heads) => {
+                    if !capability.rights().contains(Right::Read) {
+                        return Err(call.error(forbidden_status("The capability does not grant read access")));
+                    }
+                }
+                Some(Verb::Submit | Verb::Erase | Verb::Hold | Verb::Unhold) => {
+                    if !capability.rights().contains(Right::Write) {
+                        return Err(call.error(forbidden_status("The capability does not grant write access")));
+                    }
+                }
+                Some(Verb::Handoff) => {
+                    if !capability.rights().contains(Right::HandoffWriter) {
+                        return Err(call.error(forbidden_status("The capability does not grant writer handoff")));
+                    }
+                }
+                _ => return Err(call.error(forbidden_status("The capability does not admit this adapter command"))),
             }
-            Some(Verb::ChangesMany | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::FeedPosition | Verb::WatchSession | Verb::SealedChanges | Verb::PendingRowDues) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
-            Some(Verb::SealsAfter) if principal.workload_grant().is_some_and(|grant| {
-                matches!(grant.kind(), GrantKind::Serving | GrantKind::Feed | GrantKind::Direct)
-            }) => None,
-            Some(Verb::ForkFilterOpening) if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::Serving | GrantKind::Feed | GrantKind::Direct)) => None,
-            Some(Verb::ConfirmScopes) if principal.workload_grant().is_some_and(|grant| {
-                matches!(grant.kind(), GrantKind::Serving | GrantKind::Feed | GrantKind::Direct)
-            }) => None,
-            _ if scoped => return Err(call.error(forbidden_status("The workload grant does not admit this adapter command"))),
-            _ => None,
-        };
+        }
         if verb.is_some_and(Verb::is_lifecycle) {
             return self.adapter_lifecycle_exchange(call, first, requests).await;
         }
@@ -1296,8 +1312,9 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             _ => None,
         }
         .ok_or_else(|| call.error(unsupported_status("adapter.command", "Flight operation is not supported")))?;
-        if serving_admission.is_none() {
-            principal.authorize_database(call.database_name(), route.access())
+        let needed = route.right();
+        if !principal.is_capability() {
+            principal.authorize_right(call.database_name(), needed)
                 .map_err(|error| call.error(pre_anomaly(error)))?;
         }
         let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
@@ -1306,8 +1323,8 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             if !metadata.contains_key("x-xtdb-database") {
                 return Err(call.error(invalid_request_status("A pool adapter request requires x-xtdb-database")));
             }
-            if serving_admission.as_ref().is_some_and(|scope| scope.pool() != ingress.pool()) {
-                return Err(call.error(forbidden_status("The workload grant names another pool")));
+            if principal.capability().is_some_and(|cap| cap.pool().as_str() != ingress.pool()) {
+                return Err(call.error(forbidden_status("The capability names another pool")));
             }
         }
         let unbound = AdapterCall {
@@ -1316,7 +1333,6 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             database: (),
             principal,
             cancellation: call.cancellation().clone(),
-            serving_admission,
             writer_epoch,
         };
         let memory = call.memory().clone();
@@ -1333,7 +1349,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                         .map_err(|error| call.error(pre_anomaly(error)))?),
                     None => ReadAttachment::Catalog(call.attachment().map_err(pre)?),
                 };
-                let admitted = unbound.bind(database).map_err(|error| call.error(pre_anomaly(error)))?;
+                let admitted = unbound.bind(database, needed).map_err(|error| call.error(pre_anomaly(error)))?;
                 let requests = retain_requests(requests);
                 match route {
                     ReadRoute::Read(route) => self.adapter_read_exchange(call, route, admitted, first, requests).await,
@@ -1403,7 +1419,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 } else {
                     (call.attachment().map_err(pre)?, None)
                 };
-                let admitted = unbound.bind(database).map_err(|error| call.error(pre_anomaly(error)))?;
+                let admitted = unbound.bind(database, needed).map_err(|error| call.error(pre_anomaly(error)))?;
                 let requests: Output<FlightData> = match prefetched {
                     Some(frame) => Box::pin(futures::stream::once(std::future::ready(Ok(frame))).chain(retain_requests(requests))),
                     None => retain_requests(requests),
@@ -1633,7 +1649,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 let principal = if chain.is_empty() {
                     Arc::clone(credentials.principal())
                 } else {
-                    credentials.authenticate_subscription(chain)
+                    credentials.authenticate_subscription(chain).await
                         .map_err(|error| watch_subscription_refusal(&error))?
                 };
                 let backend = route.bind(principal, None);
@@ -1762,7 +1778,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             Some(ingress) => (ChangesManySource::Pool(Arc::clone(ingress)), None),
             None => {
                 principal
-                    .authorize_database(call.database_name(), DatabaseAccess::Read)
+                    .authorize_right(call.database_name(), Right::Read)
                     .map_err(|error| call.error(pre_anomaly(error)))?;
                 let database = call.attachment().map_err(pre)?;
                 (ChangesManySource::Local(Arc::clone(&database)), Some(database))
@@ -2107,7 +2123,6 @@ mod tests {
             database: ReadAttachment::Catalog(Arc::new(FixedRegister { database: [9; 16], register: register.clone() })),
             principal: auth.authenticate_trusted("reader").unwrap(),
             cancellation: CancellationToken::new(),
-            serving_admission: None,
             writer_epoch: None,
         };
         let mut read = NodeRead.read(&call, ReadRequest::default()).await.unwrap();

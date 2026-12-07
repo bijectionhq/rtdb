@@ -96,7 +96,7 @@ pub struct FlightConfig {
     pub deployment_admin: Option<Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>,
     #[cfg(feature = "multi")]
     pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff>>>,
-    pub workload_scope: Option<Arc<dyn rtdb_auth::WorkloadScopeLookup>>,
+    pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
     #[cfg(feature = "multi")]
     pub deployment_lifecycle: Option<Arc<dyn rtdb_native_api::deployment::DeploymentLifecycle>>,
 }
@@ -107,7 +107,7 @@ impl Default for FlightConfig {
             deployment_admin: None,
             #[cfg(feature = "multi")]
             adapter: None,
-            workload_scope: None,
+            trust_roots: None,
             #[cfg(feature = "multi")]
             deployment_lifecycle: None,
         }

@@ -8,7 +8,9 @@ use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
-use rtdb_auth::{DatabaseAccess, GrantKind, SessionIdentity, Verb};
+use rtdb_auth::{ChainBearer, Right, SessionIdentity};
+use rtdb_crypto::ConnectionProof;
+use rtdb_effects::WallTime;
 use rtdb_effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
@@ -76,25 +78,20 @@ impl CallKind {
         matches!(self, Self::Handshake | Self::SessionClose | Self::V1Query | Self::V1Capabilities | Self::V1ExactRead)
     }
 
-    fn verb(self, _pool_adapter: bool) -> Verb {
+    fn required_right(self) -> Option<Right> {
         match self {
-            Self::Ordinary | Self::Action => Verb::UnscopedRoute,
-            Self::Handshake => Verb::Connect,
-            Self::SessionClose => Verb::Close,
-            Self::V1Query => Verb::Query,
-            Self::V1Changes => Verb::Changes,
-            Self::V1Capabilities => Verb::Capabilities,
-            Self::V1ExactRead => Verb::ExactRead,
-            Self::V1Action => Verb::ScopedAction,
-            Self::V1Appointment => Verb::Transact,
-            Self::ManagedCreate => Verb::CreateDeployment,
-            Self::ManagedWorkload => Verb::ManagedWorkload,
-            Self::TxStatus => Verb::TxStatus,
-            #[cfg(feature = "multi")]
-            Self::Adapter | Self::AdapterWatch if _pool_adapter => Verb::PoolAdapter,
-            #[cfg(feature = "multi")]
-            Self::Adapter | Self::AdapterWatch => Verb::Adapter,
+            Self::V1Query | Self::V1Changes | Self::V1Capabilities | Self::V1ExactRead | Self::V1Action => Some(Right::Read),
+            Self::TxStatus => Some(Right::Write),
+            _ => None,
         }
+    }
+
+    fn allows_capability(self) -> bool {
+        #[cfg(feature = "multi")]
+        if self.is_adapter() {
+            return true;
+        }
+        matches!(self, Self::Handshake | Self::SessionClose)
     }
 
     fn v1_admission_status(self, status: Status) -> Status {
@@ -208,8 +205,25 @@ struct AdapterExchangeCall {
 impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime::Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff> for AdapterExchangeCall {
     fn origin(&self) -> rtdb_native_api::flight::exchange::RequestOrigin { self.origin }
     fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
-    fn authenticate_subscription(&self, capability_chain: &[u8]) -> rtdb_value::error::Result<Arc<rtdb_auth::Principal>> {
-        self.service.0.auth.subscription_principal(capability_chain, self.origin.proof.key(), self.service.0.node.now())
+    fn authenticate_subscription<'a>(
+        &'a self,
+        capability_chain: &'a [u8],
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_value::error::Result<Arc<rtdb_auth::Principal>>> + Send + 'a>> {
+        Box::pin(async move {
+            let roots = self.service.0.config.trust_roots.as_deref()
+                .ok_or_else(rtdb_trust::trust_roots::unavailable)?;
+            let bearer = match self.call.session.caller.principal.account() {
+                Some(account) => ChainBearer::Account(account.clone()),
+                None => ChainBearer::KeyOnly,
+            };
+            self.service.0.auth.subscription_principal(
+                capability_chain,
+                self.origin.proof,
+                bearer,
+                roots,
+                WallTime::from_micros(self.service.0.node.now().0),
+            ).await
+        })
     }
     fn database_name(&self) -> &str { &self.call.database }
     fn cancellation(&self) -> &CancellationToken { &self.call.cancellation }
@@ -372,27 +386,27 @@ impl Service {
         #[cfg(not(feature = "multi"))]
         let pool_adapter = false;
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
-        let verb = kind.verb(pool_adapter);
         let admit_principal = |principal: &rtdb_auth::Principal, fresh_replica| {
-            if let Some(grant) = principal.workload_grant() {
-                grant.check_client_certificate(transport.and_then(|transport| transport.proof.key())).map_err(status)?;
-                if self.follower_only() || fresh_replica || forwarded_peer.is_some() {
-                    return Err(Status::permission_denied("The credential requires its exact workload route"));
+            if let Some(capability) = principal.capability() {
+                let proved = transport.and_then(|transport| transport.proof.key());
+                if proved != Some(capability.subject_key()) {
+                    return Err(Status::permission_denied("The capability does not match the connection key"));
                 }
+                if self.follower_only() || fresh_replica || forwarded_peer.is_some() || !kind.allows_capability() {
+                    return Err(Status::permission_denied("The capability cannot be used on this route"));
+                }
+                return Ok(());
             }
-            if principal.label_scope().is_some() && fresh_replica {
-                return Err(Status::permission_denied("The credential requires the scoped RTDB v1 route"));
+            if let Some((database, right)) = requested_database.filter(|name| !name.is_empty()).zip(kind.required_right()) {
+                principal.authorize_right(database, right).map_err(status)?;
             }
-            let database = requested_database.filter(|name| !name.is_empty());
-            principal.permits(verb, database).map(drop).map_err(status)
+            Ok(())
         };
         let credentials = Credentials::parse(request)?;
         let cookie = auth::cookie(request); let bearer = credentials.bearer();
         let capability_chain = auth::capability_chain(request.metadata())?;
-        if capability_chain.is_some() && (!pool_adapter || !matches!(credentials, Credentials::None)
-            || cookie.is_some() || forwarded_peer.is_some())
-        {
-            return Err(auth::unauthenticated("A capability chain must be the pool adapter request's sole credential"));
+        if capability_chain.is_some() && (!pool_adapter || cookie.is_some() || forwarded_peer.is_some()) {
+            return Err(auth::unauthenticated("A capability chain requires a direct pool adapter request"));
         }
         if pool_adapter && (cookie.is_some() || (credentials.raw().is_none() && capability_chain.is_none()) || forwarded_peer.is_some()) {
             return Err(auth::unauthenticated("Pool adapter requests require their own credentials"));
@@ -473,41 +487,36 @@ impl Service {
                 (transport.and_then(|transport| transport.peer.remote_addr()).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false, None)
             };
             let caller = match capability_chain {
-                Some(chain) => self.0.auth.authenticate_capability_chain(
-                    chain, transport.and_then(|transport| transport.proof.key()), self.0.node.now(),
-                )?,
+                Some(chain) => self.0.cancellation.run_until_cancelled(
+                    self.0.auth.authenticate_capability_chain(
+                        chain,
+                        transport.map_or(ConnectionProof::Anonymous, |transport| transport.proof),
+                        &credentials,
+                        peer.as_deref(),
+                        self.0.config.trust_roots.as_deref(),
+                        WallTime::from_micros(self.0.node.now().0),
+                    )
+                ).await.ok_or_else(cancelled)??,
                 None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??,
             };
-            if (exact_replica.is_some() || exact_writer)
-                && (caller.principal.label_scope().is_some() || caller.principal.workload_grant().is_some())
-            {
-                return Err(Status::permission_denied("The exact-read route requires an unscoped principal"));
+            if (exact_replica.is_some() || exact_writer) && caller.principal.is_capability() {
+                return Err(Status::permission_denied("The exact-read route requires a configured principal"));
             }
-            if self.follower_only() && (caller.principal.label_scope().is_some() || caller.principal.workload_grant().is_some()) {
-                return Err(Status::permission_denied("The assigned follower requires an unscoped principal"));
+            if self.follower_only() && caller.principal.is_capability() {
+                return Err(Status::permission_denied("The assigned follower requires a configured principal"));
             }
             admit_principal(&caller.principal, fresh_replica)?;
-            if caller.principal.label_scope().is_some() && requested_database.is_none_or(str::is_empty) {
-                return Err(Status::invalid_argument("A scoped credential requires x-xtdb-database"));
-            }
             let placement = if let Some((name, installation, instance)) = exact_replica {
-                caller.principal.authorize_database(&name, DatabaseAccess::Read).map_err(status)?;
+                caller.principal.authorize_right(&name, Right::Read).map_err(status)?;
                 Some(SessionPlacement::ExactReplica { name, installation, instance })
             } else if let Some(attachment) = follower_attachment {
-                caller.principal.authorize_database(attachment.name(), DatabaseAccess::Read).map_err(status)?;
+                caller.principal.authorize_right(attachment.name(), Right::Read).map_err(status)?;
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment, false))
-            } else if pool_adapter || caller.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Serving | GrantKind::Feed | GrantKind::Direct | GrantKind::Footprint)) {
+            } else if pool_adapter || caller.principal.is_capability() {
                 None
-            } else if let Some(grant) = caller.principal.workload_grant()
-                .filter(|grant| matches!(grant.kind(), GrantKind::PlacementFence(_)))
-            {
-                let database = catalog.database(grant.database()).map_err(status)?;
-                Some(SessionPlacement::catalog(database.name().into(), &database, false))
             } else {
                 let name = placed_name()?;
-                if caller.principal.label_scope().is_none() {
-                    caller.principal.authorize_database(name, DatabaseAccess::Read).map_err(status)?;
-                }
+                caller.principal.authorize_right(name, Right::Read).map_err(status)?;
                 let attachment = match verified_attachment { Some(attachment) => attachment, None => catalog.database(name).map_err(status)? };
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment, exact_writer))
             };
@@ -526,20 +535,13 @@ impl Service {
             (session, true, Some(lease))
             }
         };
-        let requested_database = requested_database
-            .or_else(|| session.caller.principal.workload_grant().filter(|grant| !matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct | GrantKind::Footprint)).map(|grant| grant.database()));
-        let (database, attachment) = if session.caller.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Direct | GrantKind::Footprint)) {
+        let (database, attachment) = if session.caller.principal.is_capability() {
             (requested_database.unwrap_or_default().into(), None)
-        } else if session.caller.principal.workload_grant().is_some_and(|grant| grant.kind() == GrantKind::Feed) {
-            (String::new(), None)
         } else if matches!(kind, CallKind::SessionClose) {
             session.resolve_close_route(requested_database, &self.0.node)?
         } else {
             session.resolve_database(requested_database, &self.0.node)?
         };
-        if let Some(scope) = session.caller.principal.label_scope() {
-            scope.admit_database_name(&database).map_err(status)?;
-        }
         if !matches!(kind, CallKind::SessionClose)
             && let Some((name, installation, instance)) = session.exact_replica()
             && self.0.config.exact_replicas.as_ref().and_then(|resolver| resolver.resolve(name, installation, instance)).is_none()
@@ -796,7 +798,7 @@ pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Any, CallKind, DeliveryCutoff, MemoryBudget, TicketStatementQuery, Verb, query_ticket, routed_answer_deadline, wire};
+    use super::{Any, CallKind, DeliveryCutoff, MemoryBudget, Right, TicketStatementQuery, query_ticket, routed_answer_deadline, wire};
     use arrow_flight::sql::ProstMessageExt;
     use bytes::Bytes;
     use prost::Message;
@@ -830,14 +832,15 @@ mod tests {
     }
 
     #[test]
-    fn native_routes_have_distinct_admission_verbs() {
-        assert_eq!(CallKind::V1Changes.verb(false), Verb::Changes);
+    fn native_routes_declare_required_rights_and_adapter_permits() {
+        assert_eq!(CallKind::V1Changes.required_right(), Some(Right::Read));
+        assert_eq!(CallKind::TxStatus.required_right(), Some(Right::Write));
         #[cfg(feature = "multi")]
         {
-            assert_eq!(CallKind::AdapterWatch.verb(true), Verb::PoolAdapter);
+            assert!(CallKind::AdapterWatch.allows_capability());
             assert!(!CallKind::AdapterWatch.uses_unary_permit());
             assert!(CallKind::Adapter.uses_unary_permit());
-            assert_eq!(CallKind::Adapter.verb(true), Verb::PoolAdapter);
+            assert!(CallKind::Adapter.allows_capability());
         }
     }
 
