@@ -1,4 +1,3 @@
-use crate::registers::grant_roots::GrantRootRegisters;
 use rtdb_trust::rotation::Rotation;
 use std::sync::Arc;
 
@@ -6,12 +5,53 @@ use logkeeper::{Condition, RegisterError, Tag};
 use rtdb_budget::runtime::HostClock;
 use rtdb_identity::Clock as _;
 use rtdb_log::head_feed::HeadFeed;
-use rtdb_store::directory::{Cell, Db, Pool, RegisterObjects, Registers};
-use rtdb_store::{ObjectStore};
+use rtdb_store::directory::{
+    Cell, Db, Pool, RegisterObjects, Registers, Tagged,
+    registers::{component, encode_at, read_at},
+};
+use rtdb_store::ObjectStore;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, Result},
     rtdb_trust::{admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin}, capability::{RootRotationFeed, RootRegisterRead, Root, RootEdit, RootSet, SignerCustody}},
 };
+
+const GRANT_ROOTS_FORMAT: u32 = 3;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Snapshot {
+    write_id: Uuid,
+    roots: RootSet,
+}
+
+pub struct GrantRootRegisters<'a> {
+    store: &'a RegisterObjects,
+}
+
+impl<'a> GrantRootRegisters<'a> {
+    pub fn new(store: &'a RegisterObjects) -> Self { Self { store } }
+
+    pub fn key(pool: &Pool) -> Result<String> {
+        component("pool", pool.as_str())?;
+        Ok(format!("grant-roots/{pool}/current"))
+    }
+
+    pub fn encode(roots: &RootSet) -> Result<Vec<u8>> {
+        if roots.version == 0 || !roots.valid() { return Err(invalid_roots()); }
+        encode_at(GRANT_ROOTS_FORMAT, &Snapshot { write_id: Uuid::new_v4(), roots: roots.clone() })
+    }
+
+    pub async fn current(&self, pool: &Pool) -> Result<Option<Tagged<RootSet>>> {
+        let held = read_at::<Snapshot>(self.store, &Self::key(pool)?, GRANT_ROOTS_FORMAT).await?;
+        let Some(Tagged { value: Snapshot { write_id, roots }, tag }) = held else { return Ok(None); };
+        if write_id.is_nil() || roots.version == 0 || !roots.valid() { return Err(invalid_roots()); }
+        Ok(Some(Tagged { value: roots, tag }))
+    }
+}
+
+fn invalid_roots() -> Anomaly { Anomaly::incorrect("rtdb.directory/grant-roots", "Invalid pool grant trust roots") }
 
 /// Reads a public verification root through a cell control replica.
 pub struct RemoteFootprintRoots {
@@ -221,6 +261,16 @@ mod tests {
         assert!(old.admit(&after.roots[DUE_ROOT_ID], target, cert, now).is_none());
         let fresh = second.issue("cell", pool.as_str(), db, cert, now).unwrap();
         assert!(fresh.admit(&after.roots[DUE_ROOT_ID], target, cert, now).is_some());
+    }
+
+    #[tokio::test]
+    async fn root_set_format_refuses_the_previous_snapshot() {
+        let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
+        let pool = Pool::new("p");
+        let legacy = Snapshot { write_id: Uuid::new_v4(), roots: RootSet { version: 1, roots: Default::default() } };
+        store.put_if(&GrantRootRegisters::key(&pool).unwrap(), encode_at(2, &legacy).unwrap(), rtdb_store::Condition::Absent).await.unwrap();
+        let error = GrantRootRegisters { store: &store }.current(&pool).await.err().unwrap();
+        assert_eq!(error.code, "rtdb.directory/format-unsupported");
     }
 }
 

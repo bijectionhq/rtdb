@@ -209,19 +209,6 @@ impl PoolSnapshot {
         let start = (mine + len - prior_live.max(K.min(len))) % len;
         Some((self.nodes[start].key.ring.as_str(), current.key.ring.as_str()))
     }
-
-    pub(crate) fn head_repair_interval(&self, node: &NodeId, now: Millis) -> Option<(&str, &str)> {
-        let &mine = self.node_positions.get(node)?;
-        let current = &self.nodes[mine];
-        if !current.record.is_candidate(now, None) { return None; }
-        let ring = current.key.ring.as_str();
-        if let Some(previous) = self.repair_expiry.last_live_before(mine, now) {
-            let previous = self.nodes[previous].key.ring.as_str();
-            return (previous != ring).then_some((previous, ring));
-        }
-        let previous = self.repair_expiry.last_live_before(self.nodes.len(), now)?;
-        Some((self.nodes[previous].key.ring.as_str(), ring))
-    }
 }
 
 impl Membership {
@@ -407,28 +394,6 @@ mod tests {
             role: MemberRole::Node, zone: "a".into(), addr: "127.0.0.1:0".into(), key_digest: "aa".into(),
             peer_cache: None, cache: None, reads_up_to: 2, draining: false, utilization: 0.0, expires_at,
         }
-    }
-
-    #[test]
-    fn head_repair_intervals_transfer_at_expiry_and_omit_draining_nodes() {
-        let member = |node: &str, position: u64, expires_at, draining| {
-            (MemberKey { ring: format!("{position:016x}"), node: NodeId::new(node) },
-                MemberRecord { draining, ..node_record(expires_at) })
-        };
-        let members = vec![
-            member("first", 1, 100, false),
-            member("draining", 2, 100, true),
-            member("expiring", 3, 10, false),
-            member("last", 4, 20, false),
-        ];
-        let pool = view("ring", MembershipSnapshot { refresh_by: 50, members });
-        let interval = |node, now| pool.head_repair_interval(&NodeId::new(node), now);
-        assert_eq!(interval("first", 9), Some(("0000000000000004", "0000000000000001")));
-        assert_eq!(interval("draining", 9), None);
-        assert_eq!(interval("expiring", 9), Some(("0000000000000001", "0000000000000003")));
-        assert_eq!(interval("expiring", 10), None);
-        assert_eq!(interval("last", 10), Some(("0000000000000001", "0000000000000004")));
-        assert_eq!(interval("first", 20), Some(("0000000000000001", "0000000000000001")));
     }
 
     #[test]
