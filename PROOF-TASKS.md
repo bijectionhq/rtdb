@@ -1129,6 +1129,9 @@ No prover runs until the final pass: a written task names its checker command in
 ## Bound the placed reclaim certification register
 
 - status: claimed RT-A 2026-12-07T17:20:24+0100
+- question: (RT-A) Which positions are "a fork's inherited positions" for the punctured-prefix proof?
+  `authorize_clip` starts at the segment's `genesis.base`, and `PlacedHistory` holds only frames this database read back; a fork child's positions at or below its birth edge's `predecessor.through` stay in the parent's register.
+  The written proof (`a_completed_clip_extends_a_punctured_prefix`) covers every position present in the child's own register; if inherited positions must be counted in the child's punctured prefix, name the source that records or clips them.
 - files: `rust/crates/reclaim/src/collection/placed.rs`, `rust/crates/writer/src/multi/{cut_evidence,flush,reclaim}.rs`, and `rust/crates/erasure/src/passes/{collection,erasure}.rs`.
 - binding: Extend the authenticated reclaim range model with `PlacedHistory::fold` and bind publication to `PlacedReclaim::change`.
   Bind the floor input to the committed head annex and puncture progress to `complete_clip` after the final `puncture_frame` succeeds.

@@ -750,6 +750,32 @@ class ShellTests(unittest.TestCase):
                 source_root=self.logkeeper_root, manifest=LOGKEEPER_UNBORN_RETIREMENT,
             )
 
+    def test_the_placed_register_folds_only_below_its_committed_floor(self):
+        shell = "placed-reclaim-register"
+        watermark = ("the fold watermark is the least of the floor's predecessor, the completed clip, the settled cut "
+                     "and the newest catalog, and only advances")
+        folded = "the fold moves acknowledged arms into the erase floor and keeps every entry above the watermark and the anchor at it"
+        for law, original, replacement in (
+            (watermark, "retained_from.saturating_sub(1).min(self.punctured_through)", "self.punctured_through"),
+            (watermark, ".min(self.settled_through).min(catalog);", ".min(catalog);"),
+            (watermark, "if through <= self.prefix.through { return; }", "if through == self.prefix.through { return; }"),
+            (folded, "self.frames = self.frames.split_off(&(through + 1));", "self.frames = self.frames.split_off(&through);"),
+            (folded, "self.catalogs = self.catalogs.split_off(&through);", "self.catalogs = self.catalogs.split_off(&(through + 1));"),
+            (folded, "            if arm.acknowledgement <= through {", "            if arm.ledger_entry <= through {"),
+            ("a completed clip raises the punctured prefix monotonically before folding at the committed floor",
+             "next.punctured_through = next.punctured_through.max(clip.through);", "next.punctured_through = clip.through;"),
+            ("the clip completes at the committed restorable floor after its last puncture",
+             "registry.complete_clip(clip, floor.position).await", "registry.complete_clip(clip, through.0 + 1).await"),
+            ("a raised floor folds at the floor the committed head carries",
+             "fold_confirmed_floor(committed.position).await?;", "fold_confirmed_floor(floor.position).await?;"),
+            ("settlement excludes a pending erase receipt and a pending timed write",
+             " && state.transactions.recover_pending().is_none();", ";"),
+            ("the applied cut is certified after apply and the replica arm certification",
+             "        self.database.install_committed(state);\n        self.database.certify_applied_cut(writer_epoch, self.database.state().records.last()).await?;",
+             "        self.database.certify_applied_cut(writer_epoch, state.records.last()).await?;\n        self.database.install_committed(state);"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
         law = "the writer refuses an erase without a matching ledger entry or notice"
         for original, replacement in (
