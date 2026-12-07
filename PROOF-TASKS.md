@@ -1278,7 +1278,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 §8: merge re-admission keeps producer-relative erase checks sound
 
-- status: todo
+- status: claimed RT-A 2026-12-07T19:31Z
 - files: `rust/crates/fold-persisted/src/pages/publish.rs` (`TableCat::readmit`, `Life::{admitted_in, revocation_admitted_in}`, `decide_files`, `decide_derived`), `rust/crates/fold-persisted/src/pages/pages.rs` (`BoundedCatalog::readmit`), `rust/crates/fold-core/src/publish_step.rs` (`erase_witness_covers_input`, `covers_cut`, `revocation_taints_input`), `verification/verus/fold/laws.rs`.
 - obligation: merging shard B into H at version `v` (SHARD-v1 §8 step 3, E-FD6), `TableCat::readmit(v, H, cat_B, B)` adds every live file of `cat_B` with `producer = H` and `first` unchanged, and changes no other file. For every later publication `p` decided by H: (a) a re-admitted file that no erase of B taints (`erase_witness_covers_input(admitted_in_B, last_erase_B, None)`) is tainted in H exactly by H's erases after `v`, so an erase H recorded before `v` (which owns none of B's places, V3) never taints it; (b) a file an erase of B still taints stays tainted in H against `max(last_erase_H, last_erase_B)` until `p` witnesses that erase; (c) a file a custody revocation taints in B stays tainted in H by every revocation of its group; (d) a replayed re-admission is `AlreadyApplied` and leaves the catalog unchanged; (e) at N = 1 no re-admission is folded, so every decision is today's.
 - maps-to: SHARD-v1 §8 (merging B into H, step 3) and §11; engine audit A43, E-FD6.
