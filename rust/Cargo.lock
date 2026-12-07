@@ -6842,7 +6842,6 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
- "arrow-select",
  "base64 0.22.1",
  "bigdecimal",
  "half",

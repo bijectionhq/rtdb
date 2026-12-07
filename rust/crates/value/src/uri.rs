@@ -72,8 +72,21 @@ impl<'a> UriParts<'a> {
     /// Bounds normalization scratch and the returned ASCII string, excluding the borrowed input.
     /// Retain the charge through encoding until the returned string acquires its own owner.
     pub fn ascii_allocation_bound(&self) -> Result<usize> {
-        self.text.len().checked_mul(128).and_then(|bytes| bytes.checked_add(4096))
-            .ok_or_else(|| invalid("URI ASCII rendering exceeds addressable memory"))
+        if self.text.is_ascii() { return Ok(self.text.len()); }
+        let overflow = || invalid("URI ASCII rendering exceeds addressable memory");
+        let scalars = self.text.chars().try_fold(0usize, |total, character| {
+            let mut count = 0;
+            unicode_normalization::char::decompose_canonical(character, |_| count += 1);
+            total.checked_add(count).ok_or_else(overflow)
+        })?;
+        // NFC buffers decomposed (combining class, scalar) pairs and recomposed scalars.
+        // Include old and new storage during vector growth and a stable-sort scratch buffer.
+        let decomposition_width = std::mem::size_of::<(u8, char)>();
+        let normalization_width = 4 * decomposition_width + 3 * std::mem::size_of::<char>();
+        // Each NFC scalar occupies up to four UTF-8 bytes and each byte can expand to %HH.
+        // Include both the old and grown String capacity.
+        let output_width = 3 * 4 * 3;
+        scalars.max(8).checked_mul(normalization_width + output_width).ok_or_else(overflow)
     }
 
     /// Applies Java URI.toASCIIString: Unicode 16 NFC followed by UTF-8 percent encoding.

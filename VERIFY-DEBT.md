@@ -2621,3 +2621,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(query-operators,query-columnar,lang,eval): cut over sort and aggregates onto rtdb-value::order with sealed RunState, delete arrow_reduction, ordered_keys, AggregateScalars, ScalarEvaluation, and ComparisonCell::Decimal(f64)` (ix-language, Pass I §3.4, §3.6, §6, I06-17, I06-41). Built: no. From `rust/`, run `cargo test --locked -p rtdb-query-operators --lib sort::batches`, `cargo test --locked -p rtdb-query-operators --lib aggregate`, `cargo test --locked -p rtdb-lang`, `cargo test --locked -p rtdb-eval`, and `cargo check --locked -p rtdb-query-columnar -p rtdb-query-operators -p rtdb-query --all-targets`.
 
 - Per commit: `refactor(search): fund search rank-tree gathers` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-search --lib inline_rank_rows`.
+
+- Per commit: `refactor(value): build nullable numeric lists and bound URI normalization` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-value --lib nullable_decimal_list`.

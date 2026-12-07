@@ -495,10 +495,16 @@ impl NumericListBuilder {
         {
             let data = 1 - null;
             let child = self.builders[data].finish();
-            let indices = self.ids.into_iter().zip(self.offsets)
-                .map(|(tag, offset)| (tag as usize == data).then_some(offset))
-                .collect::<Int32Array>();
-            let array = arrow_select::take::take(child.as_ref(), &indices, None).ok()?;
+            let data_type = child.data_type().clone();
+            let array: ArrayRef = arrow_array::downcast_primitive_array! {
+                child => {
+                    let cells = self.ids.into_iter().zip(self.offsets).map(|(tag, offset)| {
+                        (tag as usize == data).then(|| child.value(offset as usize))
+                    });
+                    Arc::new(cells.collect::<arrow_array::PrimitiveArray<_>>().with_data_type(data_type))
+                }
+                _ => return None,
+            };
             return NumericList::new(Arc::new(self.fields.swap_remove(data).with_nullable(true)), array);
         }
         let children = self.builders.iter_mut().map(|builder| builder.finish()).collect();
@@ -546,6 +552,19 @@ mod tests {
         assert_eq!(array.value(0).to_bits(), (-0.0f32).to_bits());
         assert!(array.is_null(1));
         assert_eq!(array.value(2), 2.0);
+    }
+
+    #[test]
+    fn nullable_decimal_list_retains_precision_scale_and_cell_order() {
+        let decimal = |coefficient: i64| Value::Decimal(DecimalValue::new(
+            coefficient.to_be_bytes().to_vec(), 4, -300, 64,
+        ).unwrap());
+        let values = [Value::Null, decimal(7), decimal(-9), Value::Null, decimal(1)];
+        let packed = pack(&values).unwrap();
+        assert_eq!(packed.array().null_count(), 2);
+        for (row, value) in values.iter().enumerate() {
+            assert_eq!(packed.value(row), *value);
+        }
     }
 
     #[test]

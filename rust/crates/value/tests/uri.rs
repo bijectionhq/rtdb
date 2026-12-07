@@ -124,6 +124,17 @@ fn uri_ascii_string_normalizes_unicode_without_rewriting_original_ascii_componen
 }
 
 #[test]
+fn uri_ascii_bound_accounts_for_combining_runs_and_ascii_passthrough() {
+    let ascii = UriParts::parse("/plain/%65").unwrap();
+    assert_eq!(ascii.ascii_allocation_bound().unwrap(), "/plain/%65".len());
+    let source = format!("/a{}", "\u{301}\u{323}".repeat(257));
+    let uri = UriParts::parse(&source).unwrap();
+    let result = uri.to_ascii_string();
+    assert!(result.is_ascii());
+    assert!(result.capacity() <= uri.ascii_allocation_bound().unwrap());
+}
+
+#[test]
 fn java_uri_object_hash_uses_utf16_and_component_case_rules() {
     for (uri,hash) in [("abc",96354),("s:a",14702),("😀",1772899),("%af",37642)] {
         assert_eq!(rtdb_value::uri::UriParts::parse(uri).unwrap().java_hash_code(),hash);
