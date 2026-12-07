@@ -24,6 +24,13 @@ structure Rate (error : Nat) where
   upper (a b : Nat) : a ≤ b →
     (reading b - reading a) * scale ≤ (b - a) * (scale + error)
 
+/-- A clock reading whose elapsed time stays within `error` parts per `scale` of real elapsed time, stated over
+readings alone so that modules outside the clock fence can carry the bound. -/
+def boundedReading (error : Nat) (reading : Nat → Nat) : Prop :=
+  ∀ start finish, start ≤ finish →
+    (finish - start) * (scale - error) ≤ (reading finish - reading start) * scale ∧
+      (reading finish - reading start) * scale ≤ (finish - start) * (scale + error)
+
 def toServingRate (errorPpm : Nat) (reading : Nat → Nat)
     (bounded : ∀ start finish, start ≤ finish →
       (finish - start) * (scale - errorPpm) ≤ (reading finish - reading start) * scale ∧

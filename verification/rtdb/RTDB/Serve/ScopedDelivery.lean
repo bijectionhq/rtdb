@@ -64,22 +64,24 @@ theorem keeper_counter_rounding_costs_at_most_one_millisecond {from to quietMs :
 
 theorem a_final_local_check_precedes_a_successors_quiet_fence
     {error sent acknowledged snapshot checked fenced quietMs : Nat}
-    (writer : Rate error) (keeper : Nat → Rate error)
+    (writer : Nat → Nat) (keeper : Nat → Nat → Nat)
+    (writerBounded : boundedReading error writer) (keeperBounded : ∀ member, boundedReading error (keeper member))
     (acks fence : Quorum) (received signed : Nat → Nat)
     (rate : error < scale) (ackSeen : acknowledged ≤ checked) (captured : snapshot ≤ checked)
     (receipts : ∀ member ∈ acks.members, sent ≤ received member ∧ received member ≤ acknowledged)
     (quietFence : ∀ member ∈ fence.members, member ∈ acks.members →
       received member ≤ signed member ∧
-        (keeper member).reading (received member) ≤ (keeper member).reading (signed member) ∧
-        quietMs ≤ (keeper member).reading (signed member) / nanosPerMillisecond -
-          (keeper member).reading (received member) / nanosPerMillisecond)
+        keeper member (received member) ≤ keeper member (signed member) ∧
+        quietMs ≤ keeper member (signed member) / nanosPerMillisecond -
+          keeper member (received member) / nanosPerMillisecond)
     (assembled : ∀ member ∈ fence.members, signed member ≤ fenced)
-    (leased : valid (writer.reading sent) (writer.reading checked) (headLeaseWindow quietMs error)) :
+    (leased : valid (writer sent) (writer checked) (headLeaseWindow quietMs error)) :
     snapshot ≤ checked ∧ checked < fenced := by
   obtain ⟨member, acked, signing⟩ := keepers_quorums_intersect acks fence
   obtain ⟨sentBefore, heard⟩ := receipts member acked
   obtain ⟨signedAfterReceipt, monotone, quiet⟩ := quietFence member signing acked
-  have beforeSignature := quiet_claim_excludes_prior_service writer (keeper member)
+  have beforeSignature := quiet_claim_excludes_prior_service (toServingRate error writer writerBounded)
+    (toServingRate error (keeper member) (keeperBounded member))
     sentBefore signedAfterReceipt (Nat.le_trans sentBefore (Nat.le_trans heard ackSeen))
     leased monotone (keeper_counter_rounding_costs_at_most_one_millisecond quiet)
     (integer_margin_covers_clock_rate_and_timer_precision rate
@@ -171,18 +173,20 @@ def lossDeadline (receiptReading quietMs : Nat) : Nat :=
   receiptReading + quietMs * nanosPerMillisecond
 
 theorem the_loss_deadline_outlasts_a_lease_started_before_termination
-    {error sent terminated observed turn checked quietMs : Nat} (writer declarer : Rate error)
+    {error sent terminated observed turn checked quietMs : Nat} (writer declarer : Nat → Nat)
+    (writerBounded : boundedReading error writer) (declarerBounded : boundedReading error declarer)
     (rate : error < scale) (oldSend : sent ≤ terminated) (confirmed : terminated ≤ observed)
     (takeTurn : observed ≤ turn) (sentBeforeCheck : sent ≤ checked)
-    (monotone : declarer.reading observed ≤ declarer.reading turn)
-    (waited : lossDeadline (declarer.reading observed) quietMs ≤ declarer.reading turn)
-    (leased : valid (writer.reading sent) (writer.reading checked) (headLeaseWindow quietMs error)) :
+    (monotone : declarer observed ≤ declarer turn)
+    (waited : lossDeadline (declarer observed) quietMs ≤ declarer turn)
+    (leased : valid (writer sent) (writer checked) (headLeaseWindow quietMs error)) :
     checked < turn := by
   have elapsed : quietMs * nanosPerMillisecond - nanosPerMillisecond ≤
-      declarer.reading turn - declarer.reading observed := by
+      declarer turn - declarer observed := by
     unfold lossDeadline at waited
     omega
-  exact quiet_claim_excludes_prior_service writer declarer (Nat.le_trans oldSend confirmed)
+  exact quiet_claim_excludes_prior_service (toServingRate error writer writerBounded)
+    (toServingRate error declarer declarerBounded) (Nat.le_trans oldSend confirmed)
     takeTurn sentBeforeCheck leased monotone elapsed
     (integer_margin_covers_clock_rate_and_timer_precision rate
       (Nat.lt_of_le_of_lt (Nat.zero_le _) leased.2))
