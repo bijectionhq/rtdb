@@ -185,7 +185,7 @@ impl SearchAccelerator {
         let Some(scorer) = prepared.scorer().for_ranking() else { return Ok(None); };
         let routes = coverage.routes(&self.runtime, request, definition, field, query, &scorer).await?;
         let mut results = BTreeSet::new();
-        let mut charge = request.memory.reserve(4096)?;
+        let credit = Credit::new(request.memory);
         let mut examined = 0usize;
         if let Some(table) = request.snapshot.table_entry(&definition.table) {
             let runs = coverage.runs.iter().copied().enumerate();
@@ -198,9 +198,12 @@ impl SearchAccelerator {
                     let mut rank = TreeRanked::open(tree, field, query, &scorer, request.bounds, TreeRankOrder::Score, request.memory).await?;
                     while rank.bound().is_some() {
                         if request.cancellation.is_cancelled() { return Err(search_cancelled()); }
-                        for candidate in rank.expand(request.iid_scope(), &mut examined).await? { results.insert(candidate.iid); }
+                        for candidate in rank.expand(request.iid_scope(), &mut examined).await? {
+                            if results.insert(candidate.iid) {
+                                credit.charge(size_of::<Iid>() + 32)?;
+                            }
+                        }
                         if examined > self.max_candidates.saturating_mul(8) || results.len() > self.max_candidates { return Ok(false); }
-                        reserve_ranking(&mut charge, results.len())?;
                     }
                     Ok::<bool, Anomaly>(true)
                 }.await;
@@ -220,8 +223,11 @@ impl SearchAccelerator {
             let available = self.max_candidates.saturating_sub(results.len());
             let Some(gaps) = rtdb_query::uncovered_history_iids(request, &coverage.covered, request.iid_scope(), available).await?
                 else { work.plain_decline = Some("logical-gap-budget"); return Ok(None); };
-            reserve_ranking(&mut charge, results.len().saturating_add(gaps.len()))?;
-            results.extend(gaps);
+            for iid in gaps {
+                if results.insert(iid) {
+                    credit.charge(size_of::<Iid>() + 32)?;
+                }
+            }
         }
         work.plain_events += examined;
         for segment in request.snapshot.iter_segments(&definition.table) {
@@ -260,7 +266,7 @@ pub(super) struct PartitionRankSource<'a> {
     points: Option<rtdb_query_scan::IidScope<'a>>,
     checked: BTreeSet<Iid>,
     nominated: usize,
-    reservation: Arc<rtdb_budget::memory::MemoryReservation>,
+    credit: Credit,
     pub(super) work: NarrowingWork,
 }
 
@@ -331,12 +337,12 @@ impl<'a> PartitionRankSource<'a> {
         let directory = routes.as_ref();
         let logical_seed = seed_logical(runs, directory);
         let segments = request.snapshot.iter_segments(&request.scan.table.name.table).collect();
-        let reservation = request.memory.reserve(4096)?;
+        let credit = Credit::new(request.memory);
         Ok(Some(Box::new(Self {
             search, request, definition, column: column.into(), column_id, column_index, matching, ranking,
             ascending_id: ascending_id.filter(|_| integer), order, verification_batch: limit.clamp(16, 128),
             scope, sources, ranks, paged, logical, logical_ranks, logical_seed, coverage,
-            gap_queued, segments, visibility, points, checked: BTreeSet::new(), nominated: 0, reservation, work: NarrowingWork::default(),
+            gap_queued, segments, visibility, points, checked: BTreeSet::new(), nominated: 0, credit, work: NarrowingWork::default(),
         })))
     }
 
@@ -346,7 +352,7 @@ impl<'a> PartitionRankSource<'a> {
             self.work.tree_decline = Some("candidate-budget");
             return Ok(false);
         }
-        reserve_ranking(&mut self.reservation, self.nominated)?;
+        self.credit.charge(nominations.len().saturating_mul(size_of::<Nomination>() + size_of::<Iid>() + 32))?;
         nominations.retain(|nomination| !self.checked.contains(&nomination.iid));
         nominations.sort_unstable_by(|left, right| left.key.compare(right.key).then_with(|| right.iid.cmp(&left.iid)));
         while !nominations.is_empty() {
@@ -547,12 +553,12 @@ impl RankSource<VerifiedRankRow> for PartitionRankSource<'_> {
             }
             task @ (Task::Live(..) | Task::LiveSuffix(..)) => {
                 let available = self.search.max_candidates.saturating_sub(self.nominated);
-                let mut charge = request.memory.reserve(4096)?;
+                let live_credit = Credit::new(request.memory);
                 let index = match &task { Task::Live(index, _) | Task::LiveSuffix(index, _) => *index, _ => unreachable!() };
                 let segment = self.segments[index];
                 let visit = |row, matched: crate::runtime::LiveMatch<'_>| {
                     if let Some(hit) = nominate_live(segment, row, matched, request, self.ranking.scorer(), self.order, self.scope)? {
-                        if nominations.len() % 128 == 0 { reserve_ranking(&mut charge, nominations.len() + 128)?; }
+                        live_credit.charge(size_of::<Nomination>())?;
                         nominations.push(hit);
                     }
                     Ok(nominations.len() <= available)

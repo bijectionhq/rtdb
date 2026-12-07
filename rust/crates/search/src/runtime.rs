@@ -5,20 +5,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 use arrow_array::{Array, Float64Array, Int64Array, LargeListArray, StringArray, UInt32Array,
-    builder::{Float64Builder, Int64Builder, LargeListBuilder, StringBuilder, UInt32Builder}, cast::AsArray, types::UInt32Type};
-use arrow_buffer::OffsetBuffer;
+    cast::AsArray, types::{Float64Type, Int64Type, UInt32Type}};
 use arrow_schema::{DataType, Field};
 use async_lock::OnceCell;
 use event_listener::Event;
 use parking_lot::Mutex;
+use rtdb_budget::credit::{Credit, FundedVec, try_funded_vec_with_capacity, try_push, try_resize};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{
+    FundedColumn, FundedColumnBuilder, FundedFloat64Builder, FundedInt64Builder,
+    FundedLargeListBuilder, FundedStringBuilder, FundedUInt32Builder,
+};
 use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::instant_text::Instant;
-use rtdb_value::error::Result;
+use rtdb_value::error::{AnomalyKind, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchAccelerator, SearchArtefacts, SearchDefinition, SearchFile, definitions_in};
@@ -66,6 +70,10 @@ impl<K: Ord + Clone, V: Clone> ResidentCache<K, V> {
             if let Ok(reservation) = self.residency.reserve(bytes) { return Some(reservation); }
             if !entries.evict_oldest_except(keep) { return None; }
         }
+    }
+
+    fn evict_oldest_except(&self, keep: Option<&K>) -> bool {
+        self.entries.lock().evict_oldest_except(keep)
     }
 }
 
@@ -208,7 +216,8 @@ impl LiveMatch<'_> {
         match *self {
             Self::Posting(page, row) => {
                 let row = (row - page.first_row) as usize;
-                Ok(page.ids.is_valid(row).then(|| page.ids.value(row)))
+                let ids = page.ids();
+                Ok(ids.is_valid(row).then(|| ids.value(row)))
             }
             Self::Text(_) => {
                 let row = segment.row(row)?;
@@ -220,15 +229,14 @@ impl LiveMatch<'_> {
 
 pub(crate) struct LivePostingPage {
     first_row: u32,
-    terms: StringArray,
-    rows: LargeListArray,
-    frequencies: UInt32Array,
-    tokens: LargeListArray,
-    ids: Int64Array,
-    peak_scores: Float64Array,
-    peak_ids: Int64Array,
+    terms_col: FundedColumn,
+    rows_col: FundedColumn,
+    frequencies_col: FundedColumn,
+    tokens_col: FundedColumn,
+    ids_col: FundedColumn,
+    peak_scores_col: FundedColumn,
+    peak_ids_col: FundedColumn,
     minimum_id: Option<i64>,
-    _reservation: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
 }
 
 #[derive(Default)]
@@ -247,71 +255,110 @@ struct LivePostingInput<'a> {
 }
 
 impl LivePostingPage {
-    fn bytes(&self) -> usize {
-        self.terms.get_array_memory_size() + self.rows.get_array_memory_size()
-            + self.tokens.get_array_memory_size()
-            + self.peak_scores.get_array_memory_size() + self.peak_ids.get_array_memory_size()
-            + self.frequencies.get_array_memory_size() + self.ids.get_array_memory_size() + 256
+    fn terms(&self) -> &StringArray { self.terms_col.array().as_string::<i32>() }
+    fn rows(&self) -> &LargeListArray { self.rows_col.array().as_list::<i64>() }
+    fn frequencies(&self) -> &UInt32Array { self.frequencies_col.array().as_primitive::<UInt32Type>() }
+    fn tokens_list(&self) -> &LargeListArray { self.tokens_col.array().as_list::<i64>() }
+    fn ids(&self) -> &Int64Array { self.ids_col.array().as_primitive::<Int64Type>() }
+    fn peak_scores(&self) -> &Float64Array { self.peak_scores_col.array().as_primitive::<Float64Type>() }
+    fn peak_ids(&self) -> &Int64Array { self.peak_ids_col.array().as_primitive::<Int64Type>() }
+
+    fn retained_bytes(&self) -> usize {
+        rtdb_columnar::retained_bytes_of(
+            self.terms_col.owners().iter()
+                .chain(self.rows_col.owners())
+                .chain(self.frequencies_col.owners())
+                .chain(self.tokens_col.owners())
+                .chain(self.ids_col.owners())
+                .chain(self.peak_scores_col.owners())
+                .chain(self.peak_ids_col.owners()),
+        )
     }
 
-    fn from_rows(input: LivePostingInput<'_>, available: usize, cancellation: &CancellationToken,
-        admit: impl FnOnce(usize) -> Option<Arc<MemoryReservation>>,
+    fn from_rows(
+        input: LivePostingInput<'_>,
+        available: usize,
+        cancellation: &CancellationToken,
+        residency: &Arc<MemoryBudget>,
+        mut evict: impl FnMut() -> bool,
     ) -> Result<Option<Self>> {
         let LivePostingInput { segment, column, analyzer, from, to } = input;
         let mut texts = [None; LIVE_PAGE_ROWS as usize];
-        let mut estimated = 16_384 + (to - from) as usize * 128;
         let complete = visit_live_rows(segment, from, to, column, |row, column, offset| {
             if cancellation.is_cancelled() { return Ok(false); }
             if let (event, PutText::Utf8(text)) = column.read(offset)? {
-                estimated = estimated.saturating_add(text.len().saturating_mul(96));
-                if estimated > available { return Ok(false); }
                 texts[(row - from) as usize] = Some(LiveText { text, integer_id: crate::lane::integer_sql_id(&event) });
             }
             Ok(true)
         })?;
-        if !complete || estimated > available { return Ok(None); }
-        let Some(mut reservation) = admit(estimated) else { return Ok(None); };
-        let Some(mut page) = Self::from_text(from, &texts[..(to - from) as usize], analyzer, estimated, cancellation)?
-            else { return Ok(None); };
-        let retained = page.bytes();
-        if retained > reservation.bytes() { return Ok(None); }
-        let retained = Arc::get_mut(&mut reservation).expect("unpublished search page owns its reservation").split_off(retained)?;
-        let tokens = rtdb_columnar::retain_array(Arc::new(page.tokens), &retained)?;
-        page.tokens = tokens.as_list::<i64>().clone();
-        page._reservation = Some(retained);
-        Ok(Some(page))
+        if !complete { return Ok(None); }
+        loop {
+            let page_budget = residency.scope_with_limit(available);
+            match Self::from_text(from, &texts[..(to - from) as usize], analyzer, &page_budget, cancellation) {
+                Ok(page) => return Ok(page),
+                Err(error) if error.kind == Some(AnomalyKind::ResourceExhausted) => {
+                    let free = residency.limit_bytes().saturating_sub(residency.used_bytes());
+                    if free >= available || !evict() { return Ok(None); }
+                }
+                Err(error) => return Err(error),
+            }
+        }
     }
 
-    fn from_text(from: u32, texts: &[Option<LiveText<'_>>], analyzer: rtdb_text::Analyzer,
-        available: usize, cancellation: &CancellationToken) -> Result<Option<Self>> {
-        let mut builder = LargeListBuilder::new(StringBuilder::new());
-        let mut ids = Vec::with_capacity(texts.len());
+    fn from_text(
+        from: u32,
+        texts: &[Option<LiveText<'_>>],
+        analyzer: rtdb_text::Analyzer,
+        budget: &Arc<MemoryBudget>,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<Self>> {
+        let credit = Credit::with_chunk(budget, 0);
+        let scratch = Credit::with_chunk(budget, 0);
+        let token_item_field = Arc::new(Field::new("item", DataType::Utf8, true));
+        let mut token_builder = FundedLargeListBuilder::new(
+            &credit,
+            token_item_field,
+            FundedStringBuilder::new(&credit),
+        );
+        let mut id_builder = FundedInt64Builder::with_capacity(&credit, texts.len())?;
         let mut minimum_id: Option<i64> = Some(i64::MAX);
-        let mut estimated = 4096 + texts.len() * 32;
         for text in texts {
             if cancellation.is_cancelled() { return Ok(None); }
             if let Some(LiveText { text, integer_id: id }) = *text {
-                estimated = estimated.saturating_add(text.len().saturating_mul(48));
-                if estimated > available { return Ok(None); }
                 minimum_id = minimum_id.zip(id).map(|(left, right)| left.min(right));
-                analyzer.append_tokens(text, builder.values());
-                builder.append(true);
-                ids.push(Some(id));
+                let mut token_error = None;
+                analyzer.visit_tokens(text, |word| {
+                    if token_error.is_none()
+                        && let Err(error) = token_builder.values().append_value(word)
+                    {
+                        token_error = Some(error);
+                    }
+                });
+                if let Some(error) = token_error { return Err(error); }
+                token_builder.append(true)?;
+                id_builder.append_option(id)?;
             } else {
-                builder.append(false);
-                ids.push(None);
+                token_builder.append(false)?;
+                id_builder.append_null()?;
             }
         }
-        let tokens = builder.finish();
+        let tokens_col = token_builder.finish()?;
+        let ids_col = id_builder.finish()?;
+        let tokens = tokens_col.array().as_list::<i64>();
         let values = tokens.values().as_string::<i32>();
         let token_offsets = tokens.value_offsets();
-        let integer_ids = Int64Array::from_iter(ids.iter().map(|id| id.flatten()));
+        let integer_ids = ids_col.array().as_primitive::<Int64Type>();
+        const POSTING_ENTRY_BYTES: usize = size_of::<(&str, LiveTermPostings)>() + 64;
         let mut postings = BTreeMap::<&str, LiveTermPostings>::new();
         for row in 0..tokens.len() {
             if cancellation.is_cancelled() { return Ok(None); }
             if tokens.is_null(row) { continue; }
             for token in token_offsets[row] as usize..token_offsets[row + 1] as usize {
-                let term = postings.entry(values.value(token)).or_default();
+                let term_text = values.value(token);
+                if !postings.contains_key(term_text) {
+                    scratch.charge(POSTING_ENTRY_BYTES)?;
+                }
+                let term = postings.entry(term_text).or_default();
                 if term.last_row != Some(row) {
                     term.count += 1;
                     term.last_row = Some(row);
@@ -319,16 +366,24 @@ impl LivePostingPage {
             }
         }
         if cancellation.is_cancelled() { return Ok(None); }
-        let offsets = OffsetBuffer::<i64>::from_lengths(postings.values().map(|term| term.count));
-        let len = offsets[postings.len()] as usize;
-        if len > available / (2 * size_of::<u32>()) { return Ok(None); }
-        let terms = StringArray::from_iter_values(postings.keys().copied());
-        let mut rows = vec![0u32; len];
-        let mut frequencies = vec![0u32; len];
-        for (term, &start) in postings.values_mut().zip(offsets.iter()) {
+        let mut offsets: FundedVec<i64> = try_funded_vec_with_capacity(postings.len().saturating_add(1), scratch.allocator())?;
+        try_push(&mut offsets, 0i64)?;
+        let mut total_postings = 0usize;
+        for term in postings.values() {
+            total_postings = total_postings.saturating_add(term.count);
+            try_push(&mut offsets, total_postings as i64)?;
+        }
+        let mut rows: FundedVec<u32> = try_funded_vec_with_capacity(total_postings, scratch.allocator())?;
+        try_resize(&mut rows, total_postings, 0u32)?;
+        let mut frequencies: FundedVec<u32> = try_funded_vec_with_capacity(total_postings, scratch.allocator())?;
+        try_resize(&mut frequencies, total_postings, 0u32)?;
+        let mut terms_builder = FundedStringBuilder::with_capacity(&credit, postings.len(), 0)?;
+        for ((&term_text, term), &start) in postings.iter_mut().zip(offsets.iter()) {
+            terms_builder.append_value(term_text)?;
             term.next = start as usize;
             term.last_row = None;
         }
+        let terms_col = terms_builder.finish()?;
         for row in 0..tokens.len() {
             if cancellation.is_cancelled() { return Ok(None); }
             if tokens.is_null(row) { continue; }
@@ -344,14 +399,20 @@ impl LivePostingPage {
         }
         drop(postings);
 
-        let mut peak_scores = Float64Builder::with_capacity(terms.len());
-        let mut peak_ids = Int64Builder::with_capacity(terms.len());
+        let term_count = terms_col.len();
+        let mut peak_scores = FundedFloat64Builder::with_capacity(&credit, term_count)?;
+        let mut peak_ids = FundedInt64Builder::with_capacity(&credit, term_count)?;
+        let mut rows_builder = FundedLargeListBuilder::new(
+            &credit,
+            Arc::new(Field::new("item", DataType::UInt32, false)),
+            FundedUInt32Builder::with_capacity(&credit, total_postings)?,
+        );
         for span in offsets.windows(2) {
             if cancellation.is_cancelled() { return Ok(None); }
             let range = span[0] as usize..span[1] as usize;
             let mut peak_score = 0.0;
             let mut peak_id = None;
-            for (&row, &frequency) in rows[range.clone()].iter().zip(&frequencies[range]) {
+            for (&row, &frequency) in rows[range.clone()].iter().zip(&frequencies[range.clone()]) {
                 let score = rtdb_text::unit_term_score(frequency);
                 let row = (row - from) as usize;
                 let id = integer_ids.is_valid(row).then(|| integer_ids.value(row));
@@ -362,53 +423,63 @@ impl LivePostingPage {
                     peak_id = peak_id.zip(id).map(|(left, right)| left.min(right));
                 }
             }
-            peak_scores.append_value(peak_score);
-            peak_ids.append_option(peak_id);
+            rows_builder.values().append_slice(&rows[range])?;
+            rows_builder.append(true)?;
+            peak_scores.append_value(peak_score)?;
+            peak_ids.append_option(peak_id)?;
         }
-        let field = Arc::new(Field::new("item", DataType::UInt32, false));
+        let rows_col = rows_builder.finish()?;
+        drop(rows);
+        let mut freq_builder = FundedUInt32Builder::with_capacity(&credit, total_postings)?;
+        freq_builder.append_slice(&frequencies)?;
+        let frequencies_col = freq_builder.finish()?;
+        drop(frequencies);
+        drop(offsets);
+        drop(scratch);
         Ok(Some(Self {
             first_row: from,
-            terms,
-            rows: LargeListArray::new(field, offsets, Arc::new(UInt32Array::from(rows)), None),
-            frequencies: UInt32Array::from(frequencies),
-            tokens,
-            ids: integer_ids,
-            peak_scores: peak_scores.finish(),
-            peak_ids: peak_ids.finish(),
+            terms_col,
+            rows_col,
+            frequencies_col,
+            tokens_col,
+            ids_col,
+            peak_scores_col: peak_scores.finish()?,
+            peak_ids_col: peak_ids.finish()?,
             minimum_id,
-            _reservation: None,
         }))
     }
 
     fn term_index(&self, term: &str) -> Option<usize> {
+        let terms = self.terms();
         let mut first = 0;
-        let mut end = self.terms.len();
+        let mut end = terms.len();
         while first < end {
             let middle = first + (end - first) / 2;
-            if self.terms.value(middle) < term { first = middle + 1; } else { end = middle; }
+            if terms.value(middle) < term { first = middle + 1; } else { end = middle; }
         }
-        (first < self.terms.len() && self.terms.value(first) == term).then_some(first)
+        (first < terms.len() && terms.value(first) == term).then_some(first)
     }
 
     fn posting_range(&self, term: &str) -> Option<std::ops::Range<usize>> {
         let index = self.term_index(term)?;
-        let offsets = self.rows.value_offsets();
+        let offsets = self.rows().value_offsets();
         Some(offsets[index] as usize..offsets[index + 1] as usize)
     }
 
     fn postings(&self, term: &str) -> Option<&[u32]> {
         let range = self.posting_range(term)?;
-        Some(&self.rows.values().as_primitive::<UInt32Type>().values()[range])
+        Some(&self.rows().values().as_primitive::<UInt32Type>().values()[range])
     }
 
     fn score(&self, row: u32, scorer: &rtdb_text::Scorer) -> f64 {
-        let offsets = self.tokens.value_offsets();
+        let offsets = self.tokens_list().value_offsets();
         let offset = (row - self.first_row) as usize;
         let length = rtdb_text::stored_length((offsets[offset + 1] - offsets[offset]) as usize);
-        let rows = self.rows.values().as_primitive::<UInt32Type>().values();
+        let rows = self.rows().values().as_primitive::<UInt32Type>().values();
+        let frequencies = self.frequencies();
         scorer.query().terms().iter().enumerate().map(|(index, term)| {
             let frequency = self.posting_range(term).and_then(|range| {
-                rows[range.clone()].binary_search(&row).ok().map(|offset| self.frequencies.value(range.start + offset))
+                rows[range.clone()].binary_search(&row).ok().map(|offset| frequencies.value(range.start + offset))
             }).unwrap_or(0);
             scorer.term_score(index, frequency, length)
         }).fold(-0.0, |total, term| total + term)
@@ -416,12 +487,14 @@ impl LivePostingPage {
 
     pub(crate) fn bound(&self, matching: &rtdb_text::Query, scoring: &rtdb_text::Query, ordered_ids: bool) -> Option<crate::rank_cutoff::RankKey> {
         if matching.terms().is_empty() || matching.terms().iter().any(|term| self.term_index(term).is_none()) { return None; }
+        let peak_scores = self.peak_scores();
+        let peak_ids = self.peak_ids();
         let score = scoring.terms().iter().filter_map(|term| self.term_index(term))
-            .map(|index| self.peak_scores.value(index)).fold(0.0, |left, right| left + right);
+            .map(|index| peak_scores.value(index)).fold(0.0, |left, right| left + right);
         let id = if ordered_ids {
             match scoring.terms() {
                 [term] if score > 0.0 => self.term_index(term)
-                    .filter(|&index| self.peak_ids.is_valid(index)).map(|index| self.peak_ids.value(index)).or(self.minimum_id),
+                    .filter(|&index| peak_ids.is_valid(index)).map(|index| peak_ids.value(index)).or(self.minimum_id),
                 _ => self.minimum_id,
             }
         } else { None };
@@ -443,9 +516,10 @@ impl LivePostingPage {
 
     fn tokens(&self, row: u32) -> StringArray {
         let row = (row - self.first_row) as usize;
-        let offsets = self.tokens.value_offsets();
+        let tokens = self.tokens_list();
+        let offsets = tokens.value_offsets();
         let first = offsets[row] as usize;
-        self.tokens.values().as_string::<i32>().slice(first, offsets[row + 1] as usize - first)
+        tokens.values().as_string::<i32>().slice(first, offsets[row + 1] as usize - first)
     }
 }
 
@@ -458,16 +532,22 @@ struct LivePostings {
 }
 
 impl LivePostings {
-    fn extend(&mut self, segment: &rtdb_fold_persisted::live::LiveTable, column: &str, analyzer: rtdb_text::Analyzer, cancellation: &CancellationToken,
-        mut admit: impl FnMut(usize) -> Option<Arc<MemoryReservation>>,
+    fn extend(
+        &mut self,
+        segment: &rtdb_fold_persisted::live::LiveTable,
+        column: &str,
+        analyzer: rtdb_text::Analyzer,
+        cancellation: &CancellationToken,
+        residency: &Arc<MemoryBudget>,
+        mut evict: impl FnMut() -> bool,
     ) -> Result<()> {
         let mut from = self.rows;
         while from < segment.row_count() {
             let to = from.saturating_add(LIVE_PAGE_ROWS).min(segment.row_count());
             let remaining = LIVE_POSTING_BYTES.saturating_sub(self.bytes);
             let input = LivePostingInput { segment, column, analyzer, from, to };
-            let Some(page) = LivePostingPage::from_rows(input, remaining, cancellation, &mut admit)? else { break; };
-            let bytes = page._reservation.as_ref().expect("admitted page").bytes();
+            let Some(page) = LivePostingPage::from_rows(input, remaining, cancellation, residency, &mut evict)? else { break; };
+            let bytes = page.retained_bytes();
             self.pages.push(Arc::new(page));
             self.bytes += bytes;
             from = to;
@@ -926,12 +1006,12 @@ impl SearchRuntime {
     /// The rows of a live segment whose column holds every term of the query; phrases are left to the caller.
     /// Postings are kept per segment and extended by the rows appended since, so a growing live index is tokenised once.
     pub fn live_rows(&self, database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str, query: &rtdb_text::Query) -> Result<UInt32Array> {
-        let mut matching = UInt32Builder::new();
+        let mut matching = Vec::new();
         self.visit_live_matches(database, segment, column, query, false, &CancellationToken::new(), |row, _| {
-            matching.append_value(row);
+            matching.push(row);
             Ok(true)
         })?;
-        Ok(matching.finish())
+        Ok(UInt32Array::from(matching))
     }
 
     fn live_key(database: &str, segment: &rtdb_fold_persisted::live::LiveTable, column: &str, analyzer: rtdb_text::Analyzer) -> LiveKey {
@@ -947,7 +1027,14 @@ impl SearchRuntime {
             .cloned().unwrap_or_default();
         if next.rows >= segment.row_count() { return Ok(()); }
         drop(cached);
-        next.extend(segment, column, analyzer, cancellation, |bytes| self.live.reserve(bytes, Some(&key)))?;
+        next.extend(
+            segment,
+            column,
+            analyzer,
+            cancellation,
+            &self.live.residency,
+            || self.live.evict_oldest_except(Some(&key)),
+        )?;
         if cancellation.is_cancelled() || next.rows == 0 { return Ok(()); }
         let weight = next.bytes.max(1);
         let mut live = self.live.entries.lock();
@@ -967,8 +1054,8 @@ impl SearchRuntime {
         });
         let visible = segment.row_count();
         let pages: Vec<_> = postings.iter().flat_map(|entry| &entry.pages)
-            .take_while(|page| page.first_row + page.tokens.len() as u32 <= visible).cloned().collect();
-        let covered = pages.last().map_or(0, |page| page.first_row + page.tokens.len() as u32);
+            .take_while(|page| page.first_row + page.tokens_list().len() as u32 <= visible).cloned().collect();
+        let covered = pages.last().map_or(0, |page| page.first_row + page.tokens_list().len() as u32);
         (pages, covered)
     }
 
@@ -1099,6 +1186,7 @@ mod tests {
 
     #[test]
     fn live_posting_columns_align_frequencies_and_peak_ties() {
+        let budget = MemoryBudget::new(1 << 20);
         let row = |text, integer_id| Some(LiveText { text, integer_id });
         let page = LivePostingPage::from_text(
             40,
@@ -1110,17 +1198,36 @@ mod tests {
                 row("", Some(1)),
             ],
             rtdb_text::Analyzer::Simple,
-            1 << 20,
+            &budget,
             &CancellationToken::new(),
         ).unwrap().unwrap();
-        assert_eq!(page.terms.iter().collect::<Vec<_>>(), [Some("apple"), Some("pear")]);
-        assert_eq!(page.rows.value_offsets(), &[0, 3, 5]);
+        assert_eq!(page.terms().iter().collect::<Vec<_>>(), [Some("apple"), Some("pear")]);
+        assert_eq!(page.rows().value_offsets(), &[0, 3, 5]);
         assert_eq!(page.postings("apple"), Some(&[40, 42, 43][..]));
         assert_eq!(page.postings("pear"), Some(&[40, 42][..]));
-        assert_eq!(page.frequencies.values(), &[1, 1, 1, 2, 2]);
-        assert_eq!(page.peak_scores.values(), &[rtdb_text::unit_term_score(1), rtdb_text::unit_term_score(2)]);
-        assert_eq!(page.peak_ids.iter().collect::<Vec<_>>(), [None, Some(3)]);
+        assert_eq!(page.frequencies().values(), &[1, 1, 1, 2, 2]);
+        assert_eq!(page.peak_scores().values(), &[rtdb_text::unit_term_score(1), rtdb_text::unit_term_score(2)]);
+        assert_eq!(page.peak_ids().iter().collect::<Vec<_>>(), [None, Some(3)]);
         assert_eq!(page.minimum_id, None);
+        assert_eq!(budget.used_bytes(), page.retained_bytes());
+        assert!(page.retained_bytes() > 0);
+        drop(page);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn live_posting_page_refuses_when_budget_cannot_fund_tokens() {
+        let budget = MemoryBudget::new(8);
+        let row = |text, integer_id| Some(LiveText { text, integer_id });
+        let error = LivePostingPage::from_text(
+            0,
+            &[row("apple pear banana orange", Some(1))],
+            rtdb_text::Analyzer::Simple,
+            &budget,
+            &CancellationToken::new(),
+        ).unwrap_err();
+        assert_eq!(error.kind, Some(AnomalyKind::ResourceExhausted));
+        assert_eq!(budget.used_bytes(), 0);
     }
 
     #[test]

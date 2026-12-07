@@ -19,7 +19,7 @@ use rtdb_unit_store::artefact_io::download;
 use rtdb_unit_store::{HeldView, IoRegion};
 use rtdb_blob::key::ObjectKey;
 use {
-    rtdb_budget::kernel::ObjectName,
+    rtdb_budget::{credit::Credit, kernel::ObjectName},
     rtdb_value::{coord::Version, error::{AnomalyCategory, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp},
 };
 use rtdb_value::error::AnomalyKind;
@@ -694,16 +694,17 @@ impl SearchBuilder {
         if self.scrubbed.lock().get(&cache_key) == Some(&fingerprint) { return Ok(()); }
         let hold = HeldView::new(Arc::new(snapshot.clone()));
         IoRegion::reading(hold, async {
-            let mut frontier_charge = self.memory.reserve(4096)?;
+            const ERASE_ENTRY_BYTES: usize = size_of::<(Iid, SearchPosition)>() + 64;
+            let frontier_credit = Credit::new(&self.memory);
             let mut erases = Erases::new();
             for run in runs.iter().filter(|run| run.has_erases()) {
                 if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
                 let file = self.runtime.logical_file(&self.storage, &entry.slug, run, columns).await?;
                 let (witnesses, _charge) = file.erases(&self.memory).await?;
-                let frontier = Arc::get_mut(&mut frontier_charge).expect("unpublished erase frontier owns its charge");
-                let need = 4096usize.saturating_add(erases.len().saturating_add(witnesses.len()).saturating_mul(128));
-                if need > frontier.bytes() { frontier.grow_to(need)?; }
+                let before = erases.len();
                 extend_erases(&mut erases, witnesses);
+                let added = erases.len().saturating_sub(before);
+                frontier_credit.charge(added.saturating_mul(ERASE_ENTRY_BYTES))?;
             }
             for run in runs.into_iter().filter(|run| !needs_order_replay(run)) {
                 if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
@@ -712,7 +713,7 @@ impl SearchBuilder {
                 let mut documents = file.documents().await?;
                 if !scrub_documents(&mut documents, &erases) { continue; }
                 let (local, _erase_charge) = if run.has_erases() { file.erases(&self.memory).await? }
-                    else { (Erases::new(), self.memory.reserve(0)?) };
+                    else { (Erases::new(), Credit::new(&self.memory)) };
                 let rebuild = run.rebuild().checked_add(1).ok_or_else(|| fault("Search rebuild generation exhausted"))?;
                 let replacement = self.store_documents(index, columns, &entry.slug, RunDocuments {
                     blocks: run.blocks.clone(), rebuild, source_rows: run.source_rows(), contents: RunContents { documents, erases: local },

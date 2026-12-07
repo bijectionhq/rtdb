@@ -10,6 +10,7 @@ use std::sync::Arc;
 use arrow_schema::DataType;
 use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt};
+use rtdb_budget::credit::{Credit, FundedVec, try_push};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::object_keys::ArtefactOwner;
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -654,7 +655,7 @@ struct Candidates<'a> {
     seen: BTreeSet<Iid>,
     scored: usize,
     max_candidates: usize,
-    scratch: Arc<rtdb_budget::memory::MemoryReservation>,
+    credit: Credit,
 }
 
 /// Counts only distinct IIDs already nominated by the ranker.
@@ -675,10 +676,14 @@ fn exceeds_retry_limit(
     })
 }
 
+const RANKING_CANDIDATE_BYTES: usize = size_of::<Pending>() + size_of::<Iid>() + 64;
+
 impl Candidates<'_> {
-    fn push(&mut self, iid: Iid, score: f64, id: Option<i64>) {
+    fn push(&mut self, iid: Iid, score: f64, id: Option<i64>) -> Result<()> {
+        self.credit.charge(RANKING_CANDIDATE_BYTES)?;
         self.scored += 1;
         self.pending.push(Pending { key: RankKey::integer(score, id), iid });
+        Ok(())
     }
 
     fn drop_seen(&mut self) { while self.pending.peek().is_some_and(|top| self.seen.contains(&top.iid)) { self.pending.pop(); } }
@@ -706,13 +711,12 @@ impl Candidates<'_> {
                 (pending, Some((index, bound))) if pending.is_none_or(|key| bound.compare(key).is_gt()) => {
                     let scored = self.files[index].1.expand(scope, &mut work.postings_visited).await
                         .map_err(|error| (self.files[index].0.values().next().copied(), error))?;
-                    reserve_ranking(&mut self.scratch, self.scored.saturating_add(scored.len())).map_err(|error| (None, error))?;
                     if cfg!(feature = "experiments") { work.score_evaluations += scored.len(); }
                     for (doc, score) in scored.iter() {
                         let Some(&own) = self.files[index].0.get(&doc.member) else { continue };
                         if let Judged::Visible { .. } = self.cutter.judge(own, doc).map_err(|error| (None, error))? {
                             let id = ascending_id.then(|| self.cutter.files[own].file.integer_id(doc)).flatten();
-                            self.push(Iid(doc.iid), score, id);
+                            self.push(Iid(doc.iid), score, id).map_err(|error| (None, error))?;
                         }
                     }
                 }
@@ -728,13 +732,6 @@ impl Candidates<'_> {
 
 pub(crate) fn search_cancelled() -> Anomaly {
     Anomaly::new(AnomalyCategory::Interrupted, "rtdb.search/cancelled", "Search query cancelled")
-}
-
-fn reserve_ranking(reservation: &mut Arc<rtdb_budget::memory::MemoryReservation>, candidates: usize) -> Result<()> {
-    let bytes = 4096usize.saturating_add(candidates.saturating_mul(128));
-    let reservation = Arc::get_mut(reservation).expect("Ranking owns its allocation");
-    if reservation.bytes() < bytes { reservation.grow_to(bytes)?; }
-    Ok(())
 }
 
 fn verified_cutoff(rows: &mut [(RankKey, Iid)], limit: usize) -> Option<RankKey> {
@@ -808,7 +805,7 @@ impl SearchAccelerator {
         }).collect();
         let mut candidates = Candidates {
             files: ranked, cutter: Cutter::new(&files, &skipped, request), pending: std::collections::BinaryHeap::new(),
-            seen: BTreeSet::new(), scored: 0, max_candidates: self.max_candidates, scratch: request.memory.reserve(4096)?,
+            seen: BTreeSet::new(), scored: 0, max_candidates: self.max_candidates, credit: Credit::new(request.memory),
         };
         for segment in request.snapshot.iter_segments(&request.scan.table.name.table) {
             let live = crate::runtime::LiveMatchQuery {
@@ -826,10 +823,7 @@ impl SearchAccelerator {
                 let id = if ascending_id.is_some() {
                     matched.integer_id(segment, row)?
                 } else { None };
-                if candidates.scored % 128 == 0 {
-                    reserve_ranking(&mut candidates.scratch, candidates.scored.saturating_add(128))?;
-                }
-                candidates.push(header.iid, matched.score(&scoring), id);
+                candidates.push(header.iid, matched.score(&scoring), id)?;
                 Ok(candidates.scored <= self.max_candidates)
             })?;
             if !complete {
@@ -837,12 +831,11 @@ impl SearchAccelerator {
                 return Ok(None);
             }
         }
-        let mut verified: Vec<(RankKey, Iid)> = Vec::new();
+        let mut verified: FundedVec<(RankKey, Iid)> = FundedVec::new_in(candidates.credit.allocator());
         let batch = if ascending_id.is_some() { limit.min(128) } else { limit.saturating_mul(2).clamp(64, 512) };
 
         loop {
             if request.cancellation.is_cancelled() { return Err(search_cancelled()); }
-            reserve_ranking(&mut candidates.scratch, candidates.scored.saturating_add(batch))?;
             if verified.len() >= limit && verified_cutoff(&mut verified, limit).is_some_and(|kth| candidates.can_stop(kth)) { break; }
             let mut iids = BTreeSet::new();
             let mut handed = 0;
@@ -895,7 +888,9 @@ impl SearchAccelerator {
             work.verification_rounds += 1;
             if cfg!(feature = "experiments") { work.verifier_rows += iids.len(); }
             let scores = request.verifier.score_visible(iids, top_k.column, ascending_id, &scoring).await?;
-            verified.extend(scores.ranked().map(|(iid, score, id)| (RankKey::integer(score, id), iid)));
+            for (iid, score, id) in scores.ranked() {
+                try_push(&mut verified, (RankKey::integer(score, id), iid))?;
+            }
         }
         if let Some(kth) = verified_cutoff(&mut verified, limit) {
             if kth.has_id() { verified.truncate(limit); }
@@ -970,7 +965,7 @@ mod tests {
         let mut candidates = Candidates {
             files: vec![(BTreeMap::from([(1, 0)]), ranked)], cutter,
             pending: Default::default(), seen: BTreeSet::new(), scored: 0, max_candidates: 10,
-            scratch: rtdb_budget::memory::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
+            credit: Credit::new(&rtdb_budget::memory::MemoryBudget::new(1 << 20)),
         };
         assert_eq!(candidates.next(None, false, &mut NarrowingWork::default()).await.unwrap().map(|row| row.iid), Some(Iid([64; 16])));
         assert!(candidates.next(None, false, &mut NarrowingWork::default()).await.unwrap().is_none());

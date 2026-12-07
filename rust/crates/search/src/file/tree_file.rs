@@ -8,7 +8,7 @@ use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, StructArray, UInt32A
 use arrow_buffer::{Buffer, MutableBuffer};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{time::{EventHeader, Interval}, id::Iid, error::Result, timestamp::Timestamp}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{time::{EventHeader, Interval}, id::Iid, error::Result, timestamp::Timestamp}, rtdb_budget::{credit::Credit, memory::{MemoryBudget, MemoryReservation}}};
 use sha2::{Digest, Sha256};
 use crate::rank_windows::{document_range, window_of};
 use crate::term_directory::TermSummaries;
@@ -514,7 +514,12 @@ impl TreeFile {
         for (name, page) in terms.into_iter().zip(term_pages) {
             let Some(page) = page else { continue; };
             let Some(term) = self.exact_term(&page, column as u32, name, documents, &mut retained).await? else { continue; };
-            grow_exact(&mut plan, term.blocks.len().saturating_mul(128))?;
+            let block_bytes = term.blocks.iter().fold(0usize, |bytes, block| {
+                bytes
+                    .saturating_add(size_of::<super::paged::Block>())
+                    .saturating_add(block.impacts.len().saturating_mul(size_of::<super::postings::Impact>()))
+            });
+            grow_exact(&mut plan, block_bytes)?;
             validate_term_blocks(&term.blocks, term.frequency, window_count(documents), &mut slots)?;
             let positions = queries.iter().any(|query| super::needs_positions(query, &term.name));
             for block in &term.blocks {
@@ -796,14 +801,13 @@ impl TreeFile {
         Ok(())
     }
 
-    pub(crate) async fn erases(&self, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<(BTreeMap<Iid, super::SearchPosition>, Arc<rtdb_budget::memory::MemoryReservation>)> {
+    pub(crate) async fn erases(&self, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<(BTreeMap<Iid, super::SearchPosition>, Credit)> {
+        const ERASE_ENTRY_BYTES: usize = size_of::<(Iid, super::SearchPosition)>() + 64;
         let mut erases = BTreeMap::new();
-        let mut charge = memory.reserve(4096)?;
+        let credit = Credit::new(memory);
         for batch in self.all(ERASES).await? {
             let rows = table(&batch, Table::Erases);
-            let next = 4096usize.saturating_add(erases.len().saturating_add(rows.len()).saturating_mul(128));
-            let charge = Arc::get_mut(&mut charge).expect("unpublished erase witnesses own their charge");
-            charge.grow_to(next)?;
+            credit.charge(rows.len().saturating_mul(ERASE_ENTRY_BYTES))?;
             let iids = rows.column(0).as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>().expect("erase IID layout");
             let times = rows.column(1).as_primitive::<Int64Type>();
             let positions = rows.column(2).as_primitive::<UInt32Type>();
@@ -813,7 +817,7 @@ impl TreeFile {
                 }
             }
         }
-        Ok((erases, charge))
+        Ok((erases, credit))
     }
 }
 
