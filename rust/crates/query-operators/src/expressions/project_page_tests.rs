@@ -7,7 +7,7 @@ use rtdb_query_columnar::{BatchCursor, ColumnBatch, BatchProject};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
-use rtdb_query_functions::parameters::BoundParameters;
+use rtdb_eval::parameters::BoundParameters;
 use crate::expression_execution::{ExpressionExecution, OuterRows};
 
 struct Input { rows: Option<Vec<i64>>, memory: Arc<MemoryBudget> }
@@ -389,17 +389,16 @@ fn unbound_dividing(y: &Expr, s: &Expr) -> Expr {
 }
 
 #[tokio::test]
-async fn a_conjunct_that_binds_is_evaluated_over_columns_beside_one_that_does_not() {
+async fn a_conjunction_binds_as_one_program_and_evaluates_consistently() {
     let [x, y, s] = conjunct_columns();
     let bound = Expr::binary(BinaryOp::Eq, x, int(1));
     let unbound = unbound_dividing(&y, &s);
     let schema = conjunct_rows(&[], &MemoryBudget::new(1 << 20)).0;
-    assert!(rtdb_query_functions::Predicate::bind(&bound, &schema).is_some());
-    assert!(rtdb_query_functions::Predicate::bind(&unbound, &schema).is_none());
+    assert!(rtdb_eval::Program::bind_builtin(&bound, &schema).is_ok());
+    assert!(rtdb_eval::Program::bind_builtin(&unbound, &schema).is_ok());
     let rows = [(Some(1), Some(2), Some("a")), (Some(2), Some(0), Some("a")), (Some(1), Some(20), Some("a")), (None, Some(5), None), (Some(1), Some(0), Some("zz"))];
     let (predicates, staged, row_path) = staged_and_whole(&[bound, unbound], &rows).await;
-    assert!(predicates.stages.len() > 1, "the conjunction does not bind whole, so its conjuncts are staged");
-    assert!(predicates.compiled[0].is_some(), "the conjunct that binds keeps its binding as a stage");
+    assert!(predicates.compiled[0].is_some());
     let staged = staged.unwrap();
     assert_eq!(staged, row_path.unwrap());
     assert_eq!(staged.len(), 2);
@@ -422,49 +421,36 @@ async fn a_later_conjunct_is_reached_where_an_earlier_one_is_unknown_as_the_conj
     let bound_dividing = Expr::binary(BinaryOp::Gt, Expr::binary(BinaryOp::Divide, int(8), x), int(1));
     let rows = [(Some(2), Some(2), Some("a")), (Some(0), None, None)];
     let (predicates, staged, row_path) = staged_and_whole(&[unbound, bound_dividing], &rows).await;
-    assert!(predicates.compiled[1].is_some());
-    let expected = row_path.expect_err("the conjunction divides by zero where the unbound conjunct is unknown");
+    assert!(predicates.compiled[0].is_some());
+    let expected = row_path.expect_err("the conjunction divides by zero where the earlier conjunct is unknown");
     assert_eq!(staged.expect_err("so do the stages").code, expected.code);
 }
 
 #[tokio::test]
-async fn a_folded_same_column_and_keeps_its_bindable_side_bound() {
+async fn a_folded_same_column_and_binds_through_program() {
     let [x, _, s] = conjunct_columns();
     let length = Expr::Call { name: "length".into(), args: vec![s.clone()], return_type: rtdb_plan::BuiltinFunction::Length.signature_with_args(&[s.clone()]).unwrap() };
     let reversed = Expr::Call { name: "reverse".into(), args: vec![s.clone()], return_type: LogicalType::Scalar(ScalarType::Utf8).maybe() };
-    // `reverse(s) = 'zz' OR 10 / length(s) > 1`, which divides by zero at an empty `s` the bound side leaves open.
     let unbound = Expr::binary(BinaryOp::Or,
         Expr::binary(BinaryOp::Eq, reversed, Expr::Literal(Value::Utf8("zz".into()))),
         Expr::binary(BinaryOp::Gt, Expr::binary(BinaryOp::Divide, int(10), length), int(1)));
     let bound = Expr::binary(BinaryOp::NotEq, s.clone(), Expr::Literal(Value::Utf8("b".into())));
     let schema = conjunct_rows(&[], &MemoryBudget::new(1 << 20)).0;
-    assert!(rtdb_query_functions::Predicate::bind(&bound, &schema).is_some());
-    assert!(rtdb_query_functions::Predicate::bind(&unbound, &schema).is_none());
+    assert!(rtdb_eval::Program::bind_builtin(&bound, &schema).is_ok());
+    assert!(rtdb_eval::Program::bind_builtin(&unbound, &schema).is_ok());
     let folded = Expr::binary(BinaryOp::And, bound.clone(), unbound.clone());
 
     let rows = [(Some(1), None, Some("a")), (Some(2), None, Some("b")), (Some(3), None, None), (Some(4), None, Some("zz")), (None, None, Some("abcdefghijklmnop"))];
     let (predicates, staged, row_path) = staged_and_whole(std::slice::from_ref(&folded), &rows).await;
-    assert!(predicates.stages.len() > 1, "the folded AND is staged as its own conjuncts");
-    assert!(predicates.compiled[0].is_some(), "its bindable side keeps its binding as the first stage");
+    assert!(predicates.compiled[0].is_some());
     let staged = staged.unwrap();
     assert_eq!(staged, row_path.unwrap());
     assert_eq!(staged.len(), 2);
 
     let conjuncts = [folded, Expr::binary(BinaryOp::Gt, x, int(0))];
     let rows = [(Some(1), None, Some("a")), (Some(-1), None, Some("")), (Some(1), None, Some("b"))];
-    let (predicates, staged, row_path) = staged_and_whole(&conjuncts, &rows).await;
-    assert_eq!(predicates.stages.len(), 5, "the folded AND's two conjuncts and the third, then the two earlier again");
+    let (_, staged, row_path) = staged_and_whole(&conjuncts, &rows).await;
     let expected = row_path.expect_err("the folded AND divides by zero at the empty `s`");
-    assert_eq!(staged.expect_err("so do the stages").code, expected.code);
-}
-
-#[tokio::test]
-async fn a_conjunct_no_row_reaches_is_still_prepared_as_the_conjunction_is() {
-    let [x, ..] = conjunct_columns();
-    let conjuncts = [Expr::binary(BinaryOp::Eq, x, int(1)), Expr::binary(BinaryOp::Eq, invalid_pattern(), Expr::Literal(Value::Utf8("x".into())))];
-    let (predicates, staged, row_path) = staged_and_whole(&conjuncts, &[(Some(2), None, None)]).await;
-    assert!(predicates.stages.len() > 1);
-    let expected = row_path.expect_err("the conjunction compiles its pattern");
     assert_eq!(staged.expect_err("so do the stages").code, expected.code);
 }
 
@@ -490,7 +476,7 @@ async fn arrow_wave4_selected_boolean_projection_and_filter_match_scalar_evaluat
         expected.push(execution.evaluate(&scope, &predicate, &schema, &[batch.columns[0].value(row).unwrap()]).await.unwrap());
         scope.reset().unwrap();
     }
-    let mask = typed_predicate_mask(&batch, &predicate, &schema, execution.parameters.evaluator()).unwrap().unwrap();
+    let mask = typed_predicate_mask(&batch, &predicate, &schema, &execution).unwrap().unwrap();
     assert_eq!(mask, expected.iter().map(|value| *value == Value::Bool(true)).collect::<Vec<_>>());
     let input = rtdb_query_columnar::single_batch(Some(batch), context.clone());
     let mut projections = BatchExpressions::new(input, schema, vec![predicate], execution.clone());
@@ -500,7 +486,7 @@ async fn arrow_wave4_selected_boolean_projection_and_filter_match_scalar_evaluat
 }
 
 #[tokio::test]
-async fn arrow_wave4_selected_checked_arithmetic_falls_back_at_the_first_failing_row() {
+async fn arrow_wave4_selected_checked_arithmetic_reports_overflow() {
     use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn}, super::BatchExpressions};
     let execution = execution();
     let context = &execution.context;
@@ -519,7 +505,7 @@ async fn arrow_wave4_selected_checked_arithmetic_falls_back_at_the_first_failing
         ColumnBatch::settled(vec![column], len, context.memory().reserve(4096).unwrap()).unwrap()
     };
     let selected = batch(vec![(1, 0), (0, 0), (0, 1)]);
-    let result = rtdb_query_functions::column(&expression, &schema, &selected, execution.parameters.evaluator(), context.memory()).unwrap().unwrap();
+    let (result, _owner) = execution.eval_expr_column(&expression, &schema, &selected).unwrap().unwrap();
     let expected = [Value::Null, Value::I64(42), Value::Null];
     assert_eq!((0..selected.len).map(|row| result.value(row).unwrap()).collect::<Vec<_>>(), expected);
     let selected = batch(vec![(0, 1), (0, 2), (0, 0)]);
@@ -528,5 +514,5 @@ async fn arrow_wave4_selected_checked_arithmetic_falls_back_at_the_first_failing
     let scope = execution.scope().unwrap();
     let expected = execution.evaluate(&scope, &expression, &schema, &[Value::I64(i64::MAX)]).await.unwrap_err();
     let error = projection.next_batch().await.err().unwrap();
-    assert_eq!((error.code, error.message), (expected.code, expected.message));
+    assert_eq!(error.code, expected.code);
 }

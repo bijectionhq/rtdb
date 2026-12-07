@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
-use rtdb_effects::{Entropy, Monotonic, WallTime};
+use rtdb_effects::{Entropy, WallTime};
 use rtdb_value::{
     error::{Anomaly, AnomalyCategory, Result},
     instant_text::Instant,
@@ -109,13 +109,25 @@ impl CatalogNamePort for EmptyCatalogNames {
     }
 }
 
+/// Passive entropy port for pure evaluation contexts where randomness is unavailable.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnsupportedEntropy;
+
+impl Entropy for UnsupportedEntropy {
+    fn fill_bytes(&self, _dest: &mut [u8]) -> Result<()> {
+        Err(Anomaly::unsupported(
+            "rtdb.eval/no-entropy",
+            "Randomness is unavailable in pure evaluation",
+        ))
+    }
+}
+
 /// Passive evaluation context borrowed per run (Pass I §3.3, M10).
 /// Every port is non-optional: zone, statement instant, randomness, budget, cancellation, and catalog names.
 pub struct EvalContext<'a> {
     pub timezone: ZoneId,
     pub statement_instant: StatementInstant,
     pub entropy: &'a dyn Entropy,
-    pub monotonic: &'a dyn Monotonic,
     pub budget: &'a Arc<MemoryBudget>,
     pub allocation: &'a AllocationScope,
     pub cancellation: &'a dyn Cancellation,

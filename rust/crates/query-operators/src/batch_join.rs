@@ -11,8 +11,7 @@ use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value
 
 use {
     crate::expressions::ArrowPredicate,
-    rtdb_query_functions::periods,
-    rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, poll_nested_batch},
+    rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, expression_value, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, periods, poll_nested_batch},
 };
 use crate::expression_execution::ExpressionExecution;
 use crate::invalid;
@@ -150,7 +149,7 @@ impl rtdb_expr::RowInput for JoinRow<'_> {
     }
 
     fn value(&self, index: usize, allocation: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<Option<Value>> {
-        self.column(index).map(|(column, row, admit_dates)| rtdb_query_functions::expression_value(column, row, admit_dates, allocation)).transpose()
+        self.column(index).map(|(column, row, admit_dates)| expression_value(column, row, admit_dates, allocation)).transpose()
     }
 }
 

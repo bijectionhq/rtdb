@@ -28,7 +28,6 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 | [`rtdb-plan`](../../rust/crates/plan/README.adoc) | fold | Owns logical plans, relational rewrites and funded cursor contracts. |
 | [`rtdb-query`](../../rust/crates/query/README.adoc) | fold | Prepares and executes funded query plans and installs scan sources. |
 | [`rtdb-query-columnar`](../../rust/crates/query-columnar/README.adoc) | fold | Owns funded Arrow layouts, projections, selections and IPC frames. |
-| [`rtdb-query-functions`](../../rust/crates/query-functions/README.adoc) | fold | Binds and evaluates typed batch expression kernels. |
 | [`rtdb-query-operators`](../../rust/crates/query-operators/README.adoc) | fold | Owns compiled operator templates, join filters and spill cursors. |
 | [`rtdb-query-scan`](../../rust/crates/query-scan/README.adoc) | fold | Executes partition scans, page selection and bitemporal row resolution. |
 | [`rtdb-search`](../../rust/crates/search/README.adoc) | fold | Builds and reads full-text search artefacts. |

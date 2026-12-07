@@ -88,7 +88,7 @@ pub(crate) struct ScanFilter {
     schema: Schema,
     predicate: Expr,
     admission: Admission,
-    compiled: rtdb_query_functions::Predicate,
+    compiled: rtdb_eval::Program,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -121,7 +121,7 @@ impl ScanFilter {
             .filter(|field| referenced.contains(&field.id)).cloned().collect())?;
         if schema.len() != referenced.len() { return Ok(None); }
         if !range && schema.fields().iter().any(|field| !Self::total_scalar(&field.data_type)) { return Ok(None); }
-        let Some(compiled) = rtdb_query_functions::Predicate::bind(predicate, &schema) else { return Ok(None); };
+        let Ok(compiled) = rtdb_eval::Program::bind_builtin(predicate, &schema) else { return Ok(None); };
         let expression = rtdb_plan::expression_allocation_bound(predicate)?;
         let bytes = rtdb_plan::schema_allocation_bound(&schema)?.checked_add(compiled.retained_bytes()?)
             .and_then(|bytes| bytes.checked_add(expression))
@@ -615,8 +615,9 @@ impl ScanEvaluator for Execution {
             table, columns, valid_time, system_time: TemporalFilter::Default, clamp_valid_time: false,
             access: rtdb_plan::ScanAccess::from_points(iids), predicates: Vec::new(), nullness: Default::default(),
         };
+        let params = self.expr_parameters();
         let admission = ScanAdmission::normalize(scan, &self.context.catalog, std::slice::from_ref(snapshot),
-            self.parameters.evaluator(), None)?;
+            params.as_parameters(), None)?;
         let search_queries = SearchQueries::default();
         let constants = ExecutionConstants { execution: self, search_queries: &search_queries };
         Box::pin(open_primary_partition(admission, self, snapshot, storage, &constants, None))
@@ -701,7 +702,7 @@ mod tests {
     use std::ops::Range;
 
     fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_testkit::keys::lineage_keys().table(table).of(id) }
-    use rtdb_query_functions::parameters::BoundParameters;
+    use rtdb_eval::parameters::BoundParameters;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
@@ -2777,7 +2778,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             name: "mod".into(), args: vec![value.expression(), Expr::Literal(Value::I64(2))],
             return_type: LogicalType::Scalar(ScalarType::I64),
         };
-        assert!(rtdb_query_functions::projection::shaped(&remainder));
+        assert!(rtdb_eval::is_compute_expr(&remainder));
         let named = |id, name: &str, expr: Expr| NamedExpr {
             field: Field { id: ColumnId(id), name: name.into(), data_type: expr.data_type(), ..value.clone() },
             expr,

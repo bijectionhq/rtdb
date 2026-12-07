@@ -602,7 +602,7 @@ mod facts_tests {
         use arrow_array::{ArrayRef, BinaryArray, StringArray};
         use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
         use rtdb_value::logical::ScalarType;
-        use rtdb_query_functions::parameters::BoundParameters;
+        use rtdb_eval::parameters::BoundParameters;
         use crate::context::Execution;
         use rtdb_query_operators::expressions::BatchRow;
 use rtdb_query_operators::expression_execution::OuterRows;

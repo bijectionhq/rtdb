@@ -1,7 +1,4 @@
-//! Column-at-a-time pages: a scan gathers the cells its visible rows resolve to into one column per output field,
-//! so filters and aggregates can read whole columns, and rows are materialised only for operators that need them.
-#[cfg(test)]
-use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
+//! Column-at-a-time expression evaluation for filters and projections, backed by `rtdb_eval::{Program, ProgramRun}`.
 use crate::unnest::FilteredUnnestCounts;
 #[cfg(test)]
 mod calendar_tests;
@@ -11,33 +8,25 @@ mod range_tests;
 #[cfg(test)]
 mod periods_tests;
 
-use std::sync::Arc;
+use std::{marker::PhantomData, sync::Arc};
 
-use arrow_array::{
-    Array, ArrayRef, BooleanArray, FixedSizeListArray, ListArray, NullArray, StringArray, StructArray,
-    builder::{BooleanBuilder, Float64Builder},
-};
+use arrow_array::{BooleanArray, builder::Float64Builder};
 use arrow_buffer::BooleanBufferBuilder;
-#[cfg(test)]
-use arrow_buffer::BooleanBuffer;
-use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, PredicateSelection, SelectedColumn, SelectedRows, UnnestRows, arrow_cell_is_null, conform, finish_expression_page, owned_projection_bytes, pack_evaluated_column, poll_nested_batch, projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_result, observed_scalar_column, size_error};
-
+use rtdb_budget::{
+    memory::{MemoryBudget, MemoryReservation},
+    runtime::HostClock,
+};
+use rtdb_eval::Program;
 use rtdb_plan::{Expr, NamedExpr, Schema};
-#[cfg(test)]
-use rtdb_plan::Field;
-#[cfg(test)]
-use rtdb_query_columnar::single_batch;
-use {rtdb_budget::runtime::HostClock, rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value}};
+use rtdb_query_columnar::{
+    BatchCursor, BoxBatchCursor, Column, ColumnBatch, PredicateSelection, UnnestRows,
+    expression_value, finish_expression_page, observed_scalar_column, poll_nested_batch,
+    projection_page_bytes, scalar_result, size_error,
+};
+use rtdb_value::{error::Result, value::Value};
 
-use crate::invalid;
-use rtdb_query_functions::{calendar::{self, CalendarProjection}, periods, projection, search};
-use rtdb_query_functions::projection::validate_kernel_projection;
-use rtdb_query_functions::projection_values::ProjectionValues;
-#[cfg(test)]
-use rtdb_query_functions::projection_values::ProjectionCells;
 use crate::expression_execution::ExpressionExecution;
+use crate::invalid;
 use crate::trace::{OperatorCounter, OperatorObservation, discarding_operator_observation};
 #[cfg(test)]
 use fixtures::fixture_context;
@@ -46,97 +35,130 @@ pub(crate) mod fixtures;
 #[cfg(test)]
 mod group_projection_tests;
 
-#[test]
-fn a_boolean_predicate_selection_keeps_only_valid_true_bits() {
-    let memory = MemoryBudget::new(1 << 20);
-    let logical = LogicalType::Scalar(ScalarType::Bool).maybe();
-    let field = Field { id: rtdb_plan::ColumnId(0), name: "predicate".into(), qualifier: None,
-        qualified_only: false, unnamed: false, data_type: logical.clone() };
-    let column = field.expression();
-    let schema = rtdb_plan::Schema::new(vec![field]).unwrap();
-    let bits = [true, true, false, true].into_iter().collect::<BooleanBuffer>();
-    let valid = [true, false, true, true].into_iter().collect::<BooleanBuffer>();
-    let batch = ColumnBatch::settled(vec![Column::Arrow {
-        array: Arc::new(BooleanArray::new(bits, Some(arrow_buffer::NullBuffer::new(valid)))),
-        field: Arc::new(ArrowField::new("predicate", DataType::Boolean, true)), logical: Some(logical),
-    }], 4, memory.reserve(0).unwrap()).unwrap();
-    for (predicate, expected) in [
-        (column.clone(), [true, false, false, true]),
-        (Expr::unary(rtdb_plan::UnaryOp::Not, column), [false, false, true, false]),
-    ] {
-        let selection = rtdb_query_functions::Predicate::bind(&predicate, &schema).unwrap()
-            .selection(&batch, rtdb_expr::Parameters::Values(&[]), &memory, || Ok(())).unwrap().unwrap();
-        let actual: [bool; 4] = std::array::from_fn(|row| selection.contains(row));
-        assert_eq!(actual, expected);
-    }
-}
-
-/// Filters batches, evaluating the predicate over whole columns where its plan-time binding against the schema allows,
-/// and row by row, exactly as the row filter does, otherwise.
+/// Filters batches using bound `rtdb_eval::Program` stages.
 pub struct BatchFilter {
-    input: BoxBatchCursor, schema: Arc<rtdb_plan::Schema>, stages: Arc<[rtdb_plan::Expr]>,
-    compiled: Arc<[Option<rtdb_query_functions::Predicate>]>,
-    admissions: Option<Arc<[crate::Admission]>>, execution: ExpressionExecution,
+    input: BoxBatchCursor,
+    schema: Arc<rtdb_plan::Schema>,
+    stages: Arc<[rtdb_plan::Expr]>,
+    compiled: Arc<[Option<Program>]>,
+    admissions: Option<Arc<[crate::Admission]>>,
+    execution: ExpressionExecution,
     stage_analysis: Option<FilterStageAnalysis>,
     observation: Arc<dyn OperatorObservation>,
     #[cfg(test)]
     scalar_fallbacks: Option<u64>,
     conjunction: bool,
 }
+
 struct FilterStageAnalysis {
     stages: Vec<Option<Arc<dyn OperatorObservation>>>,
     clock: &'static dyn HostClock,
 }
 
 impl BatchFilter {
-    pub fn new(input: BoxBatchCursor, schema: rtdb_plan::Schema, predicate: rtdb_plan::Expr, execution: ExpressionExecution) -> Self {
-        let compiled: Arc<[Option<rtdb_query_functions::Predicate>]> = Arc::from([rtdb_query_functions::Predicate::bind(&predicate, &schema)]);
+    pub fn new(
+        input: BoxBatchCursor,
+        schema: rtdb_plan::Schema,
+        predicate: rtdb_plan::Expr,
+        execution: ExpressionExecution,
+    ) -> Self {
+        let compiled: Arc<[Option<Program>]> =
+            Arc::from([Program::bind_builtin(&predicate, &schema).ok()]);
         #[cfg(test)]
         let scalar_fallbacks = execution.context.observes_operators().then_some(0);
-        Self { input, schema: Arc::new(schema), stages: vec![predicate].into(), compiled, admissions: None, execution, stage_analysis: None, observation: discarding_operator_observation(), #[cfg(test)] scalar_fallbacks, conjunction: false }
+        Self {
+            input,
+            schema: Arc::new(schema),
+            stages: vec![predicate].into(),
+            compiled,
+            admissions: None,
+            execution,
+            stage_analysis: None,
+            observation: discarding_operator_observation(),
+            #[cfg(test)]
+            scalar_fallbacks,
+            conjunction: false,
+        }
     }
-    /// Applies a compiled plan's predicates, sharing their plan-time bindings and admissions with every execution of that plan.
-    pub fn admitted(input: BoxBatchCursor, predicates: &crate::Predicates, execution: ExpressionExecution) -> Self {
+
+    /// Applies a compiled plan's predicates, sharing their bound programs and admissions across runs.
+    pub fn admitted(
+        input: BoxBatchCursor,
+        predicates: &crate::Predicates,
+        execution: ExpressionExecution,
+    ) -> Self {
         #[cfg(test)]
         let scalar_fallbacks = execution.context.observes_operators().then_some(0);
-        Self { input, schema: Arc::clone(&predicates.schema), stages: Arc::clone(&predicates.stages),
+        Self {
+            input,
+            schema: Arc::clone(&predicates.schema),
+            stages: Arc::clone(&predicates.stages),
             compiled: Arc::clone(&predicates.compiled),
-            admissions: Some(Arc::clone(&predicates.admissions)), execution, stage_analysis: None, observation: discarding_operator_observation(),
-            #[cfg(test)] scalar_fallbacks,
-            conjunction: predicates.conjunction }
+            admissions: Some(Arc::clone(&predicates.admissions)),
+            execution,
+            stage_analysis: None,
+            observation: discarding_operator_observation(),
+            #[cfg(test)]
+            scalar_fallbacks,
+            conjunction: predicates.conjunction,
+        }
     }
+
     pub fn observing(mut self, observation: Arc<dyn OperatorObservation>) -> Self {
         observation.add_counter(OperatorCounter::PredicateScalarFallbacks, 0);
         self.observation = observation;
         self
     }
+
     /// Measures each stage, innermost first, as the filter it was fused from; `None` leaves a stage to its operator's wrapper.
-    pub fn observing_stages(mut self, stages: Vec<Option<Arc<dyn OperatorObservation>>>, clock: &'static dyn HostClock) -> Self {
+    pub fn observing_stages(
+        mut self,
+        stages: Vec<Option<Arc<dyn OperatorObservation>>>,
+        clock: &'static dyn HostClock,
+    ) -> Self {
         debug_assert_eq!(stages.len(), self.stages.len());
         if stages.iter().any(Option::is_some) {
             self.stage_analysis = Some(FilterStageAnalysis { stages, clock });
         }
         self
     }
-    /// A fused stage's time covers its input and the stages below it, as its own operator's would.
-    fn observe_stages(&self, from: usize, to: usize, started: Option<std::time::Instant>, rows: Option<usize>) -> Result<()> {
-        let (Some(analysis), Some(started)) = (&self.stage_analysis, started) else { return Ok(()) };
-        let Some(nodes) = analysis.stages.get(from..to.min(analysis.stages.len())) else { return Ok(()) };
+
+    fn observe_stages(
+        &self,
+        from: usize,
+        to: usize,
+        started: Option<std::time::Instant>,
+        rows: Option<usize>,
+    ) -> Result<()> {
+        let (Some(analysis), Some(started)) = (&self.stage_analysis, started) else {
+            return Ok(());
+        };
+        let Some(nodes) = analysis.stages.get(from..to.min(analysis.stages.len())) else {
+            return Ok(());
+        };
         let elapsed = analysis.clock.steady_now().saturating_duration_since(started);
-        for node in nodes.iter().flatten() { node.observe_stage(elapsed, rows)?; }
+        for node in nodes.iter().flatten() {
+            node.observe_stage(elapsed, rows)?;
+        }
         Ok(())
     }
+
     fn prepare_unreached(&self, from: usize) -> Result<()> {
         for (index, stage) in self.stages.iter().enumerate().skip(from) {
             let admission = self.admissions.as_ref().map(|admissions| &admissions[index]);
-            if admission.is_some_and(crate::Admission::admitted) { continue; }
+            if admission.is_some_and(crate::Admission::admitted) {
+                continue;
+            }
             let metadata = self.execution.scope()?;
             self.execution.prepare_expression(stage, &self.schema, &metadata)?;
-            if let Some(admission) = admission { admission.admit(); }
+            if let Some(admission) = admission {
+                admission.admit();
+            }
         }
         Ok(())
     }
 }
+
 #[async_trait::async_trait]
 impl BatchCursor for BatchFilter {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
@@ -151,18 +173,27 @@ impl BatchCursor for BatchFilter {
                 let admission = self.admissions.as_ref().map(|admissions| &admissions[index]);
                 let mut fallbacks = 0u64;
                 let selection = admitted_predicate_selection_counted(
-                    &batch, predicate, &self.schema, &self.execution, self.compiled[index].as_ref(), admission,
+                    &batch,
+                    predicate,
+                    &self.schema,
+                    &self.execution,
+                    self.compiled[index].as_ref(),
+                    admission,
                     Some(&mut fallbacks),
-                ).await?;
+                )
+                .await?;
                 if fallbacks != 0 {
-                    self.observation.add_counter(OperatorCounter::PredicateScalarFallbacks, fallbacks);
+                    self.observation
+                        .add_counter(OperatorCounter::PredicateScalarFallbacks, fallbacks);
                     #[cfg(test)]
                     if let Some(count) = &mut self.scalar_fallbacks {
                         *count = count.saturating_add(fallbacks);
                     }
                 }
                 if selection.count() == 0 {
-                    if self.conjunction { self.prepare_unreached(index + 1)?; }
+                    if self.conjunction {
+                        self.prepare_unreached(index + 1)?;
+                    }
                     self.observe_stages(index, stages, started, None)?;
                     continue 'batches;
                 }
@@ -172,59 +203,62 @@ impl BatchCursor for BatchFilter {
             return Ok(Some(batch));
         }
     }
-    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> { self.input.remaining() }
+
+    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+        self.input.remaining()
+    }
 }
 
-/// The rows `predicate` holds at, `Ok(None)` where the row evaluator computes it.
+/// The rows `predicate` holds at, evaluated via `rtdb_eval::Program`.
 pub fn typed_predicate_mask(
-    batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, parameters: rtdb_expr::Parameters<'_>,
+    batch: &ColumnBatch,
+    predicate: &rtdb_plan::Expr,
+    schema: &rtdb_plan::Schema,
+    execution: &ExpressionExecution,
 ) -> Result<Option<Vec<bool>>> {
-    let Some(truth) = rtdb_query_functions::truth(predicate, schema, batch, parameters)? else { return Ok(None) };
+    let Ok(program) = Program::bind_builtin(predicate, schema) else {
+        return Ok(None);
+    };
+    let truth = execution.eval_program_truth(&program, batch)?;
     Ok(Some(truth.into_iter().map(|value| value == Some(true)).collect()))
 }
 
 pub async fn predicate_selection(
-    batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &ExpressionExecution,
+    batch: &ColumnBatch,
+    predicate: &rtdb_plan::Expr,
+    schema: &rtdb_plan::Schema,
+    execution: &ExpressionExecution,
 ) -> Result<PredicateSelection> {
-    let compiled = rtdb_query_functions::Predicate::bind(predicate, schema);
+    let compiled = Program::bind_builtin(predicate, schema).ok();
     admitted_predicate_selection(batch, predicate, schema, execution, compiled.as_ref(), None).await
 }
 
-/// As `predicate_selection`, using `compiled`'s plan-time binding and skipping the type admission of a kernel-evaluated
-/// predicate that `admission` already passed.
+/// Evaluates `predicate` over `batch`, using `compiled`'s bound [`Program`] when available.
 pub async fn admitted_predicate_selection(
-    batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &ExpressionExecution,
-    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&crate::Admission>,
+    batch: &ColumnBatch,
+    predicate: &rtdb_plan::Expr,
+    schema: &rtdb_plan::Schema,
+    execution: &ExpressionExecution,
+    compiled: Option<&Program>,
+    admission: Option<&crate::Admission>,
 ) -> Result<PredicateSelection> {
     admitted_predicate_selection_counted(batch, predicate, schema, execution, compiled, admission, None).await
 }
 
 async fn admitted_predicate_selection_counted(
-    batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &ExpressionExecution,
-    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&crate::Admission>, scalar_fallbacks: Option<&mut u64>,
+    batch: &ColumnBatch,
+    predicate: &rtdb_plan::Expr,
+    schema: &rtdb_plan::Schema,
+    execution: &ExpressionExecution,
+    compiled: Option<&Program>,
+    _admission: Option<&crate::Admission>,
+    scalar_fallbacks: Option<&mut u64>,
 ) -> Result<PredicateSelection> {
     execution.context.check_cancelled()?;
-    let params = execution.parameters.evaluator();
+    if let Some(program) = compiled {
+        return execution.eval_program_selection(program, batch);
+    }
     let memory = execution.context.memory();
-    if search::shaped(predicate)
-        && let Some((Column::Arrow { array, .. }, reservation)) = search::funded_column(predicate, schema, batch, params, execution.context.as_ref())?
-        && let Some(values) = array.as_any().downcast_ref::<BooleanArray>()
-    {
-        let values = values.clone();
-        drop(array);
-        return PredicateSelection::from_arrow(values, reservation);
-    }
-    let prepare_typed = || -> Result<()> {
-        if batch.columns.iter().any(|column| matches!(column, Column::Selected(_))) && !admission.is_some_and(crate::Admission::admitted) {
-            let metadata = execution.scope()?;
-            execution.prepare_expression(predicate, schema, &metadata)?;
-            if let Some(admission) = admission { admission.admit(); }
-        }
-        Ok(())
-    };
-    if let Some(compiled) = compiled && let Some(selection) = compiled.selection_in(batch, params, execution.context.session_env(), execution.context.statement_instant(), memory, prepare_typed)? {
-        return Ok(selection);
-    }
     let metadata = execution.scope()?;
     let invocation = execution.prepare_expression(predicate, schema, &metadata)?;
     let scope = execution.scope()?;
@@ -236,9 +270,9 @@ async fn admitted_predicate_selection_counted(
     }
     for row in 0..batch.len {
         let input = BatchRow { batch, row, admit_dates: false };
-        let value = execution.evaluate_invocation_row(
-            &scope, &invocation, rtdb_expr::ExpressionRow::Borrowed(&input),
-        ).await?;
+        let value = execution
+            .evaluate_invocation_row(&scope, &invocation, rtdb_expr::ExpressionRow::Borrowed(&input))
+            .await?;
         let keep = rtdb_expr::is_true(&value)?;
         mask.append(keep);
         count += usize::from(keep);
@@ -248,45 +282,56 @@ async fn admitted_predicate_selection_counted(
 }
 
 pub struct ArrowPredicate<'a> {
-    expression: &'a rtdb_plan::Expr,
-    schema: &'a rtdb_plan::Schema,
-    kernel: Option<rtdb_query_functions::Predicate>,
-    search: bool,
+    _marker: PhantomData<&'a ()>,
+    program: Program,
     _reservation: Arc<MemoryReservation>,
 }
 
 impl<'a> ArrowPredicate<'a> {
-    pub fn bind(expression: &'a rtdb_plan::Expr, schema: &'a rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Option<Self> {
-        let bytes = rtdb_plan::expression_allocation_bound(expression).ok()?.checked_mul(4)?.checked_add(256)?;
-        let mut reservation = memory.try_reserve(bytes)?;
-        let search = search::shaped(expression);
-        let kernel = rtdb_query_functions::Predicate::bind(expression, schema);
-        let retained = kernel.as_ref().map(rtdb_query_functions::Predicate::retained_bytes).transpose().ok()?.unwrap_or(0)
+    pub fn bind(
+        expression: &'a rtdb_plan::Expr,
+        schema: &'a rtdb_plan::Schema,
+        memory: &Arc<MemoryBudget>,
+    ) -> Option<Self> {
+        let bytes = rtdb_plan::expression_allocation_bound(expression)
+            .ok()?
+            .checked_mul(4)?
             .checked_add(256)?;
+        let mut reservation = memory.try_reserve(bytes)?;
+        let program = Program::bind_builtin(expression, schema).ok()?;
+        let retained = program.retained_bytes().ok()?.checked_add(256)?;
         Arc::get_mut(&mut reservation)?.shrink_to(retained).ok()?;
-        (search || kernel.is_some()).then_some(Self { expression, schema, kernel, search, _reservation: reservation })
+        Some(Self {
+            _marker: PhantomData,
+            program,
+            _reservation: reservation,
+        })
     }
 
-    /// Three-valued truth for every pair, or `None` if the layout needs scalar evaluation.
-    /// The caller has already prepared the expression against the schema.
-    pub fn truth(&self, batch: &ColumnBatch, execution: &ExpressionExecution)
-        -> Result<Option<(Vec<Option<bool>>, Arc<MemoryReservation>)>> {
+    /// Three-valued SQL truth for every row in `batch`.
+    pub fn truth(
+        &self,
+        batch: &ColumnBatch,
+        execution: &ExpressionExecution,
+    ) -> Result<Option<(Vec<Option<bool>>, Arc<MemoryReservation>)>> {
         execution.context.check_cancelled()?;
-        let params = execution.parameters.evaluator();
-        let reservation = execution.context.memory().reserve(batch.len.checked_mul(size_of::<Option<bool>>())
-            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?)?;
-        if self.search
-            && let Some((Column::Arrow { array, .. }, _charge)) = search::funded_column(self.expression, self.schema, batch, params, execution.context.as_ref())?
-            && let Some(values) = array.as_any().downcast_ref::<BooleanArray>()
-        {
-            return Ok(Some((values.iter().collect(), reservation)));
-        }
-        let Some(kernel) = &self.kernel else { return Ok(None); };
-        Ok(kernel.truth_in(batch, params, execution.context.session_env(), execution.context.statement_instant())?.map(|truths| (truths, reservation)))
+        let reservation = execution.context.memory().reserve(
+            batch
+                .len
+                .checked_mul(size_of::<Option<bool>>())
+                .and_then(|bytes| bytes.checked_add(256))
+                .ok_or_else(size_error)?,
+        )?;
+        let truths = execution.eval_program_truth(&self.program, batch)?;
+        Ok(Some((truths, reservation)))
     }
 }
 
-pub struct BatchRow<'a> { pub batch: &'a ColumnBatch, pub row: usize, pub admit_dates: bool }
+pub struct BatchRow<'a> {
+    pub batch: &'a ColumnBatch,
+    pub row: usize,
+    pub admit_dates: bool,
+}
 
 impl rtdb_expr::RowInput for BatchRow<'_> {
     fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
@@ -298,4835 +343,214 @@ impl rtdb_expr::RowInput for BatchRow<'_> {
         Some(column.funded_arrow_cell(self.row, self.batch.column_reservation(index))??.owner)
     }
 
-    fn value(&self, index: usize, allocation: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<Option<Value>> {
-        self.batch.columns.get(index)
-            .map(|column| rtdb_query_functions::expression_value(column, self.row, self.admit_dates, allocation)).transpose()
+    fn value(
+        &self,
+        index: usize,
+        allocation: Option<&rtdb_budget::allocation::AllocationScope>,
+    ) -> Result<Option<Value>> {
+        self.batch
+            .columns
+            .get(index)
+            .map(|column| expression_value(column, self.row, self.admit_dates, allocation))
+            .transpose()
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use arrow_array::{BooleanArray, Float32Array, Float64Array, Int32Array, Int64Array, StringArray};
-    use rtdb_plan::{BinaryOp, CastTarget, ColumnId, Expr, Schema, UnaryOp};
-    use rtdb_value::logical::ScalarType;
-
-    struct Random(u64);
-    impl Random {
-        fn next(&mut self) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; self.0 }
-        fn below(&mut self, bound: u64) -> u64 { self.next() % bound }
-    }
-
-    fn field(id: u32, scalar: ScalarType) -> rtdb_plan::Field {
-        rtdb_plan::Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(scalar).maybe() }
-    }
-    fn arrow(array: ArrayRef, scalar: ScalarType) -> Column {
-        Column::Arrow { field: Arc::new(ArrowField::new("c", array.data_type().clone(), true)), array, logical: Some(LogicalType::Scalar(scalar)) }
-    }
-
-    #[test]
-    fn arrow_predicate_reuses_clear_null_bits_and_masks_set_null_bits() {
-        use arrow_buffer::NullBuffer;
-
-        let memory = MemoryBudget::new(4096);
-        for null_bit in [false, true] {
-            let predicate = BooleanArray::new(
-                BooleanBuffer::from(vec![true, false, true, null_bit, true, true]),
-                Some(NullBuffer::from(vec![true, true, true, false, true, true])),
-            ).slice(1, 4);
-            let input = predicate.values().inner().as_ptr();
-            let reservation = memory.reserve(predicate.get_array_memory_size()).unwrap();
-            let predicate = PredicateSelection::from_arrow(predicate, reservation).unwrap();
-
-            assert_eq!(predicate.mask().iter().collect::<Vec<_>>(), [Some(false), Some(true), Some(false), Some(true)]);
-            assert_eq!(predicate.count(), 2);
-            assert_eq!(predicate.contiguous_span(), None);
-            assert_eq!(predicate.mask().values().inner().as_ptr() == input, !null_bit);
-            assert_eq!(memory.used_bytes(), predicate.mask().get_array_memory_size());
-        }
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[test]
-    fn contiguous_filter_shares_arrow_owner_and_composes_a_selected_span() {
-        let memory = MemoryBudget::new(1 << 20);
-        let payload = Arc::new(Int64Array::from(vec![0, 1, 2, 3, 4, 5]));
-        let input = payload.values().as_ptr();
-        let field = Arc::new(ArrowField::new("v", DataType::Int64, false));
-        let logical = Some(LogicalType::Scalar(ScalarType::I64));
-        let columns = vec![
-            Column::Arrow { array: payload.clone(), field: Arc::clone(&field), logical: logical.clone() },
-            Column::Selected(SelectedColumn {
-                sources: Arc::new(vec![Some((payload, field, logical, None))]),
-                cells: SelectedRows::Span(0..6),
-            }),
-        ];
-        let batch = ColumnBatch::settled(columns, 6, memory.reserve(0).unwrap()).unwrap()
-            .pack_evaluated(&memory).unwrap().slice(1, 4, &memory).unwrap();
-        let owner = Arc::downgrade(batch.column_reservation(0));
-
-        let filtered = batch.select(&[false, true, true, false], &memory).unwrap();
-
-        let [Column::Arrow { array, .. }, Column::Selected(selection)] = filtered.columns.as_slice() else {
-            panic!("Expected the original column layouts");
-        };
-        let values = array.as_any().downcast_ref::<Int64Array>().unwrap().values();
-        assert_eq!(values.as_ptr(), input.wrapping_add(2));
-        assert_eq!(values.as_ref(), &[2, 3]);
-        assert!(matches!(&selection.cells, SelectedRows::Span(rows) if *rows == (2..4)));
-        assert_eq!(filtered.columns[1].value(1).unwrap(), Value::I64(3));
-        assert_eq!(Arc::as_ptr(filtered.column_reservation(0)), owner.as_ptr());
-        drop(filtered);
-        assert!(owner.upgrade().is_none());
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[test]
-    fn contiguous_filter_detaches_a_small_run_between_large_payloads() {
-        let memory = MemoryBudget::new(1 << 20);
-        let wide = "x".repeat(1 << 16);
-        let column = arrow(Arc::new(StringArray::from(vec![wide.as_str(), "a", "b", wide.as_str()])), ScalarType::Utf8);
-        let batch = ColumnBatch::settled(vec![column], 4, memory.reserve(0).unwrap()).unwrap();
-        let owner = Arc::downgrade(batch.column_reservation(0));
-
-        let filtered = batch.select(&[false, true, true, false], &memory).unwrap();
-
-        assert!(owner.upgrade().is_none());
-        let Column::Arrow { array, .. } = &filtered.columns[0] else { panic!("Expected a compact Arrow column"); };
-        let strings = array.as_any().downcast_ref::<StringArray>().unwrap();
-        assert_eq!(strings.value_offsets(), &[0, 1, 2]);
-        assert_eq!(strings.value_data(), b"ab");
-        assert!(memory.used_bytes() < 4096);
-    }
-
-    #[test]
-    fn contiguous_filter_preserves_null_payloads_in_the_compact_layout() {
-        use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
-
-        let memory = MemoryBudget::new(1 << 20);
-        let strings = StringArray::new(
-            OffsetBuffer::new(vec![0, 1, 3, 4].into()),
-            Buffer::from(b"axxb".to_vec()),
-            Some(NullBuffer::from(vec![true, false, true])),
-        );
-        let batch = ColumnBatch::settled(vec![arrow(Arc::new(strings), ScalarType::Utf8)], 3, memory.reserve(0).unwrap()).unwrap();
-
-        let filtered = batch.select(&[false, true, true], &memory).unwrap();
-
-        let Column::Arrow { array, .. } = &filtered.columns[0] else { panic!("Expected a compact Arrow column"); };
-        let strings = array.as_any().downcast_ref::<StringArray>().unwrap();
-        assert_eq!(strings.value_offsets(), &[0, 2, 3]);
-        assert_eq!(strings.value_data(), b"xxb");
-        assert_eq!(strings.iter().collect::<Vec<_>>(), [None, Some("b")]);
-    }
-
-    #[test]
-    fn disjoint_filter_keeps_selected_and_owned_rows_in_input_order() {
-        let memory = MemoryBudget::new(1 << 20);
-        let batch = ColumnBatch::settled(vec![
-            Column::Selected(SelectedColumn {
-                sources: Arc::new(vec![Some((
-                    Arc::new(Int64Array::from(vec![0, 1, 2, 3, 4])),
-                    Arc::new(ArrowField::new("a", DataType::Int64, false)),
-                    Some(LogicalType::Scalar(ScalarType::I64)), None,
-                ))]),
-                cells: SelectedRows::Span(1..5),
-            }),
-            Column::Values(vec![Value::I64(10), Value::I64(20), Value::I64(30), Value::I64(40)]),
-        ], 4, memory.reserve(0).unwrap()).unwrap();
-
-        let filtered = batch.select(&[true, false, false, true], &memory).unwrap();
-
-        assert_eq!(filtered.len, 2);
-        for (column, values) in filtered.columns.iter().zip([[1, 4], [10, 40]]) {
-            assert_eq!(column.value(0).unwrap(), Value::I64(values[0]));
-            assert_eq!(column.value(1).unwrap(), Value::I64(values[1]));
-        }
-    }
-
-    #[test]
-    fn fixed_size_unnest_checks_the_layout_and_borrows_funded_selected_children() {
-        use arrow_array::{RecordBatch, types::Int64Type};
-
-        let memory = MemoryBudget::new(1 << 20);
-        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
-        let baseline = memory.used_bytes();
-        let item = Arc::new(ArrowField::new("item", DataType::Int64, false));
-        let lists = FixedSizeListArray::new(item, 2, Arc::new(Int64Array::from(vec![1, 2, 3, 4, 5, 6])), None);
-        let field = Arc::new(ArrowField::new("tags", lists.data_type().clone(), false));
-        let schema = Arc::new(arrow_schema::Schema::new(vec![Arc::clone(&field)]));
-        let record = RecordBatch::try_new(schema, vec![Arc::new(lists)]).unwrap();
-        let owned = rtdb_columnar::OwnedBatch::new(record, &memory).unwrap();
-        let array = owned.batch().column(0);
-        let owner = Arc::downgrade(owned.reservation());
-        let lists = array.as_any().downcast_ref::<FixedSizeListArray>().unwrap();
-        let child = Arc::downgrade(lists.values());
-        let logical = rtdb_columnar::from_field(&field).unwrap();
-        let selected = SelectedColumn {
-            sources: Arc::new(vec![Some((Arc::clone(array), field, Some(logical.clone()), Some(Arc::clone(owned.reservation()))))]),
-            cells: SelectedRows::Picks(Arc::new(vec![(0, 2), (0, 1)])),
-        };
-        let batch = ColumnBatch::settled(vec![Column::Selected(selected)], 2, memory.reserve(4096).unwrap()).unwrap();
-
-        let pressure = memory.reserve(memory.available_bytes()).unwrap();
-        assert!(matches!(crate::unnest::list_expansion(&batch, 0, &logical, context.as_ref()),
-            Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted)));
-        drop(pressure);
-        let wrong_width = LogicalType::List {
-            kind: ListKind::FixedSizeList(1), element: Box::new(LogicalType::Scalar(ScalarType::I64)),
-        };
-        assert!(crate::unnest::list_expansion(&batch, 0, &wrong_width, context.as_ref()).unwrap().is_none());
-        let empty_variable = ListArray::from_iter_primitive::<Int64Type, _, _>([Some(Vec::<Option<i64>>::new())]);
-        let field = Arc::new(ArrowField::new("tags", empty_variable.data_type().clone(), true));
-        let other = ColumnBatch::settled(vec![Column::Arrow { array: Arc::new(empty_variable), field, logical: None }],
-            1, memory.reserve(4096).unwrap()).unwrap();
-        assert!(crate::unnest::list_expansion(&other, 0, &logical.clone().maybe(), context.as_ref()).unwrap().is_none());
-        drop(other);
-
-        let expansion = crate::unnest::list_expansion(&batch, 0, &logical, context.as_ref()).unwrap().unwrap();
-        let elements = expansion.elements(&expansion.runs);
-        drop((owned, batch));
-
-        assert!(owner.upgrade().is_some());
-        for (row, expected) in [5, 6, 3, 4].into_iter().enumerate() {
-            let (array, ..) = elements.arrow_cell(row).unwrap().unwrap();
-            assert!(std::ptr::eq(array, child.upgrade().unwrap().as_ref()));
-            assert_eq!(elements.value(row).unwrap(), Value::I64(expected));
-        }
-        drop((elements, expansion));
-        assert!(owner.upgrade().is_none());
-        assert_eq!(memory.used_bytes(), baseline);
-    }
-
-    #[test]
-    fn numeric_list_batch_unnest_keeps_null_and_active_fixed_and_variable_children() {
-        let memory = MemoryBudget::new(1 << 20);
-        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
-        let baseline = memory.used_bytes();
-        let element = LogicalType::from_legs([LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::F32), LogicalType::Null]);
-
-        for kind in [ListKind::List, ListKind::FixedSizeList(2)] {
-            let list = |values| match kind {
-                ListKind::List => Value::list(values),
-                _ => Value::FixedSizeList(values.into()),
-            };
-            let values = [list(vec![Value::I64(6), Value::Null]), Value::Null, list(vec![Value::F32(-0.0), Value::I64(7)])];
-            let logical = LogicalType::List { kind: kind.clone(), element: Box::new(element.clone()) }.maybe();
-            let array = rtdb_columnar::build_array(&logical, &values).unwrap();
-            let field = Arc::new(rtdb_columnar::to_field("items", &logical).unwrap());
-            let batch = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(logical) }], 3, memory.reserve(4096).unwrap()).unwrap();
-            let batch = batch.select(&[false, true, true], &memory).unwrap();
-            let output = crate::unnest::expand_list(&batch, 0, Some("ordinal"), true, context.as_ref()).unwrap().unwrap();
-            drop(batch);
-            assert_eq!(output.len, 3);
-            assert_eq!(output.columns[0].value(0).unwrap(), Value::Null);
-            assert_eq!(output.columns[0].value(1).unwrap(), values[2]);
-            assert!(matches!(output.columns[1].value(1).unwrap(), Value::F32(value) if value.to_bits() == (-0.0f32).to_bits()));
-            assert_eq!(output.columns[1].value(0).unwrap(), Value::Null);
-            assert_eq!(output.columns[1].value(2).unwrap(), Value::I64(7));
-            let ordinals = (0..output.len).map(|row| output.columns[2].value(row).unwrap()).collect::<Vec<_>>();
-            assert_eq!(ordinals, [Value::Null, Value::I32(1), Value::I32(2)]);
-            drop(output);
-            assert_eq!(memory.used_bytes(), baseline);
-        }
-    }
-
-    #[tokio::test]
-    async fn scalar_projection_only_admits_its_referenced_input_cells() {
-        struct Input(Option<ColumnBatch>);
-        #[async_trait::async_trait]
-        impl BatchCursor for Input {
-            async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { Ok(self.0.take()) }
-        }
-
-        let source = MemoryBudget::new(1 << 23);
-        let payload = "x".repeat(1 << 21);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::Utf8)]).unwrap();
-        let batch = ColumnBatch::settled(vec![
-            arrow(Arc::new(Int64Array::from(vec![10, 20])), ScalarType::I64),
-            arrow(Arc::new(StringArray::from(vec![payload.as_str(), "small"])), ScalarType::Utf8),
-        ], 2, source.reserve(0).unwrap()).unwrap();
-        let memory = MemoryBudget::new(1 << 18);
-        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
-        let execution = ExpressionExecution { context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
-            outer: crate::expression_execution::OuterRows::empty(&memory).unwrap() };
-        let modulo = Expr::binary(BinaryOp::Modulo, schema.fields()[0].expression(), Expr::Literal(Value::I64(3)));
-        let mut cursor = BatchExpressions::new(Box::new(Input(Some(batch))), schema, vec![modulo], execution);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let [Column::Arrow { array, .. }] = page.columns.as_slice() else { panic!("Expected typed Arrow modulo results"); };
-        assert_eq!(array.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[1, 2]);
-    }
-
-    #[tokio::test]
-    async fn cosine_cases_keep_double_bits_and_null_only_types_within_the_page_charge() {
-        let len = 4096;
-        let memory = MemoryBudget::new(1 << 24);
-        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
-        let execution = ExpressionExecution { context: Arc::clone(&context), parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
-            outer: crate::expression_execution::OuterRows::empty(&memory).unwrap() };
-        let baseline = memory.used_bytes();
-        let batch = ColumnBatch::settled(vec![], len, memory.reserve(0).unwrap()).unwrap();
-        let input = single_batch(Some(batch), context);
-        let double = LogicalType::Scalar(ScalarType::F64);
-        let score = Expr::Call { name: "cosine_distance".into(), args: vec![Expr::Literal(Value::Null); 2], return_type: double.clone().maybe() };
-        let projections = [Value::F64(-0.0), Value::Null].into_iter().map(|result| Expr::Case {
-            branches: vec![
-                (Expr::Literal(Value::Bool(false)), score.clone()),
-                (Expr::Literal(Value::Bool(true)), Expr::Case {
-                    branches: vec![(Expr::Literal(Value::Bool(true)), Expr::Literal(result))],
-                    otherwise: Box::new(score.clone()),
-                }),
-            ],
-            otherwise: Box::new(Expr::Literal(Value::Null)),
-        }).collect();
-        let mut cursor = BatchExpressions::new(input, Schema::default(), projections, execution.clone());
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let [
-            Column::Arrow { array: doubles, field, logical: Some(ty) },
-            Column::Arrow { array: nulls, logical: Some(LogicalType::Null), .. },
-        ] = page.columns.as_slice() else {
-            panic!("Expected a double column and a null column");
-        };
-        assert_eq!(*ty, double);
-        assert!(!field.is_nullable());
-        let doubles = doubles.as_any().downcast_ref::<Float64Array>().unwrap();
-        assert_eq!(doubles.len(), len);
-        assert_eq!(doubles.null_count(), 0);
-        assert!(doubles.values().iter().all(|value| value.to_bits() == (-0.0f64).to_bits()));
-        assert_eq!(nulls.data_type(), &DataType::Null);
-        assert_eq!(nulls.len(), len);
-        assert!(memory.peak_bytes() < 2 * len * std::mem::size_of::<Value>());
-        drop(page);
-        drop(cursor);
-        assert_eq!(memory.used_bytes(), baseline);
-    }
-
-    #[tokio::test]
-    async fn fixed_width_cases_preserve_bits_nulls_and_branch_demand() {
-        let len = 192;
-        let memory = MemoryBudget::new(1 << 24);
-        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
-        let execution = ExpressionExecution {
-            context: Arc::clone(&context),
-            parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
-            outer: crate::expression_execution::OuterRows::empty(&memory).unwrap(),
-        };
-        let baseline = memory.used_bytes();
-        let schema = Schema::new(vec![field(0, ScalarType::I64)]).unwrap();
-        let selector = schema.fields()[0].expression();
-        let input = |rows: usize| {
-            let array = Int64Array::from_iter_values((0..rows).map(|row| (row % 3) as i64));
-            let batch = ColumnBatch::settled(
-                vec![arrow(Arc::new(array), ScalarType::I64)],
-                rows,
-                memory.reserve(0).unwrap(),
-            ).unwrap();
-            single_batch(Some(batch), Arc::clone(&context))
-        };
-        let case = |branches: Vec<(i64, Expr)>, otherwise| Expr::SimpleCase {
-            operand: Box::new(selector.clone()),
-            branches: branches.into_iter().map(|(value, result)| (Expr::Literal(Value::I64(value)), result)).collect(),
-            otherwise: Box::new(otherwise),
-        };
-        let cast = |text: &str, scalar| Expr::Cast {
-            expr: Box::new(Expr::Literal(Value::Utf8(text.into()))),
-            target: CastTarget::Fixed(LogicalType::Scalar(scalar)),
-        };
-        let floor = |expr| Expr::Call { name: "floor".into(), args: vec![expr], return_type: LogicalType::Scalar(ScalarType::F64).maybe() };
-        let nan = f64::from_bits(0x7ff8_0000_0000_0042);
-        let doubles = case(vec![
-            (0, floor(cast("-0.0", ScalarType::F64))),
-            (1, Expr::Literal(Value::F64(nan))),
-            (1, cast("unreached double", ScalarType::F64)),
-        ], Expr::Literal(Value::Null));
-        let floored = floor(case(vec![
-            (0, Expr::Literal(Value::F64(-1.25))),
-            (1, Expr::Literal(Value::F64(-0.0))),
-            (1, cast("unreached floor argument", ScalarType::F64)),
-        ], Expr::Literal(Value::Null)));
-        let double_type = LogicalType::Scalar(ScalarType::F64).maybe();
-        for expression in [&doubles, &floored] {
-            assert!(matches!(ProjectionValues::new(expression, &double_type, len, None).builder(), ProjectionCells::F64(_)));
-        }
-        let truth = Expr::Unary { op: UnaryOp::IsTrue, expr: Box::new(case(vec![(0, Expr::Literal(Value::Bool(true)))], Expr::Literal(Value::Null))) };
-        let bool_type = LogicalType::Scalar(ScalarType::Bool);
-        assert!(matches!(ProjectionValues::new(&truth, &bool_type, len, None).builder(), ProjectionCells::Bool(_)));
-        let single_nan = f32::from_bits(0x7fc0_0042);
-        let singles = case(vec![
-            (0, cast("-0.0", ScalarType::F32)),
-            (1, Expr::Literal(Value::F32(single_nan))),
-            (1, cast("unreached real", ScalarType::F32)),
-        ], Expr::Literal(Value::Null));
-        let single_nulls = case(vec![(3, cast("unreached real", ScalarType::F32))], Expr::Literal(Value::Null));
-        let single_type = LogicalType::Scalar(ScalarType::F32).maybe();
-        assert!(matches!(ProjectionValues::new(&singles, &single_type, len, None).builder(), ProjectionCells::F32(_)));
-        let integers = Expr::Case {
-            branches: vec![(
-                Expr::binary(BinaryOp::Eq, selector.clone(), Expr::Literal(Value::I64(0))),
-                Expr::Literal(Value::I64(i64::MIN)),
-            )],
-            otherwise: Box::new(cast("9223372036854775807", ScalarType::I64)),
-        };
-        let nulls = case(vec![(3, cast("unreached integer", ScalarType::I64))], Expr::Literal(Value::Null));
-        let mixed = case(vec![(0, Expr::Literal(Value::I64(5)))], Expr::Literal(Value::F64(0.5)));
-
-        let mut cursor = BatchExpressions::new(input(len), schema.clone(), vec![doubles, floored, truth, singles, single_nulls, integers, nulls, mixed], execution.clone());
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let [
-            Column::Arrow { array: doubles, field: double_field, logical: Some(double) },
-            Column::Arrow { array: floored, logical: Some(floored_type), .. },
-            Column::Arrow { array: truths, logical: Some(truth_type), .. },
-            Column::Arrow { array: singles, field: single_field, logical: Some(single) },
-            Column::Arrow { array: single_nulls, logical: Some(LogicalType::Null), .. },
-            Column::Arrow { array: integers, field: integer_field, logical: Some(integer) },
-            Column::Arrow { array: nulls, logical: Some(LogicalType::Null), .. },
-            mixed,
-        ] = page.columns.as_slice() else { panic!("Expected Arrow columns with observed nullability"); };
-        assert_eq!(*double, LogicalType::Scalar(ScalarType::F64).maybe());
-        assert_eq!(*floored_type, double_type);
-        assert_eq!(*truth_type, bool_type);
-        assert!(double_field.is_nullable());
-        assert_eq!(*single, single_type);
-        assert!(single_field.is_nullable());
-        assert_eq!(single_nulls.data_type(), &DataType::Null);
-        assert_eq!(single_nulls.len(), len);
-        assert_eq!(*integer, LogicalType::Scalar(ScalarType::I64));
-        assert!(!integer_field.is_nullable());
-        assert_eq!(nulls.data_type(), &DataType::Null);
-        assert_eq!(nulls.len(), len);
-        let doubles = doubles.as_any().downcast_ref::<Float64Array>().unwrap();
-        let floored = floored.as_any().downcast_ref::<Float64Array>().unwrap();
-        let truths = truths.as_any().downcast_ref::<BooleanArray>().unwrap();
-        let singles = singles.as_any().downcast_ref::<Float32Array>().unwrap();
-        let integers = integers.as_any().downcast_ref::<Int64Array>().unwrap();
-        for (row, floor) in floored.iter().enumerate() {
-            assert_eq!(floor.map(f64::to_bits), match row % 3 {
-                0 => Some((-2.0_f64).to_bits()),
-                1 => Some((-0.0_f64).to_bits()),
-                _ => None,
-            });
-            assert_eq!(truths.value(row), row % 3 == 0);
-            match row % 3 {
-                0 => {
-                    assert!(!doubles.is_null(row));
-                    assert_eq!(doubles.value(row).to_bits(), (-0.0f64).to_bits());
-                    assert!(!singles.is_null(row));
-                    assert_eq!(singles.value(row).to_bits(), (-0.0f32).to_bits());
-                    assert_eq!(integers.value(row), i64::MIN);
-                }
-                1 => {
-                    assert!(!doubles.is_null(row));
-                    assert_eq!(doubles.value(row).to_bits(), nan.to_bits());
-                    assert!(!singles.is_null(row));
-                    assert_eq!(singles.value(row).to_bits(), single_nan.to_bits());
-                    assert_eq!(integers.value(row), i64::MAX);
-                }
-                _ => {
-                    assert!(doubles.is_null(row));
-                    assert!(singles.is_null(row));
-                    assert_eq!(integers.value(row), i64::MAX);
-                }
-            }
-        }
-        assert_eq!(mixed.value(0).unwrap(), Value::I64(5));
-        assert_eq!(mixed.value(1).unwrap(), Value::F64(0.5));
-        drop(page);
-        drop(cursor);
-        assert_eq!(memory.used_bytes(), baseline);
-
-        for (scalar, first, text, second, physical) in [
-            (ScalarType::Bool, Value::Bool(false), "true", Value::Bool(true), DataType::Boolean),
-            (ScalarType::I8, Value::I8(i8::MIN), "127", Value::I8(i8::MAX), DataType::Int8),
-            (ScalarType::I16, Value::I16(i16::MIN), "32767", Value::I16(i16::MAX), DataType::Int16),
-            (ScalarType::I32, Value::I32(i32::MIN), "2147483647", Value::I32(i32::MAX), DataType::Int32),
-        ] {
-            let expression = case(vec![
-                (0, Expr::Literal(first.clone())),
-                (1, cast(text, scalar.clone())),
-                (1, cast("unreached cast", scalar.clone())),
-            ], Expr::Literal(Value::Null));
-            let ty = LogicalType::Scalar(scalar.clone()).maybe();
-            assert!(matches!(
-                ProjectionValues::new(&expression, &ty, len, None).builder(),
-                ProjectionCells::Bool(_) | ProjectionCells::I8(_) | ProjectionCells::I16(_) | ProjectionCells::I32(_),
-            ));
-            let nulls = case(vec![(3, cast("unreached cast", scalar))], Expr::Literal(Value::Null));
-            let mut cursor = BatchExpressions::new(input(len), schema.clone(), vec![expression, nulls], execution.clone());
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            let [
-                values @ Column::Arrow { array, field, logical: Some(logical) },
-                Column::Arrow { array: nulls, logical: Some(LogicalType::Null), .. },
-            ] = page.columns.as_slice() else { panic!("Expected a fixed-width column and a null column"); };
-            assert_eq!(*logical, ty);
-            assert_eq!(array.data_type(), &physical);
-            assert!(field.is_nullable());
-            assert_eq!(nulls.data_type(), &DataType::Null);
-            assert_eq!(nulls.len(), len);
-            for row in 0..len {
-                let expected = match row % 3 { 0 => &first, 1 => &second, _ => &Value::Null };
-                assert_eq!(&values.value(row).unwrap(), expected);
-            }
-        }
-        assert_eq!(memory.used_bytes(), baseline);
-
-        for (scalar, zero) in [
-            (ScalarType::I32, Value::I32(0)),
-            (ScalarType::I64, Value::I64(0)),
-            (ScalarType::F32, Value::F32(0.0)),
-        ] {
-            let later_row = case(vec![
-                (1, cast("first projection, second row", scalar.clone())),
-                (2, cast("first projection, third row", scalar)),
-            ], Expr::Literal(zero));
-            let later_column = floor(case(vec![(0, cast("second projection, first row", ScalarType::I64))], Expr::Literal(Value::I64(0))));
-            let projections = vec![later_row, later_column];
-            let mut cursor = BatchExpressions::new(input(0), schema.clone(), projections.clone(), execution.clone());
-            assert_eq!(cursor.next_batch().await.unwrap().unwrap().len, 0);
-            drop(cursor);
-
-            let mut cursor = BatchExpressions::new(input(len), schema.clone(), projections, execution.clone());
-            let error = cursor.next_batch().await.err().expect("The first projection fails");
-            assert!(error.message.as_deref().expect("The cast error has a message").contains("first projection, second row"));
-        }
-    }
-
-    #[test]
-    fn row_evaluated_declared_scalars_build_the_column_scalar_result_packs() {
-        use rtdb_value::logical::TimeUnit;
-        let memory = MemoryBudget::new(1 << 24);
-        let baseline = memory.used_bytes();
-        let micros = |value, timezone: Option<&str>| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: timezone.map(Into::into) };
-        let duration = |value| Value::Duration { value, unit: TimeUnit::Microsecond };
-        let nan = f64::from_bits(0x7ff8_0000_0000_0042);
-        let same_cell = |left: &Value, right: &Value| match (left, right) {
-            (Value::F64(left), Value::F64(right)) => left.to_bits() == right.to_bits(),
-            (left, right) => left == right,
-        };
-        let paris = Some("Europe/Paris");
-        for (scalar, cells) in [
-            (ScalarType::I64, vec![Value::I64(i64::MIN), Value::I64(0), Value::I64(i64::MAX)]),
-            (ScalarType::F64, vec![Value::F64(-0.0), Value::F64(nan), Value::F64(f64::INFINITY)]),
-            (ScalarType::Bool, vec![Value::Bool(true), Value::Bool(false), Value::Bool(true)]),
-            (
-                ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: paris.map(Into::into) },
-                vec![micros(-1, paris), micros(0, paris), micros(1_700_000_000_000_000, paris)],
-            ),
-            (
-                ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: None },
-                vec![micros(-1, None), micros(0, None), micros(1_700_000_000_000_000, None)],
-            ),
-            (ScalarType::DateDay, vec![Value::DateDay(-1), Value::DateDay(0), Value::DateDay(19_000)]),
-            (ScalarType::Duration(TimeUnit::Microsecond), vec![duration(-1), duration(0), duration(86_400_000_000)]),
-        ] {
-            let declared = LogicalType::Scalar(scalar.clone()).maybe();
-            let mixed = cells.iter().flat_map(|cell| [Value::Null, cell.clone()]).collect::<Vec<_>>();
-            for page in [vec![Value::Null; 3], mixed, cells] {
-                let mut values = ProjectionValues::new(&Expr::Literal(Value::Null), &declared, page.len(), None);
-                assert!(!matches!(values.builder(), ProjectionCells::Dynamic(_)), "{scalar:?} writes a typed builder");
-                let mut lease = memory.reserve(0).unwrap();
-                for value in page.iter().cloned() { values.push(value, Arc::get_mut(&mut lease).unwrap()).unwrap(); }
-                let typed @ Column::Arrow { .. } = values.finish().unwrap() else { panic!("{scalar:?} stays typed") };
-                let (packed, scratch) = scalar_result(&page, &memory).unwrap().unwrap();
-                let (
-                    Column::Arrow { array, field, logical },
-                    Column::Arrow { array: packed_array, field: packed_field, logical: packed_logical },
-                ) = (&typed, &packed) else { panic!("{scalar:?} packs an Arrow column") };
-                assert_eq!(field, packed_field, "{scalar:?} field of {page:?}");
-                assert_eq!(logical, packed_logical, "{scalar:?} logical type of {page:?}");
-                assert_eq!(array.data_type(), packed_array.data_type(), "{scalar:?} data type of {page:?}");
-                for row in 0..page.len() {
-                    assert!(same_cell(&typed.value(row).unwrap(), &packed.value(row).unwrap()), "{scalar:?} row {row} of {page:?}");
-                }
-                drop((typed, packed, scratch, lease));
-            }
-        }
-        assert_eq!(memory.used_bytes(), baseline);
-
-        let utc = Some("UTC");
-        for (declared, page) in [
-            (ScalarType::I64, vec![Value::I64(1), Value::Null, Value::F64(0.5)]),
-            (ScalarType::Bool, vec![Value::Bool(true), Value::Undefined, Value::Bool(false)]),
-            (
-                ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: utc.map(Into::into) },
-                vec![micros(1, utc), Value::Null, micros(2, paris)],
-            ),
-            (
-                ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: None },
-                vec![micros(1, None), Value::Timestamp { value: 2, unit: TimeUnit::Millisecond, timezone: None }],
-            ),
-            (ScalarType::DateDay, vec![Value::DateDay(1), Value::DateMilli(86_400_000)]),
-            (ScalarType::Duration(TimeUnit::Microsecond), vec![duration(1), Value::Duration { value: 2, unit: TimeUnit::Second }]),
-            (ScalarType::Utf8, [vec![Value::Utf8("a".into()); 62], vec![Value::Null, Value::I64(1)]].concat()),
-        ] {
-            let mut lease = memory.reserve(0).unwrap();
-            let lease = Arc::get_mut(&mut lease).unwrap();
-            let declared = LogicalType::Scalar(declared);
-            let mut values = ProjectionValues::new(&Expr::Literal(Value::Utf8("a".into())), &declared, page.len(), None);
-            assert!(!matches!(values.builder(), ProjectionCells::Dynamic(_)), "{declared:?} writes a typed builder");
-            for value in page.iter().cloned() { values.push(value, lease).unwrap(); }
-            assert_eq!(lease.bytes(), 0, "A demotion returns its transient charge");
-            let Column::Values(demoted) = values.finish().unwrap() else { panic!("{page:?} demotes under {declared:?}") };
-            assert_eq!(demoted, page);
-            assert!(scalar_result(&demoted, &memory).unwrap().is_none(), "{page:?} stays owned values");
-        }
-        assert_eq!(memory.used_bytes(), baseline);
-    }
-
-    #[tokio::test]
-    async fn residual_predicates_borrow_selected_struct_fields_and_list_cells() {
-        let source = MemoryBudget::new(1 << 25);
-        let large = "x".repeat(1 << 21);
-        let ty = LogicalType::Struct(rtdb_value::ordered::StructFields::from([
-            ("selected".into(), LogicalType::Scalar(ScalarType::I64)),
-            ("untouched".into(), LogicalType::Scalar(ScalarType::Utf8)),
-        ]));
-        let field = Arc::new(rtdb_columnar::to_field("doc", &ty).unwrap());
-        let content = rtdb_columnar::build_struct_array(
-            match field.data_type() {
-                DataType::Struct(fields) => fields.clone(),
-                _ => panic!("record layout"),
-            },
-            &[
-                Arc::new(Int64Array::from(vec![1, 2])),
-                Arc::new(StringArray::from(vec![large.as_str(), large.as_str()])),
-            ], 2, None,
-        ).unwrap();
-        let batch = ColumnBatch::settled(vec![Column::Arrow { field, array: content, logical: Some(ty.clone()) }],
-            2, source.reserve(0).unwrap()).unwrap();
-        let schema = Schema::new(vec![rtdb_plan::Field {
-            id: ColumnId(0), name: "doc".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty,
-        }]).unwrap();
-        let memory = MemoryBudget::new(1 << 18);
-        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
-        let execution = ExpressionExecution {
-            context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
-            outer: crate::expression_execution::OuterRows::empty(&memory).unwrap(),
-        };
-        let leaf = Expr::Field {
-            expr: Box::new(schema.fields()[0].expression()), name: "selected".into(), data_type: LogicalType::Scalar(ScalarType::I64),
-        };
-        let predicate = Expr::binary(BinaryOp::Eq, leaf, Expr::Literal(Value::I64(2)));
-        let selection = predicate_selection(&batch, &predicate, &schema, &execution).await.unwrap();
-        assert!(!selection.contains(0));
-        assert!(selection.contains(1));
-
-        let ty = LogicalType::list(LogicalType::Scalar(ScalarType::Utf8));
-        let array = rtdb_columnar::copy_array(&ty, &[Value::list(vec![Value::Utf8("keep".into()), Value::Utf8(large)])]).unwrap();
-        let field = Arc::new(rtdb_columnar::to_field("xs", &ty).unwrap());
-        let schema = Schema::new(vec![rtdb_plan::Field {
-            id: ColumnId(0), name: "xs".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty.clone(),
-        }]).unwrap();
-        let batch = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(ty) }], 1, source.reserve(0).unwrap()).unwrap();
-        let first = Expr::Subscript {
-            expr: Box::new(schema.fields()[0].expression()), index: Box::new(Expr::Literal(Value::I64(0))),
-            data_type: LogicalType::Scalar(ScalarType::Utf8).maybe(),
-        };
-        let predicate = Expr::binary(BinaryOp::Eq, first, Expr::Literal(Value::Utf8("keep".into())));
-        let selection = predicate_selection(&batch, &predicate, &schema, &execution).await.unwrap();
-        assert!(selection.contains(0));
-    }
-
-    struct RecordProjectionInput(Option<ColumnBatch>);
-
-    #[async_trait::async_trait]
-    impl BatchCursor for RecordProjectionInput {
-        async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { Ok(self.0.take()) }
-    }
-
-    fn record_projection_cursor(
-        batch: ColumnBatch, schema: Schema, expressions: Vec<Expr>, memory: &Arc<MemoryBudget>,
-    ) -> BatchExpressions {
-        BatchExpressions::new(Box::new(RecordProjectionInput(Some(batch))), schema, expressions, record_projection_execution(memory))
-    }
-
-    fn record_projection_execution(memory: &Arc<MemoryBudget>) -> ExpressionExecution {
-        let context = fixture_context(Arc::clone(memory), "UTC", Timestamp(0));
-        ExpressionExecution {
-            context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), memory).unwrap()),
-            outer: crate::expression_execution::OuterRows::empty(memory).unwrap(),
-        }
-    }
-
-    #[tokio::test]
-    async fn a_shaped_projection_the_kernel_declines_validates_its_batch_before_the_row_evaluator_reads_it() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::Uri)]).unwrap();
-        let halved = Expr::binary(BinaryOp::Divide, schema.fields()[0].expression(), Expr::Literal(Value::I64(2)));
-        assert!(projection::shaped(&halved));
-        let uri = LogicalType::Scalar(ScalarType::Uri);
-        let uris = Column::Arrow {
-            array: Arc::new(StringArray::from(vec!["https://xtdb.com", "not a URI"])),
-            field: Arc::new(rtdb_columnar::to_field("uri", &uri).unwrap()), logical: Some(uri),
-        };
-        let batch = |numbers: Column| ColumnBatch::settled(vec![numbers, uris.duplicate()], 2, memory.reserve(0).unwrap()).unwrap();
-        let expected = uris.validate_readable_cell(1, &memory).unwrap_err();
-
-        let mut cursor = record_projection_cursor(batch(arrow(Arc::new(Int64Array::from(vec![4, 6])), ScalarType::I64)), schema.clone(), vec![halved.clone()], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        assert_eq!((0..2).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), [Value::I64(2), Value::I64(3)]);
-        drop((page, cursor));
-
-        let narrow = arrow(Arc::new(Int32Array::from(vec![4, 6])), ScalarType::I32);
-        let mut cursor = record_projection_cursor(batch(narrow), schema, vec![halved], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap(), expected);
-    }
-
-    #[test]
-    fn projections_the_kernels_bind_or_the_calendar_writes_are_shaped() {
-        use rtdb_plan::{CastTimezone, TemporalCast, TemporalKind};
-        use rtdb_value::{ordered::StructFields, logical::TimeUnit};
-
-        let instant = ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
-        let mut record = field(4, ScalarType::I64);
-        record.data_type = Value::Struct(StructFields::from([("x".into(), Value::I64(1))])).logical_type().maybe();
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::F64), field(2, ScalarType::Utf8), field(3, instant.clone()), record]).unwrap();
-        let [n, x, text, at, record] = [0, 1, 2, 3, 4].map(|index| schema.fields()[index].expression());
-        let call = |name: &str, args: Vec<Expr>| {
-            let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
-            Expr::Call { name: name.into(), args, return_type }
-        };
-        let utf8 = |text: &str| Expr::Literal(Value::Utf8(text.into()));
-        let member = Expr::Field { expr: Box::new(record), name: "x".into(), data_type: LogicalType::Scalar(ScalarType::I64) };
-        let epoch = call("extract", vec![utf8("EPOCH"), at.clone()]);
-        let bound = [
-            call("floor", vec![Expr::binary(BinaryOp::Divide, epoch, Expr::Literal(Value::I64(600)))]),
-            call("ceil", vec![x.clone()]),
-            call("round", vec![x.clone()]),
-            call("substring", vec![text.clone(), Expr::Literal(Value::I64(2))]),
-            call("octet_length", vec![text.clone()]),
-            Expr::Like { expr: Box::new(text.clone()), pattern: Box::new(utf8("a%")), escape: None, case_insensitive: false, negated: false },
-            Expr::Between { operand: Box::new(n.clone()), low: Box::new(Expr::Literal(Value::I64(1))), high: Box::new(Expr::Literal(Value::I64(5))), symmetric: false },
-            member.clone(),
-            Expr::Call { name: "===".into(), args: vec![n.clone(), Expr::Literal(Value::I64(1))], return_type: LogicalType::Scalar(ScalarType::Bool) },
-            Expr::unary(UnaryOp::IsUnknown, Expr::binary(BinaryOp::Gt, n.clone(), Expr::Literal(Value::I64(1)))),
-            Expr::SimpleCase { operand: Box::new(member), branches: vec![(Expr::Literal(Value::I64(1)), utf8("one"))], otherwise: Box::new(utf8("other")) },
-        ];
-        for expression in &bound {
-            assert!(rtdb_query_functions::Projection::bind(expression, &schema).is_some(), "{expression:?} binds");
-            assert!(rtdb_query_functions::lowerable(expression), "{expression:?}");
-            assert!(projection::shaped(expression), "{expression:?}");
-        }
-
-        let zoned = TemporalCast { kind: TemporalKind::TimestampZone(CastTimezone::Explicit("Europe/London".into())), unit: TimeUnit::Microsecond, precision: None };
-        let stride = Expr::Literal(Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 600_000_000_000 });
-        let written = [
-            call("date_trunc", vec![utf8("HOUR"), at.clone()]),
-            call("date_bin", vec![stride, at.clone()]),
-            Expr::Cast { expr: Box::new(at), target: CastTarget::Temporal(zoned) },
-        ];
-        for expression in &written {
-            assert!(projection::shaped(expression), "{expression:?}");
-        }
-
-        let concatenated = Expr::binary(BinaryOp::Concat, text.clone(), utf8("!"));
-        assert!(rtdb_query_functions::Projection::bind(&concatenated, &schema).is_none());
-        assert!(!rtdb_query_functions::lowerable(&concatenated) && !projection::shaped(&concatenated));
-    }
-
-    #[tokio::test]
-    async fn bounded_text_cases_write_observed_arrow_results_in_branch_order() {
-        let memory = MemoryBudget::new(1 << 22);
-        let len = 256;
-        let schema = Schema::new(vec![field(0, ScalarType::I64)]).unwrap();
-        let selector = schema.fields()[0].expression();
-        let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
-        let divide = |divisor| Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(divisor)));
-        let failing_candidate = Expr::binary(BinaryOp::Eq, divide(0), Expr::Literal(Value::I64(1)));
-        let expression = Expr::Case {
-            branches: vec![
-                (Expr::binary(BinaryOp::Eq, selector, Expr::Literal(Value::I64(1))), literal("é😀")),
-                (Expr::binary(BinaryOp::Eq, divide(1), Expr::Literal(Value::I64(1))), Expr::Literal(Value::Null)),
-                (failing_candidate.clone(), literal("unreached")),
-            ],
-            otherwise: Box::new(literal("other")),
-        };
-        assert!(matches!(ProjectionValues::new(&expression, &expression.data_type(), len, None).builder(), ProjectionCells::Text(_)));
-        let array = Int64Array::from_iter_values((0..len).map(|row| i64::from(row % 2 == 0)));
-        let batch = ColumnBatch::settled(vec![arrow(Arc::new(array), ScalarType::I64)], len, memory.reserve(0).unwrap()).unwrap();
-        let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let [Column::Arrow { array, field, .. }] = page.columns.as_slice() else { panic!("Expected an Arrow text column"); };
-        let actual = array.as_any().downcast_ref::<StringArray>().unwrap();
-        assert!(field.is_nullable());
-        assert!(actual.iter().enumerate().all(|(row, value)| value == (row % 2 == 0).then_some("é😀")));
-
-        let always_null = Expr::Case {
-            branches: vec![(Expr::Literal(Value::Bool(false)), literal("unused"))],
-            otherwise: Box::new(Expr::Literal(Value::Null)),
-        };
-        let reached_error = Expr::Case {
-            branches: vec![(failing_candidate, literal("unreached"))],
-            otherwise: Box::new(literal("other")),
-        };
-        let batch = || ColumnBatch::settled(vec![], len, memory.reserve(0).unwrap()).unwrap();
-        let mut cursor = record_projection_cursor(batch(), Schema::default(), vec![always_null], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(matches!(&page.columns[0], Column::Arrow { logical: Some(LogicalType::Null), .. }));
-        assert!(matches!(
-            ProjectionValues::new(&literal(&"x".repeat(size_of::<Value>())), &LogicalType::Scalar(ScalarType::Utf8), len, None).builder(),
-            ProjectionCells::Dynamic(_)
-        ));
-        let mut cursor = record_projection_cursor(batch(), Schema::default(), vec![reached_error], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero");
-    }
-
-    #[tokio::test]
-    async fn bounded_text_case_writes_reached_arrow_arms_in_row_order() {
-        let memory = MemoryBudget::new(1 << 22);
-        let len = 256;
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::Utf8)]).unwrap();
-        let expression = Expr::SimpleCase {
-            operand: Box::new(schema.fields()[0].expression()),
-            branches: vec![
-                (Expr::Literal(Value::I64(1)), schema.fields()[1].expression()),
-                (Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(0))),
-                    Expr::Literal(Value::Utf8("unreached".into()))),
-            ],
-            otherwise: Box::new(Expr::Literal(Value::Utf8("other".into()))),
-        };
-        let selector = Int64Array::from_iter((0..len).map(|row| (row % 3 != 2).then_some(1)));
-        let text = StringArray::from_iter((0..len).map(|row| (row % 3 == 0).then_some("é😀")));
-        let logical = LogicalType::Scalar(ScalarType::Utf8).maybe();
-        let field = Arc::new(rtdb_columnar::to_field("c1", &logical).unwrap());
-        let null_field = Arc::new(ArrowField::new("c1", DataType::Null, true));
-        let text = SelectedColumn::new(
-            vec![
-                Some((Arc::new(text), field, Some(logical), Some(memory.reserve(0).unwrap()))),
-                Some((Arc::new(NullArray::new(1)), null_field, Some(LogicalType::Null), None)),
-            ],
-            Arc::new((0..len).map(|row| match row % 3 { 1 => (1, 0), position => (0, position) }).collect()),
-        );
-        let batch = ColumnBatch::settled(vec![
-            arrow(Arc::new(selector), ScalarType::I64),
-            Column::Selected(text),
-        ], len, memory.reserve(0).unwrap()).unwrap();
-        assert!(matches!(
-            ProjectionValues::new(&expression, &expression.data_type(), len, Some((&schema, &batch))).builder(),
-            ProjectionCells::Text(_)
-        ));
-        let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let [Column::Arrow { array, field, .. }] = page.columns.as_slice() else { panic!("Expected an Arrow text column"); };
-        let actual = array.as_any().downcast_ref::<StringArray>().unwrap();
-        assert!(field.is_nullable());
-        assert!(actual.iter().enumerate().all(|(row, value)| value == [Some("é😀"), None, Some("other")][row % 3]));
-    }
-
-    #[tokio::test]
-    async fn bounded_text_winners_keep_utf8_bytes_and_sql_nulls_in_row_order() {
-        let memory = MemoryBudget::new(1 << 22);
-        let len = 128;
-        let schema = Schema::new(vec![field(0, ScalarType::Utf8), field(1, ScalarType::Utf8)]).unwrap();
-        let batch = ColumnBatch::settled([
-            [Some("é"), Some("a\0"), None, Some("")],
-            [Some("e\u{301}"), Some("a\0"), Some("x"), None],
-        ].into_iter().zip(schema.fields()).map(|(values, field)| Column::Arrow {
-            array: Arc::new(StringArray::from_iter(values.into_iter().cycle().take(len))),
-            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect(), len, memory.reserve(0).unwrap()).unwrap();
-        let expressions = ["nullif", "least", "greatest"].map(|name| {
-            let args = schema.fields().iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
-            let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
-            Expr::Call { name: name.into(), args, return_type }
-        });
-        assert!(expressions.iter().all(|expression| matches!(
-            ProjectionValues::new(expression, &expression.data_type(), len, Some((&schema, &batch))).builder(), ProjectionCells::Text(_)
-        )));
-        let mut cursor = record_projection_cursor(batch, schema, expressions.into(), &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        for (column, expected) in page.columns.iter().zip([
-            [Some("é"), None, None, Some("")],
-            [Some("e\u{301}"), Some("a\0"), None, None],
-            [Some("é"), Some("a\0"), None, None],
-        ]) {
-            let Column::Arrow { array, .. } = column else { panic!("Expected an Arrow text column"); };
-            let actual = array.as_any().downcast_ref::<StringArray>().unwrap();
-            assert!(actual.iter().enumerate().all(|(row, value)| value == expected[row % 4]));
-        }
-    }
-
-    #[tokio::test]
-    async fn bounded_case_reads_selected_text_children_under_valid_parents() {
-        let memory = MemoryBudget::new(1 << 22);
-        let len = 256;
-        let text: ArrayRef = Arc::new(StringArray::from(vec!["keep", "hidden under null"]));
-        let child = Arc::new(ArrowField::new("label", DataType::Utf8, false));
-        let parent = StructArray::new(vec![child].into(), vec![text], Some(vec![true, false].into()));
-        let physical = Arc::new(ArrowField::new("record", parent.data_type().clone(), true));
-        let logical = rtdb_columnar::from_field(&physical).unwrap();
-        let mut input = field(0, ScalarType::Utf8);
-        input.data_type = logical.clone();
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let text = Expr::Field {
-            expr: Box::new(input.expression()), name: "label".into(),
-            data_type: rtdb_plan::field_type(&logical, "label"),
-        };
-        let expr = Expr::Case {
-            branches: vec![(Expr::Literal(Value::Bool(true)), text)],
-            otherwise: Box::new(Expr::Literal(Value::Null)),
-        };
-        let selected = SelectedColumn::new(vec![Some((Arc::new(parent), physical, Some(logical), None))],
-            Arc::new((0..len).map(|row| (0, row % 2)).collect()));
-        let batch = ColumnBatch::settled(vec![Column::Selected(selected)], len, memory.reserve(0).unwrap()).unwrap();
-        assert!(matches!(
-            ProjectionValues::new(&expr, &expr.data_type(), len, Some((&schema, &batch))).builder(),
-            ProjectionCells::Text(_)
-        ));
-        let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let [Column::Arrow { array, .. }] = page.columns.as_slice() else { panic!("Expected an Arrow text column"); };
-        let text = array.as_any().downcast_ref::<StringArray>().unwrap();
-        assert!(text.iter().enumerate().all(|(row, value)| value == (row % 2 == 0).then_some("keep")));
-    }
-
-    #[tokio::test]
-    async fn a_text_timestamp_literal_filters_a_zoned_column_without_the_row_evaluator() {
-        let memory = MemoryBudget::new(1 << 22);
-        let zone = Some("UTC".to_owned());
-        let input = field(0, ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: zone.clone() });
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let at = 1_578_528_000_000_000_i64;
-        let array = arrow_array::TimestampMicrosecondArray::from(vec![Some(at - 1), Some(at), None, Some(at + 1)]).with_timezone("UTC");
-        let column = Column::Arrow {
-            array: Arc::new(array), field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-            logical: Some(input.data_type.clone()),
-        };
-        let batch = ColumnBatch::settled(vec![column], 4, memory.reserve(4096).unwrap()).unwrap();
-        let predicate = Expr::binary(BinaryOp::GtEq, input.expression(), Expr::Literal(Value::Utf8("2020-01-09T00:00:00Z".into())));
-        let mut filter = BatchFilter::new(Box::new(RecordProjectionInput(Some(batch))), schema, predicate, record_projection_execution(&memory));
-        filter.scalar_fallbacks = Some(0);
-        let page = filter.next_batch().await.unwrap().unwrap();
-        assert_eq!(filter.scalar_fallbacks, Some(0));
-        let timestamp = |value| Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: zone.clone() };
-        assert_eq!((0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), [timestamp(at), timestamp(at + 1)]);
-    }
-
-    fn session_execution(memory: &Arc<MemoryBudget>, timezone: &str, at: i64) -> ExpressionExecution {
-        let context = fixture_context(Arc::clone(memory), timezone, Timestamp(at));
-        ExpressionExecution {
-            context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), memory).unwrap()),
-            outer: crate::expression_execution::OuterRows::empty(memory).unwrap(),
-        }
-    }
-
-    #[tokio::test]
-    async fn session_dependent_temporal_predicates_filter_without_the_row_evaluator() {
-        let memory = MemoryBudget::new(1 << 22);
-        let micros = rtdb_value::logical::TimeUnit::Microsecond;
-        let zone = Some("America/New_York".to_owned());
-        let input = field(0, ScalarType::Timestamp { unit: micros, timezone: zone.clone() });
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        // 05:30Z and 06:30Z on 2024-11-03 are both 01:30 in New York; the last cell is the microsecond before its 2024.
-        let (fold, before) = ([1_730_611_800_000_000_i64, 1_730_615_400_000_000], 1_704_085_199_999_999_i64);
-        let batch = || {
-            let array = arrow_array::TimestampMicrosecondArray::from(vec![Some(fold[0]), Some(fold[1]), None, Some(before)]).with_timezone("America/New_York");
-            let column = Column::Arrow {
-                array: Arc::new(array), field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-                logical: Some(input.data_type.clone()),
-            };
-            ColumnBatch::settled(vec![column], 4, memory.reserve(4096).unwrap()).unwrap()
-        };
-        let now = Expr::Call { name: "now".into(), args: vec![], return_type: LogicalType::Scalar(ScalarType::Timestamp { unit: micros, timezone: Some("UTC".into()) }) };
-        let to_date = Expr::Cast { expr: Box::new(input.expression()), target: rtdb_plan::CastTarget::Fixed(LogicalType::Scalar(ScalarType::DateDay)) };
-        for predicate in [
-            Expr::binary(BinaryOp::Eq, input.expression(), Expr::Literal(Value::Timestamp { value: 1_730_597_400_000_000, unit: micros, timezone: None })),
-            Expr::binary(BinaryOp::GtEq, input.expression(), Expr::Literal(Value::DateDay(20_030))),
-            Expr::binary(BinaryOp::Gt, input.expression(), now),
-            Expr::binary(BinaryOp::Eq, to_date, Expr::Literal(Value::DateDay(20_030))),
-        ] {
-            let execution = session_execution(&memory, "America/New_York", before + 1);
-            let mut filter = BatchFilter::new(Box::new(RecordProjectionInput(Some(batch()))), schema.clone(), predicate.clone(), execution);
-            filter.scalar_fallbacks = Some(0);
-            let page = filter.next_batch().await.unwrap().unwrap();
-            assert_eq!(filter.scalar_fallbacks, Some(0), "{predicate:?}");
-            let timestamp = |value| Value::Timestamp { value, unit: micros, timezone: zone.clone() };
-            assert_eq!((0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), [timestamp(fold[0]), timestamp(fold[1])], "{predicate:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn session_dependent_projections_keep_clock_and_date_children_in_arrow() {
-        let memory = MemoryBudget::new(1 << 20);
-        let micros = rtdb_value::logical::TimeUnit::Microsecond;
-        let at = 1_704_085_200_000_000_i64;
-        let timezone = "America/New_York";
-        let timestamp = ScalarType::Timestamp { unit: micros, timezone: Some("UTC".to_owned()) };
-        let schema = Schema::new(vec![field(0, timestamp.clone())]).unwrap();
-        let source = schema.fields()[0].expression();
-        let batch = computed_child_batch(&schema, vec![Arc::new(arrow_array::TimestampMicrosecondArray::from(vec![
-            Some(at - 1), None, Some(at), Some(at + 1),
-        ]).with_timezone("UTC"))], &memory);
-        let now = Expr::Call { name: "now".into(), args: vec![], return_type: LogicalType::Scalar(timestamp) };
-        let now = rtdb_plan::bind_clock_timezone(now, Some(timezone)).unwrap();
-        let after = Expr::binary(BinaryOp::Gt, source.clone(), now);
-        let date = Expr::Cast { expr: Box::new(source), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::DateDay)) };
-        let record = Expr::Struct(vec![("date".into(), date), ("after".into(), after.clone())]);
-        let execution = session_execution(&memory, timezone, at);
-        let mut cursor = BatchExpressions::new(Box::new(RecordProjectionInput(Some(batch))), schema, vec![after, record], execution);
-        cursor.scalar_fallbacks = Some(0);
-
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected a Boolean column"); };
-        let after = array.as_any().downcast_ref::<BooleanArray>().unwrap();
-        assert_eq!(after.iter().collect::<Vec<_>>(), [Some(false), None, Some(false), Some(true)]);
-        let Column::Arrow { array, .. } = &page.columns[1] else { panic!("Expected a record column"); };
-        let record = array.as_any().downcast_ref::<arrow_array::StructArray>().unwrap();
-        let dates = record.column(0).as_any().downcast_ref::<arrow_array::Date32Array>().unwrap();
-        assert_eq!(dates.iter().collect::<Vec<_>>(), [Some(19_722), None, Some(19_723), Some(19_723)]);
-        let child = record.column(1).as_any().downcast_ref::<BooleanArray>().unwrap();
-        assert_eq!(child, after);
-    }
-
-    #[tokio::test]
-    async fn a_shifted_clock_filters_without_the_row_evaluator() {
-        let memory = MemoryBudget::new(1 << 22);
-        let micros = rtdb_value::logical::TimeUnit::Microsecond;
-        let zone = Some("Europe/London".to_owned());
-        let input = field(0, ScalarType::Timestamp { unit: micros, timezone: zone.clone() });
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let (at, hour) = (1_704_085_200_000_000_i64, 3_600_000_000_i64);
-        let array = arrow_array::TimestampMicrosecondArray::from(vec![Some(at - hour - 1), Some(at - hour), None, Some(at - hour + 1)]).with_timezone("Europe/London");
-        let column = Column::Arrow {
-            array: Arc::new(array), field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-            logical: Some(input.data_type.clone()),
-        };
-        let batch = ColumnBatch::settled(vec![column], 4, memory.reserve(4096).unwrap()).unwrap();
-        let now = Expr::Call { name: "now".into(), args: vec![], return_type: LogicalType::Scalar(ScalarType::Timestamp { unit: micros, timezone: Some("UTC".into()) }) };
-        let since = Expr::binary(BinaryOp::Subtract, now, Expr::Literal(Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 3_600_000_000_000 }));
-        let predicate = Expr::binary(BinaryOp::Gt, input.expression(), since);
-        let execution = session_execution(&memory, "America/New_York", at);
-        let mut filter = BatchFilter::new(Box::new(RecordProjectionInput(Some(batch))), schema, predicate, execution);
-        filter.scalar_fallbacks = Some(0);
-        let page = filter.next_batch().await.unwrap().unwrap();
-        assert_eq!(filter.scalar_fallbacks, Some(0));
-        let timestamp = |value| Value::Timestamp { value, unit: micros, timezone: zone.clone() };
-        assert_eq!((0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), [timestamp(at - hour + 1)]);
-    }
-
-    #[tokio::test]
-    async fn duration_shifts_stay_in_the_filter_kernel() {
-        let memory = MemoryBudget::new(1 << 20);
-        let unit = rtdb_value::logical::TimeUnit::Microsecond;
-        let timezone = "America/New_York";
-        let timestamp = |timezone: &str| ScalarType::Timestamp { unit, timezone: Some(timezone.into()) };
-        let schema = Schema::new(vec![field(0, timestamp(timezone))]).unwrap();
-        let at = 1_730_611_800_000_000_i64;
-        let day = Expr::DurationLiteral(rtdb_value::temporal_text::DurationLiteral::parse("P1DT0.0000019S").unwrap());
-        let quarter_second = Expr::Literal(Value::Duration { value: 250, unit: rtdb_value::logical::TimeUnit::Millisecond });
-        let now = Expr::Call { name: "now".into(), args: vec![], return_type: LogicalType::Scalar(timestamp("UTC")) };
-        let now = rtdb_plan::bind_clock_timezone(now, Some(timezone)).unwrap();
-        for (shifted, boundary) in [
-            (Expr::binary(BinaryOp::Add, now.clone(), day.clone()), at + 86_400_000_001),
-            (Expr::binary(BinaryOp::Subtract, now.clone(), day), at - 86_400_000_001),
-            (Expr::binary(BinaryOp::Add, quarter_second, now), at + 250_000),
-        ] {
-            let values = arrow_array::TimestampMicrosecondArray::from(vec![Some(boundary - 1), None, Some(boundary), Some(boundary + 1)])
-                .with_timezone(timezone);
-            let batch = computed_child_batch(&schema, vec![Arc::new(values)], &memory);
-            let predicate = Expr::binary(BinaryOp::Gt, schema.fields()[0].expression(), shifted);
-            let execution = session_execution(&memory, timezone, at);
-            let mut filter = BatchFilter::new(Box::new(RecordProjectionInput(Some(batch))), schema.clone(), predicate, execution);
-            filter.scalar_fallbacks = Some(0);
-
-            let page = filter.next_batch().await.unwrap().unwrap();
-            assert_eq!(filter.scalar_fallbacks, Some(0));
-            assert_eq!(page.len, 1);
-            assert_eq!(page.columns[0].value(0).unwrap(), Value::Timestamp { value: boundary + 1, unit, timezone: Some(timezone.into()) });
-        }
-    }
-
-    #[tokio::test]
-    async fn promoted_duration_shifts_stay_in_the_filter_kernel() {
-        use rtdb_value::logical::TimeUnit;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let duration = Expr::DurationLiteral(rtdb_value::temporal_text::DurationLiteral::parse("PT0.0000019S").unwrap());
-        for (unit, timezone) in [(TimeUnit::Second, None), (TimeUnit::Millisecond, Some("America/New_York".to_owned()))] {
-            let source = field(0, ScalarType::Timestamp { unit, timezone: timezone.clone() });
-            let schema = Schema::new(vec![source.clone()]).unwrap();
-            let timestamp = |value, unit| Value::Timestamp { value, unit, timezone: timezone.clone() };
-            let values = [timestamp(-1, unit), Value::Null, timestamp(0, unit), timestamp(1, unit)];
-            let array = rtdb_columnar::copy_array(&source.data_type, &values).unwrap();
-            for (shifted, threshold) in [
-                (Expr::binary(BinaryOp::Add, source.expression(), duration.clone()), 1),
-                (Expr::binary(BinaryOp::Add, duration.clone(), source.expression()), 1),
-                (Expr::binary(BinaryOp::Subtract, source.expression(), duration.clone()), -1),
-            ] {
-                let predicate = Expr::binary(BinaryOp::Eq, shifted, Expr::Literal(timestamp(threshold, TimeUnit::Microsecond)));
-                let batch = computed_child_batch(&schema, vec![Arc::clone(&array)], &memory);
-                let execution = session_execution(&memory, "UTC", 0);
-                let mut filter = BatchFilter::new(Box::new(RecordProjectionInput(Some(batch))), schema.clone(), predicate, execution);
-                filter.scalar_fallbacks = Some(0);
-
-                let page = filter.next_batch().await.unwrap().unwrap();
-                assert_eq!(filter.scalar_fallbacks, Some(0));
-                assert_eq!(page.len, 1);
-                assert_eq!(page.columns[0].value(0).unwrap(), timestamp(0, unit));
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn dynamic_list_subscripts_keep_child_positions_and_check_only_reached_sql_indices() {
-        let memory = MemoryBudget::new(1 << 22);
-        for (scalar, winner) in [
-            (ScalarType::Utf8, Value::Utf8("é\0".into())),
-            (ScalarType::Binary, Value::Binary(vec![0, 255])),
-        ] {
-            let mut input = field(0, scalar.clone());
-            input.data_type = LogicalType::list(LogicalType::Scalar(scalar.clone()).maybe()).maybe();
-            let index = field(1, ScalarType::I64);
-            let schema = Schema::new(vec![input.clone(), index.clone()]).unwrap();
-            let source = [
-                Value::list(vec![Value::Null, winner.clone()]), Value::Null,
-                Value::list(vec![]), Value::list(vec![winner.clone()]),
-                Value::list(vec![winner.clone()]), Value::list(vec![winner.clone()]),
-            ];
-            let array = rtdb_columnar::copy_array(&input.data_type, &source).unwrap();
-            let child = array.as_any().downcast_ref::<ListArray>().unwrap().values().clone();
-            let batch = |indices: Vec<Option<i64>>| {
-                let columns = [
-                    (Arc::clone(&array), &input),
-                    (Arc::new(Int64Array::from(indices)) as ArrayRef, &index),
-                ].map(|(array, field)| Column::Arrow {
-                    array, field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-                    logical: Some(field.data_type.clone()),
-                });
-                ColumnBatch::settled(columns.into(), source.len(), memory.reserve(4096).unwrap()).unwrap()
-            };
-            let subscript = |index| Expr::Subscript {
-                expr: Box::new(input.expression()), index: Box::new(index),
-                data_type: LogicalType::Scalar(scalar.clone()).maybe(),
-            };
-            let sql_index = |expr| Expr::binary(BinaryOp::Subtract, expr, Expr::Literal(Value::I64(1)));
-            let expression = subscript(sql_index(index.expression()));
-            let input_batch = batch(vec![Some(2), Some(i64::MIN), Some(1), Some(0), None, Some(-1)]);
-            let backing = Arc::downgrade(input_batch.column_reservation(0));
-            let mut cursor = record_projection_cursor(input_batch, schema.clone(), vec![expression.clone()], &memory);
-            cursor.scalar_fallbacks = Some(0);
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            assert_eq!(cursor.scalar_fallbacks, Some(0));
-            let column = &page.columns[0];
-            for (row, value) in [winner.clone(), Value::Null, Value::Null, Value::Null, Value::Null, Value::Null].into_iter().enumerate() {
-                assert_eq!(column.value(row).unwrap(), value);
-            }
-            let cell = column.funded_arrow_cell(0, page.column_reservation(0)).unwrap().unwrap();
-            assert!(Arc::ptr_eq(cell.array, &child));
-            assert_eq!(cell.row, 1);
-            assert!(backing.upgrade().is_some());
-            drop(page);
-            assert!(backing.upgrade().is_none());
-
-            let mut cursor = record_projection_cursor(
-                batch(vec![Some(2), None, Some(i64::MIN), None, None, None]),
-                schema.clone(), vec![expression], &memory,
-            );
-            cursor.scalar_fallbacks = Some(0);
-            assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/overflow-error");
-            assert_eq!(cursor.scalar_fallbacks, Some(1));
-
-            let parameter_ty = LogicalType::Scalar(ScalarType::I16);
-            let expression = subscript(Expr::Parameter { index: 0, data_type: parameter_ty.clone() });
-            let binding = arrow_array::RecordBatch::try_new(
-                Arc::new(arrow_schema::Schema::new(vec![rtdb_columnar::to_field("arg", &parameter_ty).unwrap()])),
-                vec![Arc::new(arrow_array::Int16Array::from(vec![0, 1]))],
-            ).unwrap();
-            let backing = memory.reserve(binding.get_array_memory_size()).unwrap();
-            let binding = rtdb_columnar::OwnedBatch::with_reservation(binding, backing).unwrap();
-            let mut cursor = record_projection_cursor(batch(vec![None; source.len()]), schema, vec![expression], &memory);
-            cursor.execution.parameters = Arc::new(rtdb_query_functions::parameters::BoundParameters::from_arrow(binding, 1, vec![parameter_ty], &memory).unwrap());
-            cursor.scalar_fallbacks = Some(0);
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            assert_eq!(cursor.scalar_fallbacks, Some(0));
-            assert_eq!(page.columns[0].value(0).unwrap(), winner);
-            let cell = page.columns[0].funded_arrow_cell(0, page.column_reservation(0)).unwrap().unwrap();
-            assert!(Arc::ptr_eq(cell.array, &child));
-            assert_eq!(cell.row, 1);
-        }
-    }
-
-    fn assert_observed_list_result(column: &Column, expected: &[Value], memory: &Arc<MemoryBudget>) {
-        let (checked, _charge) = pack_evaluated_column(expected, memory).unwrap();
-        for (row, value) in expected.iter().enumerate() {
-            assert_eq!(&column.value(row).unwrap(), value);
-            let (_, actual_field, actual_type, _) = column.arrow_cell(row).unwrap().unwrap();
-            let (_, checked_field, checked_type, _) = checked.arrow_cell(row).unwrap().unwrap();
-            assert_eq!((actual_field, actual_type), (checked_field, checked_type));
-        }
-    }
-
-    #[tokio::test]
-    async fn trim_array_preserves_observed_layouts_with_literal_column_and_bound_counts() {
-        let memory = MemoryBudget::new(1 << 22);
-        let count = field(1, ScalarType::I64);
-        for (scalar, kept, removed) in [
-            (ScalarType::Utf8, Value::Utf8("é\0".into()), Value::Utf8("removed".into())),
-            (ScalarType::Binary, Value::Binary(vec![0, 255]), Value::Binary(vec![123])),
-        ] {
-            let mut input = field(0, scalar.clone());
-            input.data_type = LogicalType::list(LogicalType::Scalar(scalar).maybe()).maybe();
-            let schema = Schema::new(vec![input.clone(), count.clone()]).unwrap();
-            let list = Value::list;
-            let source = [
-                Value::Null, list(vec![removed.clone()]), list(vec![Value::Null, removed.clone()]),
-                list(vec![kept.clone(), Value::Null, removed.clone()]),
-                list(vec![kept.clone(), removed.clone()]), list(vec![kept.clone(), removed.clone()]),
-                list(vec![removed]),
-            ];
-            let expected = [
-                Value::Null, list(vec![]), list(vec![Value::Null]),
-                list(vec![kept.clone(), Value::Null]), list(vec![kept.clone()]), list(vec![kept]), list(vec![]),
-            ];
-            let batch = |values: &[Value], counts: Vec<Option<i64>>| {
-                let arrays = [
-                    (rtdb_columnar::copy_array(&input.data_type, values).unwrap(), &input),
-                    (Arc::new(Int64Array::from(counts)) as ArrayRef, &count),
-                ];
-                let columns = arrays.map(|(array, field)| Column::Arrow {
-                    array,
-                    field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-                    logical: Some(field.data_type.clone()),
-                });
-                ColumnBatch::settled(columns.into(), values.len(), memory.reserve(4096).unwrap()).unwrap()
-            };
-            let expr = |count| {
-                let args = vec![input.expression(), count];
-                let name = "trim_array";
-                Expr::call(name.into(), args).unwrap()
-            };
-            let mut cursor = record_projection_cursor(
-                batch(&source, vec![None; source.len()]), schema.clone(), vec![expr(Expr::Literal(Value::I32(1)))], &memory,
-            );
-            cursor.scalar_fallbacks = Some(0);
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            assert_eq!(cursor.scalar_fallbacks, Some(0));
-            assert_observed_list_result(&page.columns[0], &expected, &memory);
-
-            let mut cursor = record_projection_cursor(
-                batch(&source, vec![Some(i64::MIN), Some(1), Some(1), Some(1), Some(1), Some(0), None]),
-                schema.clone(), vec![expr(count.expression())], &memory,
-            );
-            cursor.scalar_fallbacks = Some(0);
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            assert_eq!(cursor.scalar_fallbacks, Some(0));
-            let mut runtime_expected = expected.clone();
-            runtime_expected[5] = source[5].clone();
-            runtime_expected[6] = Value::Null;
-            assert_observed_list_result(&page.columns[0], &runtime_expected, &memory);
-
-            let parameter_ty = LogicalType::Scalar(ScalarType::I16);
-            let binding = arrow_array::RecordBatch::try_new(
-                Arc::new(arrow_schema::Schema::new(vec![rtdb_columnar::to_field("arg", &parameter_ty).unwrap()])),
-                vec![Arc::new(arrow_array::Int16Array::from(vec![0, 1]))],
-            ).unwrap();
-            let backing = memory.reserve(binding.get_array_memory_size()).unwrap();
-            let binding = rtdb_columnar::OwnedBatch::with_reservation(binding, backing).unwrap();
-            let mut cursor = record_projection_cursor(
-                batch(&source, vec![None; source.len()]), schema.clone(),
-                vec![expr(Expr::Parameter { index: 0, data_type: parameter_ty.clone() })], &memory,
-            );
-            cursor.execution.parameters = Arc::new(rtdb_query_functions::parameters::BoundParameters::from_arrow(binding, 1, vec![parameter_ty], &memory).unwrap());
-            cursor.scalar_fallbacks = Some(0);
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            assert_eq!(cursor.scalar_fallbacks, Some(0));
-            assert_observed_list_result(&page.columns[0], &expected, &memory);
-
-            for (first, second, code, size) in [
-                (2, -1, "xtdb.expression/array-element-error", Some(-1)),
-                (-1, 2, "xtdb/invalid-argument-types", None),
-                (i64::MIN, -1, "xtdb.expression/array-element-error", Some(i64::MIN + 1)),
-            ] {
-                let mut cursor = record_projection_cursor(
-                    batch(&source[..3], vec![Some(i64::MIN), Some(first), Some(second)]),
-                    schema.clone(), vec![expr(count.expression())], &memory,
-                );
-                cursor.scalar_fallbacks = Some(0);
-                let error = cursor.next_batch().await.err().unwrap();
-                assert_eq!(error.code, code);
-                assert_eq!(error.context.get("nlen").and_then(|value| value.as_i64()), size);
-                assert_eq!(cursor.scalar_fallbacks, Some(1));
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn string_to_array_preserves_ascii_null_delimiter_tokens_and_observed_layouts() {
-        let memory = MemoryBudget::new(1 << 22);
-        let input = field(0, ScalarType::Utf8);
-        let delimiter = field(1, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone(), delimiter.clone()]).unwrap();
-        let list = |tokens: &[&str]| Value::list(tokens.iter().map(|text| Value::Utf8((*text).into())).collect());
-        let batch = |texts: &[Option<&str>], delimiters: &[Option<&str>]| {
-            let columns = [(texts, &input), (delimiters, &delimiter)].map(|(values, field)| Column::Arrow {
-                array: Arc::new(StringArray::from_iter(values.iter().copied())),
-                field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-                logical: Some(field.data_type.clone()),
-            });
-            ColumnBatch::settled(columns.into(), texts.len(), memory.reserve(4096).unwrap()).unwrap()
-        };
-        let expr = |delimiter| {
-            let args = vec![input.expression(), delimiter];
-            let name = "string_to_array";
-            Expr::call(name.into(), args).unwrap()
-        };
-        let texts = [Some("é🪢é\0🪢"), Some("A\0\n\u{7f}"), Some("😀\0"), None, Some(""), Some("🪢")];
-        let mut cursor = record_projection_cursor(
-            batch(&texts, &[Some("🪢"), None, Some(""), None, None, Some("🪢")]),
-            schema.clone(), vec![expr(delimiter.expression()), expr(Expr::Literal(Value::Utf8(String::new())))], &memory,
-        );
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        assert_observed_list_result(&page.columns[0], &[
-            list(&["é", "é\0", ""]), list(&["A", "\0", "\n", "\u{7f}"]), list(&["😀\0"]),
-            Value::Null, list(&[]), list(&["", ""]),
-        ], &memory);
-        assert_observed_list_result(&page.columns[1], &[
-            list(&["é🪢é\0🪢"]), list(&["A\0\n\u{7f}"]), list(&["😀\0"]), Value::Null, list(&[]), list(&["🪢"]),
-        ], &memory);
-
-        let mut cursor = record_projection_cursor(
-            batch(&[Some("a b"), None, Some("")], &[None; 3]), schema.clone(), vec![expr(Expr::Literal(Value::Null))], &memory,
-        );
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        assert_observed_list_result(&page.columns[0], &[
-            list(&["a", " ", "b"]), Value::Null, list(&[]),
-        ], &memory);
-
-        let expression = expr(Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Utf8) });
-        let mut cursor = record_projection_cursor(batch(&[Some("a|b|")], &[None]), schema.clone(), vec![expression], &memory);
-        cursor.execution.parameters = Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(vec![Value::Utf8("|".into())], &memory).unwrap());
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        assert_observed_list_result(&page.columns[0], &[list(&["a", "b", ""])], &memory);
-
-        let mut cursor = record_projection_cursor(
-            batch(&[Some("a b"), Some("😀a"), Some("é")], &[None; 3]), schema, vec![expr(delimiter.expression())], &memory,
-        );
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(1));
-        assert_observed_list_result(&page.columns[0], &[list(&["a", " ", "b"]), list(&["?", "?", "a"]), list(&["é"])], &memory);
-    }
-
-    #[tokio::test]
-    async fn list_subscripts_keep_funded_text_and_binary_child_positions() {
-        let memory = MemoryBudget::new(1 << 22);
-        for (scalar, winner) in [
-            (ScalarType::Utf8, Value::Utf8("é\0".into())),
-            (ScalarType::Binary, Value::Binary(vec![0, 255])),
-        ] {
-            let ty = LogicalType::list(LogicalType::Scalar(scalar.clone()).maybe()).maybe();
-            let mut input = field(0, scalar.clone());
-            input.data_type = ty.clone();
-            let schema = Schema::new(vec![input.clone()]).unwrap();
-            let field = Arc::new(rtdb_columnar::to_field(&input.name, &ty).unwrap());
-            let list = |values| Value::list(values);
-            let values = [
-                list(vec![winner.clone(), winner.clone()]), Value::Null, list(vec![]),
-                list(vec![winner.clone(), Value::Null]),
-            ];
-            let array = rtdb_columnar::copy_array(&ty, &values).unwrap();
-            let child = array.as_any().downcast_ref::<ListArray>().unwrap().values().clone();
-            let batch = ColumnBatch::settled(vec![Column::Selected(SelectedColumn::new(
-                vec![Some((array, field, Some(ty), None)), None],
-                Arc::new(vec![(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (0, 0)]),
-            ))], 6, memory.reserve(4096).unwrap()).unwrap();
-            let backing = Arc::downgrade(batch.column_reservation(0));
-            let subscript = |index| Expr::Subscript {
-                expr: Box::new(input.expression()),
-                index: Box::new(Expr::binary(BinaryOp::Subtract, Expr::Literal(Value::I64(index)), Expr::Literal(Value::I64(1)))),
-                data_type: LogicalType::Scalar(scalar.clone()).maybe(),
-            };
-            let mut cursor = record_projection_cursor(batch, schema, vec![subscript(2), subscript(0)], &memory);
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            let projected = &page.columns[0];
-            for (row, expected) in [winner.clone(), Value::Null, Value::Null, Value::Null, Value::Null, winner].into_iter().enumerate() {
-                assert_eq!(projected.value(row).unwrap(), expected);
-                assert_eq!(page.columns[1].value(row).unwrap(), Value::Null);
-            }
-            let (array, _, _, offset) = projected.arrow_cell(5).unwrap().unwrap();
-            assert!(std::ptr::eq(array, child.as_ref()));
-            assert_eq!(offset, 1);
-            assert!(backing.upgrade().is_some());
-            drop(page);
-            assert!(backing.upgrade().is_none());
-        }
-    }
-
-    #[test]
-    fn fixed_list_subscript_kernel_follows_sliced_children_and_parent_validity() {
-        let memory = MemoryBudget::new(1 << 20);
-        let execution = record_projection_execution(&memory);
-        for (scalar, winner) in [
-            (ScalarType::Utf8, Value::Utf8("é\0".into())),
-            (ScalarType::Binary, Value::Binary(vec![0, 255])),
-        ] {
-            for width in [0, 2] {
-                let element = LogicalType::Scalar(scalar.clone()).maybe();
-                let mut input = field(0, scalar.clone());
-                input.data_type = LogicalType::List { kind: ListKind::FixedSizeList(width), element: Box::new(element.clone()) }.maybe();
-                let schema = Schema::new(vec![input.clone()]).unwrap();
-                let field = Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap());
-                let DataType::FixedSizeList(child_field, _) = field.data_type() else { unreachable!() };
-                let children = if width == 0 { vec![] } else {
-                    vec![Value::Null, Value::Null, Value::Null, winner.clone(), winner.clone(), winner.clone(), winner.clone(), Value::Null]
-                };
-                let values = rtdb_columnar::copy_array(&element, &children).unwrap();
-                let array = FixedSizeListArray::try_new_with_length(
-                    Arc::clone(child_field), width, values, Some(vec![true, true, false, true].into()), 4,
-                ).unwrap().slice(1, 3);
-                let child = Arc::clone(array.values());
-                let columns = vec![Column::Arrow { array: Arc::new(array), field, logical: Some(input.data_type.clone()) }];
-                let batch = ColumnBatch::settled(columns, 3, memory.reserve(4096).unwrap()).unwrap();
-                let source = Arc::downgrade(batch.column_reservation(0));
-                let subscript = |index| Expr::Subscript {
-                    expr: Box::new(input.expression()),
-                    index: Box::new(Expr::binary(BinaryOp::Subtract, Expr::Literal(Value::I64(index)), Expr::Literal(Value::I64(1)))),
-                    data_type: element.clone(),
-                };
-                let select = |index| projection::list_subscript(&subscript(index), &element, &schema, &batch, &execution.projection_inputs()).unwrap().unwrap();
-                let (selected, charge) = select(2);
-                let (out_of_range, _out_of_range_charge) = select(3);
-                drop(batch);
-                assert_eq!(selected.value(0).unwrap(), if width == 0 { Value::Null } else { winner.clone() });
-                for row in [1, 2] { assert_eq!(selected.value(row).unwrap(), Value::Null); }
-                for row in 0..3 { assert_eq!(out_of_range.value(row).unwrap(), Value::Null); }
-                if width != 0 {
-                    let cell = selected.funded_arrow_cell(0, &charge).unwrap().unwrap();
-                    assert!(Arc::ptr_eq(cell.array, &child));
-                    assert_eq!(cell.row, 1);
-                    assert!(cell.owner.backing().iter().any(|owner| Arc::downgrade(owner).ptr_eq(&source)));
-                }
-                drop((selected, charge));
-                assert!(source.upgrade().is_none());
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn projection_cursor_rejects_logical_fixed_list_subscripts() {
-        let memory = MemoryBudget::new(1 << 20);
-        let element = LogicalType::Scalar(ScalarType::Utf8).maybe();
-        let mut input = field(0, ScalarType::Utf8);
-        input.data_type = LogicalType::List { kind: ListKind::FixedSizeList(2), element: Box::new(element.clone()) };
-        let field = Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap());
-        let value = Value::FixedSizeList(vec![Value::Utf8("a".into()), Value::Utf8("b".into())].into());
-        let array = rtdb_columnar::copy_array(&input.data_type, &[value]).unwrap();
-        let column = Column::Arrow { array, field, logical: Some(input.data_type.clone()) };
-        let batch = ColumnBatch::settled(vec![column], 1, memory.reserve(4096).unwrap()).unwrap();
-        let expression = Expr::Subscript {
-            expr: Box::new(input.expression()), index: Box::new(Expr::Literal(Value::I64(0))), data_type: element,
-        };
-        let schema = Schema::new(vec![input]).unwrap();
-        let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
-        let error = cursor.next_batch().await.err().expect("Expected the nth type check to reject a fixed-size list");
-        assert_eq!(error.code, "xtdb.expression/function-type-mismatch");
-    }
-
-    #[tokio::test]
-    async fn literal_string_to_array_writes_tokens_with_the_checked_run_layouts() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let args = vec![input.expression(), Expr::Literal(Value::Utf8("🪢".into()))];
-        let name = "string_to_array";
-        let expression = Expr::Call {
-            name: name.into(),
-            return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(),
-            args,
-        };
-        let list = |tokens: &[&str]| Value::list(tokens.iter().map(|text| Value::Utf8((*text).into())).collect());
-        let texts = [Some("🪢é\0🪢🪢"), Some("plain"), None, Some(""), Some(""), Some("🪢")];
-        let expected = [list(&["", "é\0", "", ""]), list(&["plain"]), Value::Null, list(&[]), list(&[]), list(&["", ""])];
-        for rows in [0..2, 2..3, 3..5, 0..texts.len()] {
-            let array = Arc::new(StringArray::from_iter(texts[rows.clone()].iter().copied()));
-            let field = Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap());
-            let columns = vec![Column::Arrow { array, field, logical: Some(input.data_type.clone()) }];
-            let batch = ColumnBatch::settled(columns, rows.len(), memory.reserve(0).unwrap()).unwrap();
-            let mut cursor = record_projection_cursor(batch, schema.clone(), vec![expression.clone()], &memory);
-            cursor.scalar_fallbacks = Some(0);
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            assert_eq!(cursor.scalar_fallbacks, Some(0));
-            let expected = &expected[rows];
-            let (checked, _owner) = pack_evaluated_column(expected, &memory).unwrap();
-            for (row, value) in expected.iter().enumerate() {
-                let result = &page.columns[0];
-                assert_eq!(&result.value(row).unwrap(), value);
-                let (_, result_field, result_ty, _) = result.arrow_cell(row).unwrap().unwrap();
-                let (_, checked_field, checked_ty, _) = checked.arrow_cell(row).unwrap().unwrap();
-                assert_eq!((result_field, result_ty), (checked_field, checked_ty));
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_bound_binary_list_subscript_keeps_the_selected_argument_child_charge() {
-        use arrow_array::RecordBatch;
-
-        for fixed in [false, true] {
-            let memory = MemoryBudget::new(1 << 22);
-            let ty = LogicalType::List {
-                kind: if fixed { ListKind::FixedSizeList(2) } else { ListKind::List },
-                element: Box::new(LogicalType::Scalar(ScalarType::Binary)),
-            };
-            let field = rtdb_columnar::to_field("arg", &ty).unwrap();
-            let first = Value::Binary(vec![128]);
-            let second = Value::Binary(vec![255, 0]);
-            let values = if fixed {
-                [Value::FixedSizeList(vec![first.clone(), first.clone()].into()), Value::FixedSizeList(vec![first, second.clone()].into())]
-            } else {
-                [Value::list(vec![Value::Binary(vec![])]), Value::list(vec![first, second.clone()])]
-            };
-            let array = rtdb_columnar::copy_array(&ty, &values).unwrap();
-            let source = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![field])), vec![array]).unwrap();
-            let backing = memory.reserve(source.get_array_memory_size()).unwrap();
-            let schema_owner = memory.reserve(4096).unwrap();
-            let source_schema_charge = Arc::downgrade(&schema_owner);
-            let source = rtdb_columnar::OwnedBatch::with_reservation(source, backing).unwrap().with_schema_reservation(schema_owner);
-            let array = source.batch().column(0);
-            let child = if fixed {
-                Arc::clone(array.as_any().downcast_ref::<FixedSizeListArray>().unwrap().values())
-            } else {
-                Arc::clone(array.as_any().downcast_ref::<ListArray>().unwrap().values())
-            };
-            let charge = Arc::downgrade(source.reservation());
-            let result_type = LogicalType::Scalar(ScalarType::Binary).maybe();
-            let expression = Expr::Subscript {
-                expr: Box::new(Expr::Parameter { index: 0, data_type: ty.clone() }),
-                index: Box::new(Expr::Literal(Value::I64(1))),
-                data_type: result_type.clone(),
-            };
-            let batch = ColumnBatch::settled(vec![], 2, memory.reserve(4096).unwrap()).unwrap();
-            let parameters = Arc::new(rtdb_query_functions::parameters::BoundParameters::from_arrow(source, 1, vec![ty], &memory).unwrap());
-            let schema = Schema::default();
-            let (selected, owner) = if fixed {
-                let mut execution = record_projection_execution(&memory);
-                execution.parameters = parameters;
-                projection::list_subscript(&expression, &result_type, &schema, &batch, &execution.projection_inputs()).unwrap().unwrap()
-            } else {
-                let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
-                cursor.execution.parameters = parameters;
-                let mut page = cursor.next_batch().await.unwrap().unwrap();
-                let owner = Arc::clone(page.column_reservation(0));
-                (page.columns.pop().unwrap(), owner)
-            };
-            for row in 0..2 {
-                assert_eq!(selected.value(row).unwrap(), second);
-                let cell = selected.funded_arrow_cell(row, &owner).unwrap().unwrap();
-                assert!(Arc::ptr_eq(cell.array, &child));
-                assert_eq!(cell.row, if fixed { 3 } else { 2 });
-                assert_eq!(cell.field.name(), "value");
-                assert!(cell.owner.bytes() >= cell.field.size());
-                assert!(cell.owner.backing().iter().any(|owner| Arc::downgrade(owner).ptr_eq(&charge)));
-            }
-            drop(child);
-            assert!(charge.upgrade().is_some());
-            assert!(source_schema_charge.upgrade().is_none());
-            drop((selected, owner));
-            assert!(charge.upgrade().is_none());
-        }
-    }
-
-    #[tokio::test]
-    async fn a_single_output_row_can_keep_a_bound_byte_run() {
-        use arrow_array::{BinaryArray, Int16Array, RecordBatch, RunArray, types::Int16Type};
-        use arrow_schema::Schema as ArrowSchema;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let ends = Int16Array::from(vec![1]);
-        let payload = &b"\0\xfe\xff"[..];
-        let values = BinaryArray::from(vec![payload]);
-        let run = RunArray::<Int16Type>::try_new(&ends, &values).unwrap();
-        let field = ArrowField::new("p", run.data_type().clone(), false);
-        let logical = rtdb_columnar::from_field(&field).unwrap();
-        let batch = RecordBatch::try_new(
-            Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(run)],
-        ).unwrap();
-        let source = rtdb_columnar::OwnedBatch::new(batch, &memory).unwrap();
-        let source_charge = Arc::downgrade(source.reservation());
-        let array = Arc::clone(source.batch().column(0));
-        let input = ColumnBatch::settled(vec![], 1, memory.reserve(4096).unwrap()).unwrap();
-        let target = rtdb_columnar::to_field("output", &logical).unwrap();
-        let expr = Expr::Parameter { index: 0, data_type: logical.clone() };
-        let mut cursor = record_projection_cursor(input, Schema::default(), vec![expr], &memory);
-        cursor.execution.parameters = Arc::new(
-            rtdb_query_functions::parameters::BoundParameters::from_arrow(source, 0, vec![logical.clone()], &memory).unwrap(),
-        );
-        cursor.scalar_fallbacks = Some(0);
-
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let cell = page.columns[0].funded_arrow_cell(0, page.column_reservation(0)).unwrap().unwrap();
-        assert!(Arc::ptr_eq(cell.array, &array));
-        assert!(Arc::ptr_eq(&conform(&page.columns[0], &logical, &target).unwrap(), &array));
-        assert_eq!(page.columns[0].value(0).unwrap(), Value::Binary(payload.to_vec()));
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-
-        drop((cursor, array));
-        assert!(source_charge.upgrade().is_some());
-        drop(page);
-        assert!(source_charge.upgrade().is_none());
-    }
-
-    #[tokio::test]
-    async fn binary_substring_uses_byte_offsets_and_reports_the_first_reached_limit_error() {
-        use arrow_array::BinaryArray;
-
-        let memory = MemoryBudget::new(1 << 22);
-        let input = field(0, ScalarType::Binary);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let batch = |values: &[Option<&[u8]>]| ColumnBatch::settled(vec![Column::Arrow {
-            array: Arc::new(BinaryArray::from_iter(values.iter().copied())),
-            field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-            logical: Some(input.data_type.clone()),
-        }], values.len(), memory.reserve(4096).unwrap()).unwrap();
-        let substring = |index: Expr, length: Option<Expr>| {
-            let args = [input.expression(), index].into_iter().chain(length).collect::<Vec<_>>();
-            let return_type = rtdb_plan::BuiltinFunction::Substring.signature_with_args(&args).unwrap();
-            Expr::Call { name: "substring".into(), args, return_type }
-        };
-        let int = |value| Expr::Literal(Value::I64(value));
-        let negative = |value| Expr::unary(UnaryOp::Negate, int(value));
-        let mut cursor = record_projection_cursor(batch(&[None, Some(&[255, 0, 97]), Some(&[])]), schema.clone(), vec![
-            substring(negative(1), Some(int(3))), substring(int((1i64 << 32) + 2), None),
-        ], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        for (column, expected) in page.columns.iter().zip([
-            [None, Some(&[255][..]), Some(&[][..])], [None, Some(&[0, 97][..]), Some(&[][..])],
-        ]) {
-            let Column::Arrow { array, .. } = column else { panic!("Expected packed bytes"); };
-            let values = array.as_any().downcast_ref::<BinaryArray>().unwrap();
-            assert_eq!(values.iter().collect::<Vec<_>>(), expected);
-        }
-        let expression = substring(int(2), Some(int(i64::from(i32::MAX))));
-        let mut cursor = record_projection_cursor(batch(&[None, Some(&[])]), schema.clone(), vec![expression.clone()], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(page.columns[0].value(0).unwrap(), Value::Null);
-        assert_eq!(page.columns[0].value(1).unwrap(), Value::Binary(vec![]));
-        let mut cursor = record_projection_cursor(batch(&[None, Some(&[]), Some(&[1, 2])]), schema.clone(), vec![expression], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap().message.as_deref(), Some("newLimit < 0"));
-        let expression = substring(int(1), Some(negative(1)));
-        let mut cursor = record_projection_cursor(batch(&[None]), schema.clone(), vec![expression.clone()], &memory);
-        assert_eq!(cursor.next_batch().await.unwrap().unwrap().columns[0].value(0).unwrap(), Value::Null);
-        let mut cursor = record_projection_cursor(batch(&[None, Some(&[])]), schema, vec![expression], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap().message.as_deref(), Some("Negative substring length"));
-    }
-
-    #[tokio::test]
-    async fn binary_trim_reads_signed_octets_and_checks_only_present_operands() {
-        use arrow_array::{BinaryArray, Int16Array};
-
-        let memory = MemoryBudget::new(1 << 20);
-        let schema =
-            Schema::new(vec![field(0, ScalarType::Binary), field(1, ScalarType::I16)]).unwrap();
-        let batch = |offset, len| {
-            let bytes = [
-                Some(&[0x80, 1, 0x80][..]),
-                None,
-                Some(&[0xff][..]),
-                Some(&[0x7f][..]),
-                Some(&[][..]),
-                Some(&[0][..]),
-            ];
-            let tokens = [Some(-128), Some(-129), None, Some(127), Some(128), Some(-129)];
-            let arrays: [ArrayRef; 2] = [
-                Arc::new(BinaryArray::from_iter(bytes.into_iter().skip(offset).take(len))),
-                Arc::new(Int16Array::from_iter(tokens.into_iter().skip(offset).take(len))),
-            ];
-            let columns = arrays
-                .into_iter()
-                .zip(schema.fields())
-                .map(|(array, field)| Column::Arrow {
-                    array,
-                    field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-                    logical: Some(field.data_type.clone()),
-                })
-                .collect();
-            ColumnBatch::settled(columns, len, memory.reserve(4096).unwrap()).unwrap()
-        };
-        let args = schema.fields().iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
-        let call = |name: &str| Expr::Call {
-            name: name.into(),
-            return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(),
-            args: args.clone(),
-        };
-        let expressions = vec![call("trim"), call("trim_leading"), call("trim_trailing")];
-        let mut cursor = record_projection_cursor(batch(0, 4), schema.clone(), expressions, &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        for (column, retained) in page.columns.iter().zip([&[1][..], &[1, 0x80], &[0x80, 1]]) {
-            let Column::Arrow { array, .. } = column else { panic!("Expected packed bytes"); };
-            let values = array.as_any().downcast_ref::<BinaryArray>().unwrap();
-            assert_eq!(values.iter().collect::<Vec<_>>(), [Some(retained), None, None, Some(&[])]);
-        }
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-
-        let mut cursor =
-            record_projection_cursor(batch(1, 2), schema.clone(), vec![call("trim")], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(matches!(&page.columns[0], Column::Arrow { array, .. } if array.data_type() == &DataType::Null));
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-
-        for (offset, message) in [(0, "Value out of range for byte: 128"), (5, "Value out of range for byte: -129")] {
-            let mut cursor = record_projection_cursor(batch(offset, 6 - offset), schema.clone(), vec![call("trim")], &memory);
-            let error = cursor.next_batch().await.err().unwrap();
-            assert_eq!(error.code, "xtdb.expression/illegal-argument-exception");
-            assert_eq!(error.message.as_deref(), Some(message));
-        }
-    }
-
-    #[tokio::test]
-    async fn binary_trim_preserves_reached_token_layout_errors_with_a_null_source() {
-        use arrow_array::{BinaryArray, Int16Array};
-
-        let memory = MemoryBudget::new(1 << 20);
-        let source = field(0, ScalarType::Binary);
-        let token = field(1, ScalarType::I16);
-        let schema = Schema::new(vec![source.clone(), token.clone()]).unwrap();
-        let source_field = rtdb_columnar::to_field(&source.name, &source.data_type).unwrap();
-        let token_field = ArrowField::new(&token.name, DataType::Int16, true).with_metadata(
-            [(rtdb_columnar::EXTENSION_NAME_KEY.into(), "unknown-token".into())].into(),
-        );
-        let columns = vec![
-            Column::Arrow {
-                array: Arc::new(BinaryArray::from_iter([None::<&[u8]>])),
-                field: Arc::new(source_field),
-                logical: Some(source.data_type.clone()),
-            },
-            Column::Arrow {
-                array: Arc::new(Int16Array::from(vec![1])),
-                field: Arc::new(token_field),
-                logical: None,
-            },
-        ];
-        let expected = columns[1].value(0).unwrap_err();
-        let batch = ColumnBatch::settled(columns, 1, memory.reserve(4096).unwrap()).unwrap();
-        let args = vec![source.expression(), token.expression()];
-        let expression = Expr::Call {
-            name: "trim".into(),
-            return_type: rtdb_plan::BuiltinFunction::Trim.signature_with_args(&args).unwrap(),
-            args,
-        };
-        let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
-        let error = cursor.next_batch().await.err().unwrap();
-        assert_eq!(error.code, expected.code);
-        assert_eq!(error.message, expected.message);
-    }
-
-    #[tokio::test]
-    async fn binary_substring_with_a_bound_signed_length_copies_only_the_reached_slice() {
-        use arrow_array::{BinaryArray, Int16Array, RecordBatch};
-
-        let memory = MemoryBudget::new(1 << 17);
-        let source_memory = MemoryBudget::new(1 << 23);
-        let input = field(0, ScalarType::Binary);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let field = rtdb_columnar::to_field(&input.name, &input.data_type).unwrap();
-        let bytes = vec![255u8; 1 << 20];
-        let source = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![field])),
-            vec![Arc::new(BinaryArray::from_vec(vec![bytes.as_slice()]))]).unwrap();
-        let batch = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(source, &source_memory).unwrap()).unwrap();
-        let length_type = LogicalType::Scalar(ScalarType::I16);
-        let parameter_field = rtdb_columnar::to_field("length", &length_type).unwrap();
-        let parameters = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![parameter_field])),
-            vec![Arc::new(Int16Array::from(vec![1, 2]))]).unwrap();
-        let parameters = rtdb_columnar::OwnedBatch::new(parameters, &memory).unwrap();
-        let args = vec![input.expression(), Expr::Literal(Value::I64(1)), Expr::Parameter { index: 0, data_type: length_type.clone() }];
-        let expr = Expr::Call { name: "substring".into(), return_type: rtdb_plan::BuiltinFunction::Substring.signature_with_args(&args).unwrap(), args };
-        let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
-        cursor.execution.parameters = Arc::new(rtdb_query_functions::parameters::BoundParameters::from_arrow(parameters, 1, vec![length_type], &memory).unwrap());
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(page.columns[0].value(0).unwrap(), Value::Binary(vec![255, 255]));
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-    }
-
-    #[tokio::test]
-    async fn binary_substring_reads_runtime_signed_columns_in_row_order() {
-        use arrow_array::BinaryArray;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::Binary), field(1, ScalarType::I64), field(2, ScalarType::I32)]).unwrap();
-        let batch = |len| {
-            let bytes = [None, Some(&[255, 0][..]), Some(&[255, 0]), Some(&[255, 0]), Some(&[255, 0]), Some(&[]), Some(&[255, 0]), Some(&[255, 0])];
-            let starts = [Some(1), None, Some(1), Some((1i64 << 32) + 2), Some(-1), Some(2), Some(2), Some(1)];
-            let lengths = [Some(-1), Some(-1), None, Some(1), Some(3), Some(i32::MAX), Some(i32::MAX), Some(-1)];
-            let arrays: [ArrayRef; 3] = [
-                Arc::new(BinaryArray::from_iter(bytes.into_iter().take(len))),
-                Arc::new(Int64Array::from_iter(starts.into_iter().take(len))),
-                Arc::new(Int32Array::from_iter(lengths.into_iter().take(len))),
-            ];
-            let columns = arrays.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
-                array,
-                field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-                logical: Some(field.data_type.clone()),
-            }).collect();
-            ColumnBatch::settled(columns, len, memory.reserve(4096).unwrap()).unwrap()
-        };
-        let args = schema.fields().iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
-        let expression = Expr::Call { name: "substring".into(), return_type: rtdb_plan::BuiltinFunction::Substring.signature_with_args(&args).unwrap(), args };
-        let mut cursor = record_projection_cursor(batch(6), schema.clone(), vec![expression.clone()], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected packed bytes"); };
-        let values = array.as_any().downcast_ref::<BinaryArray>().unwrap();
-        assert_eq!(values.iter().collect::<Vec<_>>(), [None, None, None, Some(&[0][..]), Some(&[255]), Some(&[])]);
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        let mut cursor = record_projection_cursor(batch(8), schema.clone(), vec![expression], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap().message.as_deref(), Some("newLimit < 0"));
-    }
-
-    #[tokio::test]
-    async fn entity_sort_key_projects_exact_handle_bytes_from_arrow_ids() {
-        use arrow_array::BinaryArray;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let ids = [
-            Value::Utf8("東京".into()), Value::Keyword(rtdb_value::id::Keyword::from_name(":ns/東京")),
-            Value::I8(i8::MIN), Value::I16(-1), Value::I32(0), Value::I64(i64::MAX),
-            Value::U8(u8::MAX), Value::Uuid([0xa5; 16]), Value::Null,
-        ];
-        let ty = LogicalType::from_legs(ids.iter().map(Value::logical_type));
-        let mut input = field(0, ScalarType::Utf8);
-        input.data_type = ty.clone();
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let array = rtdb_columnar::build_array(&ty, &ids).unwrap();
-        let field = Arc::new(rtdb_columnar::to_field(&input.name, &ty).unwrap());
-        let args = vec![input.expression()];
-        let name = "entity_sort_key";
-        let expression = Expr::call(name.into(), args).unwrap();
-        let null_row = ids.len() - 1;
-        let binary = LogicalType::Scalar(ScalarType::Binary);
-        let cases = [(0..ids.len(), binary.clone().maybe()), (0..null_row, binary), (null_row..ids.len(), LogicalType::Null)];
-        for (range, expected) in cases {
-            let column = Column::Arrow {
-                array: array.slice(range.start, range.len()), field: Arc::clone(&field), logical: Some(ty.clone()),
-            };
-            let batch = ColumnBatch::settled(vec![column], range.len(), memory.reserve(4096).unwrap()).unwrap();
-            let mut cursor = record_projection_cursor(batch, schema.clone(), vec![expression.clone()], &memory);
-            cursor.scalar_fallbacks = Some(0);
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            let Column::Arrow { array, field, .. } = &page.columns[0] else { panic!("Expected an Arrow result column"); };
-            assert_eq!(field.as_ref(), &rtdb_columnar::to_field("value", &expected).unwrap());
-            assert_eq!(cursor.scalar_fallbacks, Some(0));
-            if expected == LogicalType::Null {
-                assert_eq!(array.data_type(), &DataType::Null);
-                continue;
-            }
-            let handles = array.as_any().downcast_ref::<BinaryArray>().unwrap();
-            for (row, value) in ids[range].iter().enumerate() {
-                match value {
-                    Value::Null => assert!(handles.is_null(row)),
-                    Value::U8(_) => assert_eq!(handles.value(row), rtdb_value::id::EntityId::Integer(-1).handle_bytes().as_slice()),
-                    id => assert_eq!(handles.value(row), id.entity_id().unwrap().handle_bytes().as_slice()),
-                }
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn entity_sort_key_defers_invalid_id_and_uri_errors_in_row_order() {
-        use arrow_array::BinaryArray;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let mut input = field(0, ScalarType::Binary);
-        input.data_type = input.data_type.join(&LogicalType::Scalar(ScalarType::Uri));
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let args = vec![input.expression()];
-        let name = "entity_sort_key";
-        let expression = Expr::call(name.into(), args).unwrap();
-        let ty = LogicalType::Scalar(ScalarType::Uri);
-        let uri_field = Arc::new(rtdb_columnar::to_field("value", &ty).unwrap());
-        let uri_array = Arc::new(StringArray::from(vec!["bad uri"]));
-        let binary_field = Arc::new(ArrowField::new("value", DataType::Binary, true));
-        let binary_array = Arc::new(BinaryArray::from_iter([None, Some(&[4u8][..])]));
-        let uri_error = rtdb_columnar::read_value(&uri_field, uri_array.as_ref(), 0).unwrap_err();
-        let id_error = Value::Binary(vec![4]).entity_id().unwrap_err();
-        for (tail, expected) in [([(1, 0), (0, 1)], uri_error), ([(0, 1), (1, 0)], id_error)] {
-            let sources = vec![
-                Some((Arc::clone(&binary_array) as ArrayRef, Arc::clone(&binary_field), None, None)),
-                Some((Arc::clone(&uri_array) as ArrayRef, Arc::clone(&uri_field), None, None)),
-            ];
-            let column = Column::Selected(SelectedColumn::new(sources, Arc::new(vec![(0, 0), tail[0], tail[1]])));
-            let batch = ColumnBatch::settled(vec![column], 3, memory.reserve(4096).unwrap()).unwrap();
-            let mut cursor = record_projection_cursor(batch, schema.clone(), vec![expression.clone()], &memory);
-            let error = cursor.next_batch().await.err().unwrap();
-            assert_eq!(error.code, expected.code);
-            assert_eq!(error.message, expected.message);
-        }
-    }
-
-    #[tokio::test]
-    async fn keyword_components_keep_empty_names_and_split_at_the_first_slash() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Keyword);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let names = [Some("solo"), Some("/"), Some("ns/名/more"), Some("ns/"), Some(":a/:b"), None];
-        let column = Column::Arrow {
-            array: Arc::new(StringArray::from_iter(names)),
-            field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-            logical: Some(input.data_type.clone()),
-        };
-        let batch = ColumnBatch::settled(vec![column], names.len(), memory.reserve(4096).unwrap()).unwrap();
-        let calls = ["namespace", "local_name"].map(|name| {
-            let args = vec![input.expression()];
-            Expr::call(name.into(), args).unwrap()
-        });
-        let mut cursor = record_projection_cursor(batch, schema, calls.to_vec(), &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        drop(cursor);
-        let expected = [
-            [None, Some(""), Some("ns"), Some("ns"), Some(":a"), None],
-            [Some("solo"), Some(""), Some("名/more"), Some(""), Some(":b"), None],
-        ];
-        for (index, expected) in expected.into_iter().enumerate() {
-            let Column::Arrow { array, field, .. } = &page.columns[index] else { panic!("Expected Arrow text"); };
-            assert!(field.is_nullable());
-            assert_eq!(array.as_any().downcast_ref::<StringArray>().unwrap().iter().collect::<Vec<_>>(), expected);
-            assert!(page.column_reservation(index).bytes() >= array.get_array_memory_size());
-        }
-        drop(page);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn uri_scheme_and_host_keep_spelling_and_validate_in_selected_order() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Uri);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let uris = [Some("1bad:x"), Some("HtTp://EXAMPLE.com/a%2Fb"), Some("//[fe80::1%eth0]/"),
-            Some("urn:example"), Some("//reg_name/path"), Some("http://example.com/%"), None];
-        let batch = |picks: &[(usize, usize)]| {
-            let array = Arc::new(StringArray::from_iter(uris));
-            let field = Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap());
-            let selected = SelectedColumn::new(vec![Some((array, field, Some(input.data_type.clone()), None)), None], Arc::new(picks.to_vec()));
-            ColumnBatch::settled(vec![Column::Selected(selected)], picks.len(), memory.reserve(4096).unwrap()).unwrap()
-        };
-        let [scheme, host] = ["uri_scheme", "uri_host"].map(|name| {
-            let args = vec![input.expression()];
-            Expr::call(name.into(), args).unwrap()
-        });
-        let selected = batch(&[(0, 2), (0, 1), (0, 3), (0, 4), (1, 0), (0, 6)]);
-        let mut cursor = record_projection_cursor(selected, schema.clone(), vec![scheme.clone(), host.clone()], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        for (column, expected) in page.columns.iter().zip([
-            [None, Some("HtTp"), Some("urn"), None, None, None],
-            [Some("[fe80::1%eth0]"), Some("EXAMPLE.com"), None, None, None, None],
-        ]) {
-            let Column::Arrow { array, .. } = column else { panic!("Expected Arrow text"); };
-            assert_eq!(array.as_any().downcast_ref::<StringArray>().unwrap().iter().collect::<Vec<_>>(), expected);
-        }
-        drop((page, cursor));
-
-        let mut cursor = record_projection_cursor(batch(&[(0, 4), (0, 6)]), schema.clone(), vec![scheme, host.clone()], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(page.columns.iter().all(|column| matches!(column, Column::Arrow { array, field, .. } if array.data_type() == &DataType::Null && field.is_nullable())));
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        drop((page, cursor));
-
-        for [first, second] in [[5, 0], [0, 5]] {
-            let mut cursor = record_projection_cursor(batch(&[(0, 1), (0, first), (0, second)]), schema.clone(), vec![host.clone()], &memory);
-            let expected = rtdb_value::uri::UriParts::parse(uris[first].unwrap()).unwrap_err();
-            let error = cursor.next_batch().await.err().unwrap();
-            assert_eq!(error.code, expected.code);
-            assert_eq!(error.message, expected.message);
-        }
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn tagged_casts_and_keyword_constructor_keep_spelling_and_observed_null_types() {
-        let memory = MemoryBudget::new(1 << 20);
-        let names = field(0, ScalarType::Utf8);
-        let uris = field(1, ScalarType::Utf8);
-        let schema = Schema::new(vec![names.clone(), uris.clone()]).unwrap();
-        let keyword = LogicalType::Scalar(ScalarType::Keyword);
-        let uri = LogicalType::Scalar(ScalarType::Uri);
-        let cast = |input: &Field, target| Expr::Cast {
-            expr: Box::new(input.expression()),
-            target,
-        };
-        let args = vec![names.expression()];
-        let expressions = vec![
-            cast(&names, CastTarget::fixed(keyword.clone())),
-            cast(
-                &names,
-                CastTarget::Checked {
-                    requested: keyword.clone(),
-                    target: Box::new(CastTarget::fixed(keyword)),
-                },
-            ),
-            Expr::Call {
-                name: "keyword".into(),
-                return_type: rtdb_plan::BuiltinFunction::Keyword.signature_with_args(&args).unwrap(),
-                args,
-            },
-            cast(&uris, CastTarget::fixed(uri)),
-        ];
-        let raw_uri = "HtTp://EXAMPLE.com/名%2fb";
-        for all_null in [false, true] {
-            let columns = [
-                [Some("::ns/名"), Some(":"), Some(""), Some("a b"), None],
-                [
-                    Some(raw_uri),
-                    Some(""),
-                    Some("urn:a"),
-                    Some("/relative"),
-                    None,
-                ],
-            ]
-            .into_iter()
-            .zip(schema.fields())
-            .map(|(cells, input)| {
-                let array = StringArray::from_iter(if all_null { [None; 5] } else { cells });
-                Column::Arrow {
-                    array: Arc::new(array),
-                    field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-                    logical: Some(input.data_type.clone()),
-                }
-            })
-            .collect();
-            let batch = ColumnBatch::settled(columns, 5, memory.reserve(4096).unwrap()).unwrap();
-            let mut cursor =
-                record_projection_cursor(batch, schema.clone(), expressions.clone(), &memory);
-            cursor.scalar_fallbacks = Some(0);
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            assert_eq!(cursor.scalar_fallbacks, Some(0));
-            drop(cursor);
-            for (index, (extension, expected)) in [
-                ("xt/clj-keyword", [":ns/名", "", "", "a b"]),
-                ("xt/clj-keyword", [":ns/名", "", "", "a b"]),
-                ("xt/clj-keyword", ["::ns/名", ":", "", "a b"]),
-                ("uri", [raw_uri, "", "urn:a", "/relative"]),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let column = &page.columns[index];
-                let Column::Arrow {
-                    array,
-                    field,
-                    logical,
-                } = column
-                else {
-                    panic!("Expected a tagged Arrow result");
-                };
-                if all_null {
-                    assert_eq!(array.data_type(), &DataType::Null);
-                    assert_eq!(logical.as_ref(), Some(&LogicalType::Null));
-                    assert!(field.metadata().is_empty());
-                } else {
-                    assert_eq!(array.data_type(), &DataType::Utf8);
-                    assert_eq!(
-                        field.metadata()[rtdb_columnar::EXTENSION_NAME_KEY],
-                        extension
-                    );
-                    for (row, text) in expected.into_iter().enumerate() {
-                        let expected = if extension == "uri" {
-                            Value::Uri(text.into())
-                        } else {
-                            Value::Keyword(rtdb_value::id::Keyword::from_name(text))
-                        };
-                        assert_eq!(column.value(row).unwrap(), expected);
-                    }
-                }
-                assert!(field.is_nullable());
-                assert_eq!(column.value(4).unwrap(), Value::Null);
-                assert!(page.column_reservation(index).bytes() >= array.get_array_memory_size());
-            }
-            drop(page);
-            assert_eq!(memory.used_bytes(), 0);
-        }
-    }
-
-    #[tokio::test]
-    async fn uri_cast_validates_reached_text_and_reports_the_first_invalid_spelling() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let cast = Expr::Cast {
-            expr: Box::new(input.expression()),
-            target: CastTarget::fixed(LogicalType::Scalar(ScalarType::Uri)),
-        };
-        let invalid = ["1bad:x", "http://example.com/%"];
-        for [first, second] in [invalid, [invalid[1], invalid[0]]] {
-            let cells = [Some("urn:valid"), None, Some(first), Some(second)];
-            let column = Column::Arrow {
-                array: Arc::new(StringArray::from_iter(cells)),
-                field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-                logical: Some(input.data_type.clone()),
-            };
-            let batch =
-                ColumnBatch::settled(vec![column], cells.len(), memory.reserve(4096).unwrap()).unwrap();
-            let mut cursor =
-                record_projection_cursor(batch, schema.clone(), vec![cast.clone()], &memory);
-            cursor.scalar_fallbacks = Some(0);
-            let expected = rtdb_value::uri::UriParts::parse(first).unwrap_err();
-            let error = cursor.next_batch().await.err().unwrap();
-            assert_eq!(error.code, expected.code);
-            assert_eq!(error.message, expected.message);
-            assert_eq!(cursor.scalar_fallbacks, Some(1));
-            drop(cursor);
-            assert_eq!(memory.used_bytes(), 0);
-        }
-    }
-
-    #[tokio::test]
-    async fn uri_cast_selects_a_bound_text_cell_and_publishes_its_own_funded_bytes() {
-        use arrow_array::RecordBatch;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let source = MemoryBudget::new(1 << 20);
-        let text = LogicalType::Scalar(ScalarType::Utf8);
-        let field = rtdb_columnar::to_field("input", &text).unwrap();
-        let selected = "HtTp://Example.com/é%2fb";
-        let cells = Arc::new(StringArray::from(vec!["invalid URI", selected]));
-        let batch = RecordBatch::try_new(
-            Arc::new(arrow_schema::Schema::new(vec![field])),
-            vec![cells],
-        )
-        .unwrap();
-        let binding = rtdb_columnar::OwnedBatch::new(batch, &source).unwrap();
-        let expression = Expr::Cast {
-            expr: Box::new(Expr::Parameter {
-                index: 0,
-                data_type: text.clone(),
-            }),
-            target: CastTarget::fixed(LogicalType::Scalar(ScalarType::Uri)),
-        };
-        let batch = ColumnBatch::settled(vec![], 2, memory.reserve(4096).unwrap()).unwrap();
-        let mut cursor = record_projection_cursor(batch, Schema::default(), vec![expression], &memory);
-        cursor.execution.parameters = Arc::new(
-            rtdb_query_functions::parameters::BoundParameters::from_arrow(binding, 1, vec![text], &memory).unwrap(),
-        );
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        drop(cursor);
-        assert_eq!(source.used_bytes(), 0);
-        let Column::Arrow { array, field, .. } = &page.columns[0] else {
-            panic!("Expected an Arrow URI");
-        };
-        assert!(!field.is_nullable());
-        assert_eq!(field.metadata()[rtdb_columnar::EXTENSION_NAME_KEY], "uri");
-        assert_eq!(
-            array
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .unwrap()
-                .iter()
-                .collect::<Vec<_>>(),
-            [Some(selected); 2]
-        );
-        assert!(page.column_reservation(0).bytes() >= array.get_array_memory_size());
-        drop(page);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn native_text_projections_write_borrowed_spans_with_observed_nulls() {
-        let memory = MemoryBudget::new(1 << 22);
-        let schema = Schema::new(vec![
-            field(0, ScalarType::Utf8), field(1, ScalarType::Utf8), field(2, ScalarType::I64),
-        ]).unwrap();
-        let columns: [ArrayRef; 3] = [
-            Arc::new(StringArray::from(vec![Some("🦀é🦀"), Some("ababa"), None, Some(""), Some(" e\u{301} ")])),
-            Arc::new(StringArray::from(vec!["🦀", "a", "invalid", "é", " "])),
-            Arc::new(Int64Array::from(vec![Some((1i64 << 32) + 2), Some(2), Some(0), Some(0), None])),
-        ];
-        let columns = columns.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
-            array,
-            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        let batch = ColumnBatch::settled(columns, 5, memory.reserve(4096).unwrap()).unwrap();
-        let source = schema.fields()[0].expression();
-        let token = schema.fields()[1].expression();
-        let length = schema.fields()[2].expression();
-        let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
-        let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
-        };
-        let start = Expr::Literal(Value::I64((1i64 << 32) + 2));
-        let default_length = call("default_overlay_length", vec![token.clone()]);
-        let sql_concat_part = |expr| Expr::Coalesce(vec![call("str", vec![expr]), literal("")]);
-        let expressions = vec![
-            call("overlay", vec![source.clone(), token.clone(), start.clone(), length]),
-            call("overlay", vec![source.clone(), token.clone(), start, default_length]),
-            call("trim", vec![source.clone(), token.clone()]),
-            call("trim_leading", vec![source.clone(), token.clone()]),
-            call("trim_trailing", vec![source.clone(), token.clone()]),
-            call("replace", vec![source.clone(), literal("aba"), literal("β")]),
-            call("reverse", vec![source.clone()]),
-            call("str", vec![source.clone(), token.clone()]),
-            sql_concat_part(source.clone()),
-            call("concat", vec![sql_concat_part(source), sql_concat_part(token)]),
-        ];
-        let mut cursor = record_projection_cursor(batch, schema, expressions, &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let expected = [
-            [Some("🦀🦀"), Some("aaba"), None, Some("é"), None],
-            [Some("🦀🦀🦀"), Some("aaaba"), None, Some("é"), Some("  \u{301} ")],
-            [Some("é🦀"), Some("bab"), None, Some(""), Some("e\u{301}")],
-            [Some("é🦀"), Some("baba"), None, Some(""), Some("e\u{301} ")],
-            [Some("🦀é🦀"), Some("abab"), None, Some(""), Some(" e\u{301}")],
-            [Some("🦀é🦀"), Some("βba"), None, Some(""), Some(" e\u{301} ")],
-            [Some("🦀é🦀"), Some("ababa"), None, Some(""), Some(" \u{301}e ")],
-            [Some("🦀é🦀🦀"), Some("ababaa"), Some("invalid"), Some("é"), Some(" e\u{301}  ")],
-            [Some("🦀é🦀"), Some("ababa"), Some(""), Some(""), Some(" e\u{301} ")],
-            [Some("🦀é🦀🦀"), Some("ababaa"), Some("invalid"), Some("é"), Some(" e\u{301}  ")],
-        ];
-        assert_eq!(page.columns.len(), expected.len());
-        for (column, expected) in page.columns.iter().zip(expected) {
-            let Column::Arrow { array, field, .. } = column else { panic!("Expected packed text"); };
-            let values = array.as_any().downcast_ref::<StringArray>().unwrap();
-            assert_eq!(values.iter().collect::<Vec<_>>(), expected);
-            assert_eq!(field.is_nullable(), expected.iter().any(Option::is_none));
-        }
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        drop((page, cursor));
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn sql_concat_and_str_render_integer_and_boolean_cells_into_arrow_text() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![
-            field(0, ScalarType::Utf8), field(1, ScalarType::I64), field(2, ScalarType::Bool), field(3, ScalarType::I32),
-        ]).unwrap();
-        let columns: [ArrayRef; 4] = [
-            Arc::new(StringArray::from(vec![Some("a"), None, Some(""), Some("é")])),
-            Arc::new(Int64Array::from(vec![Some(i64::MIN), Some(-7), None, Some(42)])),
-            Arc::new(BooleanArray::from(vec![Some(true), Some(false), Some(true), None])),
-            Arc::new(Int32Array::from(vec![Some(i32::MIN), None, Some(0), Some(i32::MAX)])),
-        ];
-        let columns = columns.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
-            array,
-            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        let batch = ColumnBatch::settled(columns, 4, memory.reserve(4096).unwrap()).unwrap();
-        let [text, int, boolean, narrow] = [0, 1, 2, 3].map(|index| schema.fields()[index].expression());
-        let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
-        };
-        let sql_concat_part = |expr| Expr::Coalesce(vec![call("str", vec![expr]), Expr::Literal(Value::Utf8(String::new()))]);
-        let expressions = vec![
-            call("concat", vec![
-                sql_concat_part(Expr::Literal(Value::Utf8("cpu_".into()))), sql_concat_part(int.clone()), sql_concat_part(text.clone()),
-            ]),
-            call("concat", vec![
-                sql_concat_part(text), sql_concat_part(int.clone()), sql_concat_part(boolean.clone()),
-                sql_concat_part(Expr::Literal(Value::Null)), sql_concat_part(narrow),
-                sql_concat_part(Expr::Literal(Value::Bool(false))), sql_concat_part(Expr::Literal(Value::I64(-1))),
-            ]),
-            call("str", vec![int.clone()]),
-            call("str", vec![boolean]),
-            sql_concat_part(int),
-        ];
-        let mut cursor = record_projection_cursor(batch, schema, expressions, &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let min = i64::MIN.to_string();
-        let expected = [
-            [format!("cpu_{min}a"), "cpu_-7".into(), "cpu_".into(), "cpu_42é".into()],
-            [format!("a{min}true{}false-1", i32::MIN), "-7falsefalse-1".into(), "true0false-1".into(), format!("é42{}false-1", i32::MAX)],
-            [min.clone(), "-7".into(), String::new(), "42".into()],
-            ["true".into(), "false".into(), "true".into(), String::new()],
-            [min, "-7".into(), String::new(), "42".into()],
-        ];
-        assert_eq!(page.columns.len(), expected.len());
-        for (column, expected) in page.columns.iter().zip(expected) {
-            let Column::Arrow { array, field, .. } = column else { panic!("Expected packed text"); };
-            let values = array.as_any().downcast_ref::<StringArray>().unwrap();
-            assert_eq!(values.iter().collect::<Vec<_>>(), expected.iter().map(|text| Some(text.as_str())).collect::<Vec<_>>());
-            assert!(!field.is_nullable());
-        }
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        drop((page, cursor));
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn integer_and_boolean_casts_to_text_write_the_scalar_spelling_into_arrow() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![
-            field(0, ScalarType::I64), field(1, ScalarType::I32), field(2, ScalarType::Bool),
-        ]).unwrap();
-        let columns: [ArrayRef; 3] = [
-            Arc::new(Int64Array::from(vec![Some(i64::MIN), Some(-1), None, Some(i64::MAX), Some(0)])),
-            Arc::new(Int32Array::from(vec![Some(i32::MIN), None, Some(-40), Some(7), Some(i32::MAX)])),
-            Arc::new(BooleanArray::from(vec![Some(true), Some(false), None, Some(true), Some(false)])),
-        ];
-        let columns = columns.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
-            array,
-            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        let batch = ColumnBatch::settled(columns, 5, memory.reserve(4096).unwrap()).unwrap();
-        let text = LogicalType::Scalar(ScalarType::Utf8);
-        let expressions = schema.fields().iter().map(|input| Expr::Cast {
-            expr: Box::new(input.expression()),
-            target: CastTarget::fixed(text.clone()),
-        }).collect::<Vec<_>>();
-        let mut cursor = record_projection_cursor(batch, schema, expressions, &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        drop(cursor);
-        let inputs = [
-            [Value::I64(i64::MIN), Value::I64(-1), Value::Null, Value::I64(i64::MAX), Value::I64(0)],
-            [Value::I32(i32::MIN), Value::Null, Value::I32(-40), Value::I32(7), Value::I32(i32::MAX)],
-            [Value::Bool(true), Value::Bool(false), Value::Null, Value::Bool(true), Value::Bool(false)],
-        ];
-        for (index, inputs) in inputs.into_iter().enumerate() {
-            let column = &page.columns[index];
-            let Column::Arrow { array, field, .. } = column else { panic!("Expected packed text"); };
-            assert_eq!(array.data_type(), &DataType::Utf8);
-            assert!(field.is_nullable());
-            for (row, input) in inputs.iter().enumerate() {
-                assert_eq!(column.value(row).unwrap(), rtdb_expr::cast(input, &text, "UTC").unwrap());
-            }
-            assert!(page.column_reservation(index).bytes() >= array.get_array_memory_size());
-        }
-        assert_eq!(page.columns[0].value(0).unwrap(), Value::Utf8("-9223372036854775808".into()));
-        drop(page);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn concatenation_renders_integer_and_boolean_text_casts_into_arrow_as_the_evaluator_does() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![
-            field(0, ScalarType::Utf8), field(1, ScalarType::I64), field(2, ScalarType::Bool), field(3, ScalarType::I32),
-        ]).unwrap();
-        let columns: [ArrayRef; 4] = [
-            Arc::new(StringArray::from(vec![Some("a"), None, Some(""), Some("é")])),
-            Arc::new(Int64Array::from(vec![Some(i64::MIN), Some(-7), None, Some(42)])),
-            Arc::new(BooleanArray::from(vec![Some(true), None, Some(false), Some(true)])),
-            Arc::new(Int32Array::from(vec![Some(i32::MIN), Some(0), Some(5), None])),
-        ];
-        let columns = columns.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
-            array,
-            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        let batch = ColumnBatch::settled(columns, 4, memory.reserve(4096).unwrap()).unwrap();
-        let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
-        let [text, int, boolean, narrow] = [0, 1, 2, 3].map(|index| schema.fields()[index].expression());
-        let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
-        let cast = |expr| Expr::Cast { expr: Box::new(expr), target: CastTarget::fixed(LogicalType::Scalar(ScalarType::Utf8)) };
-        let concat = |left, right| Expr::binary(BinaryOp::Concat, left, right);
-        let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
-        };
-        let sql_concat_part = |expr| Expr::Coalesce(vec![call("str", vec![expr]), literal("")]);
-        let expressions = vec![
-            concat(literal("cpu_"), cast(int.clone())),
-            concat(concat(concat(cast(int.clone()), literal("-")), text.clone()), cast(boolean.clone())),
-            call("concat", vec![
-                sql_concat_part(literal("a")), sql_concat_part(cast(boolean)), sql_concat_part(cast(narrow)),
-            ]),
-            concat(text.clone(), cast(text)),
-            concat(cast(int), Expr::Literal(Value::Null)),
-        ];
-        let mut cursor = record_projection_cursor(batch, schema.clone(), expressions.clone(), &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        drop(cursor);
-        let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-        let session = fixtures::test_session_env("UTC");
-        let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
-        let context = rtdb_expr::EvalContext::new(&statement);
-        for (index, expression) in expressions.iter().enumerate() {
-            for (row, values) in rows.iter().enumerate() {
-                let expected = rtdb_expr::evaluate_projection(expression, &schema, values, &context).unwrap();
-                assert_eq!(page.columns[index].value(row).unwrap(), expected, "{expression:?} on {values:?}");
-            }
-        }
-        let texts = |index: usize| {
-            let Column::Arrow { array, field, .. } = &page.columns[index] else { panic!("Expected packed text"); };
-            let values = array.as_any().downcast_ref::<StringArray>().expect("Expected Arrow text");
-            (field.is_nullable(), values.iter().map(|text| text.map(str::to_owned)).collect::<Vec<_>>())
-        };
-        let min = i64::MIN.to_string();
-        assert_eq!(texts(0), (true, vec![Some(format!("cpu_{min}")), Some("cpu_-7".into()), None, Some("cpu_42".into())]));
-        assert_eq!(texts(1), (true, vec![Some(format!("{min}-atrue")), None, None, Some("42-étrue".into())]));
-        assert_eq!(texts(2), (false, vec![Some(format!("atrue{}", i32::MIN)), Some("a0".into()), Some("afalse5".into()), Some("atrue".into())]));
-        assert_eq!(texts(3), (true, vec![Some("aa".into()), None, Some(String::new()), Some("éé".into())]));
-        let Column::Arrow { array, field, .. } = &page.columns[4] else { panic!("Expected an Arrow Null page"); };
-        assert_eq!((array.data_type(), field.is_nullable()), (&DataType::Null, true));
-        drop((context, session));
-        drop((page, rows, scope));
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn concatenation_binds_computed_text_operands_from_their_arrow_writers_as_the_evaluator_does() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::Utf8), field(1, ScalarType::Utf8), field(2, ScalarType::Utf8)]).unwrap();
-        let columns: [ArrayRef; 3] = [
-            Arc::new(StringArray::from(vec![Some("Ab"), None, Some("Q"), Some("x")])),
-            Arc::new(StringArray::from(vec![Some("c"), Some("d"), None, Some("")])),
-            Arc::new(StringArray::from(vec![Some("  p "), Some("q"), None, Some(" ")])),
-        ];
-        let columns = columns.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
-            array,
-            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        let batch = ColumnBatch::settled(columns, 4, memory.reserve(4096).unwrap()).unwrap();
-        let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
-        let [a, b, x] = [0, 1, 2].map(|index| schema.fields()[index].expression());
-        let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
-        let concat = |left, right| Expr::binary(BinaryOp::Concat, left, right);
-        let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
-        };
-        let sql_concat_part = |expr| Expr::Coalesce(vec![call("str", vec![expr]), literal("")]);
-        let expressions = vec![
-            concat(concat(call("upper", vec![a.clone()]), literal("-")), b.clone()),
-            call("concat", vec![sql_concat_part(call("lower", vec![a.clone()])), sql_concat_part(b.clone())]),
-            concat(call("trim", vec![x.clone()]), literal("y")),
-            call("concat", vec![
-                sql_concat_part(concat(call("upper", vec![a.clone()]), b)), sql_concat_part(call("trim", vec![x])),
-            ]),
-            concat(call("upper", vec![a]), Expr::Literal(Value::Null)),
-        ];
-        let mut cursor = record_projection_cursor(batch, schema.clone(), expressions.clone(), &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        drop(cursor);
-        let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-        let session = fixtures::test_session_env("UTC");
-        let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
-        let context = rtdb_expr::EvalContext::new(&statement);
-        for (index, expression) in expressions.iter().enumerate() {
-            for (row, values) in rows.iter().enumerate() {
-                let expected = rtdb_expr::evaluate_projection(expression, &schema, values, &context).unwrap();
-                assert_eq!(page.columns[index].value(row).unwrap(), expected, "{expression:?} on {values:?}");
-            }
-        }
-        let texts = |index: usize| {
-            let Column::Arrow { array, field, .. } = &page.columns[index] else { panic!("Expected packed text"); };
-            let values = array.as_any().downcast_ref::<StringArray>().expect("Expected Arrow text");
-            (field.is_nullable(), values.iter().map(|text| text.map(str::to_owned)).collect::<Vec<_>>())
-        };
-        let owned = |values: [Option<&str>; 4]| values.map(|text| text.map(str::to_owned)).to_vec();
-        assert_eq!(texts(0), (true, owned([Some("AB-c"), None, None, Some("X-")])));
-        assert_eq!(texts(1), (false, owned([Some("abc"), Some("d"), Some("q"), Some("x")])));
-        assert_eq!(texts(2), (true, owned([Some("py"), Some("qy"), None, Some("y")])));
-        assert_eq!(texts(3), (false, owned([Some("ABcp"), Some("q"), Some(""), Some("X")])));
-        let Column::Arrow { array, field, .. } = &page.columns[4] else { panic!("Expected an Arrow Null page"); };
-        assert_eq!((array.data_type(), field.is_nullable()), (&DataType::Null, true));
-        drop(context);
-        drop((page, rows, scope));
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn concatenation_leaves_a_computed_operand_error_after_a_null_operand_unraised() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::Utf8), field(1, ScalarType::I64)]).unwrap();
-        let columns: [ArrayRef; 2] = [Arc::new(StringArray::from(vec![Some("a"), None])), Arc::new(Int64Array::from(vec![1, 0]))];
-        let columns = columns.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
-            array,
-            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        let batch = ColumnBatch::settled(columns, 2, memory.reserve(4096).unwrap()).unwrap();
-        let divide = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), schema.fields()[1].expression());
-        let as_text = Expr::Cast { expr: Box::new(divide), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)) };
-        let upper = Expr::Call {
-            name: "upper".into(), return_type: rtdb_plan::BuiltinFunction::Upper.signature_with_args(std::slice::from_ref(&as_text)).unwrap(), args: vec![as_text],
-        };
-        let expression = Expr::binary(BinaryOp::Concat, schema.fields()[0].expression(), upper);
-        let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!([0, 1].map(|row| page.columns[0].value(row).unwrap()), [Value::Utf8("a1".into()), Value::Null]);
-        drop((cursor, page));
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn text_casts_to_signed_integers_parse_into_arrow_with_observed_nulls() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let batch = |cells: &[Option<&str>]| {
-            ColumnBatch::settled(vec![Column::Arrow {
-                array: Arc::new(StringArray::from_iter(cells.iter().copied())),
-                field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-                logical: Some(input.data_type.clone()),
-            }], cells.len(), memory.reserve(4096).unwrap()).unwrap()
-        };
-        let targets = [ScalarType::I64, ScalarType::I32, ScalarType::I16, ScalarType::I8];
-        let expressions = targets.iter().map(|target| Expr::Cast {
-            expr: Box::new(input.expression()),
-            target: CastTarget::fixed(LogicalType::Scalar(target.clone())),
-        }).collect::<Vec<_>>();
-        let cells = [Some("-128"), None, Some("42"), Some("0"), Some("127")];
-        let mut cursor = record_projection_cursor(batch(&cells), schema.clone(), expressions.clone(), &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        drop(cursor);
-        for (index, target) in targets.iter().enumerate() {
-            let column = &page.columns[index];
-            let Column::Arrow { array, field, logical } = column else { panic!("Expected a packed integer"); };
-            assert_eq!(field.data_type(), rtdb_columnar::to_field("value", &LogicalType::Scalar(target.clone())).unwrap().data_type());
-            assert_eq!(array.data_type(), field.data_type());
-            assert!(field.is_nullable());
-            assert_eq!(logical.as_ref(), Some(&LogicalType::Scalar(target.clone()).maybe()));
-            let target = LogicalType::Scalar(target.clone());
-            for (row, cell) in cells.iter().enumerate() {
-                let expected = match cell {
-                    Some(text) => rtdb_expr::cast(&Value::Utf8((*text).into()), &target, "UTC").unwrap(),
-                    None => Value::Null,
-                };
-                assert_eq!(column.value(row).unwrap(), expected);
-            }
-            assert!(page.column_reservation(index).bytes() >= array.get_array_memory_size());
-        }
-        drop(page);
-        assert_eq!(memory.used_bytes(), 0);
-
-        let mut cursor = record_projection_cursor(batch(&[None, None]), schema, expressions, &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        drop(cursor);
-        for column in &page.columns {
-            let Column::Arrow { array, logical, .. } = column else { panic!("Expected an all-null page"); };
-            assert_eq!(array.data_type(), &DataType::Null);
-            assert_eq!(logical.as_ref(), Some(&LogicalType::Null));
-        }
-        drop(page);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn text_casts_to_signed_integers_report_the_first_invalid_or_overflowing_row() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        for (target, first, second) in [
-            (ScalarType::I64, "12x", "9223372036854775808"),
-            (ScalarType::I64, "9223372036854775808", ""),
-            (ScalarType::I32, "2147483648", "x"),
-            (ScalarType::I8, "128", "not a number"),
-            (ScalarType::I16, "1.5", "40000"),
-        ] {
-            let cells = [Some("1"), None, Some(first), Some(second)];
-            let column = Column::Arrow {
-                array: Arc::new(StringArray::from_iter(cells)),
-                field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-                logical: Some(input.data_type.clone()),
-            };
-            let batch = ColumnBatch::settled(vec![column], cells.len(), memory.reserve(4096).unwrap()).unwrap();
-            let target = LogicalType::Scalar(target);
-            let cast = Expr::Cast { expr: Box::new(input.expression()), target: CastTarget::fixed(target.clone()) };
-            let mut cursor = record_projection_cursor(batch, schema.clone(), vec![cast], &memory);
-            cursor.scalar_fallbacks = Some(0);
-            let expected = rtdb_expr::cast(&Value::Utf8(first.into()), &target, "UTC").unwrap_err();
-            let error = cursor.next_batch().await.err().unwrap();
-            assert_eq!(error.code, expected.code);
-            assert_eq!(error.message, expected.message);
-            assert_eq!(cursor.scalar_fallbacks, Some(1));
-            drop(cursor);
-            assert_eq!(memory.used_bytes(), 0);
-        }
-    }
-
-    #[tokio::test]
-    async fn quote_ident_writes_keywords_and_escaped_quotes_from_plain_arrow_text() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let cells = [
-            Some("foo_1"), Some("_foo"), Some("select"), Some("Foo"), Some("東京"),
-            Some("a.\"b\"\""), Some(""), None,
-        ];
-        let field = Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap());
-        let batch = ColumnBatch::settled(vec![Column::Arrow {
-            array: Arc::new(StringArray::from_iter(cells)),
-            field,
-            logical: Some(input.data_type.clone()),
-        }], cells.len(), memory.reserve(4096).unwrap()).unwrap();
-        let args = vec![input.expression()];
-        let expr = Expr::Call {
-            name: "quote_ident".into(),
-            return_type: rtdb_plan::BuiltinFunction::QuoteIdent.signature_with_args(&args).unwrap(),
-            args,
-        };
-        let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let Column::Arrow { array, field, .. } = &page.columns[0] else { panic!("Expected packed identifiers"); };
-        assert!(field.is_nullable());
-        let actual = array.as_any().downcast_ref::<StringArray>().unwrap();
-        assert_eq!(actual.iter().collect::<Vec<_>>(), [
-            Some("foo_1"), Some("_foo"), Some("\"select\""), Some("\"Foo\""), Some("\"東京\""),
-            Some("\"a.\"\"b\"\"\"\"\""), Some("\"\""), None,
-        ]);
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        drop((page, cursor));
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn parse_ident_writes_ordered_arrow_parts_and_observed_nulls() {
-        use arrow_array::ListArray;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let batch = |cells: &[Option<&str>]| {
-            ColumnBatch::settled(vec![Column::Arrow {
-                array: Arc::new(StringArray::from_iter(cells.iter().copied())),
-                field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-                logical: Some(input.data_type.clone()),
-            }], cells.len(), memory.reserve(4096).unwrap()).unwrap()
-        };
-        let args = vec![input.expression()];
-        let expression = Expr::Call {
-            name: "parse_ident".into(),
-            return_type: rtdb_plan::BuiltinFunction::ParseIdent.signature_with_args(&args).unwrap(),
-            args,
-        };
-        let mut cursor = record_projection_cursor(
-            batch(&[Some("Foo.BAR_2"), None, Some("select"), Some("a\"b.Mixed")]),
-            schema.clone(), vec![expression.clone()], &memory,
-        );
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let Column::Arrow { array, field, .. } = &page.columns[0] else { panic!("Expected a packed list"); };
-        let DataType::List(child) = field.data_type() else { panic!("Expected a text list field"); };
-        assert!(field.is_nullable());
-        assert_eq!(child.data_type(), &DataType::Utf8);
-        assert!(!child.is_nullable());
-        let lists = array.as_any().downcast_ref::<ListArray>().unwrap();
-        let parts = lists.values().as_any().downcast_ref::<StringArray>().unwrap();
-        assert_eq!(lists.value_offsets(), &[0, 2, 2, 3, 5]);
-        assert!(lists.is_null(1));
-        assert_eq!(parts.iter().collect::<Vec<_>>(), [
-            Some("foo"), Some("bar_2"), Some("select"), Some("a\"b"), Some("mixed"),
-        ]);
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        assert!(page.column_reservation(0).bytes() >= owned_projection_bytes(&page.columns[0]).unwrap());
-        drop((page, cursor));
-        assert_eq!(memory.used_bytes(), 0);
-
-        let mut cursor = record_projection_cursor(batch(&[None]), schema, vec![expression], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(matches!(&page.columns[0], Column::Arrow { array, .. } if array.data_type() == &DataType::Null));
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-    }
-
-    #[tokio::test]
-    async fn parse_ident_keeps_quoted_unicode_and_first_reached_parse_errors() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let batch = |cells: &[Option<&str>]| {
-            ColumnBatch::settled(vec![Column::Arrow {
-                array: Arc::new(StringArray::from_iter(cells.iter().copied())),
-                field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-                logical: Some(input.data_type.clone()),
-            }], cells.len(), memory.reserve(4096).unwrap()).unwrap()
-        };
-        let args = vec![input.expression()];
-        let expression = Expr::Call {
-            name: "parse_ident".into(),
-            return_type: rtdb_plan::BuiltinFunction::ParseIdent.signature_with_args(&args).unwrap(),
-            args,
-        };
-        let mut cursor = record_projection_cursor(
-            batch(&[None, Some("\"MiX\".\"a\"\"b\".ABC"), Some("ΟΣ.名")]),
-            schema.clone(), vec![expression.clone()], &memory,
-        );
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let list = |parts: &[&str]| Value::list(parts.iter().map(|part| Value::Utf8((*part).into())).collect());
-        assert_eq!(page.columns[0].value(0).unwrap(), Value::Null);
-        assert_eq!(page.columns[0].value(1).unwrap(), list(&["MiX", "a\"b", "abc"]));
-        assert_eq!(page.columns[0].value(2).unwrap(), list(&["ος", "名"]));
-
-        let cases = [
-            (["a..b", "\"unterminated"], "xtdb.expression/zero-length-identifier"),
-            (["\"unterminated", "a..b"], "xtdb.expression/unterminated-quoted-identifier"),
-        ];
-        for ([first, second], code) in cases {
-            let mut cursor = record_projection_cursor(
-                batch(&[None, Some("ok.part"), Some(first), Some(second)]),
-                schema.clone(), vec![expression.clone()], &memory,
-            );
-            assert_eq!(cursor.next_batch().await.err().unwrap().code, code);
-        }
-    }
-
-    #[tokio::test]
-    async fn text_substring_reads_small_signed_controls_and_preserves_character_bounds() {
-        use arrow_array::{Int8Array, Int16Array};
-
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![
-            field(0, ScalarType::Utf8), field(1, ScalarType::I8), field(2, ScalarType::I16),
-        ]).unwrap();
-        let batch = |offset, len| {
-            let text = [Some("a🦀é"), Some("🦀éz"), None, Some("a🦀é"), Some("a🦀é"), Some("")];
-            let positions = [Some(2), Some(-1), Some(1), None, Some(2), Some(1)];
-            let lengths = [Some(2), Some(3), Some(-1), Some(-1), None, Some(-1)];
-            let arrays: [ArrayRef; 3] = [
-                Arc::new(StringArray::from_iter(text.into_iter().skip(offset).take(len))),
-                Arc::new(Int8Array::from_iter(positions.into_iter().skip(offset).take(len))),
-                Arc::new(Int16Array::from_iter(lengths.into_iter().skip(offset).take(len))),
-            ];
-            let columns = arrays.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
-                array,
-                field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-                logical: Some(field.data_type.clone()),
-            }).collect();
-            ColumnBatch::settled(columns, len, memory.reserve(4096).unwrap()).unwrap()
-        };
-        let source = schema.fields()[0].expression();
-        let position = schema.fields()[1].expression();
-        let length = schema.fields()[2].expression();
-        let substring = |args: Vec<Expr>| Expr::Call {
-            name: "substring".into(),
-            return_type: rtdb_plan::BuiltinFunction::Substring.signature_with_args(&args).unwrap(),
-            args,
-        };
-        let to_end = substring(vec![source.clone(), position.clone()]);
-        let limited = substring(vec![source.clone(), position, length.clone()]);
-        let wrapped = substring(vec![source, Expr::Literal(Value::I64((1 << 32) + 2)), length]);
-        let mut cursor = record_projection_cursor(
-            batch(0, 5), schema.clone(), vec![to_end, limited.clone()], &memory,
-        );
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let expected = [
-            [Some("🦀é"), Some("🦀éz"), None, None, Some("🦀é")],
-            [Some("🦀é"), Some("🦀"), None, None, None],
-        ];
-        for (column, expected) in page.columns.iter().zip(expected) {
-            let Column::Arrow { array, field, .. } = column else { panic!("Expected packed text"); };
-            assert_eq!(array.as_any().downcast_ref::<StringArray>().unwrap().iter().collect::<Vec<_>>(), expected);
-            assert!(field.is_nullable());
-        }
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-
-        let mut cursor = record_projection_cursor(batch(0, 1), schema.clone(), vec![wrapped], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        assert_eq!(cursor.next_batch().await.unwrap().unwrap().columns[0].value(0).unwrap(), Value::Utf8("🦀é".into()));
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-
-        let mut cursor = record_projection_cursor(batch(2, 3), schema.clone(), vec![limited.clone()], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(matches!(&page.columns[0], Column::Arrow { array, .. } if array.data_type() == &DataType::Null));
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-
-        let mut cursor = record_projection_cursor(batch(0, 6), schema, vec![limited], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap().message.as_deref(), Some("Negative substring length"));
-    }
-
-    #[tokio::test]
-    async fn native_text_projection_preserves_reached_errors_and_empty_replace() {
-        let memory = MemoryBudget::new(1 << 22);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let batch = |cells: Vec<Option<&str>>| {
-            let len = cells.len();
-            ColumnBatch::settled(vec![Column::Arrow {
-                array: Arc::new(StringArray::from(cells)),
-                field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-                logical: Some(input.data_type.clone()),
-            }], len, memory.reserve(4096).unwrap()).unwrap()
-        };
-        let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
-        let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
-        };
-        let trim = call("trim", vec![input.expression(), literal("")]);
-        let mut cursor = record_projection_cursor(batch(vec![None]), schema.clone(), vec![trim.clone()], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(matches!(&page.columns[0], Column::Arrow { array, .. } if array.data_type() == &DataType::Null));
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-
-        let overlay = call("overlay", vec![
-            input.expression(), literal("x"), Expr::Literal(Value::I64(1i64 << 32)), Expr::Literal(Value::I64(1)),
-        ]);
-        let mut cursor = record_projection_cursor(batch(vec![None, Some("🦀")]), schema.clone(), vec![trim, overlay.clone()], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/data-exception");
-        let mut cursor = record_projection_cursor(batch(vec![None, Some("🦀")]), schema.clone(), vec![overlay], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap().message.as_deref(), Some("Negative substring length"));
-
-        let replace = call("replace", vec![input.expression(), literal(""), literal("-")]);
-        let mut cursor = record_projection_cursor(batch(vec![Some("🦀")]), schema, vec![replace], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(page.columns[0].value(0).unwrap(), Value::Utf8("-?-?-".into()));
-        assert_eq!(cursor.scalar_fallbacks, Some(1));
-    }
-
-    #[tokio::test]
-    async fn native_text_projection_funds_the_output_within_the_query_grant() {
-        let memory = MemoryBudget::new(1 << 17);
-        let source_memory = MemoryBudget::new(1 << 22);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let batch = |value: &str| {
-            let column = Column::Arrow {
-                array: Arc::new(StringArray::from(vec![value])),
-                field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-                logical: Some(input.data_type.clone()),
-            };
-            ColumnBatch::settled(vec![column], 1, source_memory.reserve(1 << 19).unwrap()).unwrap()
-        };
-        let reverse = Expr::Call { name: "reverse".into(), args: vec![input.expression()], return_type: input.data_type.clone() };
-        let value = "a🦀".repeat(1 << 13);
-        let mut cursor = record_projection_cursor(batch(&value), schema.clone(), vec![reverse.clone()], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        assert_eq!(page.columns[0].value(0).unwrap(), Value::Utf8("🦀a".repeat(1 << 13)));
-        assert!(memory.used_bytes() >= value.len());
-        drop((page, cursor));
-        assert_eq!(memory.used_bytes(), 0);
-        assert_eq!(source_memory.used_bytes(), 0);
-
-        let mut cursor = record_projection_cursor(batch(&"a".repeat(1 << 18)), schema, vec![reverse], &memory);
-        assert!(cursor.next_batch().await.err().unwrap().is(rtdb_value::error::AnomalyKind::ResourceExhausted));
-        drop(cursor);
-        assert_eq!(memory.used_bytes(), 0);
-        assert_eq!(source_memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn binary_projections_write_reached_spans_and_observed_nulls() {
-        use arrow_array::BinaryArray;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::Binary), field(1, ScalarType::Binary), field(2, ScalarType::Binary)]).unwrap();
-        let inputs = [
-            [Some(&[255, 0, 255][..]), Some(&[255]), None, Some(&[]), Some(&[127])],
-            [Some(&[255, 7][..]), None, Some(&[1]), Some(&[]), Some(&[128])],
-            [Some(&[255, 0][..]), Some(&[255]), Some(&[]), Some(&[255]), None],
-        ];
-        let columns = inputs.into_iter().zip(schema.fields()).map(|(cells, field)| Column::Arrow {
-            array: Arc::new(BinaryArray::from_iter(cells)),
-            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        let batch = ColumnBatch::settled(columns, 5, memory.reserve(4096).unwrap()).unwrap();
-        let source = schema.fields()[0].expression();
-        let operand = schema.fields()[1].expression();
-        let token = schema.fields()[2].expression();
-        let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
-        };
-        let start = Expr::Literal(Value::I64((1i64 << 32) + 2));
-        let default_length = call("default_overlay_length", vec![operand.clone()]);
-        let expressions = vec![
-            Expr::binary(BinaryOp::Concat, source.clone(), operand.clone()),
-            call("overlay", vec![source.clone(), operand.clone(), start.clone(), Expr::Literal(Value::I64(1))]),
-            call("overlay", vec![source.clone(), operand.clone(), start, default_length]),
-            call("trim", vec![source.clone(), token.clone()]),
-            call("trim_leading", vec![source.clone(), token.clone()]),
-            call("trim_trailing", vec![source.clone(), token]),
-            call("nullif", vec![source.clone(), operand.clone()]),
-            call("least", vec![source.clone(), operand.clone()]),
-            call("greatest", vec![source.clone(), operand]),
-            call("nullif", vec![source.clone(), source]),
-        ];
-        let mut cursor = record_projection_cursor(batch, schema, expressions, &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let expected: [[Option<&[u8]>; 5]; 9] = [
-            [Some(&[255, 0, 255, 255, 7]), None, None, Some(&[]), Some(&[127, 128])],
-            [Some(&[255, 255, 7, 255]), None, None, Some(&[]), Some(&[127, 128])],
-            [Some(&[255, 255, 7]), None, None, Some(&[]), Some(&[127, 128])],
-            [Some(&[0]), Some(&[]), None, Some(&[]), None],
-            [Some(&[0, 255]), Some(&[]), None, Some(&[]), None],
-            [Some(&[255, 0]), Some(&[]), None, Some(&[]), None],
-            [Some(&[255, 0, 255]), Some(&[255]), None, None, Some(&[127])],
-            [Some(&[255, 0, 255]), None, None, Some(&[]), Some(&[127])],
-            [Some(&[255, 7]), None, None, Some(&[]), Some(&[128])],
-        ];
-        for (column, expected) in page.columns.iter().zip(expected) {
-            let Column::Arrow { array, .. } = column else { panic!("Expected packed bytes"); };
-            let values = array.as_any().downcast_ref::<BinaryArray>().unwrap();
-            assert_eq!(values.iter().collect::<Vec<_>>(), expected);
-        }
-        assert!(matches!(&page.columns[9], Column::Arrow { array, .. } if array.data_type() == &DataType::Null));
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-    }
-
-    #[tokio::test]
-    async fn binary_overlay_and_trim_errors_require_nonnull_operands() {
-        use arrow_array::BinaryArray;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Binary);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let batch = |len| ColumnBatch::settled(vec![Column::Arrow {
-            array: Arc::new(BinaryArray::from_iter([None, Some(&[255, 0][..])].into_iter().take(len))),
-            field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
-            logical: Some(input.data_type.clone()),
-        }], len, memory.reserve(4096).unwrap()).unwrap();
-        for (name, args, message) in [
-            ("overlay", vec![input.expression(), Expr::Literal(Value::Binary(vec![1])), Expr::Literal(Value::I64(1i64 << 32)), Expr::Literal(Value::I64(1))], "Negative substring length"),
-            ("trim", vec![input.expression(), Expr::Literal(Value::Binary(vec![]))], "Cannot trim with an empty binary value"),
-        ] {
-            let expression = Expr::call(name.into(), args).unwrap();
-            let mut cursor = record_projection_cursor(batch(1), schema.clone(), vec![expression.clone()], &memory);
-            cursor.scalar_fallbacks = Some(0);
-            assert_eq!(cursor.next_batch().await.unwrap().unwrap().columns[0].value(0).unwrap(), Value::Null);
-            assert_eq!(cursor.scalar_fallbacks, Some(0));
-            let mut cursor = record_projection_cursor(batch(2), schema.clone(), vec![expression], &memory);
-            assert_eq!(cursor.next_batch().await.err().unwrap().message.as_deref(), Some(message));
-        }
-    }
-
-    #[tokio::test]
-    async fn binary_null_shortcuts_skip_declined_right_operand_layouts() {
-        use arrow_array::BinaryArray;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::Binary), field(1, ScalarType::Binary)]).unwrap();
-        let [left, right] = [schema.fields()[0].expression(), schema.fields()[1].expression()];
-        let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
-        };
-        let expressions = vec![
-            Expr::binary(BinaryOp::Concat, left.clone(), right.clone()),
-            call("nullif", vec![left.clone(), right.clone()]),
-            call("greatest", vec![left, right]),
-        ];
-        let batch = |left: Option<&[u8]>| {
-            let field = &schema.fields()[0];
-            let columns = vec![Column::Arrow {
-                array: Arc::new(BinaryArray::from_iter([left])),
-                field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-                logical: Some(field.data_type.clone()),
-            }, Column::Values(vec![Value::Binary(vec![255])])];
-            ColumnBatch::settled(columns, 1, memory.reserve(4096).unwrap()).unwrap()
-        };
-        let mut cursor = record_projection_cursor(batch(None), schema.clone(), expressions.clone(), &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(page.columns.iter().all(|column| column.value(0).unwrap() == Value::Null));
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        let mut cursor = record_projection_cursor(batch(Some(&[1])), schema.clone(), expressions, &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let values = page.columns.iter().map(|column| column.value(0).unwrap()).collect::<Vec<_>>();
-        assert_eq!(values, [Value::Binary(vec![1, 255]), Value::Binary(vec![1]), Value::Binary(vec![255])]);
-        assert_eq!(cursor.scalar_fallbacks, Some(3));
-    }
-
-    #[tokio::test]
-    async fn binary_octet_functions_read_funded_bytes_under_a_smaller_projection_budget() {
-        use arrow_array::{BinaryArray, RecordBatch};
-
-        let memory = MemoryBudget::new(1 << 17);
-        let source_memory = MemoryBudget::new(1 << 23);
-        let schema = Schema::new(vec![field(0, ScalarType::Binary), field(1, ScalarType::Binary)]).unwrap();
-        let fields = schema.fields().iter().map(|field| rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()).collect::<Vec<_>>();
-        let mut large = vec![0u8; 1 << 20];
-        *large.last_mut().unwrap() = 255;
-        let needles = BinaryArray::from_iter([Some(&[255][..]), Some(&[][..]), Some(&[255][..]), None, Some(&[255][..])]);
-        let haystacks = BinaryArray::from_iter([Some(large.as_slice()), Some(&[1][..]), Some(&[1][..]), Some(&[1][..]), None]);
-        let record = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)),
-            vec![Arc::new(needles), Arc::new(haystacks)]).unwrap();
-        let batch = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(record, &source_memory).unwrap()).unwrap();
-        let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
-        };
-        let [needle, haystack] = [schema.fields()[0].expression(), schema.fields()[1].expression()];
-        let expressions = vec![call("octet_length", vec![haystack.clone()]), call("octet_position", vec![needle, haystack])];
-        let mut cursor = record_projection_cursor(batch, schema, expressions, &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        for (column, expected) in page.columns.iter().zip([
-            [Some(1 << 20), Some(1), Some(1), Some(1), None],
-            [Some(1 << 20), Some(1), Some(0), None, None],
-        ]) {
-            let Column::Arrow { array, .. } = column else { panic!("Expected Arrow Int32"); };
-            let values = array.as_any().downcast_ref::<Int32Array>().unwrap();
-            assert_eq!(values.iter().collect::<Vec<_>>(), expected);
-        }
-    }
-
-    #[tokio::test]
-    async fn scalar_length_over_a_computed_argument_writes_an_i32_column() {
-        let memory = MemoryBudget::new(1 << 22);
-        let len = 256;
-        let length = Expr::Call {
-            name: "octet_length".into(),
-            args: vec![Expr::Coalesce(vec![Expr::Literal(Value::Null), Expr::Literal(Value::Utf8("é😀".into()))])],
-            return_type: LogicalType::Scalar(ScalarType::I32),
-        };
-        assert!(matches!(ProjectionValues::new(&length, &length.data_type(), len, None).builder(), ProjectionCells::I32(_)));
-        let batch = ColumnBatch::settled(vec![], len, memory.reserve(0).unwrap()).unwrap();
-        let mut cursor = record_projection_cursor(batch, Schema::default(), vec![length], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let [Column::Arrow { array, .. }] = page.columns.as_slice() else { panic!("Expected an Arrow integer column"); };
-        let values = array.as_any().downcast_ref::<Int32Array>().unwrap();
-        assert!(values.iter().all(|value| value == Some(6)));
-    }
-
-    #[tokio::test]
-    async fn nullif_greatest_and_least_of_fixed_results_write_fixed_columns() {
-        let memory = MemoryBudget::new(1 << 22);
-        let len = 256;
-        let length = Expr::Call {
-            name: "length".into(),
-            args: vec![Expr::Coalesce(vec![Expr::Literal(Value::Null), Expr::Literal(Value::Utf8("é😀".into()))])],
-            return_type: LogicalType::Scalar(ScalarType::I32),
-        };
-        let call = |name: &str, args: Vec<Expr>| Expr::Call {
-            name: name.into(), return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(), args,
-        };
-        let expressions = vec![
-            call("nullif", vec![length.clone(), Expr::Literal(Value::I64(2))]),
-            call("nullif", vec![length, Expr::Literal(Value::I64(3))]),
-            call("greatest", vec![Expr::Literal(Value::I64(4)), Expr::Literal(Value::I64(9))]),
-            call("least", vec![Expr::Literal(Value::F64(0.5)), Expr::Literal(Value::F64(-1.5))]),
-        ];
-        assert!(matches!(ProjectionValues::new(&expressions[0], &expressions[0].data_type(), len, None).builder(), ProjectionCells::I32(_)));
-        assert!(matches!(ProjectionValues::new(&expressions[1], &expressions[1].data_type(), len, None).builder(), ProjectionCells::I32(_)));
-        assert!(matches!(ProjectionValues::new(&expressions[2], &expressions[2].data_type(), len, None).builder(), ProjectionCells::I64(_)));
-        assert!(matches!(ProjectionValues::new(&expressions[3], &expressions[3].data_type(), len, None).builder(), ProjectionCells::F64(_)));
-        let batch = ColumnBatch::settled(vec![], len, memory.reserve(0).unwrap()).unwrap();
-        let mut cursor = record_projection_cursor(batch, Schema::default(), expressions, &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        for (column, expected) in page.columns.iter().zip([Value::Null, Value::I32(2), Value::I64(9), Value::F64(-1.5)]) {
-            assert!((0..len).all(|row| column.value(row).unwrap() == expected), "{expected:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn text_position_distinguishes_character_and_byte_counts_for_reached_cells() {
-        let memory = MemoryBudget::new(1 << 22);
-        let schema = Schema::new(vec![field(0, ScalarType::Utf8), field(1, ScalarType::Utf8)]).unwrap();
-        let len = 256;
-        let batch = ColumnBatch::settled(
-            [
-                [Some("b"), Some(""), Some("missing"), None],
-                [Some("é😀b"), Some("é"), Some("x"), Some("b")],
-            ].into_iter().zip(schema.fields()).map(|(cells, field)| Column::Arrow {
-                array: Arc::new(StringArray::from_iter(cells.into_iter().cycle().take(len))),
-                field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-                logical: Some(field.data_type.clone()),
-            }).collect(),
-            len, memory.reserve(0).unwrap(),
-        ).unwrap();
-        let expressions = ["position", "octet_position"].map(|name| Expr::Call {
-            name: name.into(), args: schema.fields().iter().map(rtdb_plan::Field::expression).collect(),
-            return_type: LogicalType::Scalar(ScalarType::I32).maybe(),
-        });
-        assert!(expressions.iter().all(|expression| matches!(
-            ProjectionValues::new(expression, &expression.data_type(), len, None).builder(), ProjectionCells::I32(_)
-        )));
-        let mut cursor = record_projection_cursor(batch, schema, expressions.into(), &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        for (column, expected) in page.columns.iter().zip([[Some(3), Some(1), Some(0), None], [Some(7), Some(1), Some(0), None]]) {
-            let Column::Arrow { array, .. } = column else { panic!("Expected an Arrow integer column"); };
-            let actual = array.as_any().downcast_ref::<Int32Array>().unwrap();
-            assert!(actual.iter().enumerate().all(|(row, value)| value == expected[row % 4]));
-        }
-    }
-
-    #[tokio::test]
-    async fn coalesce_keeps_mixed_winners_from_an_identity_cast_by_position() {
-        let memory = MemoryBudget::new(1 << 20);
-        let text = field(0, ScalarType::Utf8);
-        let number = field(1, ScalarType::I64);
-        let schema = Schema::new(vec![text.clone(), number.clone()]).unwrap();
-        let columns = [
-            (Arc::new(StringArray::from(vec![Some("keep"), None, None])) as ArrayRef, &text),
-            (Arc::new(Int64Array::from(vec![Some(1), Some(2), None])) as ArrayRef, &number),
-        ].into_iter().map(|(array, field)| Column::Arrow {
-            array, field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        let batch = ColumnBatch::settled(columns, 3, memory.reserve(0).unwrap()).unwrap();
-        let expr = Expr::Coalesce(vec![
-            Expr::Cast { expr: Box::new(text.expression()), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)) },
-            number.expression(),
-            Expr::Literal(Value::Null),
-        ]);
-        let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(matches!(&page.columns[0], Column::Selected(_)));
-        let actual = (0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>();
-        assert_eq!(actual, [Value::Utf8("keep".into()), Value::I64(2), Value::Null]);
-    }
-
-    #[tokio::test]
-    async fn a_computed_record_concatenates_the_first_reached_utf8_cell() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new((0..3).map(|id| field(id, ScalarType::Utf8)).collect()).unwrap();
-        let columns = [
-            [Some("["), Some("["), Some("["), None],
-            [Some("é"), None, None, Some("skipped")],
-            [Some("shadowed"), Some("😀"), None, Some("shadowed")],
-        ].into_iter().zip(schema.fields()).map(|(values, field)| Column::Arrow {
-            array: Arc::new(StringArray::from_iter(values)),
-            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        let batch = ColumnBatch::settled(columns, 4, memory.reserve(0).unwrap()).unwrap();
-        let winner = Expr::Coalesce(schema.fields()[1..].iter().map(rtdb_plan::Field::expression).collect());
-        let concat = Expr::binary(BinaryOp::Concat, schema.fields()[0].expression(),
-            Expr::binary(BinaryOp::Concat, winner, Expr::Literal(Value::Utf8("]".into()))));
-        let expr = Expr::Struct(vec![("label".into(), concat)]);
-        let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected an Arrow record"); };
-        let record = array.as_any().downcast_ref::<StructArray>().unwrap();
-        let actual = record.column(0).as_any().downcast_ref::<StringArray>().unwrap();
-        assert_eq!(actual.iter().collect::<Vec<_>>(), [Some("[é]"), Some("[😀]"), None, None]);
-    }
-
-    #[tokio::test]
-    async fn single_field_record_keeps_funded_case_results_and_observed_nulls() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let expressions = ["upper", "lower"].map(|name| {
-            let args = vec![input.expression()];
-            let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
-            Expr::Struct(vec![("label".into(), Expr::Call { name: name.into(), args, return_type })])
-        });
-        for cells in [[Some("AbC-é"), Some("C")], [None, None]] {
-            let array = Arc::new(StringArray::from_iter(cells));
-            let field = Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap());
-            let columns = vec![Column::Arrow { array, field, logical: Some(input.data_type.clone()) }];
-            let batch = ColumnBatch::settled(columns, 2, memory.reserve(0).unwrap()).unwrap();
-            let mut cursor = record_projection_cursor(batch, schema.clone(), expressions.to_vec(), &memory);
-            cursor.scalar_fallbacks = Some(0);
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            assert_eq!(cursor.scalar_fallbacks, Some(0));
-            for (index, expected) in [["ABC-É", "C"], ["abc-é", "c"]].into_iter().enumerate() {
-                let Column::Arrow { array, .. } = &page.columns[index] else { panic!("Expected an Arrow record"); };
-                let record = array.as_any().downcast_ref::<StructArray>().unwrap();
-                let child = record.column(0);
-                assert_eq!(record.null_count(), 0);
-                assert_eq!(record.fields()[0].name(), "label");
-                assert_eq!(record.fields()[0].is_nullable(), cells[0].is_none());
-                assert_eq!(child.data_type(), if cells[0].is_some() { &DataType::Utf8 } else { &DataType::Null });
-                assert!(page.column_reservation(index).backing()[0].bytes() >= child.get_array_memory_size());
-                for (row, label) in expected.into_iter().enumerate() {
-                    let label = cells[row].map_or(Value::Null, |_| Value::Utf8(label.into()));
-                    assert_eq!(page.columns[index].value(row).unwrap(), Value::Struct(rtdb_value::ordered::StructFields::from([("label".into(), label)])));
-                }
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn single_field_record_keeps_funded_reverse_results_and_observed_nulls() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let args = vec![input.expression()];
-        let return_type = rtdb_plan::BuiltinFunction::Reverse.signature_with_args(&args).unwrap();
-        let expression = Expr::Struct(vec![("label".into(), Expr::Call { name: "reverse".into(), args, return_type })]);
-        for (cells, expected) in [
-            ([Some("a🦀e\u{301}"), None, Some("")], [Some("\u{301}e🦀a"), None, Some("")]),
-            ([None; 3], [None; 3]),
-        ] {
-            let array = Arc::new(StringArray::from_iter(cells));
-            let field = Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap());
-            let column = Column::Arrow { array, field, logical: Some(input.data_type.clone()) };
-            let batch = ColumnBatch::settled(vec![column], 3, memory.reserve(4096).unwrap()).unwrap();
-            let mut cursor = record_projection_cursor(batch, schema.clone(), vec![expression.clone()], &memory);
-            cursor.scalar_fallbacks = Some(0);
-            let page = cursor.next_batch().await.unwrap().unwrap();
-            assert_eq!(cursor.scalar_fallbacks, Some(0));
-            drop(cursor);
-
-            let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected an Arrow record"); };
-            let record = array.as_any().downcast_ref::<StructArray>().unwrap();
-            let child = record.column(0);
-            assert_eq!(record.null_count(), 0);
-            assert!(record.fields()[0].is_nullable());
-            assert_eq!(child.data_type(), if expected[0].is_some() { &DataType::Utf8 } else { &DataType::Null });
-            assert!(page.column_reservation(0).backing()[0].bytes() >= child.get_array_memory_size());
-            for (row, label) in expected.into_iter().enumerate() {
-                let label = label.map_or(Value::Null, |text| Value::Utf8(text.into()));
-                assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(rtdb_value::ordered::StructFields::from([("label".into(), label)])));
-            }
-            drop(page);
-            assert_eq!(memory.used_bytes(), 0);
-        }
-    }
-
-    #[tokio::test]
-    async fn record_with_reverse_and_multiple_fields_reports_the_first_reached_row_error() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::I64);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let int = |value| Expr::Literal(Value::I64(value));
-        let args = vec![Expr::Cast {
-            expr: Box::new(Expr::binary(BinaryOp::Divide, int(1), input.expression())),
-            target: CastTarget::fixed(LogicalType::Scalar(ScalarType::Utf8)),
-        }];
-        let return_type = rtdb_plan::BuiltinFunction::Reverse.signature_with_args(&args).unwrap();
-        let first = Expr::Call { name: "reverse".into(), args, return_type };
-        let second = Expr::Cast {
-            expr: Box::new(Expr::Literal(Value::Utf8("first row fails here".into()))),
-            target: CastTarget::fixed(LogicalType::Scalar(ScalarType::I64)),
-        };
-        let expression = Expr::Struct(vec![("label".into(), first), ("number".into(), second)]);
-        let column = arrow(Arc::new(Int64Array::from(vec![1, 0])), ScalarType::I64);
-        let batch = ColumnBatch::settled(vec![column], 2, memory.reserve(4096).unwrap()).unwrap();
-        let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
-        let error = cursor.next_batch().await.err().unwrap();
-        assert!(error.message.unwrap().contains("first row fails here"));
-    }
-
-    #[tokio::test]
-    async fn text_case_record_with_mixed_nulls_keeps_a_nullable_arrow_child() {
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let args = vec![input.expression()];
-        let name = "upper";
-        let child = Expr::call(name.into(), args).unwrap();
-        let expression = Expr::Struct(vec![("label".into(), child)]);
-        let array = Arc::new(StringArray::from_iter([Some("AbC"), None]));
-        let field = Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap());
-        let column = Column::Arrow { array, field, logical: Some(input.data_type.clone()) };
-        let batch = ColumnBatch::settled(vec![column], 2, memory.reserve(0).unwrap()).unwrap();
-        let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected an Arrow record"); };
-        let record = array.as_any().downcast_ref::<StructArray>().unwrap();
-        assert!(record.fields()[0].is_nullable());
-        let child = record.column(0).as_any().downcast_ref::<StringArray>().unwrap();
-        assert_eq!(child.iter().collect::<Vec<_>>(), [Some("ABC"), None]);
-        for (row, label) in [Value::Utf8("ABC".into()), Value::Null].into_iter().enumerate() {
-            assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(rtdb_value::ordered::StructFields::from([("label".into(), label)])));
-        }
-    }
-
-    #[tokio::test]
-    async fn a_declined_case_child_leaves_record_errors_in_row_then_field_order() {
-        let memory = MemoryBudget::new(1 << 20);
-        let number = field(0, ScalarType::I64);
-        let schema = Schema::new(vec![number.clone()]).unwrap();
-        let integer = |value| Expr::Literal(Value::I64(value));
-        let text = |value: &str| Expr::Literal(Value::Utf8(value.into()));
-        let call = |name: &str, args: Vec<Expr>| {
-            let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
-            Expr::Call { name: name.into(), args, return_type }
-        };
-        let divide = Expr::binary(BinaryOp::Divide, integer(1), number.expression());
-        let as_text = Expr::Cast { expr: Box::new(divide), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)) };
-        let record = Expr::Struct(vec![
-            ("label".into(), call("upper", vec![as_text])),
-            ("label".into(), call("substring", vec![text("value"), integer(1), integer(-1)])),
-        ]);
-        let columns = vec![arrow(Arc::new(Int64Array::from(vec![1, 0])), ScalarType::I64)];
-        let batch = ColumnBatch::settled(columns, 2, memory.reserve(0).unwrap()).unwrap();
-        let mut cursor = record_projection_cursor(batch, schema, vec![record], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap().message.as_deref(), Some("Negative substring length"));
-    }
-
-    fn computed_child_batch(schema: &Schema, inputs: Vec<ArrayRef>, memory: &Arc<MemoryBudget>) -> ColumnBatch {
-        let len = inputs[0].len();
-        let columns = schema.fields().iter().zip(inputs).map(|(field, array)| Column::Arrow {
-            array, field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        ColumnBatch::settled(columns, len, memory.reserve(0).unwrap()).unwrap()
-    }
-
-    #[tokio::test]
-    async fn multi_field_record_keeps_case_and_division_children_beside_peer_columns() {
-        use rtdb_value::ordered::StructFields;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![
-            field(0, ScalarType::I64), field(1, ScalarType::Utf8), field(2, ScalarType::I64), field(3, ScalarType::I64),
-        ]).unwrap();
-        let [id, name, total, n] = [0, 1, 2, 3].map(|index| schema.fields()[index].expression());
-        let args = vec![name];
-        let return_type = rtdb_plan::BuiltinFunction::Upper.signature_with_args(&args).unwrap();
-        let expression = Expr::Struct(vec![
-            ("id".into(), id),
-            ("name".into(), Expr::Call { name: "upper".into(), args, return_type }),
-            ("avg".into(), Expr::binary(BinaryOp::Divide, total, n)),
-        ]);
-        let batch = computed_child_batch(&schema, vec![
-            Arc::new(Int64Array::from(vec![1, 2])), Arc::new(StringArray::from(vec!["ab", "Cé"])),
-            Arc::new(Int64Array::from(vec![10, 9])), Arc::new(Int64Array::from(vec![2, 3])),
-        ], &memory);
-        let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected an Arrow record"); };
-        let record = array.as_any().downcast_ref::<StructArray>().unwrap();
-        assert_eq!(record.fields().iter().map(|field| field.name().as_str()).collect::<Vec<_>>(), ["id", "name", "avg"]);
-        for (row, (id, name, avg)) in [(1, "AB", 5), (2, "CÉ", 3)].into_iter().enumerate() {
-            assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(StructFields::from([
-                ("id".into(), Value::I64(id)), ("name".into(), Value::Utf8(name.into())), ("avg".into(), Value::I64(avg)),
-            ])));
-        }
-        drop(page);
-        drop(cursor);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn multi_field_record_division_keeps_mixed_nulls_columnar_and_row_path_errors() {
-        use rtdb_value::ordered::StructFields;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Utf8)]).unwrap();
-        let [total, n, host] = [0, 1, 2].map(|index| schema.fields()[index].expression());
-        let avg = Expr::binary(BinaryOp::Divide, total, n);
-        let batch = |divisors: Vec<Option<i64>>| computed_child_batch(&schema, vec![
-            Arc::new(Int64Array::from(vec![10, 9])), Arc::new(Int64Array::from(divisors)), Arc::new(StringArray::from(vec!["a", "b"])),
-        ], &memory);
-
-        let expression = Expr::Struct(vec![("avg".into(), avg.clone()), ("host".into(), host.clone())]);
-        let mut cursor = record_projection_cursor(batch(vec![Some(2), None]), schema.clone(), vec![expression.clone()], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected an Arrow record"); };
-        let record = array.as_any().downcast_ref::<StructArray>().unwrap();
-        let avg_child = record.column_by_name("avg").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
-        assert_eq!(avg_child.iter().collect::<Vec<_>>(), [Some(5), None]);
-        for (row, (avg, host)) in [(Value::I64(5), "a"), (Value::Null, "b")].into_iter().enumerate() {
-            assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(StructFields::from([
-                ("avg".into(), avg), ("host".into(), Value::Utf8(host.into())),
-            ])));
-        }
-        drop(page);
-        drop(cursor);
-
-        let mut cursor = record_projection_cursor(batch(vec![Some(1), Some(0)]), schema.clone(), vec![expression], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero");
-        drop(cursor);
-
-        let first_row_error = Expr::Cast {
-            expr: Box::new(Expr::Literal(Value::Utf8("first row fails here".into()))),
-            target: CastTarget::fixed(LogicalType::Scalar(ScalarType::I64)),
-        };
-        let expression = Expr::Struct(vec![("avg".into(), avg), ("host".into(), host), ("bad".into(), first_row_error)]);
-        let mut cursor = record_projection_cursor(batch(vec![Some(1), Some(0)]), schema.clone(), vec![expression], &memory);
-        let error = cursor.next_batch().await.err().unwrap();
-        assert!(error.message.unwrap().contains("first row fails here"));
-    }
-
-    fn row_path_projection(expression: &Expr, schema: &Schema, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Vec<Result<Value>> {
-        let scope = rtdb_budget::allocation::AllocationScope::new(memory).unwrap();
-        let session = fixtures::test_session_env("UTC");
-        let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
-        let context = rtdb_expr::EvalContext::new(&statement);
-        (0..batch.len).map(|row| {
-            let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
-            rtdb_expr::evaluate_projection(expression, schema, &values, &context)
-        }).collect()
-    }
-
-    async fn assert_columnar_record(expression: &Expr, schema: &Schema, batch: impl Fn() -> ColumnBatch, memory: &Arc<MemoryBudget>) -> ColumnBatch {
-        let expected = row_path_projection(expression, schema, &batch(), memory).into_iter().map(|value| value.unwrap()).collect::<Vec<_>>();
-        let mut cursor = record_projection_cursor(batch(), schema.clone(), vec![expression.clone()], memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0), "{expression:?}");
-        assert!(matches!(&page.columns[0], Column::Arrow { .. }), "{expression:?}");
-        assert_eq!((0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), expected, "{expression:?}");
-        page
-    }
-
-    #[tokio::test]
-    async fn multi_field_record_keeps_case_child_columnar_and_lazy() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Utf8)]).unwrap();
-        let [total, n, host] = [0, 1, 2].map(|index| schema.fields()[index].expression());
-        let divided = Expr::binary(BinaryOp::Divide, total, n.clone());
-        let batch = |divisors: [Option<i64>; 3]| computed_child_batch(&schema, vec![
-            Arc::new(Int64Array::from(vec![10, 9, 8])), Arc::new(Int64Array::from(divisors.to_vec())),
-            Arc::new(StringArray::from(vec![Some("a"), None, Some("c")])),
-        ], &memory);
-        let record = |case: Expr| Expr::Struct(vec![("avg".into(), case), ("host".into(), host.clone())]);
-
-        for sql in [false, true] {
-            let condition = |condition: Expr| if sql { Expr::unary(UnaryOp::IsTrue, condition) } else { condition };
-            let positive = condition(Expr::binary(BinaryOp::Gt, n.clone(), Expr::Literal(Value::I64(0))));
-            let without_else = record(Expr::Case { branches: vec![(positive, divided.clone())], otherwise: Box::new(Expr::Literal(Value::Null)) });
-            drop(assert_columnar_record(&without_else, &schema, || batch([Some(2), Some(0), None]), &memory).await);
-
-            let nonzero = condition(Expr::binary(BinaryOp::NotEq, n.clone(), Expr::Literal(Value::I64(0))));
-            let guarded = record(Expr::Case { branches: vec![(nonzero, divided.clone())], otherwise: Box::new(Expr::Literal(Value::I64(-1))) });
-            drop(assert_columnar_record(&guarded, &schema, || batch([Some(0), Some(0), Some(0)]), &memory).await);
-
-            let zero = condition(Expr::binary(BinaryOp::Eq, n.clone(), Expr::Literal(Value::I64(0))));
-            let failing = record(Expr::Case { branches: vec![(zero, divided.clone())], otherwise: Box::new(Expr::Literal(Value::I64(1))) });
-            let divisors = [Some(1), Some(0), Some(2)];
-            let expected = row_path_projection(&failing, &schema, &batch(divisors), &memory)
-                .into_iter().find_map(Result::err).expect("the taken branch divides by zero");
-            let mut cursor = record_projection_cursor(batch(divisors), schema.clone(), vec![failing], &memory);
-            let error = cursor.next_batch().await.err().unwrap();
-            assert_eq!((error.code, error.message), (expected.code, expected.message));
-            drop(cursor);
-        }
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn sql_searched_case_projects_through_the_kernel_without_reaching_untaken_branches() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Bool)]).unwrap();
-        let [total, n, flag] = [0, 1, 2].map(|index| schema.fields()[index].expression());
-        let batch = || computed_child_batch(&schema, vec![
-            Arc::new(Int64Array::from(vec![Some(10), Some(9), None, Some(8)])), Arc::new(Int64Array::from(vec![Some(2), Some(0), Some(3), None])),
-            Arc::new(BooleanArray::from(vec![Some(true), None, Some(false), Some(true)])),
-        ], &memory);
-        let is_true = |condition: Expr| Expr::unary(UnaryOp::IsTrue, condition);
-        let nonzero = is_true(Expr::binary(BinaryOp::NotEq, n.clone(), Expr::Literal(Value::I64(0))));
-        let divided = Expr::binary(BinaryOp::Divide, total.clone(), n.clone());
-        let expressions = [
-            Expr::Case { branches: vec![(nonzero.clone(), divided.clone())], otherwise: Box::new(Expr::Literal(Value::I64(-1))) },
-            Expr::Case { branches: vec![(is_true(flag.clone()), total), (nonzero, divided)], otherwise: Box::new(n) },
-            is_true(flag),
-        ];
-        for expression in &expressions {
-            assert!(projection::shaped(expression), "{expression:?}");
-            drop(assert_columnar_record(expression, &schema, batch, &memory).await);
-        }
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn simple_case_over_a_column_projects_and_records_through_the_kernel() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Utf8)]).unwrap();
-        let [status, n, host] = [0, 1, 2].map(|index| schema.fields()[index].expression());
-        let batch = || computed_child_batch(&schema, vec![
-            Arc::new(Int64Array::from(vec![Some(1), Some(2), None, Some(1)])), Arc::new(Int64Array::from(vec![Some(4), Some(0), Some(0), Some(3)])),
-            Arc::new(StringArray::from(vec![Some("a"), None, Some("c"), Some("d")])),
-        ], &memory);
-        let label = Expr::SimpleCase {
-            operand: Box::new(status),
-            branches: vec![
-                (Expr::Literal(Value::I64(1)), Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(12)), n)),
-                (Expr::Literal(Value::I64(2)), Expr::Literal(Value::I64(-2))),
-            ],
-            otherwise: Box::new(Expr::Literal(Value::Null)),
-        };
-        assert!(projection::shaped(&label));
-        drop(assert_columnar_record(&label, &schema, batch, &memory).await);
-        let record = Expr::Struct(vec![("label".into(), label), ("host".into(), host)]);
-        drop(assert_columnar_record(&record, &schema, batch, &memory).await);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn case_variants_report_the_first_rows_error() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64)]).unwrap();
-        let [code, divisor] = [0, 1].map(|index| schema.fields()[index].expression());
-        let batch = || computed_child_batch(&schema, vec![
-            Arc::new(Int64Array::from(vec![503, 404])), Arc::new(Int64Array::from(vec![100, 0])),
-        ], &memory);
-        let int = |value| Expr::Literal(Value::I64(value));
-        let overflow = Expr::binary(BinaryOp::Add, int(i64::MAX), code.clone());
-        let quotient = Expr::binary(BinaryOp::Divide, code.clone(), divisor);
-        let equal = |left, right| Expr::binary(BinaryOp::Eq, left, right);
-        let otherwise = Box::new(int(0));
-        let expressions = [
-            Expr::Case {
-                branches: vec![(equal(code.clone(), int(503)), overflow.clone()), (equal(quotient.clone(), int(5)), int(1))],
-                otherwise: otherwise.clone(),
-            },
-            Expr::SimpleCase {
-                operand: Box::new(code.clone()),
-                branches: vec![(int(503), overflow.clone()), (quotient.clone(), int(1))],
-                otherwise: otherwise.clone(),
-            },
-            Expr::SimpleCase {
-                operand: Box::new(quotient.clone()),
-                branches: vec![(int(5), overflow.clone())],
-                otherwise: otherwise.clone(),
-            },
-            Expr::Case {
-                branches: vec![(equal(code.clone(), int(404)), quotient), (equal(code, int(503)), overflow)],
-                otherwise,
-            },
-        ];
-        for expression in expressions {
-            assert!(rtdb_query_functions::Projection::bind(&expression, &schema).is_some(), "{expression:?}");
-            let mut cursor = record_projection_cursor(batch(), schema.clone(), vec![expression.clone()], &memory);
-            assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/overflow-error", "{expression:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn conditional_functions_report_the_first_rows_error() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64)]).unwrap();
-        let [value, divisor] = [0, 1].map(|index| schema.fields()[index].expression());
-        let int = |value| Expr::Literal(Value::I64(value));
-        let arguments = vec![Expr::binary(BinaryOp::Add, int(i64::MAX), value), Expr::binary(BinaryOp::Divide, int(1), divisor)];
-        let calls = ["nullif", "least", "greatest", "coalesce"].map(|name| {
-            let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&arguments).unwrap();
-            (Expr::Call { name: name.into(), args: arguments.clone(), return_type }, (name != "coalesce").then_some(0))
-        });
-        for (expression, first) in calls.into_iter().chain([(Expr::Coalesce(arguments), None)]) {
-            assert!(rtdb_query_functions::Projection::bind(&expression, &schema).is_some(), "{expression:?}");
-            let batch = computed_child_batch(&schema, vec![
-                Arc::new(Int64Array::from(vec![first, Some(1)])), Arc::new(Int64Array::from(vec![Some(0), Some(1)])),
-            ], &memory);
-            let mut cursor = record_projection_cursor(batch, schema.clone(), vec![expression.clone()], &memory);
-            assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero", "{expression:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn coalesce_of_a_computed_argument_projects_and_records_through_the_kernel() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Utf8)]).unwrap();
-        let [a, b, host] = [0, 1, 2].map(|index| schema.fields()[index].expression());
-        let batch = || computed_child_batch(&schema, vec![
-            Arc::new(Int64Array::from(vec![Some(3), None, Some(5), None])), Arc::new(Int64Array::from(vec![Some(4), Some(2), None, None])),
-            Arc::new(StringArray::from(vec![Some("a"), None, Some("c"), Some("d")])),
-        ], &memory);
-        let product = Expr::Coalesce(vec![Expr::binary(BinaryOp::Multiply, a.clone(), b.clone()), b, Expr::Literal(Value::I64(0))]);
-        let doubled = Expr::binary(BinaryOp::Multiply, Expr::Coalesce(vec![a, Expr::Literal(Value::I64(0))]), Expr::Literal(Value::I64(2)));
-        for expression in [&product, &doubled] {
-            assert!(projection::shaped(expression), "{expression:?}");
-            drop(assert_columnar_record(expression, &schema, batch, &memory).await);
-        }
-        let record = Expr::Struct(vec![("product".into(), product), ("host".into(), host)]);
-        drop(assert_columnar_record(&record, &schema, batch, &memory).await);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn multi_field_record_keeps_widening_cast_child_columnar() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::I32), field(1, ScalarType::Utf8)]).unwrap();
-        let [narrow, host] = [0, 1].map(|index| schema.fields()[index].expression());
-        let wide = Expr::Cast { expr: Box::new(narrow), target: CastTarget::fixed(LogicalType::Scalar(ScalarType::I64)) };
-        let expression = Expr::Struct(vec![("wide".into(), wide), ("host".into(), host)]);
-        let batch = || computed_child_batch(&schema, vec![
-            Arc::new(Int32Array::from(vec![Some(1), None, Some(i32::MAX)])), Arc::new(StringArray::from(vec!["a", "b", "c"])),
-        ], &memory);
-        let page = assert_columnar_record(&expression, &schema, batch, &memory).await;
-        let Column::Arrow { array, .. } = &page.columns[0] else { unreachable!("The record is Arrow") };
-        let record = array.as_any().downcast_ref::<StructArray>().unwrap();
-        let wide = record.column_by_name("wide").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
-        assert_eq!(wide.iter().collect::<Vec<_>>(), [Some(1), None, Some(i64::from(i32::MAX))]);
-
-        let [narrow, host] = [0, 1].map(|index| schema.fields()[index].expression());
-        let computed = Expr::binary(BinaryOp::Subtract, narrow, Expr::Literal(Value::I32(1)));
-        let wide = Expr::Cast { expr: Box::new(computed), target: CastTarget::fixed(LogicalType::Scalar(ScalarType::I64)) };
-        let expression = Expr::Struct(vec![("wide".into(), wide), ("host".into(), host)]);
-        assert_columnar_record(&expression, &schema, batch, &memory).await;
-    }
-
-    #[tokio::test]
-    async fn record_projection_computed_struct_keeps_child_backing_and_duplicate_order() {
-        let source = MemoryBudget::new(1 << 23);
-        let memory = MemoryBudget::new(1 << 17);
-        let schema = Schema::new(vec![field(0, ScalarType::Utf8), field(1, ScalarType::I64)]).unwrap();
-        let payload = "x".repeat(1 << 21);
-        let text: ArrayRef = Arc::new(StringArray::from(vec![payload.as_str(), "small"]));
-        let inputs = [Arc::clone(&text), Arc::new(Int64Array::from(vec![10, 20])) as ArrayRef];
-        let columns = schema.fields().iter().zip(inputs).map(|(field, array)| Column::Arrow {
-            array, field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        let batch = ColumnBatch::settled(columns, 2, source.reserve(0).unwrap()).unwrap();
-        let owner = Arc::downgrade(batch.column_reservation(0));
-        let plus = Expr::binary(BinaryOp::Add, schema.fields()[1].expression(), Expr::Literal(Value::I64(1)));
-        let expression = Expr::Struct(vec![
-            ("score".into(), Expr::Literal(Value::Null)),
-            ("payload".into(), schema.fields()[0].expression()),
-            ("score".into(), Expr::Struct(vec![("value".into(), plus)])),
-            ("explicit_null".into(), Expr::Literal(Value::Null)),
-        ]);
-        let score = Expr::Field {
-            data_type: rtdb_plan::field_type(&expression.data_type(), "score"),
-            expr: Box::new(expression.clone()), name: "score".into(),
-        };
-        let score = Expr::Field {
-            data_type: rtdb_plan::field_type(&score.data_type(), "value"),
-            expr: Box::new(score), name: "value".into(),
-        };
-        let mut cursor = record_projection_cursor(batch, schema, vec![expression, score], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(owner.upgrade().is_some());
-        let [Column::Arrow { array, .. }, Column::Arrow { array: score, .. }] = page.columns.as_slice() else { panic!("Expected an Arrow struct and its projected field"); };
-        assert_eq!(score.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[11, 21]);
-        let record = array.as_any().downcast_ref::<StructArray>().unwrap();
-        assert_eq!(record.fields().iter().map(|field| field.name().as_str()).collect::<Vec<_>>(), ["score", "payload", "explicit_null"]);
-        assert!(Arc::ptr_eq(record.column(1), &text));
-        let scores = record.column(0).as_any().downcast_ref::<StructArray>().unwrap();
-        assert_eq!(scores.column(0).as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[11, 21]);
-        assert_eq!(record.column(2).logical_null_count(), 2);
-        drop(page);
-        assert!(owner.upgrade().is_none());
-        assert_eq!(source.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn computed_record_lends_nested_concat_and_coalesced_field_columns() {
-        use rtdb_value::ordered::StructFields;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let first = Value::Struct(StructFields::from([("note".into(), Value::Utf8("é".into()))]));
-        let mut parent = field(0, ScalarType::I64);
-        parent.data_type = first.logical_type().maybe();
-        let text = field(1, ScalarType::Utf8);
-        let schema = Schema::new(vec![parent.clone(), text.clone()]).unwrap();
-        let schema_field = |input: &rtdb_plan::Field| Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap());
-        let columns = vec![
-            Column::Arrow {
-                array: rtdb_columnar::copy_array(&parent.data_type, &[first, Value::Null, Value::Null]).unwrap(),
-                field: schema_field(&parent), logical: Some(parent.data_type.clone()),
-            },
-            Column::Arrow {
-                array: Arc::new(StringArray::from(vec![Some("x"), Some(""), None])),
-                field: schema_field(&text), logical: Some(text.data_type.clone()),
-            },
-        ];
-        let batch = ColumnBatch::settled(columns, 3, memory.reserve(0).unwrap()).unwrap();
-        let note = Expr::Field {
-            expr: Box::new(parent.expression()), name: "note".into(), data_type: text.data_type.clone(),
-        };
-        let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
-        let label = Expr::Coalesce(vec![note, literal("default")]);
-        let concat = Expr::binary(BinaryOp::Concat, literal("["), Expr::binary(BinaryOp::Concat, text.expression(), literal("]")));
-        let record = Expr::Struct(vec![("label".into(), label.clone()), ("wrapped".into(), concat.clone())]);
-        let mut cursor = record_projection_cursor(batch, schema.clone(), vec![label, record], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let [Column::Selected(_), Column::Arrow { array, .. }] = page.columns.as_slice() else { panic!("Expected selected winners and an Arrow record"); };
-        let record = array.as_any().downcast_ref::<StructArray>().unwrap();
-        let labels = record.column(0).as_any().downcast_ref::<StringArray>().unwrap();
-        let wrapped = record.column(1).as_any().downcast_ref::<StringArray>().unwrap();
-        assert_eq!(labels.iter().collect::<Vec<_>>(), [Some("é"), Some("default"), Some("default")]);
-        assert_eq!(wrapped.iter().collect::<Vec<_>>(), [Some("[x]"), Some("[]"), None]);
-
-        let failing_text = Expr::Cast {
-            expr: Box::new(Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(0)))),
-            target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
-        };
-        let concat = Expr::binary(BinaryOp::Concat, concat, failing_text);
-        let batch = |value| {
-            let columns = vec![
-                Column::Values(vec![Value::Null]),
-                Column::Arrow { array: Arc::new(StringArray::from(vec![value])), field: schema_field(&text), logical: Some(text.data_type.clone()) },
-            ];
-            ColumnBatch::settled(columns, 1, memory.reserve(0).unwrap()).unwrap()
-        };
-        let mut cursor = record_projection_cursor(batch(None), schema.clone(), vec![concat.clone()], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(page.columns[0].value(0).unwrap(), Value::Null);
-        let mut cursor = record_projection_cursor(batch(Some("x")), schema, vec![concat], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero");
-    }
-
-    #[tokio::test]
-    async fn selected_decimal_field_validates_only_reached_cells() {
-        use arrow_array::Decimal128Array;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let decimal = Arc::new(ArrowField::new("amount", DataType::Decimal128(2, 0), false));
-        let amounts = Decimal128Array::from(vec![12_i128, 100, 100]).with_precision_and_scale(2, 0).unwrap();
-        let amounts = StructArray::new(vec![decimal].into(), vec![Arc::new(amounts)], Some(vec![true, true, false].into()));
-        let inner = Arc::new(ArrowField::new("inner", amounts.data_type().clone(), true));
-        let array: ArrayRef = Arc::new(StructArray::new(vec![inner].into(), vec![Arc::new(amounts)], None));
-        let physical = Arc::new(ArrowField::new("source", array.data_type().clone(), false));
-        let mut input = field(0, ScalarType::I64);
-        input.data_type = rtdb_columnar::from_field(&physical).unwrap();
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let inner = Expr::Field { expr: Box::new(input.expression()), name: "inner".into(),
-            data_type: rtdb_plan::field_type(&input.data_type, "inner") };
-        let amount = Expr::Field { data_type: rtdb_plan::field_type(&inner.data_type(), "amount"),
-            expr: Box::new(inner), name: "amount".into() };
-        let batch = |indices: &[usize]| {
-            let selection = SelectedColumn::new(
-                vec![Some((Arc::clone(&array), Arc::clone(&physical), Some(input.data_type.clone()), None))],
-                Arc::new(indices.iter().map(|&index| (0, index)).collect()),
-            );
-            ColumnBatch::settled(vec![Column::Selected(selection)], indices.len(), memory.reserve(0).unwrap()).unwrap()
-        };
-        let mut cursor = record_projection_cursor(batch(&[0, 2]), schema.clone(), vec![amount.clone()], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(matches!(page.columns[0], Column::Selected(_)));
-        assert_eq!(page.columns[0].value(1).unwrap(), Value::Null);
-        let mut cursor = record_projection_cursor(batch(&[1]), schema, vec![amount], &memory);
-        assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb/decimal-precision");
-    }
-
-    #[tokio::test]
-    async fn row_evaluated_decimals_within_their_precision_pack_to_one_decimal128_column() {
-        use arrow_array::Decimal128Array;
-        use rtdb_value::decimal_text::DecimalValue;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let input = field(0, ScalarType::I64);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let declared = LogicalType::Scalar(ScalarType::Decimal { precision: 12, scale: 2, bit_width: 128 });
-        let cast = Expr::Cast { expr: Box::new(input.expression()), target: CastTarget::Fixed(declared.clone()) };
-        let batch = |cells: Vec<Option<i64>>| {
-            let len = cells.len();
-            ColumnBatch::settled(vec![arrow(Arc::new(Int64Array::from(cells)), ScalarType::I64)], len, memory.reserve(0).unwrap()).unwrap()
-        };
-        let mut cursor = record_projection_cursor(batch(vec![Some(15), None, Some(-3)]), schema.clone(), vec![cast.clone()], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let Column::Arrow { array, field, logical } = &page.columns[0] else { panic!("A decimal page packs to one Arrow column") };
-        let nullable = declared.maybe();
-        let expected = rtdb_columnar::to_field("value", &nullable).unwrap();
-        assert_eq!(logical.as_ref(), Some(&nullable));
-        assert_eq!(field.data_type(), expected.data_type());
-        assert_eq!(field.metadata(), expected.metadata());
-        assert!(field.is_nullable());
-        let decimals = array.as_any().downcast_ref::<Decimal128Array>().unwrap();
-        assert_eq!(decimals.iter().collect::<Vec<_>>(), [Some(1500), None, Some(-300)]);
-        let decimal = |coefficient: i128| Value::Decimal(DecimalValue::new(coefficient.to_be_bytes().to_vec(), 12, 2, 128).unwrap());
-        assert_eq!(page.columns[0].value(0).unwrap(), decimal(1500));
-        assert_eq!(page.columns[0].value(1).unwrap(), Value::Null);
-
-        let mut cursor = record_projection_cursor(batch(vec![None, None]), schema, vec![cast], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("An all-null page packs to one Arrow column") };
-        assert_eq!(array.data_type(), &DataType::Null);
-    }
-
-    #[test]
-    fn a_decimal_beyond_its_declared_precision_stays_out_of_a_scalar_page() {
-        use rtdb_value::decimal_text::DecimalValue;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let decimal = |coefficient: i128| Value::Decimal(DecimalValue::new(coefficient.to_be_bytes().to_vec(), 2, 0, 128).unwrap());
-        let page = vec![decimal(12), Value::Null, decimal(100)];
-        assert!(scalar_result(&page, &memory).unwrap().is_none());
-        let (Column::Arrow { .. }, _charge) = scalar_result(&page[..2], &memory).unwrap().unwrap() else {
-            panic!("A page within its precision packs to one Arrow column")
-        };
-        let (column, _charge) = pack_evaluated_column(&page, &memory).unwrap();
-        let Some(Some((array, field, _, row))) = column.arrow_cell(0) else { panic!("The first cell is packed") };
-        assert!(rtdb_columnar::ArrowCell { array, field, row }.validate_decimal_precision().is_ok());
-        let Some(Some((array, field, _, row))) = column.arrow_cell(2) else { panic!("The last cell is packed") };
-        assert_eq!(rtdb_columnar::ArrowCell { array, field, row }.validate_decimal_precision().unwrap_err().code, "rtdb/decimal-precision");
-    }
-
-    #[tokio::test]
-    async fn computed_patch_keeps_each_selected_old_layout_and_missing_row() {
-        use rtdb_value::ordered::StructFields;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let first = Value::Struct(StructFields::from([("a".into(), Value::I64(1)), ("kept".into(), Value::I64(7))]));
-        let second = Value::Struct(StructFields::from([("b".into(), Value::I64(2))]));
-        let mut input = field(0, ScalarType::I64);
-        input.data_type = first.logical_type().join(&second.logical_type()).maybe();
-        let score = field(1, ScalarType::I64);
-        let text = field(2, ScalarType::Utf8);
-        let schema = Schema::new(vec![input.clone(), score.clone(), text.clone()]).unwrap();
-        let sources = [first, second].into_iter().map(|value| {
-            let logical = value.logical_type();
-            let array = rtdb_columnar::copy_array(&logical, &[value]).unwrap();
-            let field = Arc::new(rtdb_columnar::to_field("old", &logical).unwrap());
-            Some((array, field, Some(logical), None))
-        }).chain([None]).collect::<Vec<_>>();
-        let selection = SelectedColumn::new(sources, Arc::new(vec![(0, 0), (2, 0), (1, 0)]));
-        let labels = StringArray::from(vec!["first", "gap", "last"]);
-        let first_label = labels.value(0).as_ptr();
-        let batch = ColumnBatch::settled(vec![
-            Column::Selected(selection),
-            arrow(Arc::new(Int64Array::from(vec![10, 20, 30])), ScalarType::I64),
-            Column::Arrow { array: Arc::new(labels), field: Arc::new(rtdb_columnar::to_field("label", &text.data_type).unwrap()),
-                logical: Some(text.data_type.clone()) },
-        ], 3, memory.reserve(0).unwrap()).unwrap();
-        let patch = Expr::Struct(vec![
-            ("kept".into(), Expr::Literal(Value::I64(99))),
-            ("score".into(), Expr::binary(BinaryOp::Add, score.expression(), Expr::Literal(Value::I64(1)))),
-            ("kept".into(), Expr::Literal(Value::Null)),
-            ("label".into(), text.expression()),
-            ("wrapped".into(), Expr::binary(BinaryOp::Concat, text.expression(), Expr::Literal(Value::Utf8("!".into())))),
-        ]);
-        let args = vec![input.expression(), patch];
-        let expression = Expr::Call {
-            name: "_patch".into(), return_type: rtdb_plan::BuiltinFunction::Patch.signature_with_args(&args).unwrap(), args: args.clone(),
-        };
-        let mut cursor = record_projection_cursor(batch.try_clone(&memory).unwrap(), schema.clone(), vec![expression], &memory);
-        assert!(rtdb_query_functions::patch_column(&args, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &cursor.execution.projection_inputs())
-            .unwrap().is_some());
-        drop(batch);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(matches!(page.columns[0], Column::Selected(_)));
-        let Some(Some((array, field, _, row))) = page.columns[0].arrow_cell(0) else { panic!("Expected an Arrow record"); };
-        let label = (rtdb_columnar::ArrowCell { array, field, row }).structure().unwrap()
-            .find(|cell| cell.field.name() == "label").unwrap();
-        assert_eq!(label.utf8().unwrap().as_ptr(), first_label);
-        for (row, keys, kept, score, wrapped) in [
-            (0, &["a", "kept", "score", "label", "wrapped"][..], Value::I64(7), 11, "first!"),
-            (1, &["kept", "score", "label", "wrapped"][..], Value::Null, 21, "gap!"),
-            (2, &["b", "kept", "score", "label", "wrapped"][..], Value::Null, 31, "last!"),
-        ] {
-            let Value::Struct(record) = page.columns[0].value(row).unwrap() else { panic!("Expected a patched record"); };
-            assert_eq!(record.keys().map(String::as_str).collect::<Vec<_>>(), keys);
-            assert_eq!(record["kept"], kept);
-            assert_eq!(record["score"], Value::I64(score));
-            assert_eq!(record["wrapped"], Value::Utf8(wrapped.into()));
-        }
-    }
-
-    #[tokio::test]
-    async fn patch_over_a_null_literal_keeps_order_and_explicit_null_children() {
-        let memory = MemoryBudget::new(1 << 20);
-        let text = field(0, ScalarType::Utf8);
-        let number = field(1, ScalarType::I64);
-        let schema = Schema::new(vec![text.clone(), number.clone()]).unwrap();
-        let labels = StringArray::from(vec!["gap", "second"]);
-        let address = labels.value(0).as_ptr();
-        let columns = [
-            (Arc::new(labels) as ArrayRef, &text),
-            (Arc::new(Int64Array::from(vec![None, Some(2)])) as ArrayRef, &number),
-        ].into_iter().map(|(array, field)| Column::Arrow {
-            array, field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
-            logical: Some(field.data_type.clone()),
-        }).collect();
-        let args = vec![Expr::Literal(Value::Null),
-            Expr::Struct(vec![("z".into(), text.expression()), ("a".into(), number.expression())])];
-        let expr = Expr::Call {
-            name: "_patch".into(), return_type: rtdb_plan::BuiltinFunction::Patch.signature_with_args(&args).unwrap(), args,
-        };
-        let batch = ColumnBatch::settled(columns, 2, memory.reserve(0).unwrap()).unwrap();
-        let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
-        cursor.scalar_fallbacks = Some(0);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(0));
-        let Some(Some((array, field, _, row))) = page.columns[0].arrow_cell(0) else { panic!("Expected an Arrow record"); };
-        let mut fields = (rtdb_columnar::ArrowCell { array, field, row }).structure().unwrap();
-        assert_eq!(fields.next().unwrap().utf8().unwrap().as_ptr(), address);
-        for (row, expected) in [Value::Null, Value::I64(2)].into_iter().enumerate() {
-            let Value::Struct(value) = page.columns[0].value(row).unwrap() else { panic!("Expected a patched record"); };
-            assert_eq!(value.keys().map(String::as_str).collect::<Vec<_>>(), ["z", "a"]);
-            assert_eq!(value["a"], expected);
-        }
-    }
-
-    #[tokio::test]
-    async fn computed_patch_fallback_preserves_row_order_across_operands() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::I64)]).unwrap();
-        let batch = ColumnBatch::settled(
-            vec![arrow(Arc::new(Int64Array::from(vec![0, i64::MAX])), ScalarType::I64)], 2, memory.reserve(0).unwrap(),
-        ).unwrap();
-        let old = Expr::Struct(vec![("value".into(), Expr::binary(
-            BinaryOp::Add, schema.fields()[0].expression(), Expr::Literal(Value::I64(1)),
-        ))]);
-        let patch = Expr::Struct(vec![("value".into(), Expr::Cast {
-            expr: Box::new(Expr::Literal(Value::Utf8("patch row zero".into()))),
-            target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::I64)),
-        })]);
-        let args = vec![old, patch];
-        let expr = Expr::Call {
-            name: "_patch".into(), return_type: rtdb_plan::BuiltinFunction::Patch.signature_with_args(&args).unwrap(), args,
-        };
-        let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
-        let error = cursor.next_batch().await.err().unwrap();
-        assert!(error.message.unwrap().contains("patch row zero"));
-    }
-
-    #[tokio::test]
-    async fn record_projection_reaches_errors_in_row_then_field_order() {
-        let memory = MemoryBudget::new(1 << 21);
-        let schema = Schema::new(vec![field(0, ScalarType::I64)]).unwrap();
-        let batch = || {
-            let input = arrow(Arc::new(Int64Array::from(vec![1, i64::MAX])), ScalarType::I64);
-            ColumnBatch::settled(vec![input], 2, memory.reserve(0).unwrap()).unwrap()
-        };
-        let plus = Expr::binary(BinaryOp::Add, schema.fields()[0].expression(), Expr::Literal(Value::I64(1)));
-        let first_row_error = Expr::Cast {
-            expr: Box::new(Expr::Literal(Value::Utf8("first row error".into()))),
-            target: rtdb_plan::CastTarget::Fixed(LogicalType::Scalar(ScalarType::I64)),
-        };
-        let expression = Expr::Struct(vec![("duplicate".into(), plus.clone()), ("duplicate".into(), first_row_error)]);
-        let mut cursor = record_projection_cursor(batch(), schema.clone(), vec![expression], &memory);
-        let error = cursor.next_batch().await.err().expect("The first row fails");
-        assert!(error.message.unwrap().contains("first row error"));
-        drop(cursor);
-
-        let expression = Expr::Struct(vec![("duplicate".into(), plus), ("duplicate".into(), Expr::Literal(Value::Null))]);
-        let mut cursor = record_projection_cursor(batch(), schema, vec![expression], &memory);
-        let error = cursor.next_batch().await.err().expect("The overwritten field still runs");
-        assert_eq!(error.code, "xtdb.expression/overflow-error");
-    }
-
-    #[tokio::test]
-    async fn record_projection_reads_nested_nullable_selected_parents() {
-        use rtdb_value::ordered::StructFields;
-
-        let source = MemoryBudget::new(1 << 20);
-        let memory = MemoryBudget::new(1 << 17);
-        let integer = LogicalType::Scalar(ScalarType::I64);
-        let inner = LogicalType::Struct(StructFields::from([("leaf".into(), integer.clone())])).maybe();
-        let outer = LogicalType::Struct(StructFields::from([("inner".into(), inner.clone()), ("score".into(), integer.clone())])).maybe();
-        let mut input = field(0, ScalarType::I64);
-        input.data_type = outer.clone();
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let doc = |value| Value::Struct(StructFields::from([("inner".into(), value), ("score".into(), Value::I64(10))]));
-        let array = rtdb_columnar::copy_array(&outer, &[
-            doc(Value::Struct(StructFields::from([("leaf".into(), Value::I64(42))]))),
-            Value::Null,
-            doc(Value::Null),
-        ]).unwrap();
-        let field = Arc::new(rtdb_columnar::to_field(&input.name, &outer).unwrap());
-        let owner = source.reserve(array.get_array_memory_size()).unwrap();
-        let weak = Arc::downgrade(&owner);
-        let picks = Arc::new(vec![(0, 1), (0, 0), (0, 2), (1, 0), (0, 0)]);
-        let selected = SelectedColumn::new(vec![Some((array, field, Some(outer), Some(owner))), None], picks);
-        let batch = ColumnBatch::settled(vec![Column::Selected(selected)], 5, memory.reserve(0).unwrap()).unwrap();
-        let leaf = Expr::Field {
-            expr: Box::new(Expr::Field { expr: Box::new(input.expression()), name: "inner".into(), data_type: inner }),
-            name: "leaf".into(), data_type: integer.clone().maybe(),
-        };
-        let score = Expr::Field { expr: Box::new(input.expression()), name: "score".into(), data_type: integer.maybe() };
-        let plus = Expr::binary(BinaryOp::Add, score, Expr::Literal(Value::I64(1)));
-        let kernel = rtdb_query_functions::column(&plus, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory).unwrap().unwrap();
-        assert_eq!(kernel.value(0).unwrap(), Value::Null);
-        assert_eq!(kernel.value(1).unwrap(), Value::I64(11));
-        assert_eq!(kernel.value(3).unwrap(), Value::Null);
-
-        let mut cursor = record_projection_cursor(batch, schema, vec![leaf, plus], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(matches!(page.columns[0], Column::Selected(_)));
-        assert!(weak.upgrade().is_some());
-        for (row, expected) in [Value::Null, Value::I64(42), Value::Null, Value::Null, Value::I64(42)].into_iter().enumerate() {
-            assert_eq!(page.columns[0].value(row).unwrap(), expected);
-        }
-        drop(page);
-        assert!(weak.upgrade().is_none());
-        assert_eq!(source.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn nested_field_keeps_selected_children_when_one_record_layout_omits_the_parent() {
-        use rtdb_value::ordered::StructFields;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let source = MemoryBudget::new(1 << 20);
-        let present = Value::Struct(StructFields::from([("inner".into(), Value::Struct(StructFields::from([
-            ("leaf".into(), Value::Utf8("borrowed".into())),
-        ])))]));
-        let absent = Value::Struct(StructFields::from([("other".into(), Value::I64(9))]));
-        let present_type = present.logical_type().maybe();
-        let absent_type = absent.logical_type();
-        let mut input = field(0, ScalarType::Utf8);
-        input.data_type = present_type.join(&absent_type);
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let present = rtdb_columnar::copy_array(&present_type, &[present, Value::Null]).unwrap();
-        let parent = present.as_any().downcast_ref::<StructArray>().unwrap();
-        let child = parent.column(0).as_any().downcast_ref::<StructArray>().unwrap();
-        let address = child.column(0).as_any().downcast_ref::<StringArray>().unwrap().value(0).as_ptr();
-        let absent = rtdb_columnar::copy_array(&absent_type, &[absent]).unwrap();
-        let sources = [(present, present_type), (absent, absent_type)].into_iter().map(|(array, logical)| {
-            let field = Arc::new(rtdb_columnar::to_field("source", &logical).unwrap());
-            let owner = source.reserve(array.get_array_memory_size()).unwrap();
-            Some((array, field, Some(logical), Some(owner)))
-        }).collect();
-        let selected = SelectedColumn::new(sources, Arc::new(vec![(1, 0), (0, 0), (0, 1), (0, 0)]));
-        let batch = ColumnBatch::settled(vec![Column::Selected(selected)], 4, memory.reserve(0).unwrap()).unwrap();
-        let inner = Expr::Field { expr: Box::new(input.expression()), name: "inner".into(),
-            data_type: rtdb_plan::field_type(&input.data_type, "inner") };
-        let leaf = Expr::Field { data_type: rtdb_plan::field_type(&inner.data_type(), "leaf"),
-            expr: Box::new(inner), name: "leaf".into() };
-        let mut cursor = record_projection_cursor(batch, schema, vec![leaf], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        drop(cursor);
-        assert!(matches!(&page.columns[0], Column::Selected(_)));
-        let Some(Some((array, field, _, row))) = page.columns[0].arrow_cell(1) else { panic!("Expected the selected Arrow text"); };
-        assert_eq!((rtdb_columnar::ArrowCell { array, field, row }).utf8().unwrap().as_ptr(), address);
-        let actual = (0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>();
-        assert_eq!(actual, [Value::Null, Value::Utf8("borrowed".into()), Value::Null, Value::Utf8("borrowed".into())]);
-        assert!(source.used_bytes() > 0);
-        drop(page);
-        assert_eq!(source.used_bytes(), 0);
-    }
-
-    #[tokio::test]
-    async fn record_projection_row_copy_keeps_selected_nested_layout_and_last_field() {
-        use rtdb_value::ordered::StructFields;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let mut documents = field(0, ScalarType::I64);
-        let mut discarded = field(1, ScalarType::I64);
-        discarded.name = documents.name.clone();
-        let record = |z| Value::Struct(StructFields::from([("z".into(), Value::I64(z)), ("a".into(), Value::Null)]));
-        let first = record(1);
-        let second = record(2);
-        documents.data_type = first.logical_type();
-        let physical = Arc::new(rtdb_columnar::to_field("documents", &documents.data_type).unwrap());
-        let array = rtdb_columnar::copy_array(&documents.data_type, &[first.clone(), second.clone()]).unwrap();
-        let charge = memory.reserve(array.get_array_memory_size()).unwrap();
-        let selection = SelectedColumn::new(
-            vec![Some((array, physical, Some(documents.data_type.clone()), Some(charge))), None],
-            Arc::new(vec![(0, 1), (1, 0), (0, 0), (0, 1)]),
-        );
-        let raw = Int64Array::from(vec![3, 4, 5, 6]);
-        let raw_type = discarded.data_type.clone();
-        let batch = ColumnBatch::settled(vec![
-            Column::Selected(selection),
-            Column::Arrow { array: Arc::new(raw), field: Arc::new(rtdb_columnar::to_field("discarded", &raw_type).unwrap()), logical: Some(raw_type) },
-        ], 4, memory.reserve(0).unwrap()).unwrap();
-        let schema = Schema::new(vec![documents.clone(), field(1, ScalarType::I64)]).unwrap();
-        let expression = Expr::RowCopy(vec![discarded, documents.clone()]);
-        let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        let [Column::Arrow { array, .. }] = page.columns.as_slice() else { panic!("Expected an Arrow row copy"); };
-        let array = array.as_any().downcast_ref::<StructArray>().unwrap();
-        let nested = array.column(0).as_any().downcast_ref::<StructArray>().unwrap();
-        assert_eq!(nested.fields().iter().map(|field| field.name().as_str()).collect::<Vec<_>>(), ["z", "a"]);
-        for (row, expected) in [second.clone(), Value::Null, first, second].into_iter().enumerate() {
-            assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(StructFields::from([(documents.name.clone(), expected)])));
-        }
-    }
-
-    #[tokio::test]
-    async fn record_projection_row_copy_distinguishes_absent_and_null_nested_keys() {
-        use rtdb_value::ordered::StructFields;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let absent = Value::Struct(StructFields::from([("id".into(), Value::I64(1))]));
-        let explicit = Value::Struct(StructFields::from([("id".into(), Value::I64(2)), ("optional".into(), Value::Null)]));
-        let mut documents = field(0, ScalarType::I64);
-        documents.data_type = absent.logical_type().join(&explicit.logical_type());
-        let sources = [&absent, &explicit].into_iter().map(|value| {
-            let logical = value.logical_type();
-            let field = Arc::new(rtdb_columnar::to_field("documents", &logical).unwrap());
-            let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(value)).unwrap();
-            let owner = memory.reserve(array.get_array_memory_size()).unwrap();
-            Some((array, field, Some(logical), Some(owner)))
-        }).collect();
-        let selection = SelectedColumn::new(sources, Arc::new(vec![(1, 0), (0, 0)]));
-        let batch = ColumnBatch::settled(vec![Column::Selected(selection)], 2, memory.reserve(0).unwrap()).unwrap();
-        let schema = Schema::new(vec![documents.clone()]).unwrap();
-        let mut cursor = record_projection_cursor(batch, schema, vec![Expr::RowCopy(vec![documents.clone()])], &memory);
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        for (row, expected) in [explicit, absent].into_iter().enumerate() {
-            assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(StructFields::from([(documents.name.clone(), expected)])));
-        }
-    }
-
-    #[test]
-    fn row_copy_builds_an_arrow_record_from_compatible_nested_vectors() {
-        let memory = MemoryBudget::new(1 << 20);
-        let logical = LogicalType::List { kind: ListKind::List, element: Box::new(LogicalType::Scalar(ScalarType::Binary)) };
-        let array = rtdb_columnar::copy_array(&logical, &[Value::list(vec![Value::Binary(vec![7; 1 << 16])])]).unwrap();
-        let mut output = field(0, ScalarType::I64);
-        output.data_type = logical.clone();
-        let schema = Schema::new(vec![output.clone()]).unwrap();
-        let column = Column::Arrow {
-            array: Arc::clone(&array), field: Arc::new(rtdb_columnar::to_field(&output.name, &logical).unwrap()), logical: Some(logical),
-        };
-        let batch = ColumnBatch::settled(vec![column], 1, memory.reserve(0).unwrap()).unwrap();
-        let expression = Expr::RowCopy(vec![output]);
-        let bound = projection::bound(&expression, &schema, &batch).unwrap().unwrap();
-        assert!(bound < 1 << 17);
-        let result = projection::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap().unwrap();
-        let Column::Arrow { array: record, .. } = result else { panic!("Expected columnar record"); };
-        let record = record.as_any().downcast_ref::<StructArray>().unwrap();
-        assert!(Arc::ptr_eq(record.column(0), &array));
-    }
-
-    #[test]
-    fn collected_lists_preserve_nested_record_presence_for_the_next_expression() {
-        use arrow_array::RecordBatch;
-        use rtdb_value::ordered::StructFields;
-
-        let memory = MemoryBudget::new(1 << 20);
-        let first = Value::Struct(StructFields::from([("a".into(), Value::I64(1))]));
-        let second = Value::Struct(StructFields::from([("a".into(), Value::I64(2)), ("b".into(), Value::Utf8("present".into()))]));
-        let read = |value: &Value| {
-            let ty = value.logical_type();
-            let field = rtdb_columnar::to_field("doc", &ty).unwrap();
-            let array = rtdb_columnar::copy_array(&ty, std::slice::from_ref(value)).unwrap();
-            let input = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![field])), vec![array]).unwrap();
-            ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(input, &memory).unwrap()).unwrap()
-        };
-        let sources = [read(&first), read(&second), read(&Value::Null)];
-        let mut output = field(0, ScalarType::I64);
-        output.data_type = LogicalType::list(first.logical_type().join(&second.logical_type()));
-        let homogeneous = gather_rows(&sources, &[(0, 0)], &[0], GatherCustody::Compact, &memory).unwrap();
-        let (column, _charge) = crate::list_collection::collect_lists(&homogeneous, vec![0, 1], vec![true], &output, &memory).unwrap();
-        assert!(matches!(column, Column::Arrow { .. }));
-        assert_eq!(column.value(0).unwrap(), Value::list(vec![first.clone()]));
-
-        let heterogeneous = gather_rows(&sources, &[(0, 0), (1, 0)], &[0], GatherCustody::Compact, &memory).unwrap();
-        let (column, _charge) = crate::list_collection::collect_lists(&heterogeneous, vec![0, 2], vec![true], &output, &memory).unwrap();
-        assert_eq!(column.value(0).unwrap(), Value::list(vec![first.clone(), second]));
-        let sparse = gather_rows(&sources, &[(0, 0), (2, 0)], &[0], GatherCustody::Compact, &memory).unwrap();
-        let (column, _charge) = crate::list_collection::collect_lists(&sparse, vec![0, 2], vec![true], &output, &memory).unwrap();
-        assert_eq!(column.value(0).unwrap(), Value::list(vec![first, Value::Null]));
-    }
-
-    #[test]
-    fn nested_field_projection_masks_the_parent_without_rewriting_child_values() {
-        let memory = MemoryBudget::new(1 << 20);
-        let values = Arc::new(Int64Array::from(vec![7, 8]));
-        let record = StructArray::new(
-            vec![ArrowField::new("child", DataType::Int64, false)].into(),
-            vec![values.clone()],
-            Some(arrow_buffer::NullBuffer::from(vec![true, false])),
-        );
-        let source = Arc::new(ArrowField::new("record", record.data_type().clone(), true));
-        let logical = rtdb_columnar::from_field(&source).unwrap();
-        let mut input = field(0, ScalarType::I64);
-        input.data_type = logical.clone();
-        let schema = Schema::new(vec![input.clone()]).unwrap();
-        let batch = ColumnBatch::settled(
-            vec![Column::Arrow { array: Arc::new(record), field: source, logical: Some(logical) }],
-            2, memory.reserve(0).unwrap(),
-        ).unwrap();
-        let expression = Expr::Field {
-            expr: Box::new(input.expression()), name: "child".into(),
-            data_type: LogicalType::Scalar(ScalarType::I64).maybe(),
-        };
-        let result = projection::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap().unwrap();
-        assert_eq!(result.value(0).unwrap(), Value::I64(7));
-        assert_eq!(result.value(1).unwrap(), Value::Null);
-        let Column::Arrow { array, .. } = result else { panic!("Expected an Arrow field"); };
-        let child = array.as_any().downcast_ref::<Int64Array>().unwrap();
-        assert_eq!(child.values().as_ptr(), values.values().as_ptr());
-
-        let expression = Expr::Struct(vec![("record".into(), input.expression())]);
-        let result = projection::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap().unwrap();
-        let Column::Arrow { array, .. } = result else { panic!("Expected an Arrow struct"); };
-        assert_eq!(array.as_any().downcast_ref::<StructArray>().unwrap().column(0).null_count(), 1);
-    }
-
-    #[test]
-    fn ordered_gather_interleaves_arrow_batches_and_preserves_missing_cells() {
-        let memory = MemoryBudget::new(1 << 20);
-        let page = |columns| ColumnBatch::settled(columns, 2, memory.reserve(0).unwrap()).unwrap();
-        let sources = [
-            page(vec![
-                arrow(Arc::new(Int64Array::from(vec![10, 20])), ScalarType::I64),
-                Column::Arrow {
-                    array: Arc::new(arrow_array::NullArray::new(2)),
-                    field: Arc::new(ArrowField::new("c", DataType::Null, true)),
-                    logical: Some(LogicalType::Null),
-                },
-            ]),
-            page(vec![
-                arrow(Arc::new(Int64Array::from(vec![30, 40])), ScalarType::I64),
-                arrow(Arc::new(StringArray::from(vec!["first", "second"])), ScalarType::Utf8),
-            ]),
-        ];
-        let result = gather_rows(&sources, &[(1, 1), (0, 0), (1, 0)], &[0, 1], GatherCustody::Compact, &memory).unwrap();
-        assert!(result.columns.iter().all(|column| matches!(column, Column::Arrow { .. })));
-        assert_eq!(result.columns[0].value(0).unwrap(), Value::I64(40));
-        assert_eq!(result.columns[0].value(1).unwrap(), Value::I64(10));
-        assert_eq!(result.columns[1].value(0).unwrap(), Value::Utf8("second".into()));
-        assert_eq!(result.columns[1].value(1).unwrap(), Value::Null);
-        assert_eq!(result.columns[1].value(2).unwrap(), Value::Utf8("first".into()));
-    }
-
-    fn batch(random: &mut Random, rows: usize, memory: &Arc<MemoryBudget>) -> ColumnBatch {
-        let null = |random: &mut Random| random.below(5) == 0;
-        let ints: Int64Array = (0..rows).map(|_| (!null(random)).then(|| random.below(21) as i64 - 10)).collect();
-        let floats: Float64Array = (0..rows).map(|_| (!null(random)).then(|| float_cell(random))).collect();
-        let texts: StringArray = (0..rows).map(|_| (!null(random)).then(|| ["a", "b", "ab", "B", ""][random.below(5) as usize])).collect();
-        let bools: BooleanArray = (0..rows).map(|_| (!null(random)).then(|| random.below(2) == 0)).collect();
-        let values = (0..rows).map(|_| if null(random) { Value::Null } else { Value::I64(random.below(21) as i64 - 10) }).collect();
-        ColumnBatch::settled(vec![arrow(Arc::new(ints), ScalarType::I64), arrow(Arc::new(floats), ScalarType::F64), arrow(Arc::new(texts), ScalarType::Utf8),
-            arrow(Arc::new(bools), ScalarType::Bool), Column::Values(values)], rows, memory.reserve(0).unwrap()).unwrap()
-    }
-
-    fn operand(random: &mut Random, schema: &Schema) -> Expr {
-        let numeric = [0usize, 1, 4][random.below(3) as usize];
-        match random.below(3) {
-            0 => schema.fields()[numeric].expression(),
-            1 => Expr::Literal([Value::I64(random.below(21) as i64 - 10), Value::I16(random.below(21) as i16 - 10), Value::I32(random.below(21) as i32 - 10)][random.below(3) as usize].clone()),
-            _ => Expr::Literal(Value::F64(float_cell(random))),
-        }
-    }
-    fn predicate(random: &mut Random, schema: &Schema, depth: u32) -> Expr {
-        let comparison = [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq];
-        match if depth == 0 { random.below(5) } else { random.below(8) } {
-            0 => Expr::binary(comparison[random.below(6) as usize], schema.fields()[[0, 1, 4][random.below(3) as usize]].expression(), operand(random, schema)),
-            1 => Expr::binary([BinaryOp::Eq, BinaryOp::NotEq][random.below(2) as usize], schema.fields()[2].expression(), Expr::Literal(Value::Utf8(["a", "b", "ab", "zz"][random.below(4) as usize].into()))),
-            2 => Expr::Between { operand: Box::new(schema.fields()[[0, 1, 4][random.below(3) as usize]].expression()), low: Box::new(operand(random, schema)), high: Box::new(operand(random, schema)), symmetric: false },
-            3 => Expr::Unary { op: [UnaryOp::IsNull, UnaryOp::IsNotNull][random.below(2) as usize], expr: Box::new(schema.fields()[random.below(5) as usize].expression()) },
-            4 => schema.fields()[3].expression(),
-            5 => Expr::binary(BinaryOp::And, predicate(random, schema, depth - 1), predicate(random, schema, depth - 1)),
-            6 => Expr::binary(BinaryOp::Or, predicate(random, schema, depth - 1), predicate(random, schema, depth - 1)),
-            7 if random.below(2) == 0 => {
-                let arithmetic = Expr::binary(BinaryOp::Multiply, schema.fields()[[0usize, 1, 4][random.below(3) as usize]].expression(), operand(random, schema));
-                if random.below(2) == 0 { Expr::Call { name: "===".into(), args: vec![arithmetic, operand(random, schema)], return_type: LogicalType::Scalar(ScalarType::Bool) } }
-                else { Expr::binary(comparison[random.below(6) as usize], arithmetic, operand(random, schema)) }
-            }
-            _ => Expr::Unary { op: UnaryOp::Not, expr: Box::new(predicate(random, schema, depth - 1)) },
-        }
-    }
-
-    fn arithmetic(random: &mut Random, schema: &Schema, depth: u32) -> Expr {
-        let ops = [BinaryOp::Add, BinaryOp::Subtract, BinaryOp::Multiply];
-        match if depth == 0 { random.below(3) } else { random.below(5) } {
-            0 => schema.fields()[[0usize, 1][random.below(2) as usize]].expression(),
-            1 => Expr::Literal([Value::I64(random.below(21) as i64 - 10), Value::I32(random.below(9) as i32 - 4), Value::F64((random.below(41) as f64 - 20.0) / 4.0), Value::I64(i64::MAX - random.below(3) as i64)][random.below(4) as usize].clone()),
-            2 => schema.fields()[[0usize, 1, 2][random.below(3) as usize]].expression(),
-            _ => Expr::binary(ops[random.below(3) as usize], arithmetic(random, schema, depth - 1), arithmetic(random, schema, depth - 1)),
-        }
-    }
-
-    #[test]
-    fn the_arithmetic_kernels_agree_with_the_evaluator_on_every_batch_they_compute() {
-        let memory = MemoryBudget::new(1 << 28);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::F64), field(2, ScalarType::Utf8), field(3, ScalarType::Bool), field(4, ScalarType::I64)]).unwrap();
-        let mut random = Random(0x2545f4914f6cdd1d);
-        let (mut computed, mut raised) = (0, 0);
-        let session = fixtures::test_session_env("UTC");
-        for _ in 0..600 {
-            let batch = batch(&mut random, 64, &memory);
-            let expression = arithmetic(&mut random, &schema, 3);
-            let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-            let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
-            let context = rtdb_expr::EvalContext::new(&statement);
-            let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
-            let column = match rtdb_query_functions::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory) {
-                Ok(Some(column)) => column,
-                Ok(None) => continue,
-                Err(error) => {
-                    // An overflowing cell raises the evaluator's error for it rather than leaving the batch to it.
-                    let failed = rows.iter().any(|values| rtdb_expr::evaluate_projection(&expression, &schema, values, &context).is_err_and(|failure| failure.code == error.code));
-                    assert!(failed, "{expression:?}: the kernel raised {error:?} where the evaluator doesn't");
-                    raised += 1;
-                    continue;
-                }
-            };
-            computed += 1;
-            for (row, values) in rows.iter().enumerate() {
-                let expected = rtdb_expr::evaluate_projection(&expression, &schema, values, &context).unwrap();
-                assert_eq!(column.value(row).unwrap(), expected, "{expression:?} on {values:?}");
-            }
-        }
-        assert!(computed > 60 && raised > 0, "the kernels should compute many generated sums: computed {computed}, raised {raised}");
-    }
-
-    fn float_cell(random: &mut Random) -> f64 {
-        let value = (random.below(41) as f64 - 20.0) / 2.0;
-        if value == 0.0 && random.below(2) == 0 { -0.0 } else { value }
-    }
-
-    #[test]
-    fn the_column_kernel_orders_negative_zero_below_zero_but_equal_to_it() {
-        use rtdb_plan::BinaryOp::{Eq, GtEq, Lt};
-        let memory = MemoryBudget::new(1 << 24);
-        let schema = Schema::new(vec![field(1, ScalarType::F64)]).unwrap();
-        let batch = ColumnBatch::settled(vec![arrow(Arc::new(Float64Array::from(vec![-0.0, 0.0])), ScalarType::F64)], 2, memory.reserve(0).unwrap()).unwrap();
-        let column = Expr::Column { id: rtdb_plan::ColumnId(1), data_type: LogicalType::Scalar(ScalarType::F64) };
-        for (op, literal, expected) in [(Lt, Value::F64(0.0), [true, false]), (Lt, Value::I64(0), [true, false]), (GtEq, Value::F64(0.0), [false, true]), (Eq, Value::F64(0.0), [true, true])] {
-            let predicate = Expr::binary(op, column.clone(), Expr::Literal(literal));
-            assert_eq!(rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap(), Some(expected.map(Some).to_vec()), "{predicate:?}");
-        }
-    }
-
-    #[test]
-    fn the_column_kernel_compares_uuid_cells_as_the_scalar_evaluator_does() {
-        use arrow_array::FixedSizeBinaryArray;
-        let memory = MemoryBudget::new(1 << 28);
-        let schema = Schema::new(vec![field(0, ScalarType::Uuid), field(1, ScalarType::Uuid)]).unwrap();
-        let mut random = Random(0x2545f4914f6cdd1d);
-        // Few distinct values, differing in their first, middle and last bytes, so equal and adjacent cells are common.
-        let uuid = |random: &mut Random| { let mut bytes = [0u8; 16]; for at in [0, 7, 8, 15] { bytes[at] = [0, 1, 0x7f, 0x80, 0xff][random.below(5) as usize]; } bytes };
-        let comparison = [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq];
-        for round in 0..200 {
-            let cells: Vec<Option<[u8; 16]>> = (0..64).map(|_| (random.below(5) != 0).then(|| uuid(&mut random))).collect();
-            let stored = FixedSizeBinaryArray::try_from_sparse_iter_with_size(cells.iter().map(|cell| cell.as_ref().map(|bytes| bytes.as_slice())), 16).unwrap();
-            let values = (0..64).map(|_| if random.below(5) == 0 { Value::Null } else { Value::Uuid(uuid(&mut random)) }).collect();
-            let batch = ColumnBatch::settled(vec![arrow(Arc::new(stored), ScalarType::Uuid), Column::Values(values)], 64, memory.reserve(0).unwrap()).unwrap();
-            let parameters = [Value::Uuid(uuid(&mut random)), Value::Uuid(uuid(&mut random))];
-            let column = |random: &mut Random| schema.fields()[random.below(2) as usize].expression();
-            let constant = |random: &mut Random| match random.below(3) {
-                0 => Expr::Literal(Value::Uuid(uuid(random))),
-                1 => Expr::Parameter { index: random.below(2) as usize, data_type: LogicalType::Scalar(ScalarType::Uuid) },
-                _ => Expr::Literal(Value::Null),
-            };
-            let predicate = match round % 5 {
-                0 => Expr::binary(comparison[random.below(6) as usize], column(&mut random), constant(&mut random)),
-                1 => Expr::binary(comparison[random.below(6) as usize], constant(&mut random), column(&mut random)),
-                2 => Expr::binary(comparison[random.below(6) as usize], schema.fields()[0].expression(), schema.fields()[1].expression()),
-                3 => Expr::binary(BinaryOp::And, Expr::binary(BinaryOp::GtEq, column(&mut random), constant(&mut random)), Expr::binary(BinaryOp::Lt, column(&mut random), constant(&mut random))),
-                _ => Expr::Call { name: "===".into(), args: vec![column(&mut random), constant(&mut random)], return_type: LogicalType::Scalar(ScalarType::Bool) },
-            };
-            let truth = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&parameters)).unwrap().unwrap_or_else(|| panic!("the kernel evaluates {predicate:?}"));
-            let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-            let session = fixtures::test_session_env("UTC");
-            let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
-            let context = rtdb_expr::EvalContext::new(&statement).with_parameters(rtdb_expr::Parameters::Values(&parameters));
-            for (row, expected) in truth.iter().enumerate() {
-                let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
-                let actual = match rtdb_expr::evaluate(&predicate, &schema, &values, &context).unwrap() { Value::Bool(value) => Some(value), Value::Null => None, other => panic!("{other:?}") };
-                assert_eq!(actual, *expected, "{predicate:?} on {values:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_column_kernel_agrees_with_the_scalar_evaluator_on_every_row_it_evaluates() {
-        let memory = MemoryBudget::new(1 << 28);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::F64), field(2, ScalarType::Utf8), field(3, ScalarType::Bool), field(4, ScalarType::I64)]).unwrap();
-        let mut random = Random(0x9e3779b97f4a7c15);
-        let mut evaluated = 0;
-        let session = fixtures::test_session_env("UTC");
-        for _ in 0..400 {
-            let batch = batch(&mut random, 64, &memory);
-            let predicate = predicate(&mut random, &schema, 3);
-            let Some(truth) = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap() else { continue };
-            evaluated += 1;
-            let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-            let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
-            let context = rtdb_expr::EvalContext::new(&statement);
-            for (row, expected) in truth.iter().enumerate() {
-                let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
-                let actual = match rtdb_expr::evaluate(&predicate, &schema, &values, &context).unwrap() { Value::Bool(value) => Some(value), Value::Null => None, other => panic!("{other:?}") };
-                assert_eq!(actual, *expected, "{predicate:?} on {values:?}");
-            }
-        }
-        assert!(evaluated > 200, "the kernel should take most generated predicates, took {evaluated}");
-    }
-
-    mod mutations {
-        //! The shapes an UPDATE lowers to: its strict-equality filter, and the canonical put's `COALESCE`d, cast valid
-        //! times and row-copied document, over cells that include nulls, NaN, signed zeros and zoned timestamps.
-        use super::*;
-        use arrow_array::TimestampMicrosecondArray;
-        use rtdb_plan::CastTarget;
-        use rtdb_value::logical::TimeUnit;
-
-        fn utc() -> ScalarType { ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
-        fn local() -> ScalarType { ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: None } }
-        fn mixed() -> LogicalType {
-            LogicalType::from_legs([LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::F64), LogicalType::Scalar(ScalarType::Utf8), LogicalType::Scalar(utc()), LogicalType::Null])
-        }
-        /// Each column's declared type, and whether its cells read through a nullable logical type.
-        fn types() -> Vec<(LogicalType, bool)> {
-            vec![(LogicalType::Scalar(ScalarType::I64), false), (LogicalType::Scalar(ScalarType::F64), true), (LogicalType::Scalar(ScalarType::Utf8), false),
-                (LogicalType::Scalar(ScalarType::Bool), true), (LogicalType::Scalar(utc()), false), (LogicalType::Scalar(utc()), true),
-                (LogicalType::Scalar(local()), false), (mixed(), false), (LogicalType::Scalar(ScalarType::F64), false), (LogicalType::Scalar(ScalarType::DateDay), true)]
-        }
-        fn schema() -> Schema {
-            Schema::new(types().into_iter().enumerate().map(|(id, (logical, _))| rtdb_plan::Field { id: ColumnId(id as u32), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: logical.maybe() }).collect()).unwrap()
-        }
-        fn float(random: &mut Random) -> f64 { [f64::NAN, -0.0, 0.0, 1.5, -2.0, 1.01, f64::INFINITY][random.below(7) as usize] }
-        fn micros(random: &mut Random) -> i64 { [0, 1, -1, 1_000_000, i64::MAX, i64::MIN][random.below(6) as usize] }
-        fn zoned(value: i64, zone: Option<&str>) -> Value { Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: zone.map(Into::into) } }
-
-        fn batch(random: &mut Random, rows: usize, memory: &Arc<MemoryBudget>) -> ColumnBatch {
-            let null = |random: &mut Random| random.below(4) == 0;
-            let arrow = |array: ArrayRef, (logical, maybe): (LogicalType, bool)| Column::Arrow { field: Arc::new(ArrowField::new("c", array.data_type().clone(), true)), array, logical: Some(if maybe { logical.maybe() } else { logical }) };
-            let types = types();
-            let ints: Int64Array = (0..rows).map(|_| (!null(random)).then(|| random.below(5) as i64 - 2)).collect();
-            let floats: Float64Array = (0..rows).map(|_| (!null(random)).then(|| float(random))).collect();
-            let texts: StringArray = (0..rows).map(|_| (!null(random)).then(|| ["a", "b", ""][random.below(3) as usize])).collect();
-            let bools: BooleanArray = (0..rows).map(|_| (!null(random)).then(|| random.below(2) == 0)).collect();
-            let times = |random: &mut Random, nulls: bool| -> Vec<Option<i64>> { (0..rows).map(|_| (!(nulls && null(random))).then(|| micros(random))).collect() };
-            let instants = TimestampMicrosecondArray::from(times(random, false)).with_timezone("UTC");
-            let bounds = TimestampMicrosecondArray::from(times(random, true)).with_timezone("UTC");
-            let locals = TimestampMicrosecondArray::from(times(random, true));
-            let values = (0..rows).map(|_| match random.below(6) {
-                0 => Value::Null, 1 => Value::I64(random.below(5) as i64 - 2), 2 => Value::F64(float(random)), 3 => Value::Utf8("a".into()),
-                4 => zoned(micros(random), Some("UTC")), _ => Value::DateDay(random.below(3) as i32),
-            }).collect();
-            let plain: Float64Array = (0..rows).map(|_| (!null(random)).then(|| float(random))).collect();
-            let dates: arrow_array::Date32Array = (0..rows).map(|_| (!null(random)).then(|| random.below(5) as i32 - 2)).collect();
-            let columns = vec![arrow(Arc::new(ints), types[0].clone()), arrow(Arc::new(floats), types[1].clone()), arrow(Arc::new(texts), types[2].clone()),
-                arrow(Arc::new(bools), types[3].clone()), arrow(Arc::new(instants), types[4].clone()), arrow(Arc::new(bounds), types[5].clone()),
-                arrow(Arc::new(locals), types[6].clone()), Column::Values(values), arrow(Arc::new(plain), types[8].clone()), arrow(Arc::new(dates), types[9].clone())];
-            ColumnBatch::settled(columns, rows, memory.reserve(0).unwrap()).unwrap()
-        }
-
-        fn column(schema: &Schema, id: usize) -> Expr { schema.fields()[id].expression() }
-        fn literal(random: &mut Random) -> Expr {
-            Expr::Literal(match random.below(8) {
-                0 => Value::I64(random.below(5) as i64 - 2), 1 => Value::F64(float(random)), 2 => Value::Utf8("a".into()), 3 => Value::Bool(true),
-                4 => zoned(micros(random), Some("UTC")), 5 => zoned(micros(random), None), 6 => Value::I32(1), _ => Value::Null,
-            })
-        }
-        fn operand(random: &mut Random, schema: &Schema) -> Expr {
-            match random.below(5) {
-                0 | 1 => column(schema, random.below(10) as usize),
-                2 => literal(random),
-                3 => Expr::binary(BinaryOp::Multiply, column(schema, [1, 8][random.below(2) as usize]), Expr::Literal(Value::F64(1.01))),
-                _ => Expr::binary(BinaryOp::Add, column(schema, 0), Expr::Literal(Value::I64(1))),
-            }
-        }
-        fn strict(left: Expr, right: Expr) -> Expr { Expr::Call { name: "===".into(), args: vec![left, right], return_type: LogicalType::Scalar(ScalarType::Bool) } }
-        fn predicate(random: &mut Random, schema: &Schema) -> Expr {
-            let comparison = strict(operand(random, schema), operand(random, schema));
-            match random.below(3) {
-                0 => comparison,
-                1 => Expr::Unary { op: UnaryOp::Not, expr: Box::new(comparison) },
-                _ => Expr::binary(BinaryOp::Or, Expr::Unary { op: UnaryOp::Not, expr: Box::new(comparison) }, Expr::Unary { op: UnaryOp::Not, expr: Box::new(strict(operand(random, schema), operand(random, schema))) }),
-            }
-        }
-        fn coalesce(random: &mut Random, schema: &Schema) -> Expr {
-            let times = [4usize, 5, 5, 6];
-            let args = (0..1 + random.below(3)).map(|_| match random.below(4) {
-                0 | 1 => column(schema, if random.below(3) == 0 { random.below(10) as usize } else { times[random.below(4) as usize] }),
-                2 => Expr::Literal(if random.below(2) == 0 { Value::Null } else { zoned(micros(random), Some("UTC")) }),
-                _ => literal(random),
-            }).collect();
-            if random.below(4) == 0 { Expr::Call { name: "coalesce".into(), args, return_type: LogicalType::Scalar(utc()).maybe() } } else { Expr::Coalesce(args) }
-        }
-        fn projection(random: &mut Random, schema: &Schema) -> Expr {
-            let cast = |inner: Expr, random: &mut Random| {
-                let target = [LogicalType::Scalar(utc()), LogicalType::Scalar(utc()).maybe(), LogicalType::Scalar(local()), LogicalType::Scalar(ScalarType::F64), LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8)][random.below(6) as usize].clone();
-                Expr::Cast { expr: Box::new(inner), target: CastTarget::Fixed(target) }
-            };
-            match random.below(5) {
-                0 => coalesce(random, schema),
-                1 => { let inner = coalesce(random, schema); cast(inner, random) }
-                2 => { let inner = operand(random, schema); cast(inner, random) }
-                3 => Expr::Literal(zoned(micros(random), Some("UTC"))),
-                _ => Expr::RowCopy(schema.fields().iter().filter(|_| random.below(2) == 0).cloned().collect()),
-            }
-        }
-
-        /// Equal cells, with floats compared by their bits.
-        fn same(left: &Value, right: &Value) -> bool {
-            match (left, right) {
-                (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits(),
-                (Value::Struct(a), Value::Struct(b)) => a.len() == b.len() && a.iter().zip(b.iter()).all(|((an, av), (bn, bv))| an == bn && same(av, bv)),
-                (a, b) => a == b,
-            }
-        }
-
-        #[test]
-        fn column_kernels_agree_with_the_scalar_evaluator_on_every_batch_they_compute() {
-            let memory = MemoryBudget::new(1 << 28);
-            let schema = schema();
-            let mut random = Random(0x853c_49e6_748f_ea9b);
-            let (mut predicates, mut projections, mut conformed) = (0, 0, 0);
-            let session = fixtures::test_session_env("UTC");
-            for round in 0..3000 {
-                let batch = batch(&mut random, 32, &memory);
-                let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-                let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::from(Timestamp(0))), &scope);
-                let context = rtdb_expr::EvalContext::new(&statement);
-                let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
-                if round % 2 == 0 {
-                    let predicate = predicate(&mut random, &schema);
-                    let Some(truth) = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap() else { continue };
-                    predicates += 1;
-                    for (values, expected) in rows.iter().zip(truth) {
-                        let actual = match rtdb_expr::evaluate(&predicate, &schema, values, &context) {
-                            Ok(Value::Bool(value)) => Some(value), Ok(Value::Null) => None,
-                            other => panic!("the kernel computed {predicate:?} where the evaluator returns {other:?} on {values:?}"),
-                        };
-                        assert_eq!(actual, expected, "{predicate:?} on {values:?}");
-                    }
-                } else {
-                    let expression = projection(&mut random, &schema);
-                    assert!(projection::shaped(&expression), "{expression:?}");
-                    // As `BatchExpressions` tries them: the copying projections, then the native evaluator.
-                    let column = match projection::bound(&expression, &schema, &batch).unwrap() {
-                        Some(_) => projection::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap(),
-                        None => rtdb_query_functions::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory).unwrap(),
-                    };
-                    let Some(column) = column else { continue };
-                    projections += 1;
-                    let cells: Vec<Value> = (0..batch.len).map(|row| column.value(row).unwrap()).collect();
-                    for (values, actual) in rows.iter().zip(&cells) {
-                        let expected = rtdb_expr::evaluate_projection(&expression, &schema, values, &context)
-                            .unwrap_or_else(|error| panic!("the kernel computed {expression:?} where the evaluator raises {error:?} on {values:?}"));
-                        assert!(same(actual, &expected), "{expression:?} on {values:?}: evaluator {expected:?}, kernel {actual:?}");
-                    }
-                    let Column::Arrow { logical: Some(logical), .. } = &column else { continue };
-                    // The result may order a record's fields differently from the copy that produced it.
-                    let reordered = match logical { LogicalType::Struct(fields) => LogicalType::Struct(fields.iter().rev().map(|(name, ty)| (name.clone(), ty.clone().maybe())).collect()), other => other.clone() };
-                    for target in [logical.clone(), logical.clone().maybe(), reordered] {
-                        let field = rtdb_columnar::to_field("value", &target).unwrap();
-                        let Some(kept) = conform(&column, &target, &field) else { continue };
-                        conformed += 1;
-                        let copied = rtdb_columnar::copy_array(&target, &cells).unwrap();
-                        assert_eq!(kept.data_type(), copied.data_type(), "{expression:?} as {target:?}");
-                        for (row, cell) in cells.iter().enumerate() {
-                            let (kept, copied) = (rtdb_columnar::read_value(&field, kept.as_ref(), row).unwrap(), rtdb_columnar::read_value(&field, copied.as_ref(), row).unwrap());
-                            assert!(same(&kept, &copied) && kept.is_null() == cell.is_null(), "{expression:?} as {target:?} at {row}: kept {kept:?}, copied {copied:?}");
-                        }
-                    }
-                }
-            }
-            assert!(predicates > 450 && projections > 500 && conformed > 150, "the kernels should compute most generated expressions: {predicates} predicates, {projections} projections, {conformed} kept");
-        }
-
-        #[test]
-        fn the_canonical_put_of_an_update_runs_entirely_in_the_kernels() {
-            let memory = MemoryBudget::new(1 << 24);
-            let schema = schema();
-            let batch = batch(&mut Random(7), 16, &memory);
-            let instant = |value: Expr| Expr::Cast { expr: Box::new(value), target: CastTarget::fixed(LogicalType::Scalar(utc())) };
-            let now = Expr::Literal(zoned(42, Some("UTC")));
-            let expressions = [instant(Expr::Coalesce(vec![column(&schema, 4), now])), instant(Expr::Coalesce(vec![column(&schema, 5), Expr::Literal(zoned(i64::MAX, Some("UTC")))])),
-                Expr::RowCopy(vec![schema.fields()[0].clone(), schema.fields()[1].clone(), schema.fields()[2].clone()])];
-            for expression in expressions {
-                let column = projection::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap();
-                assert!(matches!(column, Some(Column::Arrow { .. })), "{expression:?} should compute to an Arrow column");
-            }
-        }
-    }
-}
-
-/// Reorders, selects or renames a batch's columns, for a projection whose expressions are all input columns.
+/// Evaluates a projection's expressions over incoming batches using bound `rtdb_eval::Program`s.
 pub struct BatchExpressions {
-    input: BoxBatchCursor, schema: Arc<rtdb_plan::Schema>, expressions: Arc<[rtdb_plan::Expr]>, clocked: Option<Arc<[rtdb_plan::Expr]>>,
+    input: BoxBatchCursor,
+    schema: Arc<rtdb_plan::Schema>,
+    expressions: Arc<[rtdb_plan::Expr]>,
     cosine: Option<Vec<Option<crate::cosine::Projection>>>,
-    functions: Arc<[Option<rtdb_query_functions::Projection>]>, functions_clocked: bool,
-    admissions: Arc<[crate::Admission]>, execution: ExpressionExecution, validate_input: bool,
+    programs: Arc<[Option<Program>]>,
+    execution: ExpressionExecution,
+    validate_input: bool,
     observation: Arc<dyn OperatorObservation>,
     scalar_fallbacks: Option<u64>,
 }
+
 impl BatchExpressions {
-    pub fn new(input: BoxBatchCursor, schema: rtdb_plan::Schema, expressions: Vec<rtdb_plan::Expr>, execution: ExpressionExecution) -> Self {
+    pub fn new(
+        input: BoxBatchCursor,
+        schema: rtdb_plan::Schema,
+        expressions: Vec<rtdb_plan::Expr>,
+        execution: ExpressionExecution,
+    ) -> Self {
         let expressions: Arc<[rtdb_plan::Expr]> = expressions.into();
-        let has_clock = expressions.iter().any(projection::has_clock);
-        let functions = expressions.iter().map(|expr| {
-            (!projection::has_clock(expr)).then(|| rtdb_query_functions::Projection::bind(expr, &schema)).flatten()
-        }).collect();
-        let admissions = expressions.iter().map(crate::Admission::of).collect();
-        let clocked = (!has_clock).then(|| Arc::clone(&expressions));
+        let programs = expressions
+            .iter()
+            .map(|expr| Program::bind_builtin(expr, &schema).ok())
+            .collect();
         let scalar_fallbacks = execution.context.observes_operators().then_some(0);
-        Self { input, schema: Arc::new(schema), expressions, clocked, cosine: None, functions, functions_clocked: !has_clock, admissions, execution, validate_input: false, observation: discarding_operator_observation(), scalar_fallbacks }
+        Self {
+            input,
+            schema: Arc::new(schema),
+            expressions,
+            cosine: None,
+            programs,
+            execution,
+            validate_input: false,
+            observation: discarding_operator_observation(),
+            scalar_fallbacks,
+        }
     }
-    /// Computes a compiled plan's projections, sharing their plan-time bindings and admissions with every execution of that plan.
-    pub fn admitted(input: BoxBatchCursor, projections: &crate::Projections, execution: ExpressionExecution) -> Self {
-        let clocked = (!projections.has_clock).then(|| Arc::clone(&projections.expressions));
+
+    /// Computes a compiled plan's projections, sharing their bound programs across runs.
+    pub fn admitted(
+        input: BoxBatchCursor,
+        projections: &crate::Projections,
+        execution: ExpressionExecution,
+    ) -> Self {
         let scalar_fallbacks = execution.context.observes_operators().then_some(0);
-        Self { input, schema: Arc::clone(&projections.schema), expressions: Arc::clone(&projections.expressions), clocked, cosine: None,
-            functions: Arc::clone(&projections.functions), functions_clocked: !projections.has_clock,
-            admissions: Arc::clone(&projections.admissions), execution, validate_input: false, observation: discarding_operator_observation(), scalar_fallbacks }
+        Self {
+            input,
+            schema: Arc::clone(&projections.schema),
+            expressions: Arc::clone(&projections.expressions),
+            cosine: None,
+            programs: Arc::clone(&projections.programs),
+            execution,
+            validate_input: false,
+            observation: discarding_operator_observation(),
+            scalar_fallbacks,
+        }
     }
+
     pub fn observing(mut self, observation: Arc<dyn OperatorObservation>) -> Self {
         observation.add_counter(OperatorCounter::ProjectionScalarFallbacks, 0);
         self.observation = observation;
         self
     }
+
     pub fn validating_input(mut self, validate: bool) -> Self {
         self.validate_input = validate;
         self
     }
 }
 
-/// The expressions with each read of the query clock replaced by the instant the evaluator reads, for the kernels;
-/// a read the evaluator fails stays a call, which leaves its expression to the evaluator.
-async fn read_clock(expressions: &Arc<[rtdb_plan::Expr]>, execution: &ExpressionExecution) -> Result<Arc<[rtdb_plan::Expr]>> {
-    let mut reads = Vec::new();
-    for expression in expressions.iter() {
-        expression.visit(&mut |expr| if let rtdb_plan::Expr::Call { name, args, .. } = expr && projection::clock(name, args) && !reads.contains(expr) { reads.push(expr.clone()); });
-    }
-    let schema = rtdb_plan::Schema::default();
-    let mut instants = Vec::with_capacity(reads.len());
-    for read in reads {
-        let scope = execution.scope()?;
-        if let Ok(value) = execution.evaluate(&scope, &read, &schema, &[]).await { instants.push((read, value)); }
-    }
-    if instants.is_empty() { return Ok(Arc::clone(expressions)); }
-    Ok(expressions.iter().map(|expression| {
-        let mut expression = expression.clone();
-        expression.rewrite(&mut |expr| if let Some((_, value)) = instants.iter().find(|(read, _)| read == expr) { *expr = rtdb_plan::Expr::Literal(value.clone()); });
-        expression
-    }).collect())
-}
 #[async_trait::async_trait]
 impl BatchCursor for BatchExpressions {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         rtdb_effects::consume_budget().await;
-        let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
+        let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else {
+            return Ok(None);
+        };
         self.execution.context.check_cancelled()?;
         let mut validated = self.validate_input;
-        if validated { batch.validate_readable(self.execution.context.as_ref())?; }
-        if self.clocked.is_none() { self.clocked = Some(read_clock(&self.expressions, &self.execution).await?); }
-        if !self.functions_clocked {
-            let clocked = self.clocked.as_deref().unwrap_or_default();
-            self.functions = clocked.iter().enumerate().map(|(index, expr)| {
-                if projection::has_clock(&self.expressions[index]) {
-                    rtdb_query_functions::Projection::bind(expr, &self.schema)
-                        .or_else(|| rtdb_query_functions::Projection::bind(&self.expressions[index], &self.schema))
-                } else {
-                    self.functions[index].clone()
-                }
-            }).collect();
-            self.functions_clocked = true;
+        if validated {
+            batch.validate_readable(self.execution.context.as_ref())?;
         }
-        let clocked = self.clocked.as_deref().unwrap_or_default();
         if self.cosine.is_none() && batch.len != 0 {
-            self.cosine = Some(clocked.iter().map(|expr| {
-                crate::cosine::Projection::bind(expr, &self.schema, &self.execution.parameters, self.execution.context.memory())
-            }).collect::<Result<_>>()?);
+            self.cosine = Some(
+                self.expressions
+                    .iter()
+                    .map(|expr| {
+                        crate::cosine::Projection::bind(
+                            expr,
+                            &self.schema,
+                            &self.execution.parameters,
+                            self.execution.context.memory(),
+                        )
+                    })
+                    .collect::<Result<_>>()?,
+            );
         }
-        let parameters = self.execution.parameters.evaluator();
         let memory = self.execution.context.memory();
         let width = self.expressions.len();
         let base = projection_page_bytes(width)?;
         let mut reservation = memory.reserve(base)?;
-        let _owner_slots = memory.reserve(width.checked_mul(size_of::<Option<Arc<MemoryReservation>>>()).ok_or_else(size_error)?)?;
+        let _owner_slots = memory.reserve(
+            width
+                .checked_mul(size_of::<Option<Arc<MemoryReservation>>>())
+                .ok_or_else(size_error)?,
+        )?;
         let mut owners = vec![None; width];
         let mut columns = Vec::with_capacity(width);
-        for (index, (expression, kernel)) in self.expressions.iter().zip(clocked).enumerate() {
+        for (index, expression) in self.expressions.iter().enumerate() {
             if let Some(projection) = self.cosine.as_ref().and_then(|items| items[index].as_ref()) {
-                let bytes = batch.len.checked_mul(9).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
+                let bytes = batch
+                    .len
+                    .checked_mul(9)
+                    .and_then(|bytes| bytes.checked_add(512))
+                    .ok_or_else(size_error)?;
                 if let Ok(mut scratch) = self.execution.context.memory().reserve(bytes)
-                    && let Some(column) = projection.column(&batch) {
-                    let charge = Arc::get_mut(&mut scratch).expect("Cosine projection owns its reservation");
+                    && let Some(column) = projection.column(&batch)
+                {
+                    let charge = Arc::get_mut(&mut scratch)
+                        .expect("Cosine projection owns its reservation");
                     let retained = column.retained_bytes()?;
                     if retained <= charge.bytes() {
                         charge.shrink_to(retained)?;
                     } else {
                         charge.grow_to(retained)?;
                     }
-                    let lease = Arc::get_mut(&mut reservation).expect("Batch projection owns its reservation");
+                    let lease = Arc::get_mut(&mut reservation)
+                        .expect("Batch projection owns its reservation");
                     lease.absorb(charge)?;
                     columns.push(column);
                     continue;
                 }
             }
-            if let Some(column) = search::column(kernel, &self.schema, &batch, parameters, self.execution.context.as_ref())? {
-                let lease = Arc::get_mut(&mut reservation).expect("Batch projection owns its reservation");
-                lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
-                columns.push(column);
-                continue;
-            }
-            if let Some((column, owner)) = projection::coalesce_selection(kernel, &self.schema, &batch, memory)? {
+            if let Some(program) = self.programs[index].as_ref() {
+                let (column, owner) = self.execution.eval_program_column(program, &batch)?;
                 columns.push(column);
                 owners[index] = Some(owner);
                 continue;
             }
-            // An ordinal such as 0::BIGINT is shared by every row of a probe.
-            if batch.len != 0 && matches!(expression, rtdb_plan::Expr::Cast { expr, .. } if matches!(expr.as_ref(), rtdb_plan::Expr::Literal(_))) {
-                let scope = self.execution.scope()?;
-                let mut value = self.execution.evaluate(&scope, expression, &rtdb_plan::Schema::default(), &[]).await?;
-                value.admit_expression_dates()?;
-                rtdb_expr::validate_projection_value(&value)?;
-                let bytes = repeated_cell_bound(&value, batch.len)?;
-                let lease = Arc::get_mut(&mut reservation).expect("batch projection owns its reservation");
-                lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
-                columns.push(repeat_cell(&value, batch.len)?);
-                continue;
-            }
-            if let rtdb_plan::Expr::Call { name, args, .. } = kernel
-                && name.is(rtdb_plan::BuiltinFunction::Patch)
-                && let Some((column, mut charge)) = rtdb_query_functions::patch_column(args, &self.schema, &batch, parameters, &self.execution.projection_inputs())? {
-                self.execution.context.check_cancelled()?;
-                let lease = Arc::get_mut(&mut reservation).expect("The patch projection owns its reservation");
-                lease.absorb(Arc::get_mut(&mut charge).expect("The patch projection owns the merge reservation"))?;
-                columns.push(column);
-                continue;
-            }
-            if let Some((column, owner)) = projection::shared_column(kernel, &self.schema, &batch, memory)? {
-                validate_kernel_projection(expression, &column)?;
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            if batch.len == 1
-                && let Some((column, owner)) =
-                    projection::byte_run_parameter(kernel, &self.execution.parameters, memory)?
-            {
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            let record = projection::computed_record(kernel, &self.schema, &batch, parameters, &self.execution.projection_inputs())?;
-            let record = match record {
-                None if matches!(kernel, rtdb_plan::Expr::Struct(_) | rtdb_plan::Expr::Field { .. })
-                    && !std::ptr::eq(kernel, expression) && projection::has_clock(expression) =>
-                        projection::computed_record(expression, &self.schema, &batch, parameters, &self.execution.projection_inputs())?,
-                record => record,
-            };
-            if let Some((column, owner)) = record {
-                let admission = &self.admissions[index];
-                if !admission.admitted() {
-                    let metadata = self.execution.scope()?;
-                    self.execution.prepare_expression(expression, &self.schema, &metadata)?;
-                    admission.admit();
-                }
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            if let Some((column, owner)) = rtdb_query_functions::concat_column(kernel, &self.schema, &batch, self.execution.context.as_ref())? {
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            let check_calendar = |row| self.execution.context.check_cancelled_at(row);
-            let calendar_context = CalendarProjection::new(memory, self.execution.context.timezone(), &check_calendar);
-            if let Some((column, owner)) = periods::construct(kernel, &self.schema, &batch, &self.execution.parameters, &calendar_context)? {
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            if let Some((column, owner)) = periods::range_bins(kernel, &self.schema, &batch, &self.execution.parameters, &calendar_context)? {
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            if let Some((column, owner)) = calendar::project(kernel, &self.schema, &batch, &self.execution.parameters, &calendar_context)? {
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            if let Some(bound) = projection::bound(kernel, &self.schema, &batch)? {
-                let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
-                let retained = lease.bytes();
-                let next = lease.bytes().checked_add(bound).ok_or_else(size_error)?;
-                match lease.grow_to(next) {
-                    Ok(()) => {
-                        if let Some(column) = projection::column(kernel, &self.schema, &batch, parameters)? {
-                            validate_kernel_projection(expression, &column)?;
-                            columns.push(column);
-                            continue;
-                        }
-                        lease.shrink_to(retained)?;
-                    }
-                    Err(error) if matches!(kernel, rtdb_plan::Expr::List(_)) && error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => {},
-                    Err(error) => return Err(error),
-                }
-            }
-            if let Some((column, owner)) = lists::numeric_constructor(expression, &self.schema, &batch, &self.execution).await? {
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            if let Some(projection) = self.functions[index].as_ref() {
-                let admission = &self.admissions[index];
-                if !admission.admitted() {
-                    let metadata = self.execution.scope()?;
-                    self.execution.prepare_expression(expression, &self.schema, &metadata)?;
-                    admission.admit();
-                }
-                if let Some(column) = projection.column_in(&batch, parameters, self.execution.context.session_env(), self.execution.context.statement_instant(), memory)? {
-                    let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
-                    lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
-                    columns.push(column);
-                    continue;
-                }
-            }
-            // The kernels read only layouts they check per batch, but the paths from here read cells the batch has not
-            // validated, so a shaped projection the kernels decline validates its batch as an unshaped one does.
             if !validated {
                 batch.validate_readable(self.execution.context.as_ref())?;
                 validated = true;
             }
             let metadata = self.execution.scope()?;
             let invocation = self.execution.prepare_expression(expression, &self.schema, &metadata)?;
-            if let Some((column, owner)) = rtdb_query_functions::tagged_text_column(expression, invocation.data_type(), &self.schema, &batch, &self.execution.projection_inputs())? {
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            if let Some((column, owner)) = rtdb_query_functions::text_column(expression, invocation.data_type(), &self.schema, &batch, &self.execution.projection_inputs())? {
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            if let Some((column, owner)) = projection::list_subscript(
-                expression, invocation.data_type(), &self.schema, &batch, &self.execution.projection_inputs(),
-            )? {
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            if let Some((column, owner)) = rtdb_query_functions::list_call(expression, &self.schema, &batch, &self.execution.projection_inputs())? {
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
-            if let Some((column, owner)) = rtdb_query_functions::binary_column(expression, invocation.data_type(), &self.schema, &batch, &self.execution.projection_inputs())? {
-                columns.push(column);
-                owners[index] = Some(owner);
-                continue;
-            }
             let scope = self.execution.scope()?;
-            let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
+            let lease = Arc::get_mut(&mut reservation)
+                .ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
             let retained = lease.bytes();
-            let value_slots = batch.len.checked_mul(std::mem::size_of::<Value>()).ok_or_else(size_error)?;
-            let primitive_bound = batch.len.checked_mul(9).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
+            let value_slots = batch
+                .len
+                .checked_mul(std::mem::size_of::<Value>())
+                .ok_or_else(size_error)?;
+            let primitive_bound = batch
+                .len
+                .checked_mul(9)
+                .and_then(|bytes| bytes.checked_add(512))
+                .ok_or_else(size_error)?;
             if batch.len != 0 {
-                self.observation.add_counter(OperatorCounter::ProjectionScalarFallbacks, 1);
+                self.observation
+                    .add_counter(OperatorCounter::ProjectionScalarFallbacks, 1);
                 if let Some(fallbacks) = &mut self.scalar_fallbacks {
                     *fallbacks = fallbacks.saturating_add(1);
                 }
             }
-            // The bounded score writer must leave at least as much room for row evaluation as the value buffer would.
             if crate::cosine::has_score_output(expression, primitive_bound <= value_slots)
-                && let Some(column) = evaluate_score_column(&batch, &self.execution, &invocation, &scope, lease, primitive_bound).await?
+                && let Some(column) =
+                    evaluate_score_column(&batch, &self.execution, &invocation, &scope, lease, primitive_bound).await?
             {
                 columns.push(column);
                 continue;
             }
             lease.grow_to(retained.checked_add(value_slots).ok_or_else(size_error)?)?;
-            let mut values = if primitive_bound <= value_slots {
-                ProjectionValues::new(expression, invocation.data_type(), batch.len, Some((&self.schema, &batch)))
-            } else {
-                ProjectionValues::dynamic(batch.len)
-            };
+            let mut values = Vec::with_capacity(batch.len);
             for row in 0..batch.len {
                 let input = BatchRow { batch: &batch, row, admit_dates: false };
                 let input = rtdb_expr::ExpressionRow::Borrowed(&input);
-                let value = if let Some(builder) = values.text_builder() {
-                    self.execution.evaluate_invocation_row_with_text(&scope, &invocation, input, |text| {
-                        let bytes = size_of::<Value>().checked_add(text.len()).ok_or_else(size_error)?;
-                        grow_projection_row(lease, bytes)?;
-                        builder.append_value(text);
-                        Ok(())
-                    }).await?
-                } else {
-                    Some(self.execution.evaluate_invocation_row(&scope, &invocation, input).await?)
-                };
-                if let Some(value) = value {
-                    grow_projection_row(lease, value.retained_bytes()?)?;
-                    values.push(value, lease)?;
-                }
+                let value = self
+                    .execution
+                    .evaluate_invocation_row(&scope, &invocation, input)
+                    .await?;
+                grow_projection_row(lease, value.retained_bytes()?)?;
+                values.push(value);
                 scope.reset()?;
             }
-            let values = match values.finish()? {
-                Column::Values(values) => values,
-                column => {
-                    settle_primitive_column(&column, lease, retained)?;
-                    columns.push(column);
-                    continue;
-                }
-            };
             if let Some((column, scratch)) = scalar_result(&values, self.execution.context.memory())? {
-                let bytes = retained.checked_add(column.retained_bytes()?).ok_or_else(size_error)?;
-                let admission = if bytes <= lease.bytes() { Ok(()) } else { lease.grow_to(bytes) };
+                let bytes = retained
+                    .checked_add(column.retained_bytes()?)
+                    .ok_or_else(size_error)?;
+                let admission = if bytes <= lease.bytes() {
+                    Ok(())
+                } else {
+                    lease.grow_to(bytes)
+                };
                 match admission {
                     Ok(()) => {
                         drop(values);
@@ -5134,7 +558,9 @@ impl BatchCursor for BatchExpressions {
                         drop(scratch);
                         columns.push(column);
                     }
-                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => columns.push(Column::Values(values)),
+                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => {
+                        columns.push(Column::Values(values));
+                    }
                     Err(error) => return Err(error),
                 }
             } else {
@@ -5152,8 +578,12 @@ fn grow_projection_row(lease: &mut MemoryReservation, bytes: usize) -> Result<()
 }
 
 async fn evaluate_score_column(
-    batch: &ColumnBatch, execution: &ExpressionExecution, invocation: &rtdb_expr::ExpressionInvocation<'_>,
-    scope: &rtdb_budget::allocation::AllocationScope, lease: &mut MemoryReservation, bound: usize,
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+    invocation: &rtdb_expr::ExpressionInvocation<'_>,
+    scope: &rtdb_budget::allocation::AllocationScope,
+    lease: &mut MemoryReservation,
+    bound: usize,
 ) -> Result<Option<Column>> {
     let retained = lease.bytes();
     match lease.grow_to(retained.checked_add(bound).ok_or_else(size_error)?) {
@@ -5165,10 +595,18 @@ async fn evaluate_score_column(
     let mut scores = Float64Builder::with_capacity(batch.len);
     for row in 0..batch.len {
         let input = BatchRow { batch, row, admit_dates: false };
-        match execution.evaluate_invocation_row(scope, invocation, rtdb_expr::ExpressionRow::Borrowed(&input)).await? {
+        match execution
+            .evaluate_invocation_row(scope, invocation, rtdb_expr::ExpressionRow::Borrowed(&input))
+            .await?
+        {
             Value::F64(score) => scores.append_value(score),
             Value::Null => scores.append_null(),
-            _ => return Err(rtdb_value::error::Anomaly::fault("rtdb.query/cosine-result", "Cosine projection produced a value other than a score or null")),
+            _ => {
+                return Err(rtdb_value::error::Anomaly::fault(
+                    "rtdb.query/cosine-result",
+                    "Cosine projection produced a value other than a score or null",
+                ));
+            }
         }
         scope.reset()?;
     }
@@ -5178,29 +616,245 @@ async fn evaluate_score_column(
     Ok(Some(column))
 }
 
-fn settle_primitive_column(column: &Column, lease: &mut MemoryReservation, retained: usize) -> Result<()> {
-    let bytes = retained.checked_add(column.retained_bytes()?).ok_or_else(size_error)?;
-    if bytes <= lease.bytes() { lease.shrink_to(bytes) } else { lease.grow_to(bytes) }
+fn settle_primitive_column(
+    column: &Column,
+    lease: &mut MemoryReservation,
+    retained: usize,
+) -> Result<()> {
+    let bytes = retained
+        .checked_add(column.retained_bytes()?)
+        .ok_or_else(size_error)?;
+    if bytes <= lease.bytes() {
+        lease.shrink_to(bytes)
+    } else {
+        lease.grow_to(bytes)
+    }
 }
 
-/// Packs scalar results whose Arrow cells read back as the same values and exact execution types.
+const FILTERED_UNNEST_CANDIDATE_ROWS: usize = 1024;
+
+pub async fn expand_filtered_list(
+    batch: &ColumnBatch,
+    position: usize,
+    schema: &rtdb_plan::Schema,
+    predicate: &rtdb_plan::Expr,
+    ordinality: Option<&str>,
+    execution: &ExpressionExecution,
+) -> Result<Option<(ColumnBatch, FilteredUnnestCounts)>> {
+    let context = execution.context.as_ref();
+    let expected = &schema.fields()[position].data_type;
+    let Some(expansion) = crate::unnest::list_expansion(batch, position, expected, context)? else {
+        return Ok(None);
+    };
+    let candidates = &expansion.runs;
+    let candidate_count = candidates.len();
+    let mut counts = FilteredUnnestCounts {
+        candidates: candidate_count as u64,
+        survivors: 0,
+    };
+    let mut survivors = UnnestRows::new(context.memory())?;
+    if candidate_count != 0 {
+        let compiled = Program::bind_builtin(predicate, schema).ok();
+        for start in (0..candidate_count).step_by(FILTERED_UNNEST_CANDIDATE_ROWS) {
+            context.check_cancelled()?;
+            let window = if candidate_count <= FILTERED_UNNEST_CANDIDATE_ROWS {
+                Arc::clone(candidates)
+            } else {
+                let end = start + (candidate_count - start).min(FILTERED_UNNEST_CANDIDATE_ROWS);
+                candidates.candidate_window(start..end, context.memory())?
+            };
+            let window_batch =
+                crate::unnest::finish_filtered_unnest(batch, &expansion, &window, ordinality, context)?;
+            let selection = admitted_predicate_selection(
+                &window_batch,
+                predicate,
+                schema,
+                execution,
+                compiled.as_ref(),
+                None,
+            )
+            .await?;
+            counts.survivors += selection.count() as u64;
+            if selection.count() == candidate_count && candidates.group_count() == batch.len {
+                return Ok(Some((window_batch, counts)));
+            }
+            survivors.append_survivors(&window, &selection, context)?;
+        }
+    }
+    survivors.fill_unmatched_until(batch.len, context)?;
+    let output = crate::unnest::finish_filtered_unnest(
+        batch,
+        &expansion,
+        &Arc::new(survivors),
+        ordinality,
+        context,
+    )?;
+    Ok(Some((output, counts)))
+}
+
+pub fn retain_batch_state(
+    input: BoxBatchCursor,
+    reservation: Arc<MemoryReservation>,
+) -> BoxBatchCursor {
+    Box::new(RetainedBatchState {
+        input,
+        _reservation: reservation,
+    })
+}
+
+/// Retains the reservation while spending cooperative budget per batch.
+struct RetainedBatchState {
+    input: BoxBatchCursor,
+    _reservation: Arc<MemoryReservation>,
+}
+
+#[async_trait::async_trait]
+impl BatchCursor for RetainedBatchState {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        rtdb_effects::consume_budget().await;
+        self.input.next_batch().await
+    }
+
+    fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
+        self.input.skip_complete_pages(rows)
+    }
+}
+
+pub fn project_group_keys(
+    input: rtdb_query_columnar::BoxBatchCursor,
+    schema: Schema,
+    groups: &[NamedExpr],
+    execution: &ExpressionExecution,
+) -> Result<(rtdb_query_columnar::BoxBatchCursor, Schema, Vec<NamedExpr>)> {
+    let mut fields = schema.fields().to_vec();
+    let mut expressions = fields.iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
+    let mut binder = rtdb_plan::Binder::after(&schema)?;
+    let scope = execution.scope()?;
+    let mut project = |expression: &mut Expr| -> Result<()> {
+        if matches!(expression, Expr::Column { .. }) {
+            return Ok(());
+        }
+        let ty = execution.expression_type(&scope, expression, &schema)?;
+        let field = binder.field("_aggregate_input", None, ty)?;
+        expressions.push(std::mem::replace(expression, field.expression()));
+        fields.push(field);
+        Ok(())
+    };
+    let mut groups = groups.to_vec();
+    for group in &mut groups {
+        project(&mut group.expr)?;
+    }
+    if fields.len() == schema.len() {
+        return Ok((input, schema, groups));
+    }
+    let output = Schema::new(fields)?;
+    let scalar_fallback = !expressions.iter().all(rtdb_eval::is_compute_expr);
+    let input = BatchExpressions::new(input, schema, expressions, execution.clone())
+        .validating_input(scalar_fallback);
+    Ok((Box::new(input), output, groups))
+}
+
+pub fn aggregate_selection(
+    execution: &ExpressionExecution,
+    batch: &ColumnBatch,
+    filter: &Expr,
+    schema: &rtdb_plan::Schema,
+    _scope: &rtdb_budget::allocation::AllocationScope,
+) -> Result<Option<PredicateSelection>> {
+    let Ok(program) = Program::bind_builtin(filter, schema) else {
+        return Ok(None);
+    };
+    execution.eval_program_selection(&program, batch).map(Some)
+}
+
 #[cfg(test)]
-mod integer_comparison_tests {
+mod tests {
     use super::*;
-    use rtdb_plan::{BinaryOp, ColumnId, Expr, Schema};
-    use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
+    use arrow_array::{ArrayRef, BooleanArray, Int64Array};
+    use arrow_buffer::{BooleanBuffer, NullBuffer};
+    use arrow_schema::{DataType, Field as ArrowField};
+    use rtdb_eval::parameters::BoundParameters;
+    use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema, UnaryOp};
+    use rtdb_query_columnar::SelectedColumn;
+    use rtdb_value::{
+        logical::{LogicalType, ScalarType},
+        timestamp::Timestamp,
+    };
+
+    use fixtures::fixture_context;
+
+    #[test]
+    fn a_boolean_predicate_selection_keeps_only_valid_true_bits() {
+        let memory = MemoryBudget::new(1 << 20);
+        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
+        let execution = ExpressionExecution {
+            context,
+            parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
+            outer: crate::expression_execution::OuterRows::empty(&memory).unwrap(),
+        };
+        let logical = LogicalType::Scalar(ScalarType::Bool).maybe();
+        let field = Field {
+            id: ColumnId(0),
+            name: "predicate".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: logical.clone(),
+        };
+        let column = field.expression();
+        let schema = Schema::new(vec![field]).unwrap();
+        let bits = [true, true, false, true].into_iter().collect::<BooleanBuffer>();
+        let valid = [true, false, true, true].into_iter().collect::<BooleanBuffer>();
+        let batch = ColumnBatch::settled(
+            vec![Column::Arrow {
+                array: Arc::new(BooleanArray::new(bits, Some(NullBuffer::new(valid)))),
+                field: Arc::new(ArrowField::new("predicate", DataType::Boolean, true)),
+                logical: Some(logical),
+            }],
+            4,
+            memory.reserve(0).unwrap(),
+        )
+        .unwrap();
+        for (predicate, expected) in [
+            (column.clone(), [true, false, false, true]),
+            (Expr::unary(UnaryOp::Not, column), [false, false, true, false]),
+        ] {
+            let program = Program::bind_builtin(&predicate, &schema).unwrap();
+            let selection = execution.eval_program_selection(&program, &batch).unwrap();
+            let actual: [bool; 4] = std::array::from_fn(|row| selection.contains(row));
+            assert_eq!(actual, expected);
+        }
+    }
 
     #[test]
     fn an_integer_column_compared_with_a_constant_keeps_nulls_unknown_either_way_round() {
         let memory = MemoryBudget::new(1 << 18);
         let ty = LogicalType::Scalar(ScalarType::I64).maybe();
         let field = Arc::new(rtdb_columnar::to_field("n", &ty).unwrap());
-        let array: arrow_array::ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![Some(1), None, Some(5), Some(9)]));
-        let batch = ColumnBatch::settled(vec![Column::Arrow { field, array, logical: Some(ty.clone()) }], 4, memory.reserve(0).unwrap()).unwrap();
-        let schema = Schema::new(vec![rtdb_plan::Field { id: ColumnId(0), name: "n".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty }]).unwrap();
+        let array: ArrayRef = Arc::new(Int64Array::from(vec![Some(1), None, Some(5), Some(9)]));
+        let batch = ColumnBatch::settled(
+            vec![Column::Arrow {
+                field,
+                array,
+                logical: Some(ty.clone()),
+            }],
+            4,
+            memory.reserve(0).unwrap(),
+        )
+        .unwrap();
+        let schema = Schema::new(vec![Field {
+            id: ColumnId(0),
+            name: "n".into(),
+            qualifier: None,
+            qualified_only: false,
+            unnamed: false,
+            data_type: ty,
+        }])
+        .unwrap();
         let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
         let execution = ExpressionExecution {
-            context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
+            context,
+            parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
             outer: crate::expression_execution::OuterRows::empty(&memory).unwrap(),
         };
         let column = schema.fields()[0].expression();
@@ -5211,121 +865,48 @@ mod integer_comparison_tests {
             (Expr::binary(BinaryOp::Eq, column.clone(), five.clone()), [Some(false), None, Some(true), Some(false)]),
             (Expr::binary(BinaryOp::NotEq, five, column), [Some(true), None, Some(false), Some(true)]),
         ] {
-            let metadata = execution.scope().unwrap();
-            execution.prepare_expression(&predicate, &schema, &metadata).unwrap();
             let bound = ArrowPredicate::bind(&predicate, &schema, &memory).unwrap();
             let (truths, _charge) = bound.truth(&batch, &execution).unwrap().unwrap();
             assert_eq!(truths, expected, "{predicate:?}");
         }
     }
-}
 
-const FILTERED_UNNEST_CANDIDATE_ROWS: usize = 1024;
+    #[test]
+    fn batch_validation_checks_later_cells_and_only_the_selected_source_positions() {
+        let memory = MemoryBudget::new(1 << 20);
+        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
 
-pub async fn expand_filtered_list(batch: &ColumnBatch, position: usize, schema: &rtdb_plan::Schema, predicate: &rtdb_plan::Expr,
-    ordinality: Option<&str>, execution: &ExpressionExecution) -> Result<Option<(ColumnBatch, FilteredUnnestCounts)>> {
-    let context = execution.context.as_ref();
-    let expected = &schema.fields()[position].data_type;
-    let Some(expansion) = crate::unnest::list_expansion(batch, position, expected, context)? else {
-        return Ok(None);
-    };
-    let candidates = &expansion.runs;
-    let candidate_count = candidates.len();
-    let mut counts = FilteredUnnestCounts { candidates: candidate_count as u64, survivors: 0 };
-    let mut survivors = UnnestRows::new(context.memory())?;
-    if candidate_count != 0 {
-        let compiled = rtdb_query_functions::Predicate::bind(predicate, schema);
-        for start in (0..candidate_count).step_by(FILTERED_UNNEST_CANDIDATE_ROWS) {
-            context.check_cancelled()?;
-            let window = if candidate_count <= FILTERED_UNNEST_CANDIDATE_ROWS {
-                Arc::clone(candidates)
-            } else {
-                let end = start + (candidate_count - start).min(FILTERED_UNNEST_CANDIDATE_ROWS);
-                candidates.candidate_window(start..end, context.memory())?
-            };
-            let window_batch = crate::unnest::finish_filtered_unnest(batch, &expansion, &window, ordinality, context)?;
-            let selection = admitted_predicate_selection(&window_batch, predicate, schema, execution, compiled.as_ref(), None).await?;
-            counts.survivors += selection.count() as u64;
-            if selection.count() == candidate_count && candidates.group_count() == batch.len {
-                return Ok(Some((window_batch, counts)));
-            }
-            survivors.append_survivors(&window, &selection, context)?;
-        }
+        let logical = LogicalType::Scalar(ScalarType::Uri);
+        let field = Arc::new(rtdb_columnar::to_field("uri", &logical).unwrap());
+        let array: ArrayRef = Arc::new(arrow_array::StringArray::from(vec!["https://xtdb.com", "not a URI"]));
+        let arrow = ColumnBatch::settled(
+            vec![Column::Arrow {
+                array: Arc::clone(&array),
+                field: Arc::clone(&field),
+                logical: Some(logical.clone()),
+            }],
+            2,
+            memory.reserve(0).unwrap(),
+        )
+        .unwrap();
+        let expected = arrow.columns[0].validate_readable_cell(1, &memory).unwrap_err();
+        assert_eq!(arrow.validate_readable(context.as_ref()).unwrap_err(), expected);
+
+        let selected = |cells: Vec<(usize, usize)>| {
+            let len = cells.len();
+            let column = SelectedColumn::new(
+                vec![Some((Arc::clone(&array), Arc::clone(&field), Some(logical.clone()), None)), None],
+                Arc::new(cells),
+            );
+            ColumnBatch::settled(vec![Column::Selected(column)], len, memory.reserve(0).unwrap()).unwrap()
+        };
+        selected(vec![(1, 0), (0, 0), (0, 0)]).validate_readable(context.as_ref()).unwrap();
+        assert_eq!(
+            selected(vec![(0, 0), (0, 1)]).validate_readable(context.as_ref()).unwrap_err(),
+            expected
+        );
     }
-    survivors.fill_unmatched_until(batch.len, context)?;
-    let output = crate::unnest::finish_filtered_unnest(batch, &expansion, &Arc::new(survivors), ordinality, context)?;
-    Ok(Some((output, counts)))
-}
-#[cfg(test)]
-#[test]
-fn batch_validation_checks_later_cells_and_only_the_selected_source_positions() {
-    let memory = MemoryBudget::new(1 << 20);
-    let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
-
-    let logical = LogicalType::Scalar(ScalarType::Uri);
-    let field = Arc::new(rtdb_columnar::to_field("uri", &logical).unwrap());
-    let array: ArrayRef = Arc::new(arrow_array::StringArray::from(vec!["https://xtdb.com", "not a URI"]));
-    let arrow = ColumnBatch::settled(vec![Column::Arrow {
-        array: Arc::clone(&array), field: Arc::clone(&field), logical: Some(logical.clone()),
-    }], 2, memory.reserve(0).unwrap()).unwrap();
-    let expected = arrow.columns[0].validate_readable_cell(1, &memory).unwrap_err();
-    assert_eq!(arrow.validate_readable(context.as_ref()).unwrap_err(), expected);
-
-    let selected = |cells: Vec<(usize, usize)>| {
-        let len = cells.len();
-        let column = SelectedColumn::new(vec![Some((Arc::clone(&array), Arc::clone(&field), Some(logical.clone()), None)), None], Arc::new(cells));
-        ColumnBatch::settled(vec![Column::Selected(column)], len, memory.reserve(0).unwrap()).unwrap()
-    };
-    selected(vec![(1, 0), (0, 0), (0, 0)]).validate_readable(context.as_ref()).unwrap();
-    assert_eq!(selected(vec![(0, 0), (0, 1)]).validate_readable(context.as_ref()).unwrap_err(), expected);
 }
 
 #[cfg(test)]
 mod project_page_tests;
-
-pub fn retain_batch_state(input: BoxBatchCursor, reservation: Arc<MemoryReservation>) -> BoxBatchCursor { Box::new(RetainedBatchState { input, _reservation: reservation }) }
-/// Retains the reservation while spending cooperative budget per batch.
-struct RetainedBatchState { input: BoxBatchCursor, _reservation: Arc<MemoryReservation> }
-#[async_trait::async_trait]
-impl BatchCursor for RetainedBatchState {
-    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_effects::consume_budget().await;
-        self.input.next_batch().await
-    }
-    fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
-}
-
-pub fn project_group_keys(
-    input: rtdb_query_columnar::BoxBatchCursor, schema: Schema, groups: &[NamedExpr], execution: &ExpressionExecution,
-) -> Result<(rtdb_query_columnar::BoxBatchCursor, Schema, Vec<NamedExpr>)> {
-    use rtdb_plan::Expr;
-
-    let mut fields = schema.fields().to_vec();
-    let mut expressions = fields.iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
-    let mut binder = rtdb_plan::Binder::after(&schema)?;
-    let scope = execution.scope()?;
-    let mut project = |expression: &mut Expr| -> Result<()> {
-        if matches!(expression, Expr::Column { .. }) { return Ok(()); }
-        let ty = execution.expression_type(&scope, expression, &schema)?;
-        let field = binder.field("_aggregate_input", None, ty)?;
-        expressions.push(std::mem::replace(expression, field.expression()));
-        fields.push(field);
-        Ok(())
-    };
-    let mut groups = groups.to_vec();
-    for group in &mut groups { project(&mut group.expr)?; }
-    if fields.len() == schema.len() { return Ok((input, schema, groups)); }
-    let output = Schema::new(fields)?;
-    let scalar_fallback = !expressions.iter().all(rtdb_query_functions::projection::shaped);
-    let input = BatchExpressions::new(input, schema, expressions, execution.clone()).validating_input(scalar_fallback);
-    Ok((Box::new(input), output, groups))
-}
-
-pub fn aggregate_selection(
-    execution: &ExpressionExecution, batch: &ColumnBatch, filter: &Expr, schema: &rtdb_plan::Schema,
-    scope: &rtdb_budget::allocation::AllocationScope,
-) -> Result<Option<PredicateSelection>> {
-    let Some(predicate) = rtdb_query_functions::Predicate::bind(filter, schema) else { return Ok(None); };
-    predicate.selection_in(batch, execution.parameters.evaluator(), execution.context.session_env(), execution.context.statement_instant(),
-        execution.context.memory(), || execution.prepare_expression(filter, schema, scope).map(|_| ()))
-}

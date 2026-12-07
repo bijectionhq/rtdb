@@ -18,11 +18,13 @@ pub fn size_error() -> rtdb_value::error::Anomaly {
 
 pub mod apply;
 mod batch;
+mod cells;
 mod join_positions;
 pub mod spans;
 
 pub use apply::ApplyPages;
 pub use batch::*;
+pub use cells::{TextTypes, expression_value, periods};
 pub use join_positions::{JoinPositions, ProbeRunSpans, ProbeRuns};
 pub use layout::{captured_list_child, primitive_numeric, readable_numeric_union};
 

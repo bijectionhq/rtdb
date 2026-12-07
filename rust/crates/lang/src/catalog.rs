@@ -470,6 +470,12 @@ impl FunctionCatalog {
             .expect("built-in RTDB function catalog has no name clashes")
     }
 
+    /// Returns a process-wide immutable reference to the built-in RTDB function catalog.
+    pub fn shared_builtins() -> &'static Self {
+        static BUILTINS: std::sync::OnceLock<FunctionCatalog> = std::sync::OnceLock::new();
+        BUILTINS.get_or_init(Self::builtins)
+    }
+
     /// Surface-free name lookup (expects already-canonical lowercase snake_case spelling).
     pub fn resolve(&self, name: &str) -> Option<Resolved> {
         self.by_name.get(name).copied()

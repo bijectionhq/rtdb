@@ -213,7 +213,7 @@ impl BatchCursor for BatchUnnest {
             } else {
                 let constructed = match crate::expressions::lists::numeric_constructor(&self.expr, &self.schema, &batch, &self.execution).await? {
                     Some(column) => Some(column),
-                    None => rtdb_query_functions::list_column(&self.expr, &self.schema, &batch, &self.execution.projection_inputs())?,
+                    None => self.execution.eval_expr_column(&self.expr, &self.schema, &batch)?,
                 };
                 if let Some((column, owner)) = constructed {
                     let expanded = crate::unnest::expand_list_column(&batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;

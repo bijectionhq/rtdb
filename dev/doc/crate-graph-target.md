@@ -122,7 +122,7 @@ The lint therefore rejects Write path dependencies on `rtdb-expr`, `rtdb-plan` a
 
 ## 5. Query engine
 
-**Crates.** `rtdb-eval`, `rtdb-expr`, `rtdb-lang`, `rtdb-ordered-index`, `rtdb-plan`, `rtdb-query`, `rtdb-query-columnar`, `rtdb-query-functions`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-search`, `rtdb-spatial`, `rtdb-sql`, `rtdb-vector`, `rtdb-xtql`.
+**Crates.** `rtdb-eval`, `rtdb-expr`, `rtdb-lang`, `rtdb-ordered-index`, `rtdb-plan`, `rtdb-query`, `rtdb-query-columnar`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-search`, `rtdb-spatial`, `rtdb-sql`, `rtdb-vector`, `rtdb-xtql`.
 
 **Owns.** `rtdb-sql` owns SQL syntax and binds it into `rtdb-plan` contracts.
 `rtdb-xtql` binds XTQL into the same representation.
@@ -130,9 +130,6 @@ The lint therefore rejects Write path dependencies on `rtdb-expr`, `rtdb-plan` a
 `rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, and unconditional `Immutable` bind-time folding.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
 `rtdb-expr` owns scalar built-in semantics, name normalization and the shared value and plain Arrow kernels.
-`rtdb-query-functions` owns batch function selection, typed expression plans, funded parameter bindings and Arrow projection.
-The batch plan chooses how to apply the evaluator's kernels to the admitted layout and input selection, so binding owns the batch strategy and the evaluator owns the built-in computation.
-This is the function boundary recorded by `cut-query` in `73b329c932`.
 `rtdb-query-columnar` owns funded batch layouts and selections, `rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows and spill cursors, and `rtdb-query-scan` owns scan planning and row visibility resolution.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
 `rtdb-plan` binds table sources and scalar function identities and carries the scan access into the physical node.
@@ -153,9 +150,8 @@ Within this layer, the execution crates are `rtdb-plan`, `rtdb-expr`, `rtdb-quer
 - `rtdb-eval -> rtdb-lang`, `rtdb-eval -> rtdb-plan`, and `rtdb-eval -> rtdb-query-columnar` bind and execute synchronous `Program`s over `ColumnBatch`.
 - `rtdb-sql -> rtdb-plan`, `rtdb-sql -> rtdb-expr` and `rtdb-sql -> rtdb-xtql` supply plan binding, scalar semantics and embedded XTQL binding respectively.
 - `rtdb-xtql`, `rtdb-expr` and `rtdb-query-columnar` may use `rtdb-plan` for shared expression, schema and plan contracts.
-- `rtdb-query-functions` may use `rtdb-expr`, `rtdb-plan` and `rtdb-query-columnar` to bind and run batch kernels.
-- `rtdb-query-scan` may use the same expression, plan and batch crates as `rtdb-query-functions`, and may use `rtdb-query-functions` to evaluate batch expressions.
-- `rtdb-query-operators` may use those expression, plan, batch and function crates to build physical operator templates.
+- `rtdb-query-scan` may use `rtdb-eval`, `rtdb-expr`, `rtdb-plan` and `rtdb-query-columnar` to evaluate batch expressions.
+- `rtdb-query-operators` may use `rtdb-eval`, `rtdb-expr`, `rtdb-lang`, `rtdb-plan` and `rtdb-query-columnar` to build physical operator templates.
 - `rtdb-query`, `rtdb-resolve` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
 - `rtdb-resolve -> rtdb-sql` binds submitted SQL, and `rtdb-resolve -> rtdb-tx` implements the resolution port declared by the consumer of resolved writes.
 

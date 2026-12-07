@@ -97,9 +97,12 @@ mod tests {
         let snapshot = state.value().snapshot();
         let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage);
         scan.access.restrict([events[0].iid].into());
-        let admit = |scan, restricted| ScanAdmission::normalize(
-            scan, &execution.context.catalog, std::slice::from_ref(&snapshot), execution.parameters.evaluator(), restricted,
-        );
+        let admit = |scan, restricted| {
+            let params = execution.expr_parameters();
+            ScanAdmission::normalize(
+                scan, &execution.context.catalog, std::slice::from_ref(&snapshot), params.as_parameters(), restricted,
+            )
+        };
 
         let candidates = CandidateIids::from_sorted(&[events[0].iid], &execution.context.memory).unwrap();
         assert!(matches!(admit(scan.clone(), None).unwrap().iids, IidAdmission::Fixed));

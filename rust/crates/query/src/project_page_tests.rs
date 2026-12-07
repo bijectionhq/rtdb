@@ -1,7 +1,7 @@
 use super::*;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_query_functions::parameters::BoundParameters;
+use rtdb_eval::parameters::BoundParameters;
 use rtdb_query_operators::expression_execution::OuterRows;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_value::timestamp::Timestamp;
@@ -91,7 +91,7 @@ async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values()
                     }
                 }
                 assert_eq!(rows, 2);
-                assert!(execution.parameters.evaluator().known(0).is_none());
+                assert!(execution.parameters.known_value(0).is_none());
             }
             Err(expected) => {
                 let error = cursor.next_batch().await.err().unwrap();

@@ -195,8 +195,11 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
 
 impl ScanVerifier<'_> {
     async fn open_primary(&self, scan: Scan, candidates: Option<&CandidateIids>) -> Result<PrimaryPartition> {
-        let admission = ScanAdmission::normalize(scan, &self.execution.context.catalog, std::slice::from_ref(self.partition),
-            self.execution.parameters.evaluator(), candidates)?;
+        let admission = {
+            let params = self.execution.expr_parameters();
+            ScanAdmission::normalize(scan, &self.execution.context.catalog, std::slice::from_ref(self.partition),
+                params.as_parameters(), candidates)?
+        };
         Box::pin(open_primary_partition(admission, self.execution, self.partition, self.storage,
             self.constants, self.pushdowns.clone())).await
     }
@@ -296,7 +299,7 @@ impl ScanVerifier<'_> {
             None => None,
         };
         let mut verified = Vec::new();
-        let mut types = rtdb_query_functions::search::TextTypes::default();
+        let mut types = rtdb_query_columnar::TextTypes::default();
         for (position_in_batch, row) in rows.into_iter().enumerate() {
             self.execution.context.check_cancelled_at(position_in_batch)?;
             if selection.as_ref().is_some_and(|selection| !selection.contains(position_in_batch)) { continue; }
@@ -366,7 +369,7 @@ impl ScanVerifier<'_> {
                 Some(predicate) => Some(rtdb_query_operators::expressions::predicate_selection(&batch, predicate, &schema, &self.execution.expressions()).await?),
                 None => None,
             };
-            let mut types = rtdb_query_functions::search::TextTypes::default();
+            let mut types = rtdb_query_columnar::TextTypes::default();
             for row in 0..batch.len {
                 if selection.as_ref().is_some_and(|selection| !selection.contains(row)) { continue; }
                 let PutText::Utf8(text) = types.text(&batch.columns[position], row)? else { continue; };

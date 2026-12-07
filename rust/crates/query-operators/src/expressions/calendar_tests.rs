@@ -8,7 +8,7 @@ use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, Tempora
 use rtdb_value::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 
 use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar, single_batch}, super::BatchExpressions};
-use rtdb_query_functions::parameters::BoundParameters;
+use rtdb_eval::parameters::BoundParameters;
 use crate::expression_execution::{ExpressionExecution, OuterRows};
 use super::fixture_context;
 
@@ -52,8 +52,9 @@ fn cursor(execution: ExpressionExecution, schema: Schema, batch: ColumnBatch, ex
 async fn assert_parity(execution: ExpressionExecution, schema: Schema, batch: ColumnBatch, calls: Vec<Expr>, types: Vec<ScalarType>) {
     let scope = execution.scope().unwrap();
     let statement = rtdb_expr::StatementEnv::pure(execution.context.session_env(), execution.context.statement_instant(), &scope);
+    let params = crate::expression_execution::ExprParameters(&execution.parameters);
     let context = rtdb_expr::EvalContext::new(&statement)
-        .with_parameters(execution.parameters.evaluator())
+        .with_parameters(params.as_parameters())
         .with_parameter_types(Some(execution.parameters.types()));
     let expected: Vec<Vec<Value>> = (0..batch.len).map(|row| {
         let values = batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>();
@@ -509,11 +510,11 @@ async fn age_reads_an_arrow_parameter_and_casts_in_the_session_zone() {
     let mut cursor = cursor(execution.clone(), schema.clone(), batch, vec![age.clone(), trunc]);
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(cursor.scalar_fallbacks, Some(0));
-    assert!(execution.parameters.evaluator().known(0).is_none());
     let scope = execution.scope().unwrap();
     let statement = rtdb_expr::StatementEnv::pure(execution.context.session_env(), execution.context.statement_instant(), &scope);
+    let params = crate::expression_execution::ExprParameters(&execution.parameters);
     let context = rtdb_expr::EvalContext::new(&statement)
-        .with_parameters(execution.parameters.evaluator())
+        .with_parameters(params.as_parameters())
         .with_parameter_types(Some(execution.parameters.types()));
     let expected = rtdb_expr::evaluate_projection(&age, &schema, &[timestamp(1_636_253_400_000_017, TimeUnit::Microsecond, None)], &context).unwrap();
     assert_eq!(page.columns[0].value(0).unwrap(), expected);

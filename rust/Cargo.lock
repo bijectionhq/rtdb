@@ -4799,6 +4799,10 @@ dependencies = [
 name = "rtdb-eval"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
+ "parking_lot",
  "regex",
  "rtdb-budget",
  "rtdb-columnar",
@@ -5664,6 +5668,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
+ "rtdb-eval",
  "rtdb-expr",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
@@ -5674,7 +5679,6 @@ dependencies = [
  "rtdb-pg-codec",
  "rtdb-plan",
  "rtdb-query-columnar",
- "rtdb-query-functions",
  "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-read-tiers",
@@ -5720,26 +5724,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-query-functions"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-schema",
- "arrow-select",
- "half",
- "parking_lot",
- "rtdb-budget",
- "rtdb-columnar",
- "rtdb-expr",
- "rtdb-plan",
- "rtdb-query-columnar",
- "rtdb-text",
- "rtdb-value",
- "stacker",
-]
-
-[[package]]
 name = "rtdb-query-operators"
 version = "0.1.0"
 dependencies = [
@@ -5752,13 +5736,14 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
+ "rtdb-eval",
  "rtdb-expr",
  "rtdb-format",
  "rtdb-keys",
+ "rtdb-lang",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query-columnar",
- "rtdb-query-functions",
  "rtdb-scratch",
  "rtdb-testkit",
  "rtdb-value",
@@ -5879,6 +5864,7 @@ dependencies = [
  "prost",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-eval",
  "rtdb-expr",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -5886,7 +5872,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-query-functions",
  "rtdb-sql",
  "rtdb-store",
  "rtdb-testkit",
@@ -6020,6 +6005,7 @@ dependencies = [
  "rtdb-cell",
  "rtdb-columnar",
  "rtdb-effects",
+ "rtdb-eval",
  "rtdb-expr",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
@@ -6033,7 +6019,6 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query",
  "rtdb-query-columnar",
- "rtdb-query-functions",
  "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-reclaim",
@@ -6207,6 +6192,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
+ "rtdb-eval",
  "rtdb-expr",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -6214,7 +6200,6 @@ dependencies = [
  "rtdb-pg-codec",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-query-functions",
  "rtdb-sql-syntax",
  "rtdb-store",
  "rtdb-testkit",

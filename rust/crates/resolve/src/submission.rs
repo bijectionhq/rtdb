@@ -21,6 +21,25 @@ use rtdb_tx::source::{DocumentCell, Operation, SourceTransaction, owned_projecte
 use rtdb_tx::values::{BoundArgumentRow, canonical_argument_column, plain_scalar_field};
 use rtdb_columnar::documents::{canonical_float_field, compatible_float_cell};
 
+struct ArrowParameters(rtdb_eval::parameters::BoundParameters);
+
+impl ArrowParameters {
+    fn evaluator(&self) -> rtdb_expr::Parameters<'_> {
+        match self.0.row_values() {
+            Some(values) => rtdb_expr::Parameters::Values(values),
+            None => rtdb_expr::Parameters::Lookup(self),
+        }
+    }
+}
+
+impl rtdb_expr::ParameterLookup for ArrowParameters {
+    fn width(&self) -> usize { self.0.width() }
+    fn value(&self, index: usize) -> Result<Option<&Value>> { self.0.get(index) }
+    fn known_value(&self, index: usize) -> Option<&Value> { self.0.known_value(index) }
+    fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> { self.0.arrow_cell(index) }
+    fn arrow_backing(&self, index: usize) -> Option<&Arc<rtdb_budget::memory::MemoryReservation>> { self.0.arrow_backing(index) }
+}
+
 #[cfg(test)]
 #[test]
 fn hosted_capacity_sql_remains_an_ordered_operation() -> Result<()> {
@@ -339,7 +358,7 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
         };
         let parameters = match binding {
             BoundArgumentRow::Arrow { batch, row, types } => {
-                arrow = rtdb_query_functions::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), memory)?;
+                arrow = ArrowParameters(rtdb_eval::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), memory)?);
                 arrow.evaluator()
             }
             BoundArgumentRow::Values { values: input, .. } => {
@@ -1155,7 +1174,7 @@ fn static_patch_and_timed_put_encode_mixed_float_and_temporal_bindings_as_rows_w
         let plan = submission.expand(sql, &memory, &memory, |plan| Ok(Some(plan.clone()))).unwrap().unwrap();
         let (_, binding, source_types) = mixed.indexed_bound_rows_with_source_types().next().unwrap().unwrap();
         let BoundArgumentRow::Arrow { batch, row, types } = binding else { panic!("Arrow arguments"); };
-        let args = rtdb_query_functions::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();
+        let args = ArrowParameters(rtdb_eval::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap());
         let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
         let session = static_session_env("UTC").unwrap();
         let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &scope);
@@ -1191,7 +1210,7 @@ fn static_patch_records_selects_temporal_and_vector_children_of_a_bound_arrow_re
     let plan = submission.expand(sql, &memory, &memory, |plan| Ok(Some(plan.clone()))).unwrap().unwrap();
     let (_, binding, source_types) = arguments.indexed_bound_rows_with_source_types().next().unwrap().unwrap();
     let BoundArgumentRow::Arrow { batch, row, types } = binding else { panic!("Expected Arrow"); };
-    let args = rtdb_query_functions::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();
+    let args = ArrowParameters(rtdb_eval::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap());
     let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     let session = static_session_env("UTC").unwrap();
     let statement = rtdb_expr::StatementEnv::pure(&session, rtdb_expr::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()), &scope);

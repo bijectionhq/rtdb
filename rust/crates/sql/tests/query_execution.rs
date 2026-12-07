@@ -107,10 +107,10 @@ async fn sql_rows(context: &Arc<QueryContext>, query: &PreparedQuery) -> Vec<Vec
 async fn sql_negative_numeric_literals_reach_the_kernels_that_take_literals_and_answer_as_their_negations() {
     fn bindings(relation: &rtdb_plan::Relation, filters: &mut Vec<bool>, calls: &mut Vec<(String, bool)>) {
         match relation.node() {
-            RelationNode::Filter { input, predicate } => filters.push(rtdb_query_functions::Predicate::bind(predicate, input.schema()).is_some()),
+            RelationNode::Filter { input, predicate } => filters.push(rtdb_eval::Program::bind_builtin(predicate, input.schema()).is_ok()),
             RelationNode::Project { input, expressions } | RelationNode::Extend { input, expressions } => for named in expressions {
                 if let Expr::Call { name, .. } = &named.expr {
-                    calls.push((name.spelling().to_ascii_lowercase(), rtdb_query_functions::Projection::bind(&named.expr, input.schema()).is_some()));
+                    calls.push((name.spelling().to_ascii_lowercase(), rtdb_eval::Program::bind_builtin(&named.expr, input.schema()).is_ok()));
                 }
             },
             _ => {}

@@ -9,7 +9,7 @@ use {
     crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::Execution, operators::build_column_pages},
     rtdb_query_operators::{expression_execution::OuterRows, EmittedRelation},
     rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch},
-    rtdb_query_functions::parameters::BoundParameters,
+    rtdb_eval::parameters::BoundParameters,
 };
 
 fn execution(batch_rows: usize) -> Execution {

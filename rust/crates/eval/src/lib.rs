@@ -10,13 +10,17 @@
 //!   `Immutable` calls/casts on literals (failed fold is a bind error, zero catch-and-discard).
 
 pub mod fold;
+pub mod parameters;
 pub mod program;
 pub mod regex_cache;
 pub mod run;
 pub mod selection;
 
 pub use fold::fold_unconditional_immutable;
-pub use program::{LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot};
+pub use parameters::ParameterValues;
+pub use program::{
+    LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, is_compute_expr,
+};
 pub use regex_cache::{REGEX_SIZE_LIMIT, compile_like_pattern, compile_regex};
 pub use run::ProgramRun;
 pub use selection::{RowMask, SelectionNode};
@@ -57,7 +61,6 @@ mod tests {
             timezone: ZoneId::utc(),
             statement_instant: StatementInstant::pinned(Instant::new(1_700_000_000, 0).unwrap()),
             entropy: effects.entropy().as_ref(),
-            monotonic: effects.monotonic().as_ref(),
             budget,
             allocation,
             cancellation: &NeverCancelled,

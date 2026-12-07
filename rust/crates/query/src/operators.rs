@@ -620,7 +620,7 @@ fn template_mismatch() -> rtdb_value::error::Anomaly { invalid("operator-templat
 
 /// What `runtime`'s node alone decides about its operator.
 fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
-    let shaped = |expressions: &[NamedExpr]| expressions.iter().all(|named| rtdb_query_functions::projection::shaped(&named.expr));
+    let shaped = |expressions: &[NamedExpr]| expressions.iter().all(|named| rtdb_eval::is_compute_expr(&named.expr));
     Ok(match runtime.physical().operator() {
         Op::Scan { scan, .. } => OperatorTemplate::Scan { filter: Predicates::conjunction(Arc::new(runtime.schema().clone()), &scan.predicates) },
         Op::Filter { predicate, .. } => {
@@ -782,9 +782,8 @@ fn ordered_window(offset: Option<&Expr>, fetch: &Expr, execution: &Execution) ->
         let value = match expr {
             Expr::Literal(value) => integer(value),
             Expr::Parameter { index, .. } => {
-                let parameters = execution.parameters.evaluator();
-                parameters.known(*index).and_then(integer)
-                    .or_else(|| parameters.arrow_cell(*index)?.signed_integer().map(i128::from))
+                execution.parameters.known_value(*index).and_then(integer)
+                    .or_else(|| execution.parameters.arrow_cell(*index)?.signed_integer().map(i128::from))
             }
             _ => None,
         };

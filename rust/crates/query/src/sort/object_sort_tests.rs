@@ -55,7 +55,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
     use async_trait::async_trait;
     use rtdb_plan::{ColumnId, Field};
     use rtdb_value::logical::ScalarType;
-    use rtdb_query_functions::parameters::BoundParameters;
+    use rtdb_eval::parameters::BoundParameters;
     use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch};
 
@@ -144,7 +144,7 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
     use {
         rtdb_query_columnar::{BatchCursor, Column, ColumnBatch},
         rtdb_query_operators::expression_execution::OuterRows,
-        rtdb_query_functions::parameters::BoundParameters,
+        rtdb_eval::parameters::BoundParameters,
     };
 
     struct Batches(VecDeque<ColumnBatch>);
@@ -213,7 +213,7 @@ use rtdb_value::value::Value;
     use {
         rtdb_query_columnar::{BatchCursor, Column, ColumnBatch},
         rtdb_query_operators::expression_execution::OuterRows,
-        rtdb_query_functions::parameters::BoundParameters,
+        rtdb_eval::parameters::BoundParameters,
     };
 
     struct Batches(VecDeque<ColumnBatch>);

@@ -146,7 +146,7 @@ mod tests {
     use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
     use tokio_util::sync::CancellationToken;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
-    use rtdb_query_functions::parameters::BoundParameters;
+    use rtdb_eval::parameters::BoundParameters;
     use rtdb_query_columnar::BoxBatchCursor;
     use crate::context::Execution;
     use rtdb_query_operators::expression_execution::OuterRows;

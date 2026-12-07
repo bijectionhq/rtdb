@@ -196,12 +196,12 @@ pub enum OperatorTemplate {
     Other,
 }
 
-/// Predicates over a fixed input schema, with each stage's plan-time column binding and whether it has been admitted.
+/// Predicates over a fixed input schema, with each stage's bound `rtdb_eval::Program` and whether it has been admitted.
 #[derive(Debug)]
 pub struct Predicates {
     pub schema: Arc<Schema>,
     pub stages: Arc<[Expr]>,
-    pub compiled: Arc<[Option<rtdb_query_functions::Predicate>]>,
+    pub compiled: Arc<[Option<rtdb_eval::Program>]>,
     pub admissions: Arc<[Admission]>,
     /// Whether the stages are one conjunction's, which prepares every stage on each page it reaches, as the conjunction
     /// would be prepared whole, however early the page's rows are all dropped.
@@ -214,18 +214,12 @@ impl PartialEq for Predicates {
 
 impl Predicates {
     pub fn new(schema: Arc<Schema>, stages: Arc<[Expr]>) -> Self {
-        let compiled = stages.iter().map(|stage| rtdb_query_functions::Predicate::bind(stage, &schema)).collect();
+        let compiled = stages.iter().map(|stage| rtdb_eval::Program::bind_builtin(stage, &schema).ok()).collect();
         let admissions = stages.iter().map(Admission::of).collect();
         Self { schema, stages, compiled, admissions, conjunction: false }
     }
 
-    /// The conjunction of `conjuncts`: one stage where it binds whole, and otherwise one stage for each conjunct, so that
-    /// a conjunct that binds is evaluated over whole columns although another does not.
-    /// The conjunction evaluates a conjunct at every row no earlier conjunct is false at, unknown ones included, so each
-    /// stage but the last drops only the rows its conjunct is false at, and those conjuncts are applied again after the
-    /// last, to rows they have already been evaluated at.
-    /// A conjunct that is itself an AND is staged as its own conjuncts, in the order it evaluates them, which reach the
-    /// same rows as they do within it.
+    /// The conjunction of `conjuncts`: one stage where it binds whole, and otherwise one stage for each conjunct.
     pub fn conjunction(schema: Arc<Schema>, conjuncts: &[Expr]) -> Option<Self> {
         use rtdb_plan::{BinaryOp, UnaryOp};
         let whole = conjuncts.iter().cloned().reduce(|left, right| Expr::binary(BinaryOp::And, left, right))?;
@@ -242,7 +236,7 @@ impl Predicates {
         let conjuncts = flattened.as_slice();
         let Some((last, earlier)) = conjuncts.split_last() else { return Some(single) };
         if earlier.is_empty() { return Some(single); }
-        let bound = conjuncts.iter().map(|conjunct| rtdb_query_functions::Predicate::bind(conjunct, &schema).is_some()).collect::<Vec<_>>();
+        let bound = conjuncts.iter().map(|conjunct| rtdb_eval::Program::bind_builtin(conjunct, &schema).is_ok()).collect::<Vec<_>>();
         if !bound.contains(&true) { return Some(single); }
         let not = |expr: Expr| Expr::unary(UnaryOp::Not, expr);
         let (bound_again, unbound_again): (Vec<_>, Vec<_>) = earlier.iter().zip(&bound).partition(|(_, bound)| **bound);
@@ -257,7 +251,7 @@ impl Predicates {
     fn retained_bytes(&self) -> Result<usize> {
         let bytes = rtdb_plan::schema_allocation_bound(&self.schema)?;
         let bytes = self.stages.iter().try_fold(bytes, |bytes, stage| bytes.checked_add(rtdb_plan::expression_allocation_bound(stage)?).ok_or_else(size_error))?;
-        let slots = self.compiled.len().checked_mul(std::mem::size_of::<Option<rtdb_query_functions::Predicate>>()).ok_or_else(size_error)?;
+        let slots = self.compiled.len().checked_mul(std::mem::size_of::<Option<rtdb_eval::Program>>()).ok_or_else(size_error)?;
         let bytes = bytes.checked_add(slots).ok_or_else(size_error)?;
         let bytes = self.compiled.iter().flatten().try_fold(bytes, |bytes, predicate| bytes.checked_add(predicate.retained_bytes()?).ok_or_else(size_error))?;
         self.admissions.len().checked_mul(std::mem::size_of::<Admission>()).and_then(|admissions| bytes.checked_add(admissions)).ok_or_else(size_error)
@@ -268,15 +262,13 @@ impl Predicates {
 #[derive(Debug, PartialEq)]
 pub struct StackedFilters { pub predicates: Predicates, pub bounds: Arc<[usize]> }
 
-/// Expressions over a fixed input schema, with each expression's plan-time column binding, whether any falls back to
-/// row evaluation, and whether each has been admitted.
+/// Expressions over a fixed input schema, with each expression's bound `rtdb_eval::Program` and admission flag.
 #[derive(Debug)]
 pub struct Projections {
     pub schema: Arc<Schema>,
     pub expressions: Arc<[Expr]>,
     pub scalar_fallback: bool,
-    pub has_clock: bool,
-    pub functions: Arc<[Option<rtdb_query_functions::Projection>]>,
+    pub programs: Arc<[Option<rtdb_eval::Program>]>,
     pub admissions: Arc<[Admission]>,
 }
 
@@ -288,21 +280,16 @@ impl PartialEq for Projections {
 
 impl Projections {
     pub fn new(schema: Arc<Schema>, expressions: Arc<[Expr]>, scalar_fallback: bool) -> Self {
-        let has_clock = expressions.iter().any(rtdb_query_functions::projection::has_clock);
-        let functions = expressions.iter().map(|expression| {
-            (!rtdb_query_functions::projection::has_clock(expression))
-                .then(|| rtdb_query_functions::Projection::bind(expression, &schema))
-                .flatten()
-        }).collect();
+        let programs = expressions.iter().map(|expression| rtdb_eval::Program::bind_builtin(expression, &schema).ok()).collect();
         let admissions = expressions.iter().map(Admission::of).collect();
-        Self { schema, expressions, scalar_fallback, has_clock, functions, admissions }
+        Self { schema, expressions, scalar_fallback, programs, admissions }
     }
     fn retained_bytes(&self) -> Result<usize> {
         let bytes = rtdb_plan::schema_allocation_bound(&self.schema)?;
         let bytes = self.expressions.iter().try_fold(bytes, |bytes, expression| bytes.checked_add(rtdb_plan::expression_allocation_bound(expression)?).ok_or_else(size_error))?;
-        let slots = self.functions.len().checked_mul(std::mem::size_of::<Option<rtdb_query_functions::Projection>>()).ok_or_else(size_error)?;
+        let slots = self.programs.len().checked_mul(std::mem::size_of::<Option<rtdb_eval::Program>>()).ok_or_else(size_error)?;
         let bytes = bytes.checked_add(slots).ok_or_else(size_error)?;
-        let bytes = self.functions.iter().flatten().try_fold(bytes, |bytes, projection| bytes.checked_add(projection.retained_bytes()?).ok_or_else(size_error))?;
+        let bytes = self.programs.iter().flatten().try_fold(bytes, |bytes, program| bytes.checked_add(program.retained_bytes()?).ok_or_else(size_error))?;
         self.admissions.len().checked_mul(std::mem::size_of::<Admission>()).and_then(|admissions| bytes.checked_add(admissions)).ok_or_else(size_error)
     }
 }

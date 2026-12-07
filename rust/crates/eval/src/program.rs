@@ -14,8 +14,8 @@ use rtdb_lang::{
     Selected, Volatility,
 };
 use rtdb_plan::{
-    BinaryOp, CastTarget as PlanCastTarget, CastTimezone, Expr, FunctionId, Schema, TemporalKind,
-    UnaryOp, parameters::ParameterIndex,
+    BinaryOp, CastTarget as PlanCastTarget, CastTimezone, ColumnId, Expr, FunctionId, Schema,
+    TemporalKind, UnaryOp, parameters::ParameterIndex,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -70,6 +70,11 @@ pub enum LoweredNode {
     },
     Parameter {
         index: ParameterIndex,
+        data_type: LogicalType,
+    },
+    Correlated {
+        depth: usize,
+        id: ColumnId,
         data_type: LogicalType,
     },
     RunConst {
@@ -136,6 +141,7 @@ impl LoweredNode {
             Self::Literal { data_type, .. }
             | Self::Column { data_type, .. }
             | Self::Parameter { data_type, .. }
+            | Self::Correlated { data_type, .. }
             | Self::RunConst { data_type, .. }
             | Self::Unary { data_type, .. }
             | Self::Binary { data_type, .. }
@@ -201,6 +207,11 @@ impl Program {
         })
     }
 
+    /// Binds a typed plan [`Expr`] against `schema` using the shared built-in [`FunctionCatalog`].
+    pub fn bind_builtin(expr: &Expr, schema: &Schema) -> Result<Self> {
+        Self::bind(expr, schema, FunctionCatalog::shared_builtins())
+    }
+
     pub fn root(&self) -> &ProgramNode {
         &self.root
     }
@@ -212,6 +223,209 @@ impl Program {
     pub fn run_const_count(&self) -> usize {
         self.run_const_count
     }
+
+    /// Estimates retained memory bytes of this bound program for plan-level admission.
+    pub fn retained_bytes(&self) -> Result<usize> {
+        let mut bytes = std::mem::size_of::<Self>()
+            .checked_add(self.result_type.retained_bytes()?)
+            .ok_or_else(program_size_error)?;
+        bytes = bytes
+            .checked_add(node_retained_bytes(&self.root)?)
+            .ok_or_else(program_size_error)?;
+        Ok(bytes)
+    }
+}
+
+/// Returns `true` when every call in `expr` is a synchronous compute callable (no hoisted effects).
+pub fn is_compute_expr(expr: &Expr) -> bool {
+    let catalog = FunctionCatalog::shared_builtins();
+    let mut compute = true;
+    expr.visit(&mut |node| {
+        if let Expr::Call { name, .. } = node
+            && let Some(id) = resolve_plan_function(name, catalog)
+            && catalog
+                .scalar(id)
+                .is_some_and(|def| !matches!(def.body, rtdb_lang::Body::Compute(_)))
+        {
+            compute = false;
+        }
+    });
+    compute
+}
+
+fn program_size_error() -> Anomaly {
+    Anomaly::incorrect("rtdb.eval/program-size", "Bound program exceeds addressable memory")
+}
+
+fn node_retained_bytes(node: &ProgramNode) -> Result<usize> {
+    let mut bytes = std::mem::size_of::<ProgramNode>();
+    match node {
+        ProgramNode::Lowered(lowered) => {
+            bytes = bytes
+                .checked_add(lowered.data_type().retained_bytes()?)
+                .ok_or_else(program_size_error)?;
+            match lowered {
+                LoweredNode::Literal { value, .. } => {
+                    bytes = bytes
+                        .checked_add(value.retained_bytes()?)
+                        .ok_or_else(program_size_error)?;
+                }
+                LoweredNode::Column { .. }
+                | LoweredNode::Parameter { .. }
+                | LoweredNode::Correlated { .. } => {}
+                LoweredNode::RunConst { inner, .. }
+                | LoweredNode::Cast { input: inner, .. }
+                | LoweredNode::Unary { input: inner, .. } => {
+                    bytes = bytes
+                        .checked_add(node_retained_bytes(inner)?)
+                        .ok_or_else(program_size_error)?;
+                }
+                LoweredNode::Binary { left, right, .. } => {
+                    bytes = bytes
+                        .checked_add(node_retained_bytes(left)?)
+                        .and_then(|b| b.checked_add(node_retained_bytes(right).ok()?))
+                        .ok_or_else(program_size_error)?;
+                }
+                LoweredNode::Call { args, .. } | LoweredNode::List { items: args, .. } => {
+                    for arg in args {
+                        bytes = bytes
+                            .checked_add(node_retained_bytes(arg)?)
+                            .ok_or_else(program_size_error)?;
+                    }
+                }
+                LoweredNode::Field { input, name, .. } => {
+                    bytes = bytes
+                        .checked_add(name.len())
+                        .and_then(|b| b.checked_add(node_retained_bytes(input).ok()?))
+                        .ok_or_else(program_size_error)?;
+                }
+                LoweredNode::Subscript { input, index, .. } => {
+                    bytes = bytes
+                        .checked_add(node_retained_bytes(input)?)
+                        .and_then(|b| b.checked_add(node_retained_bytes(index).ok()?))
+                        .ok_or_else(program_size_error)?;
+                }
+                LoweredNode::Struct { fields, .. } => {
+                    for (name, val) in fields {
+                        bytes = bytes
+                            .checked_add(name.len())
+                            .and_then(|b| b.checked_add(node_retained_bytes(val).ok()?))
+                            .ok_or_else(program_size_error)?;
+                    }
+                }
+                LoweredNode::RowCopy { columns, .. } => {
+                    for (_, name, ty) in columns {
+                        bytes = bytes
+                            .checked_add(name.len())
+                            .and_then(|b| b.checked_add(ty.retained_bytes().ok()?))
+                            .ok_or_else(program_size_error)?;
+                    }
+                }
+                LoweredNode::Like { input, pattern, .. } => {
+                    bytes = bytes
+                        .checked_add(node_retained_bytes(input)?)
+                        .ok_or_else(program_size_error)?;
+                    match pattern {
+                        LikePattern::Compiled(_) => {
+                            bytes = bytes.checked_add(256).ok_or_else(program_size_error)?;
+                        }
+                        LikePattern::Dynamic(p) => {
+                            bytes = bytes
+                                .checked_add(node_retained_bytes(p)?)
+                                .ok_or_else(program_size_error)?;
+                        }
+                    }
+                }
+                LoweredNode::Selection(sel) => {
+                    bytes = bytes
+                        .checked_add(selection_retained_bytes(sel)?)
+                        .ok_or_else(program_size_error)?;
+                }
+            }
+        }
+        ProgramNode::RowOnly(row_only) => {
+            bytes = bytes
+                .checked_add(row_only.data_type().retained_bytes()?)
+                .ok_or_else(program_size_error)?;
+            match row_only {
+                RowOnlyNode::Call { args, .. } => {
+                    for arg in args {
+                        bytes = bytes
+                            .checked_add(node_retained_bytes(arg)?)
+                            .ok_or_else(program_size_error)?;
+                    }
+                }
+                RowOnlyNode::RunConst { inner, .. } => {
+                    bytes = bytes
+                        .checked_add(node_retained_bytes(inner)?)
+                        .ok_or_else(program_size_error)?;
+                }
+            }
+        }
+    }
+    Ok(bytes)
+}
+
+fn selection_retained_bytes(sel: &SelectionNode) -> Result<usize> {
+    let mut bytes = std::mem::size_of::<SelectionNode>();
+    match sel {
+        SelectionNode::Case { branches, otherwise, .. } => {
+            for (c, v) in branches {
+                bytes = bytes
+                    .checked_add(node_retained_bytes(c)?)
+                    .and_then(|b| b.checked_add(node_retained_bytes(v).ok()?))
+                    .ok_or_else(program_size_error)?;
+            }
+            bytes = bytes
+                .checked_add(node_retained_bytes(otherwise)?)
+                .ok_or_else(program_size_error)?;
+        }
+        SelectionNode::SimpleCase { operand, branches, otherwise, .. } => {
+            bytes = bytes
+                .checked_add(node_retained_bytes(operand)?)
+                .ok_or_else(program_size_error)?;
+            for (c, v) in branches {
+                bytes = bytes
+                    .checked_add(node_retained_bytes(c)?)
+                    .and_then(|b| b.checked_add(node_retained_bytes(v).ok()?))
+                    .ok_or_else(program_size_error)?;
+            }
+            bytes = bytes
+                .checked_add(node_retained_bytes(otherwise)?)
+                .ok_or_else(program_size_error)?;
+        }
+        SelectionNode::Between { operand, low, high, .. } => {
+            bytes = bytes
+                .checked_add(node_retained_bytes(operand)?)
+                .and_then(|b| b.checked_add(node_retained_bytes(low).ok()?))
+                .and_then(|b| b.checked_add(node_retained_bytes(high).ok()?))
+                .ok_or_else(program_size_error)?;
+        }
+        SelectionNode::Coalesce { items, .. } => {
+            for item in items {
+                bytes = bytes
+                    .checked_add(node_retained_bytes(item)?)
+                    .ok_or_else(program_size_error)?;
+            }
+        }
+        SelectionNode::In { input, values, .. } => {
+            bytes = bytes
+                .checked_add(node_retained_bytes(input)?)
+                .ok_or_else(program_size_error)?;
+            for v in values {
+                bytes = bytes
+                    .checked_add(node_retained_bytes(v)?)
+                    .ok_or_else(program_size_error)?;
+            }
+        }
+        SelectionNode::And { left, right, .. } | SelectionNode::Or { left, right, .. } => {
+            bytes = bytes
+                .checked_add(node_retained_bytes(left)?)
+                .and_then(|b| b.checked_add(node_retained_bytes(right).ok()?))
+                .ok_or_else(program_size_error)?;
+        }
+    }
+    Ok(bytes)
 }
 
 #[derive(Clone, Copy)]
@@ -350,9 +564,17 @@ impl<'a> ProgramBinder<'a> {
                 },
             )),
 
-            Expr::Correlated { id, .. } => Err(Anomaly::fault(
-                "rtdb.eval/unbound-correlated",
-                format!("Correlated reference {:?} must be bound before Program::bind", id),
+            Expr::Correlated { depth, id, data_type } => Ok((
+                ProgramNode::Lowered(LoweredNode::Correlated {
+                    depth: *depth,
+                    id: *id,
+                    data_type: data_type.clone(),
+                }),
+                NodeFacts {
+                    has_column_ref: false,
+                    volatility: Volatility::Immutable,
+                    trivial_leaf: true,
+                },
             )),
 
             Expr::Unary { op, expr: inner } => {

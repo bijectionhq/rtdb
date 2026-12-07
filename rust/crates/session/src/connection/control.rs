@@ -6,7 +6,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_expr::{EvalContext, Parameters, evaluate_async}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget, Expr, Identifier, Schema, TransactionOptions};
 use rtdb_query::{QueryContext, QueryCursor};
-use rtdb_query_functions::parameters::BoundParameters;
+use rtdb_eval::parameters::BoundParameters;
 use rtdb_tx::transaction_api::submission::UserMetadata;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 use {rtdb_value::id::TableRef, rtdb_columnar::copy_format::{CopyFormat, CopyOutFormat}};
@@ -26,6 +26,14 @@ pub struct ControlExecutionOptions {
 /// A budgeted Arrow parameter row ready for SQL transaction and session controls.
 pub struct ControlArguments(BoundParameters);
 
+impl rtdb_expr::ParameterLookup for ControlArguments {
+    fn width(&self) -> usize { self.0.width() }
+    fn value(&self, index: usize) -> Result<Option<&Value>> { self.0.get(index) }
+    fn known_value(&self, index: usize) -> Option<&Value> { self.0.known_value(index) }
+    fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> { self.0.arrow_cell(index) }
+    fn arrow_backing(&self, index: usize) -> Option<&Arc<MemoryReservation>> { self.0.arrow_backing(index) }
+}
+
 impl ControlArguments {
     pub fn from_arrow(
         batch: &OwnedBatch, types: impl Iterator<Item = LogicalType>, memory: &Arc<MemoryBudget>,
@@ -34,7 +42,10 @@ impl ControlArguments {
     }
 
     fn evaluator(&self) -> Parameters<'_> {
-        self.0.evaluator()
+        match self.0.row_values() {
+            Some(values) => Parameters::Values(values),
+            None => Parameters::Lookup(self),
+        }
     }
 }
 
@@ -960,7 +971,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use {rtdb_expr::EvalContext, rtdb_budget::allocation::AllocationScope as EvaluationScope};
     use rtdb_plan::{Expr, Schema};
-    use rtdb_query_functions::parameters::BoundParameters;
+    use rtdb_eval::parameters::BoundParameters;
     use rtdb_value::logical::LogicalType;
     use super::{ControlArguments, control_requires_catalog, control_session_env, control_string, execute_arguments, session_parameter_text};
 
@@ -1017,7 +1028,7 @@ mod tests {
             Expr::Parameter { index: 0, data_type: LogicalType::Nothing },
         ];
         for (row, (integer, text)) in [(-7, Some("café")), (19, None)].into_iter().enumerate() {
-            let parameters = BoundParameters::from_arrow(batch.clone(), row, types.clone(), &memory).unwrap();
+            let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, types.clone(), &memory).unwrap());
             let allocation = EvaluationScope::new(&memory).unwrap();
             let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
             let eval = test_eval(&session, parameters.evaluator(), &allocation);
@@ -1067,7 +1078,7 @@ mod tests {
             (0, [Value::Timestamp { value: -1999, unit: TimeUnit::Nanosecond, timezone: Some("Europe/Paris".into()) }, Value::DateMilli(-86_400_001)]),
             (1, [Value::Null, Value::DateMilli(0)]),
         ] {
-            let parameters = BoundParameters::from_arrow(batch.clone(), row, types.clone(), &memory).unwrap();
+            let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, types.clone(), &memory).unwrap());
             let allocation = EvaluationScope::new(&memory).unwrap();
             let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
             let eval = test_eval(&session, parameters.evaluator(), &allocation);
@@ -1094,7 +1105,7 @@ mod tests {
         let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(fields)), columns).unwrap(), &memory).unwrap();
         let expressions = [0, 1].map(|index| Expr::Parameter { index, data_type: LogicalType::Nothing });
         for row in 0..2 {
-            let parameters = BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();
+            let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap());
             let allocation = EvaluationScope::new(&memory).unwrap();
             let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
             let eval = test_eval(&session, parameters.evaluator(), &allocation);
@@ -1123,7 +1134,7 @@ mod tests {
         let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(column)]).unwrap(), &memory).unwrap();
         let expression = Expr::Coalesce(vec![Expr::Literal(rtdb_value::value::Value::Null), Expr::Parameter { index: 0, data_type: LogicalType::Nothing }]);
         for row in 0..2 {
-            let parameters = BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap();
+            let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap());
             let allocation = EvaluationScope::new(&memory).unwrap();
             let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
             let eval = test_eval(&session, parameters.evaluator(), &allocation);
@@ -1151,7 +1162,7 @@ mod tests {
             vec![Arc::new(StringArray::from(vec![Some("UTC"), None]))]).unwrap(), &memory).unwrap();
         let expression = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };
         for (row, expected) in [Some("UTC"), None].into_iter().enumerate() {
-            let parameters = BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap();
+            let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap());
             let allocation = EvaluationScope::new(&memory).unwrap();
             let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
             let eval = test_eval(&session, parameters.evaluator(), &allocation);
@@ -1169,7 +1180,7 @@ mod tests {
         let field = Field::new("?_0", column.data_type().clone(), false);
         let ty = rtdb_columnar::from_field(&field).unwrap();
         let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(column)]).unwrap(), &memory).unwrap();
-        let parameters = BoundParameters::from_arrow(batch, 0, vec![ty], &memory).unwrap();
+        let parameters = ControlArguments(BoundParameters::from_arrow(batch, 0, vec![ty], &memory).unwrap());
         let allocation = EvaluationScope::new(&memory).unwrap();
         let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
         let eval = test_eval(&session, parameters.evaluator(), &allocation);
@@ -1191,7 +1202,7 @@ mod tests {
         let field = rtdb_columnar::to_field("?_0", &ty).unwrap();
         let array = rtdb_columnar::build_array(&ty, std::slice::from_ref(&list)).unwrap();
         let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![array]).unwrap(), &memory).unwrap();
-        let parameters = BoundParameters::from_arrow(batch, 0, vec![ty], &memory).unwrap();
+        let parameters = ControlArguments(BoundParameters::from_arrow(batch, 0, vec![ty], &memory).unwrap());
         let allocation = EvaluationScope::new(&memory).unwrap();
         let session = control_session_env("UTC", "xtdb", "xtdb").unwrap();
         let eval = test_eval(&session, parameters.evaluator(), &allocation);
@@ -1210,7 +1221,7 @@ mod tests {
         let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![array]).unwrap(), &memory).unwrap();
         let expression = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };
         for row in 0..2 {
-            let parameters = BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap();
+            let parameters = ControlArguments(BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap());
             assert_eq!(control_requires_catalog(&expression, parameters.evaluator()), row == 0);
             assert!(parameters.evaluator().known(0).is_none());
         }

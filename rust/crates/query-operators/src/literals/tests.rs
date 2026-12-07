@@ -10,8 +10,7 @@ async fn uniform_multi_row_values_gather_bound_cells_with_order_duplicates_and_n
     use arrow_array::{BinaryArray, RecordBatch, StringArray};
     use arrow_buffer::NullBuffer;
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
-    use {rtdb_query_columnar::Column, rtdb_query_functions::parameters::BoundParameters};
-    use rtdb_expr::ParameterLookup;
+    use {rtdb_eval::parameters::BoundParameters, rtdb_query_columnar::Column};
 
     let memory = MemoryBudget::new(1 << 20);
     let context = fixture_context(Arc::clone(&memory), "UTC", rtdb_value::timestamp::Timestamp(0));

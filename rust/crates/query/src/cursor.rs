@@ -15,7 +15,7 @@ use rtdb_keys::claims::ClaimFootprint;
 
 use crate::{QueryContext, context::{Execution, cancelled}, invalid, trace::CursorTrace};
 use rtdb_query_columnar::result::{ResultArrowSchema, cached_column_batch, check_output_width};
-use rtdb_query_functions::parameters::BoundParameters;
+use rtdb_eval::parameters::BoundParameters;
 use rtdb_query_operators::{CompiledQuery, Fact};
 use crate::join_statistics::{JoinStatistics, RecordStatistics};
 use rtdb_query_operators::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
@@ -358,14 +358,24 @@ impl PreparedQuery {
         let temporary = context.memory.reserve(bound)?;
         let execution_types = declared_field_types(&self.declared(types.len(), EmissionMode::Execution)?, types, EmissionMode::Execution);
         let mut parameters = BoundParameters::from_arrow(batch, row, execution_types, &context.memory)?;
-        let context = context.reopen_sql_snapshot(&self.settings, parameters.evaluator()).await?;
+        let context = {
+            let params = rtdb_query_operators::expression_execution::ExprParameters(&parameters);
+            context.reopen_sql_snapshot(&self.settings, params.as_parameters()).await?
+        };
         let context = context.resident_for(&dependencies(self.relation())).await?;
-        if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.evaluator()); }
+        {
+            let params = rtdb_query_operators::expression_execution::ExprParameters(&parameters);
+            if let Some(claim) = claim { *claim = self.claim_footprint(&context, params.as_parameters()); }
+        }
         self.check_dependencies(&context)?;
         let schema = self.emit_result_schema(&context, &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
         drop(temporary);
-        let context = self.expose_snapshot_token(context.apply_settings(&self.settings, parameters.evaluator())?)?;
-        self.record_claim_reads(&context, parameters.evaluator());
+        let context = {
+            let params = rtdb_query_operators::expression_execution::ExprParameters(&parameters);
+            let context = self.expose_snapshot_token(context.apply_settings(&self.settings, params.as_parameters())?)?;
+            self.record_claim_reads(&context, params.as_parameters());
+            context
+        };
         parameters.use_execution_budget(&context.memory);
         self.open_bound(context, schema, text, batching, |_| Ok(parameters)).await
     }
@@ -580,7 +590,7 @@ fn parameter_projection_backing(array: &ArrayRef, direct: bool, arguments: &Owne
 fn parameter_projection_expression(expression: &Expr) -> bool {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match expression {
         Expr::Parameter { .. } | Expr::Column { .. } => true,
-        _ => rtdb_query_functions::bound_lowerable(expression),
+        _ => rtdb_eval::is_compute_expr(expression),
     })
 }
 
@@ -611,10 +621,56 @@ fn project_bound_columns(
     use rtdb_query_columnar::{Column, ColumnBatch};
 
     let parameters = ColumnBatch::from_owned(arguments.slice(0, 1)?)?;
-    // A shape the native evaluator doesn't take declines the projection; any error it raises is the query's.
+    let types = arguments.batch().schema_ref().fields().iter()
+        .map(|field| rtdb_columnar::from_field(field.as_ref()))
+        .collect::<Result<Vec<_>>>()?;
+    let bound_params = BoundParameters::from_arrow(arguments.clone(), 0, types, &context.memory)?;
+    let scope = rtdb_budget::allocation::AllocationScope::new(&context.memory)?;
+    let cancellation = rtdb_query_operators::expression_execution::TokenCancellation {
+        query: &context.cancellation,
+        owner: &context.owner_cancellation,
+    };
+    let names = rtdb_query_operators::expression_execution::CatalogNamesAdapter {
+        catalog: Some(&context.catalog),
+        scope: &scope,
+    };
+    static NO_ENTROPY: rtdb_lang::UnsupportedEntropy = rtdb_lang::UnsupportedEntropy;
+    let instant = if context.statement_instant.is_pinned() {
+        rtdb_lang::StatementInstant::pinned(context.statement_instant.as_instant())
+    } else {
+        rtdb_lang::StatementInstant::observed_instant(context.statement_instant.as_instant(), None)
+    };
+    let eval_ctx = rtdb_lang::EvalContext {
+        timezone: context.session_env.timezone().clone(),
+        statement_instant: instant,
+        entropy: context.entropy().unwrap_or(&NO_ENTROPY),
+        budget: &context.memory,
+        allocation: &scope,
+        cancellation: &cancellation,
+        names: &names,
+        principal: context.session_env.principal(),
+        database: context.session_env.database(),
+        search_path: context.session_env.search_path(),
+        server_version: &context.session_env.server_identity().version,
+    };
     let bound_column = |expr: &Expr, schema: &Schema, input: &[Column]| -> Result<Option<Column>> {
-        if let Some(column) = rtdb_query_functions::projection::bound_column(expr, schema, input, &parameters.columns) { return Ok(Some(column)); }
-        rtdb_query_functions::bound_column(expr, schema, input, &parameters.columns, &context.session_env, context.statement_instant, &context.memory)
+        if let Expr::Parameter { index, .. } = expr {
+            return Ok(parameters.columns.get(*index).map(Column::duplicate));
+        }
+        if let Expr::Column { id, .. } = expr {
+            return Ok(schema.position(*id).and_then(|pos| input.get(pos)).map(Column::duplicate));
+        }
+        let Ok(program) = rtdb_eval::Program::bind_builtin(expr, schema) else {
+            return Ok(None);
+        };
+        let batch = ColumnBatch::settled(
+            input.iter().map(Column::duplicate).collect(),
+            1,
+            context.memory.reserve(0)?,
+        )?;
+        let mut run = rtdb_eval::ProgramRun::with_builtins(&program, &bound_params);
+        let (col, _owner) = run.eval_column(&batch, &eval_ctx)?;
+        Ok(Some(col))
     };
     let mut layers = Vec::new();
     let mut relation = relation;
@@ -691,7 +747,7 @@ fn uses_row_batch_limit(relation: &Relation) -> bool {
             }
             RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. }
             | RelationNode::Extend { expressions, .. } => expressions.iter().any(|named| {
-                !rtdb_query_functions::projection::shaped(&named.expr)
+                !rtdb_eval::is_compute_expr(&named.expr)
             }),
             _ => false,
         };
@@ -727,7 +783,7 @@ fn fills_row_batches(relation: &Relation) -> bool {
                     || !direct_join(left, right, condition),
                 RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. }
                 | RelationNode::Extend { input, expressions } => !matches!(input.node(), RelationNode::Scan(_))
-                    && expressions.iter().any(|named| !rtdb_query_functions::projection::shaped(&named.expr)),
+                    && expressions.iter().any(|named| !rtdb_eval::is_compute_expr(&named.expr)),
                 _ => false,
             };
             row_batched || relation.children().into_iter().any(|child| uses_rows(child, true))

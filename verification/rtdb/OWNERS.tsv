@@ -144,7 +144,6 @@ rust/crates/query-system/**	r-w4-query
 rust/crates/query-scan/**	r-w4-query
 rust/crates/query-accelerate/**	r-w4-query
 rust/crates/query-operators/**	r-w4-query
-rust/crates/query-functions/**	r-w4-query
 rust/crates/query-columnar/**	r-w4-query
 rust/crates/query/**	r-w4-query
 rust/crates/session/src/shared_plan_entries.rs	r-w4-query

@@ -1,7 +1,7 @@
 use rtdb_query_operators::expression_execution::{ExpressionContext, ExpressionExecution, ExpressionInputs, OuterInput, OuterRows, outer_bindings_size};
 use rtdb_query_operators::spill::{SpillFile, SpillReader, SpillRegion};
 use rtdb_store::ObjectStore as _;
-use rtdb_query_functions::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
+use rtdb_eval::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
 use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -1049,7 +1049,7 @@ pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted
 #[derive(Clone)]
 pub(crate) struct Execution {
     pub context: Arc<QueryContext>,
-    pub parameters: Arc<rtdb_query_functions::parameters::BoundParameters>,
+    pub parameters: Arc<rtdb_eval::parameters::BoundParameters>,
     pub outer: Arc<OuterRows>,
     pub bindings: Option<Arc<crate::materialized::BindingScope>>,
     pub analysis: Option<Arc<crate::analysis::AnalysisNode>>,
@@ -1152,13 +1152,8 @@ impl ApplyArguments {
 }
 
 impl Execution {
-    pub fn projection_inputs(&self) -> rtdb_query_functions::ProjectionInputs<'_> {
-        rtdb_query_functions::ProjectionInputs {
-            parameters: &self.parameters,
-            work: self.context.as_ref(),
-            session: &self.context.session_env,
-            instant: self.context.statement_instant,
-        }
+    pub fn expr_parameters(&self) -> rtdb_query_operators::expression_execution::ExprParameters<'_> {
+        rtdb_query_operators::expression_execution::ExprParameters(&self.parameters)
     }
 
     pub fn in_operator(mut self) -> Self {
@@ -1251,7 +1246,7 @@ mod apply_argument_tests {
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-        let parameters = rtdb_query_functions::parameters::BoundParameters::infer(vec![Value::I64(7), Value::I64(8)], &memory).unwrap();
+        let parameters = rtdb_eval::parameters::BoundParameters::infer(vec![Value::I64(7), Value::I64(8)], &memory).unwrap();
         Execution {
             context,
             parameters: Arc::new(parameters),

@@ -33,7 +33,8 @@ pub use catalog::{
     WindowDef, WindowId,
 };
 pub use context::{
-    Cancellation, CatalogNamePort, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant,
+    Cancellation, CatalogNamePort, EmptyCatalogNames, EvalContext, NeverCancelled,
+    StatementInstant, UnsupportedEntropy,
 };
 pub use kernel::{ColumnFn, ColumnForm, Kernel, Operand, RowFn, RowForm};
 pub use types::{
@@ -66,7 +67,6 @@ mod tests {
             timezone: ZoneId::utc(),
             statement_instant: StatementInstant::pinned(Instant::new(1_700_000_000, 0).unwrap()),
             entropy: effects.entropy().as_ref(),
-            monotonic: effects.monotonic().as_ref(),
             budget,
             allocation,
             cancellation: &NeverCancelled,

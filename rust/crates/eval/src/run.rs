@@ -7,12 +7,15 @@
 //!   `RunConstSlot` inside them) are never evaluated.
 //! - Always returns `Result<ChargedColumn>` — zero probing, zero decline, zero row interpreter.
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, sync::Arc};
 
+use arrow_array::BooleanArray;
+use arrow_buffer::BooleanBufferBuilder;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::ChargedColumn;
-use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, Operand};
-use rtdb_plan::{BinaryOp, UnaryOp, parameters::BoundParameters};
-use rtdb_query_columnar::{Column, ColumnBatch};
+use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, Operand, Selected};
+use rtdb_plan::{BinaryOp, UnaryOp};
+use rtdb_query_columnar::{Column, ColumnBatch, PredicateSelection};
 use rtdb_value::{
     error::{Anomaly, Result},
     list_value::ListValue,
@@ -23,6 +26,7 @@ use rtdb_value::{
     value::Value,
 };
 
+use crate::parameters::ParameterValues;
 use crate::program::{LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot};
 use crate::regex_cache::compile_like_pattern;
 use crate::selection::{RowMask, SelectionNode};
@@ -38,7 +42,7 @@ enum Slot {
 pub struct ProgramRun<'a> {
     program: &'a Program,
     catalog: &'a FunctionCatalog,
-    parameters: &'a BoundParameters,
+    parameters: &'a dyn ParameterValues,
     slots: Vec<Slot>,
 }
 
@@ -46,7 +50,7 @@ impl<'a> ProgramRun<'a> {
     pub fn new(
         program: &'a Program,
         catalog: &'a FunctionCatalog,
-        parameters: &'a BoundParameters,
+        parameters: &'a dyn ParameterValues,
     ) -> Self {
         Self {
             program,
@@ -56,24 +60,100 @@ impl<'a> ProgramRun<'a> {
         }
     }
 
+    pub fn with_builtins(program: &'a Program, parameters: &'a dyn ParameterValues) -> Self {
+        Self::new(program, FunctionCatalog::shared_builtins(), parameters)
+    }
+
     /// Evaluates the bound program over `batch`, returning a charged Arrow column.
     pub fn eval_batch(
         &mut self,
         batch: &ColumnBatch,
         ctx: &EvalContext<'_>,
     ) -> Result<ChargedColumn> {
+        let (charged, _) = self.eval_typed_batch(batch, ctx)?;
+        Ok(charged)
+    }
+
+    /// Evaluates the bound program over `batch`, returning a columnar [`Column`] and its memory owner.
+    pub fn eval_column(
+        &mut self,
+        batch: &ColumnBatch,
+        ctx: &EvalContext<'_>,
+    ) -> Result<(Column, Arc<MemoryReservation>)> {
+        let (charged, ty) = self.eval_typed_batch(batch, ctx)?;
+        let field = Arc::new(rtdb_columnar::to_field("value", &ty)?);
+        let owner = match charged.charge() {
+            Some(charge) => Arc::clone(charge),
+            None => ctx.budget.reserve(0)?,
+        };
+        let column = Column::Arrow {
+            array: charged.into_array(),
+            field,
+            logical: Some(ty),
+        };
+        Ok((column, owner))
+    }
+
+    /// Evaluates a boolean predicate program over `batch`, returning three-valued SQL truth per row.
+    pub fn eval_truth(
+        &mut self,
+        batch: &ColumnBatch,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Option<bool>>> {
+        let values = self.eval_values(batch, ctx)?;
+        let mut out = Vec::with_capacity(values.len());
+        for value in values {
+            match value {
+                Value::Bool(b) => out.push(Some(b)),
+                Value::Null | Value::Undefined => out.push(None),
+                _ => {
+                    return Err(Anomaly::incorrect(
+                        "xtdb.expression/function-type-mismatch",
+                        "Predicate must evaluate to a boolean",
+                    ));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Evaluates a boolean predicate program over `batch`, returning a funded [`PredicateSelection`].
+    pub fn eval_predicate_selection(
+        &mut self,
+        batch: &ColumnBatch,
+        ctx: &EvalContext<'_>,
+    ) -> Result<PredicateSelection> {
+        let truths = self.eval_truth(batch, ctx)?;
+        let reservation = ctx
+            .budget
+            .reserve(PredicateSelection::bitmap_bound(batch.len))?;
+        let mut mask = BooleanBufferBuilder::new(batch.len);
+        let mut count = 0usize;
+        for truth in truths {
+            let keep = truth == Some(true);
+            mask.append(keep);
+            count += usize::from(keep);
+        }
+        PredicateSelection::settled(BooleanArray::new(mask.finish(), None), count, reservation)
+    }
+
+    fn eval_typed_batch(
+        &mut self,
+        batch: &ColumnBatch,
+        ctx: &EvalContext<'_>,
+    ) -> Result<(ChargedColumn, LogicalType)> {
         ctx.check_cancelled()?;
         let len = batch.len;
         if len == 0 {
             let ty = normalize_output_type(&self.program.result_type, &[]);
             let array = rtdb_columnar::build_array(&ty, &[])?;
-            return ChargedColumn::built(array, ctx.budget);
+            return Ok((ChargedColumn::built(array, ctx.budget)?, ty));
         }
         let mask = RowMask::All(len);
         let values = self.eval_node_masked(&self.program.root, batch, &mask, ctx)?;
         let ty = normalize_output_type(&self.program.result_type, &values);
         let array = rtdb_columnar::build_array(&ty, &values)?;
-        ChargedColumn::built(array, ctx.budget)
+        Ok((ChargedColumn::built(array, ctx.budget)?, ty))
     }
 
     /// Evaluates the bound program over `batch` and returns the row values directly.
@@ -180,7 +260,20 @@ impl<'a> ProgramRun<'a> {
             }
 
             LoweredNode::Parameter { index, .. } => {
-                let value = self.parameters.get(*index)?.clone();
+                let value = self.parameters.parameter_value(*index)?;
+                Ok(vec![value; mask.len()])
+            }
+
+            LoweredNode::Correlated { depth, id, .. } => {
+                let value = self
+                    .parameters
+                    .correlated_value(*depth, *id)?
+                    .ok_or_else(|| {
+                        Anomaly::fault(
+                            "rtdb.eval/missing-correlated-column",
+                            "Correlated row is unavailable",
+                        )
+                    })?;
                 Ok(vec![value; mask.len()])
             }
 
@@ -712,13 +805,26 @@ fn read_column_row(col: &Column, row: usize) -> Result<Value> {
 }
 
 fn normalize_output_type(declared: &LogicalType, values: &[Value]) -> LogicalType {
-    if !matches!(declared, LogicalType::Nothing) {
-        return declared.clone();
-    }
     if values.is_empty() {
-        return LogicalType::Null;
+        return if matches!(declared, LogicalType::Nothing) {
+            LogicalType::Null
+        } else {
+            declared.clone()
+        };
     }
-    LogicalType::join_all(&values.iter().map(Value::logical_type).collect::<Vec<_>>())
+    let observed = LogicalType::join_all(
+        &values
+            .iter()
+            .map(Value::logical_type)
+            .collect::<Vec<_>>(),
+    );
+    if matches!(declared, LogicalType::Nothing) {
+        observed
+    } else if observed == *declared {
+        declared.clone()
+    } else {
+        declared.join(&observed)
+    }
 }
 
 fn select_leg_handle(

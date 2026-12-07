@@ -89,7 +89,7 @@ fn guard_at(column: &Column, row: usize) -> Option<bool> {
 
 impl Projection {
     pub(crate) fn bind(
-        expr: &Expr, schema: &Schema, parameters: &rtdb_query_functions::parameters::BoundParameters, memory: &Arc<MemoryBudget>,
+        expr: &Expr, schema: &Schema, parameters: &rtdb_eval::parameters::BoundParameters, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Self>> {
         let (condition, score) = match expr {
             Expr::Case { branches, otherwise } if matches!(otherwise.as_ref(), Expr::Literal(Value::Null)) => {
