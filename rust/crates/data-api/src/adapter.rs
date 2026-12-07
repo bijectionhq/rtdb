@@ -344,15 +344,18 @@ impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase {
                 rtdb_value::error::AnomalyCategory::NotFound => Reason::NoDecision(proto::Empty {}),
                 _ => refusal_of(&error),
             })?;
+        let cut = |erased: rtdb_value::coord::TimedCut| proto::Cut {
+            database_id: request.database_id.clone(),
+            position: erased.basis.position(),
+            time_micros: Some(erased.system_time.0),
+        };
         Ok(match state {
-            rtdb_cell::ErasureState::Pending { erase_by, .. } => EraseStatus::Pending { erase_by_micros: erase_by.0 },
+            rtdb_cell::ErasureState::Pending { erased, erase_by } => {
+                EraseStatus::Pending { erased: cut(erased), erase_by_micros: erase_by.0 }
+            }
             rtdb_cell::ErasureState::Purged { erased, observed } => EraseStatus::Purged(proto::PurgeReceipt {
                 erasure: request.erasure.clone(),
-                erased: Some(proto::Cut {
-                    database_id: request.database_id.clone(),
-                    position: erased.basis.position(),
-                    time_micros: Some(erased.system_time.0),
-                }),
+                erased: Some(cut(erased)),
                 purged_micros: observed.0,
                 objects_reaped: 0,
                 segments_trimmed: 0,

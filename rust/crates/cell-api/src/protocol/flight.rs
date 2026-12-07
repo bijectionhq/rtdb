@@ -62,8 +62,8 @@ pub enum RowChangeResponse {
 /// What an erase's status is.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EraseStatus {
-    /// Masked at commit; the physical purge is owed by `erase_by_micros`.
-    Pending { erase_by_micros: i64 },
+    /// Masked at `erased`; the physical purge is owed by `erase_by_micros`.
+    Pending { erased: proto::Cut, erase_by_micros: i64 },
     Purged(proto::PurgeReceipt),
 }
 
@@ -1129,7 +1129,9 @@ async fn erase_status(
     let database_id = request.database_id.clone();
     let outcome = match bound.admit(&request.database_id) {
         Ok(()) => match backend.erase_status(request).await {
-            Ok(EraseStatus::Pending { erase_by_micros }) => Outcome::PendingEraseByMicros(erase_by_micros),
+            Ok(EraseStatus::Pending { erased, erase_by_micros }) => {
+                Outcome::Pending(proto::ErasePending { erased: Some(erased), erase_by_micros })
+            }
             Ok(EraseStatus::Purged(receipt)) => Outcome::Purged(receipt),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
         },

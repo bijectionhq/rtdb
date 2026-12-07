@@ -1213,11 +1213,16 @@ message PurgeReceipt {
   uint64 segments_trimmed = 5;
 }
 
+// Masked at erased; the physical purge is still owed, due by erase_by_micros.
+message ErasePending {
+  Cut erased = 1;
+  sint64 erase_by_micros = 2;
+}
+
 message EraseStatusReply {
   bytes database_id = 100;
   oneof outcome {
-    // Masked at commit; physical purge still owed, due by erase_by_micros.
-    sint64 pending_erase_by_micros = 1;
+    ErasePending pending = 1;
     PurgeReceipt purged = 2;
     Refusal refusal = 3;
   }
