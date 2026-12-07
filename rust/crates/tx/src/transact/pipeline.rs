@@ -1196,27 +1196,27 @@ mod reclaim_tests {
         }]);
         let Decision::Append { position, .. } = decide_at(&mut pipeline, &store, Frame::at(Version(4)), &placed).await.unwrap() else { panic!("no append") };
         accepted(&pipeline.acknowledge(position).unwrap());
+        let keys = pipeline.durable().head().snapshot.lineage_keys().clone();
+        let at = |id: i64, customer: &str| keys.table(&orders()).at(keys.place_of(&class, &EntityId::String(customer.into())), &EntityId::Integer(id));
+        // The head's raw history keeps the put under the erase until the erase is armed and masked; what the erase decides
+        // is where it lands: newest at the row's placed iid.
+        let erased = |events: &[rtdb_format::data::StoredOperation]| matches!(events.first(), Some(rtdb_format::data::StoredOperation::Erase));
+        let events = placed_events(&pipeline, &store, &placed, &[at(1, "acme"), at(2, "zeta")]).await;
+        assert!(erased(&events[0]), "the erase lands at the placed row's place: {events:?}");
+        assert!(!erased(&events[1]) && events[1].len() == 1, "a row at another place stays: {events:?}");
+
+        // The writer arms an erase before it decides another (`EraseRecorded`), which this pipeline has no ledger for: the
+        // second erase runs on a pipeline of its own.
+        let mut other = self::pipeline(&store);
+        committed(&mut other, &store, Frame::at(Version(1)), &transact(&[1; 16], vec![Op::Declare { table: orders(), change: Declaration::Place(class.clone()) }])).await;
         let put_then_erase = transact(&[5; 16], vec![
             Op::Put { table: orders(), rows: vec![order(3, Some("acme"))], if_absent: false },
             Op::Erase { table: orders(), ids: vec![EntityId::Integer(3)], permit_digest: None },
         ]);
-        let Decision::Append { position, .. } = decide_at(&mut pipeline, &store, Frame::at(Version(5)), &put_then_erase).await.unwrap() else { panic!("no append") };
-        accepted(&pipeline.acknowledge(position).unwrap());
-
-        let head = pipeline.read_head(&put_then_erase).unwrap();
-        let keys = head.snapshot.lineage_keys();
-        let at = |id: i64, customer: &str| keys.table(&orders()).at(keys.place_of(&class, &EntityId::String(customer.into())), &EntityId::Integer(id));
-        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock));
-        let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
-        let points = [at(1, "acme"), at(2, "zeta"), at(3, "acme")];
-        let keys_read = points.iter().map(|iid| ReadKey::Point { table: orders(), iid: *iid }).collect::<BTreeSet<_>>();
-        let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys_read, head.cut(), &mut admission).await.unwrap();
-        let puts = |iid| rtdb_fold_persisted::meta::store_rows::StoreReads::point(&reads, &orders(), iid).unwrap().iter()
-            .filter(|event| matches!(event.operation, rtdb_format::data::StoredOperation::Put(_))).count();
-        assert_eq!(puts(at(1, "acme")), 0, "the erase removed the placed row at its place");
-        assert_eq!(puts(at(2, "zeta")), 1, "a row at another place stays");
-        assert_eq!(puts(at(3, "acme")), 0, "an erase by _id after a put of the same request erases the row the put placed");
+        let Decision::Append { position, .. } = decide_at(&mut other, &store, Frame::at(Version(2)), &put_then_erase).await.unwrap() else { panic!("no append") };
+        accepted(&other.acknowledge(position).unwrap());
+        let events = placed_events(&other, &store, &put_then_erase, &[at(3, "acme")]).await;
+        assert!(erased(&events[0]), "an erase by _id after a put of the same request erases the row the put placed: {events:?}");
     }
 
     /// The events the head holds at each of `iids` of `orders`, newest first.
