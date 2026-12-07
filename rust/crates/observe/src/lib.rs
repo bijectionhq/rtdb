@@ -2,10 +2,16 @@
 
 mod catalog;
 mod observer;
+mod ports;
 mod trace;
 
 pub use catalog::{CatalogMetric, CatalogMetricUnit, CatalogMetrics, CatalogRows};
 pub use observer::*;
+pub use ports::{
+    CounterCell, CounterHandle, GaugeCell, GaugeHandle, Incident, IncidentSink, InstrumentDescriptor,
+    MeterProvider, MetricName, Observe, ReplicaFamilyTimers, TimerCell, TimerHandle, TraceEvent,
+    format_traceparent, parse_traceparent,
+};
 pub use trace::*;
 
 pub mod diagnostic_trace;

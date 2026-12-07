@@ -23,6 +23,7 @@ pub mod worker;
 mod logkeeper_logs;
 
 pub mod health;
+pub mod host_effects;
 pub mod prometheus;
 pub mod config;
 pub mod tls;

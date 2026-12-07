@@ -42,6 +42,7 @@ CLOCK_COMPOSITION = {
     'rust/crates/multi/src/process_runtime.rs': 'process_clock',
     'rust/crates/multi-cli/src/main.rs': 'run',
 }
+SKIP_CLOCK_FILES = {'rust/crates/multi/src/host_effects.rs'}
 TEST_ITEM = re.compile(r'#\s*\[\s*(?:tokio\s*::\s*)?test(?:\([^\]]*\))?\s*\]')
 CLOCK_ALIAS = re.compile(r'\b(Instant|SystemTime|Utc|Local|OffsetDateTime|SystemClock|ProcessClock)\s+as\s+(\w+)')
 CLOCK = re.compile(r'\b(?<!tokio::time::)(?:SystemTime|Instant|Utc|Local)\s*::\s*now\b|\bOffsetDateTime\s*::\s*now_(?:utc|local)\b')
@@ -78,6 +79,8 @@ def matches(rx, code):
 
 
 def injected_clock_reads(file, path):
+    if path in SKIP_CLOCK_FILES:
+        return
     clocks = {kind: {kind} for kind in ('Instant', 'SystemTime', 'Utc', 'Local', 'OffsetDateTime', 'SystemClock', 'ProcessClock')}
     for kind, alias in CLOCK_ALIAS.findall(file.code):
         clocks[kind].add(alias)

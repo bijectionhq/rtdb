@@ -301,12 +301,20 @@ rtdb-host	rust/crates/multi/src/health.rs	struct HealthDriver	Configures, binds,
 rtdb-host	rust/crates/multi/src/health.rs	struct HealthHandle	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/multi/src/health.rs	use checks::HealthChecks	Configures, binds, or stops the host health listener.
 rtdb-host	rust/crates/multi/src/health.rs	use checks::HealthResponse	Configures, binds, or stops the host health listener.
+rtdb-host	rust/crates/multi/src/host_effects.rs	enum LogFormat	Supplies root production effects and parsed host observability config.
+rtdb-host	rust/crates/multi/src/host_effects.rs	fn os_effects	Supplies root production effects and parsed host observability config.
+rtdb-host	rust/crates/multi/src/host_effects.rs	impl ObservabilityConfig > fn from_env	Supplies root production effects and parsed host observability config.
+rtdb-host	rust/crates/multi/src/host_effects.rs	impl ObservabilityConfig > fn from_lookup	Supplies root production effects and parsed host observability config.
+rtdb-host	rust/crates/multi/src/host_effects.rs	impl OsHost > fn new	Supplies root production effects and parsed host observability config.
+rtdb-host	rust/crates/multi/src/host_effects.rs	struct ObservabilityConfig	Supplies root production effects and parsed host observability config.
+rtdb-host	rust/crates/multi/src/host_effects.rs	struct OsHost	Supplies root production effects and parsed host observability config.
 rtdb-host	rust/crates/multi/src/lib.rs	mod cache_metrics	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/multi/src/lib.rs	mod command	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/multi/src/lib.rs	mod config	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/multi/src/lib.rs	mod control	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/multi/src/lib.rs	mod embedded	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/multi/src/lib.rs	mod health	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/multi/src/lib.rs	mod host_effects	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/multi/src/lib.rs	mod metric_export	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/multi/src/lib.rs	mod node_assembly	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/multi/src/lib.rs	mod process	Exposes the shared host assembly and lifecycle API to launchers.

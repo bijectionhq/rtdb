@@ -2338,3 +2338,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `tidy(columnar): rename legacy FundedColumn build outcome enum to ColumnBuildOutcome` (gx-budget). Built: no. From `rust/`, run `cargo check --locked -p rtdb-columnar -p rtdb-format --all-targets`.
 
 - Per commit: `fix(trust): sign row deadlines as canonical COSE attestations` (mx-trust, M §3.2 and §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity --lib signed::tests` and `cargo test --locked -p rtdb-adapter-server --lib row_due_attestation_binds_the_statement_expiry_and_activation`.
+- Per commit: `refactor(observe,host): add Observe value with RTDB-named instruments and OsHost production effects` (gx-effects). Built: no. From `rust/`, run `cargo test --locked -p rtdb-observe ports` and `cargo test --locked -p rtdb-host host_effects`.
