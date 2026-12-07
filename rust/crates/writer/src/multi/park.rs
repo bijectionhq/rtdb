@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use super::{
     AppendAuthority,
     flush::Trigger,
-    seat::{SeatLifecycle, Seating},
+    seat::SeatLifecycle,
 };
 
 fn tail_moving() -> Anomaly {
@@ -51,7 +51,7 @@ impl SeatLifecycle<'_> {
         }
         let writer_epoch = self.database.authority()?;
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
-        let opened = self.begin_parking()?.opened;
+        let opened = self.begin_parking()?;
         let parked = async {
             self.database.erasure_work().finish_pending_erasure().await?;
             while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
@@ -110,7 +110,7 @@ impl SeatLifecycle<'_> {
         self.database.seat.epoch = None;
         self.database.writes().withdraw_writer();
         if fenced.is_ok() {
-            self.database.seat.seating = Seating::Unseated;
+            self.database.seat.unseat();
         }
         fenced
     }
@@ -121,13 +121,13 @@ impl SeatLifecycle<'_> {
     /// `rtdb/chain-mismatch`.
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned<Head>> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
-        self.database.seat.seating.held().ok_or_else(no_writer)?;
+        self.database.seat.seat_opened.ok_or_else(no_writer)?;
         let published = (parked.root.root_publish.through.0, parked.root.root_publish.root);
         let version = super::seat::seat_version(&seat).await?;
         let writer_epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(version.0) };
         match seat.log.seal_parked(version, parked.root.park(parked.chain)?, parked.recorded).await {
             Ok(head) => {
-                self.database.seat.seating = Seating::Unseated;
+                self.database.seat.unseat();
                 // The seal expects the head's current version, which an annex change (a raised restorable floor) or a
                 // roll in place moves past the seat's own. The parked root and its certification are this writer's, so
                 // they go under the epoch it installed, as every record it certified did.

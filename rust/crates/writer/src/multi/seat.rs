@@ -36,45 +36,6 @@ pub enum Roll {
     Lost,
 }
 
-/// The head this database opened its writer under.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct WriterSeat {
-    /// The head version its own CAS installed, which its epoch names. A roll in place moves the head past it: a seal
-    /// expects the version [`seat_version`] reads.
-    pub(crate) version: HeadVersion,
-    /// The `through` of the root this writer opened from.
-    pub(crate) opened: Lsn,
-}
-
-/// Where this database stands on the head register, as a writer, and how far a park of its seat has gone.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Seating {
-    /// Not seated: a scratch database, or one whose seat a move or a park's seal ended.
-    Unseated,
-    Seated(WriterSeat),
-    /// A park is flushing the seat: admission refuses new batches until it returns.
-    Parking(WriterSeat),
-    /// A park's fence withdrew the writer; the head still names the seat until [`SeatLifecycle::seal_parked`] installs
-    /// the parked root.
-    Parked(WriterSeat),
-    /// An adapter handoff fenced this database's segment and withdrew its writer. The head still names the segment
-    /// until a successor's seal lands over it; only [`SeatLifecycle::open_writer`] here leaves this state.
-    HandedOff,
-}
-
-impl Seating {
-    pub(crate) fn held(self) -> Option<WriterSeat> {
-        match self {
-            Self::Seated(seat) | Self::Parking(seat) | Self::Parked(seat) => Some(seat),
-            Self::Unseated | Self::HandedOff => None,
-        }
-    }
-
-    pub(crate) fn parking(self) -> bool {
-        matches!(self, Self::Parking(_))
-    }
-}
-
 pub(super) struct WriterState {
     pub(super) health: Health,
     pub(super) witnessed: Arc<rtdb_log::WitnessedTime>,
@@ -82,7 +43,14 @@ pub(super) struct WriterState {
     pub(super) time_witnesses: Arc<dyn rtdb_log::WitnessSource>,
     /// The epoch this database opened under when it won a seat.
     pub(super) epoch: Option<AppendAuthority>,
-    pub(super) seating: Seating,
+    /// Head version and opened root LSN for the currently held (or park-pending) seat.
+    pub(super) seat_opened: Option<(HeadVersion, Lsn)>,
+    /// A park is flushing this seat: admission refuses new batches until it returns.
+    pub(super) parking: bool,
+    /// A park's fence withdrew the writer; awaiting [`SeatLifecycle::seal_parked`].
+    pub(super) parked: bool,
+    /// An adapter handoff or quarantine withdrew this writer until the next [`SeatLifecycle::open_writer`].
+    pub(super) handed_off: bool,
     /// The head register a reader queries once the control plane hands it over.
     pub(super) fresh: Option<rtdb_log::FreshProbe>,
     pub(super) assigned_follower: std::sync::Weak<()>,
@@ -110,13 +78,40 @@ impl WriterState {
             witnessed: Arc::new(rtdb_log::WitnessedTime::new(move || monotonic.now().into_std())),
             keepers,
             time_witnesses,
-            epoch: None, seating: Seating::Unseated, fresh: None, assigned_follower: std::sync::Weak::new(),
+            epoch: None,
+            seat_opened: None,
+            parking: false,
+            parked: false,
+            handed_off: false,
+            fresh: None,
+            assigned_follower: std::sync::Weak::new(),
             follower_shards: std::collections::BTreeMap::new(),
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
             equivocation: None,
             segments_read: 0,
         }
+    }
+
+    pub(super) fn seat(&mut self, version: HeadVersion, opened: Lsn) {
+        self.seat_opened = Some((version, opened));
+        self.parking = false;
+        self.parked = false;
+        self.handed_off = false;
+    }
+
+    pub(super) fn unseat(&mut self) {
+        self.seat_opened = None;
+        self.parking = false;
+        self.parked = false;
+        self.handed_off = false;
+    }
+
+    pub(super) fn mark_handed_off(&mut self) {
+        self.seat_opened = None;
+        self.parking = false;
+        self.parked = false;
+        self.handed_off = true;
     }
 }
 
@@ -302,7 +297,7 @@ impl SeatLifecycle<'_> {
                 }
                 self.database.seat.epoch = None;
                 self.database.writes().withdraw_writer();
-                self.database.seat.seating = Seating::Unseated;
+                self.database.seat.unseat();
                 return Err(error);
             }
         }
@@ -385,7 +380,7 @@ impl SeatLifecycle<'_> {
                 .with_archive_limit(rtdb_log::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });
-        self.database.seat.seating = Seating::Seated(WriterSeat { version, opened });
+        self.database.seat.seat(version, opened);
         self.database.clear_exact_mirror();
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?;
         let cold_cut_time = {
@@ -557,16 +552,20 @@ impl SeatLifecycle<'_> {
     }
 
     /// Starts a park of the seated writer: admission refuses new batches until [`Self::end_parking`].
-    pub(super) fn begin_parking(&mut self) -> Result<WriterSeat> {
-        let Seating::Seated(seat) = self.database.seat.seating else { return Err(rtdb_log::no_writer()) };
-        self.database.seat.seating = Seating::Parking(seat);
-        Ok(seat)
+    pub(super) fn begin_parking(&mut self) -> Result<Lsn> {
+        let Some((_, opened)) = self.database.seat.seat_opened else { return Err(rtdb_log::no_writer()) };
+        if self.database.seat.parking || self.database.seat.parked || self.database.seat.handed_off {
+            return Err(rtdb_log::no_writer());
+        }
+        self.database.seat.parking = true;
+        Ok(opened)
     }
 
-    /// Ends the park [`Self::begin_parking`] started: `Parked` once its fence withdrew the writer, else seated again.
+    /// Ends the park [`Self::begin_parking`] started: marks `parked` once its fence withdrew the writer, else seated again.
     pub(super) fn end_parking(&mut self, fenced: bool) {
-        if let Seating::Parking(seat) = self.database.seat.seating {
-            self.database.seat.seating = if fenced { Seating::Parked(seat) } else { Seating::Seated(seat) };
+        if self.database.seat.parking {
+            self.database.seat.parking = false;
+            self.database.seat.parked = fenced;
         }
     }
 }
@@ -586,13 +585,13 @@ impl SeatStatus<'_> {
 
     /// The head version this writer's next seal expects, once [`SeatLifecycle::open_writer`] installed it.
     pub fn head_version(&self) -> Option<HeadVersion> {
-        self.database.seat.seating.held().map(|seat| seat.version)
+        self.database.seat.seat_opened.map(|(version, _)| version)
     }
 
     /// An adapter handoff ([`SeatLifecycle::adapter_handoff`]) fenced this database's segment and withdrew its writer,
     /// and no writer was opened here since. A writer recovering an interrupted write is not handed off.
     pub fn handed_off(&self) -> bool {
-        matches!(self.database.seat.seating, Seating::HandedOff)
+        self.database.seat.handed_off
     }
 }
 

@@ -2523,7 +2523,7 @@ impl WriteView<'_> {
     }
 
     fn require_available_for_admission(&self) -> Result<()> {
-        if self.database.seat.seating.parking() {
+        if self.database.seat.parking {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking",
                 "The database is parking and admits no new batch"));
         }
@@ -3025,7 +3025,7 @@ mod waiting_tests {
     #[tokio::test]
     async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {
         use crate::test_support::{Cell, DATABASE};
-        use super::super::{seat::Seating, tests::put};
+        use super::super::tests::put;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -3033,7 +3033,7 @@ mod waiting_tests {
         let request = put(1, 1, "original");
         let original = writer.apply_transaction(&request).await.unwrap();
         let before = writer.db_log.head().await.unwrap();
-        writer.seat.seating = Seating::Parking(writer.seat.seating.held().unwrap());
+        writer.seat.parking = true;
 
         let retry = writer.apply_transaction(&request).await.unwrap();
         assert_eq!(retry, Receipt { replayed: true, ..original });

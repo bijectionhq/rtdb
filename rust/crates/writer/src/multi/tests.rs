@@ -37,7 +37,7 @@ async fn a_parking_database_refuses_new_batches_with_no_log_record() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let before = writer.db_log.head().await.unwrap();
-    writer.seat.seating = super::seat::Seating::Parking(writer.seat.seating.held().unwrap());
+    writer.seat.parking = true;
     assert_eq!(writer.apply_transaction(&put(1, 1, "late")).await.unwrap_err().code, "rtdb/parking");
     assert_eq!(writer.db_log.head().await.unwrap(), before);
 }
@@ -70,7 +70,7 @@ async fn an_armed_erase_retry_replays_before_parking_refuses_admission() {
     assert!(matches!(decision.erasure, Some(Erasure::Armed { .. })));
 
     let head = writer.db_log.head().await.unwrap();
-    writer.seat.seating = super::seat::Seating::Parking(writer.seat.seating.held().unwrap());
+    writer.seat.parking = true;
     assert_eq!(
         writer.apply_transaction(&erase(3, 1)).await.unwrap(),
         Receipt { replayed: true, ..decision },
@@ -125,7 +125,7 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
     assert_eq!(receipt.system_time, expected);
 
     let head = writer.db_log.head().await.unwrap();
-    writer.seat.seating = super::seat::Seating::Parking(writer.seat.seating.held().unwrap());
+    writer.seat.parking = true;
     assert_eq!(
         writer.apply_transaction(&resolved("resolved again", [9; 32])).await.unwrap(),
         Receipt { replayed: true, ..receipt }
@@ -337,7 +337,7 @@ async fn park_leaves_no_live_rows_and_a_successor_opens_from_the_parked_root() {
     assert_eq!(parked.through.0 + 1, parked.publish_at.0);
     assert_eq!(writer.retained_floor(), Some(Lsn(1)), "a park trims nothing: its segment goes whole, under the parked root's checkpoint");
     assert!(writer.head().live().last_writes().is_empty());
-    assert!(!writer.seat.seating.parking(), "admission reopens once parking returns");
+    assert!(!writer.seat.parking, "admission reopens once parking returns");
 
     let mut woken = cell.writer(DATABASE, 2).await;
     assert!(woken.head().live().last_writes().is_empty());

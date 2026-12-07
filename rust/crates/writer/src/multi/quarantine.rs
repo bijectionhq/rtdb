@@ -63,7 +63,7 @@ impl MultiDatabase {
                 tracing::error!(target: "rtdb::incident", database = %self.options.database, %error,
                     "The writer's quarantine could not be recorded");
             }
-            _ => self.seat.seating = super::seat::Seating::HandedOff,
+            _ => self.seat.mark_handed_off(),
         }
         drop(seat.writer.withdraw().await);
         if let Some(held) = held

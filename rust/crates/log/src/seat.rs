@@ -368,6 +368,18 @@ impl Seat {
         self.stand().mark_fenced();
         held.take()
     }
+
+    /// Consumes this seat by value, marks its stand fenced, and yields its exclusive append
+    /// capability once every call in flight has returned (Pass E item 5).
+    pub async fn into_withdrawn(self) -> Option<Box<dyn Writer>> {
+        self.withdraw().await
+    }
+
+    /// Consumes this seat by value for a writer handoff, fencing the stand and yielding the
+    /// exclusive capability so no further append can be issued through this seat.
+    pub async fn handoff(self) -> Option<Box<dyn Writer>> {
+        self.into_withdrawn().await
+    }
 }
 
 /// Private loss-link verifier invoked once during seat acquisition over a loss-born log with no
@@ -867,5 +879,23 @@ mod tests {
             Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(matching_cp_birth)).await.unwrap().unwrap(),
             Sealed::Hot { .. },
         ));
+    }
+
+    #[tokio::test]
+    async fn seat_into_withdrawn_and_handoff_consume_capability_and_mark_stand_fenced() {
+        let (_world, _log, writer) = hot_writer().await;
+        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        let stand = seat.stand();
+        assert!(!stand.fence_seen());
+        let withdrawn = seat.into_withdrawn().await;
+        assert!(withdrawn.is_some());
+        assert!(stand.fence_seen());
+
+        let seat2 = Seat::new(withdrawn.unwrap(), Vec::new(), std::time::Instant::now);
+        let stand2 = seat2.stand();
+        assert!(!stand2.fence_seen());
+        let handed = seat2.handoff().await;
+        assert!(handed.is_some());
+        assert!(stand2.fence_seen());
     }
 }
