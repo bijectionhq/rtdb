@@ -1,0 +1,1136 @@
+//! Arrow IPC file, stream, and schema message readers.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::ops::Range;
+use std::sync::Arc;
+
+use arrow_array::{ArrayRef, RecordBatch};
+use arrow_buffer::{Buffer, MutableBuffer};
+use arrow_ipc::reader::FileDecoder;
+use arrow_schema::{DataType, Schema, SchemaRef};
+use bytes::Bytes;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{FundedAllocation, OwnedBatch};
+use rtdb_value::error::Result;
+
+use super::{
+    STREAM_ALIGNMENT,
+    admission::{
+        FileLayout, StreamAdmission, StreamFrame, allocation_add, allocation_mul,
+        arrow_descriptors, contains_dense_union, dictionary_count, framed_message_bound,
+        inspect_file_reserved, inspection_i32, schema_metrics, stream_message,
+        validate_lz4_batch, validate_lz4_lengths, visit_stream_frames,
+    },
+    decoded_schema, event_projection, invalid, nulls, projection, read_error,
+};
+
+pub struct ArrowFile {
+    reader: Box<dyn RetainedReader>,
+    pub(super) pages: PageDecoder,
+    next_page: usize,
+    encoded_page_sizes: Vec<usize>,
+    page_decoding_bounds: Vec<usize>,
+}
+
+/// A file of `length` bytes of which only some ranges are at hand, added as a reader needs them; reading outside them fails.
+/// Clones share the ranges, so a caller can add a page's range to a reader it handed to an `ArrowFile`.
+#[derive(Clone)]
+pub struct SparseFile { length: u64, position: u64, ranges: Arc<std::sync::Mutex<Vec<(u64, Arc<dyn AsRef<[u8]> + Send + Sync>)>>> }
+impl SparseFile {
+    pub fn new(length: u64) -> Self { Self { length, position: 0, ranges: Default::default() } }
+    /// Makes `bytes` the file's contents from `start`; a later range shadows an earlier one where they overlap.
+    pub fn add(&self, start: u64, bytes: Arc<dyn AsRef<[u8]> + Send + Sync>) {
+        if let Ok(mut ranges) = self.ranges.lock() { ranges.push((start, bytes)); }
+    }
+    /// Keeps only the ranges at and after `keep`, so that pages read before it release their bytes.
+    pub fn retain_from(&self, keep: usize) {
+        if let Ok(mut ranges) = self.ranges.lock() { let drop = ranges.len().saturating_sub(keep); ranges.drain(..drop); }
+    }
+}
+impl Read for SparseFile {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if buffer.is_empty() || self.position >= self.length { return Ok(0); }
+        let ranges = self.ranges.lock().map_err(|_| std::io::Error::other("Sparse file ranges are poisoned"))?;
+        let found = ranges.iter().rev().find(|(start, bytes)| *start <= self.position && self.position < start + bytes.as_ref().as_ref().len() as u64);
+        let Some((start, bytes)) = found else { return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "Read outside the ranges fetched of a sparse file")) };
+        let bytes = bytes.as_ref().as_ref();
+        let offset = (self.position - start) as usize;
+        let count = buffer.len().min(bytes.len() - offset);
+        buffer[..count].copy_from_slice(&bytes[offset..offset + count]);
+        self.position += count as u64;
+        Ok(count)
+    }
+}
+impl Seek for SparseFile {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        let next = match position {
+            SeekFrom::Start(offset) => Some(offset),
+            SeekFrom::End(offset) => self.length.checked_add_signed(offset),
+            SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
+        }.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "Seek outside a sparse file"))?;
+        self.position = next;
+        Ok(next)
+    }
+}
+
+trait RetainedReader: Read + Seek + Send {
+    fn block_slice(&mut self, _range: Range<usize>, _record: bool, _alignment: usize) -> Result<Option<Buffer>> { Ok(None) }
+}
+
+struct StreamReader<R>(R);
+impl<R: Read> Read for StreamReader<R> {
+    fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> { self.0.read(bytes) }
+}
+impl<R: Seek> Seek for StreamReader<R> {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> { self.0.seek(position) }
+}
+impl<R: Read + Seek + Send> RetainedReader for StreamReader<R> {}
+
+struct RangeReader<R, F> {
+    reader: StreamReader<R>,
+    retain: F,
+}
+
+impl<R: Read, F> Read for RangeReader<R, F> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> { self.reader.read(out) }
+}
+
+impl<R: Seek, F> Seek for RangeReader<R, F> {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> { self.reader.seek(position) }
+}
+
+impl<R, F> RetainedReader for RangeReader<R, F>
+where
+    R: Read + Seek + Send,
+    F: FnMut(&mut R, Range<u64>) -> Result<Option<Bytes>> + Send,
+{
+    fn block_slice(&mut self, range: Range<usize>, record: bool, alignment: usize) -> Result<Option<Buffer>> {
+        if !record || range.is_empty() { return Ok(None); }
+        let Some(bytes) = (self.retain)(&mut self.reader.0, range.start as u64..range.end as u64)? else { return Ok(None); };
+        if bytes.len() != range.len() || bytes.as_ptr().align_offset(alignment) != 0 {
+            return Ok(None);
+        }
+        Ok(Some(Buffer::from(bytes)))
+    }
+}
+
+struct BufferedReader {
+    buffer: Buffer,
+    position: u64,
+}
+impl Read for BufferedReader {
+    fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
+        let mut cursor = Cursor::new(self.buffer.as_slice());
+        cursor.set_position(self.position);
+        let read = cursor.read(bytes)?;
+        self.position = cursor.position();
+        Ok(read)
+    }
+}
+impl Seek for BufferedReader {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        let mut cursor = Cursor::new(self.buffer.as_slice());
+        cursor.set_position(self.position);
+        self.position = cursor.seek(position)?;
+        Ok(self.position)
+    }
+}
+impl RetainedReader for BufferedReader {
+    fn block_slice(&mut self, range: Range<usize>, _record: bool, _alignment: usize) -> Result<Option<Buffer>> {
+        Ok((range.end <= self.buffer.len()).then(|| {
+            let view = self.buffer.slice_with_length(range.start, range.len());
+            rtdb_columnar::retain_buffer_with_owner(&view, Arc::new(()))
+        }))
+    }
+}
+
+impl ArrowFile {
+    pub fn open(bytes: Arc<[u8]>, projection: Option<Vec<usize>>) -> Result<Self> {
+        let pointer = std::ptr::NonNull::new(bytes.as_ptr().cast_mut()).expect("Arc slice pointer is non-null");
+        let length = bytes.len();
+        // SAFETY: the owner holds the immutable slice at this address until the last Buffer is dropped.
+        let buffer = unsafe { Buffer::from_custom_allocation(pointer, length, Arc::new(bytes)) };
+        Self::from_buffer(buffer, projection)
+    }
+
+    pub fn from_buffer(buffer: Buffer, projection: Option<Vec<usize>>) -> Result<Self> {
+        let mut reader = BufferedReader { buffer, position: 0 };
+        let layout = inspect_file(&mut reader)?;
+        Self::from_inspected_buffer(reader.buffer, projection, layout)
+    }
+
+    pub fn from_inspected_buffer(buffer: Buffer, projection: Option<Vec<usize>>, layout: FileLayout) -> Result<Self> {
+        Self::open_inspected(Box::new(BufferedReader { buffer, position: 0 }), projection, layout)
+    }
+
+    pub fn from_reader(mut reader: impl Read + Seek + Send + 'static, projection: Option<Vec<usize>>) -> Result<Self> {
+        let layout = inspect_file(&mut reader)?;
+        Self::from_inspected_reader(reader, projection, layout)
+    }
+
+    /// Offers retained bytes for record blocks. Returned bytes own their allocation charge.
+    ///
+    /// # Safety
+    /// The reader and every supplied view must expose the same immutable file bytes.
+    pub unsafe fn from_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
+        mut reader: R, projection: Option<Vec<usize>>,
+        mut retain: impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
+    ) -> Result<Self> {
+        let layout = inspect_file(&mut reader)?;
+        // SAFETY: the callback has the same immutable-byte requirement as this method.
+        unsafe { Self::from_inspected_reader_with_retained_ranges(reader, projection, layout, move |_, range| Ok(retain(range))) }
+    }
+
+    /// Opens an inspected file with optional retained record blocks. Returned bytes own their allocation charge.
+    ///
+    /// # Safety
+    /// The layout, reader, and every supplied view must describe the same immutable file bytes.
+    pub unsafe fn from_inspected_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
+        reader: R, projection: Option<Vec<usize>>, layout: FileLayout,
+        retain: impl FnMut(&mut R, Range<u64>) -> Result<Option<Bytes>> + Send + 'static,
+    ) -> Result<Self> {
+        Self::open_inspected(Box::new(RangeReader { reader: StreamReader(reader), retain }), projection, layout)
+    }
+
+    /// The layout must describe this immutable reader, as returned by `inspect_file`.
+    /// The caller retains a decoding reservation through this reader and every returned buffer or schema.
+    pub fn from_inspected_reader(reader: impl Read + Seek + Send + 'static, projection: Option<Vec<usize>>, layout: FileLayout) -> Result<Self> {
+        Self::open_inspected(Box::new(StreamReader(reader)), projection, layout)
+    }
+
+    fn open_inspected(mut reader: Box<dyn RetainedReader>, projection: Option<Vec<usize>>, layout: FileLayout) -> Result<Self> {
+        reader.seek(SeekFrom::End(-10)).map_err(read_error)?;
+        let mut tail = [0; 10]; reader.read_exact(&mut tail).map_err(read_error)?;
+        let length = arrow_ipc::reader::read_footer_length(tail).map_err(invalid)?;
+        reader.seek(SeekFrom::End(-10 - i64::try_from(length).map_err(invalid)?)).map_err(read_error)?;
+        let mut bytes = vec![0; length]; reader.read_exact(&mut bytes).map_err(read_error)?;
+        let data_end = reader.stream_position().map_err(read_error)?.checked_sub(length as u64).ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
+        let mut pages = PageDecoder::from_footer(&bytes, data_end, projection)?;
+        for index in 0..pages.dictionary_count() {
+            let block = pages.dictionaries[index];
+            let bytes = read_block(reader.as_mut(), &block, false)?;
+            pages.load_dictionary(index, bytes)?;
+        }
+        Ok(Self { reader, pages, next_page: 0, encoded_page_sizes: layout.page_encoded_bytes, page_decoding_bounds: layout.page_decoding_bounds })
+    }
+
+    pub fn schema(&self) -> SchemaRef {
+        self.pages.event_projection.as_ref().map_or_else(|| self.pages.schema(), |projection| Arc::clone(&projection.schema))
+    }
+
+    /// Selects event headers, the document ID, and the named direct children of the put struct.
+    pub fn project_event_payload(&mut self, columns: &[String]) {
+        self.pages.project_event_payload(columns);
+    }
+    pub fn page_count(&self) -> usize { self.pages.blocks.len() }
+
+    /// Encoded metadata and body bytes; compressed pages can require a larger decoded allocation.
+    pub fn encoded_page_size(&self, page: usize) -> Result<usize> {
+        self.encoded_page_sizes.get(page).copied().ok_or_else(|| invalid("Arrow page exceeds its file"))
+    }
+
+    /// Reserve before reading the page and retain the charge through the returned buffers' lifetime.
+    pub fn page_allocation_bound(&self, page: usize) -> Result<usize> {
+        let bound = self.page_decoding_bounds.get(page).copied().ok_or_else(|| invalid("Arrow page exceeds its file"))?;
+        self.pages.account_for_repeated_columns(bound)
+    }
+
+    /// Returned batches retain their buffers independently of this reader.
+    /// The bytes of the file that hold `page`, which `read_page` reads and nothing else.
+    pub fn page_range(&self, page: usize) -> Result<std::ops::Range<u64>> {
+        self.pages.page_range(page)
+    }
+
+    pub fn read_page(&mut self, page: usize) -> Result<RecordBatch> {
+        let buffer = read_block(self.reader.as_mut(), self.pages.block(page)?, true)?;
+        let batch = self.pages.decode_file_page(page, buffer)?;
+        self.next_page = page + 1;
+        Ok(batch)
+    }
+
+    /// Reads an event page with only the requested children of its put leg.
+    pub fn read_event_page(&mut self, page: usize, put_columns: &[String]) -> Result<RecordBatch> {
+        let buffer = read_block(self.reader.as_mut(), self.pages.block(page)?, true)?;
+        let batch = self.pages.decode_event_page(page, buffer, put_columns)?;
+        self.next_page = page + 1;
+        Ok(batch)
+    }
+
+    /// Funds newly read wire bytes and the selected decode independently.
+    /// Existing retained ranges must carry their reader's allocation charge.
+    // arrow-flow-scope: rtdb.event.projected
+    pub fn read_event_page_reserved(
+        &mut self, page: usize, put_columns: &[String], memory: &Arc<MemoryBudget>,
+    ) -> Result<(RecordBatch, Arc<MemoryReservation>)> {
+        let range = self.pages.page_range(page)?;
+        let start = usize::try_from(range.start).map_err(invalid)?;
+        let end = usize::try_from(range.end).map_err(invalid)?;
+        let wire = match self.reader.block_slice(start..end, true, FILE_BLOCK_ALIGNMENT)? {
+            Some(buffer) => {
+                // arrow-flow: rtdb.event.projected/wire-slice stored-page retained-ipc borrow event-page retained - | Slice a page from storage backing already held by its reader.
+                buffer
+            }
+            None => {
+                let charge = memory.reserve(end - start)?;
+                // arrow-flow: rtdb.event.projected/wire-read stored-page retained-ipc read event-page required read_block_copy | Read the range when the reader cannot lend it.
+                let buffer = read_block_copy(self.reader.as_mut(), range)?;
+                rtdb_columnar::retain_buffer_with_owner(&buffer, charge)
+            }
+        };
+        // arrow-flow: rtdb.event.projected/selected retained-ipc decoded-page decode event-page required decode_projected_buffer_reserved | Decode an admitted projection when the record supports the requested columns.
+        let (batch, charge) = match self.pages.decode_projected_buffer_reserved(
+            page, &wire, PageProjection::PutColumns(put_columns), |bytes| memory.reserve(bytes),
+        )? {
+            ProjectionAttempt::Selected(batch, charge) => (batch, charge),
+            ProjectionAttempt::Fallback(_) => {
+                let charge = memory.reserve(self.pages.full_page_decode_bound(page, &wire)?)?;
+                // arrow-flow: rtdb.event.projected/full-page retained-ipc decoded-page decode event-page candidate decode_page | Decode the full page after projection planning declines.
+                let batch = self.pages.decode_page(page, wire)?;
+                (batch, charge)
+            }
+        };
+        self.next_page = page + 1;
+        Ok((batch, charge))
+    }
+    // arrow-flow-end
+
+}
+
+struct ColumnProjection {
+    input_columns: Vec<usize>,
+    output_columns: Option<Vec<usize>>,
+}
+
+impl ColumnProjection {
+    fn prepare(source: &SchemaRef, requested: Option<Vec<usize>>) -> Result<(SchemaRef, Option<Self>)> {
+        let Some(requested) = requested else { return Ok((Arc::clone(source), None)); };
+        let schema = Arc::new(source.project(&requested).map_err(invalid)?);
+        let mut positions = HashMap::new();
+        let mut input_columns = Vec::new();
+        let output_columns = requested.iter().map(|&index| {
+            *positions.entry(index).or_insert_with(|| {
+                let position = input_columns.len();
+                input_columns.push(index);
+                position
+            })
+        }).collect::<Vec<_>>();
+        let output_columns = (input_columns.len() != requested.len()).then_some(output_columns);
+        Ok((schema, Some(Self { input_columns, output_columns })))
+    }
+
+    fn is_identity(&self, width: usize) -> bool {
+        self.output_columns.is_none() && self.input_columns.iter().copied().eq(0..width)
+    }
+}
+
+fn restore_projected_columns(batch: RecordBatch, projection: Option<&ColumnProjection>, schema: &SchemaRef) -> Result<RecordBatch> {
+    let Some(columns) = projection.and_then(|projection| projection.output_columns.as_deref()) else { return Ok(batch); };
+    let columns = columns.iter().map(|&index| Arc::clone(batch.column(index))).collect();
+    let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
+    RecordBatch::try_new_with_options(Arc::clone(schema), columns, &options).map_err(invalid)
+}
+
+pub struct PageDecoder {
+    decoder: FileDecoder,
+    projection: Option<ColumnProjection>,
+    event_projection: Option<event_projection::EventProjection>,
+    schema: SchemaRef,
+    source_schema: SchemaRef,
+    pub(super) decoded_schema: SchemaRef,
+    version: arrow_ipc::MetadataVersion,
+    blocks: Vec<arrow_ipc::Block>,
+    dictionaries: Vec<arrow_ipc::Block>,
+}
+
+#[derive(Clone, Copy)]
+pub enum PageProjection<'a> {
+    Iid,
+    PutColumns(&'a [String]),
+}
+
+pub(super) enum ProjectionAttempt<G> {
+    Selected(RecordBatch, G),
+    Fallback(ProjectionFallback),
+}
+
+pub(super) enum ProjectionFallback {
+    PlanDeclined,
+}
+
+impl ProjectionFallback {
+    fn label(self) -> &'static str {
+        match self {
+            Self::PlanDeclined => "plan-declined",
+        }
+    }
+}
+
+impl PageDecoder {
+    pub fn from_footer(bytes: &[u8], data_end: u64, projection: Option<Vec<usize>>) -> Result<Self> {
+        let footer = arrow_ipc::root_as_footer(bytes).map_err(invalid)?;
+        let ipc_schema = footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?;
+        if !ipc_schema.endianness().equals_to_target_endianness() { return Err(invalid("Arrow file endianness differs from the host")); }
+        let source_schema = Arc::new(crate::ipc_decimal::decode(ipc_schema)?);
+        let decoded = decoded_schema::adapt(&source_schema)?;
+        let (schema, projection) = ColumnProjection::prepare(&decoded, projection)?;
+        let mut decoder = FileDecoder::new(Arc::clone(&decoded), footer.version());
+        if let Some(projection) = &projection { decoder = decoder.with_projection(projection.input_columns.clone()); }
+        let blocks: Vec<_> = footer.recordBatches().ok_or_else(|| invalid("Arrow footer has no record-batch inventory"))?.iter().copied().collect();
+        let dictionaries: Vec<_> = footer.dictionaries().into_iter().flat_map(|blocks| blocks.iter().copied()).collect();
+        for block in blocks.iter().chain(&dictionaries) {
+            let range = block_range(block)?;
+            if range.start < 8 || range.end > data_end {
+                return Err(invalid("Arrow block exceeds data region"));
+            }
+        }
+        Ok(Self { decoder, projection, event_projection: None, schema, source_schema, decoded_schema: decoded, version: footer.version(), blocks, dictionaries })
+    }
+
+    pub fn schema(&self) -> SchemaRef { Arc::clone(&self.schema) }
+
+    pub fn page_count(&self) -> usize { self.blocks.len() }
+
+    pub fn block_inventory_bytes(&self) -> usize {
+        (self.blocks.capacity() + self.dictionaries.capacity()) * size_of::<arrow_ipc::Block>()
+    }
+
+    pub(super) fn block(&self, page: usize) -> Result<&arrow_ipc::Block> {
+        self.blocks.get(page).ok_or_else(|| invalid(format!("Page {page} is outside its Arrow file")))
+    }
+
+    pub fn page_range(&self, page: usize) -> Result<std::ops::Range<u64>> {
+        block_range(self.block(page)?)
+    }
+
+    pub fn page_metadata_range(&self, page: usize) -> Result<std::ops::Range<u64>> {
+        let block = self.block(page)?;
+        let start = u64::try_from(block.offset()).map_err(invalid)?;
+        let length = u64::try_from(block.metaDataLength()).map_err(invalid)?;
+        Ok(start..start.checked_add(length).ok_or_else(|| invalid("Arrow block end overflow"))?)
+    }
+
+    pub fn page_rows(&self, page: usize, metadata: &[u8]) -> Result<usize> {
+        let block = self.block(page)?;
+        if metadata.len() != usize::try_from(block.metaDataLength()).map_err(invalid)? {
+            return Err(invalid("Arrow block differs from its footer length"));
+        }
+        let message = arrow_ipc::root_as_message(&metadata[block_header(metadata)?]).map_err(invalid)?;
+        check_block_message(&message, usize::try_from(block.bodyLength()).map_err(invalid)?, false)?;
+        let batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
+        usize::try_from(batch.length()).map_err(invalid)
+    }
+
+    pub fn dictionary_count(&self) -> usize { self.dictionaries.len() }
+
+    fn dictionary(&self, index: usize) -> Result<&arrow_ipc::Block> {
+        self.dictionaries.get(index).ok_or_else(|| invalid("Dictionary is outside its Arrow file"))
+    }
+
+    pub fn dictionary_range(&self, index: usize) -> Result<std::ops::Range<u64>> {
+        block_range(self.dictionary(index)?)
+    }
+
+    pub fn page_bound(&self, page: usize, bytes: &[u8]) -> Result<usize> {
+        self.account_for_repeated_columns(block_bound(self.block(page)?, bytes, false)?)
+    }
+
+    fn account_for_repeated_columns(&self, bound: usize) -> Result<usize> {
+        let width = self.projection.as_ref().and_then(|projection| projection.output_columns.as_ref()).map_or(0, Vec::len);
+        allocation_add(bound, allocation_mul(width, size_of::<ArrayRef>())?)
+    }
+
+    /// Includes the schema allocations needed when a full page backs a projected query.
+    pub fn full_page_decode_bound(&self, page: usize, bytes: &[u8]) -> Result<usize> {
+        let body = self.page_bound(page, bytes)?;
+        let (schema, _) = schema_metrics(&self.schema, decoded_schema::MAX_DEPTH)?;
+        allocation_add(body, schema)
+    }
+
+    pub fn dictionary_bound(&self, index: usize, bytes: &[u8]) -> Result<usize> {
+        block_bound(self.dictionary(index)?, bytes, true)
+    }
+
+    pub fn load_dictionary(&mut self, index: usize, bytes: Buffer) -> Result<()> {
+        let block = *self.dictionary(index)?;
+        let bytes = prepare_block(&block, bytes, &self.source_schema, true)?;
+        let bytes = align_ipc_block(bytes, usize::try_from(block.metaDataLength()).map_err(invalid)?);
+        self.decoder.read_dictionary(&block, &bytes).map_err(invalid)
+    }
+
+    pub fn decode_iid_page(&self, page: usize, bytes: Buffer) -> Result<RecordBatch> {
+        let iid = self.source_schema.index_of("_iid").map_err(crate::batch::event_arrow_error)?;
+        match self.decode_projected_page(page, &bytes, PageProjection::Iid)? {
+            Some(batch) => Ok(batch),
+            None => self.decode_page(page, bytes)?.project(&[iid]).map_err(invalid),
+        }
+    }
+
+    pub fn decode_event_page(&self, page: usize, bytes: Buffer, put_columns: &[String]) -> Result<RecordBatch> {
+        match self.decode_projected_page(page, &bytes, PageProjection::PutColumns(put_columns))? {
+            Some(batch) => Ok(batch),
+            None => self.decode_page(page, bytes),
+        }
+    }
+
+    pub fn narrow_put_projection<'a>(&self, columns: &'a [String]) -> Option<PageProjection<'a>> {
+        let op = self.decoded_schema.field_with_name("op").ok()?;
+        let DataType::Union(legs, _) = op.data_type() else { return None; };
+        legs.iter().any(|(_, leg)| {
+            leg.name() == "put" && matches!(leg.data_type(), DataType::Struct(fields)
+                if fields.iter().any(|field| !columns.contains(field.name())))
+        }).then_some(PageProjection::PutColumns(columns))
+    }
+
+    /// The caller must supply the exact metadata for this page and authenticate it before planning.
+    pub fn plan_projected_page(
+        &self, page: usize, metadata: &[u8], selection: PageProjection<'_>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<ProjectedPage>> {
+        if self.dictionary_count() != 0 || self.projection.is_some() {
+            return Ok(None);
+        }
+        let body_start = self.page_metadata_range(page)?.end;
+        let end = self.page_range(page)?.end;
+        let header_length = self.block(page)?.metaDataLength();
+        if metadata.len() != usize::try_from(header_length).map_err(invalid)? {
+            return Err(invalid("Arrow block differs from its footer length"));
+        }
+        let message = arrow_ipc::root_as_message(&metadata[block_header(metadata)?]).map_err(invalid)?;
+        check_block_message(&message, usize::try_from(end - body_start).map_err(invalid)?, false)?;
+        if message.version() != arrow_ipc::MetadataVersion::V5 || !self.native(message.version()) {
+            return Ok(None);
+        }
+        let batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
+        projection::plan_ranges(batch, &self.decoded_schema, message.version(), body_start..end, selection, memory)
+    }
+
+    /// Configures `decode_file_page` to select event headers, the document ID, and the named put fields.
+    /// The surviving columns keep the order of any file column projection.
+    pub fn project_event_payload(&mut self, columns: &[String]) {
+        if self.dictionary_count() == 0 {
+            self.event_projection = if let Some(projection) = &self.projection
+                && let Some(output_columns) = &projection.output_columns
+            {
+                self.decoded_schema.project(&projection.input_columns).ok().and_then(|schema| {
+                    event_projection::EventProjection::new(&schema, columns, Some(output_columns))
+                })
+            } else {
+                event_projection::EventProjection::new(&self.schema, columns, None)
+            };
+        }
+    }
+
+    /// Decodes one exact record block using the file's configured event projection.
+    /// The caller funds the wire bytes and `page_bound` through use of the batch.
+    pub fn decode_file_page(&self, page: usize, bytes: Buffer) -> Result<RecordBatch> {
+        let Some(projection) = &self.event_projection else { return self.decode_page(page, bytes); };
+        if self.projection.as_ref().is_some_and(|projection| !projection.is_identity(self.decoded_schema.fields().len())) {
+            return projection.select_decoded(&self.decode_unexpanded_page(page, bytes)?);
+        }
+        let block = self.block(page)?;
+        let (header, body_start) = block_message(block, &bytes)?;
+        let normalized = prepare_block_header(&bytes, header.clone(), body_start, &self.source_schema, false)?;
+        let message_bytes = normalized.as_deref().unwrap_or(&bytes[header.clone()]);
+        let message = arrow_ipc::root_as_message(message_bytes).map_err(invalid)?;
+        if (message.version() == self.version || self.version == arrow_ipc::MetadataVersion::V1)
+            && let Some(batch) = projection.decode(&self.decoded_schema, message, &bytes.slice(body_start), Arc::ptr_eq(&self.schema, &self.decoded_schema))? {
+            return Ok(batch);
+        }
+        projection.select_decoded(&self.decode_prepared_header(block, bytes, header, body_start, normalized)?)
+    }
+
+    /// Admits selected decode allocations while `wire` owns the already-funded IPC bytes.
+    /// Wide descriptor selections can use a temporary reservation during planning.
+    /// `None` leaves full-page admission to the caller.
+    pub fn decode_projected_page_reserved<G>(
+        &self, page: usize, wire: impl AsRef<[u8]> + Send + 'static, selection: PageProjection<'_>,
+        reserve: impl FnMut(usize) -> Result<G>,
+    ) -> Result<Option<(RecordBatch, G)>> {
+        let wire = Buffer::from(Bytes::from_owner(wire));
+        Ok(match self.decode_projected_buffer_reserved(page, &wire, selection, reserve)? {
+            ProjectionAttempt::Selected(batch, grant) => Some((batch, grant)),
+            ProjectionAttempt::Fallback(_) => None,
+        })
+    }
+
+    pub(super) fn decode_projected_buffer_reserved<G>(
+        &self, page: usize, bytes: &Buffer, selection: PageProjection<'_>,
+        mut reserve: impl FnMut(usize) -> Result<G>,
+    ) -> Result<ProjectionAttempt<G>> {
+        let indices = self.projection_indices(selection)?;
+        let (batch, version, body) = self.projected_block(page, bytes)?;
+        let body = bytes.slice(body);
+        let Some(plan) = projection::prepare(&body, batch, &self.decoded_schema, version,
+            |_, field| selection.field(field), projection::Preparation::Measure, &mut reserve)?
+            .filter(|plan| !plan.declines(self.native(version))) else {
+            return Ok(ProjectionAttempt::Fallback(ProjectionFallback::PlanDeclined));
+        };
+        let charge = reserve(plan.bound)?;
+        let _workspace = (plan.workspace != 0).then(|| reserve(plan.workspace)).transpose()?;
+        let batch = self.decode_projection(&plan, version, selection, indices.as_ref().map(|indices| indices.as_slice()))?;
+        Ok(ProjectionAttempt::Selected(batch, charge))
+    }
+
+    /// `None` where only the full decoder reads the page.
+    fn decode_projected_page(&self, page: usize, bytes: &Buffer, selection: PageProjection<'_>) -> Result<Option<RecordBatch>> {
+        let indices = self.projection_indices(selection)?;
+        let (batch, version, body) = self.projected_block(page, bytes)?;
+        let body = bytes.slice(body);
+        let Some(plan) = projection::prepare(&body, batch, &self.decoded_schema, version,
+            |_, field| selection.field(field), projection::Preparation::ReadPage, |_| Ok(()))?
+            .filter(|plan| !plan.declines(self.native(version))) else { return Ok(None) };
+        self.decode_projection(&plan, version, selection, indices.as_ref().map(|indices| indices.as_slice())).map(Some)
+    }
+
+    fn native(&self, version: arrow_ipc::MetadataVersion) -> bool {
+        version == self.version || self.version == arrow_ipc::MetadataVersion::V1
+    }
+
+    fn projection_indices(&self, selection: PageProjection<'_>) -> Result<Option<[usize; 1]>> {
+        if !matches!(selection, PageProjection::Iid) { return Ok(None); }
+        let iid = self.source_schema.index_of("_iid").map_err(crate::batch::event_arrow_error)?;
+        Ok(Some([iid]))
+    }
+
+    fn decode_projection<G>(
+        &self, plan: &projection::Plan<'_, G>, version: arrow_ipc::MetadataVersion,
+        selection: PageProjection<'_>, indices: Option<&[usize]>,
+    ) -> Result<RecordBatch> {
+        plan.decode(self.native(version), &self.decoded_schema, indices,
+            |nested| selection.output_schema(&self.decoded_schema, nested), None)
+    }
+
+    fn projected_block<'a>(&self, page: usize, bytes: &'a [u8]) -> Result<(arrow_ipc::RecordBatch<'a>, arrow_ipc::MetadataVersion, usize)> {
+        let block = self.block(page)?;
+        let (header, metadata_end) = block_message(block, bytes)?;
+        let message = arrow_ipc::root_as_message(&bytes[header]).map_err(invalid)?;
+        check_block_message(&message, bytes.len() - metadata_end, false)?;
+        let batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
+        Ok((batch, message.version(), metadata_end))
+    }
+
+    pub fn decode_page(&self, page: usize, bytes: Buffer) -> Result<RecordBatch> {
+        restore_projected_columns(self.decode_unexpanded_page(page, bytes)?, self.projection.as_ref(), &self.schema)
+    }
+
+    fn decode_unexpanded_page(&self, page: usize, bytes: Buffer) -> Result<RecordBatch> {
+        let block = self.block(page)?;
+        let (header, body_start) = block_message(block, &bytes)?;
+        let normalized = prepare_block_header(&bytes, header.clone(), body_start, &self.source_schema, false)?;
+        self.decode_prepared_header(block, bytes, header, body_start, normalized)
+    }
+
+    fn decode_prepared_header(
+        &self, block: &arrow_ipc::Block, bytes: Buffer, header: Range<usize>, body_start: usize,
+        normalized: Option<Vec<u8>>,
+    ) -> Result<RecordBatch> {
+        if let Some(normalized) = normalized {
+            // Normalize only the small metadata header so aligned body buffers stay zero-copy slices of `bytes`.
+            if self.dictionaries.is_empty() {
+                let message = arrow_ipc::root_as_message(&normalized).map_err(invalid)?;
+                if self.version != arrow_ipc::MetadataVersion::V1 && message.version() != self.version {
+                    return Err(invalid("Could not read IPC message as metadata versions mismatch"));
+                }
+                let record_batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
+                let body = align_ipc_body(bytes.slice(body_start));
+                let projection = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
+                return arrow_ipc::reader::read_record_batch(
+                    &body, record_batch, Arc::clone(&self.decoded_schema), &HashMap::new(), projection, &message.version(),
+                ).map_err(invalid);
+            }
+            let mut owned = bytes.into_vec::<u8>().unwrap_or_else(|bytes| bytes.to_vec());
+            owned[header].copy_from_slice(&normalized);
+            return self.decode_prepared(block, Buffer::from(owned));
+        }
+        self.decode_prepared(block, bytes)
+    }
+
+    fn decode_prepared(&self, block: &arrow_ipc::Block, bytes: Buffer) -> Result<RecordBatch> {
+        let bytes = align_ipc_block(bytes, usize::try_from(block.metaDataLength()).map_err(invalid)?);
+        self.decoder.read_record_batch(block, &bytes).map_err(invalid)?.ok_or_else(|| invalid("Arrow file ended before its declared page"))
+    }
+}
+
+fn block_range(block: &arrow_ipc::Block) -> Result<std::ops::Range<u64>> {
+    let start = u64::try_from(block.offset()).map_err(invalid)?;
+    let length = u64::try_from(block.metaDataLength()).map_err(invalid)?.checked_add(u64::try_from(block.bodyLength()).map_err(invalid)?).ok_or_else(|| invalid("Arrow block length overflow"))?;
+    Ok(start..start.checked_add(length).ok_or_else(|| invalid("Arrow block end overflow"))?)
+}
+
+impl Iterator for ArrowFile {
+    type Item = Result<RecordBatch>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.next_page >= self.page_count() { return None; }
+        let page = self.next_page; self.next_page += 1;
+        Some(self.read_page(page))
+    }
+}
+/// A file block's body starts a multiple of eight bytes into it, so a block start any wider than this would not make
+/// its body so: Arrow realigns a wider buffer per array either way.
+const FILE_BLOCK_ALIGNMENT: usize = std::mem::align_of::<u64>();
+
+pub(super) fn read_block(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, record: bool) -> Result<Buffer> {
+    let range = block_range(block)?;
+    let start = usize::try_from(range.start).map_err(invalid)?;
+    let end = usize::try_from(range.end).map_err(invalid)?;
+    if let Some(buffer) = reader.block_slice(start..end, record, FILE_BLOCK_ALIGNMENT)? { return Ok(buffer); }
+    read_block_copy(reader, range)
+}
+
+fn read_block_copy(reader: &mut dyn RetainedReader, range: Range<u64>) -> Result<Buffer> {
+    reader.seek(SeekFrom::Start(range.start)).map_err(read_error)?;
+    let mut bytes = vec![0; usize::try_from(range.end - range.start).map_err(invalid)?];
+    reader.read_exact(&mut bytes).map_err(read_error)?;
+    Ok(Buffer::from(bytes))
+}
+
+pub(super) fn block_message(block: &arrow_ipc::Block, bytes: &[u8]) -> Result<(std::ops::Range<usize>, usize)> {
+    let metadata_end = usize::try_from(block.metaDataLength()).map_err(invalid)?;
+    let body_length = usize::try_from(block.bodyLength()).map_err(invalid)?;
+    if bytes.len() != allocation_add(metadata_end, body_length)? {
+        return Err(invalid("Arrow block differs from its footer length"));
+    }
+    Ok((block_header(&bytes[..metadata_end])?, metadata_end))
+}
+
+fn block_header(metadata: &[u8]) -> Result<std::ops::Range<usize>> {
+    let mut prefix = 0;
+    let mut length = inspection_i32(metadata, &mut prefix)?;
+    if length == -1 { length = inspection_i32(metadata, &mut prefix)?; }
+    let header_end = allocation_add(prefix, usize::try_from(length).map_err(invalid)?)?;
+    if header_end > metadata.len() { return Err(invalid("Arrow block header exceeds its metadata")); }
+    Ok(prefix..header_end)
+}
+
+pub(super) fn block_bound(block: &arrow_ipc::Block, bytes: &[u8], dictionary: bool) -> Result<usize> {
+    let (header, metadata_end) = block_message(block, bytes)?;
+    let message = arrow_ipc::root_as_message(&bytes[header.clone()]).map_err(invalid)?;
+    check_block_message(&message, bytes.len() - metadata_end, dictionary)?;
+    framed_message_bound(&bytes[header], &bytes[metadata_end..], metadata_end, arrow_descriptors)
+}
+
+fn check_block_message(message: &arrow_ipc::Message<'_>, body_length: usize, dictionary: bool) -> Result<()> {
+    if usize::try_from(message.bodyLength()).map_err(invalid)? != body_length
+        || if dictionary { message.header_as_dictionary_batch().is_none() } else { message.header_as_record_batch().is_none() } {
+        return Err(invalid("Arrow block does not match its footer inventory"));
+    }
+    Ok(())
+}
+
+fn prepare_block_header(
+    bytes: &[u8], header: Range<usize>, metadata_end: usize, schema: &Schema, dictionary: bool,
+) -> Result<Option<Vec<u8>>> {
+    let message = arrow_ipc::root_as_message(&bytes[header.clone()]).map_err(invalid)?;
+    check_block_message(&message, bytes.len() - metadata_end, dictionary)?;
+    let body = &bytes[metadata_end..];
+    validate_lz4_lengths(&message, body)?;
+    let batch = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|dictionary| dictionary.data()));
+    let needs_normalization = batch.and_then(|batch| batch.nodes()).is_some_and(|nodes| nodes.iter().any(|node| node.null_count() < 0));
+    if !needs_normalization { return Ok(None); }
+
+    let mut normalized = bytes[header].to_vec();
+    nulls::normalize(&mut normalized, body, schema)?;
+    Ok(Some(normalized))
+}
+
+fn prepare_block(block: &arrow_ipc::Block, bytes: Buffer, schema: &Schema, dictionary: bool) -> Result<Buffer> {
+    let (header, metadata_end) = block_message(block, &bytes)?;
+    let Some(normalized) = prepare_block_header(&bytes, header.clone(), metadata_end, schema, dictionary)? else {
+        return Ok(bytes);
+    };
+    let mut owned = bytes.into_vec::<u8>().unwrap_or_else(|bytes| bytes.to_vec());
+    owned[header].copy_from_slice(&normalized);
+    Ok(Buffer::from(owned))
+}
+
+enum StreamInput<R> {
+    Reader(R),
+    Ranges(Box<dyn RetainedReader>),
+    Retained { bytes: Bytes, position: usize },
+}
+
+impl<R: Read> StreamInput<R> {
+    fn next_message(&mut self, alignment: usize) -> Result<Option<(Cow<'_, [u8]>, Buffer)>> {
+        match self {
+            Self::Reader(reader) => {
+                let Some((metadata, length, _)) = read_message_header(reader)? else { return Ok(None); };
+                Ok(Some((Cow::Owned(metadata), read_message_body(reader, length)?)))
+            }
+            Self::Ranges(reader) => {
+                let Some((metadata, length, record)) = read_message_header(reader.as_mut())? else { return Ok(None); };
+                if record && length != 0 {
+                    let start = reader.stream_position().map_err(invalid)?;
+                    if let Ok(start) = usize::try_from(start) && let Some(end) = start.checked_add(length) {
+                        if let Some(body) = reader.block_slice(start..end, true, alignment)? {
+                            reader.seek(SeekFrom::Start(end as u64)).map_err(invalid)?;
+                            return Ok(Some((Cow::Owned(metadata), body)));
+                        }
+                    }
+                }
+                let body = read_message_body(reader.as_mut(), length)?;
+                Ok(Some((Cow::Owned(metadata), body)))
+            }
+            Self::Retained { bytes, position } => {
+                if *position == bytes.len() { return Ok(None); }
+                let Some(StreamFrame { header, body, .. }) = stream_message(bytes, position)? else { return Ok(None); };
+                let body = if body.is_empty() {
+                    Buffer::default()
+                } else {
+                    let body = bytes.slice(body);
+                    // Arrow's per-array alignment copies can change the batch's later memory charge.
+                    if body.as_ptr().align_offset(alignment) == 0 {
+                        Buffer::from(body)
+                    } else {
+                        Buffer::from(body.to_vec())
+                    }
+                };
+                Ok(Some((Cow::Borrowed(header), body)))
+            }
+        }
+    }
+}
+
+pub struct ArrowStream<R = Cursor<Arc<[u8]>>> {
+    input: StreamInput<R>,
+    schema: SchemaRef,
+    projected: SchemaRef,
+    projection: Option<ColumnProjection>,
+    dictionaries: HashMap<i64, ArrayRef>,
+    body_alignment: usize,
+    finished: bool,
+}
+
+impl ArrowStream<Cursor<Arc<[u8]>>> {
+    pub fn open(bytes: Arc<[u8]>, projection: Option<Vec<usize>>) -> Result<Self> {
+        Self::from_reader(Cursor::new(bytes), projection)
+    }
+    /// Decodes one batch at a time from admitted IPC bytes that own their allocation charge.
+    /// Decoded buffers may retain the input bytes after the iterator is dropped.
+    /// The caller retains the decoder reservation as in [`Self::from_reader`].
+    pub fn from_bytes(bytes: Bytes, projection: Option<Vec<usize>>) -> Result<Self> {
+        Self::from_input(StreamInput::Retained { bytes, position: 0 }, projection)
+    }
+
+    /// Offers retained bytes for record bodies. A supplied range must match the reader and own its allocation charge.
+    pub fn from_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
+        reader: R, projection: Option<Vec<usize>>,
+        mut retain: impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
+    ) -> Result<Self> {
+        let retain = move |_: &mut R, range| Ok(retain(range));
+        Self::from_input(StreamInput::Ranges(Box::new(RangeReader { reader: StreamReader(reader), retain })), projection)
+    }
+}
+impl<R: Read> ArrowStream<R> {
+    /// The caller reserves schema, dictionaries and the largest decoded message before opening the reader.
+    /// Returned buffers and schemas may outlive the reader; retain their reservation until they are released.
+    pub fn from_reader(reader: R, projection: Option<Vec<usize>>) -> Result<Self> {
+        Self::from_input(StreamInput::Reader(reader), projection)
+    }
+    fn from_input(mut input: StreamInput<R>, projection: Option<Vec<usize>>) -> Result<Self> {
+        let schema = {
+            let (metadata, body) = input.next_message(std::mem::align_of::<u128>())?.ok_or_else(|| invalid("Arrow stream has no schema"))?;
+            if !body.is_empty() { return Err(invalid("Arrow schema has a body")); }
+            decoded_schema::adapt(&Arc::new(read_schema_header(&metadata)?))?
+        };
+        let (projected, projection) = ColumnProjection::prepare(&schema, projection)?;
+        let body_alignment = stream_body_alignment(&schema);
+        Ok(Self { input, schema, projected, projection, dictionaries: HashMap::new(), body_alignment, finished: false })
+    }
+    pub fn schema(&self) -> SchemaRef { Arc::clone(&self.projected) }
+    fn next_batch(&mut self) -> Result<Option<RecordBatch>> {
+        while let Some((metadata, body)) = self.input.next_message(self.body_alignment)? {
+            let input_columns = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
+            if let Some(batch) = decode_stream_batch(metadata, align_ipc_body(body), &self.schema, &mut self.dictionaries, input_columns)? {
+                return restore_projected_columns(batch, self.projection.as_ref(), &self.projected).map(Some);
+            }
+        }
+        Ok(None)
+    }
+}
+impl<R: Read> Iterator for ArrowStream<R> {
+    type Item = Result<RecordBatch>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.finished { return None; }
+        match self.next_batch() { Ok(Some(batch)) => Some(Ok(batch)), Ok(None) => { self.finished = true; None }, Err(error) => { self.finished = true; Some(Err(error)) } }
+    }
+}
+
+/// The alignment at which every buffer of a stream body with this schema decodes in place, given the eight-byte
+/// buffer offsets writers keep.
+fn stream_body_alignment(schema: &Schema) -> usize {
+    fn wide(data_type: &DataType) -> bool {
+        match data_type {
+            DataType::Decimal128(..) | DataType::Decimal256(..) | DataType::Utf8View | DataType::BinaryView => true,
+            DataType::Dictionary(_, values) => wide(values),
+            DataType::List(child) | DataType::LargeList(child) | DataType::FixedSizeList(child, _) | DataType::Map(child, _)
+            | DataType::ListView(child) | DataType::LargeListView(child) => wide(child.data_type()),
+            DataType::Struct(fields) => fields.iter().any(|field| wide(field.data_type())),
+            DataType::Union(fields, _) => fields.iter().any(|(_, field)| wide(field.data_type())),
+            DataType::RunEndEncoded(ends, values) => wide(ends.data_type()) || wide(values.data_type()),
+            _ => false,
+        }
+    }
+    if schema.fields().iter().any(|field| wide(field.data_type())) { std::mem::align_of::<u128>() } else { std::mem::align_of::<u64>() }
+}
+
+fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<u8>, usize, bool)>> {
+    let Some(first) = (&mut *reader).bytes().next().transpose().map_err(invalid)? else { return Ok(None); };
+    let mut prefix = [0; 4];
+    prefix[0] = first;
+    reader.read_exact(&mut prefix[1..]).map_err(invalid)?;
+    let mut length = i32::from_le_bytes(prefix);
+    if length == -1 { reader.read_exact(&mut prefix).map_err(invalid)?; length = i32::from_le_bytes(prefix); }
+    if length == 0 { return Ok(None); }
+    let mut metadata = vec![0; usize::try_from(length).map_err(invalid)?]; reader.read_exact(&mut metadata).map_err(invalid)?;
+    let message = arrow_ipc::root_as_message(&metadata).map_err(invalid)?;
+    let length = usize::try_from(message.bodyLength()).map_err(invalid)?;
+    let record = message.header_type() == arrow_ipc::MessageHeader::RecordBatch;
+    Ok(Some((metadata, length, record)))
+}
+
+fn read_message_body(reader: &mut (impl Read + ?Sized), length: usize) -> Result<Buffer> {
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).map_err(invalid)?;
+    Ok(if body.is_empty() { Buffer::default() } else { Buffer::from(body) })
+}
+
+pub fn read_stream(bytes: Arc<[u8]>) -> Result<(SchemaRef, Vec<RecordBatch>)> {
+    let reader = ArrowStream::open(bytes, None)?;
+    let schema = reader.schema();
+    Ok((schema, reader.collect::<Result<Vec<_>>>()?))
+}
+
+/// Restores the writer schema of a page read from the same event spill.
+/// The caller holds the decoded page and reserves scratch for the retyped descriptors.
+pub fn restore_spill_page_schema(batch: &RecordBatch, schema: &SchemaRef) -> Result<Option<RecordBatch>> {
+    if decoded_schema::adapt(schema)?.as_ref() != batch.schema_ref().as_ref() { return Ok(None); }
+    decoded_schema::with_schema(batch, Arc::clone(schema)).map(Some)
+}
+
+/// Applies IPC stream field nullability to an already decoded batch without copying its value buffers.
+/// Returns a replacement only when the stream reader would change the schema.
+pub fn adapt_stream_batch(batch: &RecordBatch) -> Result<Option<RecordBatch>> { decoded_schema::adapt_batch(batch) }
+
+/// Rebase sliced runs and their enclosing arrays for a native V5 stream layout.
+/// The input batch already owns its value buffers, and the schema charge covers the new descriptors.
+pub fn normalize_native_stream_batch(batch: &OwnedBatch, schema: Arc<MemoryReservation>) -> Result<OwnedBatch> {
+    let normalized = decoded_schema::normalize_native_stream(batch.batch(), schema.budget())?;
+    Ok(OwnedBatch::with_funded_columns(normalized, Arc::clone(&schema)).with_schema_reservation(schema))
+}
+
+/// Owns a complete IPC stream's decoded schema and independently funded pages.
+pub struct OwnedStream {
+    pub(super) schema: SchemaRef,
+    pub(super) pages: Vec<OwnedBatch>,
+    pub(super) _schema_reservation: Arc<MemoryReservation>,
+}
+
+impl OwnedStream {
+    /// The input must end with an IPC end marker. Its allocation belongs to the caller.
+    pub fn read(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous(StreamSource::Borrowed(bytes), memory)
+    }
+
+    /// Requires a complete IPC stream whose input bytes own their allocation charge.
+    pub fn read_bytes(bytes: Bytes, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous(StreamSource::Bytes(&bytes), memory)
+    }
+
+    /// The input must end with an IPC end marker.
+    /// Decoded arrays can retain the input allocation, so carry its existing charge in the buffer owner.
+    pub fn read_buffer(bytes: Buffer, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous(StreamSource::Buffer(&bytes), memory)
+    }
+
+    fn read_contiguous(source: StreamSource<'_>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut admission = StreamAdmission::new(memory);
+        visit_stream_frames(source.bytes(), true, |frame| admission.push(source, frame))?;
+        admission.decode(memory)
+    }
+
+    /// Reads a complete IPC stream with each message held in a separate funded buffer.
+    pub fn read_frames(frames: &[Buffer], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let (end, frames) = frames.split_last().ok_or_else(|| invalid("Arrow stream has no end marker"))?;
+        if !matches!(end.as_slice(), [0, 0, 0, 0] | [255, 255, 255, 255, 0, 0, 0, 0]) {
+            return Err(invalid("Arrow stream has no end marker"));
+        }
+        let mut admission = StreamAdmission::new(memory);
+        for frame in frames {
+            let mut position = 0;
+            let parsed = stream_message(frame, &mut position)?
+                .ok_or_else(|| invalid("Arrow stream ended before its last frame"))?;
+            if position != frame.len() { return Err(invalid("Arrow stream frame contains trailing bytes")); }
+            admission.push(StreamSource::Buffer(frame), parsed)?;
+        }
+        admission.decode(memory)
+    }
+
+    /// Borrow the schema under this stream's charge. Owned pages also carry the shared schema charge.
+    pub fn schema(&self) -> &SchemaRef { &self.schema }
+    pub fn pages(&self) -> &[OwnedBatch] { &self.pages }
+    pub fn into_pages(self) -> Vec<OwnedBatch> { self.pages }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum StreamSource<'a> {
+    Borrowed(&'a [u8]),
+    Bytes(&'a Bytes),
+    Buffer(&'a Buffer),
+}
+
+impl<'a> StreamSource<'a> {
+    pub(super) fn bytes(self) -> &'a [u8] {
+        match self {
+            Self::Borrowed(bytes) => bytes,
+            Self::Bytes(bytes) => bytes.as_ref(),
+            Self::Buffer(bytes) => bytes.as_slice(),
+        }
+    }
+
+    pub(super) fn needs_copy(self, bytes: &[u8], dense_unions: bool) -> bool {
+        !bytes.is_empty() && match self {
+            Self::Borrowed(_) => true,
+            Self::Bytes(_) => bytes.as_ptr().align_offset(std::mem::align_of::<u128>()) != 0,
+            Self::Buffer(_) => dense_unions && bytes.as_ptr().align_offset(std::mem::align_of::<i32>()) != 0,
+        }
+    }
+
+    pub(super) fn body(
+        self,
+        range: Range<usize>,
+        dense_unions: bool,
+        grant: &mut MemoryReservation,
+    ) -> Result<(Buffer, Option<Arc<FundedAllocation>>)> {
+        if range.is_empty() { return Ok((Buffer::default(), None)); }
+        let bytes = &self.bytes()[range.clone()];
+        if self.needs_copy(bytes, dense_unions) {
+            let mut backing = grant.split_off(allocation_add(bytes.len(), 256)?)?;
+            let body = Buffer::from_slice_ref(bytes);
+            Arc::get_mut(&mut backing).expect("IPC body owns its grant")
+                .shrink_to(body.capacity())?;
+            return Ok(rtdb_columnar::ipc::fund_ipc_body(&body, backing, None));
+        }
+        let raw = match self {
+            Self::Bytes(bytes) => Buffer::from(bytes.slice(range)),
+            Self::Buffer(bytes) => bytes.slice_with_length(range.start, range.len()),
+            Self::Borrowed(_) => unreachable!("Borrowed IPC bodies are copied"),
+        };
+        let zero = Arc::new(grant.budget().empty_reservation());
+        Ok(rtdb_columnar::ipc::fund_ipc_body(&raw, zero, None))
+    }
+}
+
+/// Ensures dense union offsets can be read before Arrow aligns the decoded arrays.
+pub fn align_ipc_body(body: Buffer) -> Buffer {
+    align_ipc_block(body, 0)
+}
+
+pub(super) fn ipc_body_aligned(body: &[u8]) -> bool {
+    body.as_ptr().align_offset(std::mem::align_of::<i32>()) == 0
+}
+
+/// `align_ipc_body` for the body starting `body_start` bytes into a whole IPC block.
+pub(super) fn align_ipc_block(block: Buffer, body_start: usize) -> Buffer {
+    if ipc_body_aligned(&block[body_start..]) {
+        return block;
+    }
+    let alignment = std::mem::align_of::<i32>();
+    let padding = (alignment - body_start % alignment) % alignment;
+    let mut aligned = MutableBuffer::new(padding + block.len());
+    aligned.extend_zeros(padding);
+    aligned.extend_from_slice(block.as_slice());
+    Buffer::from(aligned).slice(padding)
+}
+
+pub(super) fn decode_stream_batch(
+    mut metadata: Cow<'_, [u8]>, body: Buffer, schema: &SchemaRef,
+    dictionaries: &mut HashMap<i64, ArrayRef>, projection: Option<&[usize]>,
+) -> Result<Option<RecordBatch>> {
+    let message = arrow_ipc::root_as_message(&metadata).map_err(invalid)?;
+    let message = if stream_batch_needs_normalization(&message, &body)? {
+        nulls::normalize(metadata.to_mut(), &body, schema)?;
+        arrow_ipc::root_as_message(&metadata).map_err(invalid)?
+    } else {
+        message
+    };
+    if let Some(batch) = message.header_as_record_batch() {
+        return arrow_ipc::reader::read_record_batch(&body, batch, Arc::clone(schema), dictionaries, projection, &message.version()).map(Some).map_err(invalid);
+    }
+    let dictionary = message.header_as_dictionary_batch().ok_or_else(|| invalid("Unexpected Arrow stream message"))?;
+    arrow_ipc::reader::read_dictionary(&body, dictionary, schema, dictionaries, &message.version()).map_err(invalid)?;
+    Ok(None)
+}
+
+pub(super) fn stream_batch_header<'a>(message: &arrow_ipc::Message<'a>) -> Option<arrow_ipc::RecordBatch<'a>> {
+    message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|dictionary| dictionary.data()))
+}
+
+pub(super) fn stream_batch_needs_normalization(message: &arrow_ipc::Message<'_>, body: &[u8]) -> Result<bool> {
+    let Some(batch) = stream_batch_header(message) else { return Ok(false); };
+    validate_lz4_batch(batch, body)?;
+    let nodes = batch.nodes().ok_or_else(|| invalid("Arrow batch has no field nodes"))?;
+    Ok(nodes.iter().any(|node| node.null_count() < 0))
+}
+
+/// Repairs legacy null counts in a record or dictionary message header.
+/// The caller preflights the frame and reserves the header copy and codec workspace.
+pub fn normalize_message_null_counts(header: &[u8], body: &[u8], schema: &Schema) -> Result<Vec<u8>> {
+    let original = arrow_ipc::root_as_message(header).map_err(invalid)?;
+    let mut normalized = header.to_vec();
+    nulls::normalize(&mut normalized, body, schema)?;
+    revalidate_normalized_message(original, &normalized)?;
+    Ok(normalized)
+}
+
+pub(super) fn revalidate_normalized_message<'a>(original: arrow_ipc::Message<'_>, metadata: &'a [u8]) -> Result<arrow_ipc::Message<'a>> {
+    let normalized = arrow_ipc::root_as_message(metadata).map_err(invalid)?;
+    let changed = || invalid("Arrow null-count normalization changed the admitted batch layout");
+    let before = stream_batch_header(&original).ok_or_else(changed)?;
+    let after = stream_batch_header(&normalized).ok_or_else(changed)?;
+    let compression = |batch: arrow_ipc::RecordBatch<'_>| batch.compression().map(|value| (value.method(), value.codec()));
+    let dictionary = |message: arrow_ipc::Message<'_>| message.header_as_dictionary_batch().map(|value| (value.id(), value.isDelta()));
+    if original.version() != normalized.version()
+        || original.header_type() != normalized.header_type()
+        || original.bodyLength() != normalized.bodyLength()
+        || dictionary(original) != dictionary(normalized)
+        || before.length() != after.length()
+        || compression(before) != compression(after)
+        || !before.buffers().into_iter().flatten().eq(after.buffers().into_iter().flatten())
+        || !before.nodes().into_iter().flatten().map(|node| node.length())
+            .eq(after.nodes().into_iter().flatten().map(|node| node.length()))
+        || !before.variadicBufferCounts().into_iter().flatten().eq(after.variadicBufferCounts().into_iter().flatten())
+    {
+        return Err(changed());
+    }
+    Ok(normalized)
+}
+
+pub fn read_schema_message(bytes: &[u8]) -> Result<Schema> {
+    crate::ipc_decimal::decode(schema_message_metadata(bytes)?)
+}
+
+/// The caller reserves metadata scratch before calling this function.
+pub fn read_schema_header(bytes: &[u8]) -> Result<Schema> {
+    decode_schema_message(arrow_ipc::root_as_message(bytes).map_err(invalid)?)
+}
+
+pub(super) fn decode_schema_message(message: arrow_ipc::Message<'_>) -> Result<Schema> {
+    crate::ipc_decimal::decode(message.header_as_schema().ok_or_else(|| invalid("Arrow message has no schema"))?)
+}
+
+/// Checks external decimal precision, bit width, endianness and reserved metadata recursively.
+/// Every signed 32-bit scale is accepted; coefficients and other Arrow kinds are checked by their readers.
+pub fn validate_decimal_metadata(schema: arrow_ipc::Schema<'_>) -> Result<()> {
+    crate::ipc_decimal::validate(schema)
+}
+
+pub(super) fn schema_message_metadata(bytes: &[u8]) -> Result<arrow_ipc::Schema<'_>> {
+    let mut position = 0;
+    let mut length = inspection_i32(bytes, &mut position)?;
+    if length == -1 { length = inspection_i32(bytes, &mut position)?; }
+    let end = allocation_add(position, usize::try_from(length).map_err(invalid)?)?;
+    let header = bytes.get(position..end).ok_or_else(|| invalid("Arrow schema message is truncated"))?;
+    arrow_ipc::root_as_message(header).map_err(invalid)?.header_as_schema().ok_or_else(|| invalid("Arrow message has no schema"))
+}
+
