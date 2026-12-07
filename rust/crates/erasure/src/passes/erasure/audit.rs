@@ -344,9 +344,8 @@ impl<'a> ErasureAudit<'a> {
 
     /// What the metadata patches of `issuer`'s erases took out of the views of `file`, an original: walking every
     /// successor recorded on the first page of its metadata and of each metadata a patch put in its place, in any scope
-    /// and read fresh, each metadata object such a patch replaced and each derived file it dropped. The patch recorded
-    /// what it dropped from the view it was built over, so a derived file published since, which readers still read, is
-    /// not among them.
+    /// and read fresh, each metadata object such a patch replaced and each derived object in the catalog built over the
+    /// replaced view before that erase.
     async fn replaced_by(&self, issuer: Uuid, file: &publication::File) -> Result<BTreeSet<ObjectKey>> {
         let mut replaced = BTreeSet::new();
         let mut pending: Vec<(ObjectKey, UnitSeal)> = sealed_object(file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal)).into_iter().collect();
@@ -358,9 +357,13 @@ impl<'a> ErasureAudit<'a> {
             }
             for successor in self.storage.units().keys().fresh_successors(&metadata, seal, 0).await? {
                 let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
-                if condemned_by(&successor.patch).is_some_and(|(by, _)| by == issuer) {
+                if let Some((by, position)) = condemned_by(&successor.patch) && by == issuer {
                     replaced.insert(metadata.clone());
-                    replaced.extend(patch.dropped_objects()?);
+                    for artefact in file.artefacts.iter().filter(|artefact| artefact.planned_before(*issuer.as_bytes(), position)) {
+                        if let Some((object, _, _)) = sealed_object(artefact.object.as_ref())? {
+                            replaced.insert(object);
+                        }
+                    }
                 }
                 pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal)));
             }

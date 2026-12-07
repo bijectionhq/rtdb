@@ -244,7 +244,6 @@ impl Successors for LineageSuccessors {
             let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
             replaced.metadata = patch.file.metadata;
             replaced.run_index = patch.file.run_index;
-            replaced.artefacts.retain(|artefact| !patch.dropped.contains(artefact));
             metadata = sealed_object(replaced.metadata.as_ref())?;
             if metadata.is_none() { return Err(corrupt(format!("{} names an unsealed metadata object", successor.patch))) }
         }

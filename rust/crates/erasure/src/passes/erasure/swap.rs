@@ -11,7 +11,7 @@ use rtdb_store::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::PageView;
-use rtdb_unit_store::keyrings::{L_KEY, ObjectErasure, PageSuccessor, PublicationKeys, Puncture, Successor};
+use rtdb_unit_store::keyrings::{L_KEY, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_budget::kernel::{KeyringId, UnitSeal}};
 use rtdb_log::WitnessSource as _;
 use uuid::Uuid;
@@ -33,17 +33,17 @@ pub(super) const MOVED_REBUILDS: usize = 3;
 /// [`Successor`] naming one, so a keyring swap that punctures what a patch replaces cannot be built before it is durable.
 struct PublishedPatches {
     scope: [u8; 16],
-    segment: u64,
+    erase_position: u64,
 }
 
 impl PublishedPatches {
-    async fn publish(keys: &PublicationKeys, scope: Uuid, segment: u64) -> Result<Self> {
+    async fn publish(keys: &PublicationKeys, scope: Uuid, erase_position: u64) -> Result<Self> {
         keys.publish().await?;
-        Ok(Self { scope: *scope.as_bytes(), segment })
+        Ok(Self { scope: *scope.as_bytes(), erase_position })
     }
 
     fn successor(&self, patch: &ObjectKey, page: u32) -> Successor {
-        Successor { patch: patch.as_str().to_owned(), page, scope: self.scope, segment: self.segment }
+        Successor { patch: patch.as_str().to_owned(), page, scope: self.scope, segment: self.erase_position }
     }
 }
 
@@ -80,7 +80,7 @@ impl<'a> EraseSwap<'a> {
     /// was planned before the erase.
     #[allow(clippy::too_many_arguments)]
     async fn erase(
-        &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
+        &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, _writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
         erase_by: Timestamp, content: &mut ContentAudit<'_>,
     ) -> Result<EraseOutcome> {
         let plan = ErasePlan::over(&self.storage);
@@ -173,28 +173,28 @@ impl<'a> EraseSwap<'a> {
                 keys.publish().await?;
                 continue;
             }
-            // TODO(wp3-keyhome-d23ae830): keyhome names the issuer's segment ordinal here; the registered writer epoch stands in for it.
-            let published = PublishedPatches::publish(&keys, issuer, writer_epoch).await?;
+            let published = PublishedPatches::publish(&keys, issuer, erased.position).await?;
             for patch in written {
                 for leaf in patch.pages {
-                    let puncture = if outside.contains(&leaf.object) { Puncture::Keep } else { Puncture::Pages(BTreeSet::from([leaf.page])) };
+                    let puncture = (!outside.contains(&leaf.object)).then(|| LeafPuncture::page(leaf.page));
                     let successor = PageSuccessor { page: leaf.page, successor: published.successor(&leaf.patch, leaf.patch_page), over: leaf.over };
-                    add_edit(&mut edits, leaf.object, leaf.seal, vec![successor], puncture);
+                    add_edit(&mut edits, leaf.object, leaf.seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture });
                 }
-                let whole = |object: &ObjectKey| if outside.contains(object) { Puncture::Keep } else { Puncture::Whole };
+                let whole = |object: &ObjectKey| (!outside.contains(object)).then_some(LeafPuncture::Whole);
                 let (metadata, metadata_seal, over) = patch.metadata;
                 let puncture = whole(&metadata);
                 let successor = PageSuccessor { page: 0, successor: published.successor(&patch.record, 0), over };
-                add_edit(&mut edits, metadata, metadata_seal, vec![successor], puncture);
+                add_edit(&mut edits, metadata, metadata_seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture });
                 for (object, seal) in patch.derived {
-                    let puncture = whole(&object);
-                    add_edit(&mut edits, object, seal, Vec::new(), puncture);
+                    if let Some(puncture) = whole(&object) {
+                        add_edit(&mut edits, object, seal, ObjectChange::Puncture(puncture));
+                    }
                 }
                 outcome.patched += 1;
             }
         }
         for edit in edits.into_values() {
-            outcome.punctured += usize::from(edit.puncture != Puncture::Keep);
+            outcome.punctured += usize::from(edit.punctures());
             by_ring.entry(edit.seal.ring()).or_default().push(edit);
         }
         let mut swapped = Ok(());
@@ -291,7 +291,7 @@ impl<'a> EraseSwap<'a> {
                 Err(error) => return Err(error.into()),
             }
             let seal = self.storage.units().seal_of(&object).await?;
-            edits.entry(seal.ring()).or_default().push(ObjectErasure { object, seal, successors: Vec::new(), puncture: Puncture::Whole });
+            edits.entry(seal.ring()).or_default().push(ObjectErasure::puncture(object, seal, LeafPuncture::Whole));
             outcome.punctured += 1;
             outcome.sketch_pages += 1;
         }
@@ -311,19 +311,18 @@ pub(super) async fn successors_over(units: &UnitStore, object: &ObjectKey, seal:
     Ok(over)
 }
 
-/// Adds to `edits` the successors and puncture of `object`, the leaves of one object punctured once in one edit.
-fn add_edit(edits: &mut BTreeMap<ObjectKey, ObjectErasure>, object: ObjectKey, seal: UnitSeal, successors: Vec<PageSuccessor>, puncture: Puncture) {
-    if successors.is_empty() && puncture == Puncture::Keep { return }
-    let edit = edits.entry(object.clone()).or_insert_with(|| ObjectErasure { object, seal, successors: Vec::new(), puncture: Puncture::Keep });
-    edit.successors.extend(successors);
-    edit.puncture = match (std::mem::replace(&mut edit.puncture, Puncture::Keep), puncture) {
-        (Puncture::Whole, _) | (_, Puncture::Whole) => Puncture::Whole,
-        (Puncture::Pages(mut left), Puncture::Pages(right)) => {
-            left.extend(right);
-            Puncture::Pages(left)
+/// Adds to `edits` the change of `object`, merging successors and punctures of one object into one edit.
+fn add_edit(edits: &mut BTreeMap<ObjectKey, ObjectErasure>, object: ObjectKey, seal: UnitSeal, change: ObjectChange) {
+    match edits.entry(object.clone()) {
+        std::collections::btree_map::Entry::Vacant(slot) => {
+            slot.insert(ObjectErasure { object, seal, change });
         }
-        (Puncture::Keep, other) | (other, Puncture::Keep) => other,
-    };
+        std::collections::btree_map::Entry::Occupied(mut slot) => {
+            let existing = slot.get_mut();
+            let current = std::mem::replace(&mut existing.change, ObjectChange::Puncture(LeafPuncture::Whole));
+            existing.change = current.merge(change);
+        }
+    }
 }
 
 /// A name for one landing of an erase's punctures, unique among its landings.

@@ -1033,8 +1033,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_page_view_reads_its_patched_page_from_the_patch_and_every_other_page_from_its_base_once_that_page_is_punctured() {
-        use std::collections::{BTreeMap, BTreeSet};
-        use crate::keyrings::Puncture;
+        use std::collections::BTreeMap;
+        use crate::keyrings::LeafPuncture;
         use crate::page_view::PatchPage;
         let page = rtdb_budget::page_layout::FIXED_PAGE_BYTES as usize;
         let (raw, store, _) = store().await;
@@ -1047,7 +1047,7 @@ mod tests {
         let page_view = PageView::new(base.clone(), BTreeMap::from([(1, PatchPage { patch, page: 1 })])).unwrap();
         let view = page_view.key().unwrap();
         let seal = UnitHeader::parse(&base, &raw.read_object(&base, ObjectRead::Whole).await.unwrap()).unwrap().seal;
-        store.erase(seal.ring(), &[ObjectErasure { object: base.clone(), seal, successors: Vec::new(), puncture: Puncture::Pages(BTreeSet::from([1])) }])
+        store.erase(seal.ring(), &[ObjectErasure::puncture(base.clone(), seal, LeafPuncture::page(1))])
             .await.unwrap();
 
         let mut expected = original.clone();

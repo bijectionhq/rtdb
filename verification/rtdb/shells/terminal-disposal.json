@@ -173,7 +173,7 @@
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "successor publication and puncture land in a keyring swap": "for edit in edits\\.into_values\\(\\) \\{\\s*outcome\\.punctured \\+= usize::from\\(edit\\.puncture != Puncture::Keep\\);\\s*by_ring\\.entry\\(edit\\.seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.push\\(edit\\);\\s*\\}\\s*let mut swapped = Ok\\(\\(\\)\\);\\s*for \\(ring, edits\\) in by_ring \\{\\s*swapped = self\\.storage\\.units\\(\\)\\.erase\\(ring, &edits\\)\\.await;"
+        "successor publication and puncture land in a keyring swap": "for edit in edits\\.into_values\\(\\) \\{\\s*outcome\\.punctured \\+= usize::from\\(edit\\.punctures\\(\\)\\);\\s*by_ring\\.entry\\(edit\\.seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.push\\(edit\\);\\s*\\}\\s*let mut swapped = Ok\\(\\(\\)\\);\\s*for \\(ring, edits\\) in by_ring \\{\\s*swapped = self\\.storage\\.units\\(\\)\\.erase\\(ring, &edits\\)\\.await;"
       }
     },
     {

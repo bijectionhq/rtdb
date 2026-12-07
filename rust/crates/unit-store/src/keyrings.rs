@@ -1,4 +1,4 @@
-//! The key home as the unit store reaches it (IDEAL §6.1): one keyring per publication, sealed under its fork family's
+//! The key home as the unit store reaches it: one keyring per publication, sealed under its fork family's
 //! lineage key.
 //!
 //! - [`UnitKeyrings`] resolves the keyring a unit's header names, and keeps it for at most [`L_KEY`] on the boot-time
@@ -152,14 +152,14 @@ impl UnitKeyrings {
     }
 
     /// Applies `edits`, every one of them to an object of `ring`, in one compare-and-swap of that keyring: each
-    /// records its pages' successors, and punctures the leaves its [`Puncture`] names, which it may only where its
-    /// successors' scope covers every database that reads the object. A successor or puncture already recorded is
+    /// records its pages' successors and/or punctures the leaves its [`LeafPuncture`] names, which it may only where
+    /// its successors' scope covers every database that reads the object. A successor or puncture already recorded is
     /// kept, so a retried erase job writes nothing new.
     ///
     /// Each successor is recorded only on a leaf that still holds exactly the successors it was built over, besides
     /// itself; otherwise nothing is written and the swap refuses [`Error::SuccessorMoved`], since the leaf its patch
     /// was read from may no longer be the one its readers end at.
-    pub async fn erase(&self, ring: KeyringId, edits: &[ObjectErasure]) -> Result<()> {
+    pub async fn erase(&self, ring: KeyringId, edits: &[KeyringEdit]) -> Result<()> {
         if edits.is_empty() {
             return Ok(());
         }
@@ -171,22 +171,25 @@ impl UnitKeyrings {
             .update(home(ring.lineage), &keyring_name(ring.keyring), |keyring| {
                 for edit in edits {
                     let object = u32::from(edit.seal.object);
-                    for PageSuccessor { page, successor, over } in &edit.successors {
-                        let leaf = Leaf { object, page: *page };
-                        if !keyring.successors(leaf).filter(|held| *held != successor).eq(over.iter()) {
-                            moved = Some((edit.object.clone(), *page));
-                            return Err(keyhome::Error::Conflict);
-                        }
-                        keyring.add_successor(leaf, successor.clone())?;
-                    }
-                    match &edit.puncture {
-                        Puncture::Keep => {}
-                        Puncture::Pages(pages) => {
-                            for page in pages {
-                                keyring.puncture_page(Leaf { object, page: *page })?;
+                    if let Some(successors) = edit.change.successors() {
+                        for PageSuccessor { page, successor, over } in successors.iter() {
+                            let leaf = Leaf { object, page: *page };
+                            if !keyring.successors(leaf).filter(|held| *held != successor).eq(over.iter()) {
+                                moved = Some((edit.object.clone(), *page));
+                                return Err(keyhome::Error::Conflict);
                             }
+                            keyring.add_successor(leaf, successor.clone())?;
                         }
-                        Puncture::Whole => keyring.puncture_object(object)?,
+                    }
+                    if let Some(puncture) = edit.change.puncture() {
+                        match puncture {
+                            LeafPuncture::Pages(pages) => {
+                                for page in pages.iter() {
+                                    keyring.puncture_page(Leaf { object, page: *page })?;
+                                }
+                            }
+                            LeafPuncture::Whole => keyring.puncture_object(object)?,
+                        }
                     }
                 }
                 Ok(())
@@ -332,25 +335,158 @@ pub struct PageSuccessor {
     pub over: BTreeSet<Successor>,
 }
 
-/// One object's part in an erase: the successors recorded on its pages, and which of its leaves are punctured.
+/// Non-empty set of page indices to puncture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NonEmptyPages(BTreeSet<u32>);
+
+impl NonEmptyPages {
+    pub fn one(page: u32) -> Self {
+        Self(BTreeSet::from([page]))
+    }
+
+    pub fn new(pages: BTreeSet<u32>) -> Option<Self> {
+        (!pages.is_empty()).then_some(Self(pages))
+    }
+
+    pub fn iter(&self) -> std::collections::btree_set::Iter<'_, u32> {
+        self.0.iter()
+    }
+
+    pub fn union_with(&mut self, other: Self) {
+        self.0.extend(other.0);
+    }
+}
+
+/// Non-empty list of page successors for one object edit.
+#[derive(Clone, Debug)]
+pub struct NonEmptySuccessors {
+    first: PageSuccessor,
+    rest: Vec<PageSuccessor>,
+}
+
+impl NonEmptySuccessors {
+    pub fn one(successor: PageSuccessor) -> Self {
+        Self { first: successor, rest: Vec::new() }
+    }
+
+    pub fn from_vec(mut successors: Vec<PageSuccessor>) -> Option<Self> {
+        if successors.is_empty() {
+            return None;
+        }
+        let first = successors.remove(0);
+        Some(Self { first, rest: successors })
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &PageSuccessor> {
+        std::iter::once(&self.first).chain(self.rest.iter())
+    }
+
+    pub fn extend_from(&mut self, other: Self) {
+        self.rest.push(other.first);
+        self.rest.extend(other.rest);
+    }
+}
+
+/// Which leaves of an object an erase punctures: never empty and never a no-op `Keep`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LeafPuncture {
+    /// The pages named: the data pages an erase patched.
+    Pages(NonEmptyPages),
+    /// Every page: a patched file's metadata and derived files, and a sketch page.
+    Whole,
+}
+
+impl LeafPuncture {
+    pub fn pages(pages: BTreeSet<u32>) -> Option<Self> {
+        NonEmptyPages::new(pages).map(Self::Pages)
+    }
+
+    pub fn page(page: u32) -> Self {
+        Self::Pages(NonEmptyPages::one(page))
+    }
+
+    pub fn merge(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Whole, _) | (_, Self::Whole) => Self::Whole,
+            (Self::Pages(mut left), Self::Pages(right)) => {
+                left.union_with(right);
+                Self::Pages(left)
+            }
+        }
+    }
+}
+
+/// The non-empty change an erase applies to one object in its keyring.
+#[derive(Clone, Debug)]
+pub enum ObjectChange {
+    Successors {
+        successors: NonEmptySuccessors,
+        puncture: Option<LeafPuncture>,
+    },
+    Puncture(LeafPuncture),
+}
+
+impl ObjectChange {
+    pub fn successors(&self) -> Option<&NonEmptySuccessors> {
+        match self {
+            Self::Successors { successors, .. } => Some(successors),
+            Self::Puncture(_) => None,
+        }
+    }
+
+    pub fn puncture(&self) -> Option<&LeafPuncture> {
+        match self {
+            Self::Successors { puncture, .. } => puncture.as_ref(),
+            Self::Puncture(puncture) => Some(puncture),
+        }
+    }
+
+    pub fn merge(self, other: Self) -> Self {
+        let merge_opt = |left: Option<LeafPuncture>, right: Option<LeafPuncture>| match (left, right) {
+            (Some(left), Some(right)) => Some(left.merge(right)),
+            (None, other) | (other, None) => other,
+        };
+        match (self, other) {
+            (
+                Self::Successors { mut successors, puncture: left },
+                Self::Successors { successors: more, puncture: right },
+            ) => {
+                successors.extend_from(more);
+                Self::Successors { successors, puncture: merge_opt(left, right) }
+            }
+            (Self::Successors { successors, puncture: left }, Self::Puncture(right)) => {
+                Self::Successors { successors, puncture: merge_opt(left, Some(right)) }
+            }
+            (Self::Puncture(left), Self::Successors { successors, puncture: right }) => {
+                Self::Successors { successors, puncture: merge_opt(Some(left), right) }
+            }
+            (Self::Puncture(left), Self::Puncture(right)) => Self::Puncture(left.merge(right)),
+        }
+    }
+}
+
+/// One object's part in an erase: the successors recorded on its pages and/or the leaves punctured.
 #[derive(Clone, Debug)]
 pub struct ObjectErasure {
     pub object: ObjectKey,
     pub seal: UnitSeal,
-    pub successors: Vec<PageSuccessor>,
-    /// Other than [`Puncture::Keep`] only where every database that reads the object is in its successors' scope, or
-    /// it reads the object no more.
-    pub puncture: Puncture,
+    pub change: ObjectChange,
 }
 
-/// Which leaves of an object an erase punctures (IDEAL §6.2 step 4): a puncture is per leaf.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Puncture {
-    Keep,
-    /// The pages named: the data pages an erase patched.
-    Pages(std::collections::BTreeSet<u32>),
-    /// Every page: a patched file's metadata and derived files, and a sketch page.
-    Whole,
+pub type KeyringEdit = ObjectErasure;
+
+impl ObjectErasure {
+    pub fn successors(object: ObjectKey, seal: UnitSeal, successors: NonEmptySuccessors, puncture: Option<LeafPuncture>) -> Self {
+        Self { object, seal, change: ObjectChange::Successors { successors, puncture } }
+    }
+
+    pub fn puncture(object: ObjectKey, seal: UnitSeal, puncture: LeafPuncture) -> Self {
+        Self { object, seal, change: ObjectChange::Puncture(puncture) }
+    }
+
+    pub fn punctures(&self) -> bool {
+        self.change.puncture().is_some()
+    }
 }
 
 #[derive(Default)]
@@ -680,7 +816,7 @@ mod tests {
         publication.publish().await.unwrap();
         let (issuer, child, stranger) = ([1; 16], [2; 16], [3; 16]);
         let successor = Successor { patch: "data/test/patches/p".into(), page: 0, scope: issuer, segment: 1 };
-        let edit = ObjectErasure { object: object.clone(), seal, successors: vec![built(0, &successor)], puncture: Puncture::Whole };
+        let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(0, &successor)), Some(LeafPuncture::Whole));
         keyrings.erase(publication.ring(), std::slice::from_ref(&edit)).await.unwrap();
         keyrings.erase(publication.ring(), &[edit]).await.unwrap();
 
@@ -701,10 +837,12 @@ mod tests {
         let (issuer, child, parent) = ([1; 16], [2; 16], [4; 16]);
         let nearer = Successor { patch: "data/test/patches/near".into(), page: 0, scope: issuer, segment: 1 };
         let farther = Successor { patch: "data/test/patches/far".into(), page: 0, scope: parent, segment: 1 };
-        let edit = ObjectErasure {
-            object: object.clone(), seal, successors: vec![built(3, &nearer), built(1, &farther)],
-            puncture: Puncture::Pages([3].into()),
-        };
+        let edit = ObjectErasure::successors(
+            object.clone(),
+            seal,
+            NonEmptySuccessors::from_vec(vec![built(3, &nearer), built(1, &farther)]).unwrap(),
+            Some(LeafPuncture::page(3)),
+        );
         keyrings.erase(publication.ring(), &[edit]).await.unwrap();
 
         assert_eq!(keyrings.page_successors(&object, seal, 5, &[child, issuer, parent], KeyringRead::Leased).await.unwrap(),
@@ -731,7 +869,7 @@ mod tests {
         assert_eq!(reader.successor(&object, seal, 0, &[issuer], KeyringRead::Leased).await.unwrap(), None, "the reader leases the keyring");
 
         let successor = Successor { patch: "data/test/patches/q".into(), page: 0, scope: issuer, segment: 1 };
-        let edit = ObjectErasure { object: object.clone(), seal, successors: vec![built(0, &successor)], puncture: Puncture::Keep };
+        let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(0, &successor)), None);
         writer.erase(publication.ring(), &[edit]).await.unwrap();
 
         assert_eq!(reader.successor(&object, seal, 0, &[issuer], KeyringRead::Leased).await.unwrap(), None, "the lease still serves its copy");
@@ -756,8 +894,8 @@ mod tests {
         let (ancestor, descendant) = ([1; 16], [2; 16]);
         let first = Successor { patch: "data/test/patches/ancestor".into(), page: 0, scope: ancestor, segment: 1 };
         let raced = Successor { patch: "data/test/patches/descendant".into(), page: 0, scope: descendant, segment: 1 };
-        let ancestors = ObjectErasure { object: object.clone(), seal, successors: vec![built(2, &first)], puncture: Puncture::Pages([2].into()) };
-        let descendants = ObjectErasure { object: object.clone(), seal, successors: vec![built(2, &raced)], puncture: Puncture::Keep };
+        let ancestors = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(2, &first)), Some(LeafPuncture::page(2)));
+        let descendants = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(2, &raced)), None);
         keyrings.erase(publication.ring(), &[ancestors.clone()]).await.unwrap();
 
         assert!(matches!(keyrings.erase(publication.ring(), &[descendants]).await, Err(Error::SuccessorMoved { page: 2, .. })),
@@ -765,10 +903,12 @@ mod tests {
         assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first.clone()], "the refused swap wrote nothing");
         keyrings.erase(publication.ring(), &[ancestors]).await.unwrap();
 
-        let rebuilt = ObjectErasure {
-            object: object.clone(), seal, successors: vec![PageSuccessor { page: 2, successor: raced.clone(), over: BTreeSet::from([first.clone()]) }],
-            puncture: Puncture::Keep,
-        };
+        let rebuilt = ObjectErasure::successors(
+            object.clone(),
+            seal,
+            NonEmptySuccessors::one(PageSuccessor { page: 2, successor: raced.clone(), over: BTreeSet::from([first.clone()]) }),
+            None,
+        );
         keyrings.erase(publication.ring(), &[rebuilt]).await.unwrap();
         assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first, raced], "one built over the leaf as it stands lands");
     }
@@ -870,5 +1010,26 @@ mod tests {
             "the leased copy serves until its lease ends");
         clock.advance(L_KEY);
         assert!(keyrings.lease(&object, seal).await.unwrap().0.is_punctured(keyhome::Leaf { object: 0, page: 0 }));
+    }
+
+    #[test]
+    fn leaf_puncture_and_object_change_reject_empty_and_merge_monotonically() {
+        assert!(LeafPuncture::pages(BTreeSet::new()).is_none());
+        assert!(NonEmptySuccessors::from_vec(Vec::new()).is_none());
+        let p1 = LeafPuncture::page(1);
+        let p2 = LeafPuncture::page(2);
+        let merged = p1.merge(p2);
+        assert_eq!(merged, LeafPuncture::pages(BTreeSet::from([1, 2])).unwrap());
+        assert_eq!(merged.merge(LeafPuncture::Whole), LeafPuncture::Whole);
+        let succ = Successor { patch: "data/test/patches/p".into(), page: 0, scope: [1; 16], segment: 7 };
+        let with_puncture = ObjectChange::Successors {
+            successors: NonEmptySuccessors::one(built(0, &succ)),
+            puncture: Some(LeafPuncture::page(0)),
+        };
+        let without_puncture = ObjectChange::Successors {
+            successors: NonEmptySuccessors::one(built(1, &succ)),
+            puncture: None,
+        };
+        assert_eq!(with_puncture.merge(without_puncture).puncture(), Some(&LeafPuncture::page(0)));
     }
 }

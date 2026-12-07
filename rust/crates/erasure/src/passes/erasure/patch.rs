@@ -23,43 +23,30 @@ use crate::erasure_writer::domain::DomainStorage;
 use rtdb_fold_persisted::ledger::erase_ledger;
 
 /// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that
-/// replace the metadata a successor names it on, and that of a file holding only the derived files of the view the
-/// patch was built over, which a reader that follows it reads no more.
+/// replace the metadata a successor names it on.
 #[derive(Serialize, Deserialize)]
 struct MetadataPatch {
     file: Vec<u8>,
-    dropped: Vec<u8>,
 }
 
 /// A metadata patch as read.
 pub(super) struct Replacement {
     /// The file holding only the replacing metadata object and run index.
     pub(super) file: publication::File,
-    /// The derived files of the view the patch was built over: the patch punctured those with an object, and a reader
-    /// that follows it drops all of them, keeping any derived file published since.
-    pub(super) dropped: Vec<publication::DerivedFile>,
 }
 
 impl Replacement {
     fn decode(key: &ObjectKey, bytes: &[u8]) -> Result<Self> {
-        let MetadataPatch { file, dropped } = ciborium::from_reader(bytes).map_err(corrupt)?;
+        let MetadataPatch { file } = ciborium::from_reader(bytes).map_err(corrupt)?;
         let file = publication::File::decode_descriptor_body(&file)?;
         if file.metadata.is_none() { return Err(corrupt(format!("{key} names no metadata object"))) }
-        let dropped = publication::File::decode_descriptor_body(&dropped)?.artefacts;
-        Ok(Self { file, dropped })
+        Ok(Self { file })
     }
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let dropped = publication::File { artefacts: self.dropped.clone(), ..publication::File::default() };
         let mut record = Vec::new();
-        ciborium::into_writer(&MetadataPatch { file: self.file.descriptor_body(), dropped: dropped.descriptor_body() }, &mut record).map_err(corrupt)?;
+        ciborium::into_writer(&MetadataPatch { file: self.file.descriptor_body() }, &mut record).map_err(corrupt)?;
         Ok(record)
-    }
-
-    /// The objects of the derived files it drops.
-    pub(super) fn dropped_objects(&self) -> Result<Vec<ObjectKey>> {
-        derived_objects(&publication::File { artefacts: self.dropped.clone(), ..publication::File::default() })
-            .map(|objects| objects.into_iter().map(|(key, _)| key).collect())
     }
 }
 
@@ -101,12 +88,12 @@ pub(super) async fn read_metadata_patch(store: &dyn ObjectStore, successor: &Suc
     Replacement::decode(&key, bytes.as_ref())
 }
 
-/// Writes, through `sealing`, a metadata patch at `key` replacing a file's metadata with `file`'s and dropping `dropped`.
+/// Writes, through `sealing`, a metadata patch at `key` replacing a file's metadata with `file`'s.
 #[cfg(test)]
 pub(crate) async fn put_metadata_patch(
-    sealing: &dyn ObjectStore, key: ObjectKey, file: publication::File, dropped: Vec<publication::DerivedFile>,
+    sealing: &dyn ObjectStore, key: ObjectKey, file: publication::File,
 ) -> Result<()> {
-    let record = Replacement { file, dropped }.encode()?;
+    let record = Replacement { file }.encode()?;
     Ok(erase_ledger::put_unit(sealing, key, Bytes::from(record)).await?)
 }
 
@@ -240,7 +227,7 @@ impl<'a> Patcher<'a> {
             run_index: rebuilt.run_index.map(Into::into),
             ..publication::File::default()
         };
-        let record = Replacement { file: replacement, dropped: site.descriptor.artefacts.clone() }.encode()?;
+        let record = Replacement { file: replacement }.encode()?;
         let record_key = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Metadata)?;
         erase_ledger::put_unit(sealing, record_key.clone(), Bytes::from(record)).await?;
         let derived = derived_objects(site.descriptor)?.into_iter().filter(|(object, _)| object != site.metadata).collect();
@@ -267,19 +254,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_metadata_patch_that_records_no_dropped_derived_files_is_refused() {
-        #[derive(Serialize)]
-        struct Format81 {
-            file: Vec<u8>,
-        }
+    fn a_metadata_patch_encodes_only_the_replacing_file_and_refuses_missing_metadata() {
         let file = publication::File { metadata: Some(publication::PhysicalObject::default()), ..publication::File::default() };
         let key = ObjectKey::new("data/test/patches/p/0000000000000001-x.meta").unwrap();
-        let mut earlier = Vec::new();
-        ciborium::into_writer(&Format81 { file: file.descriptor_body() }, &mut earlier).unwrap();
-        assert!(Replacement::decode(&key, &earlier).is_err(), "a reader cannot tell which derived files such a patch dropped");
+        let encoded = Replacement { file: file.clone() }.encode().unwrap();
+        assert_eq!(Replacement::decode(&key, &encoded).unwrap().file.metadata, file.metadata);
 
-        let dropped = vec![publication::DerivedFile::default()];
-        let current = Replacement { file, dropped: dropped.clone() }.encode().unwrap();
-        assert_eq!(Replacement::decode(&key, &current).unwrap().dropped, dropped);
+        let missing = Replacement { file: publication::File::default() }.encode().unwrap();
+        assert!(Replacement::decode(&key, &missing).is_err(), "a metadata patch must name a replacing metadata object");
     }
 }

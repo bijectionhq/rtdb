@@ -1107,7 +1107,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
 
 #[tokio::test]
 async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_ones_and_a_pass_patches_it() {
-    use rtdb_unit_store::keyrings::{ObjectErasure, Puncture};
+    use rtdb_unit_store::keyrings::{LeafPuncture, ObjectErasure};
     let (cell, writer, data) = one_row_of_many_erased().await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
@@ -1119,7 +1119,7 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
 
     // Every batch page but the one holding the erased row punctured, as a wrong locator would leave them.
     let wrong: BTreeSet<u32> = (1..data.pages - 1).filter(|page| !holding.contains(page)).collect();
-    let edit = ObjectErasure { object: data.key.clone(), seal: data.seal, successors: Vec::new(), puncture: Puncture::Pages(wrong) };
+    let edit = ObjectErasure::puncture(data.key.clone(), data.seal, LeafPuncture::pages(wrong).unwrap());
     cell.keyrings.erase(data.seal.ring(), &[edit]).await.unwrap();
     let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "the page holding the erased row still opens: {audit:?}");
@@ -2215,7 +2215,7 @@ async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above
 
 #[tokio::test]
 async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issuer_replaced_still_opens() {
-    use rtdb_unit_store::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
+    use rtdb_unit_store::keyrings::{NonEmptySuccessors, ObjectErasure, PageSuccessor, Successor};
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
@@ -2241,10 +2241,10 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     let replacement = rtdb_format::log::proto::publication::File {
         metadata: original.metadata.clone(), run_index: original.run_index.clone(), ..Default::default()
     };
-    crate::passes::erasure::patch::put_metadata_patch(sealing.as_ref(), patch.clone(), replacement, original.artefacts.clone()).await.unwrap();
+    crate::passes::erasure::patch::put_metadata_patch(sealing.as_ref(), patch.clone(), replacement).await.unwrap();
     keys.publish().await.unwrap();
-    let successor = Successor { patch: patch.as_str().to_owned(), page: 0, scope: [9; 16], segment: 1 };
-    let edit = ObjectErasure { object: metadata.key.clone(), seal: metadata.seal, successors: vec![PageSuccessor { page: 0, successor, over: BTreeSet::new() }], puncture: Puncture::Keep };
+    let successor = Successor { patch: patch.as_str().to_owned(), page: 0, scope: [9; 16], segment: position };
+    let edit = ObjectErasure::successors(metadata.key.clone(), metadata.seal, NonEmptySuccessors::one(PageSuccessor { page: 0, successor, over: BTreeSet::new() }), None);
     cell.keyrings.erase(metadata.seal.ring(), &[edit]).await.unwrap();
     let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(audit.replaced_objects, others, "{audit:?}");
@@ -2557,7 +2557,7 @@ impl keyhome::KeyBucket for ContendingBucket {
         };
         Box::pin(async move {
             if let Some(rival) = racing {
-                use rtdb_unit_store::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
+                use rtdb_unit_store::keyrings::{NonEmptySuccessors, ObjectErasure, PageSuccessor, Successor};
                 self.rivalling.store(true, SeqCst);
                 let n = self.rivals.fetch_add(1, SeqCst);
                 let mut successors = Vec::new();
@@ -2566,7 +2566,7 @@ impl keyhome::KeyBucket for ContendingBucket {
                     let patch = format!("data/test/patches/{}/{:016x}-rival{n}p{page}", DATABASE.simple(), rival.position);
                     successors.push(PageSuccessor { page, successor: Successor { patch, page: 0, scope: [0xee; 16], segment: 1 }, over });
                 }
-                let edit = ObjectErasure { object: rival.object.clone(), seal: rival.seal, successors, puncture: Puncture::Keep };
+                let edit = ObjectErasure::successors(rival.object.clone(), rival.seal, NonEmptySuccessors::from_vec(successors).unwrap(), None);
                 rival.keyrings.erase(rival.seal.ring(), &[edit]).await.unwrap();
                 self.rivalling.store(false, SeqCst);
             }

@@ -713,6 +713,7 @@ The register of formats:
 | 241 | Cold roots (format 19), name reservations (format 6) and typed lifecycle receipts (format 2) omit the retired application history label. `Act::CreateReserved` carries its census declaration directly. Readers refuse format 240, cold root format 18, named envelope format 5 and typed receipt format 1. |
 | 242 | Backend catalog ledgers (`LocalCatalogLedger`, remote `CatalogLedger`, `.tmp/catalog-ledger`, `CatalogAuthority`, and `terminal_name`) are removed; every backend uses reachability collection with a derived floor. Readers refuse format 241. |
 | 243 | Delete legacy `cell::registers::member` (`member/<pool>/<ring>/<node>`, `alias/<pool>/*`, `membership/<pool>/snapshot`, `put_over`); all pool membership reads/writes use `ControlFamily::Member` and `ControlFamily::MembershipSnapshot` with conditional tag CAS (`MembershipAgent`). Readers refuse format 242. |
+| 244 | Erasure metadata patches store only `MetadataPatch { file }` without a `dropped` artefact list (X8''''); followers do not subtract artefacts through metadata patches and audits read pre-erase derived objects from catalogs. Readers refuse format 243. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

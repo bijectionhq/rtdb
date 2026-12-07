@@ -681,14 +681,14 @@ class ShellTests(unittest.TestCase):
 
     def test_erasure_follows_each_page_and_protects_shared_objects(self):
         follow = "Some(next) => at = patch_page(&next)?,"
-        puncture = "if outside.contains(&leaf.object) { Puncture::Keep } else { Puncture::Pages(BTreeSet::from([leaf.page])) }"
+        puncture = "(!outside.contains(&leaf.object)).then(|| LeafPuncture::page(leaf.page))"
         for law, original, changed in (
             ("the view follows every page through its last applicable successor", follow, "Some(_) => break,"),
             ("data leaf punctures share the successor edit and respect outside reach",
-             puncture, "Puncture::Pages(BTreeSet::from([leaf.page]))"),
-            ("keep cannot cancel the accumulated puncture",
-             "(Puncture::Keep, other) | (other, Puncture::Keep) => other,",
-             "(Puncture::Keep, _) | (_, Puncture::Keep) => Puncture::Keep,"),
+             puncture, "Some(LeafPuncture::page(leaf.page))"),
+            ("none cannot cancel the accumulated puncture",
+             "(None, other) | (other, None) => other,",
+             "(None, _) | (_, None) => None,"),
             ("lost reached pages are refused unless the view already overlays them",
              ".filter(|page| reached_pages.contains(page) && !overlay.contains_key(page))",
              ".filter(|page| !reached_pages.contains(page) && !overlay.contains_key(page))"),
@@ -700,22 +700,21 @@ class ShellTests(unittest.TestCase):
     def test_erasure_metadata_covers_only_the_patched_blocks_and_dropped_objects(self):
         patched = "let digests = blocks.iter().map(|(block, (_, digest))| (*block, *digest));"
         sketches = "let (bytes, index) = file.write_run_index(&directory, Vec::new())?;"
-        attachments = "dropped: site.descriptor.artefacts.clone()"
-        drops = "replaced.extend(patch.dropped_objects()?);"
+        drops = "file.artefacts.iter().filter(|artefact| artefact.planned_before(*issuer.as_bytes(), position))"
         for law, original, replacements in (
             ("metadata adopts the patched block digests without reusing sketches",
              patched, ("let digests = std::iter::empty();",)),
             ("metadata adopts the patched block digests without reusing sketches",
              sketches, (sketches.replace("Vec::new()", "old_sketches"),)),
-            ("the patch rebuilds metadata over the same blocks and records the view artefacts",
-             attachments, ("dropped: unfollowed.artefacts.clone()",)),
-            ("a view removes exactly the artefacts listed by each metadata patch",
-             "replaced.artefacts.retain(|artefact| !patch.dropped.contains(artefact));", ("replaced.artefacts.clear();",)),
-            ("the fresh metadata audit walks every link and counts the issuer’s dropped objects",
-             drops, ("replaced.extend(file.object_names());",)),
-            ("the fresh metadata audit walks every link and counts the issuer’s dropped objects",
-             "condemned_by(&successor.patch).is_some_and(|(by, _)| by == issuer)", ("true",)),
-            ("the fresh metadata audit walks every link and counts the issuer’s dropped objects",
+            ("the patch rebuilds metadata over the same blocks and stores only the replacing file",
+             "Replacement { file: replacement }", ("Replacement { file: unfollowed }",)),
+            ("a view replaces metadata and run index from each metadata patch without a dropped list",
+             "replaced.run_index = patch.file.run_index;", ("replaced.artefacts.clear();",)),
+            ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
+             drops, ("std::iter::empty()",)),
+            ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
+             "let Some((by, position)) = condemned_by(&successor.patch) && by == issuer", ("true",)),
+            ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
              "pending.extend(sealed_object(patch.file.metadata.as_ref())?.map(|(key, seal, _)| (key, seal)));", ("",)),
         ):
             self.check_rejected_replacements("page-successors", law, original, replacements)
