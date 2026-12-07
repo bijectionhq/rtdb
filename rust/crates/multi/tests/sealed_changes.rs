@@ -202,7 +202,7 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
         through,
         limit_groups,
         selections: vec![proto::Selection {
-            table: Some(proto::Table { schema: "public".into(), name: "rows".into() }),
+            table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
             places: vec![Bytes::from_static(PLACE)],
             ..Default::default()
         }],
@@ -521,7 +521,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     cell.create(db.0).await;
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let table = rtdb_value::id::TableRef::new("public", "rows");
+    let table = rtdb_value::id::TableRef::new("app", "rows");
     clock.store(120, Ordering::SeqCst);
     writer.adapter_submit(epoch, [4; 32], adapter::Submit {
         database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
