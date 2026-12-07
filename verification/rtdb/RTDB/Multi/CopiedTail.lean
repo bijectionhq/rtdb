@@ -10,8 +10,10 @@ tail and the merge back.
 
 (a) A copied `Adopted` folds exactly the giver frames at or below its `Place` that the live merge applied, at the same
 versions, restricted to the receiver's places, as a referenced one does (V8): `copied_frame` carries each frame's
-version ahead of its body and `decode_copied` reads it back (the body's codec round trip is the premise `roundTrip`,
-left to the Rust tests); `fold_adopted` keeps a copied frame only at or below the `Place`, as it keeps a referenced one;
+version ahead of its body and `decode_copied` reads it back for every frame `copied_frame` accepts (the premise
+`roundTrip`, restricted to accepted frames, `copiedAccepts`: never a non-`Beacon` record together with sections, whose
+record the encoding would drop; pinned by the `rtdb-tx` unit test
+`a_copied_adopted_frame_round_trips_its_version_record_and_sections`); `fold_adopted` keeps a copied frame only at or below the `Place`, as it keeps a referenced one;
 and the merge copies the very frames it applies, all at or below the `Place`.
 (b) The merge back reads the giver's tail across home's log through its `Stream` and its own log above
 (`tail_across`), which misses no frame of the stream in range and repeats none.
@@ -55,18 +57,46 @@ def foldCopied (decode : β → Frame α) (place : Nat) (copies : List β) : Lis
 def foldReferenced (place : Nat) (giver : List (Frame α)) : List (Frame α) :=
   giver.filter (fun f => decide (f.held ≤ place))
 
-theorem decoding_a_copied_tail_gives_back_its_frames (encode : Frame α → β) (decode : β → Frame α)
-    (roundTrip : ∀ f, decode (encode f) = f) : ∀ (frames : List (Frame α)), (frames.map encode).map decode = frames
-  | [] => rfl
-  | f :: rest => by
-    simp only [List.map_cons, roundTrip, decoding_a_copied_tail_gives_back_its_frames encode decode roundTrip rest]
+/-- The shape of a frame's body as `copied_frame` reads it: whether its record is anything but `Beacon`, and whether
+it carries sections. -/
+structure CopiedBody where
+  nonBeacon : Bool
+  sectioned : Bool
+  deriving DecidableEq
+
+/-- The frames `copied_frame` accepts (the routed refusal): never a non-`Beacon` record together with sections. -/
+def copiedAccepts (b : CopiedBody) : Bool := !(b.nonBeacon && b.sectioned)
+
+/-- `copied_frame` then `decode_copied` on the body's shape: with sections only the sections are written, and the
+record reads back as `Beacon`; without them the record is written alone. -/
+def copiedShape (b : CopiedBody) : CopiedBody :=
+  if b.sectioned then ⟨false, true⟩ else ⟨b.nonBeacon, false⟩
+
+/-- Every accepted frame's shape survives the round trip, which is why the premise `roundTrip` is stated for accepted
+frames only. -/
+theorem an_accepted_frame_keeps_its_shape (b : CopiedBody) (accepted : copiedAccepts b = true) : copiedShape b = b := by
+  revert accepted
+  cases b with
+  | mk nonBeacon sectioned => cases nonBeacon <;> cases sectioned <;> decide
+
+theorem decoding_a_copied_tail_gives_back_its_frames (accepts : Frame α → Prop) (encode : Frame α → β)
+    (decode : β → Frame α) (roundTrip : ∀ f, accepts f → decode (encode f) = f) :
+    ∀ (frames : List (Frame α)), (∀ f ∈ frames, accepts f) → (frames.map encode).map decode = frames
+  | [], _ => rfl
+  | f :: rest, accepted => by
+    have head : decode (encode f) = f := roundTrip f (accepted f (by simp))
+    have tail : (rest.map encode).map decode = rest :=
+      decoding_a_copied_tail_gives_back_its_frames accepts encode decode roundTrip rest
+        (fun g member => accepted g (by simp [member]))
+    simp only [List.map_cons, head, tail]
 
 /-- A copied tail folds the frames a reference to the same giver frames folds (V8). -/
-theorem a_copied_tail_folds_as_a_referenced_one (encode : Frame α → β) (decode : β → Frame α)
-    (roundTrip : ∀ f, decode (encode f) = f) (place : Nat) (frames : List (Frame α)) :
+theorem a_copied_tail_folds_as_a_referenced_one (accepts : Frame α → Prop) (encode : Frame α → β)
+    (decode : β → Frame α) (roundTrip : ∀ f, accepts f → decode (encode f) = f) (place : Nat)
+    (frames : List (Frame α)) (accepted : ∀ f ∈ frames, accepts f) :
     foldCopied decode place (copiedTail encode frames) = foldReferenced place frames := by
   unfold foldCopied copiedTail foldReferenced
-  rw [decoding_a_copied_tail_gives_back_its_frames encode decode roundTrip frames]
+  rw [decoding_a_copied_tail_gives_back_its_frames accepts encode decode roundTrip frames accepted]
 
 /-- A frame above the `Place` is never folded. -/
 theorem no_frame_above_the_place_is_folded (decode : β → Frame α) (place : Nat) (copies : List β) (f : Frame α)
@@ -82,12 +112,13 @@ def applyAbove (head : Nat) (rooted : Nat → Bool) (restrict : α → α) (fram
 
 /-- The merge copies the frames it applies, all at or below the `Place` (its tail ends there): a replay of the copied
 `Adopted` applies exactly what the live merge applied, at the same versions, restricted alike. -/
-theorem a_copied_adopted_folds_exactly_what_the_merge_applied (encode : Frame α → β) (decode : β → Frame α)
-    (roundTrip : ∀ f, decode (encode f) = f) (place head : Nat) (rooted : Nat → Bool) (restrict : α → α)
-    (frames : List (Frame α)) (throughPlace : ∀ f ∈ frames, f.held ≤ place) :
+theorem a_copied_adopted_folds_exactly_what_the_merge_applied (accepts : Frame α → Prop) (encode : Frame α → β)
+    (decode : β → Frame α) (roundTrip : ∀ f, accepts f → decode (encode f) = f) (place head : Nat)
+    (rooted : Nat → Bool) (restrict : α → α) (frames : List (Frame α)) (accepted : ∀ f ∈ frames, accepts f)
+    (throughPlace : ∀ f ∈ frames, f.held ≤ place) :
     applyAbove head rooted restrict (foldCopied decode place (copiedTail encode frames)) =
       applyAbove head rooted restrict frames := by
-  rw [a_copied_tail_folds_as_a_referenced_one encode decode roundTrip place frames]
+  rw [a_copied_tail_folds_as_a_referenced_one accepts encode decode roundTrip place frames accepted]
   have hall : frames.filter (fun f => decide (f.held ≤ place)) = frames :=
     List.filter_eq_self.mpr (fun f hf => by simp [throughPlace f hf])
   unfold foldReferenced
@@ -165,6 +196,11 @@ theorem every_unnamed_prepared_database_is_disposed (prepared named : List Nat) 
 /-! ## Controls -/
 
 namespace Controls
+
+/-- Without the refusal, a non-`Beacon` record with sections loses its record in the round trip. -/
+theorem a_record_with_sections_loses_its_record :
+    copiedAccepts ⟨true, true⟩ = false ∧ copiedShape ⟨true, true⟩ ≠ ⟨true, true⟩ := by
+  decide
 
 def f5 : Frame Nat := ⟨5, 5, 50⟩
 def f7 : Frame Nat := ⟨7, 7, 70⟩

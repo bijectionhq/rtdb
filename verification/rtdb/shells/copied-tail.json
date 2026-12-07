@@ -14,7 +14,8 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a copied frame carries its version ahead of its body and decodes back to it": "let\\s*mut\\s*bytes\\s*=\\s*version\\.0\\.to_be_bytes\\(\\)\\.to_vec\\(\\);[\\s\\S]*?let\\s*\\(version,\\s*body\\)\\s*=\\s*bytes\\.split_first_chunk::<8>\\(\\)[\\s\\S]*?Ok\\(\\(rtdb_value::coord::Version\\(u64::from_be_bytes\\(\\*version\\)\\),\\s*record,\\s*sections\\)\\)"
+        "a copied frame carries its version ahead of its body and decodes back to it": "let\\s*mut\\s*bytes\\s*=\\s*version\\.0\\.to_be_bytes\\(\\)\\.to_vec\\(\\);[\\s\\S]*?let\\s*\\(version,\\s*body\\)\\s*=\\s*bytes\\.split_first_chunk::<8>\\(\\)[\\s\\S]*?Ok\\(\\(rtdb_value::coord::Version\\(u64::from_be_bytes\\(\\*version\\)\\),\\s*record,\\s*sections\\)\\)",
+        "a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries": "#\\[test\\]\\s*fn\\s+a_copied_adopted_frame_round_trips_its_version_record_and_sections\\(\\)\\s*\\{[\\s\\S]*?for\\s*\\(version,\\s*record,\\s*sections\\)\\s*in\\s*frames\\s*\\{\\s*let\\s+bytes\\s*=\\s*copied_frame\\(version,\\s*&record,\\s*&sections\\)\\.unwrap\\(\\);\\s*assert_eq!\\(decode_copied\\(&bytes\\)\\.unwrap\\(\\),\\s*\\(version,\\s*record,\\s*sections\\)\\);"
       }
     },
     {
