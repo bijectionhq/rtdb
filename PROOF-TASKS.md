@@ -1852,7 +1852,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C6 — writer takeover laws replacing `RTDBTakeover` and `RTDBTakeoverReceipts`
 
-- status: todo
+- status: claimed RT-A 2026-12-07
 - split from: Pass C1 retirement ruling (coordinator 2026-12-07); format under Pass C.
 - obligation: Lean laws for writer takeover (guards, stamps, leases, Kafka progress, receipt slots) replacing RTDBTakeover and RTDBTakeoverReceipts. The commit landing them deletes those TLA modules and removes them from the RTDB.tla composition.
 - sources: the TLA modules `RTDBTakeover` and `RTDBTakeoverReceipts` themselves, plus /Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/C-control-plane/RECONCILED.md (the path in the Pass C format note).
