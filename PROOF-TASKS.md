@@ -1222,6 +1222,7 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: SHARD-v1 §3 step 2, §5, §10 (`grant_aligned_is_reserve`) and §11 F1, F13 (engine audit A2, A3, A27); tests `multi::sequencer::tests::a_grant_at_n1_is_todays_reservation`, `a_batch_takes_contiguous_versions_and_increasing_times_from_its_maximum_floor`, `a_grant_starts_above_both_the_last_version_and_the_next_log_position`, `a_grant_carries_the_time_refusal_and_does_not_move_the_cursor`, and `transact::pipeline::reclaim_tests::a_decision_takes_the_time_its_grant_assigned`; shell `verification/rtdb/shells/funded-clock-range.json` (the sequencer and home-writer laws).
 - mutation-controls: start the grant at `last + 1` alone (fails after a control record took a log position); grant `version + 1` for a `Slots::One` request; drop the batch floor and assign at the first request's floor; let `TransactPipeline::predecessor` return the durable cut while decisions are staged (must not equal `view.cut`); skip `Sequencer::resume` after a `Refuse` (must fail `check_aligned`).
 - note (RT-A): `TransactPipeline` is now `SpeculativeHead` (`writer/src/speculation.rs`), whose `predecessor` the grant follows and whose `speculative()` head gives `view.cut`; `tx/src/transact/store_writer.rs` (`resolve_change`) and `transact/pipeline.rs` were deleted with the ordered-Store engine, so the obligation binds `decide_request`'s `match time` only. `rust/crates/writer/src/multi.rs` `grant_witnessed` builds a `Grant` with a `fallback` field the sequencer's `Grant` does not declare; that is a source error, outside this proof.
+- note: compile error routed (multi.rs grant_witnessed `fallback` field).
 
 ## Placed rows are keyed alike by the decision and by staging
 
@@ -1231,7 +1232,8 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: SHARD-v1 §7 (iid row) and §11 F5.
 - mutation-controls: key the decision's read at the home iid of a placed row, stage a put before the record's `Effect::Place`, or let a delete by `_id` alone of a table placed by another column stage.
 - note (RT-A): the `ordered_effect_composition` and `ordinary_store_selection` Lean bindings were deleted with the ordered-Store engine (cfe4648e61); the obligation is proved in `RTDB.Writer.PlacedKeys` and bound in `shells/placed-row-keys.json`.
-- question: (RT-A) `Candidate::write` splits a put to a table with a TTL into an `Effect::Put` and, when the TTL ends before the valid interval does, a trailing `Effect::Delete { table, id }` by `_id`. For a table placed by a column other than `_id`, `stage_over` stages that delete through `TransactionBuffer::delete`, whose `row_iid` has no cells and refuses `PLACEMENT_LOCALITY`, so a put the decision accepted fails at staging. Should `write` emit `Effect::DeletePlaced` at the keyed iid for such a table, as `delete_at` does? The proof covers what is staged and leaves this open.
+- ruling: defect. Candidate::write must emit DeletePlaced at the keyed iid, as delete_at does; routed to source.
+- status (placed-ttl-delete): blocked: source
 
 ## Anchored receipts are read where they are written
 
