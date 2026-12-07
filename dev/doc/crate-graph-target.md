@@ -41,7 +41,7 @@ Azure uses the same HTTP headers for blob ETags.
 GCS uses `x-goog-if-generation-match` with zero for creation and the observed generation for replacement.
 The filesystem uses an atomic no-clobber publication, compares bytes after a conflict, and performs a tagged replacement under a cross-process lock.
 `rtdb-log` owns ordered database log operations, fencing and witnessed time.
-It also owns sealed log wire records and verifies their evidence.
+It also owns sealed log wire records and verifies their evidence, using lineage values from `rtdb-history`.
 Its `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` owns lineage secret derivation, claims and protected-read tokens.

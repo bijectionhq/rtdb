@@ -1778,7 +1778,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
 
     let digest = |receipt: proto::Forked| {
         let birth = seal_evidence::verify_fork_birth(receipt.birth.as_ref().unwrap()).unwrap();
-        Bytes::copy_from_slice(&birth.filter_digest.unwrap())
+        Bytes::copy_from_slice(&birth.filter_digest.unwrap().0)
     };
 
     let registers = registers();
@@ -1901,7 +1901,7 @@ async fn a_split_can_replace_one_leaf_with_a_filtered_fork_at_its_ancestor_cut()
         let birth = crate::protocol::seal_evidence::verify_fork_birth(receipt.birth.as_ref().unwrap()).unwrap();
         proto::SplitChild {
             database_id: receipt.database_id,
-            filter_digest: Bytes::copy_from_slice(&birth.filter_digest.unwrap()),
+            filter_digest: Bytes::copy_from_slice(&birth.filter_digest.unwrap().0),
         }
     };
     let replacement = proto::ForkRequest {

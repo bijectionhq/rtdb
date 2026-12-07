@@ -164,7 +164,7 @@ pub fn agrees_with_header(
         (Record::Forked { parent, at, cap, filter, .. }, Some(FrameBirth::Forked(birth))) => Ok(birth.cut.child == database
             && birth.cut.parent == *parent && birth.cut.position <= at.0
             && cap.is_none_or(|cap| Some(cap) == birth.cut.time_micros)
-            && filter.as_ref().map(filter_digest).transpose()? == birth.filter_digest),
+            && filter.as_ref().map(filter_digest).transpose()? == birth.filter_digest.map(|digest| digest.0)),
         (Record::Created { .. } | Record::Forked { .. }, None) | (_, Some(_)) => Ok(false),
         (_, None) => Ok(true),
     }

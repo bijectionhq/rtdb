@@ -4,6 +4,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use logkeeper_contract::Lsn;
+use rtdb_history::lineage::FilterDigest;
 use rtdb_value::{error::{Anomaly, Result}, lineage::ForkFilter, coord::Version};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,7 +25,7 @@ pub struct ForkBirthCut {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkBirth {
     pub cut: ForkBirthCut,
-    pub filter_digest: Option<[u8; 32]>,
+    pub filter_digest: Option<FilterDigest>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,7 +57,7 @@ impl FrameBirth {
     }
 
     pub fn filter_digest(&self) -> Option<[u8; 32]> {
-        self.forked().and_then(|fork| fork.filter_digest)
+        self.forked().and_then(|fork| fork.filter_digest).map(|digest| digest.0)
     }
 }
 
@@ -86,7 +87,7 @@ pub struct ForkFilterOpening {
 
 impl ForkFilterOpening {
     pub fn verifies(&self, birth: &ForkBirth) -> Result<bool> {
-        Ok(birth.filter_digest == Some(fork_filter_digest(&self.salt, &self.filter)?))
+        Ok(birth.filter_digest == Some(FilterDigest(fork_filter_digest(&self.salt, &self.filter)?)))
     }
 }
 
@@ -403,7 +404,7 @@ impl FrameHeader {
                         bytes.extend(time.to_be_bytes());
                     }
                 }
-                if let Some(digest) = birth.filter_digest { bytes.extend(digest); }
+                if let Some(digest) = birth.filter_digest { bytes.extend(digest.0); }
             }
         }
         Ok(bytes)
@@ -475,7 +476,7 @@ impl FrameHeader {
                             child: Uuid::from_bytes(*child), parent: Uuid::from_bytes(*parent),
                             position: u64::from_be_bytes(*position), time_micros,
                         },
-                        filter_digest: if digest.is_empty() { None } else { Some(digest.try_into().map_err(|_| malformed())?) },
+                        filter_digest: if digest.is_empty() { None } else { Some(FilterDigest(digest.try_into().map_err(|_| malformed())?)) },
                     })), None)
                 }
                 HEADER_RESTORE => {
@@ -608,7 +609,7 @@ mod tests {
     fn fork_header_binds_child_filter_digest_and_parent_cut() {
         let birth = FrameBirth::Forked(ForkBirth {
             cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 19, time_micros: Some(-7) },
-            filter_digest: Some([5; 32]),
+            filter_digest: Some(FilterDigest([5; 32])),
         });
         let header = FrameHeader { recorded_micros: 21, kind: FrameKind::Control, coordinates: FrameCoordinates::default(), digest: [3; 32], birth: Some(birth), restore_digest: None };
         let leaf = [4; 32];
@@ -618,6 +619,10 @@ mod tests {
         let mut edited = header.clone();
         let Some(FrameBirth::Forked(fork)) = edited.birth.as_mut() else { panic!("fork birth") };
         fork.cut.position += 1;
+        assert_ne!(edited.commitment(&leaf).unwrap(), commit);
+        let mut edited = header.clone();
+        let Some(FrameBirth::Forked(fork)) = edited.birth.as_mut() else { panic!("fork birth") };
+        fork.filter_digest = Some(FilterDigest([6; 32]));
         assert_ne!(edited.commitment(&leaf).unwrap(), commit);
     }
 
@@ -868,12 +873,12 @@ mod tests {
         assert_ne!(v1_digest, v2_digest);
         let birth_v2 = ForkBirth {
             cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 4, time_micros: None },
-            filter_digest: Some(v2_digest),
+            filter_digest: Some(FilterDigest(v2_digest)),
         };
         assert!(ForkFilterOpening { filter: filter.clone(), salt: salt_f }.verifies(&birth_v2).unwrap());
         assert!(!ForkFilterOpening { filter: filter.clone(), salt: record_salt }.verifies(&birth_v2).unwrap());
         assert!(!ForkFilterOpening { filter: filter.clone(), salt: salt_r }.verifies(&birth_v2).unwrap());
-        let birth_v1 = ForkBirth { filter_digest: Some(v1_digest), ..birth_v2 };
+        let birth_v1 = ForkBirth { filter_digest: Some(FilterDigest(v1_digest)), ..birth_v2 };
         assert!(!ForkFilterOpening { filter: filter.clone(), salt: record_salt }.verifies(&birth_v1).unwrap());
         assert!(!ForkFilterOpening { filter, salt: salt_f }.verifies(&birth_v1).unwrap());
     }

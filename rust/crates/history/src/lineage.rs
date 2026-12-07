@@ -41,6 +41,12 @@ pub struct ForkPoint {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct FilterDigest(pub [u8; 32]);
 
+impl From<[u8; 32]> for FilterDigest {
+    fn from(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+}
+
 impl Birth {
     pub fn forked(child: DatabaseId, origin: ForkOrigin) -> Result<Self> {
         let parent = match origin {

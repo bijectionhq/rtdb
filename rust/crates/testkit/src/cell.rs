@@ -657,7 +657,7 @@ impl SeatStorage for FakeStorage {
                                 child: db.0, parent: root.parent, position,
                                 time_micros: selected.map(|image| image.time.0).or_else(|| cut_time_at(position)),
                             },
-                            filter_digest: selected.map(|image| image.filter_digest),
+                            filter_digest: selected.map(|image| image.filter_digest.into()),
                         }))
                     }
                     ColdRoot::Empty { history: Some(history), lost: None, .. } => {

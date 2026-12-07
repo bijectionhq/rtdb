@@ -73,7 +73,7 @@ impl RecordPayload {
         let birth = birth.map(|birth| match birth {
             BirthRecord::Created(created) => Ok::<_, Anomaly>(FrameBirth::Created(created)),
             BirthRecord::Forked(birth) => Ok(FrameBirth::Forked(ForkBirth {
-                cut: birth.cut, filter_digest: birth.filter.map(|filter| self.fork_filter_digest(filter)).transpose()?,
+                cut: birth.cut, filter_digest: birth.filter.map(|filter| self.fork_filter_digest(filter)).transpose()?.map(Into::into),
             })),
         }).transpose()?;
         let header = FrameHeader { recorded_micros, kind, coordinates, digest: self.digest(), birth, restore_digest: None };
@@ -246,7 +246,7 @@ mod tests {
         });
         let frame = payload.opening(50, FrameKind::Control, FrameCoordinates::default(), Some(birth)).unwrap();
         let birth = frame.header.birth.as_ref().and_then(FrameBirth::forked).unwrap();
-        assert_eq!(birth.filter_digest, Some(digest));
+        assert_eq!(birth.filter_digest, Some(digest.into()));
         assert!(keys.open_staged_fork_filter(FrameAddress::birth(Lsn(3)), &staged).await.unwrap().unwrap().verifies(birth).unwrap());
         keys.puncture(FrameAddress::birth(Lsn(3)), &ciphertext).await.unwrap();
         assert!(keys.open_staged_fork_filter(FrameAddress::birth(Lsn(3)), &staged).await.unwrap().is_none());
