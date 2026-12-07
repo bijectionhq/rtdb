@@ -1,74 +1,119 @@
-//! Signatures under the process key, for grants storage records and checks.
-//!
-//! The process key is the certificate's key (ECDSA P-256 from [`crate::NodeKey::generate`]; P-384 and Ed25519 are accepted
-//! from PKCS #8). Its identity is [`KeyDigest`], SHA-256 of the SubjectPublicKeyInfo DER: the digest the writer epoch
-//! records and Logkeeper names every ballot by (`NodeIdentity::key_digest` in logkeeper `src/stream/transport.rs`).
-//! A verifier holds that digest and the signer's SPKI or certificate; [`verify`] checks both.
-
 use std::sync::Arc;
 
+use aws_lc_rs::signature::{self, UnparsedPublicKey, VerificationAlgorithm};
 use rcgen::SigningKey;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
-use rustls::SignatureScheme;
-use rustls::pki_types::{AlgorithmIdentifier, CertificateDer, alg_id};
+use rustls::pki_types::CertificateDer;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::KeyDigest;
-use crate::key::spki_digest;
 
-/// The signature algorithms of the process keys this crate accepts. ECDSA signatures are ASN.1 DER.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+const P256_SPKI: &[u8] = &[
+    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+    0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+];
+const ED25519_SPKI: &[u8] = &[
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum SignatureAlgorithm {
     EcdsaP256Sha256,
-    EcdsaP384Sha384,
     Ed25519,
 }
 
 impl SignatureAlgorithm {
-    pub(crate) fn of(pair: &rcgen::KeyPair) -> Option<Self> {
-        let algorithm = pair.algorithm();
-        if algorithm == &rcgen::PKCS_ECDSA_P256_SHA256 {
-            Some(Self::EcdsaP256Sha256)
-        } else if algorithm == &rcgen::PKCS_ECDSA_P384_SHA384 {
-            Some(Self::EcdsaP384Sha384)
-        } else if algorithm == &rcgen::PKCS_ED25519 {
-            Some(Self::Ed25519)
-        } else {
-            None
+    fn der_prefix(self) -> &'static [u8] {
+        match self {
+            Self::EcdsaP256Sha256 => P256_SPKI,
+            Self::Ed25519 => ED25519_SPKI,
         }
     }
 
-    fn scheme(self) -> SignatureScheme {
+    fn der_signature(self) -> &'static dyn VerificationAlgorithm {
         match self {
-            Self::EcdsaP256Sha256 => SignatureScheme::ECDSA_NISTP256_SHA256,
-            Self::EcdsaP384Sha384 => SignatureScheme::ECDSA_NISTP384_SHA384,
-            Self::Ed25519 => SignatureScheme::ED25519,
-        }
-    }
-
-    fn public_key(self) -> AlgorithmIdentifier {
-        match self {
-            Self::EcdsaP256Sha256 => alg_id::ECDSA_P256,
-            Self::EcdsaP384Sha384 => alg_id::ECDSA_P384,
-            Self::Ed25519 => alg_id::ED25519,
+            Self::EcdsaP256Sha256 => &signature::ECDSA_P256_SHA256_ASN1,
+            Self::Ed25519 => &signature::ED25519,
         }
     }
 }
 
-/// Signs with the process key.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PublicKey {
+    spki: Box<[u8]>,
+    algorithm: SignatureAlgorithm,
+}
+
+impl PublicKey {
+    pub fn from_spki(spki: &[u8]) -> Result<Self> {
+        let algorithm = match spki {
+            spki if spki.strip_prefix(P256_SPKI).is_some_and(|point| point.len() == 65 && point[0] == 4) =>
+                SignatureAlgorithm::EcdsaP256Sha256,
+            spki if spki.strip_prefix(ED25519_SPKI).is_some_and(|point| point.len() == 32) =>
+                SignatureAlgorithm::Ed25519,
+            _ => return Err(refused("Expected canonical P-256 or Ed25519 SubjectPublicKeyInfo")),
+        };
+        UnparsedPublicKey::new(algorithm.der_signature(), spki)
+            .parse()
+            .map_err(|_| refused("The SubjectPublicKeyInfo key is invalid"))?;
+        Ok(Self { spki: spki.into(), algorithm })
+    }
+
+    pub(crate) fn from_raw(algorithm: SignatureAlgorithm, raw: &[u8]) -> Result<Self> {
+        if raw.len() > 65 {
+            return Err(refused("The public key is too long"));
+        }
+        let mut spki = Vec::with_capacity(algorithm.der_prefix().len() + raw.len());
+        spki.extend_from_slice(algorithm.der_prefix());
+        spki.extend_from_slice(raw);
+        Self::from_spki(&spki)
+    }
+
+    pub fn algorithm(&self) -> SignatureAlgorithm {
+        self.algorithm
+    }
+
+    pub fn spki(&self) -> &[u8] {
+        &self.spki
+    }
+
+    pub(crate) fn raw(&self) -> &[u8] {
+        &self.spki[self.algorithm.der_prefix().len()..]
+    }
+
+    pub fn digest(&self) -> KeyDigest {
+        Sha256::digest(self.spki()).into()
+    }
+
+    pub(crate) fn verify_der_signature(&self, message: &[u8], signature: &[u8]) -> bool {
+        UnparsedPublicKey::new(self.algorithm.der_signature(), self.spki())
+            .verify(message, signature)
+            .is_ok()
+    }
+}
+
 pub trait Signer: Send + Sync {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>>;
-    /// SHA-256 of the key's SubjectPublicKeyInfo DER.
-    fn key_digest(&self) -> [u8; 32];
-    fn algorithm(&self) -> SignatureAlgorithm;
-    /// The key's SubjectPublicKeyInfo DER, which `key_digest` hashes: what a verifier checks signatures against.
-    fn spki(&self) -> Vec<u8>;
+    fn public_key(&self) -> &PublicKey;
+
+    fn key_digest(&self) -> KeyDigest {
+        self.public_key().digest()
+    }
+
+    fn algorithm(&self) -> SignatureAlgorithm {
+        self.public_key().algorithm()
+    }
+
+    fn spki(&self) -> Vec<u8> {
+        self.public_key().spki().to_vec()
+    }
 }
 
-/// The signer over a process key.
 pub(crate) struct KeySigner {
     pub(crate) pair: Arc<rcgen::KeyPair>,
-    pub(crate) digest: KeyDigest,
-    pub(crate) algorithm: SignatureAlgorithm,
+    pub(crate) public_key: PublicKey,
 }
 
 impl Signer for KeySigner {
@@ -76,82 +121,36 @@ impl Signer for KeySigner {
         self.pair.sign(message).map_err(|error| Anomaly::fault("rtdb.identity/sign", error.to_string()))
     }
 
-    fn key_digest(&self) -> [u8; 32] {
-        self.digest
-    }
-
-    fn algorithm(&self) -> SignatureAlgorithm {
-        self.algorithm
-    }
-
-    fn spki(&self) -> Vec<u8> {
-        rcgen::PublicKeyData::subject_public_key_info(&*self.pair)
+    fn public_key(&self) -> &PublicKey {
+        &self.public_key
     }
 }
 
-/// The public key a signature is checked against.
 #[derive(Clone, Copy, Debug)]
 pub enum VerifyingKey<'a> {
-    /// SubjectPublicKeyInfo DER.
     Spki(&'a [u8]),
-    /// A certificate (DER) whose subject key signed.
     Certificate(&'a CertificateDer<'a>),
 }
 
-/// Checks that `signature` over `message` was made with `algorithm` by the key `key` carries, and that the key's
-/// SPKI digest is `expected`. Any mismatch refuses `rtdb.identity/signature`, `Forbidden`.
 pub fn verify(key: VerifyingKey<'_>, expected: &KeyDigest, algorithm: SignatureAlgorithm, message: &[u8], signature: &[u8]) -> Result<()> {
-    let spki = match key {
-        VerifyingKey::Spki(spki) => spki.to_vec(),
+    let key = match key {
+        VerifyingKey::Spki(spki) => PublicKey::from_spki(spki)?,
         VerifyingKey::Certificate(certificate) => {
-            let (_, parsed) = x509_parser::parse_x509_certificate(certificate.as_ref())
+            let (remaining, certificate) = x509_parser::parse_x509_certificate(certificate.as_ref())
                 .map_err(|_| refused("The certificate does not parse"))?;
-            parsed.tbs_certificate.subject_pki.raw.to_vec()
+            if !remaining.is_empty() {
+                return Err(refused("Trailing certificate bytes"));
+            }
+            PublicKey::from_spki(certificate.public_key().raw)?
         }
     };
-    if spki_digest(&spki) != *expected {
-        return Err(refused("The key is not the one the digest names"));
+    if key.digest() != *expected || key.algorithm() != algorithm {
+        return Err(refused("The signature's key or algorithm does not match"));
     }
-    let (algorithm_id, public_key) = split_spki(&spki).ok_or_else(|| refused("The SubjectPublicKeyInfo does not parse"))?;
-    if algorithm_id != algorithm.public_key().as_ref() {
-        return Err(refused("The key is not of the signature's algorithm"));
+    if !key.verify_der_signature(message, signature) {
+        return Err(refused("The signature does not verify"));
     }
-    let provider = rustls::crypto::aws_lc_rs::default_provider();
-    let candidates = provider.signature_verification_algorithms.mapping.iter()
-        .find(|(scheme, _)| *scheme == algorithm.scheme())
-        .map_or(&[][..], |(_, candidates)| *candidates);
-    let verifier = candidates.iter().find(|candidate| candidate.public_key_alg_id() == algorithm.public_key())
-        .ok_or_else(|| refused("The signature algorithm is not supported"))?;
-    verifier.verify_signature(public_key, message, signature).map_err(|_| refused("The signature does not verify"))
-}
-
-/// The AlgorithmIdentifier contents and the public key bits of an SPKI DER.
-fn split_spki(spki: &[u8]) -> Option<(&[u8], &[u8])> {
-    let (body, rest) = tlv(spki, 0x30)?;
-    if !rest.is_empty() { return None; }
-    let (algorithm, body) = tlv(body, 0x30)?;
-    let (bits, rest) = tlv(body, 0x03)?;
-    if !rest.is_empty() { return None; }
-    // A key's bit string has no unused bits.
-    let (&0, key) = bits.split_first()? else { return None };
-    Some((algorithm, key))
-}
-
-/// One DER TLV of tag `tag`: its contents and what follows it.
-fn tlv(input: &[u8], tag: u8) -> Option<(&[u8], &[u8])> {
-    let (&first, input) = input.split_first()?;
-    if first != tag { return None; }
-    let (&length, mut input) = input.split_first()?;
-    let length = if length < 0x80 {
-        usize::from(length)
-    } else {
-        let octets = usize::from(length & 0x7f);
-        if octets == 0 || octets > 4 || input.len() < octets { return None; }
-        let (bytes, rest) = input.split_at(octets);
-        input = rest;
-        bytes.iter().fold(0usize, |length, byte| (length << 8) | usize::from(*byte))
-    };
-    (input.len() >= length).then(|| input.split_at(length))
+    Ok(())
 }
 
 fn refused(message: &str) -> Anomaly {
@@ -161,6 +160,34 @@ fn refused(message: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spki_has_one_encoding_for_each_supported_key() {
+        let p256 = crate::NodeKey::generate().unwrap();
+        let edwards = rcgen::KeyPair::generate_for(&rcgen::PKCS_ED25519).unwrap();
+        let ed25519 = crate::NodeKey::from_pkcs8(&edwards.serialize_der()).unwrap();
+
+        for key in [&p256, &ed25519] {
+            let canonical = PublicKey::from_spki(key.spki()).unwrap();
+            assert_eq!(canonical.digest(), key.digest());
+            let mut nonminimal = vec![0x30, 0x81];
+            nonminimal.extend_from_slice(&key.spki()[1..]);
+            assert!(PublicKey::from_spki(&nonminimal).is_err());
+            let mut trailing = key.spki().to_vec();
+            trailing.push(0);
+            assert!(PublicKey::from_spki(&trailing).is_err());
+        }
+        let mut invalid_point = P256_SPKI.to_vec();
+        invalid_point.push(4);
+        invalid_point.extend_from_slice(&[0; 64]);
+        assert!(PublicKey::from_spki(&invalid_point).is_err());
+    }
+
+    #[test]
+    fn a_p384_key_cannot_be_a_node_key() {
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
+        assert!(crate::NodeKey::from_pkcs8(&key.serialize_der()).is_err());
+    }
 
     #[test]
     fn a_process_key_signature_verifies_under_its_spki_and_digest_only() {

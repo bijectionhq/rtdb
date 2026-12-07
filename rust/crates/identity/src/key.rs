@@ -7,17 +7,15 @@ use std::sync::Arc;
 use rcgen::{CertificateParams, DistinguishedName, KeyPair, PublicKeyData};
 use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
-use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::KeyDigest;
-use crate::sign::{KeySigner, SignatureAlgorithm, Signer};
+use crate::sign::{KeySigner, PublicKey, SignatureAlgorithm, Signer};
 
 pub struct NodeKey {
     pair: Arc<KeyPair>,
-    algorithm: SignatureAlgorithm,
     pkcs8: Zeroizing<Vec<u8>>,
-    spki: Vec<u8>,
+    public_key: PublicKey,
 }
 
 impl NodeKey {
@@ -30,36 +28,31 @@ impl NodeKey {
         Self::from_pair(KeyPair::try_from(der).map_err(fault)?)
     }
 
-    /// Refuses a key that is not ECDSA P-256, ECDSA P-384 or Ed25519: the process key also signs grants
-    /// ([`Signer`]), and only those are checked.
     fn from_pair(pair: KeyPair) -> Result<Self> {
-        let algorithm = SignatureAlgorithm::of(&pair).ok_or_else(|| {
-            Anomaly::incorrect("rtdb.identity/key-algorithm", "The process key must be ECDSA P-256, ECDSA P-384 or Ed25519")
+        let public_key = PublicKey::from_spki(&pair.subject_public_key_info()).map_err(|_| {
+            Anomaly::incorrect("rtdb.identity/key-algorithm", "The process key must be ECDSA P-256 or Ed25519")
         })?;
         Ok(Self {
             pkcs8: Zeroizing::new(pair.serialize_der()),
-            spki: pair.subject_public_key_info(),
+            public_key,
             pair: Arc::new(pair),
-            algorithm,
         })
     }
 
     pub fn algorithm(&self) -> SignatureAlgorithm {
-        self.algorithm
+        self.public_key.algorithm()
     }
 
-    /// Signs with this key; the signer shares it.
     pub fn signer(&self) -> Arc<dyn Signer> {
-        Arc::new(KeySigner { pair: Arc::clone(&self.pair), digest: self.digest(), algorithm: self.algorithm })
+        Arc::new(KeySigner { pair: Arc::clone(&self.pair), public_key: self.public_key.clone() })
     }
 
-    /// SubjectPublicKeyInfo DER.
     pub fn spki(&self) -> &[u8] {
-        &self.spki
+        self.public_key.spki()
     }
 
     pub fn digest(&self) -> KeyDigest {
-        spki_digest(&self.spki)
+        self.public_key.digest()
     }
 
     /// A PKCS #10 request over this key that names nothing: the issuance
@@ -78,10 +71,6 @@ impl NodeKey {
     pub fn private_key_pem(&self) -> Zeroizing<String> {
         Zeroizing::new(crate::certificate::pem("PRIVATE KEY", &self.pkcs8))
     }
-}
-
-pub fn spki_digest(spki: &[u8]) -> KeyDigest {
-    Sha256::digest(spki).into()
 }
 
 fn fault(error: rcgen::Error) -> Anomaly {

@@ -8,8 +8,7 @@ use rustls::pki_types::{CertificateDer, pem::PemObject};
 use x509_parser::{extensions::GeneralName, parse_x509_certificate};
 
 use crate::{
-    Subject,
-    key::spki_digest,
+    PublicKey, Subject,
     subject::{KeyDigest, invalid},
 };
 
@@ -80,7 +79,7 @@ pub(crate) fn parse_leaf(der: &CertificateDer<'_>) -> Result<Leaf> {
         subject,
         not_before: instant(validity.not_before.timestamp())?,
         not_after: instant(validity.not_after.timestamp())?,
-        key: spki_digest(certificate.public_key().raw),
+        key: PublicKey::from_spki(certificate.public_key().raw)?.digest(),
     })
 }
 

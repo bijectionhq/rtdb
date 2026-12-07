@@ -1,9 +1,11 @@
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use ring::signature::{self, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
-use serde::{Deserialize, Serialize};
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
+
+use crate::{PublicKey, SignatureAlgorithm, Signer};
 
 use {rtdb_value::timestamp::Timestamp, rtdb_log::feed_key::FeedInterval};
 
@@ -22,45 +24,63 @@ pub const MAX_LINKS: usize = 8;
 const MAX_KEYS: usize = 32;
 const MAX_ROOTS: usize = 32;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Algorithm { EcdsaP256Sha256, Ed25519 }
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PublicKey {
-    pub algorithm: Algorithm,
-    pub public_key: Vec<u8>,
+#[derive(Serialize)]
+struct KeyFields<'a> {
+    algorithm: SignatureAlgorithm,
+    public_key: &'a [u8],
 }
 
-impl PublicKey {
-    fn valid(&self) -> bool {
-        match self.algorithm {
-            Algorithm::EcdsaP256Sha256 => self.public_key.len() == 65 && self.public_key[0] == 4,
-            Algorithm::Ed25519 => self.public_key.len() == 32,
-        }
-    }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecodedKeyFields {
+    algorithm: SignatureAlgorithm,
+    public_key: Vec<u8>,
+}
 
-    fn verify(&self, bytes: &[u8], signature: &[u8]) -> bool {
-        let algorithm: &dyn signature::VerificationAlgorithm = match self.algorithm {
-            Algorithm::EcdsaP256Sha256 => &signature::ECDSA_P256_SHA256_ASN1,
-            Algorithm::Ed25519 => &signature::ED25519,
-        };
-        signature.len() <= 72 && self.valid()
-            && UnparsedPublicKey::new(algorithm, &self.public_key).verify(bytes, signature).is_ok()
+impl Serialize for PublicKey {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        KeyFields { algorithm: self.algorithm(), public_key: self.raw() }.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for PublicKey {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = DecodedKeyFields::deserialize(deserializer)?;
+        Self::from_raw(wire.algorithm, &wire.public_key).map_err(serde::de::Error::custom)
     }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "NamedKeyFields", into = "NamedKeyFields")]
 pub struct NamedKey {
     pub key_id: String,
-    pub algorithm: Algorithm,
-    pub public_key: Vec<u8>,
+    pub key: PublicKey,
 }
 
-impl NamedKey {
-    fn key(&self) -> PublicKey { PublicKey { algorithm: self.algorithm, public_key: self.public_key.clone() } }
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct NamedKeyFields {
+    key_id: String,
+    algorithm: SignatureAlgorithm,
+    public_key: Vec<u8>,
+}
+
+impl TryFrom<NamedKeyFields> for NamedKey {
+    type Error = rtdb_value::error::Anomaly;
+
+    fn try_from(wire: NamedKeyFields) -> Result<Self, Self::Error> {
+        Ok(Self { key_id: wire.key_id, key: PublicKey::from_raw(wire.algorithm, &wire.public_key)? })
+    }
+}
+
+impl From<NamedKey> for NamedKeyFields {
+    fn from(named: NamedKey) -> Self {
+        Self {
+            key_id: named.key_id,
+            algorithm: named.key.algorithm(),
+            public_key: named.key.raw().to_vec(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -81,13 +101,12 @@ pub struct Signature {
 impl RootRule {
     fn valid(&self) -> bool {
         match self {
-            Self::Single { key } => key.valid(),
+            Self::Single { .. } => true,
             Self::KOfN { k, keys } => {
                 if *k == 0 || *k > keys.len() || keys.len() > MAX_KEYS { return false; }
                 let mut ids = BTreeSet::new();
                 let mut material = BTreeSet::new();
-                keys.iter().all(|key| identity(&key.key_id) && key.key().valid()
-                    && ids.insert(&key.key_id) && material.insert(&key.public_key))
+                keys.iter().all(|key| identity(&key.key_id) && ids.insert(&key.key_id) && material.insert(key.key.spki()))
             }
         }
     }
@@ -95,14 +114,14 @@ impl RootRule {
     fn verify(&self, bytes: &[u8], signatures: &[Signature]) -> bool {
         match self {
             Self::Single { key } => matches!(signatures, [signed]
-                if signed.key_id.is_none() && key.verify(bytes, &signed.signature)),
+                if signed.key_id.is_none() && key.verify_der_signature(bytes, &signed.signature)),
             Self::KOfN { k, keys } => {
                 if signatures.len() < *k || signatures.len() > keys.len() { return false; }
                 let mut seen = BTreeSet::new();
                 signatures.iter().all(|signed| {
                     let Some(id) = &signed.key_id else { return false; };
                     seen.insert(id) && keys.iter().find(|key| key.key_id == *id)
-                        .is_some_and(|key| key.key().verify(bytes, &signed.signature))
+                        .is_some_and(|key| key.key.verify_der_signature(bytes, &signed.signature))
                 })
             }
         }
@@ -281,7 +300,7 @@ impl RootSet {
 
 fn is_due_root(definition: &RootDefinition) -> bool {
     definition.maximum_scope == Scope::Pool
-        && matches!(&definition.rule, RootRule::Single { key } if key.algorithm == Algorithm::Ed25519)
+        && matches!(&definition.rule, RootRule::Single { key } if key.algorithm() == SignatureAlgorithm::Ed25519)
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -341,7 +360,6 @@ impl Chain {
             && (1..=MAX_LINKS).contains(&self.links.len())
             && self.links.iter().all(|link| link.scope.valid()
                 && link.expires_at_micros > 0
-                && link.delegate.as_ref().is_none_or(PublicKey::valid)
                 && link.cnf.as_ref().is_none_or(|cnf| cnf.certificate().is_some())
                 && (1..=MAX_KEYS).contains(&link.signatures.len())
                 && link.signatures.iter().all(|signed| signed.signature.len() <= 72
@@ -398,7 +416,7 @@ impl Chain {
                 root.definition.rule.verify(&bytes, &link.signatures)
             } else {
                 matches!((delegate, link.signatures.as_slice()), (Some(key), [signed])
-                    if signed.key_id.is_none() && PublicKey::verify(key, &bytes, &signed.signature))
+                    if signed.key_id.is_none() && key.verify_der_signature(&bytes, &signed.signature))
             };
             if !valid { return None; }
             parent = Sha256::digest(&bytes).into();
@@ -445,19 +463,23 @@ impl RowDueTicket {
 
     pub fn verifies(&self, root: &Root, claims: &RowDueClaims, now: Timestamp) -> bool {
         self.claims == *claims && self.root_version == root.version && now.0 < self.expires_at_micros
-            && matches!(&root.definition.rule, RootRule::Single { key } if key.algorithm == Algorithm::Ed25519
-                && self.signing_bytes().is_some_and(|bytes| key.verify(&bytes, &self.signature)))
+            && matches!(&root.definition.rule, RootRule::Single { key } if key.algorithm() == SignatureAlgorithm::Ed25519
+                && self.signing_bytes().is_some_and(|bytes| key.verify_der_signature(&bytes, &self.signature)))
     }
 }
 
 pub struct DueSigner {
     version: u64,
     key: Ed25519KeyPair,
+    public_key: PublicKey,
 }
 
 impl DueSigner {
     pub fn new(version: u64, seed: &[u8; 32]) -> Self {
-        Self { version, key: Ed25519KeyPair::from_seed_unchecked(seed).expect("a 32-byte Ed25519 seed") }
+        let key = Ed25519KeyPair::from_seed_unchecked(seed).expect("a 32-byte Ed25519 seed");
+        let public_key = PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref())
+            .expect("generated Ed25519 public key");
+        Self { version, key, public_key }
     }
 
     pub fn version(&self) -> u64 { self.version }
@@ -465,9 +487,7 @@ impl DueSigner {
     pub fn root(&self) -> Root {
         Root { version: self.version, definition: RootDefinition {
             maximum_scope: Scope::Pool,
-            rule: RootRule::Single { key: PublicKey {
-                algorithm: Algorithm::Ed25519, public_key: self.key.public_key().as_ref().to_vec(),
-            }},
+            rule: RootRule::Single { key: self.public_key.clone() },
         }}
     }
 
@@ -491,6 +511,16 @@ impl DueSigner {
         let signed = self.key.sign(&chain.signing_bytes(0)?);
         chain.links[0].signatures.push(Signature { key_id: None, signature: signed.as_ref().to_vec() });
         Some(chain)
+    }
+}
+
+impl Signer for DueSigner {
+    fn sign(&self, message: &[u8]) -> rtdb_value::error::Result<Vec<u8>> {
+        Ok(self.key.sign(message).as_ref().to_vec())
+    }
+
+    fn public_key(&self) -> &PublicKey {
+        &self.public_key
     }
 }
 

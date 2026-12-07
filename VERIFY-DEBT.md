@@ -2307,3 +2307,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(log,tx): add KeeperTime, Witnessed, WitnessedDeadline, and rtdb_tx::time::assign` (gx-effects). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log time` and `cargo test --locked -p rtdb-tx time`.
 - Per commit: `tidy(value): move applied timed cuts into coordinates` (bx-history). Built: no. From `rust/`, run `cargo test --locked -p rtdb-value applied_cut_keeps_the_database_position_and_time` and `cargo check --locked --workspace --all-targets` in the final pass.
 - Per commit: `refactor(jvm): remove modules/` (hx-exit, Pass H §3.1, Pass O item 10). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh` and `cargo metadata --offline --no-deps` from `rust/`.
+
+- Per commit: `fix(identity): admit one canonical SPKI key for signatures` (mx-trust, M §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity --lib sign::tests` and `cargo test --locked -p rtdb-identity --lib capability::tests`.

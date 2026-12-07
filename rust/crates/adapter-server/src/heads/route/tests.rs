@@ -466,7 +466,7 @@ fn footprint_exchange_request(command: &'static str, request: Vec<u8>) -> Reques
 async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     use proto::retained_footprint_entry::Outcome;
     use rtdb_cell::grant_roots::GrantRoots;
-    use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_identity::{NodeKey, PublicKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -481,10 +481,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
     roots.replace(&Pool::new("pool"), 1, [("billing".into(), RootDefinition {
         maximum_scope: scoped.clone(),
-        rule: RootRule::Single { key: PublicKey {
-            algorithm: Algorithm::EcdsaP256Sha256,
-            public_key: key.spki()[key.spki().len() - 65..].to_vec(),
-        }},
+        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
     })].into()).await.unwrap();
     let now = (&fixture.heads.pool_watch.get().unwrap().clock).now();
     let mut chain = DueSigner::new(1, &[1; 32]).issue("cell", "pool", *allowed.0.as_bytes(), [7; 32], now).unwrap();
@@ -936,7 +933,7 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
 #[tokio::test(start_paused = true)]
 async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     use rtdb_cell::grant_roots::GrantRoots;
-    use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_identity::{NodeKey, PublicKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -946,10 +943,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let range = Scope::FeedKey { start: b"a".to_vec(), end: b"b".to_vec() };
     let definition = RootDefinition {
         maximum_scope: range.clone(),
-        rule: RootRule::Single { key: PublicKey {
-            algorithm: Algorithm::EcdsaP256Sha256,
-            public_key: key.spki()[key.spki().len() - 65..].to_vec(),
-        }},
+        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
     };
     roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
@@ -1007,7 +1001,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
         AdvanceVector, FeedKeyRange, KeeperId, OwnerCursor, OwnerRoute, ReadResult,
     };
     use rtdb_cell::{grant_roots::GrantRoots, pool_watch::{KeeperWatch, KeeperWatchEntry, KeeperWatchPage}};
-    use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_identity::{NodeKey, PublicKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
     use std::sync::{OnceLock, atomic::{AtomicBool, Ordering}};
 
     struct ReplayOwner {
@@ -1148,10 +1142,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     let range = Scope::FeedKey { start: b"a".to_vec(), end: b"b".to_vec() };
     let definition = RootDefinition {
         maximum_scope: range.clone(),
-        rule: RootRule::Single { key: PublicKey {
-            algorithm: Algorithm::EcdsaP256Sha256,
-            public_key: key.spki()[key.spki().len() - 65..].to_vec(),
-        }},
+        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
     };
     roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
@@ -1851,7 +1842,7 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
     use rtdb_cell::pool_watch::row_feed::{
         RowChangesOutcome, RowDelta, RowFeedReader, RowKeySpace, RowOp, RowSelection, RowSnapshotCursor, RowSnapshotPage,
     };
-    use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_identity::{NodeKey, PublicKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
     use rtdb_log::feed_key::FeedInterval;
     use rtdb_value::id::TableRef;
 
@@ -1898,10 +1889,7 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
     let range = Scope::FeedKey { start: b"a".to_vec(), end: b"z".to_vec() };
     let definition = RootDefinition {
         maximum_scope: range.clone(),
-        rule: RootRule::Single { key: PublicKey {
-            algorithm: Algorithm::EcdsaP256Sha256,
-            public_key: key.spki()[key.spki().len() - 65..].to_vec(),
-        }},
+        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
     };
     roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
@@ -2178,7 +2166,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         retained_footprint_entry::Outcome as FootprintOutcome,
     };
     use rtdb_cell::grant_roots::GrantRoots;
-    use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
+    use rtdb_identity::{NodeKey, PublicKey, capability::{DueSigner, RootDefinition, RootRule, Scope, Signature}};
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -2234,10 +2222,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let pool_scope = Scope::Footprint { scope: Box::new(Scope::Pool) };
     roots.replace(&source_pool, 1, [("billing".into(), RootDefinition {
         maximum_scope: pool_scope.clone(),
-        rule: RootRule::Single { key: PublicKey {
-            algorithm: Algorithm::EcdsaP256Sha256,
-            public_key: key.spki()[key.spki().len() - 65..].to_vec(),
-        }},
+        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap()},
     })].into()).await.unwrap();
     let now = (&fixture.heads.pool_watch.get().unwrap().clock).now();
     let auth = Authenticator::open(

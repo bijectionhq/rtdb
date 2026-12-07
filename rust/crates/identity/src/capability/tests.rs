@@ -6,7 +6,7 @@ const CERT: [u8; 32] = [9; 32];
 fn key(seed: u8) -> Ed25519KeyPair { Ed25519KeyPair::from_seed_unchecked(&[seed; 32]).unwrap() }
 
 fn public(key: &Ed25519KeyPair) -> PublicKey {
-    PublicKey { algorithm: Algorithm::Ed25519, public_key: key.public_key().as_ref().to_vec() }
+    PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref()).unwrap()
 }
 
 fn single(key: &Ed25519KeyPair) -> RootRule { RootRule::Single { key: public(key) } }
@@ -145,8 +145,7 @@ fn operator_replacement_preserves_the_reserved_due_root() {
 
 fn quorum() -> RootRule {
     RootRule::KOfN { k: 4, keys: (1..=5).map(|id| {
-        let PublicKey { algorithm, public_key } = public(&key(id));
-        NamedKey { key_id: id.to_string(), algorithm, public_key }
+        NamedKey { key_id: id.to_string(), key: public(&key(id)) }
     }).collect() }
 }
 
@@ -186,13 +185,12 @@ fn rejects_impossible_thresholds_and_shared_key_material_at_registration() {
 
 #[test]
 fn signs_p256_links_with_der_signatures() {
-    use ring::{rand::SystemRandom, signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair}};
+    use aws_lc_rs::{rand::SystemRandom, signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair}};
     let random = SystemRandom::new();
     let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &random).unwrap();
     let signer = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &random).unwrap();
-    let root = root(RootRule::Single { key: PublicKey {
-        algorithm: Algorithm::EcdsaP256Sha256, public_key: signer.public_key().as_ref().to_vec(),
-    } }, Scope::Pool);
+    let key = PublicKey::from_raw(SignatureAlgorithm::EcdsaP256Sha256, signer.public_key().as_ref()).unwrap();
+    let root = root(RootRule::Single { key }, Scope::Pool);
     let mut chain = chain(vec![link(interval(), 100, None, Some(CERT))]);
     let bytes = chain.signing_bytes(0).unwrap();
     chain.links[0].signatures = vec![Signature { key_id: None, signature: signer.sign(&random, &bytes).unwrap().as_ref().to_vec() }];
@@ -258,4 +256,20 @@ fn a_row_due_ticket_covers_its_exact_address_firing_and_generation() {
         assert!(!forged.verifies(&root, &changed, Timestamp(2)));
     }
     assert!(!ticket.verifies(&root, &claims, Timestamp(1 + DUE_TICKET_MICROS)));
+}
+
+#[test]
+fn root_encoding_retains_its_key_fields_and_refuses_invalid_points() {
+    let signer = key(1);
+    let point = signer.public_key().as_ref();
+    let expected = serde_json::json!({"algorithm": "ed25519", "public_key": point});
+    assert_eq!(serde_json::to_value(public(&signer)).unwrap(), expected);
+    assert_eq!(serde_json::from_value::<PublicKey>(expected).unwrap(), public(&signer));
+
+    let mut invalid_point = vec![0; 65];
+    invalid_point[0] = 4;
+    assert!(serde_json::from_value::<PublicKey>(serde_json::json!({
+        "algorithm": "ecdsa-p256-sha256",
+        "public_key": invalid_point,
+    })).is_err());
 }

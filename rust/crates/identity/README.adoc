@@ -1,4 +1,6 @@
 = rtdb-identity
 
 Issues and verifies node certificate identities.
+Node keys and capability signing keys are admitted as canonical P-256 or Ed25519 SubjectPublicKeyInfo.
+The key digest is SHA-256 of those DER bytes.
 Its band is `base`.
