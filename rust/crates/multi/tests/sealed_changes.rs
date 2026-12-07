@@ -92,7 +92,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
 const PLACE: &[u8] = b"home";
 
 fn table() -> TableName {
-    TableName::new("public", "rows").unwrap()
+    TableName::new("app", "rows").unwrap()
 }
 
 fn define() -> adapter::Op {
