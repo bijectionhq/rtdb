@@ -12,11 +12,12 @@ database ran shards) and meets another stream's frame, a split's `Place` or `Ado
 exactly as a replay opened multiplexed on the same log would. A log whose frames never multiplex (N = 1) never
 switches.
 
-The replay folds a frame's keeper witness into its fold metadata only below the first log position it reads
-multiplexed (`multiplexed_from`), since no writer of shards folds one: an aligned replay that switches at `f` folds the
-witnesses of the frames before `f` (as today's writer did) and none from `f` on, a replay opened multiplexed folds none,
-and at N = 1 every witness folds as today. So the witnesses a follower's replay from a pre-split root folds are those
-of the roots a writer of shards publishes.
+Keeper witnesses are physical facts about the log (0acedd5dd7): a replay under `FoldScope::Home` folds the witness of
+every frame of home's log, from every stream, before and after a split, and one under a shard's scope folds none.
+Home's writer of shards folds the same set (`ShardWriter::fold_witnessed` over the log's `carried_witness`), and a
+root of roots also folds what its group's first frame carries (`pending_witness`), so the fold metadata of every root
+it publishes is the one a replay of the log rebuilds. The `multiplexed_from` mark still records the switch, but no
+longer gates witnesses; the stopgap that gated them (`lsn < from`, 4ad2c4c395) is kept below as an ablation.
 
 Production correspondence (`shells/aligned-switch.json`):
 - `rust/crates/tx/src/replay.rs`: `multiplexes`, `stage_2`, `cross_shard`, `Committed::make_resident` (the switch),
@@ -24,7 +25,9 @@ Production correspondence (`shells/aligned-switch.json`):
   `Committed::read_multiplexed` (`multiplexed_from` at the log's start when opened multiplexed),
   `Committed::read_multiplexed_if_sharded` (a root of roots or an own stream opens multiplexed), `Committed::open`
   (a retained multiplexing frame switches at its position), and `Committed::apply`'s refusal of those records outside a
-  multiplexed log and its witness fold below `multiplexed_from`.
+  multiplexed log and its witness fold under `FoldScope::Home`.
+- `rust/crates/writer/src/multi/shard/writer.rs` (`ShardWriter::fold_witnessed`) and
+  `rust/crates/writer/src/multi/shard/catalog_flush.rs` (`fold_witnessed`, with `pending_witness`).
 - `rust/crates/writer/src/multi/shard/home.rs` (`ships_to_shards`, `TimedGlobals::step`),
   `writer/src/multi/shard/topology.rs` (`global_records`) and `writer/src/multi/shard/writer.rs`
   (`ShardWriter::apply_global`): every shard writer folds `Prepare`, `Stream` and `VersionLease` at their versions.
@@ -194,11 +197,13 @@ theorem an_aligned_replay_turns_multiplexed_at_a_split (o : Nat) (pre post : Lis
       rfl
   exact an_aligned_replay_turns_multiplexed_at_the_first_multiplexed_frame o pre post f quiet switch alignedPrefix
 
-/-! ## Witnesses
+/-! ## The superseded `multiplexed_from` witness gate (ablation)
 
-`multiplexed_from` is `none` while the replay reads aligned and is set once, to the switching frame's position by
+The stopgap of 4ad2c4c395, kept as the ablation of the whole-log law below: `multiplexed_from` is `none` while the replay reads aligned and is set once, to the switching frame's position by
 `begin_multiplexed` or to the log's start by `read_multiplexed` on opening; a frame's witness (`witnessed`) folds into
 the fold metadata iff `multiplexed_from` is `none` or above its position. -/
+
+namespace Stopgap
 
 structure Witnesses where
   multiplexedFrom : Option Nat
@@ -294,6 +299,101 @@ theorem at_one_shard_every_witness_folds (witnessed : Frame → Bool) (frames : 
   rw [List.nil_append] at h
   exact h
 
+end Stopgap
+
+/-! ## The whole-log witness law
+
+A frame's keeper witness is its lower bound `lo f`, if it carries one; the fold metadata keeps the highest folded
+(`witnessed_lo`, which never falls). -/
+
+/-- The higher of two lower bounds, either absent. -/
+def joinLo : Option Nat → Option Nat → Option Nat
+  | none, b => b
+  | some a, none => some a
+  | some a, some b => some (max a b)
+
+theorem joinLo_none_left (b : Option Nat) : joinLo none b = b := rfl
+
+theorem joinLo_assoc (a b c : Option Nat) : joinLo (joinLo a b) c = joinLo a (joinLo b c) := by
+  cases a <;> cases b <;> cases c <;> simp [joinLo, Nat.max_assoc]
+
+theorem joinLo_idem (a : Option Nat) : joinLo a a = a := by
+  cases a <;> simp [joinLo]
+
+/-- Folding one frame's witness: `FoldMetaEffect::Witnessed`. -/
+def loStep (lo : Frame → Option Nat) (m : Option Nat) (f : Frame) : Option Nat := joinLo m (lo f)
+
+/-- `HomeLog::carried_witness`: the newest lower bound any appended frame carries. -/
+def carried (lo : Frame → Option Nat) (frames : List Frame) : Option Nat := frames.foldl (loStep lo) none
+
+theorem fold_lo_from (lo : Frame → Option Nat) (l : List Frame) :
+    ∀ m, l.foldl (loStep lo) m = joinLo m (l.foldl (loStep lo) none) := by
+  induction l with
+  | nil => intro m; cases m <;> rfl
+  | cons f rest ih =>
+    intro m
+    simp only [List.foldl_cons]
+    rw [ih (loStep lo m f), ih (loStep lo none f)]
+    simp only [loStep, joinLo_none_left, joinLo_assoc]
+
+inductive Scope where
+  | home
+  | shard (n : Nat)
+
+/-- A replay's witness fold: under `FoldScope::Home` every frame's, under a shard's scope none. -/
+def replayLo (lo : Frame → Option Nat) : Scope → Option Nat → List Frame → Option Nat
+  | .home, m, frames => frames.foldl (loStep lo) m
+  | .shard _, m, _ => m
+
+/-- `ShardWriter::fold_witnessed`: home's writer folds what home's log carries; a writer of another shard folds none. -/
+def writerLo (lo : Frame → Option Nat) (isHome : Bool) (m : Option Nat) (frames : List Frame) : Option Nat :=
+  if isHome then joinLo m (carried lo frames) else m
+
+/-- A replay of home's log folds the witness of every frame of it, from every stream, before and after a split. -/
+theorem the_home_scope_folds_every_frame_s_witness (lo : Frame → Option Nat) (m : Option Nat) (frames : List Frame) :
+    replayLo lo .home m frames = joinLo m (carried lo frames) :=
+  fold_lo_from lo frames m
+
+/-- A replay in a shard's scope folds none. -/
+theorem a_shard_scope_folds_no_witness (lo : Frame → Option Nat) (n : Nat) (m : Option Nat) (frames : List Frame) :
+    replayLo lo (.shard n) m frames = m :=
+  rfl
+
+/-- Writer/replay parity: home's writer and a home-scope replay fold the same witnesses into the same fold metadata, and
+a writer of another shard and its replay both fold none. -/
+theorem the_writer_and_its_replay_fold_the_same_witnesses (lo : Frame → Option Nat) (n : Nat) (m : Option Nat)
+    (frames : List Frame) :
+    writerLo lo true m frames = replayLo lo .home m frames ∧ writerLo lo false m frames = replayLo lo (.shard n) m frames := by
+  refine ⟨?_, rfl⟩
+  show joinLo m (carried lo frames) = replayLo lo .home m frames
+  exact (the_home_scope_folds_every_frame_s_witness lo m frames).symm
+
+/-- The writer folds at each attempt and flush what the log carries then: folding an earlier carried bound first changes
+nothing, since the later one covers it. -/
+theorem folding_an_earlier_carried_bound_first_changes_nothing (lo : Frame → Option Nat) (m : Option Nat)
+    (early late : List Frame) :
+    joinLo (joinLo m (carried lo early)) (carried lo (early ++ late)) = joinLo m (carried lo (early ++ late)) := by
+  unfold carried
+  rw [List.foldl_append, fold_lo_from lo late (early.foldl (loStep lo) none)]
+  rw [joinLo_assoc, ← joinLo_assoc (early.foldl (loStep lo) none), joinLo_idem]
+
+/-- A root of roots folds what home's log carries and what its group's first frame `g` carries (`pending_witness`): the
+state a replay of the log holds after `g`. -/
+def writerRootLo (lo : Frame → Option Nat) (m : Option Nat) (frames : List Frame) (g : Frame) : Option Nat :=
+  joinLo m (joinLo (carried lo frames) (lo g))
+
+theorem the_root_of_roots_names_the_replay_s_witnesses (lo : Frame → Option Nat) (m : Option Nat) (frames : List Frame)
+    (g : Frame) : writerRootLo lo m frames g = replayLo lo .home m (frames ++ [g]) := by
+  show joinLo m (joinLo (carried lo frames) (lo g)) = (frames ++ [g]).foldl (loStep lo) m
+  unfold carried
+  rw [List.foldl_append, fold_lo_from lo frames m]
+  simp only [List.foldl_cons, List.foldl_nil, loStep, joinLo_assoc]
+
+/-- At N = 1 the replay's scope is home and every witness folds, as before. -/
+theorem at_one_shard_every_witness_folds_as_before (lo : Frame → Option Nat) (frames : List Frame) :
+    replayLo lo .home none frames = carried lo frames :=
+  rfl
+
 /-! ## Controls -/
 
 namespace Controls
@@ -342,39 +442,35 @@ theorem a_replay_blind_to_the_split_stays_aligned_past_a_place :
       (replay 2 (opened false) [plainFrame, place]).multiplexed = true := by
   constructor <;> rfl
 
+open Stopgap
+
 def everyWitness (f : Frame) : Bool := true
 
-/-- Mutation: fold every witness whatever `multiplexed_from` says. -/
-def wstepFoldingEvery (witnessed : Frame → Bool) (s : Witnesses) (f : Frame) : Witnesses :=
-  { multiplexedFrom := switchedAt s f, folded := if witnessed f then s.folded ++ [f.lsn] else s.folded }
+def loOf (f : Frame) : Option Nat := some f.lsn
 
-def markFromStart (s : Witnesses) (f : Frame) : Option Nat :=
-  match s.multiplexedFrom with
-  | some m => some m
-  | none => if multiplexes f then some 0 else none
-
-/-- Mutation: `begin_multiplexed` sets `multiplexed_from` to the replay's start. -/
-def wstepFromStart (witnessed : Frame → Bool) (s : Witnesses) (f : Frame) : Witnesses :=
-  { multiplexedFrom := markFromStart s f,
-    folded := if witnessed f && foldsWitness (markFromStart s f) f.lsn then s.folded ++ [f.lsn] else s.folded }
-
-theorem folding_every_witness_folds_one_past_the_split :
-    ([plainFrame, place, later].foldl (wstepFoldingEvery everyWitness) ⟨none, []⟩).folded = [5, 6, 7] ∧
-      ([plainFrame, place, later].foldl (wstep everyWitness) ⟨none, []⟩).folded = [5] := by
+/-- Ablation: the `lsn < from` stopgap folds only the witnesses below the split, while home's writer of shards folds
+every frame's, so the replay's fold metadata falls behind the root's. -/
+theorem the_lsn_below_from_stopgap_drops_home_s_witnesses_past_a_split :
+    ([plainFrame, place, later].foldl (wstep everyWitness) ⟨none, []⟩).folded = [5] ∧
+      replayLo loOf .home none [plainFrame, place, later] = some 7 ∧
+      writerLo loOf true none [plainFrame, place, later] = some 7 := by
   decide
 
-theorem a_switch_marked_at_the_start_drops_the_witnesses_below_it :
-    ([plainFrame, place, later].foldl (wstepFromStart everyWitness) ⟨none, []⟩).folded = [] ∧
-      ([plainFrame, place, later].foldl (wstep everyWitness) ⟨none, []⟩).folded = [5] := by
+/-- Ablation: a replay that folds witnesses in a shard's scope disagrees with that shard's writer, which folds none. -/
+def replayLoInEveryScope (lo : Frame → Option Nat) (scope : Scope) (m : Option Nat) (frames : List Frame) :
+    Option Nat :=
+  frames.foldl (loStep lo) m
+
+theorem a_shard_scope_fold_disagrees_with_its_writer :
+    replayLoInEveryScope loOf (.shard 1) none [plainFrame, later] = some 7 ∧
+      writerLo loOf false none [plainFrame, later] = none ∧ replayLo loOf (.shard 1) none [plainFrame, later] = none := by
   decide
 
-/-- Mutation: `read_multiplexed` leaves `multiplexed_from` at `none`, so a replay opened multiplexed folds every
-witness. -/
-theorem a_replay_opened_multiplexed_without_a_mark_folds_every_witness :
-    ([plainFrame, place, later].foldl (wstep everyWitness) ⟨none, []⟩).folded ≠
-        ([plainFrame, place, later].foldl (wstep everyWitness) ⟨some 0, []⟩).folded ∧
-      ([plainFrame, later].foldl (wstep everyWitness) ⟨none, []⟩).folded = [5, 7] ∧
-      ([plainFrame, later].foldl (wstep everyWitness) ⟨some 0, []⟩).folded = [] := by
+/-- Ablation: a root of roots without `pending_witness` names less than the replay holds after its group's first frame. -/
+theorem a_root_without_the_pending_witness_falls_behind_the_replay :
+    joinLo none (carried loOf [plainFrame, place]) = some 6 ∧
+      replayLo loOf .home none ([plainFrame, place] ++ [later]) = some 7 ∧
+      writerRootLo loOf none [plainFrame, place] later = some 7 := by
   decide
 
 end Controls

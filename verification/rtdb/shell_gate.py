@@ -695,6 +695,11 @@ class ShellTests(unittest.TestCase):
             ("home's writer of shards folds every frame's witness after a split, as its replay of home's log does",
              "        self.pipeline.fold_control(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed { lo })\n",
              "        let _ = lo;\n        Ok(())\n"),
+            ("home's writer of shards folds every frame's witness after a split, as its replay of home's log does",
+             "        if self.shard != ShardId::HOME {\n            return Ok(());\n        }\n        let Some(lo) = self.port.carried_witness()",
+             "        let Some(lo) = self.port.carried_witness()"),
+            ("a root of roots folds the witnesses home's log carries and those its group's first frame carries",
+             "home.carried_witness().max(home.pending_witness())", "home.carried_witness()"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

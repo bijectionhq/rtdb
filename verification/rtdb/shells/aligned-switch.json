@@ -40,6 +40,14 @@
         "every shard writer folds Prepare, Stream and VersionLease at their versions": "Record::Shard\\(stage_2\\s*@\\s*\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::VersionLease\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*self\\.pipeline\\.fold_control\\(rtdb_tx::replay::stage_2_effect\\(stage_2,\\s*global\\.version\\)\\?\\)\\?;",
         "home's writer of shards folds every frame's witness after a split, as its replay of home's log does": "pub\\(crate\\)\\s*fn\\s*fold_witnessed\\(&mut\\s*self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s*Some\\(lo\\)\\s*=\\s*self\\.port\\.carried_witness\\(\\)\\s*else\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\)\\s*\\};\\s*if\\s*self\\.pipeline\\.meta\\(\\)\\.witnessed_lo\\(\\)\\.is_some_and\\(\\|folded\\|\\s*folded\\s*>=\\s*lo\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.pipeline\\.fold_control\\(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed\\s*\\{\\s*lo\\s*\\}\\)\\s*\\}[\\s\\S]*?self\\.settle\\(\\)\\.await\\?;\\s*self\\.fold_witnessed\\(\\)\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+      ],
+      "require": {
+        "a root of roots folds the witnesses home's log carries and those its group's first frame carries": "fn\\s+fold_witnessed\\(home:\\s*&Home,\\s*head:\\s*HeadState\\)\\s*->\\s*Result<HeadState>\\s*\\{\\s*let\\s+lo\\s*=\\s*home\\.carried_witness\\(\\)\\.max\\(home\\.pending_witness\\(\\)\\);\\s*match\\s+lo\\s*\\{\\s*Some\\(lo\\)\\s+if\\s+head\\.meta\\.witnessed_lo\\(\\)\\.is_none_or\\(\\|folded\\|\\s*folded\\s*<\\s*lo\\)\\s*=>\\s*\\{\\s*let\\s+meta\\s*=\\s*head\\.meta\\.apply\\(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed\\s*\\{\\s*lo\\s*\\}\\)\\?;"
+      }
     }
   ]
 }
