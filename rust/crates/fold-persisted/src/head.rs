@@ -873,7 +873,7 @@ mod tests {
         let page = rtdb_format::data::copy_event_batch_with_recency(&events, Some(put), None, false).unwrap();
         let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::lineage_keys().stats_seed()).sketching();
         metadata.write_leaf(&page).unwrap();
-        let bytes = metadata.finish().unwrap().0.write().unwrap();
+        let bytes = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap().0.write().unwrap();
         let (data, meta) = (allocated(20), allocated(21));
         let key = rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(meta).unwrap()).unwrap();
         let digest: [u8; 32] = sha2::Sha256::digest(&bytes).into();

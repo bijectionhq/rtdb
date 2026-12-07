@@ -1886,7 +1886,7 @@ mod tests {
         writer.finish().unwrap();
         let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed()).sketching();
         metadata.write_leaf(&expected).unwrap();
-        let (metadata, _) = metadata.finish().unwrap();
+        let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
 
         let output = layout::normalize(&spill, &config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).unwrap();
         assert_eq!(decoded_compaction_pages(std::fs::read(output.data.path()).unwrap().into()),
@@ -1956,7 +1956,7 @@ mod tests {
                 writer.write_event_page(&batch, &memory).unwrap();
             }
             if name == "split" { metadata.write_iid_branch([Some(leaves[0]), None, Some(leaves[1]), None]).unwrap(); }
-            let (metadata, _) = metadata.finish().unwrap();
+            let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
             writer.finish().unwrap();
 
             let output = layout::normalize(&spill, &config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).unwrap();

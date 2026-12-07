@@ -10,7 +10,6 @@ use crate::directory::RegisterObjects;
 use crate::{Condition, PutOutcome, Tag};
 
 
-pub mod masking_mark;
 pub mod placed_reclaim;
 pub mod fork_staging;
 pub mod named;
@@ -127,10 +126,6 @@ impl Registers {
 
     pub fn named_records(&self) -> named::NamedRegisters<'_> {
         named::NamedRegisters { store: &self.store }
-    }
-
-    pub fn masking_marks(&self) -> masking_mark::MaskingMarkRegisters<'_> {
-        masking_mark::MaskingMarkRegisters { store: &self.store }
     }
 
     pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {

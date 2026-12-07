@@ -11,7 +11,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_store::directory::{Db, Registers};
-use rtdb_store::directory::registers::masking_mark::MaskingMark;
+pub use super::masking_mark::MaskingMark;
+use super::masking_mark::MaskingMarkRegisters;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
 use rtdb_columnar::page_layout::ObjectForm;
@@ -241,12 +242,11 @@ impl MaskingMarks {
 
     /// `db`'s mark; a database whose mark was never written reads as having masked nothing.
     pub async fn read(&self, db: Uuid) -> Result<MaskingMark> {
-
-        Ok(self.registers.masking_marks().masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
+        Ok(MaskingMarkRegisters::new(self.registers.objects()).masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
     }
 
     pub async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
-        self.registers.masking_marks().advance_masking_mark(&self.domain, Db(db), to).await
+        MaskingMarkRegisters::new(self.registers.objects()).advance_masking_mark(&self.domain, Db(db), to).await
     }
 
     pub async fn repair_revocations(&self, store: &dyn ObjectStore, db: Uuid) -> Result<()> {

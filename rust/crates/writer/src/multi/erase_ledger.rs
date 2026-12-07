@@ -6,13 +6,12 @@ use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::exact_mirror::ExactMasking;
-use rtdb_fold_persisted::ledger::erase_ledger::{self, MaskingMarks, RevocationMark};
+use rtdb_fold_persisted::ledger::erase_ledger::{self, MaskingMark, MaskingMarks, RevocationMark};
 use rtdb_reclaim::erase::{
     arm::{LedgerEntry, ledger_entry},
     receipt::open_deadline,
 };
 use rtdb_unit_store::ObjectStore;
-use rtdb_store::directory::registers::masking_mark::MaskingMark;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 

@@ -360,7 +360,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
             operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(1))])), recency: None }];
         let data = build_event_batch(&rows, Some(StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))])), None).unwrap();
         let mut metadata = MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed()); metadata.write_leaf(&data).unwrap();
-        let (metadata, _) = metadata.finish().unwrap();
+        let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let data = Bytes::from(write_file(&data.schema(), &[data]).unwrap());
         let metadata = Bytes::from(metadata.write().unwrap());
         let file = publication::File { data: Some(stored_object(input_name(1), &data)),

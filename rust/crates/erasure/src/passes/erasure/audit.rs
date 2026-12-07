@@ -170,7 +170,7 @@ impl<'a> ContentAudit<'a> {
 /// bounds finer than `rtdb_format::catalog_time`'s grain. Derived records carry opaque receipts with no values (K-34).
 fn value_bearing(file: &publication::File) -> bool {
     let temporal = file.summary.as_ref().and_then(|summary| summary.metadata.as_ref()).and_then(|metadata| metadata.temporal_metadata.as_ref());
-    temporal.is_some_and(|temporal| !rtdb_format::catalog_time::is_coarsened(temporal))
+    temporal.is_some_and(|temporal| !rtdb_format::catalog_time::is_coarsened(temporal, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS))
 }
 
 pub(crate) struct ErasureAudit<'a> {

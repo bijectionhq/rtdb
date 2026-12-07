@@ -242,7 +242,7 @@ pub(crate) async fn write_l0(
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     let iids = metadata.iid_prefixes();
     let custody = metadata.custody();
-    let (metadata_file, mut summary) = metadata.finish()?;
+    let (metadata_file, mut summary) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
     let metadata_name = names.next();
     let metadata = store
@@ -263,7 +263,7 @@ pub(crate) async fn write_l0(
         max_valid_to: Some(last_valid_to.0),
         min_system_from: Some(first_system_from.0),
         max_system_from: Some(last_system_from.0),
-    }));
+    }, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
     Ok(publication::File {
         data: Some(physical(data_name, data)),
         metadata: Some(physical(metadata_name, metadata)),

@@ -1,8 +1,9 @@
 use std::{collections::BTreeSet, sync::Arc};
 
+use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
 use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_store::{Condition, ObjectStore};
-use rtdb_store::directory::registers::{masking_mark::MaskingMark, named::{ForkDisposition, ForkName, NamedRecord}, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
+use rtdb_store::directory::registers::{named::{ForkDisposition, ForkName, NamedRecord}, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
 use rtdb_testkit::{TestHostClock, log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DomainStorage, WriterHandle};
@@ -57,7 +58,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     lineage::open_edge(storage.store().as_ref(), db.0, child, 0, None).await.unwrap();
     registers.control_records().claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
     shared.named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
-    shared.masking_marks().advance_masking_mark(&domain, db, MaskingMark { erase: Some(1), revocation: None }).await.unwrap();
+    MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, MaskingMark { erase: Some(1), revocation: None }).await.unwrap();
     shared.parked_seals().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
     shared.quarantines().record(&cell, db, &quarantine).await.unwrap();
     shared.quarantines().record(&cell, neighbour, &quarantine).await.unwrap();

@@ -61,7 +61,7 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
         let data = write_file(page.schema_ref(), std::slice::from_ref(&page))?;
         let mut builder = MetadataBuilder::new(false, false, rtdb_testkit::keys::stats_seed());
         builder.write_leaf(&page)?;
-        let (metadata, summary) = builder.finish()?;
+        let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
         store
             .put(
                 &ObjectKey::new(slug.metadata_key(&trie))?,

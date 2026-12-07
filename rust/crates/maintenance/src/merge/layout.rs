@@ -308,7 +308,7 @@ fn normalize_to_files(input: &MergeOutput, memory: &Arc<MemoryBudget>, seed: Sta
     let _metadata_serialization = memory.reserve(serialization)?;
     let iids = output.metadata.iid_prefixes();
     let custody = output.metadata.custody();
-    let (metadata, details) = output.metadata.finish()?;
+    let (metadata, details) = output.metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
     let summary = rtdb_format::log::proto::publication::Summary { metadata: Some(details), ..Default::default() }
         .with_iid_prefixes(iids).with_custody(&custody);
     let sink = input.spill.create().map_err(crate::invalid)?;

@@ -354,7 +354,7 @@ mod tests {
         let mut builder = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed()).sketching();
         let leaves: Vec<usize> = pages.iter().map(|page| builder.write_leaf(page).unwrap()).collect();
         builder.write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), None]).unwrap();
-        builder.finish().unwrap().0
+        builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap().0
     }
 
     #[test]

@@ -249,12 +249,14 @@ pub(crate) fn encode_tree_stats(sections: &[Section], locator: String) -> Result
 /// bounds and births and deaths are widened to `rtdb_format::catalog_time`'s grain, so it reveals neither a version's
 /// lifespan class nor a valid time finer than the grain. The file's own sections stay exact.
 fn catalog_sections(sections: &[Section]) -> Vec<Section> {
+    use rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS;
     use rtdb_format::catalog_time::{ceil, floor};
     let Some((first, rest)) = sections.split_first() else { return Vec::new() };
     let mut all = *first;
     for section in rest { all.widen(section); }
-    vec![Section { class: LIFESPAN_WEEKS.len() as u8, valid_from: floor(all.valid_from), valid_to: ceil(all.valid_to),
-        birth: floor(all.birth), death: ceil(all.death), ..all }]
+    vec![Section { class: LIFESPAN_WEEKS.len() as u8, valid_from: floor(all.valid_from, VALID_TIME_GRAIN_MICROS),
+        valid_to: ceil(all.valid_to, VALID_TIME_GRAIN_MICROS),
+        birth: floor(all.birth, VALID_TIME_GRAIN_MICROS), death: ceil(all.death, VALID_TIME_GRAIN_MICROS), ..all }]
 }
 
 fn encode_sections_with(sections: &[Section], metadata: std::collections::HashMap<String, String>) -> Result<Vec<u8>> {
@@ -292,11 +294,13 @@ impl<'a> CatalogStatsReader<'a> {
 /// lifespan sections finer than one section held to `rtdb_format::catalog_time`'s grain.
 /// An erase's audit fails while a reachable record of an erased table carries one.
 pub(crate) fn record_reveals_values(record: &rtdb_format::log::proto::ArtefactRecord) -> bool {
+    use rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS;
     use rtdb_format::catalog_time::is_coarse;
     let stats = record.stats.as_deref().and_then(CatalogStatsReader::open);
     let locator = stats.as_ref().and_then(|reader| reader.0.schema().metadata().get(ROOT_LOCATOR).cloned());
     let fine = stats.and_then(CatalogStatsReader::sections).is_some_and(|sections| sections.len() > 1
-        || sections.iter().any(|section| ![section.valid_from, section.valid_to, section.birth, section.death].into_iter().all(is_coarse)));
+        || sections.iter().any(|section| ![section.valid_from, section.valid_to, section.birth, section.death].into_iter()
+            .all(|micros| is_coarse(micros, VALID_TIME_GRAIN_MICROS))));
     let run = (record.kind() == rtdb_format::search_manifest::RECORD_KIND)
         .then(|| rtdb_format::log::proto::SearchRunChange::from_artefact(record).ok()).flatten()
         .and_then(|change| change.run).and_then(|run| run.locator);
@@ -1568,7 +1572,8 @@ mod tests {
         assert!(!open.meets(at(1000 * day, 1000 * day)), "the ceiling ends every version");
         let recorded = decode_sections(&encode_sections(&sections).unwrap()).unwrap();
         assert_eq!(recorded.len(), 1, "a record's stats carry no lifespan class");
-        assert!([recorded[0].valid_from, recorded[0].valid_to, recorded[0].birth, recorded[0].death].into_iter().all(rtdb_format::catalog_time::is_coarse));
+        assert!([recorded[0].valid_from, recorded[0].valid_to, recorded[0].birth, recorded[0].death].into_iter()
+            .all(|micros| rtdb_format::catalog_time::is_coarse(micros, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)));
         assert!(sections.iter().all(|section| recorded[0].valid_from <= section.valid_from && section.valid_to <= recorded[0].valid_to
             && recorded[0].birth <= section.birth && section.death <= recorded[0].death), "the record's section bounds every one of the file's");
         assert_eq!(decode_sections(&[1, 2, 3]), None);

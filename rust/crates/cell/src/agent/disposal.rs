@@ -93,7 +93,7 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     let shared = registers.shared();
     shared.parked_seals().forget(cell, db).await?;
     registers.control_records().forget_census_fence(cell, db).await?;
-    shared.masking_marks().forget(domain.as_str(), db).await?;
+    rtdb_fold_persisted::ledger::masking_mark::MaskingMarkRegisters::new(shared.objects()).forget(domain.as_str(), db).await?;
     shared.suspensions().forget(cell, db).await?;
     shared.quarantines().forget(cell, db).await?;
     shared.terminals().forget_seal(cell, db).await?;
@@ -177,7 +177,8 @@ fn disposal_retry_uses_the_collection_outcome() {
 #[tokio::test]
 async fn completed_storage_disposal_retires_timers_and_marks() {
     use crate::registers::due::DueMarker;
-    use rtdb_store::directory::registers::{masking_mark::MaskingMark, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
+    use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
+    use rtdb_store::directory::registers::{parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
     use rtdb_testkit::memory_store::MemoryStore;
 
     let registers = Registers::new(Arc::new(MemoryStore::default()));
@@ -188,7 +189,7 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     let other = Db(uuid::Uuid::from_u128(2));
     let token = uuid::Uuid::from_u128(3);
     let parks = registers.shared().parked_seals();
-    let marks = registers.shared().masking_marks();
+    let marks = MaskingMarkRegisters::new(registers.shared().objects());
     let suspensions = registers.shared().suspensions();
     let quarantines = registers.shared().quarantines();
     let objects = registers.shared().objects();

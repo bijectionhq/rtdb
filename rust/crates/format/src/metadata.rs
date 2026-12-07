@@ -466,9 +466,12 @@ impl MetadataBuilder {
     /// The custody groups every leaf written so far holds rows of: what the file's summary records.
     pub fn custody(&self) -> crate::CustodyIndex { self.custody.clone() }
 
-    pub fn finish(self) -> Result<(MetadataFile, crate::log::proto::TrieMetadata)> {
+    pub fn finish(self, valid_time_grain_micros: i64) -> Result<(MetadataFile, crate::log::proto::TrieMetadata)> {
+        if valid_time_grain_micros <= 0 {
+            return Err(invalid("Valid-time grain must be positive"));
+        }
         let metadata = crate::log::proto::TrieMetadata {
-            temporal_metadata: (self.row_count > 0).then(|| crate::catalog_time::coarsened(self.temporal)), row_count: Some(self.row_count),
+            temporal_metadata: (self.row_count > 0).then(|| crate::catalog_time::coarsened(self.temporal, valid_time_grain_micros)), row_count: Some(self.row_count),
         };
         let file = MetadataFile::from_nodes(self.nodes, self.recency_branches)?;
         let file = match &self.sketches {
@@ -1439,7 +1442,7 @@ mod metadata_wave_tests {
                 let first = file.write_iid_branch([Some(1), Some(2), Some(3), Some(4)]).unwrap();
                 let branch = file.write_iid_branch([Some(first), None, Some(5), None]).unwrap();
                 if recency { file.write_recency_branch(vec![(Timestamp(100), branch), (Timestamp::MAX, 0)]).unwrap(); }
-                let (file, _) = file.finish().unwrap();
+                let (file, _) = file.finish(35 * 86_400_000_000).unwrap();
                 let old_nodes = file.nodes.iter().map(|node| match node {
                     MetadataNode::Leaf { data_page_index, columns } => MetadataNode::Leaf {
                         data_page_index: *data_page_index, columns: LeafColumns::new(columns.values().unwrap().into_owned()),

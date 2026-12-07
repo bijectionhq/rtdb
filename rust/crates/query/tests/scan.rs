@@ -721,7 +721,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, b
         let batch = build_event_batch(&events, Some(live.column_types().clone()), None).unwrap();
         let mut metadata = MetadataBuilder::new(false, blooms, seed);
         metadata.write_leaf(&batch).unwrap();
-        let (metadata, statistics) = metadata.finish().unwrap();
+        let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let bytes = write_file(batch.schema().as_ref(), &[batch]).unwrap();
         let slug = &catalog.entry(table).unwrap().slug;
         let size = bytes.len() as i64;

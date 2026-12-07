@@ -127,7 +127,7 @@ fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
     let leaves = (0..64).map(|_| builder.write_leaf_reserved(&page, &memory).unwrap().1).collect::<Vec<_>>();
     assert!(memory.used_bytes() < 8 << 20);
     let serialization = memory.reserve(builder.serialization_bound().unwrap()).unwrap();
-    let (metadata, summary) = builder.finish().unwrap();
+    let (metadata, summary) = builder.finish(35 * 86_400_000_000).unwrap();
     let bytes = metadata.write().unwrap();
     assert_eq!(summary.row_count, Some(65_536));
     assert_eq!(MetadataFile::read(bytes.into()).unwrap().nodes().len(), 64);
@@ -151,7 +151,8 @@ fn metadata_builder_rebases_nested_column_indices_across_data_pages() {
     let first = writer.write_leaf(&batch).unwrap();
     let second = writer.write_leaf(&batch).unwrap();
     writer.write_iid_branch([Some(first), None, None, Some(second)]).unwrap();
-    let (file, summary) = writer.finish().unwrap();
+    let grain = 35 * 86_400_000_000;
+    let (file, summary) = writer.finish(grain).unwrap();
     let MetadataNode::Leaf { columns: first_columns, .. } = &file.nodes()[first] else { panic!("First node must be a leaf") };
     let MetadataNode::Leaf { columns: second_columns, .. } = &file.nodes()[second] else { panic!("Second node must be a leaf") };
     let nested = |columns: &[Value]| columns.iter().find(|column| column.field("col-name") == Some(&Value::Utf8("nested".into()))).unwrap().field("struct").unwrap().clone();
@@ -160,7 +161,7 @@ fn metadata_builder_rebases_nested_column_indices_across_data_pages() {
     assert_eq!(summary.row_count, Some(2));
     let temporal = summary.temporal_metadata.unwrap();
     assert_eq!(temporal.min_valid_from, Some(0));
-    assert_eq!(temporal.max_valid_to, Some(rtdb_format::catalog_time::VALID_TIME_GRAIN_MICROS), "a catalog holds valid times to its grain");
+    assert_eq!(temporal.max_valid_to, Some(grain), "a catalog holds valid times to its grain");
     assert_eq!(MetadataFile::read(Arc::from(file.write().unwrap())).unwrap().leaves(), [(vec![0], 0), (vec![3], 1)]);
 }
 
@@ -170,12 +171,12 @@ fn a_sliced_pages_temporal_bounds_are_those_of_its_own_rows() {
     use rtdb_format::metadata::MetadataBuilder;
     use rtdb_value::{id::Iid, time::Interval};
 
-    let grain = rtdb_format::catalog_time::VALID_TIME_GRAIN_MICROS;
+    let grain = 35 * 86_400_000_000;
     let event = |n: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n as u8; 16]), system_from: Timestamp(10 * n), valid_time: Interval::from_micros(n * grain, 100 * n * grain).unwrap(), operation: StoredOperation::Delete, recency: None };
     let batch = build_event_batch(&[event(1), event(2), event(3), event(4)], None, None).unwrap().slice(1, 2);
     let mut writer = MetadataBuilder::new(false, false, rtdb_testkit::keys::stats_seed());
     writer.write_leaf(&batch).unwrap();
-    let temporal = writer.finish().unwrap().1.temporal_metadata.unwrap();
+    let temporal = writer.finish(grain).unwrap().1.temporal_metadata.unwrap();
     assert_eq!((temporal.min_valid_from, temporal.max_valid_from, temporal.min_valid_to, temporal.max_valid_to),
         (Some(2 * grain), Some(3 * grain), Some(200 * grain), Some(300 * grain)));
     assert_eq!((temporal.min_system_from, temporal.max_system_from), (Some(20), Some(30)));
@@ -201,7 +202,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
         let fields = BTreeMap::from([("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("sku".into(), LogicalType::Scalar(ScalarType::Utf8))]);
         builder.write_leaf(&build_event_batch(&events, Some(fields.into()), None).unwrap()).unwrap();
     }
-    let (metadata, _) = builder.finish().unwrap();
+    let (metadata, _) = builder.finish(35 * 86_400_000_000).unwrap();
     for node in metadata.nodes() { if let MetadataNode::Leaf { columns, .. } = node { written.push(columns.values().unwrap().into_owned()); } }
     let bytes = metadata.write().unwrap();
     let mut cursor = std::io::Cursor::new(bytes.clone());
@@ -243,7 +244,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
     let first = metadata.write_leaf(&batch).unwrap();
     let second = metadata.write_leaf(&batch).unwrap();
     metadata.write_recency_branch(vec![(Timestamp(100), first), (Timestamp::MAX, second)]).unwrap();
-    let metadata = metadata.finish().unwrap().0;
+    let metadata = metadata.finish(35 * 86_400_000_000).unwrap().0;
     let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
     let (index, published) = metadata.write_run_index(&directory, Vec::new()).unwrap();
     let prefix = &index[..published.prefix_length as usize];
@@ -283,7 +284,7 @@ fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
         let data = write_file(&batch.schema(), &[batch.clone()]).unwrap();
         let mut metadata = MetadataBuilder::new(true, true, rtdb_testkit::keys::stats_seed());
         metadata.write_leaf(&batch).unwrap();
-        let metadata = metadata.finish().unwrap().0;
+        let metadata = metadata.finish(35 * 86_400_000_000).unwrap().0;
         let directory = PageDirectory::capture_bytes(&data, &MemoryBudget::new(16 << 20)).unwrap();
         let (index, published) = metadata.write_run_index(&directory, Vec::new()).unwrap();
         (index, rtdb_format::log::proto::RunIndex::from(published))
@@ -315,7 +316,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     let one = metadata.write_leaf(&first).unwrap();
     let two = metadata.write_leaf(&second).unwrap();
     metadata.write_recency_branch(vec![(Timestamp(100), one), (Timestamp::MAX, two)]).unwrap();
-    let metadata = metadata.finish().unwrap().0;
+    let metadata = metadata.finish(35 * 86_400_000_000).unwrap().0;
     let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
     let (index, published) = metadata.write_run_index(&directory, Vec::new()).unwrap();
     let length = index.len() as u64;
@@ -330,10 +331,10 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
 
     let mut flushed = MetadataBuilder::new(true, true, seed);
     flushed.write_leaf(&first).unwrap();
-    assert_eq!(flushed.finish().unwrap().0.column_sketches().unwrap(), None, "a builder not asked to sketch, as a flush's, carries none");
+    assert_eq!(flushed.finish(35 * 86_400_000_000).unwrap().0.column_sketches().unwrap(), None, "a builder not asked to sketch, as a flush's, carries none");
 
     let prepared = PreparedLeafMetadata::new(&copy_event_batch_with_recency(&[put(1, 10)], None, None, false).unwrap(), &memory, seed).unwrap();
     let mut unseen = MetadataBuilder::new(false, false, seed).sketching();
     unseen.write_prepared_leaf(&prepared, &memory).unwrap();
-    assert_eq!(unseen.finish().unwrap().0.column_sketches().unwrap(), None, "a page the builder never saw leaves the file without sketches");
+    assert_eq!(unseen.finish(35 * 86_400_000_000).unwrap().0.column_sketches().unwrap(), None, "a page the builder never saw leaves the file without sketches");
 }

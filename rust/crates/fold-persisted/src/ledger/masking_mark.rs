@@ -1,10 +1,11 @@
-//! Masking marks track acknowledged erase and revocation positions.
+//! Masking marks track acknowledged erase and revocation positions per database.
 
+use rtdb_store::directory::{
+    Db, RegisterObjects, Tagged,
+    registers::{cas, component, read},
+};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
-
-use super::{Db, Tagged, cas, component, read};
-use crate::directory::RegisterObjects;
 
 /// `masking-mark/<domain>/<db>`: the newest position of each of a database's erase ledgers, which a descendant reads
 /// in place of listing them. Its writer advances it before acknowledging the erase or revocation at that position, so
@@ -28,11 +29,16 @@ impl MaskingMark {
     }
 }
 
+/// Passive single-writer register codec for `masking-mark/<domain>/<db>`.
 pub struct MaskingMarkRegisters<'a> {
-    pub(super) store: &'a RegisterObjects,
+    store: &'a RegisterObjects,
 }
 
-impl MaskingMarkRegisters<'_> {
+impl<'a> MaskingMarkRegisters<'a> {
+    pub fn new(store: &'a RegisterObjects) -> Self {
+        Self { store }
+    }
+
     pub fn masking_mark_key(domain: &str, db: Db) -> Result<String> {
         component("domain", domain)?;
         Ok(format!("masking-mark/{domain}/{db}"))
@@ -63,15 +69,21 @@ impl MaskingMarkRegisters<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use rtdb_store::directory::Registers;
+    use rtdb_testkit::memory_store::MemoryStore;
+
     use super::*;
-    use super::super::tests::{db, registers};
 
     #[tokio::test]
     async fn a_masking_mark_only_moves_forward() {
-        let registers = registers();
-        assert_eq!(registers.masking_marks().masking_mark("blue", db(1)).await.unwrap(), None);
-        registers.masking_marks().advance_masking_mark("blue", db(1), MaskingMark { erase: Some(7), revocation: None }).await.unwrap();
-        registers.masking_marks().advance_masking_mark("blue", db(1), MaskingMark { erase: Some(3), revocation: Some(5) }).await.unwrap();
-        assert_eq!(registers.masking_marks().masking_mark("blue", db(1)).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), revocation: Some(5) });
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let marks = MaskingMarkRegisters::new(registers.objects());
+        let db = Db(uuid::Uuid::from_u128(1));
+        assert_eq!(marks.masking_mark("blue", db).await.unwrap(), None);
+        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(7), revocation: None }).await.unwrap();
+        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(3), revocation: Some(5) }).await.unwrap();
+        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), revocation: Some(5) });
     }
 }
