@@ -5,7 +5,6 @@ use sqlparser::tokenizer::{Location, Span, Token, TokenWithSpan};
 
 use crate::{
     DeferredStatementSyntax, ParsedControl,
-    bind::FormAllocation,
     control::{RetainedControlSyntax, parse_control_tokens, prepare_name},
     parse::{RetainedStatementSyntax, StatementSource, parse_statement_syntax, sql_error, validate_common_syntax},
     split::{SplitTokens, boundary_lexical_bytes},
@@ -273,7 +272,7 @@ pub fn parse_extended_statement<'input>(source: &'input str, memory: &Arc<Memory
                 validate_common_syntax(range, source)?;
                 let end = bounded.span().end;
                 let (layers, command) = parse_batch_statement(
-                    source, range, end, &mut SourceOffsets::new(source), FormAllocation(memory),
+                    source, range, end, &mut SourceOffsets::new(source), memory,
                 )?;
                 let source = SqlPrepareSource::copy_in(source, memory)?;
                 ExtendedStatement::Prepare(SqlPrepareSyntax::from_parsed(source, layers, command, Arc::clone(&allocation)))
@@ -312,7 +311,6 @@ pub fn parse_statement_batch_with_frontend_response<'input>(
     let mut statements = Vec::new();
     statements.try_reserve_exact(count).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
     let (mut starts, mut ends) = (SourceOffsets::new(source), SourceOffsets::new(source));
-    let forms = FormAllocation(memory);
     let mut next = 0;
     for range in ranges {
         let (Some(first), Some(last)) = (range.first(), range.last()) else {
@@ -328,7 +326,7 @@ pub fn parse_statement_batch_with_frontend_response<'input>(
         let (preparations, command) = if frontend_response {
             (Vec::new(), ExecutableSyntax::FrontendResponse(range_source))
         } else {
-            parse_batch_statement(source, range, end, &mut starts, forms)?
+            parse_batch_statement(source, range, end, &mut starts, memory)?
         };
         statements.push(BatchStatement { preparations, command, allocation });
         next += range.len() + 1;
@@ -343,7 +341,7 @@ pub fn parse_statement_batch_with_frontend_response<'input>(
 fn batch_size() -> Anomaly { Anomaly::incorrect("rtdb.sql/batch-size", "SQL batch exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 fn parse_batch_statement<'input>(
-    input: &'input str, mut tokens: &[TokenWithSpan], end: usize, starts: &mut SourceOffsets<'input>, forms: FormAllocation<'input>,
+    input: &'input str, mut tokens: &[TokenWithSpan], end: usize, starts: &mut SourceOffsets<'input>, memory: &'input Arc<MemoryBudget>,
 ) -> Result<(Vec<PrepareSyntax<'input>>, ExecutableSyntax<'input>)> {
     let mut preparations = Vec::new();
     while let Some(name) = prepare_name(input, tokens)? {
@@ -354,9 +352,9 @@ fn parse_batch_statement<'input>(
     let start = starts.offset(tokens[0].span.start);
     let span = SourceSpan { start, end };
     let source = StatementSource::bounded(input, span);
-    let command = match parse_control_tokens(source, tokens, forms)? {
+    let command = match parse_control_tokens(source, tokens, memory)? {
         Some(control) => ExecutableSyntax::Control(control),
-        None => ExecutableSyntax::Sql(parse_statement_syntax(source, span, tokens, forms.memory())?),
+        None => ExecutableSyntax::Sql(parse_statement_syntax(source, span, tokens, Some(memory))?),
     };
     Ok((preparations, command))
 }

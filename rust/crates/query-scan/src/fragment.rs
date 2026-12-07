@@ -210,12 +210,12 @@ mod tests {
                 ("fixed_empty".into(), Value::FixedSizeList(Vec::new().into())),
             ]))),
             Expr::DurationLiteral((i64::MAX, 999).try_into().unwrap()),
-            Expr::regex_replace(text, rtdb_plan::RegexReplacement::default()),
+            Expr::call(rtdb_plan::BuiltinFunction::RegexpReplace.into(), vec![text, Expr::Literal(Value::Utf8("a".into())), Expr::Literal(Value::Utf8("b".into()))]).unwrap(),
         ]);
         let memory = MemoryBudget::new(4 << 20);
         let (mut wire, bytes) = original.for_wire(&memory).unwrap();
         for predicate in &wire.scan.predicates {
-            predicate.visit(&mut |expr| assert!(!matches!(expr, Expr::Literal(_) | Expr::DurationLiteral(_) | Expr::RegexReplace { .. })));
+            predicate.visit(&mut |expr| assert!(!matches!(expr, Expr::Literal(_) | Expr::DurationLiteral(_))));
         }
         let header = serde_json::to_string(&wire).unwrap();
         assert!(!header.contains("2026-01-01"));
@@ -223,8 +223,6 @@ mod tests {
         let page = read.pages()[0].batch();
         assert_eq!(page.column(1).data_type(), &arrow_schema::DataType::Utf8);
         assert_eq!(page.column(2).data_type(), &arrow_schema::DataType::Boolean);
-        let recipe = page.column(page.num_columns() - 1).as_any().downcast_ref::<arrow_array::StructArray>().unwrap();
-        assert_eq!(recipe.column_by_name("pattern").unwrap().data_type(), &arrow_schema::DataType::Null);
         let record = page.column(3).as_any().downcast_ref::<arrow_array::StructArray>().unwrap();
         let vector = record.column(0).as_any().downcast_ref::<ListArray>().unwrap();
         let components = vector.values().as_any().downcast_ref::<UnionArray>().unwrap();
@@ -265,43 +263,6 @@ mod tests {
         assert_eq!(coefficient.value(0), &[0x80, 0x00, 0xff]);
         let uri = page.column(2).as_any().downcast_ref::<StringArray>().unwrap();
         assert_eq!(uri.value(0), "bad uri");
-        let _reservation = wire.bind_wire_literals(bytes.as_slice(), &memory).unwrap();
-        assert_eq!(wire, original);
-    }
-
-    #[test]
-    fn regex_literal_arguments_use_arrow_and_raw_forms_preserve_their_syntax() {
-        use arrow_array::{BinaryArray, Int64Array, StringArray, StructArray};
-        use rtdb_plan::{Expr, RegexFormBuilder, RegexReplacement};
-
-        let source = Expr::Literal(Value::Utf8("txt".into()));
-        let mut builder = RegexFormBuilder::new_untracked();
-        builder.begin_literal().unwrap();
-        builder.value_text("p.*").unwrap();
-        builder.end().unwrap();
-        let pattern = builder.finish().unwrap();
-        let mut builder = RegexFormBuilder::new_untracked();
-        builder.begin_literal().unwrap();
-        builder.value_leaf(&Value::I64(i64::MAX)).unwrap();
-        builder.end().unwrap();
-        let start = builder.finish().unwrap();
-        let mut builder = RegexFormBuilder::new_untracked();
-        builder.symbol("raw-pattern").unwrap();
-        let symbol = builder.finish().unwrap();
-        let original = fragment(vec![
-            Expr::regex_replace(source.clone(), RegexReplacement { pattern, start, ..Default::default() }),
-            Expr::regex_replace(source, RegexReplacement { pattern: symbol, ..Default::default() }),
-        ]);
-        let memory = MemoryBudget::new(4 << 20);
-        let (mut wire, bytes) = original.for_wire(&memory).unwrap();
-        let read = rtdb_format::ipc::OwnedStream::read(bytes.as_slice(), &memory).unwrap();
-        let page = read.pages()[0].batch();
-        let recipe = page.column(1).as_any().downcast_ref::<StructArray>().unwrap();
-        let pattern = recipe.column_by_name("pattern").unwrap().as_any().downcast_ref::<StringArray>().unwrap();
-        let start = recipe.column_by_name("start").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
-        assert_eq!(pattern.value(0), "p.*");
-        assert_eq!(start.value(0), i64::MAX);
-        assert!(page.column(3).as_any().is::<BinaryArray>());
         let _reservation = wire.bind_wire_literals(bytes.as_slice(), &memory).unwrap();
         assert_eq!(wire, original);
     }

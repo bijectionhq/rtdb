@@ -28,8 +28,6 @@ pub enum Expr {
     Unary { op: UnaryOp, expr: Box<Expr> },
     Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
     Call { name: crate::FunctionId, args: Vec<Expr>, return_type: LogicalType },
-    /// Keeps raw replacement metadata outside the source expression's argument evaluation.
-    RegexReplace { source: Box<Expr>,recipe: crate::RegexReplacement,return_type: LogicalType },
     Cast { expr: Box<Expr>, target: crate::CastTarget },
     Case { branches: Vec<(Expr, Expr)>, otherwise: Box<Expr> },
     /// Evaluates the operand once before testing ordered equality alternatives, including a null operand.
@@ -56,11 +54,6 @@ impl Expr {
         Ok(Self::Call { name, args, return_type })
     }
 
-    /// Retains raw replacement metadata with its declared source type; metadata is admitted when the expression is emitted.
-    pub fn regex_replace(source: Self,recipe: crate::RegexReplacement) -> Self {
-        let return_type = recipe.declared_type(&source.data_type());
-        Self::RegexReplace { source: Box::new(source),recipe,return_type }
-    }
     /// Reports whether an evaluated branch can suspend; unused branches still determine this capability.
     pub fn requires_suspension(&self) -> bool {
         let mut required = false;
@@ -112,7 +105,7 @@ impl Expr {
             | Self::Field { data_type, .. } => data_type.clone(),
             Self::Subscript { expr, index, .. } => crate::BuiltinFunction::Nth.signature(&[expr.data_type(), index.data_type()]).unwrap_or(LogicalType::Nothing),
             Self::Cast { expr, target } => target.result_type(&expr.data_type()),
-            Self::Call { return_type, .. } | Self::RegexReplace { return_type,.. } => return_type.clone(),
+            Self::Call { return_type, .. } => return_type.clone(),
             Self::Unary { op: U::IsNull | U::IsNotNull | U::IsTrue | U::IsFalse | U::IsUnknown, .. } => LogicalType::Scalar(ScalarType::Bool),
             Self::Unary { op: U::Not, expr } => {
                 let ty = expr.data_type();
@@ -184,7 +177,6 @@ impl Expr {
             Self::Unary { expr, .. } | Self::Cast { expr, .. } | Self::Field { expr, .. } => vec![expr],
             Self::Binary { left, right, .. } => vec![left, right],
             Self::Call { args, .. } | Self::Coalesce(args) | Self::List(args) => args.iter().collect(),
-            Self::RegexReplace { source,.. } => vec![source],
             Self::Case { branches, otherwise } => branches.iter().flat_map(|(condition, value)| [condition, value]).chain([otherwise.as_ref()]).collect(),
             Self::Between { operand,low,high,.. } => vec![operand,low,high],
             Self::SimpleCase { operand, branches, otherwise } => std::iter::once(operand.as_ref()).chain(branches.iter().flat_map(|(candidate, value)| [candidate, value])).chain([otherwise.as_ref()]).collect(),
@@ -219,8 +211,7 @@ impl Expr {
     /// A replacement expression is not traversed during the same pass.
     pub fn rewrite(&mut self, rewrite: &mut impl FnMut(&mut Self)) {
         match self {
-            Self::Unary { expr, .. } | Self::Cast { expr, .. } | Self::Field { expr, .. }
-            | Self::RegexReplace { source: expr, .. } => expr.rewrite(rewrite),
+            Self::Unary { expr, .. } | Self::Cast { expr, .. } | Self::Field { expr, .. } => expr.rewrite(rewrite),
             Self::Binary { left, right, .. } => {
                 left.rewrite(rewrite);
                 right.rewrite(rewrite);

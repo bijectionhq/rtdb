@@ -1,10 +1,8 @@
 use rtdb_value::ordered::StructFields;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanPath, Schema, TableSource, UnaryOp,
-    RegexFormView, RegexFormKind as F, RegexFormIter, RegexFormPairIter,
-    RegexLiteralView, RegexLiteralKind as LiteralKind, RegexLiteralIter, RegexLiteralPairIter, RegexFieldIter};
-use {rtdb_value::{id::Keyword, logical::{LogicalType, ScalarType}, error::Result, value::Value}};
+use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanPath, Schema, TableSource, UnaryOp};
+use rtdb_value::{id::Keyword, list_value::ListView, logical::{LogicalType, ScalarType}, error::Result, ordered::StructFieldsIter, value::Value};
 
 use serde::{Deserialize, Serialize};
 use rtdb_value::logical::TimeUnit;
@@ -677,7 +675,7 @@ fn call_array<'work, const N: usize>(work: &'work ExplainWork, name: &str, args:
 fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
     let child = |expr: &Expr| form(expr, columns, work);
     match expr {
-        Expr::Literal(value) => literal(RegexLiteralView::new(value), work),
+        Expr::Literal(value) => literal(value, work),
         Expr::DurationLiteral(value) => {
             work.admit(rtdb_value::temporal_text::DurationLiteral::MAX_TEXT_LEN)?;
             work.pieces(&[RenderPiece::Text("#time/duration "), RenderPiece::JsonText(&value.to_iso_string())])
@@ -691,10 +689,6 @@ fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) 
             for arg in args { values.push(child(arg)?)?; }
             call(work, name.spelling(), &values)
         }
-        Expr::RegexReplace { source, recipe, .. } => call_array(work, "regexp-replace", [
-            child(source)?, regex_form(recipe.pattern.view(), work)?, regex_form(recipe.replacement.view(), work)?,
-            regex_form(recipe.start.view(), work)?, regex_form(recipe.occurrence.view(), work)?, regex_form(recipe.flags.view(), work)?,
-        ]),
         Expr::Cast { expr, target } => {
             let mut args = ScratchVec::new(work);
             args.push(child(expr)?)?;
@@ -803,15 +797,20 @@ fn cast_options<'work>(target: &crate::CastTarget, work: &'work ExplainWork) -> 
 }
 
 enum RenderFrame<'source> {
-    Raw(RegexFormView<'source>), Literal(RegexLiteralView<'source>), Text(&'static str),
-    RawSequence { values: RegexFormIter<'source>, first: bool, close: &'static str },
-    RawPairs { entries: RegexFormPairIter<'source>, first: bool },
-    Values { values: RegexLiteralIter<'source>, first: bool, close: &'static str },
-    ValuePairs { entries: RegexLiteralPairIter<'source>, first: bool },
-    Fields { fields: RegexFieldIter<'source>, first: bool },
+    Literal(&'source Value), Text(&'static str),
+    ListView { view: ListView<'source>, index: usize, first: bool, close: &'static str },
+    Values { values: std::slice::Iter<'source, Value>, first: bool, close: &'static str },
+    ValuePairs { entries: std::slice::Iter<'source, (Value, Value)>, first: bool },
+    Fields { fields: StructFieldsIter<'source, Value>, first: bool },
 }
-fn regex_form<'work>(value: RegexFormView<'_>, work: &'work ExplainWork) -> Result<WorkText<'work>> { render(RenderFrame::Raw(value), work) }
-fn literal<'work>(value: RegexLiteralView<'_>, work: &'work ExplainWork) -> Result<WorkText<'work>> { render(RenderFrame::Literal(value), work) }
+fn literal<'work>(value: &Value, work: &'work ExplainWork) -> Result<WorkText<'work>> { render(RenderFrame::Literal(value), work) }
+fn render_scalar(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
+    match value {
+        Value::Utf8(text) => sink.append(&[RenderPiece::JsonText(text)]),
+        Value::Keyword(keyword) => sink.append(&[RenderPiece::Text(":"), RenderPiece::Text(keyword.as_str())]),
+        other => render_leaf(other, sink),
+    }
+}
 fn render<'work>(first: RenderFrame<'_>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
     let mut sink = TextSink::new(work);
     let mut frames = ScratchVec::new(work);
@@ -819,51 +818,37 @@ fn render<'work>(first: RenderFrame<'_>, work: &'work ExplainWork) -> Result<Wor
     while let Some(frame) = frames.pop() {
         match frame {
             RenderFrame::Text(value) => sink.append(&[RenderPiece::Text(value)])?,
-            RenderFrame::Raw(value) => match value.kind() {
-                F::Literal(value) => frames.push(RenderFrame::Literal(value))?,
-                F::Character(ch) => if u32::from(ch) <= 0xffff { sink.append(&[RenderPiece::Text("\\"), RenderPiece::Text("u"), RenderPiece::HexU32(u32::from(ch), 4)])?; }
-                    else { sink.append(&[RenderPiece::Text("\\"), RenderPiece::Char(ch)])?; },
-                F::Symbol(value) | F::Ratio(value) => sink.append(&[RenderPiece::Text(value)])?,
-                F::BigInteger(value) => sink.append(&[RenderPiece::Text(value), RenderPiece::Text("N")])?,
-                F::Decimal(value) => sink.append(&[RenderPiece::Text(value), RenderPiece::Text("M")])?,
-                F::List(values) | F::Vector(values) | F::Set(values) => {
-                    let (open, close) = match value.kind() { F::List(_) => ("(", ")"), F::Vector(_) => ("[", "]"), _ => ("#{", "}") };
-                    sink.append(&[RenderPiece::Text(open)])?;
-                    frames.push(RenderFrame::RawSequence { values: values.iter(), first: true, close })?;
+            RenderFrame::Literal(value) => match value {
+                Value::Utf8(text) => sink.append(&[RenderPiece::JsonText(text)])?,
+                Value::Keyword(keyword) => sink.append(&[RenderPiece::Text(":"), RenderPiece::Text(keyword.as_str())])?,
+                Value::List(values) | Value::FixedSizeList(values) => {
+                    sink.append(&[RenderPiece::Text("[")])?;
+                    frames.push(RenderFrame::ListView { view: values.view(), index: 0, first: true, close: "]" })?;
                 }
-                F::Map(entries) => { sink.append(&[RenderPiece::Text("{")])?; frames.push(RenderFrame::RawPairs { entries: entries.iter(), first: true })?; }
-                F::Tagged { tag, value } => { sink.append(&[RenderPiece::Text("#"), RenderPiece::Text(tag), RenderPiece::Text(" ")])?; frames.push(RenderFrame::Raw(value))?; }
-                F::AnonymousFunction(value) => { sink.append(&[RenderPiece::Text("#")])?; frames.push(RenderFrame::Raw(value))?; }
-            },
-            RenderFrame::Literal(value) => match value.kind() {
-                LiteralKind::Text(value) => sink.append(&[RenderPiece::JsonText(value)])?,
-                LiteralKind::Keyword(value) => sink.append(&[RenderPiece::Text(":"), RenderPiece::Text(value)])?,
-                LiteralKind::List(values) | LiteralKind::FixedSizeList(values) | LiteralKind::Set(values) => {
-                    let (open, close) = if matches!(value.kind(), LiteralKind::Set(_)) { ("#{", "}") } else { ("[", "]") };
-                    sink.append(&[RenderPiece::Text(open)])?;
-                    frames.push(RenderFrame::Values { values: values.iter(), first: true, close })?;
+                Value::Set(values) => {
+                    sink.append(&[RenderPiece::Text("#{")])?;
+                    frames.push(RenderFrame::Values { values: values.iter(), first: true, close: "}" })?;
                 }
-                LiteralKind::Map { entries, .. } => { sink.append(&[RenderPiece::Text("{")])?; frames.push(RenderFrame::ValuePairs { entries: entries.iter(), first: true })?; }
-                LiteralKind::Struct(fields) => { sink.append(&[RenderPiece::Text("{")])?; frames.push(RenderFrame::Fields { fields: fields.iter(), first: true })?; }
-                LiteralKind::Leaf(leaf) => match leaf.packed_float() {
-                    Some(component) => render_float(component, &mut sink)?,
-                    None => render_leaf(leaf.value().as_ref(), &mut sink)?,
-                },
+                Value::Map { entries, .. } => { sink.append(&[RenderPiece::Text("{")])?; frames.push(RenderFrame::ValuePairs { entries: entries.iter(), first: true })?; }
+                Value::Struct(fields) => { sink.append(&[RenderPiece::Text("{")])?; frames.push(RenderFrame::Fields { fields: fields.iter(), first: true })?; }
+                other => render_leaf(other, &mut sink)?,
             },
-            RenderFrame::RawSequence { mut values, first, close } => match values.next() {
-                Some(value) => { if !first { sink.append(&[RenderPiece::Text(" ")])?; } frames.push(RenderFrame::RawSequence { values, first: false, close })?; frames.push(RenderFrame::Raw(value))?; }
-                None => sink.append(&[RenderPiece::Text(close)])?,
-            },
-            RenderFrame::RawPairs { mut entries, first } => match entries.next() {
-                Some((key, value)) => {
-                    if !first { sink.append(&[RenderPiece::Text(", ")])?; }
-                    frames.push(RenderFrame::RawPairs { entries, first: false })?;
-                    frames.push(RenderFrame::Raw(value))?;
-                    frames.push(RenderFrame::Text(" "))?;
-                    frames.push(RenderFrame::Raw(key))?;
+            RenderFrame::ListView { view, index, first, close } => {
+                if index < view.len() {
+                    if !first { sink.append(&[RenderPiece::Text(" ")])?; }
+                    frames.push(RenderFrame::ListView { view, index: index + 1, first: false, close })?;
+                    if view.is_float() {
+                        render_float(view.typed_float(index).expect("float cell"), &mut sink)?;
+                    } else if let ListView::Values(items) = view {
+                        frames.push(RenderFrame::Literal(&items[index]))?;
+                    } else {
+                        let cell = view.get(index).expect("list cell");
+                        render_scalar(cell.as_ref(), &mut sink)?;
+                    }
+                } else {
+                    sink.append(&[RenderPiece::Text(close)])?;
                 }
-                None => sink.append(&[RenderPiece::Text("}")])?,
-            },
+            }
             RenderFrame::Values { mut values, first, close } => match values.next() {
                 Some(value) => { if !first { sink.append(&[RenderPiece::Text(" ")])?; } frames.push(RenderFrame::Values { values, first: false, close })?; frames.push(RenderFrame::Literal(value))?; }
                 None => sink.append(&[RenderPiece::Text(close)])?,
@@ -995,17 +980,12 @@ mod patch_endpoint_tests {
 #[cfg(test)]
 mod rendering_tests {
     use super::*;
-    use crate::{RegexForm, RegexFormBuilder, Relation, RelationNode};
+    use crate::{Relation, RelationNode};
     use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
     use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit};
 
     fn work(memory: &Arc<MemoryBudget>) -> ExplainWork {
         ExplainWork { memory: Arc::clone(memory), state: RefCell::new(WorkState::Building { reservation: memory.reserve(0).unwrap(), base_bytes: 0, cumulative_buffers: 0 }) }
-    }
-    fn raw(emit: impl FnOnce(&mut RegexFormBuilder) -> Result<()>) -> RegexForm {
-        let mut builder = RegexFormBuilder::new_untracked();
-        emit(&mut builder).unwrap();
-        builder.finish().unwrap()
     }
     fn lower(relation: impl Into<Arc<Relation>>) -> Arc<PhysicalNode> {
         PhysicalNode::lower(relation.into())
@@ -1014,7 +994,7 @@ mod rendering_tests {
     fn output(value: &Value) -> String {
         let memory = MemoryBudget::new(1 << 20);
         let work = work(&memory);
-        let text = literal(RegexLiteralView::new(value), &work).unwrap();
+        let text = literal(value, &work).unwrap();
         text.as_str().into()
     }
 
@@ -1128,9 +1108,6 @@ mod rendering_tests {
     #[test]
     fn explain_reads_packed_float_leaves_at_their_original_width() {
         let vector = Value::FixedSizeList(vec![Value::F32(0.1), Value::Null, Value::F64(-0.0), Value::F64(f64::NAN)].into());
-        let LiteralKind::FixedSizeList(cells) = RegexLiteralView::new(&vector).kind() else { panic!("typed list") };
-        let LiteralKind::Leaf(leaf) = cells.get(0).unwrap().kind() else { panic!("typed float leaf") };
-        assert!(matches!(leaf.packed_float(), Some(rtdb_value::list_value::FloatComponent::F32(value)) if value.to_bits() == 0.1f32.to_bits()));
         assert_eq!(output(&vector), "[0.1 nil -0.0 NaN]");
     }
 
@@ -1165,30 +1142,6 @@ mod rendering_tests {
         assert_eq!(cases.len(), 41);
         for (value, expected) in cases { assert_eq!(output(&value), expected); }
         assert_eq!(output(&Value::Timestamp { value: 0, unit: TimeUnit::Second, timezone: Some("UTC".into()) }), r#"#time/zoned-date-time "1970-01-01T00:00Z[UTC]""#);
-    }
-
-    #[test]
-    fn raw_renderers_keep_syntax_and_character_domains() {
-        let cases = [
-            (raw(|builder| builder.literal(&Value::Null)), "nil"),
-            (raw(|builder| builder.character('\n')), "\\u000a"),
-            (raw(|builder| builder.symbol("ns/name")), "ns/name"),
-            (raw(|builder| builder.big_integer("00099")), "00099N"),
-            (raw(|builder| builder.decimal("1.00")), "1.00M"),
-            (raw(|builder| { builder.begin_list()?; builder.symbol("x")?; builder.end() }), "(x)"),
-            (raw(|builder| { builder.begin_vector()?; builder.symbol("x")?; builder.end() }), "[x]"),
-            (raw(|builder| { builder.begin_set()?; builder.symbol("x")?; builder.end() }), "#{x}"),
-            (raw(|builder| { builder.begin_map()?; builder.symbol("k")?; builder.character('x')?; builder.end() }), "{k \\u0078}"),
-            (raw(|builder| { builder.begin_tagged("reader/tag")?; builder.symbol("body")?; builder.end() }), "#reader/tag body"),
-            (raw(|builder| { builder.begin_anonymous()?; builder.begin_list()?; builder.end()?; builder.end() }), "#()"),
-            (raw(|builder| builder.ratio("-2/3")), "-2/3"),
-        ];
-        assert_eq!(cases.len(), 12);
-        let memory = MemoryBudget::new(1 << 20);
-        let work = work(&memory);
-        for (value, expected) in cases { assert_eq!(regex_form(value.view(), &work).unwrap().as_str(), expected); }
-        let supplementary = raw(|builder| builder.character('😀'));
-        assert_eq!(regex_form(supplementary.view(), &work).unwrap().as_str(), "\\😀");
     }
 
     #[test]
@@ -1295,7 +1248,7 @@ mod rendering_tests {
             {
                 let work = work(&memory);
                 let source = Value::list(values);
-                assert_eq!(literal(RegexLiteralView::new(&source), &work).err().unwrap().code, expected);
+                assert_eq!(literal(&source, &work).err().unwrap().code, expected);
             }
             assert_eq!(memory.used_bytes(), 0);
         }
@@ -1382,44 +1335,18 @@ mod rendering_tests {
     }
 
     #[test]
-    fn raw_and_physical_map_keys_keep_container_shapes_order_and_duplicates() {
+    fn physical_map_keys_keep_container_shapes_order_and_duplicates() {
         let value = Value::Map { entries: vec![
             (Value::list(vec![Value::Keyword(Keyword::from_name("x"))]), Value::Struct(StructFields::from([("nested".into(), Value::Set(vec![Value::I64(1), Value::I64(2)]))]))),
             (Value::list(vec![Value::Keyword(Keyword::from_name("x"))]), Value::I64(3)),
         ], sorted: true };
         assert_eq!(output(&value), "{[:x] {:nested #{1 2}}, [:x] 3}");
-        let raw = raw(|builder| {
-            builder.begin_map()?;
-            builder.begin_list()?; builder.symbol("x")?; builder.end()?;
-            builder.begin_vector()?; builder.character('z')?; builder.end()?;
-            builder.begin_list()?; builder.symbol("x")?; builder.end()?;
-            builder.literal(&Value::I64(3))?;
-            builder.end()
-        });
-        let memory = MemoryBudget::new(1 << 20);
-        let work = work(&memory);
-        assert_eq!(regex_form(raw.view(), &work).unwrap().as_str(), "{(x) [\\u007a], (x) 3}");
     }
 
     #[test]
-    fn twenty_thousand_raw_and_physical_levels_render_without_recursive_children() {
+    fn twenty_thousand_physical_levels_render_without_recursive_children() {
         const DEPTH: usize = 20_000;
-        let source = raw(|builder| {
-            for _ in 0..DEPTH { builder.begin_list()?; }
-            builder.literal(&Value::I64(7))?;
-            for _ in 0..DEPTH { builder.end()?; }
-            Ok(())
-        });
         let memory = MemoryBudget::new(128 << 20);
-        {
-            let work = work(&memory);
-            let text = regex_form(source.view(), &work).unwrap();
-            assert_eq!(text.as_str().bytes().filter(|byte| *byte == b'(').count(), DEPTH);
-            assert_eq!(text.as_str().bytes().filter(|byte| *byte == b')').count(), DEPTH);
-            assert_eq!(text.as_str().len(), DEPTH * 2 + 1);
-            assert_eq!(text.as_str().as_bytes()[DEPTH], b'7');
-        }
-        assert_eq!(memory.used_bytes(), 0);
         struct NestedLists(Option<Value>);
         impl Drop for NestedLists {
             fn drop(&mut self) {
@@ -1432,7 +1359,7 @@ mod rendering_tests {
         let source = NestedLists(Some(value));
         {
             let work = work(&memory);
-            let text = literal(RegexLiteralView::new(source.0.as_ref().unwrap()), &work).unwrap();
+            let text = literal(source.0.as_ref().unwrap(), &work).unwrap();
             assert_eq!(text.as_str().bytes().filter(|byte| *byte == b'[').count(), DEPTH);
             assert_eq!(text.as_str().bytes().filter(|byte| *byte == b']').count(), DEPTH);
             assert_eq!(text.as_str().len(), DEPTH * 2 + 1);

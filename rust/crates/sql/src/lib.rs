@@ -56,14 +56,9 @@ impl Default for PrepareOptions {
     fn default() -> Self { Self { search_path: vec!["public".into()], parameter_types: BTreeMap::new(), default_timezone: "UTC".into(), generate_series_end_exclusive: false } }
 }
 
-/// Prepares source using the caller's existing budget for every reached raw metadata owner.
-/// Source/catalog error order is preserved; native size, allocation and budget errors propagate.
+/// Prepares source under the caller's memory budget.
 pub fn prepare_in(sql: &str, catalog: &dyn Catalog, options: &PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<PreparedStatement> {
-    prepare_with(sql, catalog, options, bind::FormAllocation(memory))
-}
-
-pub(crate) fn prepare_with(sql: &str, catalog: &dyn Catalog, options: &PrepareOptions, forms: bind::FormAllocation<'_>) -> Result<PreparedStatement> {
-    let mut statements = parse::parse_with(sql, forms)?;
+    let mut statements = parse::parse_in(sql, memory)?;
     if statements.len() != 1 { return Err(rtdb_value::error::Anomaly::incorrect("xtdb/sql-error", "A prepared statement must contain exactly one SQL statement")); }
     statements.remove(0).bind(catalog, options)
 }
@@ -80,59 +75,17 @@ mod owner_tests {
         fn tables(&self, _: &str) -> Result<Vec<rtdb_plan::TableBinding>> { Ok(Vec::new()) }
     }
     #[test]
-    fn native_source_owners_retain_their_budget_after_prepare_and_clone() {
+    fn regexp_replace_binds_as_an_ordinary_call() {
         let sql = "SELECT regexp_replace('abc', 'a', 'x')";
         let memory = MemoryBudget::new(1 << 20);
         let prepared = prepare_in(sql, &ScalarCatalog, &PrepareOptions::default(), &memory).unwrap();
-        let retained = memory.used_bytes();
-        assert!(retained > 0);
-        let clone = prepared.clone(); drop(prepared);
-        assert_eq!(memory.used_bytes(), retained);
-        drop(clone);
+        let rtdb_plan::Statement::Query(relation) = prepared.statement else { panic!("expected query") };
+        let rtdb_plan::RelationNode::Project { projections, .. } = relation.node() else { panic!("expected project") };
+        assert!(matches!(
+            &projections[0].expr,
+            rtdb_plan::Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::RegexpReplace) && args.len() == 3
+        ));
         assert_eq!(memory.used_bytes(), 0);
-    }
-    #[test]
-    fn parsed_statement_binds_with_its_source_and_raw_metadata_budget() {
-        let source = "SELECT regexp_replace('abc', 'a', 'x')";
-        let budget = MemoryBudget::new(1 << 20);
-        let statement = parse_in(source, &budget).unwrap().remove(0);
-        let prepared = statement.bind(&ScalarCatalog, &PrepareOptions::default()).unwrap();
-        assert_eq!(prepared.source, source);
-        assert!(budget.used_bytes() > 0);
-        drop(prepared);
-        assert_eq!(budget.used_bytes(), 0);
-
-        let budget = MemoryBudget::new(0);
-        let error = parse_in(source, &budget).unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(budget.used_bytes(), 0);
-        assert_eq!(budget.used_bytes(), 0);
-    }
-
-    #[test]
-    fn borrowed_inline_syntax_binds_raw_metadata_into_the_destination_budget() {
-        let source = r#"XTQL $$(-> (rel [{}] []) (return {:v (regexp-replace "abc" "a" "x")}))$$"#;
-        let syntax_budget = MemoryBudget::new(1 << 20);
-        let parsed = parse_in(source, &syntax_budget).unwrap().remove(0);
-        let syntax_bytes = syntax_budget.used_bytes();
-        assert!(syntax_bytes > 0);
-
-        let options = PrepareOptions::default();
-        let denied = MemoryBudget::new(0);
-        let error = parsed.bind_in(&ScalarCatalog, &options, &denied).unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(denied.used_bytes(), 0);
-        assert_eq!(syntax_budget.used_bytes(), syntax_bytes);
-
-        let plan_budget = MemoryBudget::new(1 << 20);
-        let prepared = parsed.bind_in(&ScalarCatalog, &options, &plan_budget).unwrap();
-        assert_eq!(prepared.source, source);
-        assert!(plan_budget.used_bytes() > 0);
-        assert_eq!(syntax_budget.used_bytes(), syntax_bytes);
-        drop(parsed);
-        assert_eq!(syntax_budget.used_bytes(), 0);
-        drop(prepared);
-        assert_eq!(plan_budget.used_bytes(), 0);
     }
 
     #[test]
@@ -144,14 +97,14 @@ mod owner_tests {
         assert_eq!(memory.used_bytes(), 0);
     }
     #[test]
-    fn control_syntax_completes_before_expression_admission() {
+    fn control_syntax_binds_regexp_replace_without_raw_metadata() {
         let source = "SET TIME ZONE REGEXP_REPLACE('UTC', 'U', 'U')";
-        let budget = MemoryBudget::new(0);
+        let budget = MemoryBudget::new(1 << 20);
         let parsed = parse_control_syntax_in(source, &budget).unwrap().unwrap();
-        assert_eq!(budget.peak_bytes(), 0);
-        let error = parsed.bind(&PrepareOptions::default()).unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        let control = parsed.bind(&PrepareOptions::default()).unwrap();
+        assert!(matches!(control, rtdb_plan::ControlStatement::SetTimeZone(_)));
         assert_eq!(budget.used_bytes(), 0);
+    }
 
         let trailing = format!("{source} TRAILING");
         let error = parse_control_in(&trailing, &PrepareOptions::default(), &budget).unwrap_err();
@@ -227,45 +180,5 @@ mod owner_tests {
             assert!(error.message.unwrap().contains(first_error), "{source}");
         }
         assert_eq!(budget.used_bytes(), 0);
-    }
-
-    #[test]
-    fn original_literal_checks_precede_copy_admission() {
-        let memory = MemoryBudget::new(0);
-        for tail in ["9223372036854775808", "1, -9223372036854775809"] {
-            let sql = format!("SELECT regexp_replace('x', 'x', 'y', {tail})");
-            let error = prepare_in(&sql, &ScalarCatalog, &PrepareOptions::default(), &memory).unwrap_err();
-            assert_eq!(error.message.as_deref(), Some("REGEXP_REPLACE integer literal exceeds signed 64-bit range"));
-        }
-        let error = prepare_in("SELECT regexp_replace('x', 9223372036854775808, 'y')", &ScalarCatalog, &PrepareOptions::default(), &memory).unwrap_err();
-        assert_eq!(error.message.as_deref(), Some("REGEXP_REPLACE requires literal pattern, replacement, start, count and flags"));
-        assert_eq!(memory.peak_bytes(), 0);
-    }
-    #[test]
-    fn failed_native_regex_copies_release_admitted_parts() {
-        let memory = MemoryBudget::new(0);
-        let error = prepare_in("SELECT regexp_replace('x', 'x', 'y')", &ScalarCatalog, &PrepareOptions::default(), &memory).unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(memory.used_bytes(), 0);
-        let baseline = MemoryBudget::new(1 << 20);
-        let prepared = prepare_in("SELECT regexp_replace('x', 'x', 'y')", &ScalarCatalog, &PrepareOptions::default(), &baseline).unwrap();
-        let limit = baseline.peak_bytes();
-        drop(prepared);
-        let memory = MemoryBudget::new(limit);
-        let sql = format!("SELECT regexp_replace('x', 'x', '{}')", "y".repeat(limit + 1));
-        let error = prepare_in(&sql, &ScalarCatalog, &PrepareOptions::default(), &memory).unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert!(memory.peak_bytes() > 0);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-    #[test]
-    fn native_control_expressions_keep_raw_leases_until_the_control_value_drops() {
-        let memory = MemoryBudget::new(1 << 20);
-        let control = parse_control_in("SET TIME ZONE regexp_replace('UTC','UTC','UTC')", &PrepareOptions::default(), &memory).unwrap().unwrap();
-        let retained = memory.used_bytes(); assert!(retained > 0);
-        let clone = control.clone(); drop(control);
-        assert_eq!(memory.used_bytes(), retained);
-        drop(clone);
-        assert_eq!(memory.used_bytes(), 0);
     }
 }

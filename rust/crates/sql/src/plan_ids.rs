@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_plan::{Binder, Catalog, Expr, Field, Relation};
 use rtdb_value::{logical::LogicalType, error::Result};
 
-use crate::bind::{FormAllocation, error};
+use crate::bind::error;
 
 pub(crate) struct PlanIds {
     binder: Binder,
@@ -30,10 +30,10 @@ impl PlanIds {
     }
 
     pub(crate) fn compile_inline(
-        &mut self, forms: FormAllocation<'_>, query: &rtdb_xtql::Query, catalog: &dyn Catalog,
+        &mut self, memory: &Arc<rtdb_budget::memory::MemoryBudget>, query: &rtdb_xtql::Query, catalog: &dyn Catalog,
         arguments: &[(usize, LogicalType)], timezone: &str,
     ) -> Result<Arc<Relation>> {
-        forms.compile_query(query, catalog, &mut self.binder, &mut self.next_parameter, arguments, timezone)
+        rtdb_xtql::compile_query_in(query, catalog, &mut self.binder, &mut self.next_parameter, arguments, timezone, memory)
     }
 
     pub(crate) fn symbol(&mut self, name: &str) -> Result<String> {

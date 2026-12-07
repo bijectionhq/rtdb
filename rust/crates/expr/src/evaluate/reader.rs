@@ -157,7 +157,6 @@ fn expression_type_bound_at(expr: &Expr, prepared: Option<&Replacements<'_>>) ->
         Expr::Cast { expr,target } => { add(bound(expr)?)?;add(target_bound(target)?)?; }
         Expr::Binary { left,right,.. } => { add(bound(left)?)?;add(bound(right)?)?; }
         Expr::Call { name,args,return_type } => { add(name.spelling().len())?;add(return_type.retained_bytes()?)?;for expr in args { add(bound(expr)?)?; } }
-        Expr::RegexReplace { source,return_type,.. } => { add(return_type.retained_bytes()?)?;add(bound(source)?)?; }
         Expr::List(items) | Expr::Coalesce(items) => for expr in items { add(bound(expr)?)?; },
         Expr::Struct(fields) => for (name,expr) in fields { add(name.len())?;add(bound(expr)?)?; },
         Expr::RowCopy(fields) => for field in fields { add(field.name.len())?;add(field.data_type.retained_bytes()?)?; },
@@ -173,7 +172,6 @@ fn expression_type_bound_at(expr: &Expr, prepared: Option<&Replacements<'_>>) ->
 fn literal_payload_bound(expr: &Expr) -> Result<usize> {
     let bytes = match expr {
         Expr::Literal(value) => value.retained_bytes()?,
-        Expr::RegexReplace { recipe, .. } => recipe.retained_bytes()?,
         Expr::Field { name, .. } => name.len(),
         Expr::Call { name, .. } => name.spelling().len(),
         Expr::RowCopy(fields) => fields.iter().try_fold(0usize, |bytes, field| {
@@ -290,7 +288,7 @@ pub(super) fn null_typed(function: ResolvedFunction<'_>, return_type: &LogicalTy
 
 pub(super) fn required_with(expr: &Expr, prepared: Option<&Replacements<'_>>) -> bool {
     match expr {
-        Expr::List(_) | Expr::Struct(_) | Expr::RegexReplace { .. } => true,
+        Expr::List(_) | Expr::Struct(_) => true,
         Expr::Literal(Value::List(_) | Value::Set(_) | Value::FixedSizeList(_) | Value::Struct(_)) => true,
         Expr::Unary { .. } | Expr::Binary { .. } | Expr::Cast { .. } | Expr::Field { .. } => true,
         Expr::Call { name, args, return_type } => {
@@ -902,7 +900,7 @@ fn evaluated<'a>(expr: &'a Expr, frame: &'a EvaluationFrame<'a>) -> impl Future<
             }
             Expr::Literal(value) => from_value(super::retained_clone(value,frame.context)?,frame),
             Expr::Field { .. } => scalar::prepare(expr,frame)?.await?.demand().await,
-            Expr::Subscript { .. } | Expr::RegexReplace {..} => scalar::prepare(expr,frame)?.await?.demand().await,
+            Expr::Subscript { .. } => scalar::prepare(expr,frame)?.await?.demand().await,
             Expr::Coalesce(_) | Expr::Case { .. } | Expr::SimpleCase { .. } | Expr::Between { .. } | Expr::Cast { .. } => scalar::prepare(expr,frame)?.await?.demand().await,
             Expr::Call { name, args, return_type } => {
                 if frame.dispatch_prepared(expr, name, return_type) {

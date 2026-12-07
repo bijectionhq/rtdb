@@ -6,7 +6,7 @@ use arrow_buffer::{OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::BatchBuilder;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{Expr, RegexForm, RegexFormBuilder, RegexFormKind, RegexLiteralKind, RegexReplacement, Scan, TemporalFilter};
+use rtdb_plan::{Expr, Scan, TemporalFilter};
 use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
 use rtdb_value::{decimal_text::DecimalValue, list_value::ListValue, logical::{LogicalType, TimeUnit}, error::Result, value::Value};
 
@@ -14,7 +14,6 @@ use super::{FragmentBytes, ScanFragment, invalid, numeric_literal, portable};
 
 const KIND: &str = "rtdb.fragment.literal";
 const SLOT: &str = "\0rtdb.fragment.literal";
-const REGEX: &str = "\0rtdb.fragment.regex";
 
 impl ScanFragment {
     pub fn for_wire(&self, memory: &Arc<MemoryBudget>) -> Result<(Self, FragmentBytes)> {
@@ -54,24 +53,6 @@ impl ScanFragment {
                                     ("nanos", Arc::new(UInt32Array::from(vec![nanos]))),
                                 ]))?;
                                 *expr = placeholder(index, expr.data_type());
-                            }
-                            Expr::RegexReplace { source, recipe, return_type } => {
-                                let scratch = recipe.retained_bytes()?.checked_mul(4)
-                                    .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(malformed)?;
-                                let index = if let Some(recipe) = regex_atoms(recipe) {
-                                    add(scratch, &mut |name| typed_struct(name, "regex-fields", recipe.map(|(name, atom)| (name, atom.array()))))?
-                                } else {
-                                    let _scratch = memory.reserve(scratch)?;
-                                    let encoded = serde_json::to_vec(recipe).map_err(encode_error)?;
-                                    let bound = encoded.capacity().checked_mul(4).and_then(|size| size.checked_add(4096)).ok_or_else(malformed)?;
-                                    add(bound, &mut |name| Ok(binary_literal(name, "regex", &encoded)))?
-                                };
-                                let source = std::mem::replace(source.as_mut(), Expr::Literal(Value::Null));
-                                *expr = Expr::Call {
-                                    name: REGEX.into(),
-                                    args: vec![source, Expr::Parameter { index, data_type: LogicalType::Nothing }],
-                                    return_type: return_type.clone(),
-                                };
                             }
                             _ => {}
                         }
@@ -268,41 +249,6 @@ fn wide_scalar(name: &str, value: &Value) -> Option<Result<(Field, ArrayRef)>> {
     })
 }
 
-#[derive(Clone, Copy)]
-enum RegexAtom<'a> { Null, Text(&'a str), Integer(i64), Boolean(bool) }
-
-impl RegexAtom<'_> {
-    fn array(self) -> ArrayRef {
-        match self {
-            Self::Null => Arc::new(arrow_array::NullArray::new(1)),
-            Self::Text(text) => Arc::new(StringArray::from(vec![text])),
-            Self::Integer(value) => Arc::new(Int64Array::from(vec![value])),
-            Self::Boolean(value) => Arc::new(arrow_array::BooleanArray::from(vec![value])),
-        }
-    }
-}
-
-fn regex_atoms(recipe: &RegexReplacement) -> Option<[(&'static str, RegexAtom<'_>); 5]> {
-    fn atom(form: &RegexForm) -> Option<RegexAtom<'_>> {
-        let RegexFormKind::Literal(literal) = form.view().kind() else { return None; };
-        match literal.kind() {
-            RegexLiteralKind::Text(text) => Some(RegexAtom::Text(text)),
-            RegexLiteralKind::Leaf(leaf) => match leaf.value().as_ref() {
-                Value::Null => Some(RegexAtom::Null),
-                Value::I64(value) => Some(RegexAtom::Integer(*value)),
-                Value::Bool(value) => Some(RegexAtom::Boolean(*value)),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-    Some([
-        ("pattern", atom(&recipe.pattern)?), ("replacement", atom(&recipe.replacement)?),
-        ("start", atom(&recipe.start)?), ("occurrence", atom(&recipe.occurrence)?),
-        ("flags", atom(&recipe.flags)?),
-    ])
-}
-
 fn decode_bound(field: &Field, array: &dyn Array) -> Result<usize> {
     let extra = match field.metadata().get(KIND).map(String::as_str) {
         Some("packed") => 0,
@@ -312,9 +258,6 @@ fn decode_bound(field: &Field, array: &dyn Array) -> Result<usize> {
                 bytes.checked_add(decode_bound(field, column.as_ref())?).ok_or_else(malformed)
             })?
         }
-        Some(kind @ ("regex" | "regex-fields")) => array.get_buffer_memory_size().checked_mul(32)
-            .and_then(|size| size.checked_add(if kind == "regex-fields" { 16 << 10 } else { 0 }))
-            .ok_or_else(malformed)?,
         _ => rtdb_columnar::estimate_read_value_bytes(field, array, 0)?,
     };
     field.size().checked_mul(4).and_then(|size| size.checked_add(extra)).ok_or_else(malformed)
@@ -330,24 +273,14 @@ fn placeholder(index: usize, return_type: LogicalType) -> Expr {
 
 fn restore_expression(expr: &mut Expr, batch: Option<&RecordBatch>, unused: &mut [bool]) -> Result<()> {
     let Expr::Call { name, args, return_type } = expr else {
-        if matches!(expr, Expr::Literal(_) | Expr::DurationLiteral(_) | Expr::RegexReplace { .. }) {
+        if matches!(expr, Expr::Literal(_) | Expr::DurationLiteral(_)) {
             return Err(malformed());
         }
         return Ok(());
     };
-    if name.spelling() == REGEX {
-        let [source, recipe] = args.as_mut_slice() else { return Err(malformed()); };
-        let (field, array, slot) = literal_slot(std::slice::from_ref(recipe), batch, unused)?;
-        let recipe = decode_regex(field, array)?;
-        *slot = false;
-        let source = Box::new(std::mem::replace(source, Expr::Literal(Value::Null)));
-        *expr = Expr::RegexReplace { source, recipe, return_type: return_type.clone() };
-        return Ok(());
-    }
     if name.spelling() != SLOT { return Ok(()); }
     let (field, array, slot) = literal_slot(args, batch, unused)?;
     let decoded = match field.metadata().get(KIND).map(String::as_str) {
-        Some("regex-fields") => return Err(malformed()),
         Some("duration") => {
             let array = non_null::<StructArray>(array)?;
             let seconds = struct_child::<Int64Array>(array, "seconds")?.value(0);
@@ -379,32 +312,6 @@ fn non_null<T: 'static>(array: &dyn Array) -> Result<&T> {
 
 fn struct_child<'a, T: 'static>(array: &'a StructArray, name: &str) -> Result<&'a T> {
     non_null(array.column_by_name(name).ok_or_else(malformed)?.as_ref())
-}
-
-fn decode_regex(field: &Field, array: &dyn Array) -> Result<RegexReplacement> {
-    match field.metadata().get(KIND).map(String::as_str) {
-        Some("regex") => serde_json::from_slice(non_null::<BinaryArray>(array)?.value(0)).map_err(|_| malformed()),
-        Some("regex-fields") => {
-            let array = non_null::<StructArray>(array)?;
-            let form = |name| {
-                let child = array.column_by_name(name).ok_or_else(malformed)?.as_ref();
-                if child.data_type() == &DataType::Null { return Ok(RegexForm::default()); }
-                let mut builder = RegexFormBuilder::new_untracked();
-                builder.begin_literal()?;
-                match child.data_type() {
-                    DataType::Utf8 => builder.value_text(non_null::<StringArray>(child)?.value(0))?,
-                    DataType::Int64 => builder.value_leaf(&Value::I64(non_null::<Int64Array>(child)?.value(0)))?,
-                    DataType::Boolean => builder.value_leaf(&Value::Bool(non_null::<arrow_array::BooleanArray>(child)?.value(0)))?,
-                    _ => return Err(malformed()),
-                }
-                builder.end()?;
-                builder.finish()
-            };
-            Ok(RegexReplacement { pattern: form("pattern")?, replacement: form("replacement")?,
-                start: form("start")?, occurrence: form("occurrence")?, flags: form("flags")? })
-        }
-        _ => Err(malformed()),
-    }
 }
 
 fn decode_literal(field: &Field, array: &dyn Array) -> Result<Value> {

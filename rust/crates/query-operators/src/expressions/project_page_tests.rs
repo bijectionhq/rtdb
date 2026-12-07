@@ -48,11 +48,11 @@ impl BatchCursor for BatchInput {
 
 fn int(value: i64) -> Expr { Expr::Literal(Value::I64(value)) }
 fn invalid_pattern() -> Expr {
-    Expr::regex_replace(Expr::Literal(Value::Utf8("value".into())),rtdb_plan::RegexReplacement {
-        pattern: raw_literal(Value::Utf8("[".into())),
-        replacement: raw_literal(Value::Utf8("replacement".into())),
-        ..Default::default()
-    })
+    Expr::call(rtdb_plan::BuiltinFunction::RegexpReplace.into(), vec![
+        Expr::Literal(Value::Utf8("value".into())),
+        Expr::Literal(Value::Utf8("[".into())),
+        Expr::Literal(Value::Utf8("replacement".into())),
+    ]).unwrap()
 }
 
 #[tokio::test]
@@ -334,13 +334,6 @@ async fn cancellation_in_a_later_column_releases_the_unpublished_page() {
     assert_eq!(pending.await.err().unwrap().code,"xtdb/query-cancelled");
     drop(cursor);assert_eq!(execution.context.memory().used_bytes(),baseline);
 }
-
-fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_value::error::Result<()>) -> rtdb_plan::RegexForm {
-    let mut builder = rtdb_plan::RegexFormBuilder::new_untracked();
-    emit(&mut builder).unwrap();
-    builder.finish().unwrap()
-}
-fn raw_literal(value: rtdb_value::value::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
 
 type ConjunctRow<'a> = (Option<i64>, Option<i64>, Option<&'a str>);
 

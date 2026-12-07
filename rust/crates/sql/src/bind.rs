@@ -15,32 +15,10 @@ mod query;
 
 use self::query::{QueryBinder, QueryBindings};
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct FormAllocation<'a>(pub(crate) &'a Arc<MemoryBudget>);
-impl<'a> FormAllocation<'a> {
-    pub(crate) fn memory(self) -> Option<&'a Arc<MemoryBudget>> {
-        Some(self.0)
-    }
-    pub(crate) fn budget(self) -> &'a Arc<MemoryBudget> {
-        self.0
-    }
-    pub(crate) fn literal(self, value: &Value) -> Result<RegexForm> {
-        let mut builder = RegexFormBuilder::new_in(self.0);
-        builder.literal(value)?;
-        builder.finish()
-    }
-    pub(crate) fn query(self, form: &rtdb_xtql::Edn) -> Result<rtdb_xtql::Query> {
-        rtdb_xtql::parse_query_in(form, self.0)
-    }
-    pub(crate) fn compile_query(self, query: &rtdb_xtql::Query, catalog: &dyn Catalog, binder: &mut Binder, next: &mut usize, arguments: &[(usize, LogicalType)], timezone: &str) -> Result<Arc<Relation>> {
-        rtdb_xtql::compile_query_in(query, catalog, binder, next, arguments, timezone, self.0)
-    }
-}
-
 /// What one statement is bound against, fixed for the whole bind.
 #[derive(Clone, Copy)]
 struct BindInput<'a> {
-    forms: FormAllocation<'a>,
+    memory: &'a Arc<MemoryBudget>,
     is_explain_plan: bool,
     source: &'a str,
     catalog: &'a dyn Catalog,
@@ -54,7 +32,7 @@ struct BindInput<'a> {
 
 impl<'a> BindInput<'a> {
     fn expression_state(&self, next_parameter: usize) -> ExpressionState<'a> {
-        ExpressionState::new(self.source, self.forms, self.cast_timezone, self.options, self.temporal, next_parameter)
+        ExpressionState::new(self.source, self.cast_timezone, self.options, self.temporal, next_parameter)
     }
 }
 
@@ -64,7 +42,7 @@ struct StatementBinder<'bind, 'input> {
     expressions: &'bind mut ExpressionState<'input>,
 }
 
-pub(crate) fn control_expression(source: &str, expression: &ast::Expr, options: &PrepareOptions, forms: FormAllocation<'_>) -> Result<Expr> {
+pub(crate) fn control_expression(source: &str, expression: &ast::Expr, options: &PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Expr> {
     struct ScalarCatalog;
     impl Catalog for ScalarCatalog {
         fn default_database(&self) -> &str { "xtdb" }
@@ -73,7 +51,7 @@ pub(crate) fn control_expression(source: &str, expression: &ast::Expr, options: 
         fn tables(&self, _: &str) -> Result<Vec<TableBinding>> { Err(error("Control expression cannot read a table")) }
     }
     let period_columns = BTreeSet::new();
-    let input = BindInput { forms, is_explain_plan: false, source, catalog: &ScalarCatalog, options, cast_timezone: None, temporal: &[], inline_xtql: &[], wildcard_renames: &[], period_columns: &period_columns };
+    let input = BindInput { memory, is_explain_plan: false, source, catalog: &ScalarCatalog, options, cast_timezone: None, temporal: &[], inline_xtql: &[], wildcard_renames: &[], period_columns: &period_columns };
     let mut queries = QueryBindings::new(input);
     let mut expressions = input.expression_state(0);
     expressions.literals.admit_expression_literals(expression)?;
@@ -84,10 +62,10 @@ pub(crate) fn control_expression(source: &str, expression: &ast::Expr, options: 
 }
 
 pub(crate) fn bind<'input>(
-    parsed: impl Borrow<ParsedStatement<'input>>, catalog: &dyn Catalog, options: &PrepareOptions, forms: FormAllocation<'_>,
+    parsed: impl Borrow<ParsedStatement<'input>>, catalog: &dyn Catalog, options: &PrepareOptions, memory: &Arc<MemoryBudget>,
 ) -> Result<PreparedStatement> {
     let source = parsed.borrow().source();
-    bind_using(parsed, catalog, options, forms, |context, statement, settings| {
+    bind_using(parsed, catalog, options, memory, |context, statement, settings| {
         let statement = context.statement(statement).and_then(|statement| {
             context.queries.check_temporal_clauses()?;
             Ok(statement)
@@ -120,8 +98,8 @@ pub(crate) fn bind_static_document_source(
 ) -> Result<Option<crate::StaticMutation>> {
     use crate::{StaticMutation, StaticMutationKind};
     if !has_static_document_shape(&parsed) { return Ok(None); }
-    let forms = parsed.forms;
-    bind_using(parsed, catalog, options, forms, |context, statement, _settings| {
+    let memory = Arc::clone(&parsed.memory);
+    bind_using(parsed, catalog, options, &memory, |context, statement, _settings| {
         if context.expressions.literals.has_errors() { return Ok(None); }
         let result = match statement {
             Syntax::Records { patch, table, columns, records } => context.record_rows(*patch, table, columns, records).map(Some),
@@ -145,28 +123,23 @@ fn bind_using<'input, T>(
     parsed: impl Borrow<ParsedStatement<'input>>,
     catalog: &dyn Catalog,
     options: &PrepareOptions,
-    forms: FormAllocation<'_>,
+    memory: &Arc<MemoryBudget>,
     bind: impl FnOnce(&mut StatementBinder<'_, '_>, &Syntax, QuerySettings) -> Result<T>,
 ) -> Result<T> {
     let syntax = parsed.borrow();
     let (input, span) = (syntax.source.input, syntax.span);
-    let result = bind_parsed(syntax, catalog, options, forms, bind);
+    let result = bind_parsed(syntax, catalog, options, memory, bind);
     // Consuming binds release inline syntax charges before admitting a grammar report.
     drop(parsed);
-    result.map_err(|error| grammar_report(error, input, span, forms))
+    result.map_err(|error| grammar_report(error, input, span, memory))
 }
 
 /// Replaces a binder-detected grammar rejection with the reference listener's report when the ported grammar produces one.
 /// The statement keeps its line and column: text before it is blanked rather than removed.
-fn grammar_report(error: Anomaly, input: &str, span: SourceSpan, forms: FormAllocation<'_>) -> Anomaly {
+fn grammar_report(error: Anomaly, input: &str, span: SourceSpan, memory: &Arc<MemoryBudget>) -> Anomaly {
     if !is_grammar_rejection(&error) { return error; }
     let mut source: String = input[..span.start].chars().map(|ch| if matches!(ch, '\n' | '\r') { ch } else { ' ' }).collect();
     source.push_str(&input[span.start..span.end]);
-    let untracked;
-    let memory = match forms.memory() {
-        Some(memory) => memory,
-        None => { untracked = MemoryBudget::new(usize::MAX); &untracked }
-    };
     match crate::parser::statement_syntax_diagnostic(&source, &error, memory) {
         Ok(Some(report)) => report.anomaly().clone(),
         Ok(None) => error,
@@ -178,7 +151,7 @@ fn bind_parsed<T>(
     parsed: &ParsedStatement<'_>,
     catalog: &dyn Catalog,
     options: &PrepareOptions,
-    forms: FormAllocation<'_>,
+    memory: &Arc<MemoryBudget>,
     bind: impl FnOnce(&mut StatementBinder<'_, '_>, &Syntax, QuerySettings) -> Result<T>,
 ) -> Result<T> {
     let next_parameter = parsed.parameter_count();
@@ -186,7 +159,7 @@ fn bind_parsed<T>(
     let scoped_catalog = TransactionCatalog(catalog);
     let catalog: &dyn Catalog = if matches!(statement, Syntax::Records { .. } | Syntax::CreateTable { .. } | Syntax::CreateSearchIndex { .. } | Syntax::DropSearchIndex { .. } | Syntax::CreateOrderedIndex { .. } | Syntax::DropOrderedIndex { .. } | Syntax::CreateVectorIndex { .. } | Syntax::DropVectorIndex { .. } | Syntax::GrantRole { .. } | Syntax::Erase(_) | Syntax::Assert(_, _) | Syntax::Standard(ast::Statement::Insert(_) | ast::Statement::Update(_) | ast::Statement::Delete(_))) { &scoped_catalog } else { catalog };
     let is_explain_plan = matches!(statement, Syntax::Standard(ast::Statement::Explain { analyze: false, .. }));
-    let input = BindInput { forms, is_explain_plan, source: parsed.source.input, catalog, options, cast_timezone: Some(&options.default_timezone), temporal, inline_xtql: &parsed.inline_xtql, wildcard_renames, period_columns };
+    let input = BindInput { memory, is_explain_plan, source: parsed.source.input, catalog, options, cast_timezone: Some(&options.default_timezone), temporal, inline_xtql: &parsed.inline_xtql, wildcard_renames, period_columns };
     let mut queries = QueryBindings::new(input);
     let mut expressions = input.expression_state(next_parameter);
     let mut context = StatementBinder { input, queries: &mut queries, expressions: &mut expressions };
@@ -325,7 +298,7 @@ impl<'input> StatementBinder<'_, 'input> {
     }
 
     fn control(&mut self, syntax: &ControlStatement<ast::Expr>) -> Result<Statement> {
-        let control = crate::control::bind_control_expressions(syntax.clone(), self.input.source, self.input.options, self.input.forms)?;
+        let control = crate::control::bind_control_expressions(syntax.clone(), self.input.source, self.input.options, self.input.memory)?;
         for expression in control.expressions() {
             expression.visit(&mut |expression| {
                 if let Expr::Parameter { index, data_type } = expression {

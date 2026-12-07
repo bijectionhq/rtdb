@@ -47,7 +47,7 @@ pub(crate) struct ParameterAssignments {
 }
 
 impl SourceArguments {
-    pub(crate) fn assign(self, source: &str, forms: crate::bind::FormAllocation<'_>) -> Result<ParameterAssignments> {
+    pub(crate) fn assign(self, source: &str, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>) -> Result<ParameterAssignments> {
         let mut result = ParameterAssignments::default();
         let mut next = 0usize;
         for argument in self.ordered {
@@ -58,7 +58,7 @@ impl SourceArguments {
                     if matches!(parameter, ParameterSyntax::Dynamic) { result.dynamic.push(index); }
                 }
                 SourceArgument::Inline(syntax) => {
-                    let query = rtdb_xtql::read(&syntax.literal).and_then(|form| forms.query(&form))
+                    let query = rtdb_xtql::read(&syntax.literal).and_then(|form| rtdb_xtql::parse_query_in(&form, memory))
                         .map_err(|error| located(error, source, syntax.literal_span))?;
                     let arity = match &query { Query::Function { parameters, .. } => Some(parameters.len()), _ => None };
                     let mut parameters: Vec<_> = match syntax.arguments {

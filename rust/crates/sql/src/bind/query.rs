@@ -710,7 +710,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 if *with_ordinality { return Err(unsupported("WITH ORDINALITY requires a list table")); }
                 if let Some(inline) = self.queries.input.inline_xtql.iter().find(|inline| inline.matches(name)) {
                     let arguments = inline.parameters.iter().map(|index| (*index,self.queries.input.options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Nothing))).collect::<Vec<_>>();
-                    let relation = self.expressions.ids.compile_inline(self.queries.input.forms, &inline.query, self.queries.input.catalog, &arguments, &self.queries.input.options.default_timezone).map_err(|error| inline.error(error,self.queries.input.source))?;
+                    let relation = self.expressions.ids.compile_inline(self.queries.input.memory, &inline.query, self.queries.input.catalog, &arguments, &self.queries.input.options.default_timezone).map_err(|error| inline.error(error,self.queries.input.source))?;
                     return match alias { Some(alias) => self.alias(relation,alias),None => Ok(relation) };
                 }
                 let names = identifiers(name)?;

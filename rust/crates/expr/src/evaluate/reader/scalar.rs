@@ -72,7 +72,6 @@ fn emitted_type_at(expr: &Expr,frame: &EvaluationFrame<'_>) -> Result<LogicalTyp
     Ok(match expr {
         Expr::Literal(value) => { frame.context.reserve(value_type_bound(value)?.checked_mul(8).ok_or_else(overflow)?)?;value.logical_type() }
         Expr::DurationLiteral(_) => expr.data_type(),
-        Expr::RegexReplace { source,recipe,.. } => recipe.output_type(&child(source)?)?,
         Expr::Column { id,.. } => retained_type(&frame.schema.get(*id).ok_or_else(||Anomaly::fault("rtdb.expr/missing-column","Expression input column is unavailable"))?.data_type,frame)?,
         Expr::Parameter { index,data_type } => {
             if let Some(ty) = frame.context.parameter_types.and_then(|types| types.get(*index)) { retained_type(ty,frame)? }
@@ -316,18 +315,6 @@ fn prepare_inner<'a>(expr: &'a Expr,ty: LogicalType,frame: &'a EvaluationFrame<'
                     ResolvedFunction::Known(ScalarFunction::Collection(CollectionFunction::TrimArray) | ScalarFunction::Set) => ready(evaluate(expr, frame)?.await?, frame),
                     _ => call(function, args, ty, frame)?.await,
                 }
-            }
-            Expr::RegexReplace { source,.. } => {
-                let source = prepare(source,frame)?.await?;
-                if source.is_null() { return nil(frame); }
-                deferred(ty,async move {
-                    let source = source.demand_output().await?;
-                    let text = match source.text() {
-                        Some(text) => text,
-                        None => { scalar_ref(&source.into_value()?)?; return Err(invalid("regexp_replace")); }
-                    };
-                    frame.replacements.ok_or_else(||Anomaly::fault("rtdb.expr/replacement-binding","Replacement invocation is unavailable"))?.get(expr)?.replace(text, frame.context.allocation).map(|text| scalar(Value::Utf8(text)))
-                },frame)
             }
             Expr::Subscript { expr,index,.. } => {
                 let input = prepare(expr,frame)?.await?;
@@ -817,7 +804,7 @@ mod tests {
     use arrow_array::StringArray;
     use arrow_schema::DataType;
     use rtdb_columnar::ArrowCell;
-    use rtdb_plan::{BinaryOp, CastTarget, ColumnId, Expr, Field, RegexFormBuilder, RegexReplacement, Schema};
+    use rtdb_plan::{BinaryOp, BuiltinFunction, CastTarget, ColumnId, Expr, Field, Schema};
     use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value};
 
     use super::{EvalContext, EvaluationFrame, ExpressionRow, Output, evaluate, is_null, materialize, prepare};
@@ -874,14 +861,11 @@ mod tests {
                 Value::Utf8(format!("{original}—ß")));
         }
 
-        let form = |text: &str| {
-            let mut builder = RegexFormBuilder::new_untracked();
-            builder.literal(&Value::Utf8(text.into())).unwrap();
-            builder.finish().unwrap()
-        };
-        let replaced = Expr::regex_replace(coalesce.clone(), RegexReplacement {
-            pattern: form("😀"), replacement: form("Q"), ..Default::default()
-        });
+        let replaced = Expr::call(BuiltinFunction::RegexpReplace.into(), vec![
+            coalesce.clone(),
+            Expr::Literal(Value::Utf8("😀".into())),
+            Expr::Literal(Value::Utf8("Q".into())),
+        ]).unwrap();
         let invocation = crate::ExpressionInvocation::prepare(&replaced, &schema, &context).unwrap();
         let value = invocation.evaluate_projection_row_async(ExpressionRow::Borrowed(&input), &context).await.unwrap();
         assert_eq!(value, Value::Utf8("e\u{301}\0Q".into()));

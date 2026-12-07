@@ -500,7 +500,7 @@ macro_rules! expression_body {
             context.reserve(value.text_allocation_bound()?)?;
             crate::pg_catalog::cast(&value, target, context)
         }
-        Expr::SimpleCase { .. } | Expr::Between { .. } | Expr::RegexReplace {..} => $reader!(expr),
+        Expr::SimpleCase { .. } | Expr::Between { .. } => $reader!(expr),
         Expr::Case { branches, otherwise } => {
             for (condition, value) in branches { if is_true(&$eval!(condition)?)? { return $eval!(value); } }
             $eval!(otherwise)

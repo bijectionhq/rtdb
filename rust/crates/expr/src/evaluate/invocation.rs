@@ -1,12 +1,7 @@
 use std::sync::Arc;
 
 use super::{EvalContext,ExpressionRow,Schema,Expr,Value,Result,Anomaly,expression_type,reader,overflow,validate_projection_value};
-use rtdb_value::{list_value::{ListBuilder, ListValue}, logical::{LogicalType, ScalarType}};
-use crate::regex::CompiledReplacement;
-mod host;
-
-struct Replacement<'a> { expression: &'a Expr,compiled: CompiledReplacement }
-struct PendingBinding<'a> { expression: &'a Expr,recipe: &'a rtdb_plan::RegexReplacement,program: host::Program<'a> }
+use rtdb_value::{list_value::{ListBuilder, ListValue}, logical::LogicalType};
 
 #[derive(Clone, Copy)]
 pub(super) struct PreparedCall<'a> {
@@ -22,7 +17,6 @@ pub(super) struct PreparedList {
 }
 
 pub(super) struct Replacements<'a> {
-    entries: Vec<Replacement<'a>>,
     calls: Vec<PreparedCall<'a>>,
     lists: std::collections::HashMap<usize, PreparedList>,
     types: std::sync::Mutex<std::collections::HashMap<usize,LogicalType>>,
@@ -60,18 +54,9 @@ impl<'a> Replacements<'a> {
         self.types.lock().map_err(|_|Anomaly::fault("rtdb.expr/type-cache","Expression type cache was poisoned"))?.insert(address,ty.clone());
         Ok(ty)
     }
-
-    pub(super) fn get(&self,expression: &Expr) -> Result<&CompiledReplacement> {
-        let address = expression as *const Expr as usize;
-        self.entries.binary_search_by_key(&address,|entry|entry.expression as *const Expr as usize)
-            .map(|index|&self.entries[index].compiled)
-            .map_err(|_|Anomaly::fault("rtdb.expr/replacement-binding","Replacement expression was not prepared for this invocation"))
-    }
 }
 
 /// One expression invocation over a fixed input and parameter schema.
-/// Preparation admits metadata and compiles replacement patterns before any row, including an empty input.
-/// The caller keeps the preparation scope alive and supplies the same vector types to every row evaluation.
 pub struct ExpressionInvocation<'expr> {
     expression: &'expr Expr,
     schema: &'expr Schema,
@@ -81,33 +66,16 @@ pub struct ExpressionInvocation<'expr> {
 }
 
 impl<'expr> ExpressionInvocation<'expr> {
-    /// Admits types and metadata, then compiles every emitted host program before executing pattern bindings in emitted order.
+    /// Admits types and prepares call/list metadata before row evaluation.
     /// All charges use `context.allocation`; retain that scope for the invocation's lifetime.
     pub fn prepare(expression: &'expr Expr,schema: &'expr Schema,context: &EvalContext<'_>) -> Result<Self> {
         let output_type = expression_type(expression,schema,context)?;
-        let mut pending = Vec::new();
-        prepare(expression,schema,context,&mut pending)?;
-        context.reserve(pending.len().checked_mul(std::mem::size_of::<Replacement<'_>>()).ok_or_else(overflow)?)?;
         let mut replacements = Replacements {
-            entries: Vec::with_capacity(pending.len()),
             calls: Vec::new(),
             lists: Default::default(),
             types: Default::default(),
             validated_calls: Default::default(),
         };
-        for PendingBinding { expression,recipe,program } in pending {
-            let pattern = program.pattern(context)?;
-            let owned_pattern;
-            let pattern_text = if let Some(s) = pattern.view().utf8_source() {
-                s
-            } else {
-                owned_pattern = String::from_utf16_lossy(&pattern.view().units().collect::<Vec<_>>());
-                owned_pattern.as_str()
-            };
-            let compiled = CompiledReplacement::compile(pattern_text, recipe.replacement_text()?, &recipe.flag_text()?, context.allocation)?;
-            replacements.entries.push(Replacement { expression,compiled });
-        }
-        replacements.entries.sort_unstable_by_key(|entry|entry.expression as *const Expr as usize);
         let requires_reader = prepare_calls(expression, context, &mut replacements.calls)?;
         replacements.calls.sort_unstable_by_key(|entry| entry.expression as *const Expr as usize);
         prepare_lists(expression, context, &mut replacements.lists)?;
@@ -265,7 +233,7 @@ impl<'expr> ExpressionInvocation<'expr> {
 fn prepare_calls<'a>(expression: &'a Expr, context: &EvalContext<'_>, calls: &mut Vec<PreparedCall<'a>>) -> Result<bool> {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
         Ok(match expression {
-            Expr::List(_) | Expr::Struct(_) | Expr::RegexReplace { .. }
+            Expr::List(_) | Expr::Struct(_)
             | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Cast { .. } | Expr::Field { .. }
             | Expr::Subscript { .. } | Expr::Case { .. } | Expr::SimpleCase { .. }
             | Expr::Between { .. } | Expr::Coalesce(_) | Expr::Like { .. } => {
@@ -358,38 +326,11 @@ fn prepare_list(expression: &Expr, items: &[Expr], context: &EvalContext<'_>) ->
     Ok(Some(PreparedList { values, element, type_bound }))
 }
 
-fn prepare<'a>(expression: &'a Expr,schema: &Schema,context: &EvalContext<'_>,bindings: &mut Vec<PendingBinding<'a>>) -> Result<()> {
-    context.reserve(4096)?;
-    if let Expr::RegexReplace { source,recipe,.. } = expression {
-        if expression_type(source,schema,context)?.legs().contains(&LogicalType::Scalar(ScalarType::Utf8)) {
-            let program = host::Program::compile(&recipe.pattern,context)?;
-            context.reserve(std::mem::size_of::<PendingBinding<'_>>().checked_mul(2).and_then(|bytes|bytes.checked_add(256)).ok_or_else(overflow)?)?;
-            bindings.push(PendingBinding { expression,recipe,program });
-        }
-        return prepare(source,schema,context,bindings);
-    }
-    if let Expr::Coalesce(args) = expression {
-        return prepare_coalesce(args,schema,context,bindings);
-    }
-    if let Expr::Call { name,args,.. } = expression {
-        if name.is(rtdb_plan::BuiltinFunction::Coalesce) {
-            return prepare_coalesce(args,schema,context,bindings);
-        }
-    }
-    for child in expression.children() { prepare(child,schema,context,bindings)?; }
-    Ok(())
-}
-
-fn prepare_coalesce<'a>(args: &'a [Expr],schema: &Schema,context: &EvalContext<'_>,bindings: &mut Vec<PendingBinding<'a>>) -> Result<()> {
-    let Some((first,rest)) = args.split_first() else { return Ok(()); };
-    if expression_type(first,schema,context)?.nullable() { prepare_coalesce(rest,schema,context,bindings)?; }
-    prepare(first,schema,context,bindings)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use rtdb_plan::{ColumnId, Field};
+    use rtdb_value::logical::ScalarType;
 
     #[test]
     fn invocation_prepares_every_call_node_once_and_dispatches_across_rows() {

@@ -388,7 +388,6 @@ fn is_immutable(expr: &Expr) -> bool {
             );
             !env_dependent && args.iter().all(is_immutable)
         }
-        Expr::RegexReplace { source, .. } => is_immutable(source),
         Expr::Case { branches, otherwise } => {
             branches.iter().all(|(w, t)| is_immutable(w) && is_immutable(t)) && is_immutable(otherwise)
         }

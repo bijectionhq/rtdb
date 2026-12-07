@@ -5,7 +5,7 @@ use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value
 use sqlparser::ast::{self as ast, Spanned};
 
 use crate::PrepareOptions;
-use crate::bind::{FormAllocation, error, grammar_rejected, identifier, identifiers, ordinal, sort_descending, unsupported};
+use crate::bind::{error, grammar_rejected, identifier, identifiers, ordinal, sort_descending, unsupported};
 use crate::column_bindings::{ColumnBindings, HiddenColumn};
 use crate::literal_admission::LiteralAdmission;
 use crate::parse::TemporalClause;
@@ -23,7 +23,6 @@ pub(crate) trait BindQuery<'input> {
 
 pub(crate) struct ExpressionState<'a> {
     source: &'a str,
-    forms: FormAllocation<'a>,
     cast_timezone: Option<&'a str>,
     options: &'a PrepareOptions,
     pub(crate) columns: ColumnBindings,
@@ -34,11 +33,11 @@ pub(crate) struct ExpressionState<'a> {
 
 impl<'a> ExpressionState<'a> {
     pub(crate) fn new(
-        source: &'a str, forms: FormAllocation<'a>, cast_timezone: Option<&'a str>,
+        source: &'a str, cast_timezone: Option<&'a str>,
         options: &'a PrepareOptions, temporal: &'a [TemporalClause], next_parameter: usize,
     ) -> Self {
         Self {
-            source, forms, cast_timezone, options,
+            source, cast_timezone, options,
             columns: ColumnBindings::default(),
             ids: PlanIds::new(next_parameter),
             literals: LiteralAdmission::new(temporal),
@@ -287,45 +286,6 @@ impl ExpressionBinder<'_, '_> {
                 let name = scalar_name(function)?;
                 if units.is_some() && !name.is(B::CharacterLength) {
                     return Err(grammar_rejected("USING CHARACTERS/OCTETS outside CHARACTER_LENGTH"));
-                }
-                if name.is(B::RegexpReplace) {
-                    let arguments = function_arguments(function)?;
-                    crate::settings::regexp_arguments(&arguments)?;
-                    let argument = |index| match &arguments[index] { ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(expr)) => Ok(expr), _ => Err(error("REGEXP_REPLACE requires expressions")) };
-                    let source = self.expr_bound(argument(0)?, input, replacements)?;
-                    let metadata = |index| -> Result<Value> {
-                        let expr = argument(index)?;
-                        if let ast::Expr::Value(value) = expr {
-                            if let Ok(value @ Value::Utf8(_)) = crate::types::literal(&value.value) { return Ok(value); }
-                        }
-                        let (sign,value) = match expr {
-                            ast::Expr::UnaryOp { op: ast::UnaryOperator::Minus,expr } => ("-",expr.as_ref()),
-                            ast::Expr::UnaryOp { op: ast::UnaryOperator::Plus,expr } => ("+",expr.as_ref()),
-                            expr => ("",expr),
-                        };
-                        let ast::Expr::Value(value) = value else { return Err(error("REGEXP_REPLACE requires an integer literal")); };
-                        let ast::Value::Number(value,_) = &value.value else { return Err(error("REGEXP_REPLACE requires an integer literal")); };
-                        let value = format!("{sign}{value}").parse::<i64>().map_err(|_|error("REGEXP_REPLACE integer literal exceeds signed 64-bit range"))?;
-                        Ok(Value::I64(value))
-                    };
-                    let (pattern, replacement) = (metadata(1)?, metadata(2)?);
-                    let (mut start, mut occurrence, mut flags) = (None, None, None);
-                    for index in 3..arguments.len() {
-                        let value = metadata(index)?;
-                        if matches!(value, Value::Utf8(_)) { flags = Some(value); }
-                        else if index == 3 { start = Some(value); } else { occurrence = Some(value); }
-                    }
-                    let optional_form = |value: Option<Value>| -> Result<rtdb_plan::RegexForm> {
-                        Ok(value.as_ref().map(|value| self.state.forms.literal(value)).transpose()?.unwrap_or_default())
-                    };
-                    let recipe = rtdb_plan::RegexReplacement {
-                        pattern: self.state.forms.literal(&pattern)?,
-                        replacement: self.state.forms.literal(&replacement)?,
-                        start: optional_form(start)?,
-                        occurrence: optional_form(occurrence)?,
-                        flags: optional_form(flags)?,
-                    };
-                    return Ok(Expr::regex_replace(source, recipe));
                 }
                 if matches!(name.builtin(), Some(B::DateBin | B::RangeBins)) && !matches!(function_arguments(function)?.first(),Some(ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(ast::Expr::Interval(_))))) {
                     return Err(error("Temporal bin functions require an interval literal stride"));

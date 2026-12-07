@@ -350,8 +350,6 @@ impl Admission {
 /// types, their patterns and conversions applied to each execution's values as they are evaluated.
 fn prepared_from_signature(expression: &Expr) -> bool {
     match expression {
-        // A replacement compiles the pattern a parameter's value may supply.
-        Expr::RegexReplace { .. } => false,
         // A correlated column takes its type from the outer row.
         Expr::Correlated { .. } => false,
         // A parameter typed nowhere in its plan takes its type from its value where the execution binds no type for it.

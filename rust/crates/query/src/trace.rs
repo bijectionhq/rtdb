@@ -145,7 +145,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, RegexFormBuilder, RegexReplacement, Relation, RelationNode, Schema};
+    use rtdb_plan::{BinaryOp, BuiltinFunction, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
     use rtdb_observe::{SpanContext, Tracer};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
@@ -239,18 +239,11 @@ mod tests {
     #[tokio::test]
     async fn scalar_fallbacks_count_reached_batches_on_the_producing_cursor() {
         let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
-        let raw = |text: &str| {
-            let mut builder = RegexFormBuilder::new_untracked();
-            builder.literal(&Value::Utf8(text.into())).unwrap();
-            builder.finish().unwrap()
-        };
         let input = field(0, "word", ScalarType::Utf8);
         let pages = [["xx", "xy"], ["aa", "bb"]].into_iter()
             .map(|page| page.into_iter().map(|word| vec![literal(word)]).collect()).collect();
         let source = Arc::new(Relation::new(Schema::new(vec![input.clone()]).unwrap(), RelationNode::LiteralPages { pages }).unwrap());
-        let replace = Expr::regex_replace(input.expression(), RegexReplacement {
-            pattern: raw("^x"), replacement: raw("y"), ..Default::default()
-        });
+        let replace = Expr::call(BuiltinFunction::RegexpReplace.into(), vec![input.expression(), literal("^x"), literal("y")]).unwrap();
         let filter = Arc::new(source.filter(Expr::binary(BinaryOp::NotEq, replace.clone(), input.expression())).unwrap());
         let project = Arc::new(filter.project(vec![
             NamedExpr { field: input.clone(), expr: input.expression() },

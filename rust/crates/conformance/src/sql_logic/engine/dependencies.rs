@@ -1,36 +1,20 @@
 use std::sync::Arc;
-use rtdb_plan::{Catalog, Expr, MaterializedBinding, RegexReplacement, Relation, RelationNode, Schema, TableBinding, TemporalFilter};
+use rtdb_plan::{Catalog, Expr, MaterializedBinding, Relation, RelationNode, Schema, TableBinding, TemporalFilter};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget};
 use super::gap;
 
 #[cfg(test)]
 fn restore_dependencies(source: &Relation, catalog: &dyn Catalog) -> Result<Arc<Relation>> {
-    restore_with(source, catalog, FormAllocation::Untracked)
+    restore_with(source, catalog)
 }
 
-pub(super) fn restore_dependencies_in(source: &Relation, catalog: &dyn Catalog, memory: &Arc<MemoryBudget>) -> Result<Arc<Relation>> {
-    restore_with(source, catalog, FormAllocation::Tracked(memory))
+pub(super) fn restore_dependencies_in(source: &Relation, catalog: &dyn Catalog, _memory: &Arc<MemoryBudget>) -> Result<Arc<Relation>> {
+    restore_with(source, catalog)
 }
 
-fn restore_with(source: &Relation, catalog: &dyn Catalog, forms: FormAllocation<'_>) -> Result<Arc<Relation>> {
+fn restore_with(source: &Relation, catalog: &dyn Catalog) -> Result<Arc<Relation>> {
     let tables = ResolvedTables::resolve(source, catalog)?;
-    Rebuilder { bindings: tables.bindings.into_iter(), forms }.rebuild(source)
-}
-
-#[derive(Clone, Copy)]
-enum FormAllocation<'a> {
-    Tracked(&'a Arc<MemoryBudget>),
-    #[cfg(test)]
-    Untracked,
-}
-impl FormAllocation<'_> {
-    fn copy(self, recipe: &RegexReplacement) -> Result<RegexReplacement> {
-        match self {
-            Self::Tracked(memory) => recipe.copy_in(memory),
-            #[cfg(test)]
-            Self::Untracked => recipe.copy_untracked(),
-        }
-    }
+    Rebuilder { bindings: tables.bindings.into_iter() }.rebuild(source)
 }
 
 struct ResolvedTables { bindings: Vec<TableBinding> }
@@ -68,9 +52,9 @@ fn collect(source: &Relation, catalog: &dyn Catalog, bindings: &mut Vec<TableBin
     Ok(())
 }
 
-struct Rebuilder<'a> { bindings: std::vec::IntoIter<TableBinding>, forms: FormAllocation<'a> }
+struct Rebuilder { bindings: std::vec::IntoIter<TableBinding> }
 
-impl Rebuilder<'_> {
+impl Rebuilder {
     fn rebuild(mut self, source: &Relation) -> Result<Arc<Relation>> {
         let relation = self.relation(source)?;
         if self.bindings.next().is_some() { return Err(occurrence_error()); }
@@ -168,7 +152,6 @@ impl Rebuilder<'_> {
             Expr::Unary { expr, .. } | Expr::Cast { expr, .. } | Expr::Field { expr, .. } => self.expression(expr)?,
             Expr::Binary { left, right, .. } => { self.expression(left)?; self.expression(right)?; }
             Expr::Call { args, .. } | Expr::Coalesce(args) | Expr::List(args) => self.expressions(args)?,
-            Expr::RegexReplace { source, recipe, .. } => { self.expression(source)?; *recipe = self.forms.copy(recipe)?; }
             Expr::Case { branches, otherwise } => { for (condition, value) in branches { self.expression(condition)?; self.expression(value)?; } self.expression(otherwise)?; }
             Expr::SimpleCase { operand, branches, otherwise } => { self.expression(operand)?; for (condition, value) in branches { self.expression(condition)?; self.expression(value)?; } self.expression(otherwise)?; }
             Expr::Between { operand, low, high, .. } => { self.expression(operand)?; self.expression(low)?; self.expression(high)?; }
@@ -192,27 +175,13 @@ mod tests {
     use rtdb_value::ordered::StructFields;
     use super::*;
     use std::{cell::RefCell, collections::{BTreeMap, BTreeSet, VecDeque}};
-    use rtdb_plan::{AggregateExpr, AggregateFunction, AggregateName, ApplyKind, BinaryOp, CastOption, CastTarget, CastTimezone, ColumnId, ColumnQualifier, DeferredCast, Expr, Field, JoinKind, NamedExpr, PreparedStatement, PercentileFraction, PercentileKind, QualifiedTable, RegexForm as F, RegexFormBuilder, RegexFormKind, RegexLiteralKind, RegexReplacement, Scan, SetOperator, SortExpr, Statement, TemporalFilter, TemporalKind, WindowExpr, WindowFunction};
+    use rtdb_plan::{AggregateExpr, AggregateFunction, AggregateName, ApplyKind, BinaryOp, CastOption, CastTarget, CastTimezone, ColumnId, ColumnQualifier, DeferredCast, Expr, Field, JoinKind, NamedExpr, PreparedStatement, PercentileFraction, PercentileKind, QualifiedTable, Scan, SetOperator, SortExpr, Statement, TemporalFilter, TemporalKind, WindowExpr, WindowFunction};
     use rtdb_query::PreparedQuery;
     use {
-        rtdb_value::{error::AnomalyCategory, decimal_text::DecimalValue, id::{Keyword, TableRef}, logical::{LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V},
+        rtdb_value::{error::AnomalyCategory, id::TableRef, logical::{LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V},
         rtdb_budget::memory::MemoryBudget,
     };
-    use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
     use serde_json::{Value as Json, json};
-
-    fn raw_build(emit: impl FnOnce(&mut RegexFormBuilder<'_>) -> Result<()>) -> F { let mut builder = RegexFormBuilder::new_untracked(); emit(&mut builder).unwrap(); builder.finish().unwrap() }
-    fn raw_literal(value: V) -> F { raw_build(|builder| builder.literal(&value)) }
-    fn raw_character(value: char) -> F { raw_build(|builder| builder.character(value)) }
-    fn raw_symbol(value: String) -> F { raw_build(|builder| builder.symbol(&value)) }
-    fn raw_big_integer(value: String) -> F { raw_build(|builder| builder.big_integer(&value)) }
-    fn raw_decimal(value: String) -> F { raw_build(|builder| builder.decimal(&value)) }
-    fn raw_list(values: Vec<F>) -> F { raw_build(|builder| { builder.begin_list()?; for value in values { builder.append_view(value.view())?; } builder.end() }) }
-    fn raw_vector(values: Vec<F>) -> F { raw_build(|builder| { builder.begin_vector()?; for value in values { builder.append_view(value.view())?; } builder.end() }) }
-    fn raw_set(values: Vec<F>) -> F { raw_build(|builder| { builder.begin_set()?; for value in values { builder.append_view(value.view())?; } builder.end() }) }
-    fn raw_map(values: Vec<(F,F)>) -> F { raw_build(|builder| { builder.begin_map()?; for (key,value) in values { builder.append_view(key.view())?; builder.append_view(value.view())?; } builder.end() }) }
-    fn raw_tagged(tag: String, value: F) -> F { raw_build(|builder| { builder.begin_tagged(&tag)?; builder.append_view(value.view())?; builder.end() }) }
-    fn raw_anonymous(value: F) -> F { raw_build(|builder| { builder.begin_anonymous()?; builder.append_view(value.view())?; builder.end() }) }
 
     #[derive(Default)]
     struct RecordingCatalog {
@@ -265,16 +234,9 @@ mod tests {
     fn values(expression: Expr, id: u32) -> Arc<Relation> {
         relation(Schema::new(vec![field(id, "value", expression.data_type())]).unwrap(), RelationNode::Values { rows: vec![vec![expression]] })
     }
-    fn recipe_form(form: F, id: u32) -> Arc<Relation> {
-        values(Expr::regex_replace(Expr::Literal(V::Null), RegexReplacement { pattern: form, ..Default::default() }), id)
-    }
     fn first_expression(source: &Relation) -> &Expr {
         let RelationNode::Values { rows } = source.node() else { panic!("expected VALUES") };
         &rows[0][0]
-    }
-    fn recipe(source: &Relation) -> &RegexReplacement {
-        let Expr::RegexReplace { recipe, .. } = first_expression(source) else { panic!("expected regex metadata") };
-        recipe
     }
     fn scans(source: &Relation, output: &mut Vec<TableBinding>) {
         if let RelationNode::Scan(scan) = source.node() { output.push(scan.table.clone()); }
@@ -488,11 +450,11 @@ mod tests {
             assert_eq!(tables.bindings, [table("a")]);
             tables
         };
-        let restored = Rebuilder { bindings: tables.bindings.into_iter(), forms: FormAllocation::Untracked }.rebuild(&source).unwrap();
+        let restored = Rebuilder { bindings: tables.bindings.into_iter() }.rebuild(&source).unwrap();
         let RelationNode::Scan(scan) = restored.node() else { panic!() };
         assert_eq!(scan.table, table("a"));
         for bindings in [Vec::new(), vec![table("a"), table("extra")]] {
-            let error = Rebuilder { bindings: bindings.into_iter(), forms: FormAllocation::Untracked }.rebuild(&source).unwrap_err();
+            let error = Rebuilder { bindings: bindings.into_iter() }.rebuild(&source).unwrap_err();
             assert_eq!(error, occurrence_error());
         }
     }
@@ -533,97 +495,6 @@ mod tests {
         assert!(restored.schema().fields().iter().all(|field| field.name != "_id"));
     }
 
-    #[test]
-    fn unsupported_host_metadata_stays_uninterpreted_with_its_raw_duplicates() {
-        let pattern = raw_tagged("opaque/reader".into(), raw_anonymous(raw_list(vec![
-            raw_symbol("unresolved/host".into()), raw_literal(V::Utf8("[".into())), raw_big_integer("00099".into()), raw_decimal("1.00M".into()),
-        ])));
-        let flags = raw_map(vec![(raw_character('i'), raw_symbol("first".into())), (raw_character('i'), raw_symbol("second".into()))]);
-        let expected = RegexReplacement { pattern, replacement: raw_literal(V::Utf8("$bad".into())), flags, ..Default::default() };
-        let source = values(Expr::regex_replace(Expr::Literal(V::Null), expected.clone()), 0);
-        let restored = assert_projection(&source);
-        assert_eq!(recipe(&restored), &expected);
-        assert_eq!(serde_json::to_string(&recipe(&restored).pattern).unwrap(), r#"{"Tagged":{"tag":"opaque/reader","value":{"AnonymousFunction":{"List":[{"Symbol":"unresolved/host"},{"Literal":{"Utf8":"["}},{"BigInteger":"00099"},{"Decimal":"1.00M"}]}}}}"#);
-        assert_eq!(serde_json::to_string(&recipe(&restored).flags).unwrap(), r#"{"Map":[[{"Character":"i"},{"Symbol":"first"}],[{"Character":"i"},{"Symbol":"second"}]]}"#);
-    }
-
-    #[test]
-    fn nonfinite_float_payloads_and_signed_zero_keep_exact_nested_wire_bits() {
-        let value = V::list(vec![V::F32(f32::from_bits(0x7fc00001)), V::F32(f32::INFINITY), V::F32(f32::NEG_INFINITY), V::F32(-0.0),
-            V::F64(f64::from_bits(0x7ff8000000000001)), V::F64(f64::INFINITY), V::F64(f64::NEG_INFINITY), V::F64(-0.0)]);
-        let source = recipe_form(raw_literal(value), 0);
-        let restored = assert_projection(&source);
-        let RegexFormKind::Literal(value) = recipe(&restored).pattern.view().kind() else { panic!() };
-        let RegexLiteralKind::List(values) = value.kind() else { panic!() };
-        let bits = values.iter().map(|value| {
-            let RegexLiteralKind::Leaf(leaf) = value.kind() else { panic!() };
-            match leaf.value().as_ref() { V::F32(value) => u64::from(value.to_bits()), V::F64(value) => value.to_bits(), _ => panic!() }
-        }).collect::<Vec<_>>();
-        assert_eq!(bits, [0x7fc00001, 0x7f800000, 0xff800000, 0x80000000, 0x7ff8000000000001, 0x7ff0000000000000, 0xfff0000000000000, 0x8000000000000000]);
-        assert_eq!(serde_json::to_string(&recipe(&restored).pattern).unwrap(), r#"{"Literal":{"List":[{"F32":2143289345},{"F32":2139095040},{"F32":4286578688},{"F32":2147483648},{"F64":9221120237041090561},{"F64":9218868437227405312},{"F64":18442240474082181120},{"F64":9223372036854775808}]}}"#);
-        for bits in [0x7ff8000000000001u64, 0x7ff0000000000000, 0xfff0000000000000, 0x8000000000000000] {
-            let input = scan("a", 0);
-            let output = field(2, "percentile", L::Scalar(S::F64).maybe());
-            let source = relation(Schema::new(vec![output.clone()]).unwrap(), RelationNode::Aggregate { input: Arc::clone(&input), groups: Vec::new(),
-                aggregates: vec![AggregateExpr { field: output, function: AggregateFunction::Percentile { kind: PercentileKind::Continuous, fraction: PercentileFraction::Literal(f64::from_bits(bits)), descending: false },
-                    argument: Some(input.schema().fields()[0].expression()), distinct: false, filter: None, order_by: Vec::new() }] });
-            let restored = assert_projection(&source);
-            let RelationNode::Aggregate { aggregates, .. } = restored.node() else { panic!() };
-            let AggregateFunction::Percentile { fraction: PercentileFraction::Literal(value), .. } = &aggregates[0].function else { panic!() };
-            assert_eq!(value.to_bits(), bits);
-            assert_eq!(serde_json::to_value(&*restored).unwrap()["node"]["Aggregate"]["aggregates"][0]["function"]["Percentile"]["fraction"], json!({"Literal":bits}));
-        }
-    }
-
-    #[test]
-    fn calendar_aggregate_cast_and_physical_collection_facts_survive_projection() {
-        for (date, unit, expected) in [
-            (CivilDate::MIN, DateUnit::Day, r#"{"Literal":{"Date":{"date":"-999999999-01-01","unit":"Day"}}}"#),
-            (CivilDate::MAX, DateUnit::Millisecond, r#"{"Literal":{"Date":{"date":"+999999999-12-31","unit":"Millisecond"}}}"#),
-        ] {
-            let restored = assert_projection(&recipe_form(raw_literal(V::Date(CalendarDate::new(date, unit))), 0));
-            assert_eq!(serde_json::to_string(&recipe(&restored).pattern).unwrap(), expected);
-            let RegexFormKind::Literal(literal) = recipe(&restored).pattern.view().kind() else { panic!() };
-            let RegexLiteralKind::Leaf(leaf) = literal.kind() else { panic!() };
-            let cell = leaf.value();
-            let V::Date(value) = cell.as_ref() else { panic!() };
-            assert_eq!(value.date(), date); assert_eq!(value.unit(), unit);
-        }
-        let input = scan("a", 0);
-        let output = field(2, "sum", L::Scalar(S::I64));
-        let aggregate = relation(Schema::new(vec![output.clone()]).unwrap(), RelationNode::Aggregate { input: Arc::clone(&input), groups: Vec::new(),
-            aggregates: vec![AggregateExpr { field: output, function: AggregateFunction::Named(AggregateName::new("SuM_AlL").unwrap()), argument: Some(input.schema().fields()[0].expression()), distinct: false, filter: None, order_by: Vec::new() }] });
-        let restored = assert_projection(&aggregate);
-        let RelationNode::Aggregate { aggregates, .. } = restored.node() else { panic!() };
-        let AggregateFunction::Named(name) = &aggregates[0].function else { panic!() };
-        assert_eq!(name.spelling(), "SuM_AlL"); assert_eq!(aggregates[0].function.canonical(), AggregateFunction::Sum);
-        let cast = Expr::Cast { expr: Box::new(Expr::Literal(V::Null)), target: CastTarget::Deferred(DeferredCast::Temporal {
-            kind: TemporalKind::TimestampZone(CastTimezone::Session), unit: TimeUnit::Nanosecond, precision: CastOption::Other("#opaque{:x 1}".into()),
-        }) };
-        let restored = assert_projection(&values(cast.clone(), 0));
-        assert_eq!(first_expression(&restored), &cast);
-        let physical = V::Struct(StructFields::from([("z".into(), V::Set(vec![V::I64(2), V::I64(1), V::I64(2)])),
-            ("a".into(), V::Map { entries: vec![(V::Utf8("z".into()), V::I64(1)), (V::Utf8("z".into()), V::I64(2))], sorted: true })]));
-        let restored = assert_projection(&recipe_form(raw_literal(physical), 0));
-        assert_eq!(serde_json::to_string(&recipe(&restored).pattern).unwrap(), r#"{"Literal":{"Struct":{"a":{"Map":{"entries":[[{"Utf8":"z"},{"I64":1}],[{"Utf8":"z"},{"I64":2}]],"sorted":true}},"z":{"Set":[{"I64":2},{"I64":1},{"I64":2}]}}}}"#);
-    }
-
-    #[test]
-    fn restored_values_and_bindings_outlive_the_source_and_catalog() {
-        let restored = {
-            let catalog = RecordingCatalog::default();
-            let source = cross(scan("a", 0), recipe_form(raw_literal(V::Utf8("owned-pattern".into())), 1));
-            let result = restore_dependencies(&source, &catalog).unwrap();
-            assert_eq!(catalog.calls(), ["a"]);
-            result
-        };
-        let RelationNode::Join { left, right, .. } = restored.node() else { panic!() };
-        let RelationNode::Scan(scan) = left.node() else { panic!() };
-        assert_eq!(scan.table, table("a"));
-        assert_eq!(recipe(right).pattern, raw_literal(V::Utf8("owned-pattern".into())));
-        assert_eq!(restored.schema().fields().iter().map(|field| field.id).collect::<Vec<_>>(), [ColumnId(0), ColumnId(1)]);
-    }
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn non_direct_engine_query_uses_restoration_and_retains_empty_result_schema() {
         use super::super::{Engine, Options, Record, Running};
@@ -639,84 +510,6 @@ mod tests {
         assert_eq!(result["schema"].as_array().unwrap().len(), 1);
         assert_eq!(result["schema"][0]["name"], "value");
         assert!(charges.iter().map(|charge| charge.bytes()).sum::<usize>() >= 8192);
-    }
-
-    fn expression_addresses(source: &Relation, addresses: &mut BTreeSet<usize>) {
-        for expression in source.expressions() { expression.visit(&mut |expression| { addresses.insert(expression as *const Expr as usize); }); }
-        if let RelationNode::Reference { binding } = source.node() { expression_addresses(&binding.relation, addresses); }
-        for child in source.children() { expression_addresses(child, addresses); }
-    }
-    fn pattern_pointer(source: &Relation) -> *const u8 {
-        let RegexFormKind::Literal(value) = recipe(source).pattern.view().kind() else { panic!() };
-        let RegexLiteralKind::Text(value) = value.kind() else { panic!() };
-        assert!(!value.is_empty());
-        value.as_ptr()
-    }
-
-    #[test]
-    fn repeated_relation_occurrences_have_fresh_expression_and_raw_payload_addresses() {
-        let input = recipe_form(raw_literal(V::Utf8("owned-pattern".into())), 0);
-        let source = relation(input.schema().clone(), RelationNode::Set { left: Arc::clone(&input), right: Arc::clone(&input), operator: SetOperator::Union, all: true });
-        let restored = assert_projection(&source);
-        let RelationNode::Set { left, right, .. } = restored.node() else { panic!() };
-        assert!(!Arc::ptr_eq(left, right)); assert!(!Arc::ptr_eq(left, &input)); assert!(!Arc::ptr_eq(right, &input));
-        let mut before = BTreeSet::new(); expression_addresses(&source, &mut before);
-        let mut after = BTreeSet::new(); expression_addresses(&restored, &mut after);
-        assert_eq!(before.len(), 2); assert_eq!(after.len(), 4); assert!(before.is_disjoint(&after));
-        assert_ne!(pattern_pointer(left), pattern_pointer(right));
-        assert_ne!(pattern_pointer(left), pattern_pointer(&input)); assert_ne!(pattern_pointer(right), pattern_pointer(&input));
-        assert_eq!(recipe(left), recipe(right));
-    }
-
-    fn assert_form_projection(form: F, expected: &str) {
-        let source = recipe_form(form, 0);
-        let typed = assert_projection(&source);
-        assert_eq!(serde_json::to_string(&recipe(&source).pattern).unwrap(), expected);
-        assert_eq!(serde_json::to_string(&recipe(&typed).pattern).unwrap(), expected);
-    }
-
-    #[test]
-    fn all_raw_forms_and_physical_literals_keep_explicit_projection_wires() {
-        let raw = vec![
-            (raw_literal(V::Null), r#"{"Literal":"Null"}"#),
-            (raw_character('😀'), r#"{"Character":"😀"}"#),
-            (raw_symbol("ns/x".into()), r#"{"Symbol":"ns/x"}"#),
-            (raw_big_integer("00099".into()), r#"{"BigInteger":"00099"}"#),
-            (raw_decimal("1.00M".into()), r#"{"Decimal":"1.00M"}"#),
-            (raw_list(vec![raw_symbol("unresolved".into())]), r#"{"List":[{"Symbol":"unresolved"}]}"#),
-            (raw_vector(vec![raw_character('x')]), r#"{"Vector":[{"Character":"x"}]}"#),
-            (raw_set(vec![raw_symbol("x".into()), raw_symbol("x".into())]), r#"{"Set":[{"Symbol":"x"},{"Symbol":"x"}]}"#),
-            (raw_map(vec![(raw_symbol("x".into()), raw_character('a')), (raw_symbol("x".into()), raw_character('b'))]), r#"{"Map":[[{"Symbol":"x"},{"Character":"a"}],[{"Symbol":"x"},{"Character":"b"}]]}"#),
-            (raw_tagged("opaque/tag".into(), raw_literal(V::Null)), r#"{"Tagged":{"tag":"opaque/tag","value":{"Literal":"Null"}}}"#),
-            (raw_anonymous(raw_symbol("%".into())), r#"{"AnonymousFunction":{"Symbol":"%"}}"#),
-        ];
-        assert_eq!(raw.len(), 11);
-        for (form, expected) in raw { assert_form_projection(form, expected); }
-        let physical = vec![
-            (V::Undefined, r#""Undefined""#), (V::Null, r#""Null""#), (V::Bool(true), r#"{"Bool":true}"#),
-            (V::I8(-8), r#"{"I8":-8}"#), (V::I16(-16), r#"{"I16":-16}"#), (V::I32(-32), r#"{"I32":-32}"#), (V::I64(-64), r#"{"I64":-64}"#),
-            (V::U8(8), r#"{"U8":8}"#), (V::U16(16), r#"{"U16":16}"#), (V::U32(32), r#"{"U32":32}"#), (V::U64(u64::MAX), r#"{"U64":18446744073709551615}"#),
-            (V::F16(0x8000), r#"{"F16":32768}"#), (V::F32(f32::from_bits(0x7fc00001)), r#"{"F32":2143289345}"#), (V::F64(f64::from_bits(0x7ff8000000000001)), r#"{"F64":9221120237041090561}"#),
-            (V::Utf8("é😀".into()), r#"{"Utf8":"é😀"}"#), (V::Binary(vec![0, 255]), r#"{"Binary":[0,255]}"#), (V::FixedSizeBinary(vec![9]), r#"{"FixedSizeBinary":[9]}"#),
-            (V::Decimal(DecimalValue { unscaled: vec![255, 0], precision: 4, scale: -2, bit_width: 16 }), r#"{"Decimal":{"unscaled":[255,0],"precision":4,"scale":-2,"bit_width":16}}"#),
-            (V::Date(CalendarDate::new(CivilDate::from_ymd(2000, 1, 2).unwrap(), DateUnit::Day)), r#"{"Date":{"date":"2000-01-02","unit":"Day"}}"#),
-            (V::DateDay(-1), r#"{"DateDay":-1}"#), (V::DateMilli(-1000), r#"{"DateMilli":-1000}"#),
-            (V::Time { value: 7, unit: TimeUnit::Microsecond, bit_width: 64 }, r#"{"Time":{"value":7,"unit":"Microsecond","bit_width":64}}"#),
-            (V::Timestamp { value: -7, unit: TimeUnit::Nanosecond, timezone: Some("UTC".into()) }, r#"{"Timestamp":{"value":-7,"unit":"Nanosecond","timezone":"UTC"}}"#),
-            (V::Duration { value: 8, unit: TimeUnit::Second }, r#"{"Duration":{"value":8,"unit":"Second"}}"#), (V::IntervalYearMonth(-12), r#"{"IntervalYearMonth":-12}"#),
-            (V::IntervalDayTime { days: -1, milliseconds: 3 }, r#"{"IntervalDayTime":{"days":-1,"milliseconds":3}}"#),
-            (V::IntervalMonthDayNano { months: 1, days: 2, nanoseconds: 3 }, r#"{"IntervalMonthDayNano":{"months":1,"days":2,"nanoseconds":3}}"#),
-            (V::IntervalMonthDayMicro { months: 4, days: 5, nanoseconds: 6 }, r#"{"IntervalMonthDayMicro":{"months":4,"days":5,"nanoseconds":6}}"#),
-            (V::Keyword(Keyword::from_name(":raw/name")), r#"{"Keyword":":raw/name"}"#), (V::Uuid([0; 16]), r#"{"Uuid":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"#),
-            (V::Uri("https://example.test/é".into()), r#"{"Uri":"https://example.test/é"}"#), (V::Transit(vec![0, 255]), r#"{"Transit":[0,255]}"#),
-            (V::Oid(-1), r#"{"Oid":-1}"#), (V::RegClass(2), r#"{"RegClass":2}"#), (V::RegProc(3), r#"{"RegProc":3}"#),
-            (V::list(vec![V::I64(1)]), r#"{"List":[{"I64":1}]}"#), (V::Set(vec![V::Null, V::Null]), r#"{"Set":["Null","Null"]}"#),
-            (V::Map { entries: vec![(V::Null, V::Bool(true)), (V::Null, V::Bool(false))], sorted: true }, r#"{"Map":{"entries":[["Null",{"Bool":true}],["Null",{"Bool":false}]],"sorted":true}}"#),
-            (V::FixedSizeList(vec![V::Bool(false)].into()), r#"{"FixedSizeList":[{"Bool":false}]}"#), (V::TimestampTzRange { lower: -1, upper: 2 }, r#"{"TimestampTzRange":{"lower":-1,"upper":2}}"#),
-            (V::Struct(StructFields::from([("z".into(), V::Null), ("a".into(), V::Bool(true))])), r#"{"Struct":{"a":{"Bool":true},"z":"Null"}}"#),
-        ];
-        assert_eq!(physical.len(), 41);
-        for (value, expected) in physical { assert_form_projection(raw_literal(value), &format!(r#"{{"Literal":{expected}}}"#)); }
     }
 
     fn binary(source: &Relation) -> &Vec<u8> {
@@ -744,47 +537,5 @@ mod tests {
         let retained = memory.used_bytes(); assert!(retained > 0); assert!(retained < memory.limit_bytes());
         let clone = query.clone(); drop(query); assert_eq!(memory.used_bytes(), retained);
         drop(clone); assert_eq!(memory.used_bytes(), 0);
-    }
-
-    #[test]
-    fn native_raw_copy_begins_only_after_every_catalog_occurrence_has_resolved() {
-        let source = cross(recipe_form(raw_literal(V::Utf8("owned-pattern".into())), 0), scan("lookup", 1));
-        let catalog = RecordingCatalog::with(vec![Err(Anomaly::incorrect("fixture/catalog-first", "lookup precedes raw copy"))]);
-        let memory = MemoryBudget::new(0);
-        let pointer = pattern_pointer(source.children()[0]);
-        let error = restore_dependencies_in(&source, &catalog, &memory).unwrap_err();
-        assert_eq!(error.code, "fixture/catalog-first");
-        assert_eq!(catalog.calls(), ["lookup"]);
-        assert_eq!(memory.used_bytes(), 0);
-        assert_eq!(pattern_pointer(source.children()[0]), pointer);
-    }
-
-    #[test]
-    fn native_raw_copy_failure_releases_destination_and_preserves_completed_lookup_order() {
-        let source = cross(recipe_form(raw_literal(V::Utf8("owned-pattern".into())), 0), scan("lookup", 1));
-        let catalog = RecordingCatalog::default();
-        let memory = MemoryBudget::new(0);
-        let pointer = pattern_pointer(source.children()[0]);
-        let error = restore_dependencies_in(&source, &catalog, &memory).unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(catalog.calls(), ["lookup"]);
-        assert_eq!(memory.used_bytes(), 0);
-        assert_eq!(pattern_pointer(source.children()[0]), pointer);
-    }
-
-    #[test]
-    fn native_fresh_raw_owners_survive_prepared_publication_and_clones_independently_of_the_source() {
-        let source = recipe_form(raw_literal(V::Utf8("owned-pattern".into())), 0);
-        let memory = MemoryBudget::new(16 << 20);
-        let restored = restore_dependencies_in(&source, &RecordingCatalog::default(), &memory).unwrap();
-        assert_ne!(pattern_pointer(&restored), pattern_pointer(&source));
-        let raw_retained = memory.used_bytes(); assert!(raw_retained > 0);
-        let query = PreparedQuery::from_prepared(prepared(&restored), &memory).unwrap();
-        drop(restored); drop(source);
-        let retained = memory.used_bytes(); assert!(retained >= raw_retained);
-        let clone = query.clone(); drop(query);
-        assert_eq!(memory.used_bytes(), retained);
-        drop(clone);
-        assert_eq!(memory.used_bytes(), 0);
     }
 }

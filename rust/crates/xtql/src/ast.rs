@@ -1,4 +1,4 @@
-use crate::{Edn, EdnKind, FormAllocation, error, literal};
+use crate::{Edn, EdnKind, error, literal};
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, id::TableRef, value::Value}};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -11,7 +11,6 @@ pub enum Expr {
     /// Binding shorthand always names a logic variable, including inside a query function.
     LogicVariable(String),
     Call { function: String, arguments: Vec<Expr> },
-    RegexReplace { source: Box<Expr>,recipe: rtdb_plan::RegexReplacement },
     Cast { expr: Box<Expr>, target: rtdb_plan::CastTarget },
     Get { object: Box<Expr>, field: String }, List(Vec<Expr>), Set(Vec<Expr>), Map(Vec<(String, Expr)>),
     Subquery { kind: SubqueryKind, query: Box<Query>, arguments: Option<Vec<Expr>> },
@@ -57,21 +56,18 @@ pub enum Tail {
     Unnest(Binding), OrderBy(Vec<OrderSpec>), Limit(Expr), Offset(Expr),
 }
 
-/// Parses query syntax with raw metadata retained in the supplied budget; no catalog is read.
-pub fn parse_query_in(form: &Edn, memory: &std::sync::Arc<MemoryBudget>) -> Result<Query> {
-    parse_query_with(form, FormAllocation(memory))
+/// Parses query syntax; no catalog is read.
+pub fn parse_query_in(form: &Edn, _memory: &std::sync::Arc<MemoryBudget>) -> Result<Query> {
+    Syntax { anonymous: false }.parse_query(form)
 }
 
-pub(crate) fn parse_query_with(form: &Edn, forms: FormAllocation<'_>) -> Result<Query> {
-    Syntax { forms, anonymous: false }.parse_query(form)
-}
-
-struct Syntax<'a> { forms: FormAllocation<'a>, anonymous: bool }
+#[derive(Clone, Copy)]
+struct Syntax { anonymous: bool }
 
 #[derive(Clone, Copy)]
 enum BindingSpec { Output, Column, Variable }
 
-impl Syntax<'_> {
+impl Syntax {
 fn symbol_name(&self, name: &str) -> String {
     if self.anonymous && name.starts_with('%') {
         return format!("%{}", anonymous_index(name).expect("anonymous parameters have been validated"));
@@ -133,10 +129,6 @@ fn parse_expr(&self, form: &Edn) -> Result<Expr> {
         EdnKind::List(_) => {
             let (op, args) = form_list(form, "xtql/malformed-call")?;
             match op {
-                "regexp-replace" | "regexp_replace" => Expr::RegexReplace {
-                    source: Box::new(args.first().map(|source| self.parse_expr(source)).transpose()?.unwrap_or(Expr::Literal(Value::Null))),
-                    recipe: crate::regex_replace::metadata(args, self.forms)?,
-                },
                 "cast" => {
                     if !(2..=3).contains(&args.len()) { return Err(error("xtdb.expression/arity-error", "cast requires an expression, target type, and optional cast options")); }
                     Expr::Cast { expr: Box::new(self.parse_expr(&args[0])?), target: crate::cast::target(&args[1], args.get(2))? }

@@ -23,7 +23,6 @@ pub use search::{analyzer_index, call_analyzer};
 pub use rtdb_text::Analyzer;
 mod string;
 mod regex;
-mod regex_replace;
 mod session_info;
 mod collection;
 mod bitwise;
@@ -36,11 +35,6 @@ mod explain;
 pub use allocation::{expression_allocation_bound, local_relation_allocation_bound, relation_allocation_bound, schema_allocation_bound};
 pub use catalog::*;
 pub use expr::*;
-pub use regex_replace::{RegexForm,RegexFormBuilder,RegexReplacement};
-#[doc(hidden)]
-pub use regex_replace::{RegexFormView, RegexFormKind, RegexForms, RegexFormIter, RegexFormPairs, RegexFormPairIter,
-    RegexLiteralView, RegexLiteralKind, RegexLiterals, RegexLiteralIter, RegexLiteralPairs, RegexLiteralPairIter,
-    RegexFields, RegexFieldIter, RegexLeaf};
 pub use cast::*;
 pub use temporal_cast::*;
 pub use deferred_cast::*;

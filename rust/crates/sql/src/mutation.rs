@@ -59,13 +59,9 @@ impl crate::ParsedStatement<'_> {
     }
 }
 
-/// Preserves static eligibility and error order while admitting reached raw owners in the supplied budget.
+/// Preserves static eligibility and error order under the supplied budget.
 pub fn prepare_static_in(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Option<StaticMutation>> {
-    prepare_static_with(sql, catalog, options, crate::bind::FormAllocation(memory))
-}
-
-fn prepare_static_with(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, forms: crate::bind::FormAllocation<'_>) -> Result<Option<StaticMutation>> {
-    let mut parsed = crate::parse::parse_with(sql, forms)?;
+    let mut parsed = crate::parse::parse_in(sql, memory)?;
     if parsed.len() != 1 { return Err(invalid("A transaction operation must contain one statement")); }
     let statement = parsed.remove(0);
     Ok(crate::bind::bind_static_document_source(statement, catalog, options)?.filter(static_expressions))
@@ -95,13 +91,9 @@ fn static_expressions(output: &StaticMutation) -> bool {
     relation(&output.input) && output.valid_time().expressions().into_iter().all(expression)
 }
 
-/// Lowers a transaction source with independently retained raw owners charged to the existing caller budget.
+/// Lowers a transaction source under the caller's budget.
 pub fn prepare_tx_in(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Mutation> {
-    prepare_tx_with(sql, catalog, options, crate::bind::FormAllocation(memory))
-}
-
-fn prepare_tx_with(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, forms: crate::bind::FormAllocation<'_>) -> Result<Mutation> {
-    let prepared = crate::prepare_with(sql, catalog, options, forms)?;
+    let prepared = crate::prepare_in(sql, catalog, options, memory)?;
     match prepared.statement {
         Statement::Dml(dml) => lower_dml(dml),
         Statement::Ddl(ddl) => Ok(lower_ddl(ddl)),

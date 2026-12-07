@@ -299,27 +299,13 @@ async fn string_null_policy_is_preserved_when_virtual_columns_narrow_at_executio
 }
 
 #[tokio::test]
-async fn regexp_replace_literals_and_unsupported_start_are_admitted_before_rows() {
+async fn regexp_replace_uses_rtdb_replacement_template_syntax() {
     assert_eq!(query("SELECT REGEXP_REPLACE('a b a','a','x')").await.unwrap(), [vec![text("x b x")]]);
-    let error = query("SELECT REGEXP_REPLACE('a','a','x',1)").await.unwrap_err();
-    assert_eq!(error.code, "xtdb.expression/unsupported");
-}
-
-#[tokio::test]
-async fn regexp_replace_reports_source_exception_category_only_after_a_match() {
-    for (replacement, category, code, message) in [
-        ("$", rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.expression/illegal-argument-exception", "Illegal group reference: group index is missing"),
-        ("${1}", rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.expression/illegal-argument-exception", "capturing group name {1} starts with digit character"),
-        ("$x$9", rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.expression/illegal-argument-exception", "Illegal group reference"),
-        ("$9$", rtdb_value::error::AnomalyCategory::Fault, "xtdb.error/unknown", "No group 9"),
-    ] {
-        let error = query(&format!("SELECT REGEXP_REPLACE('xx','x','{replacement}')")).await.unwrap_err();
-        assert_eq!(error.category, category);
-        assert_eq!(error.code, code);
-        assert_eq!(error.message.as_deref(), Some(message));
-        assert_eq!(query(&format!("SELECT REGEXP_REPLACE('kept','x','{replacement}')")).await.unwrap(), [vec![text("kept")]]);
-        assert_eq!(query(&format!("SELECT REGEXP_REPLACE(NULL,'x','{replacement}')")).await.unwrap(), [vec![V::Null]]);
-    }
+    assert_eq!(query(r"SELECT REGEXP_REPLACE('ab','(a)(b)','\2\1')").await.unwrap(), [vec![text("ba")]]);
+    assert_eq!(query(r"SELECT REGEXP_REPLACE('xx','x','$1')").await.unwrap(), [vec![text("$1$1")]]);
+    assert_eq!(query(r"SELECT REGEXP_REPLACE(NULL,'x','\1')").await.unwrap(), [vec![V::Null]]);
+    let error = query(r"SELECT REGEXP_REPLACE('xx','x','\2')").await.unwrap_err();
+    assert_eq!(error.code, "rtdb.regex/invalid-replacement");
 }
 
 #[tokio::test]

@@ -133,13 +133,17 @@ fn test_like_regex_retains_original_search_flags_and_ignored_flag_assertions() {
 }
 
 #[test]
-fn regexp_replace_supports_postgres_and_java_backreferences_without_expanding_before_reserve() {
+fn regexp_replace_uses_rtdb_replacement_template_references() {
     assert_eq!(call("regexp_replace", &[text("ab ab"), text("(a)(b)"), text(r"\2\1")]), text("ba ba"));
-    assert_eq!(call("regexp_replace", &[text("ab"), text("(a)(b)"), text("$2$1")]), text("ba"));
+    assert_eq!(call("regexp_replace", &[text("ab"), text("(a)(b)"), text("$2$1")]), text("$2$1"));
     assert_eq!(call("regexp_replace", &[text("ab"), text("(a)(b)"), text(r"\\1")]), text(r"\1"));
     assert_eq!(call("regexp_replace", &[text("A A"), text("a"), text("x"), text("i")]), text("x x"));
     assert_eq!(call("regexp_replace", &[text("x"), text("z"), text("$")]), text("x"));
-    assert!(scalar_call("regexp_replace", &[text("x"), text("x"), text("$")], &EvalContext::default()).is_err());
+    assert_eq!(call("regexp_replace", &[text("x"), text("x"), text("$")]), text("$"));
+    assert_eq!(
+        scalar_call("regexp_replace", &[text("x"), text("x"), text(r"\1")], &EvalContext::default()).unwrap_err().code,
+        "rtdb.regex/invalid-replacement",
+    );
 }
 
 #[test]

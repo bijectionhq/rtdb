@@ -1,5 +1,5 @@
 use rtdb_value::ordered::StructFields;
-use crate::{Binding, Clause, Expr, FormAllocation, From, Query, RelationInput, SubqueryKind, Tail, TemporalFilter, error, read};
+use crate::{Binding, Clause, Expr, From, Query, RelationInput, SubqueryKind, Tail, TemporalFilter, error};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Binder, Catalog, Expr as PExpr, Field, Identifier, JoinKind, NamedExpr, PreparedStatement, QualifiedTable, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, Statement, TableBinding, TemporalFilter as PTemporal, UnaryOp};
 use {rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_budget::memory::MemoryBudget};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -19,22 +19,17 @@ impl Default for CompileOptions {
     fn default() -> Self { Self { parameter_types: Vec::new(), parameter_indices: None, named_parameters: BTreeMap::new(), default_timezone: "UTC".into() } }
 }
 
-/// Binds source at its existing parse/bind demand points, retaining raw metadata in the supplied budget.
-/// Size, native allocation and admission errors propagate without an untracked fallback.
+/// Binds XTQL source under the supplied memory budget.
 pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions, memory: &Arc<MemoryBudget>) -> Result<PreparedStatement> {
-    compile_with(source, catalog, options, FormAllocation(memory))
-}
-
-fn compile_with(source: &str, catalog: &dyn Catalog, options: &CompileOptions, forms: FormAllocation<'_>) -> Result<PreparedStatement> {
-    let credit = rtdb_budget::credit::Credit::new(forms.memory());
+    let credit = rtdb_budget::credit::Credit::new(memory);
     let edn = crate::edn::read_in(source, &credit)?;
-    let query = crate::ast::parse_query_with(&edn, forms)?;
+    let query = crate::ast::parse_query_in(&edn, memory)?;
     let mut next_parameter = options.parameter_types.len();
     for index in options.named_parameters.values().map(|(index, _)| index).chain(options.parameter_indices.iter().flatten()) {
         next_parameter = next_parameter.max(index.checked_add(1).ok_or_else(|| error("xtdb/query-too-large", "Parameter identifier space is exhausted"))?);
     }
     let mut binder = Binder::default();
-    let mut compiler = Compiler { catalog, binder: &mut binder, next_parameter: &mut next_parameter, timezone: &options.default_timezone, forms, symbols: Symbols::Xtql };
+    let mut compiler = Compiler { catalog, binder: &mut binder, next_parameter: &mut next_parameter, timezone: &options.default_timezone, symbols: Symbols::Xtql };
     let mut parameters = Parameters::default();
     for (name, (index, data_type)) in &options.named_parameters {
         parameters.named.insert(normal(name), compiler.binder.parameter(*index, data_type.clone()));
@@ -55,13 +50,8 @@ fn compile_with(source: &str, catalog: &dyn Catalog, options: &CompileOptions, f
     Ok(PreparedStatement { statement: Statement::Query(plan.relation), parameter_types: compiler.binder.parameter_types().clone(), source: source.into(), notices: Vec::new(), settings: Default::default() })
 }
 
-/// Binds a possibly foreign AST while copying every reached raw recipe into the caller's budget.
-/// Catalog/argument/source order is unchanged; native copy/admission errors leave the input AST unchanged.
-pub fn compile_query_in(query: &Query, catalog: &dyn Catalog, binder: &mut Binder, next_parameter: &mut usize, arguments: &[(usize, LogicalType)], timezone: &str, memory: &Arc<MemoryBudget>) -> Result<Arc<Relation>> {
-    compile_query_with(query, catalog, binder, next_parameter, arguments, timezone, FormAllocation(memory))
-}
-
-fn compile_query_with(query: &Query, catalog: &dyn Catalog, binder: &mut Binder, next_parameter: &mut usize, arguments: &[(usize, LogicalType)], timezone: &str, forms: FormAllocation<'_>) -> Result<Arc<Relation>> {
+/// Binds a parsed XTQL query against the catalog.
+pub fn compile_query_in(query: &Query, catalog: &dyn Catalog, binder: &mut Binder, next_parameter: &mut usize, arguments: &[(usize, LogicalType)], timezone: &str, _memory: &Arc<MemoryBudget>) -> Result<Arc<Relation>> {
     let mut parameters = Parameters::default();
     let body = if let Query::Function { parameters: names, body } = query {
         if names.len() != arguments.len() { return Err(error("xtql/fn-arity-error", format!("XTQL fn expects {} argument(s), got {}", names.len(), arguments.len()))); }
@@ -71,7 +61,7 @@ fn compile_query_with(query: &Query, catalog: &dyn Catalog, binder: &mut Binder,
         }
         body.as_ref()
     } else { query };
-    let mut compiler = Compiler { catalog, binder, next_parameter, timezone, forms, symbols: Symbols::Xtql };
+    let mut compiler = Compiler { catalog, binder, next_parameter, timezone, symbols: Symbols::Xtql };
     Ok(compiler.query(body, &parameters)?.relation)
 }
 
@@ -111,7 +101,6 @@ struct Compiler<'a, 'b> {
     binder: &'b mut Binder,
     next_parameter: &'b mut usize,
     timezone: &'a str,
-    forms: FormAllocation<'a>,
     symbols: Symbols,
 }
 
@@ -468,7 +457,6 @@ impl Compiler<'_, '_> {
     fn expr(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters) -> Result<PExpr> {
         Ok(match expr {
             Expr::Literal(value) => PExpr::Literal(value.clone()),
-            Expr::RegexReplace { source,recipe } => PExpr::regex_replace(self.expr(source,bound,parameters)?,self.forms.copy(recipe)?),
             Expr::Cast { expr, target } => {
                 let expr = self.expr(expr, bound, parameters)?;
                 target.validate_source(&expr.data_type())?;
@@ -598,7 +586,6 @@ impl Compiler<'_, '_> {
                 Expr::Variable(name)
             }
             Expr::Call { function, arguments } => Expr::Call { function: function.clone(), arguments: arguments.iter().map(|expr| self.rewrite_aggregates(expr, bound, parameters, aggregates)).collect::<Result<_>>()? },
-            Expr::RegexReplace { source,recipe } => Expr::RegexReplace { source: Box::new(self.rewrite_aggregates(source,bound,parameters,aggregates)?),recipe: recipe.clone() },
             Expr::Cast { expr, target } => Expr::Cast { expr: Box::new(self.rewrite_aggregates(expr, bound, parameters, aggregates)?), target: target.clone() },
             Expr::Get { object, field } => Expr::Get { object: Box::new(self.rewrite_aggregates(object, bound, parameters, aggregates)?), field: field.clone() },
             Expr::List(values) => Expr::List(values.iter().map(|expr| self.rewrite_aggregates(expr, bound, parameters, aggregates)).collect::<Result<_>>()?),
@@ -670,7 +657,6 @@ fn required_expr(expr: &Expr, parameters: &Parameters, result: &mut BTreeSet<Str
         Expr::LogicVariable(name) => { result.insert(normal(name)); }
         Expr::Call { arguments, .. } | Expr::List(arguments) | Expr::Set(arguments) => for argument in arguments { required_expr(argument, parameters, result); },
         Expr::Get { object, .. } => required_expr(object, parameters, result),
-        Expr::RegexReplace { source,.. } => required_expr(source,parameters,result),
         Expr::Cast { expr, .. } => required_expr(expr, parameters, result),
         Expr::Map(values) => for (_, value) in values { required_expr(value, parameters, result); },
         Expr::Subquery { query, arguments, .. } => required_arguments(query, arguments.as_deref(), parameters, result),
@@ -724,7 +710,6 @@ fn contains_aggregate(expr: &Expr) -> bool {
     match expr {
         Expr::Call { function, arguments } => aggregate_function(function).is_some() || arguments.iter().any(contains_aggregate),
         Expr::Get { object, .. } => contains_aggregate(object),
-        Expr::RegexReplace { source,.. } => contains_aggregate(source),
         Expr::Cast { expr, .. } => contains_aggregate(expr),
         Expr::List(values) | Expr::Set(values) => values.iter().any(contains_aggregate),
         Expr::Map(values) => values.iter().any(|(_, value)| contains_aggregate(value)),
@@ -736,7 +721,7 @@ fn contains_subquery(expr: &Expr) -> bool {
     match expr {
         Expr::Subquery { .. } => true,
         Expr::Call { arguments, .. } | Expr::List(arguments) | Expr::Set(arguments) => arguments.iter().any(contains_subquery),
-        Expr::Get { object, .. } | Expr::RegexReplace { source: object, .. } | Expr::Cast { expr: object, .. } => contains_subquery(object),
+        Expr::Get { object, .. } | Expr::Cast { expr: object, .. } => contains_subquery(object),
         Expr::Map(fields) => fields.iter().any(|(_, value)| contains_subquery(value)),
         Expr::Literal(_) | Expr::Variable(_) | Expr::LogicVariable(_) => false,
     }
@@ -753,43 +738,15 @@ mod owner_tests {
         fn tables(&self, _: &str) -> Result<Vec<TableBinding>> { Ok(Vec::new()) }
     }
     #[test]
-    fn native_compile_retains_raw_metadata_after_source_and_creator_locals_drop() {
+    fn regexp_replace_binds_as_an_ordinary_call() {
         let memory = MemoryBudget::new(1 << 20);
         let source = r#"(-> (rel [{}] []) (return {:v (regexp-replace "abc" "a" "x")}))"#;
         let prepared = compile_in(source, &EmptyCatalog, &CompileOptions::default(), &memory).unwrap();
-        let retained = memory.used_bytes(); assert!(retained > 0);
-        let clone = prepared.clone(); drop(prepared);
-        assert_eq!(memory.used_bytes(), retained);
-        drop(clone);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-    #[test]
-    fn foreign_ast_import_uses_the_destination_budget_and_does_not_reuse_foreign_raw_leases() {
-        let source_budget = MemoryBudget::new(1 << 20);
-        let form = read(r#"(-> (rel [{}] []) (return {:v (regexp-replace "abc" "a" "x")}))"#).unwrap();
-        let query = crate::parse_query_in(&form, &source_budget).unwrap();
-        let denied = MemoryBudget::new(0);
-        let error = compile_query_in(&query, &EmptyCatalog, &mut Binder::default(), &mut 0, &[], "UTC", &denied).unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(denied.used_bytes(), 0);
-        let memory = MemoryBudget::new(1 << 20);
-        let relation = compile_query_in(&query, &EmptyCatalog, &mut Binder::default(), &mut 0, &[], "UTC", &memory).unwrap();
-        drop(query); drop(form);
-        let retained = memory.used_bytes(); assert!(retained > 0);
-        let clone = Arc::clone(&relation); drop(relation);
-        assert_eq!(memory.used_bytes(), retained);
-        drop(clone);
-        assert_eq!(memory.used_bytes(), 0);
-    }
-    #[test]
-    fn native_expression_parser_admits_current_domain_without_interpreting_raw_host_forms() {
-        let memory = MemoryBudget::new(1 << 20);
-        let form = read(r#"(regexp-replace nil #opaque[unresolved \😀] nil)"#).unwrap();
-        let expression = crate::ast::parse_expr_in(&form, &memory).unwrap();
-        let Expr::RegexReplace { recipe, .. } = &expression else { panic!() };
-        assert_eq!(serde_json::to_string(&recipe.pattern).unwrap(), r#"{"Tagged":{"tag":"opaque","value":{"Vector":[{"Symbol":"unresolved"},{"Character":"😀"}]}}}"#);
-        assert!(memory.used_bytes() > 0);
-        drop(expression);
-        assert_eq!(memory.used_bytes(), 0);
+        let Statement::Query(relation) = prepared.statement else { panic!("expected query") };
+        let RelationNode::Project { projections, .. } = relation.node() else { panic!("expected project") };
+        assert!(matches!(
+            &projections[0].expr,
+            PExpr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::RegexpReplace) && args.len() == 3
+        ));
     }
 }

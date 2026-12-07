@@ -118,7 +118,7 @@ impl<'input> DeferredStatementSyntax<'input> {
     }
 
     fn resolve(mut self, memory: Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
-        let crate::inline_xtql::ParameterAssignments { count, dynamic, inline } = self.parameters.assign(self.tree.source.input, crate::bind::FormAllocation(&memory))?;
+        let crate::inline_xtql::ParameterAssignments { count, dynamic, inline } = self.parameters.assign(self.tree.source.input, &memory)?;
         if !dynamic.is_empty() && let ControlFlow::Break(span) = self.tree.visit(&mut AssignParameters(&dynamic)) {
             return Err(sql_error("Invalid anonymous parameter occurrence", self.tree.source.input, span));
         }
@@ -222,16 +222,15 @@ impl<'input> ParsedStatement<'input> {
         self.tree.settings.snapshot_selector()
     }
 
-    /// Binds this syntax against the caller's catalog using its original source and raw metadata budget.
+    /// Binds this syntax against the caller's catalog using its original source and budget.
     pub fn bind(self, catalog: &dyn rtdb_plan::Catalog, options: &crate::PrepareOptions) -> Result<rtdb_plan::PreparedStatement> {
         let memory = Arc::clone(&self.memory);
-        crate::bind::bind(self, catalog, options, crate::bind::FormAllocation(&memory))
+        crate::bind::bind(self, catalog, options, &memory)
     }
 
-    /// Binds the original syntax and source locations while allocating the plan's raw metadata in `memory`.
-    /// The caller keeps the parsed syntax and its original charges live for the duration of the bind.
+    /// Binds the original syntax and source locations under `memory`.
     pub fn bind_in(&self, catalog: &dyn rtdb_plan::Catalog, options: &crate::PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<rtdb_plan::PreparedStatement> {
-        crate::bind::bind(self, catalog, options, crate::bind::FormAllocation(memory))
+        crate::bind::bind(self, catalog, options, memory)
     }
 
     /// Returns the original text for preparation and execution.
@@ -466,24 +465,16 @@ fn tokenize_into(
 /// well beyond the vendor parser's default of 50. The vendor parser grows its stack as it recurses.
 const STATEMENT_RECURSION_LIMIT: usize = 256;
 
-/// Parses statements while charging tokenization, AST construction, and reached inline XTQL raw metadata to `memory`.
+/// Parses statements while charging tokenization, AST construction, and reached inline XTQL to `memory`.
 pub fn parse_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
-    parse_with(sql, crate::bind::FormAllocation(memory))
-}
-
-pub(crate) fn parse_with<'input>(sql: &'input str, forms: crate::bind::FormAllocation<'_>) -> Result<Vec<ParsedStatement<'input>>> {
-    parse_syntax(sql, forms)?.resolve()
+    parse_syntax_in(sql, memory)?.resolve()
 }
 
 /// Parses the surrounding SQL and carries the caller's budget into `StatementSyntaxBatch::resolve_in`.
 /// Resolution interprets embedded XTQL text.
 pub fn parse_syntax_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<StatementSyntaxBatch<'input>> {
-    parse_syntax(sql, crate::bind::FormAllocation(memory))
-}
-
-fn parse_syntax<'input>(sql: &'input str, forms: crate::bind::FormAllocation<'_>) -> Result<StatementSyntaxBatch<'input>> {
-    let memory = Arc::clone(forms.budget());
-    let tokens = tokenize(sql, forms.memory())?;
+    let memory_owned = Arc::clone(memory);
+    let tokens = tokenize(sql, Some(memory))?;
     let mut tokens: Vec<_> = tokens.into_iter().filter(|token| !matches!(token.token, Token::Whitespace(_))).collect();
     validate_common_syntax(&tokens, sql)?;
     let source = StatementSource::full(sql);
@@ -502,11 +493,11 @@ fn parse_syntax<'input>(sql: &'input str, forms: crate::bind::FormAllocation<'_>
                 return Err(sql_error("Expected an SQL statement between semicolons", sql, at));
             };
             let span = StatementSource::tokens(sql, first, last).span();
-            statements.push(StatementSyntax { syntax: parse_statement_syntax(source, span, slice, forms.memory())?, memory: Arc::clone(&memory) });
+            statements.push(StatementSyntax { syntax: parse_statement_syntax(source, span, slice, Some(memory))?, memory: Arc::clone(&memory_owned) });
             start += slice.len() + 1;
         }
     }
-    Ok(StatementSyntaxBatch { source: sql, memory, statements })
+    Ok(StatementSyntaxBatch { source: sql, memory: memory_owned, statements })
 }
 
 pub(super) fn validate_common_syntax(tokens: &[TokenWithSpan], sql: &str) -> Result<()> {

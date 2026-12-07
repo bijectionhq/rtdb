@@ -234,7 +234,6 @@ fn setting_value(expressions: &mut ExpressionBinder<'_, '_>, expression: &ast::E
         {
             return Err(error(format!("Unknown function: {}", name.spelling())));
         }
-        if name.is(B::RegexpReplace) { regexp_arguments(arguments)?; }
         if matches!(name.builtin(), Some(B::DateBin | B::RangeBins)) && !matches!(arguments.first(),Some(ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(ast::Expr::Interval(_))))) { return Err(error("Temporal bin functions require an interval literal stride")); }
         let mut parameter_count = 0;
         for (index,argument) in arguments.iter().enumerate() {
@@ -387,20 +386,4 @@ impl TablePeriods {
             TemporalExtent::Between(from, to) => TemporalFilter::Between { from: bind(from)?, to: bind(to)? },
         })
     }
-}
-
-pub(crate) fn regexp_arguments(arguments: &[ast::FunctionArg]) -> Result<()> {
-    let expression = |index| match arguments.get(index) { Some(ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(expression))) => Some(expression), _ => None };
-    let string = |index| matches!(expression(index), Some(ast::Expr::Value(value)) if matches!(crate::types::literal(&value.value), Ok(Value::Utf8(_))));
-    let integer = |index| {
-        let Some(mut expression) = expression(index) else { return false; };
-        if let ast::Expr::UnaryOp { op: ast::UnaryOperator::Plus | ast::UnaryOperator::Minus, expr } = expression { expression = expr; }
-        matches!(expression, ast::Expr::Value(value) if matches!(&value.value, ast::Value::Number(number, _) if number.bytes().all(|byte| byte.is_ascii_digit())))
-    };
-    let valid_tail = match arguments.len() {
-        3 => true, 4 => string(3) || integer(3),
-        5 => integer(3) && (integer(4) || string(4)),
-        6 => integer(3) && integer(4) && string(5), _ => false,
-    };
-    if string(1) && string(2) && valid_tail { Ok(()) } else { Err(crate::bind::error("REGEXP_REPLACE requires literal pattern, replacement, start, count and flags")) }
 }
