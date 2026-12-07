@@ -703,6 +703,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_wake_from_own_logs_and_the_own_log_trim(self):
+        shell = "own-wake"
+        wake = "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions"
+        listed = "an own log is trimmed only through a listed root above Stream, below the own gate's replay start"
+        published = ("        let root = self.flush.publish_roots(home_writer, roots).await?;\n"
+                     "        self.trim.rooted_at(ShardId::HOME, root.through);\n        self.trim_own().await;\n")
+        for law, original, replacement in (
+            (wake, "tail_across(sharded.log.as_ref(), log.as_ref(), shard, since, frontier, Version(u64::MAX))",
+             "tail_across(sharded.log.as_ref(), log.as_ref(), shard, since, "
+             "listed.as_ref().map_or(Version(0), |root| Version(root.through.0)), Version(u64::MAX))"),
+            (wake, "let log = databases.take_over(database).await?;", "let log = databases.open(database).await?;"),
+            ("the woken writer replays its stream with the global records, and home learns the replayed head",
+             "            home.resumed_own(shard, writer.stream_through());\n", ""),
+            ("the woken writer replays its stream with the global records, and home learns the replayed head",
+             "home.resumed_own(shard, writer.stream_through());", "home.resumed_own(shard, Version(u64::MAX));"),
+            ("an own log is trimmed only after the root of roots listing its root is published", published,
+             "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots).await?;\n"
+             "        self.trim.rooted_at(ShardId::HOME, root.through);\n"),
+            (listed, "root.frontier <= Version(stream.since) || ", ""),
+            (listed, " || gate.trim().0 <= root.through.0", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
         writer = "pub fn lookup_by_writer_key(\n    snapshot: Option<&PoolSnapshotRecord>,\n    max_staleness_millis: i64,\n    writer_key: [u8; 32],\n    now_millis: i64,\n) -> MemberStatus {\n    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {\n        return MemberStatus::Unknown;"
