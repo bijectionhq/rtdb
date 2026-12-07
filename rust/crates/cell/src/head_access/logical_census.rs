@@ -113,7 +113,7 @@ impl HeadAccess {
     }
 }
 
-fn ended_or_moved(head: &Head) -> Option<Anomaly> {
+pub(super) fn ended_or_moved(head: &Head) -> Option<Anomaly> {
     match head {
         Head::End { cause: EndCause::Moved { to: (pool, _) }, .. } => Some(
             Anomaly::gone("The database moved to another pool")

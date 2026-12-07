@@ -20,6 +20,7 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
                 }),
             }), restorable_floor)
         }
+        ConfirmedKind::Moved(pool) => return Err(name_gone(NameGone::Moved(pool))),
         ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })),
     };
     let scope = proto::ServingScope::placed(

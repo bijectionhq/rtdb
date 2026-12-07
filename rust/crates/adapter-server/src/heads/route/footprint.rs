@@ -1,7 +1,7 @@
 use rtdb_auth::{CapabilityAdmission, CapabilityRoots};
 use rtdb_cell::{grant_roots::RemoteFootprintRoots, head_access::{
     Census, CensusAt, CensusContents, FootprintBound, FootprintInventory, FootprintUnknown,
-}};
+}, head_evidence::NameGone};
 use rtdb_identity::capability::{RootSet, Target};
 
 use super::*;
@@ -76,13 +76,31 @@ impl BoundHeads {
         let node = &self.heads;
         let unauthorized = || Reason::Unauthorized(Empty {});
         let (binding, capability) = if let Some(grant) = grant {
-            let binding = node.access.footprint_binding(database)
-                .await.map_err(|error| refusal(&error))?.map_err(|_| unauthorized())?;
-            if binding.pool != grant.pool { return Err(unauthorized()); }
-            let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
-            let capability = grant.grant.admit_footprint(&grant.roots, node.access.cell(), grant.pool,
-                Target::Footprint(*database.as_bytes(), &key), (&grant.clock).now()).map_err(|_| unauthorized())?;
-            (binding, Some((capability, grant.clock)))
+            let admit = |key: &[u8]| grant.grant.admit_footprint(
+                &grant.roots, node.access.cell(), grant.pool, Target::Footprint(*database.as_bytes(), key), (&grant.clock).now(),
+            );
+            match node.access.footprint_binding(database).await.map_err(|error| refusal(&error))? {
+                Ok(binding) if binding.pool == grant.pool => {
+                    let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
+                    let capability = admit(&key).map_err(|_| unauthorized())?;
+                    (binding, Some((capability, grant.clock)))
+                }
+                Ok(binding) => {
+                    let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
+                    admit(&key).map_err(|_| unauthorized())?;
+                    let Some(_) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {
+                        return Err(unauthorized());
+                    };
+                    return Err(crate::heads::name_gone(NameGone::Moved(binding.pool)));
+                }
+                Err(_) => {
+                    let Some((key, destination)) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {
+                        return Err(unauthorized());
+                    };
+                    admit(&key).map_err(|_| unauthorized())?;
+                    return Err(crate::heads::name_gone(NameGone::Moved(destination)));
+                }
+            }
         } else {
             (node.resolve(&self.principal, database_id, None).await.map_err(|error| refusal(&error))??, None)
         };

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, PoolId, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperWitness, WitnessSource as _, head_feed::{HeadFeed, notifier::FeedListener}, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::directory::{Cell, Db, Pool};
-use crate::registers::Registers;
+use crate::registers::{Registers, name::NameRecord};
 use rtdb_store::directory::registers::{named::TenantAccess, suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters}, terminal::TerminalEvidence};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_log::frame_header::ForkFilterOpening;
@@ -149,6 +149,7 @@ pub struct Binding {
 
 pub enum ServingEpoch {
     Current(u64),
+    Moved(String),
     Retired,
     Absent,
     Ended,
@@ -305,6 +306,7 @@ impl HeadAccess {
         };
         Ok(match head.value {
             Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => ServingEpoch::Ended,
+            Head::End { cause: logkeeper_contract::EndCause::Moved { to: (pool, _) }, .. } => ServingEpoch::Moved(pool.as_str().to_owned()),
             Head::End { .. } => ServingEpoch::Retired,
             _ => ServingEpoch::Current(epoch),
         })
@@ -343,6 +345,39 @@ impl HeadAccess {
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
         let named = self.registers.shared().named_records().named(&self.cell, Db(database)).await?;
         Ok(named.map(|record| rtdb_log::feed_key::at_birth(&record.value.feed_key, database)))
+    }
+
+    /// Confirms whether `database` previously stood in `source_pool` and moved to another pool.
+    /// Returns its birth feed key and destination pool only when `database` is visible and either
+    /// `source_pool`'s name register or head register records a move of `database` out of `source_pool`.
+    pub async fn moved_from(&self, source_pool: &str, database: Uuid) -> Result<Option<(Vec<u8>, String)>> {
+        let db = Db(database);
+        let Some(named) = self.registers.shared().named_records().binding(&self.cell, db).await? else {
+            return Ok(None);
+        };
+        if named.provisioned.as_ref().is_some_and(|provisioned| matches!(provisioned.access, TenantAccess::Hidden)) {
+            return Ok(None);
+        }
+        let birth_key = rtdb_log::feed_key::at_birth(&named.feed_key, database);
+        let source = Pool::new(source_pool);
+        if let Some(observed) = self.registers.names().name(&source, &named.name).await?
+            && let NameRecord::Moved { db: moved, pool } = observed.value
+            && moved == db
+        {
+            return Ok(Some((birth_key, pool.to_string())));
+        }
+        if let Ok(pool_log) = self.logs.of(&source) {
+            match pool_log.database(database).head().await {
+                Ok(head) => {
+                    if let Head::End { cause: EndCause::Moved { to: (dest, _) }, .. } = head.value {
+                        return Ok(Some((birth_key, dest.as_str().to_owned())));
+                    }
+                }
+                Err(Refusal::NotFound) => {}
+                Err(error) => return Err(keeper_refusal(error)),
+            }
+        }
+        Ok(None)
     }
 
     pub fn seal_history_read(&self, pool: &str, database: Uuid) -> Result<SealHistoryRead> {

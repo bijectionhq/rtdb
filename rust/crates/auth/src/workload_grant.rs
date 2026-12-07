@@ -598,6 +598,13 @@ impl VerifiedWorkloadGrant {
         self.revalidate(now)
     }
 
+    pub fn serving_pool(&self) -> Option<&str> {
+        match &self.permission {
+            Permission::Serving(grant) => Some(grant.pool.as_ref()),
+            _ => None,
+        }
+    }
+
     pub fn admits_scope_confirmation(&self, database_id: &[u8], pool: &str) -> bool {
         matches!(&self.permission, Permission::Serving(grant) if database_id == self.database_id && pool == grant.pool.as_ref())
     }

@@ -13,7 +13,7 @@ use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_
 use rtdb_auth::{Clock as _, CurrentWorkloadScope, DatabaseAccess, GrantKind, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
 use rtdb_cell::head_access::{Binding, DomainRowFeed, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch, keeper_refusal};
 use rtdb_cell::pool_watch::row_feed::RowFeedReader;
-use rtdb_cell::head_evidence::BindingRefusal;
+use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::lifecycle::refusal;
@@ -255,7 +255,20 @@ impl HeadsBackend for BoundHeads {
             let name = grant.map(|grant| grant.database());
             let Binding { database: db, pool, feed_key } = self.heads.resolve(&self.principal, &database_id, name).await.map_err(|error| refusal(&error))??;
             if let Some(grant) = grant {
-                if !grant.admits_scope_confirmation(&database_id, pool.as_str()) { return Err(Reason::Unauthorized(Empty {})); }
+                if !grant.admits_scope_confirmation(&database_id, pool.as_str()) {
+                    if let Some(source_pool) = grant.serving_pool()
+                        && grant.admits_scope_confirmation(&database_id, source_pool)
+                        && let Some((birth_key, _)) = self.heads.access.moved_from(source_pool, db).await.map_err(|error| refusal(&error))?
+                    {
+                        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+                        if grant.admit_capability(self.heads.as_ref(), source_pool,
+                            rtdb_identity::capability::Target::Database(*db.as_bytes(), &birth_key), &watch.clock).await.is_ok()
+                        {
+                            return Err(super::name_gone(NameGone::Moved(pool)));
+                        }
+                    }
+                    return Err(Reason::Unauthorized(Empty {}));
+                }
                 let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                 grant.admit_capability(self.heads.as_ref(), pool.as_str(),
                     rtdb_identity::capability::Target::Database(*db.as_bytes(), &feed_key), &watch.clock)
@@ -265,6 +278,7 @@ impl HeadsBackend for BoundHeads {
         };
         let epoch = match self.heads.access.serving_epoch(&pool, db).await.map_err(|error| refusal(&error))? {
             ServingEpoch::Current(epoch) => epoch,
+            ServingEpoch::Moved(pool) => return Err(super::name_gone(NameGone::Moved(pool))),
             ServingEpoch::Ended => return Err(gone(GoneCause::Ended)),
             ServingEpoch::Absent | ServingEpoch::Retired => return Err(gone(GoneCause::Unspecified)),
         };
@@ -286,6 +300,11 @@ impl WorkloadScopeLookup for NodeHeads {
             .map_err(|_| no_binding())?;
         let writer_epoch = match self.access.serving_epoch(&pool, db).await? {
             ServingEpoch::Current(epoch) => epoch,
+            ServingEpoch::Moved(dest) => return Err(
+                Anomaly::gone("The database moved to another pool")
+                    .with_context("cause", "moved".into())
+                    .with_context("pool", dest.into()),
+            ),
             ServingEpoch::Ended => return Err(Anomaly::ended()),
             ServingEpoch::Absent | ServingEpoch::Retired => return Err(keeper_refusal(Refusal::NotFound)),
         };

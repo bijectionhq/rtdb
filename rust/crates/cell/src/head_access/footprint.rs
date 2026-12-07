@@ -119,7 +119,7 @@ impl HeadAccess {
         };
         let observed = head_evidence::observe(&pool, db).await?;
         let head = &observed.head;
-        if matches!(head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
+        if let Some(error) = super::logical_census::ended_or_moved(&head.value) { return Err(error); }
         let mut floor = RestorableFloor::from_head(head).map_err(keeper_refusal)?;
         if floor.position == 0 {
             if let Some((inherited, _)) = observed.checked_loss_basis(&log.db).map_err(keeper_refusal)? {

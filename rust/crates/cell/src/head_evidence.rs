@@ -247,6 +247,7 @@ pub enum ConfirmedKind {
         evidence: Option<ParkedEvidence>,
         restorable_floor: FloorEvidence,
     },
+    Moved(String),
     Retired,
 }
 
@@ -310,6 +311,7 @@ pub async fn read(
             evidence: parked(registers, cell, &log, db, &observed).await?,
             restorable_floor: floor().await?,
         },
+        Head::End { cause: logkeeper_contract::EndCause::Moved { to: (pool, _) }, .. } => ConfirmedKind::Moved(pool.as_str().to_owned()),
         Head::End { .. } => ConfirmedKind::Retired,
     };
     Ok(ConfirmedHead {

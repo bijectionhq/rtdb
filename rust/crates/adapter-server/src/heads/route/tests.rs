@@ -2168,3 +2168,194 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     };
     assert_eq!(route.seals_after(at_new_cap).await.unwrap().entries.len(), 1);
 }
+
+#[tokio::test]
+async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unauthorized_for_uncovered() {
+    use proto::{
+        logical_census_entry::Outcome as CensusOutcome,
+        refusal::{Effect, Gone, GoneCause, Rescope},
+        retained_footprint_entry::Outcome as FootprintOutcome,
+    };
+    use rtdb_cell::grant_roots::GrantRoots;
+    use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
+
+    let store = Arc::new(MemoryStore::default());
+    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let moved = fixture.bind("moved", 101).await;
+    let other = fixture.bind("other", 102).await;
+    let born_in_dest = Db(Uuid::from_u128(103));
+    let cell = Cell::new("cell");
+    let source_pool = Pool::new("pool");
+    let dest_pool = Pool::new("dest");
+    fixture.registers.shared().named_records().create_named(&cell, born_in_dest, &NamedRecord::new("born-dest")).await.unwrap();
+    fixture.registers.routes().put_route(&cell, "born-dest", None, &RouteRecord::new(dest_pool.clone(), Tier::default())).await.unwrap();
+    fixture.registers.names().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
+
+    for db in [moved, other] {
+        let image = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        fixture.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, image.root)).await.unwrap();
+    }
+    let cold = fixture.log.head(&address(moved)).await.unwrap().unwrap();
+    let expected_version = cold.version.0;
+    let dest_pool_id = PoolId::new("dest").unwrap();
+    fixture.log.seal(
+        &address(moved), cold.version, Next::End(Ending::Moved { to: (dest_pool_id, address(moved).db), checkpoint: None }),
+    ).await.unwrap();
+
+    let expected_gone_refusal = proto::Refusal::new(
+        Reason::Gone(Gone {
+            cause: GoneCause::Moved.into(),
+            current_scope: None,
+            rescope: Some(Rescope { pool: Some("dest".into()), database_id: None, surviving_prefix: None }),
+        }),
+        crate::protocol::RefusalEffect::NotApplied,
+    );
+    assert_eq!(expected_gone_refusal.effect(), Effect::NotApplied);
+    let expected_unauth_refusal = proto::Refusal::new(
+        Reason::Unauthorized(Empty {}),
+        crate::protocol::RefusalEffect::NotApplied,
+    );
+
+    // Before route rebind: heads with End(Moved) returns Gone(Moved) with destination for covered user, Unauthorized for uncovered.
+    let route = HeadsRoute(fixture.heads.clone());
+    let covered_heads = route.bind(reader(&["moved"]).await, None).heads(vec![query(moved)]).await.unwrap();
+    assert_eq!(covered_heads[0].head, Some(Kind::Refusal(expected_gone_refusal.clone())));
+    let uncovered_heads = route.bind(reader(&["other"]).await, None).heads(vec![query(moved)]).await.unwrap();
+    assert_eq!(uncovered_heads[0].head, Some(Kind::Refusal(expected_unauth_refusal.clone())));
+
+    // Rebind the directory to destination pool before the source reads the head.
+    let prior_route = fixture.registers.routes().route(&cell, "moved").await.unwrap().unwrap();
+    fixture.registers.routes().put_route(&cell, "moved", Some(&prior_route.tag), &RouteRecord::new(dest_pool.clone(), Tier::default())).await.unwrap();
+    fixture.registers.names().put_name(&dest_pool, "moved", None, &NameRecord::bound(moved)).await.unwrap();
+
+    let key = NodeKey::generate().unwrap();
+    let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
+    let pool_scope = Scope::Footprint { scope: Box::new(Scope::Pool) };
+    roots.replace(&source_pool, 1, [("billing".into(), RootDefinition {
+        maximum_scope: pool_scope.clone(),
+        rule: RootRule::Single { key: PublicKey {
+            algorithm: Algorithm::EcdsaP256Sha256,
+            public_key: key.spki()[key.spki().len() - 65..].to_vec(),
+        }},
+    })].into()).await.unwrap();
+    let now = (&fixture.heads.pool_watch.get().unwrap().clock).now();
+    let auth = Authenticator::open(
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+    ).await.unwrap();
+    let issue = |scope: Scope| {
+        let mut chain = DueSigner::new(1, &[1; 32]).issue("cell", "pool", *moved.0.as_bytes(), [7; 32], now).unwrap();
+        chain.root_id = "billing".into();
+        chain.links[0].scope = scope;
+        let signature = key.signer().sign(&chain.signing_bytes(0).unwrap()).unwrap();
+        chain.links[0].signatures = vec![Signature { key_id: None, signature }];
+        auth.authenticate_capability_chain(&serde_json::to_vec(&chain).unwrap(), Some([7; 32]), now).unwrap()
+    };
+
+    let moved_key = rtdb_log::feed_key::at_birth(&[], moved.0);
+    let mut moved_key_end = moved_key.clone();
+    moved_key_end.push(0);
+    let covered_by_db = issue(Scope::Footprint { scope: Box::new(Scope::DatabaseId { database_id: *moved.0.as_bytes() }) });
+    let covered_by_feed = issue(Scope::Footprint { scope: Box::new(Scope::FeedKey { start: moved_key, end: moved_key_end }) });
+    let covered_by_pool = issue(pool_scope);
+    let uncovered_by_db = issue(Scope::Footprint { scope: Box::new(Scope::DatabaseId { database_id: *other.0.as_bytes() }) });
+    let uncovered_by_feed = issue(Scope::Footprint { scope: Box::new(Scope::FeedKey { start: vec![0xff; 16], end: vec![0xff; 17] }) });
+
+    let census_query = |db| proto::LogicalCensusQuery { database_id: query(db).database_id, expected_head_version: expected_version };
+
+    for principal in [&covered_by_db, &covered_by_feed, &covered_by_pool] {
+        let backend = route.bind(Arc::clone(principal), None);
+        let fp = backend.retained_footprint(vec![query(moved)]).await.unwrap();
+        assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_gone_refusal.clone())));
+        let census = backend.logical_census(vec![census_query(moved)]).await.unwrap();
+        assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_gone_refusal.clone())));
+    }
+    for principal in [&uncovered_by_db, &uncovered_by_feed] {
+        let backend = route.bind(Arc::clone(principal), None);
+        let fp = backend.retained_footprint(vec![query(moved)]).await.unwrap();
+        assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_unauth_refusal.clone())));
+        let census = backend.logical_census(vec![census_query(moved)]).await.unwrap();
+        assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_unauth_refusal.clone())));
+    }
+    // A pool-scoped credential on the source pool never leaks a database born in another pool.
+    let pool_backend = route.bind(covered_by_pool, None);
+    let fp = pool_backend.retained_footprint(vec![query(born_in_dest)]).await.unwrap();
+    assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_unauth_refusal.clone())));
+    let census = pool_backend.logical_census(vec![census_query(born_in_dest)]).await.unwrap();
+    assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_unauth_refusal)));
+}
+
+#[tokio::test]
+async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
+    use proto::seals_after_request::Start;
+    use rtdb_cell::seal_history::SealHistory;
+    use rtdb_log::{restorable_floor::RestorableFloor, scoped_head::LastRestoreEvidence};
+
+    let fixture = Fixture::new();
+    let db = fixture.create("orders", 42).await;
+    let db_address = address(db);
+    let pool = Pool::new("pool");
+    let store = Arc::new(MemoryStore::default());
+    fixture.heads.attach_seal_history(SealHistory::new(store, "domain".into()));
+
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+        .await.unwrap().into_parts();
+    let segment = hot.value.segment().unwrap();
+    let writer = writer.unwrap();
+    for at in 1_u64..=5 {
+        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
+    }
+    let seals = fixture.log.seals_after(&segment, Lsn(0), 5).await.unwrap();
+    let log = fixture.logs.of(&pool).unwrap().database(db.0);
+    let route = HeadsRoute(fixture.heads.clone()).bind(reader(&["orders"]).await, None);
+    let id = query(db).database_id;
+
+    let restore = LastRestoreEvidence {
+        marker_position: 5,
+        cap_position: 2,
+        cap_time_micros: Some(2),
+        sealed: WriterSeal { genesis: segment.genesis.clone(), seal: Some(seals[4]) },
+    };
+    log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &restore).await.unwrap();
+
+    let expected_undone = Reason::Undone(proto::refusal::Undone {
+        restored_marker: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }),
+        cap: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }),
+    });
+    let undone_after = proto::SealsAfterRequest {
+        database_id: id.clone(),
+        start: Some(Start::After(seal_evidence(&segment.genesis, Some(&seals[2]), proto::SealKind::Exact))),
+        through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+    };
+    assert_eq!(route.seals_after(undone_after).await, Err(expected_undone.clone()));
+    let undone_genesis = proto::SealsAfterRequest {
+        database_id: id.clone(),
+        start: Some(Start::Genesis(proto::GenesisStart {
+            segment_id: Bytes::copy_from_slice(&segment.genesis.id().0.to_be_bytes()),
+            chain_base: Bytes::copy_from_slice(&chain_base(segment.genesis.id())),
+            position: 3,
+        })),
+        through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+    };
+    assert_eq!(route.seals_after(undone_genesis).await, Err(expected_undone));
+
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 5, time_micros: Some(2) }).await.unwrap();
+    let expected_retired = Reason::CutRetired(proto::refusal::CutRetired {
+        cut: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+    });
+    let retired_after = proto::SealsAfterRequest {
+        database_id: id.clone(),
+        start: Some(Start::After(seal_evidence(&segment.genesis, Some(&seals[1]), proto::SealKind::Exact))),
+        through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+    };
+    assert_eq!(route.seals_after(retired_after).await, Err(expected_retired.clone()));
+    let retired_genesis = proto::SealsAfterRequest {
+        database_id: id.clone(),
+        start: Some(Start::Genesis(proto::GenesisStart {
+            segment_id: Bytes::copy_from_slice(&segment.genesis.id().0.to_be_bytes()),
+            chain_base: Bytes::copy_from_slice(&chain_base(segment.genesis.id())),
+            position: 0,
+        })),
+        through: Some(proto::Cut { database_id: id, position: 5, time_micros: None }),
+    };
+    assert_eq!(route.seals_after(retired_genesis).await, Err(expected_retired));
+}
