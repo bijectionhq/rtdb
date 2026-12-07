@@ -1721,3 +1721,17 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - In `verification/verus/codec/proof.rs` and `verification/verus/codec/area.json`, replace the `supported_codec` mount and required-function binding with the owner schema readability decision.
 - In `verification/rtdb/oracle/Main.lean`, retire the fixture row named `fold` targeting `../../rust/crates/fold-core/tests/fixtures/fold.json` after the section-fold oracle takes its place.
 - The current `intake::Watermarks` data remains a catalog metadata dependency until `Head<R>` snapshots replace that image.
+
+## Pass C — control-plane models and retirement (I13-78, I13-79, I13-80, I13-91)
+
+- status: todo
+- files: `rust/crates/cell/src/standing.rs` (`Standing::step`), `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/desk.rs` (`LifecycleDesk::admit`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`, `suspend`, `resume`), `rust/crates/cell/src/due_runner.rs` (`DueRunner::apply_report`, `fire_purpose`, `sample_source_entry`, `record_failure`), `rust/crates/cell/src/membership/{agent,pool}.rs` (`MembershipAgent::renew_once`, `PoolMembership`), `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
+- retire (Pass P / proof lanes): delete `RTDBTakeover` (and its composition into `RTDB.tla`), `RTDBTakeoverReceipts`, `ActiveLogletReadIndex`, `ForkPublication`, `HostedForkStage`, lease parts of `RTDBDeletion`, and `RTDBGatewayPaths`.
+- obligation: replace the retired TLA models with Pass P-format models proving:
+  1. `Standing::step` totality over `Live`, total refusal on `Ended`, quarantine blocking terminal seals, and Amendment 8 suspension invariants (no idle seat while `Suspended`, floor raises and pool moves preserving `SuspensionId`, `expected_head` CAS returning `(current_head, current_version, suspension_identity)` on mismatch).
+  2. `SealPlan{cover, seal, exact}` + `ReportPosition` (`Cover < Sealed(lsn)`) superset invariant: stored report is always a superset of what the committed head owes; equal covers join toward firing (`Source` lower cursor, `App` earlier instant, `Release::Superseded` over `AtEnd` by lease generation); `Release::AtEnd` fires only on `End{Dropped}` without waking; `Source` never coexists with a serving supervisor; Amendment 7 row deadlines defer while suspended and fire once after resume.
+  3. `LifecycleDesk` typed receipt idempotence under `ReceiptKey` + single per-pool `expired_through` watermark.
+  4. `MembershipAgent` conditional own-tag writes entering terminal `Displaced` with bounded park-all drain on foreign tag conflict, and `PoolMembership` three-valued `Live | Absent | Unknown` liveness.
+  5. `PoolFeed` LKVIEW-v1 opaque `FeedPosition` per-range cursor advancement, closed-range retention drain, successor expansion, and lossless `keeper_floor` repair.
+- maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
+- mutation-controls: allow an event after `Standing::Ended`; let a cover outrank `Sealed` at the same version; let `Release::AtEnd` beat `Superseded` in join or fire on a live head; drop a row deadline while `Suspended`; collapse stale `PoolMembership` into `Absent` instead of `Unknown`.

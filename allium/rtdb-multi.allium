@@ -1,11 +1,11 @@
 -- allium: 3
--- Hosted RTDB Multi
--- Superseded by the control-plane cutover (dev/doc/control-plane-cutover.md): directory placement, activation and handoff pins are deleted.
--- The directory owns compute placement and residency.
--- Independent activation selects an installation's application stream and grants serving.
--- The application stream is the authority for writer epochs, committed order and checkpoint replay.
--- Logkeeper owns keeper placement and repair.
--- See dev/doc/rtdb-multi-writer-driven.md for the log contract and exact record rules.
+-- RTDB Cell Control Plane
+-- Authority over who writes a database is Logkeeper's head register and its owner-sectioned HeadAnnex (Standing, RestorableFloor, and row-deadline roots).
+-- Register families are declared once via rtdb-store::register::RegisterFamily under rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...; Terraform grants one statement per (role, scope kind, class).
+-- Request admission lives in passive LifecycleDesk (typed LifecycleOutcome receipts, HistoryPolicy, DatabaseName); head acts run in passive LifecycleActs over Residency and per-database Tenancy Monitors via pure decide and SealPlan{cover, seal, exact}.
+-- One DueRunner Active Object per node owns due/ families, report application, T34 escalation at a non-zero ceiling, X7 lease releases, X12 source wakes, and Amendment 7 row deadlines.
+-- One MembershipAgent Active Object per process writes member/<pool>/<node> conditionally on its own tag; PoolMembership answers Live | Absent | Unknown.
+-- Keepers' head-advance stream is the only pool feed, read by one cell PoolFeed over LKVIEW-v1 opaque FeedPosition.
 
 external entity Directory {}
 external entity ActivationLog {}
@@ -27,11 +27,12 @@ value MemberId {
 
 entity CellMember {
     id: MemberId
-    lease_expires_at: Timestamp
-    availability_zone: String
-    engine_version: String
-    state: eligible | draining | dead | retired
-    pool: general | isolation
+    expires_at_millis: Integer
+    zone: String
+    role: node | worker | control
+    -- Writer key digest is present only on `node` members; workers carry no empty key digest (I13-02).
+    reads_up_to: Integer?
+    draining: Boolean
 }
 
 entity Installation {
@@ -1866,25 +1867,30 @@ rule SnapshotOverAnEraseResurrectsNothing {
         DropSnapshotRowsAnUnsupersededEraseRemoved(database, batch)
 }
 
-rule NamedDeadlineEdited {
-    -- A caller chooses a case-sensitive role of 1 to 64 bytes of ASCII letters, digits, underscores or hyphens.
-    -- A set arms an unused role if fewer than 32 roles are armed, and a set for a new role at capacity is definitively refused.
-    -- A move replaces an armed role's deadline, and a cancel removes the role's deadline if armed.
-    -- A replay under the caller's retained retry key returns the first outcome, including a refusal.
-    -- The decision sets the receipt's expiry one retry-key window later.
-    -- A timer deletes the exact receipt version at expiry, independently of the role's schedule and the database's placement.
-    when: NamedDeadlineEditRequested(database, role, edit, retry_key)
-    ensures: DeadlineEditRecorded(database, role, retry_key)
-}
+contract ControlPlaneStandingAndDue {
+    -- See: cell/src/standing.rs, cell/src/lifecycle/{desk,acts}.rs, cell/src/residency.rs,
+    --      cell/src/due_runner.rs, cell/src/membership/{agent,pool}.rs, cell/src/pool_feed.rs,
+    --      writer/src/due.rs, writer/src/multi/grant.rs
 
-rule NamedDeadlineFires {
-    -- A fire claims exactly the current scheduled generation and publishes a Due entry in the database's pool feed shard.
-    -- The claim frees the role for reuse.
-    -- The Due entry carries a stable event identity for redelivery.
-    -- Delivery carries a 30-second ticket from the pool's built-in root, bound to the feed client's certificate and scoped to the entry's database.
-    -- The database's residency stays unchanged.
-    when: NamedDeadlineArrives(database, role, generation)
-    ensures: PublishDue(database, role, generation)
+    @invariant StandingInHeadAnnex
+        -- Per-database seal-gating state is one Standing value (`Live{service, quarantine} | Ended(decision)`) in HeadAnnex v4's opaque control section.
+        -- `Standing::step` is total over `Live` and refuses every event on `Ended`.
+        -- A suspended database holds no idle seat or writer; an erasure-only seat is transient, for an ordered erase only (Amendment 8).
+        -- While suspended, the parked head advances only by ordered erase, restorable-floor raise, or pool move (keeping SuspensionId).
+        -- Erase-while-suspended and Resume carry a mandatory expected_head CAS; mismatches return current head, version and suspension identity.
+
+    @invariant SealPlanReportBracket
+        -- Every seal is planned as SealPlan{cover, seal, exact}: cover before seal (joined standing ⊔ successor), exact after confirmed seal and before the request's receipt.
+        -- Reports order version-first with Cover < Sealed(lsn); equal covers merge by per-key join toward firing (`Source` lower cursor, `App` earlier instant, `LeaseRelease` union by generation with `Superseded` over `AtEnd`).
+        -- DueRunner matches `Release` exhaustively, applying the `End{Dropped}` head gate to `AtEnd` alone and never waking a database for a lease release (X7-w, X7-r').
+        -- The source-watch sampler calls passive `SourceKinds::probe` without reading a head, discards outcomes superseded in flight, wakes Cold on `Pending`, and backs off under T34 on `UpstreamOutage` (X12).
+        -- Row deadlines (Amendment 7) stay in Store microseconds, rewind on in-place restore with marker-derived event ids, defer without dropping while suspended, fire once after Resume, and fire only in the destination after a pool move.
+
+    @invariant MembershipAndPoolFeed
+        -- One MembershipAgent per process writes `member/<pool>/<node>` conditionally on its own last tag; a foreign tag enters terminal Displaced, stops admitting, parks held databases within a non-zero bounded deadline, and exits fatally.
+        -- Persistent renewal failure enters Lapsed without draining; the snapshot refresher deletes expired members by observed tag.
+        -- PoolMembership answers Live | Absent | Unknown for writer-key and node-id lookups; no alias/ records exist.
+        -- PoolFeed reads only Logkeeper's head-advance stream via an opaque LKVIEW-v1 FeedPosition wrapping view epoch, per-range cursors and split/merge successors (Amendment 11), and FeedSubscription ends after bounded backoff in typed Unavailable{position} or MalformedFrame.
 }
 
 rule PublishRowDeadlineIndexRoots {

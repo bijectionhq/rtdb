@@ -53,7 +53,7 @@ Put rationale comparing against rejected alternatives in commit messages, not sp
 | `allium/database-lifecycle.allium` | Per-database lifecycle on a node — attachment, detachment, and name resolution. |
 | `allium/log-processor-lifecycle.allium` | Log replication leadership, promotion steps, term fencing, and log obligations. |
 | `allium/memory-hash-trie.allium` | Immutable in-memory hash trie indexing rows by IID within a live table. |
-| `allium/rtdb-multi.allium` | Shared autoscaling cell design — directory and writer epochs, loglet seals, storage fence and reaper, residency, read tiers, gateways, forks, and deletion. |
+| `allium/rtdb-multi.allium` | Cell control plane — `Standing` in the head annex, `LifecycleDesk`/`LifecycleActs`, `Residency`/`Tenancy`, `DueRunner` (X7 lease releases, X12 source wakes, row deadlines), per-process `Membership`/`PoolMembership`, `PoolFeed` over keeper advances, and class-based `RegisterFamily` layout. |
 | `dev/doc/db.allium` | End-to-end database processing model, log records, catalogs, and compaction flow. |
 | `dev/doc/tx.allium` | Connection-level transaction lifecycle, access modes, read basis, and pgwire/Flight SQL semantics. |
 | `dev/doc/trie-cat.allium` | Per-table trie catalog state machine and supersession by compaction. |
