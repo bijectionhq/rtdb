@@ -1784,12 +1784,13 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C4 — `MembershipAgent` and `PoolMembership`
 
-- status: claimed RT-B 2026-12-07T17:29
+- status: written fc6877bd6d (Lean laws, ablation controls and `shells/membership.json`; Verus contracts pending, see question)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/membership/{agent,pool}.rs` (`MembershipAgent::renew_once`, `PoolMembership`) (lane cx-control).
 - obligation: `MembershipAgent` conditional own-tag writes entering terminal `Displaced` with bounded park-all drain on foreign tag conflict, and `PoolMembership` three-valued `Live | Absent | Unknown` liveness.
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: collapse stale `PoolMembership` into `Absent` instead of `Unknown`.
+- question: (RT-B 2026-12-07) two points for the RTDB owners; neither weakens what was written. (1) Verus code claims: `renew_once`, `run` and the `PoolMembership` lookups are async or lock-holding and use `rtdb_store::Tag` and `MemberRecord`, so a Verus contract needs a pure step extracted into its own mounted file (for example `membership/presence.rs`, generic over the tag, holding `renew`'s match and the lookup classification). That is a source refactor; until it lands the code is bound to `RTDB.Cell.Membership` by `shells/membership.json`. (2) A possible defect next to the obligation: a lapsed agent keeps its `last_tag`, and once its record has expired, any snapshot refresher's `expire_stale_members` deletes that record by tag. The agent's next `cas(&key, Some(last_tag), …)` then meets an absent key and gets `PutOutcome::Conflict`, so the agent is `Displaced` (park-all, fatal exit) with no foreign writer. That contradicts the module doc ("Persistent renewal failure enters Lapsed ... nothing drains"). The model proves `Displaced` iff the write conflicted (`only_a_conflict_displaces`); it does not claim that every conflict is foreign. A fix would retry an absent key with `Condition::Absent` from `Lapsed` (or read the key and displace only on a present foreign tag).
 
 ## Pass C5 — `PoolFeed` LKVIEW-v1 cursors
 
