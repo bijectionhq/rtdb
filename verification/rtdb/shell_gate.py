@@ -1369,6 +1369,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_place_folds_into_the_placement_map(self):
+        shell = "shard-placement"
+        ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"
+        for law, original, replacement in (
+            (ranges, "            carve(&mut next, start, end);\n", ""),
+            ("place refuses a version at or below the map's and a lower epoch before it changes anything",
+             "self.epochs.get(&shard.0).is_some_and(|current| epoch < *current)", "self.epochs.get(&shard.0).is_some_and(|_| false)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        guard = "        if let Record::Shard(record) = &entry.record\n            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n            && !(self.multiplexed"
+        self.check_rejected_replacements(
+            "shard-records", "replay refuses a shard record one stream never appends before its witness folds", guard,
+            ("        self.witnessed = entry.witnessed.last().map(|folded| folded.witness.clone());\n" + guard,))
+
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
         for law, original, replacement in (
