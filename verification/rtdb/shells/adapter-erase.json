@@ -5,10 +5,9 @@
         "rust/crates/erasure/src/passes/adapter_erase.rs"
       ],
       "require": {
-        "the configured pass dispatches the same mutable writer to erase_rows": "impl\\s+crate::erasure_writer::domain::AdapterErasure\\s+for\\s+OrderedAdapterErasure\\s*\\{\\s*async\\s+fn\\s+erase\\(&self,\\s*database:\\s*&mut\\s+MultiDatabase,\\s*request:\\s*EraseRows\\)\\s*->\\s*Result<ErasedRows>\\s*\\{\\s*erase_rows\\(database,\\s*request\\)\\.await\\s*\\}",
-        "the adapter takes its erase site from the writer it uses": "let site = db\\.erasure\\(\\)\\.erase_site\\(\\);\\s*AdapterErase \\{ db, site \\}\\.erase_rows\\(request\\)\\.await",
-        "a recorded retry denies a frame and needs a clear scan from its stored attempt": "async fn never_committed\\(&self, key: &\\[u8\\]\\) -> Result<bool> \\{\\s*if self\\.recorded_frame\\(key\\)\\.await\\?\\.is_some\\(\\) \\{ return Ok\\(false\\); \\}\\s*let Some\\(from\\) = super::erase_progress::attempt\\(self\\.site\\.store\\.as_ref\\(\\), &self\\.site\\.domain, self\\.site\\.database, key\\)\\.await\\?\\s*else \\{ return Ok\\(true\\) \\};\\s*Ok\\(self\\.db\\.erasure\\(\\)\\.committed_since\\(key, from\\)\\.await\\? == Some\\(false\\)\\)",
-        "the receipt-missing path checks the retry and records the attempt before transacting": "None => \\{\\s*if !self\\.never_committed\\(&key\\)\\.await\\? \\{[^}]*KEY_EXPIRED[^}]*\\}\\s*self\\.record_attempt\\(&key\\)\\.await\\?;(?s:.*?)self\\.db\\.apply_transaction\\(&Transact"
+        "the adapter erasure runs outside the writer actor over its WriterHandle": "pub\\s+async\\s+fn\\s+erase_rows\\(writer:\\s*&WriterHandle,\\s*request:\\s*EraseRows\\)\\s*->\\s*Result<ErasedRows>\\s*\\{\\s*let\\s+site\\s*=\\s*writer\\.erase_site\\(\\)\\.await\\?;\\s*AdapterErase\\s*\\{\\s*target:\\s*writer,\\s*site\\s*\\}\\.erase_rows\\(request\\)\\.await\\s*\\}",
+        "a recorded retry denies a frame and needs a clear scan from its stored attempt": "async fn never_committed\\(&mut self, key: &\\[u8\\]\\) -> Result<bool> \\{\\s*if self\\.recorded_frame\\(key\\)\\.await\\?\\.is_some\\(\\) \\{ return Ok\\(false\\); \\}\\s*let Some\\(from\\) = super::erase_progress::attempt\\(self\\.site\\.store\\.as_ref\\(\\), &self\\.site\\.domain, self\\.site\\.database, key\\)\\.await\\?\\s*else \\{ return Ok\\(true\\) \\};\\s*Ok\\(self\\.target\\.committed_since\\(key, from\\)\\.await\\? == Some\\(false\\)\\)",
+        "the receipt-missing path checks the retry and records the attempt before transacting": "None => \\{\\s*if !self\\.never_committed\\(&key\\)\\.await\\? \\{[^}]*KEY_EXPIRED[^}]*\\}\\s*self\\.record_attempt\\(&key\\)\\.await\\?;(?s:.*?)self\\.target\\.submit_erasure\\(erasure\\)"
       }
     },
     {
@@ -35,7 +34,7 @@
         "rust/crates/cell/src/database_handle/adapter.rs"
       ],
       "require": {
-        "the cell calls erasure through its placed write pipeline": "pub async fn erase_rows\\(&self, request: EraseRows\\) -> Result<ErasedRows> \\{\\s*self\\.writes\\.erase_rows\\(request\\)\\.await"
+        "the cell runs adapter erasure outside the actor over its writer handle": "pub async fn erase_rows\\(&self, request: EraseRows\\) -> Result<ErasedRows> \\{\\s*rtdb_erasure::erase_rows\\(&self\\.writes, request\\)\\.await"
       }
     },
     {
@@ -43,7 +42,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "the writer gives the configured erasure pass its own database": "Command::Erasure\\(request, reply\\) => \\{\\s*let erasure = Arc::clone\\(&database\\.options\\.domain_storage\\.options\\(\\)\\.adapter_erasure\\);\\s*let result = Box::pin\\(erasure\\.erase\\(&mut database, \\*request\\)\\)\\.await;\\s*status\\.publish\\(&database\\);\\s*let _ = reply\\.send\\(result\\);"
+        "the writer decides submitted erasure requests through apply_erasure": "Command::SubmitErasure\\(request, reply\\) => \\{\\s*let result = Box::pin\\(async \\{ database\\.writes\\(\\)\\.apply_erasure\\(&request\\)\\.await \\}\\)\\.await;\\s*status\\.publish\\(&database\\);\\s*let _ = reply\\.send\\(result\\);"
       }
     },
     {
@@ -51,7 +50,7 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "the actor runs adapter erasure between write groups": "pub async fn erase_rows\\(&self, request: EraseRows\\) -> Result<ErasedRows> \\{\\s*self\\.request\\(\\|reply\\| Command::Erasure\\(Box::new\\(request\\), reply\\)\\)\\.await"
+        "the actor orders erasure requests between write groups": "pub async fn submit_erasure\\(&self, request: rtdb_tx::request::ErasureRequest\\) -> Result<Receipt> \\{\\s*self\\.request\\(\\|reply\\| Command::SubmitErasure\\(Box::new\\(request\\), reply\\)\\)\\.await"
       }
     }
   ]

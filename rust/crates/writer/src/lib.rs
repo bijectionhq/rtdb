@@ -30,7 +30,7 @@ mod log_cell {
 }
 pub use multi::erasure::{ErasureView, ErasureWork};
 pub use multi::cut_evidence::read_kept_cut;
-pub use multi::flush::{FlushRead, FlushWriter};
+pub use multi::flush::{FlushRead, FlushWriter, Publication};
 pub use multi::writer::{WriteView, Writes};
 pub use multi::restore::{RecordedRestore, Restored, declared_loss_floor};
 

@@ -372,10 +372,11 @@ impl Residency {
             return Err(Anomaly::gone("The database is hidden"));
         }
         self.cell.registers().shared().quarantines().require_clear(self.cell.cell(), db).await?;
-        match self.databases.storage().recall_settled_erase(db.0, request).await? {
-            rtdb_writer::domain::EraseRecall::Settled(erased) => return Ok(ErasePreflight::Settled(erased)),
-            rtdb_writer::domain::EraseRecall::InFlight => return Ok(ErasePreflight::Proceed),
-            rtdb_writer::domain::EraseRecall::Fresh => {}
+        let storage = self.databases.storage();
+        match rtdb_erasure::recall_settled(storage.store().as_ref(), storage.domain_name(), db.0, request).await? {
+            rtdb_erasure::EraseRecall::Settled(erased) => return Ok(ErasePreflight::Settled(erased)),
+            rtdb_erasure::EraseRecall::InFlight => return Ok(ErasePreflight::Proceed),
+            rtdb_erasure::EraseRecall::Fresh => {}
         }
         if self.holdings.lock().get(&db_id).is_some() {
             return Ok(ErasePreflight::Proceed);

@@ -358,7 +358,7 @@ impl MultiDatabase {
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
     /// current files, from the record this appends on; refuses a window past [`rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW`].
     pub async fn set_history_window(&mut self, window: Duration) -> Result<()> {
-        self.require_admitted(false)?;
+        self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         let writer_epoch = self.authority()?;
         let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
         let effect = FoldMetaEffect::SetHistoryWindow { micros };
@@ -380,7 +380,7 @@ impl MultiDatabase {
     }
 
     pub async fn edit_census_register(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
-        self.require_admitted(false)?;
+        self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         if self.sharded.is_some() {
             return self.edit_sharded_census(declaration).await;
         }

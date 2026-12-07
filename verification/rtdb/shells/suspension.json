@@ -74,7 +74,7 @@
         "rust/crates/writer/src/multi/admission.rs"
       ],
       "require": {
-        "suspended writers reject requests that do more than erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+!erasure\\s+=>\\s+Self::require_unsuspended\\(state,\\s+seat\\),",
+        "suspended writers reject requests that do more than erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+!matches!\\(kind,\\s+RequestKind::Erasure\\)\\s+=>\\s+\\{\\s+Self::require_unsuspended\\(state,\\s+seat\\)\\s+\\}",
         "the suspension check uses the seat's database": "let seat = seat\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*state\\.suspension\\.require_unsuspended\\(\\&seat\\.log\\.db\\)"
       }
     },
@@ -83,7 +83,7 @@
         "rust/crates/writer/src/multi/suspension.rs"
       ],
       "require": {
-        "writer admission checks the same suspension state before ordering": "self\\.require_locally_clear\\(\\)\\?;\\s*Admission::check\\(\\&self\\.seat\\.admission,\\s+self\\.db_log\\.seat\\(\\),\\s+erasure_only\\)",
+        "writer admission checks the same suspension state before ordering": "self\\.require_locally_clear\\(\\)\\?;\\s*Admission::check\\(\\&self\\.seat\\.admission,\\s+self\\.db_log\\.seat\\(\\),\\s+kind\\)",
         "the append backstop rejects records that commit more than an erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+commits_beyond_erasure\\(record\\)\\?\\s+=>\\s+self\\.database\\.require_unsuspended\\(\\),",
         "a non erasure increments the incident metric and names its position": "Ok\\(Some\\(lsn\\)\\) => \\{\\s*rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record\\(\\);[\\s\\S]*?Anomaly::fault\\(SUSPENSION_NON_ERASE_RECORD,[\\s\\S]*?\\.with_context\\(\"position\",\\s+lsn\\.0\\.into\\(\\)\\)",
         "a decided suspension limits drop to the read head or the existing floor": "WriterAdmission::Suspended\\s+\\{\\s+fence:\\s+Some\\(_\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Lsn\\(self\\.seat\\.segments_read\\.max\\(self\\.state\\(\\)\\.log_floor\\.0\\.saturating_sub\\(1\\)\\)\\)\\s+\\}",
@@ -115,7 +115,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "transaction admission requires erase only operations": "self\\.database\\.require_admitted\\(request\\.erasure_only\\(\\)\\)\\?;",
+        "transaction admission requires erase only operations": "let\\s+kind\\s+=\\s+if\\s+request\\.erasure_only\\(\\)\\s+\\{\\s+RequestKind::Erasure\\s+\\}\\s+else\\s+\\{\\s+RequestKind::Write\\s+\\};\\s+self\\.database\\.require_admitted\\(kind\\)\\?;",
         "both commit paths enforce the append backstop": "pub\\(super\\)\\s+async\\s+fn\\s+commit_one_reserving\\([\\s\\S]*?self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\.record\\)\\?;\\s+let\\s+authority[\\s\\S]*?pub\\(super\\)\\s+async\\s+fn\\s+commit_group\\([\\s\\S]*?for\\s+write\\s+in\\s+\\&writes\\s+\\{\\s+self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\.record\\)\\?;\\s+\\}\\s+let\\s+authority"
       }
     },

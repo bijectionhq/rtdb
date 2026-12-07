@@ -1,7 +1,7 @@
 /// Defines a placed writer fixture against the unit test crate's writer types.
 #[macro_export]
 macro_rules! writer_cell_fixture {
-    ($log_cell:ty, $adapter:expr, $collection:expr $(, $passes:ident)?) => {
+    ($log_cell:ty, $collection:expr $(, $passes:ident)?) => {
         use rtdb_store::ObjectStore as _;
         use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
@@ -181,7 +181,6 @@ macro_rules! writer_cell_fixture {
                     read_cache: None,
                     plaintext_cache: None,
                     lineage_secrets,
-                    adapter_erasure: Arc::new($adapter),
                     erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
                     erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
                     erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,

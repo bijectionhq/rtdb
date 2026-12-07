@@ -36,7 +36,7 @@ impl SeatLifecycle<'_> {
     /// than after the keepers find this writer silent. The database is then [`crate::SeatStatus::handed_off`].
     pub async fn adapter_handoff(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
         self.database.refresh().await?;
-        self.database.require_admitted(false)?;
+        self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         let epoch = match self.database.role() {
             Role::Writer(current) => current.0,
             Role::Follower => return Err(no_writer()),
@@ -64,7 +64,7 @@ impl Writes<'_> {
     /// `rtdb/suspended` while the database is suspended.
     pub async fn adapter_writer(&mut self) -> Result<AdapterWriter> {
         self.database.refresh().await?;
-        self.database.require_admitted(false)?;
+        self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         match self.database.role() {
             Role::Writer(epoch) => Ok(AdapterWriter { db_log: rtdb_budget::kernel::log_database_id(self.database.database_id()), epoch: epoch.0 }),
             Role::Follower => Err(no_writer()),

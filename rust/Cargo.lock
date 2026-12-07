@@ -5100,6 +5100,7 @@ dependencies = [
  "reqwest 0.13.4",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-erasure",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",

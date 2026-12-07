@@ -303,6 +303,7 @@ contract DomainCollection {
         -- A database follows, on each page of a file's data object and on the first page of its metadata, the successor scoped to it or to the nearest of its ancestors, through the patch's own pages in turn, and reads every other page and file as stored; a copy of a punctured page, a replica included, no longer opens.
         -- So a patch composes page by page across scopes: a descendant whose own erase patched a page reads an ancestor's later patch of it through the successor recorded on its own patch page.
         -- A family-wide erase is an erase by the lineage root, whose descendants are the whole family; only the root, or the declared successor of a lost root, issues one.
+        -- Adapter erasure resolves selectors and records progress outside the writer actor, submitting an ErasureRequest through WriterHandle for exhaustive dispatch in rtdb_tx::decide.
 
     @invariant PredicateEraseReachesDescendants
         -- An erase may name its rows by a predicate, a set of typed ranges over the entity ids of one table, as well as by ids; it covers every version at or below t_e of every entity whose id a range holds, in the issuer and in every one of its fork descendants, as an erase by ids does (EraseCoversTheIssuerAndItsDescendants).

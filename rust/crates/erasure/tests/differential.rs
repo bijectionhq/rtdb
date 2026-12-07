@@ -81,7 +81,6 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         read_cache: None,
         plaintext_cache: None,
         lineage_secrets: Arc::new(rtdb_testkit::keys::TestLineageSecret),
-        adapter_erasure: Arc::new(rtdb_erasure::OrderedAdapterErasure),
         erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
         erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
         erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,

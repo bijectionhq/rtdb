@@ -2,25 +2,14 @@ use rtdb_erasure::{Collected, Reclamation};
 use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, pages::Successors};
 use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
 use rtdb_testkit::{FixtureDisposal, WriterCollectionStorage};
-use rtdb_tx::adapter_erase::{EraseRows, ErasedRows};
 
-use crate::domain::{AdapterErasure, Collection, DisposalStep};
+use crate::domain::{Collection, DisposalStep};
 
 rtdb_testkit::writer_cell_fixture!(
     crate::log_cell::LogCell,
-    WriterOnly,
     |passes: &WriterCollectionStorage| FixtureCollection(passes.clone()),
     passes
 );
-
-struct WriterOnly;
-
-#[async_trait::async_trait]
-impl AdapterErasure for WriterOnly {
-    async fn erase(&self, _: &mut MultiDatabase, _: EraseRows) -> Result<ErasedRows> {
-        panic!("adapter erase scenarios run in the erasure crate")
-    }
-}
 
 struct FixtureCollection(WriterCollectionStorage);
 

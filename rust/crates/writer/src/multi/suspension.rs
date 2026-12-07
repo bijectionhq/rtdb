@@ -28,11 +28,11 @@ impl SeatLifecycle<'_> {
 impl MultiDatabase {
     pub fn admission(&self) -> WriterAdmission { self.seat.admission.suspension }
 
-    /// Refuses [`rtdb_value::error::SUSPENDED`] a commit this writer does not admit: any while its database is suspended, but one
-    /// that is `erasure_only`.
-    pub(super) fn require_admitted(&self, erasure_only: bool) -> Result<()> {
+    /// Refuses [`rtdb_value::error::SUSPENDED`] any request kind other than [`rtdb_tx::request::RequestKind::Erasure`]
+    /// while the database is suspended.
+    pub(super) fn require_admitted(&self, kind: rtdb_tx::request::RequestKind) -> Result<()> {
         self.require_locally_clear()?;
-        Admission::check(&self.seat.admission, self.db_log.seat(), erasure_only)
+        Admission::check(&self.seat.admission, self.db_log.seat(), kind)
     }
 
     fn require_unsuspended(&self) -> Result<()> {

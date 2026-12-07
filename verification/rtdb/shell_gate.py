@@ -1440,10 +1440,12 @@ class ShellTests(unittest.TestCase):
             ("the adapter routes erasure under the selected writer lock",
              "self.serve(async { self.handle.erase_rows(request).await }).await",
              "self.handle.erase_rows(request).await"),
-            ("the writer gives the configured erasure pass its own database",
-             "erasure.erase(&mut database, *request)", "erasure.erase(other, *request)"),
-            ("the configured pass dispatches the same mutable writer to erase_rows",
-             "erase_rows(database, request).await", "erase_rows(other, request).await"),
+            ("the writer decides submitted erasure requests through apply_erasure",
+             "database.writes().apply_erasure(&request).await",
+             "database.writes().apply_erasure(other).await"),
+            ("the adapter erasure runs outside the writer actor over its WriterHandle",
+             "AdapterErase { target: writer, site }.erase_rows(request).await",
+             "AdapterErase { target: other, site }.erase_rows(request).await"),
         ):
             self.check_rejected_replacements("adapter-erase", law, original, (replacement,))
 
@@ -2165,7 +2167,8 @@ class ShellTests(unittest.TestCase):
             (wake.replace("current.value, admission", "current.value, WriterAdmission::Serving { retired_through: 0 }"),
              after),
         )
-        admission = "self.database.require_admitted(request.erasure_only())?;"
+        admission = ("let kind = if request.erasure_only() { RequestKind::Erasure } else { RequestKind::Write };\n"
+                     "        self.database.require_admitted(kind)?;")
         self.check_rejected_replacements(
             "suspension", "transaction admission requires erase only operations", admission,
             ("", admission.replace("erasure_only", "uses_erasure")),

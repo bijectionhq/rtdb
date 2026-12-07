@@ -86,7 +86,6 @@ pub async fn domain_storage(
         read_cache: cache.cloned(),
         plaintext_cache: plaintext_cache(settings, memory)?,
         lineage_secrets,
-        adapter_erasure: Arc::new(rtdb_erasure::OrderedAdapterErasure),
         erase_inflight: EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
     });
     DomainStorage::new(domain, store, Arc::new(keys), keyrings, options, Arc::new(ByReachability))

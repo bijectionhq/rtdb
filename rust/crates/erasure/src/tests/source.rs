@@ -17,7 +17,7 @@ async fn a_replay_below_a_predicate_erase_drops_the_rows_it_matched_and_keeps_th
             selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
             ..adapter_erase(9, IssuerAndDescendants)
         };
-        crate::passes::adapter_erase::erase_rows(parent, predicate).await.unwrap();
+        crate::passes::adapter_erase::erase_rows_direct(parent, predicate).await.unwrap();
     };
     let (_cell, mut child, bound_at) = replaying_child(rows, at(0, 3), erase_s, None).await;
     assert_eq!(visible_docs(&child).await, 1);

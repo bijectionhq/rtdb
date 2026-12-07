@@ -3,6 +3,7 @@ use rtdb_store::directory::{
     Db,
     registers::{quarantine::{QuarantineRecord, quarantined}, suspension::WriterAdmission},
 };
+use rtdb_tx::request::RequestKind;
 use rtdb_value::error::Result;
 
 pub(super) struct AdmissionState {
@@ -19,9 +20,11 @@ impl Default for AdmissionState {
 pub(super) struct Admission;
 
 impl Admission {
-    pub(super) fn check(state: &AdmissionState, seat: Option<&SeatedLog>, erasure: bool) -> Result<()> {
+    pub(super) fn check(state: &AdmissionState, seat: Option<&SeatedLog>, kind: RequestKind) -> Result<()> {
         match state.suspension {
-            WriterAdmission::Suspended { .. } if !erasure => Self::require_unsuspended(state, seat),
+            WriterAdmission::Suspended { .. } if !matches!(kind, RequestKind::Erasure) => {
+                Self::require_unsuspended(state, seat)
+            }
             WriterAdmission::Suspended { .. } | WriterAdmission::Serving { .. } => Ok(()),
         }
     }

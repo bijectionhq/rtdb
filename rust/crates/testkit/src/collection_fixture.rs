@@ -109,7 +109,6 @@ pub fn collection_fixture(
         read_cache: None,
         plaintext_cache: None,
         lineage_secrets,
-        adapter_erasure: Arc::new(rtdb_erasure::OrderedAdapterErasure),
         erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
         erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
         erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,

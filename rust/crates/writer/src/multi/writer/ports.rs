@@ -115,6 +115,10 @@ impl WriterHandle {
         self.ordered(|db| Box::pin(async move { db.write_view().tip_seal().await })).await
     }
 
+    pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
+        self.ordered(move |db| Box::pin(async move { db.write_view().exact_seal(position).await })).await
+    }
+
     pub async fn adapter_exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
         self.ordered(move |db| Box::pin(async move {
             let view = db.write_view();
@@ -141,8 +145,34 @@ impl WriterHandle {
         self.ordered(move |db| Box::pin(async move { db.forks().hold_feed(&name, after, until).await })).await
     }
 
-    pub async fn erase_rows(&self, request: EraseRows) -> Result<ErasedRows> {
-        self.request(|reply| Command::Erasure(Box::new(request), reply)).await
+    pub async fn submit_erasure(&self, request: rtdb_tx::request::ErasureRequest) -> Result<Receipt> {
+        self.request(|reply| Command::SubmitErasure(Box::new(request), reply)).await
+    }
+
+    pub async fn erase_site(&self) -> Result<crate::EraseSite> {
+        self.ordered(|db| Box::pin(async move { Ok(db.erasure().erase_site()) })).await
+    }
+
+    pub async fn erase_publication(&self) -> Result<crate::Publication> {
+        self.ordered(|db| Box::pin(async move { Ok(db.erasure().erase_publication()) })).await
+    }
+
+    pub async fn check_expected_head(&self, expected: Option<rtdb_tx::adapter_erase::ExpectedHead>) -> Result<()> {
+        self.ordered(move |db| Box::pin(async move { db.erasure().check_expected_head(expected).await })).await
+    }
+
+    pub async fn committed_since(&self, key: &[u8], from: u64) -> Result<Option<bool>> {
+        let key = key.to_vec();
+        self.ordered(move |db| Box::pin(async move { db.erasure().committed_since(&key, from).await })).await
+    }
+
+    pub async fn seal_predicate(
+        &self,
+        key: &[u8],
+        predicate: &rtdb_fold_persisted::erase_predicate::ErasePredicate,
+    ) -> Result<()> {
+        let (key, predicate) = (key.to_vec(), predicate.clone());
+        self.ordered(move |db| Box::pin(async move { db.erasure().seal_predicate(&key, &predicate).await })).await
     }
 
     pub async fn observe_head(&self) -> Result<()> {
