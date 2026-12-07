@@ -187,25 +187,50 @@ theorem an_assertion_group_checks_later_evidence_after_a_false_predicate :
     Resolve.runProgram port 0 (.assertElse (.assertAll group) .empty fallback) =
       .error (.assertionUnavailable unavailable) := rfl
 
-private def gatedAdd : Resolve.SaturatingAdd Int64 :=
-  ⟨counterCell, 1, 0, 9, some 2, none⟩
+/-! Bounded-add controls. Retired with 2507734570; BoundedAdd has no floor or crossing:
+`eligibility_from_the_evolving_state_changes_the_result` (eligibility read from the evolving state) and, in
+`RTDB.Core.Resolve`, `the_downward_crossing_mutant_emits_a_put` (a direction-blind crossing). -/
 
-/-- Eligibility reads the original state 1, below the floor 2, so the add records a zero result and writes
-nothing; the mutant that reads eligibility from the evolving state 5 applies the delta. -/
-theorem eligibility_from_the_evolving_state_changes_the_result :
-    Resolve.saturatingStep counterPort 1 5 0 gatedAdd = .ok ⟨[], [⟨0, 0, false⟩]⟩ ∧
-      (Resolve.saturatingStep counterPort 5 5 0 gatedAdd).map Resolve.Run.results = .ok [⟨0, 1, false⟩] := by
+private def clampAdd : Resolve.CounterAdd := ⟨counterCell, 1, 0, 5, .clamp⟩
+
+private def refuseAdd : Resolve.CounterAdd := ⟨counterCell, 1, 0, 5, .refuse⟩
+
+/-- Two clamping adds of 1 from 4 under the maximum 5: the second reads the first's write and records 0; the
+mutant that judges headroom on the predecessor 4 (`view.row` for `overlay.row`) records 1 again. -/
+theorem headroom_on_the_predecessor_changes_the_result :
+    (Resolve.runProgramWithResults counterPort 4
+        (.sequence (.boundedAdd 0 clampAdd) (.boundedAdd 1 clampAdd))).map Resolve.Run.results =
+      .ok [⟨0, 1⟩, ⟨1, 0⟩] ∧
+      (Resolve.addStep counterPort 4 1 clampAdd).map Resolve.Run.results = .ok [⟨1, 1⟩] := by
   exact ⟨rfl, rfl⟩
 
-private def headroomAdd : Resolve.SaturatingAdd Int64 :=
-  ⟨counterCell, 1, 0, 5, none, none⟩
+/-- Two refusing adds of 1 from 4 under the maximum 5: the second overflows the evolving 5 and refuses the
+batch; judged on the predecessor 4 it would apply and write 5 again. -/
+theorem refusal_on_the_predecessor_admits_an_overflow :
+    Resolve.runProgramWithResults counterPort 4
+        (.sequence (.boundedAdd 0 refuseAdd) (.boundedAdd 1 refuseAdd)) =
+      .error (.counterOutOfBounds counterCell) ∧
+      Resolve.addStep counterPort 4 1 refuseAdd = .ok ⟨[counterWrite 5], [⟨1, 1⟩]⟩ := by
+  exact ⟨rfl, rfl⟩
+
+/-- A clamping add at its maximum on a present row records a zero result and writes nothing; the mutant that
+records only nonzero deltas (`if delta != 0 { adds.push(..) }`) records no result. -/
+theorem a_zero_delta_is_recorded_without_a_write :
+    Resolve.addStep counterPort 5 0 clampAdd = .ok ⟨[], [⟨0, 0⟩]⟩ := rfl
+
+/-- Inverted bounds refuse; without the check a clamping add with `min = 5 > max = 0` at 0 records a zero
+result. -/
+theorem inverted_bounds_without_the_check_are_admitted :
+    Resolve.addStep counterPort 0 0 ⟨counterCell, 1, 5, 0, .clamp⟩ = .error (.counterOutOfBounds counterCell) ∧
+      Resolve.saturatingDelta 0 1 5 0 = 0 := by
+  exact ⟨rfl, rfl⟩
 
 /-- The committed frame ran at 4 and recorded a delta of 1; recomputing at the retry head 5 gives 0, so replay
 must return the recorded results. -/
 theorem recomputing_results_at_the_retry_head_differs :
-    let frame : Resolve.CommittedFrame Int64 Int64 := ⟨4, .saturatingAdd 0 headroomAdd, ⟨[counterWrite 5], [⟨0, 1, false⟩]⟩⟩
-    frame.Recorded counterPort ∧ Resolve.replayOutcomes frame = [⟨0, 1, false⟩] ∧
-      (Resolve.runProgramWithResults counterPort 5 5 frame.program).map Resolve.Run.results = .ok [⟨0, 0, false⟩] := by
+    let frame : Resolve.CommittedFrame Int64 Int64 := ⟨4, .boundedAdd 0 clampAdd, ⟨[counterWrite 5], [⟨0, 1⟩]⟩⟩
+    frame.Recorded counterPort ∧ Resolve.replayOutcomes frame = [⟨0, 1⟩] ∧
+      (Resolve.runProgramWithResults counterPort 5 frame.program).map Resolve.Run.results = .ok [⟨0, 0⟩] := by
   exact ⟨rfl, rfl, rfl⟩
 
 private def counterMachine : Machine Int64 (Batch Int64) :=

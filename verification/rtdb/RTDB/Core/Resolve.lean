@@ -364,40 +364,52 @@ theorem assertion_refusal_never_runs_fallback (port : ProgramPort S V) (s : S) (
   rw [runProgram, refused]
   rfl
 
-/-! ## Saturating adds and their recorded results
+/-! ## Bounded adds and their recorded results
 
-`runProgram` is unchanged. `runProgramWithResults` refines it: it runs the same programs, threads the original
-(predecessor) state beside the evolving one, and records each selected saturating add's result in program
-order, including a zero delta. Its writes projection is `runProgram` on every program without a saturating
-add (`run_program_with_results_refines`). -/
+`runProgram` is unchanged. `runProgramWithResults` refines it: it runs the same programs and records each
+selected bounded add's result in program order, including a zero delta (`ApplyBoundedAdd`,
+spec/transaction.allium, as changed by 2507734570). A bounded add has no predecessor floor and no crossing: its
+headroom and its refusal are judged on the evolving state, the batch's earlier writes over the predecessor, which
+is the only state `runProgramWithResults` threads. Its writes projection is `runProgram` on every program without
+a bounded add (`run_program_with_results_refines`).
 
-/-- `SaturatingAddSpec`: a counter cell, a signed requested delta, inclusive bounds, an optional predecessor
-floor and an optional crossing threshold with its put. -/
-structure SaturatingAdd (V : Type) where
+Retired with 2507734570; BoundedAdd has no floor or crossing: `eligibleAt`, `saturatingEffect`, `crosses`,
+`crossingWrites`, `crossesEitherWay`, the laws `the_eligibility_read_is_the_original_state` and
+`a_crossing_moves_the_counter_forward`, and the controls `eligibility_from_the_evolving_state_changes_the_result`
+and `the_downward_crossing_mutant_emits_a_put`. -/
+
+/-- `Overflow`: what a bounded add does when its sum leaves `[min, max]`. -/
+inductive Overflow where
+  | refuse
+  | clamp
+  deriving DecidableEq, Repr
+
+/-- `BoundedAdd` (`tx/src/adapter_request.rs`): a counter cell, a signed requested delta, inclusive bounds and
+the overflow rule. -/
+structure CounterAdd where
   cell : CounterCell
   requested : Int64
   minimum : Int64
   maximum : Int64
-  predecessorFloor : Option Int64
-  crossing : Option (Int64 × Op V)
-
-/-- `SaturatingAddResult`. -/
-structure SaturatingResult where
-  ordinal : Nat
-  effectiveDelta : Int
-  crossed : Bool
+  overflow : Overflow
   deriving DecidableEq, Repr
 
-/-- A program with saturating adds. Each saturating add carries its mutation ordinal. -/
+/-- `AddResult`. -/
+structure AddResult where
+  ordinal : Nat
+  effectiveDelta : Int
+  deriving DecidableEq, Repr
+
+/-- A program with bounded adds. Each bounded add carries its mutation ordinal. -/
 inductive ResultProgram (V : Type) where
   | proposed (op : ProposedOp V)
-  | saturatingAdd (ordinal : Nat) (add : SaturatingAdd V)
+  | boundedAdd (ordinal : Nat) (add : CounterAdd)
   | sequence (first next : ResultProgram V)
 
-/-- The writes of a run and its saturating results, in program order. -/
+/-- The writes of a run and its bounded-add results, in program order. -/
 structure Run (V : Type) where
   writes : List (Op V)
-  results : List SaturatingResult
+  results : List AddResult
 
 def Run.ofWrites (writes : List (Op V)) : Run V := ⟨writes, []⟩
 
@@ -410,73 +422,64 @@ def runThen (first : Except ε (Run V)) (next : Run V → Except ε (Run V)) : E
   | .error cause => .error cause
   | .ok before => (next before).map (Run.append before)
 
-/-- The predecessor eligibility read: `if_predecessor_at_least` compares the original state's counter. -/
-def eligibleAt (port : ProgramPort S V) (original : S) (add : SaturatingAdd V) : Except ProgramRefusal Bool :=
-  match add.predecessorFloor with
-  | none => .ok true
-  | some floor => (port.counter original add.cell).map fun value => decide (floor.toInt ≤ (value.getD 0).toInt)
+/-- `bounded_add::checked`: the sum from `before` stays inside `[min, max]`. -/
+abbrev addFits (add : CounterAdd) (before : Int) : Prop :=
+  add.minimum.toInt ≤ before + add.requested.toInt ∧ before + add.requested.toInt ≤ add.maximum.toInt
 
-/-- The effective delta: `saturatingDelta` from the evolving value when eligible, and zero otherwise. -/
-def saturatingEffect (add : SaturatingAdd V) (before : Int) (eligible : Bool) : Int :=
-  if eligible then saturatingDelta before add.requested.toInt add.minimum.toInt add.maximum.toInt else 0
+/-- The delta a selected add applies from the evolving value `before`: a refusing add applies its whole request
+when the sum fits and refuses otherwise (`none`); a clamping add applies `saturatingDelta` (`effective_delta`). -/
+def addDelta (add : CounterAdd) (before : Int) : Option Int :=
+  match add.overflow with
+  | .refuse => if addFits add before then some add.requested.toInt else none
+  | .clamp => some (saturatingDelta before add.requested.toInt add.minimum.toInt add.maximum.toInt)
 
-/-- A crossing happens only from below the threshold to at or above it. -/
-def crosses (before delta : Int) : Option (Int64 × Op V) → Bool
-  | some (threshold, _) => decide (before < threshold.toInt ∧ threshold.toInt ≤ before + delta)
-  | none => false
+/-- `materialize`'s put (`delta != 0 || current.is_none()`): the counter is written for a nonzero delta, and for a
+zero delta only when the row is absent. The port answers `none` for an absent row; a present row whose column is
+null answers `some 0`, as `counter_value` reads null as zero. -/
+def addWrites (port : ProgramPort S V) (s : S) (add : CounterAdd) (current : Option Int64) (delta : Int) :
+    List (Op V) :=
+  if delta = 0 ∧ current.isSome = true then []
+  else
+    [.put add.cell.table add.cell.iid add.cell.valid
+      (port.counterValue s add.cell (Int64.ofInt ((current.getD 0).toInt + delta)))]
 
-/-- The counter write, only for a nonzero delta. -/
-def counterWrites (port : ProgramPort S V) (s : S) (add : SaturatingAdd V) (before delta : Int) : List (Op V) :=
-  if delta = 0 then []
-  else [.put add.cell.table add.cell.iid add.cell.valid (port.counterValue s add.cell (Int64.ofInt (before + delta)))]
+/-- The run of one selected bounded add: its write, and always one result. -/
+def addOutcome (port : ProgramPort S V) (s : S) (ordinal : Nat) (add : CounterAdd) (current : Option Int64)
+    (delta : Int) : Run V :=
+  ⟨addWrites port s add current delta, [⟨ordinal, delta⟩]⟩
 
-/-- The crossing put, only for a forward crossing. -/
-def crossingWrites (before delta : Int) : Option (Int64 × Op V) → List (Op V)
-  | some (threshold, put) => if crosses before delta (some (threshold, put)) then [put] else []
-  | none => []
-
-/-- The run of one selected saturating add from the evolving value `before`: the counter write, then the
-crossing put, and always one result. -/
-def saturatingOutcome (port : ProgramPort S V) (s : S) (ordinal : Nat) (add : SaturatingAdd V) (before : Int)
-    (eligible : Bool) : Run V :=
-  ⟨counterWrites port s add before (saturatingEffect add before eligible) ++
-      crossingWrites before (saturatingEffect add before eligible) add.crossing,
-    [⟨ordinal, saturatingEffect add before eligible, crosses before (saturatingEffect add before eligible) add.crossing⟩]⟩
-
-/-- `materialize`'s `Op::SaturatingAdd` arm: refuse inverted bounds, read the evolving value, read eligibility
-from the original state, then record the outcome. -/
-def saturatingStep (port : ProgramPort S V) (original s : S) (ordinal : Nat) (add : SaturatingAdd V) :
-    Except ProgramRefusal (Run V) :=
+/-- `materialize`'s `Op::Add` arm: refuse inverted bounds, read the evolving counter, judge headroom or refusal
+on it, then record the outcome. -/
+def addStep (port : ProgramPort S V) (s : S) (ordinal : Nat) (add : CounterAdd) : Except ProgramRefusal (Run V) :=
   if add.maximum.toInt < add.minimum.toInt then .error (.counterOutOfBounds add.cell)
   else
     match port.counter s add.cell with
     | .error cause => .error cause
     | .ok current =>
-      match eligibleAt port original add with
-      | .error cause => .error cause
-      | .ok eligible => .ok (saturatingOutcome port s ordinal add (current.getD 0).toInt eligible)
+      match addDelta add (current.getD 0).toInt with
+      | none => .error (.counterOutOfBounds add.cell)
+      | some delta => .ok (addOutcome port s ordinal add current delta)
 
-def runProgramWithResults (port : ProgramPort S V) (original : S) :
-    S → ResultProgram V → Except ProgramRefusal (Run V)
+def runProgramWithResults (port : ProgramPort S V) : S → ResultProgram V → Except ProgramRefusal (Run V)
   | s, .proposed op => (runProgram port s op).map Run.ofWrites
-  | s, .saturatingAdd ordinal add => saturatingStep port original s ordinal add
+  | s, .boundedAdd ordinal add => addStep port s ordinal add
   | s, .sequence first next =>
-    runThen (runProgramWithResults port original s first) fun before =>
-      runProgramWithResults port original (before.writes.foldl port.apply s) next
+    runThen (runProgramWithResults port s first) fun before =>
+      runProgramWithResults port (before.writes.foldl port.apply s) next
 
-/-- The program, if it has no saturating add. -/
+/-- The program, if it has no bounded add. -/
 def ResultProgram.proposedOnly : ResultProgram V → Option (ProposedOp V)
   | .proposed op => some op
-  | .saturatingAdd _ _ => none
+  | .boundedAdd _ _ => none
   | .sequence first next =>
     match first.proposedOnly, next.proposedOnly with
     | some a, some b => some (.sequence a b)
     | _, _ => none
 
-/-- The saturating adds' ordinals in program order. -/
+/-- The bounded adds' ordinals in program order. -/
 def ResultProgram.ordinals : ResultProgram V → List Nat
   | .proposed _ => []
-  | .saturatingAdd ordinal _ => [ordinal]
+  | .boundedAdd ordinal _ => [ordinal]
   | .sequence first next => first.ordinals ++ next.ordinals
 
 theorem and_then_of_writes {x : Except ε (List (Op V))} {k : Run V → Except ε (Run V)}
@@ -503,59 +506,59 @@ theorem and_then_eq_ok {x : Except ε (Run V)} {k : Run V → Except ε (Run V)}
       rw [failed] at h
       cases h
     | ok after =>
-      have done : runThen (.ok before) k = .ok (before.append after) := by simp [runThen, hk, Except.map]
-      rw [done] at h
+      have finished : runThen (.ok before) k = .ok (before.append after) := by simp [runThen, hk, Except.map]
+      rw [finished] at h
       cases h
       exact ⟨before, after, rfl, hk, rfl⟩
 
-/-- The refinement: on a program without a saturating add, `runProgramWithResults` returns exactly
-`runProgram`'s writes and records no result. -/
-theorem run_program_with_results_refines (port : ProgramPort S V) (original : S) :
+/-- The refinement: on a program without a bounded add, `runProgramWithResults` returns exactly `runProgram`'s
+writes and records no result. -/
+theorem run_program_with_results_refines (port : ProgramPort S V) :
     ∀ (r : ResultProgram V) (p : ProposedOp V), r.proposedOnly = some p →
-      ∀ s, runProgramWithResults port original s r = (runProgram port s p).map Run.ofWrites
-  | .proposed op, p, only, s => by
-    have same : op = p := Option.some.inj only
+      ∀ s, runProgramWithResults port s r = (runProgram port s p).map Run.ofWrites
+  | .proposed op, p, plain, s => by
+    have same : op = p := Option.some.inj plain
     subst same
     rfl
-  | .saturatingAdd _ _, _, only, _ => by
-    simp [ResultProgram.proposedOnly] at only
-  | .sequence first next, p, only, s => by
+  | .boundedAdd _ _, _, plain, _ => by
+    simp [ResultProgram.proposedOnly] at plain
+  | .sequence first next, p, plain, s => by
     cases hf : first.proposedOnly with
-    | none => simp [ResultProgram.proposedOnly, hf] at only
+    | none => simp [ResultProgram.proposedOnly, hf] at plain
     | some a =>
       cases hn : next.proposedOnly with
-      | none => simp [ResultProgram.proposedOnly, hf, hn] at only
+      | none => simp [ResultProgram.proposedOnly, hf, hn] at plain
       | some b =>
         have unfolded : (ResultProgram.sequence first next).proposedOnly = some (.sequence a b) := by
           simp only [ResultProgram.proposedOnly, hf, hn]
-        have same : ProposedOp.sequence a b = p := Option.some.inj (unfolded.symm.trans only)
+        have same : ProposedOp.sequence a b = p := Option.some.inj (unfolded.symm.trans plain)
         subst same
-        show runThen (runProgramWithResults port original s first)
-            (fun before => runProgramWithResults port original (before.writes.foldl port.apply s) next) =
+        show runThen (runProgramWithResults port s first)
+            (fun before => runProgramWithResults port (before.writes.foldl port.apply s) next) =
           (runProgram port s (.sequence a b)).map Run.ofWrites
-        rw [run_program_with_results_refines port original first a hf s]
+        rw [run_program_with_results_refines port first a hf s]
         exact and_then_of_writes (x := runProgram port s a)
-          (k := fun before => runProgramWithResults port original (before.writes.foldl port.apply s) next)
+          (k := fun before => runProgramWithResults port (before.writes.foldl port.apply s) next)
           (fun writes => runProgram port (writes.foldl port.apply s) b)
-          (fun writes => run_program_with_results_refines port original next b hn (writes.foldl port.apply s))
+          (fun writes => run_program_with_results_refines port next b hn (writes.foldl port.apply s))
 
-/-- The writes projection of the refinement: a program without a saturating add commits `runProgram`'s writes
-and records no saturating result. -/
+/-- The writes projection of the refinement: a program without a bounded add commits `runProgram`'s writes and
+records no result. -/
 theorem run_program_with_results_projects_to_run_program (port : ProgramPort S V) (s : S)
-    {r : ResultProgram V} {p : ProposedOp V} (only : r.proposedOnly = some p) :
-    (runProgramWithResults port s s r).map Run.writes = runProgram port s p ∧
-      (runProgramWithResults port s s r).map Run.results =
-        (runProgram port s p).map fun _ => ([] : List SaturatingResult) := by
-  rw [run_program_with_results_refines port s r p only s]
+    {r : ResultProgram V} {p : ProposedOp V} (plain : r.proposedOnly = some p) :
+    (runProgramWithResults port s r).map Run.writes = runProgram port s p ∧
+      (runProgramWithResults port s r).map Run.results =
+        (runProgram port s p).map fun _ => ([] : List AddResult) := by
+  rw [run_program_with_results_refines port r p plain s]
   cases runProgram port s p with
   | error _ => exact ⟨rfl, rfl⟩
   | ok _ => exact ⟨rfl, rfl⟩
 
-theorem saturating_step_eq_ok {port : ProgramPort S V} {original s : S} {ordinal : Nat} {add : SaturatingAdd V}
-    {run : Run V} (h : saturatingStep port original s ordinal add = .ok run) :
-    ∃ current eligible, port.counter s add.cell = .ok current ∧ eligibleAt port original add = .ok eligible ∧
-      run = saturatingOutcome port s ordinal add (current.getD 0).toInt eligible := by
-  unfold saturatingStep at h
+theorem add_step_eq_ok {port : ProgramPort S V} {s : S} {ordinal : Nat} {add : CounterAdd} {run : Run V}
+    (h : addStep port s ordinal add = .ok run) :
+    ∃ current delta, port.counter s add.cell = .ok current ∧ addDelta add (current.getD 0).toInt = some delta ∧
+      run = addOutcome port s ordinal add current delta := by
+  unfold addStep at h
   by_cases inverted : add.maximum.toInt < add.minimum.toInt
   · rw [if_pos inverted] at h
     cases h
@@ -566,52 +569,98 @@ theorem saturating_step_eq_ok {port : ProgramPort S V} {original s : S} {ordinal
       cases h
     | ok current =>
       rw [hc] at h
-      cases he : eligibleAt port original add with
-      | error _ =>
-        rw [he] at h
+      cases hd : addDelta add (current.getD 0).toInt with
+      | none =>
+        rw [hd] at h
         cases h
-      | ok eligible =>
-        rw [he] at h
+      | some delta =>
+        rw [hd] at h
         cases h
-        exact ⟨current, eligible, rfl, rfl, rfl⟩
+        exact ⟨current, delta, rfl, hd, rfl⟩
 
-/-- Eligibility reads the original state only: two original states that agree on the cell's counter give the
-same step, whatever the evolving state. -/
-theorem the_eligibility_read_is_the_original_state (port : ProgramPort S V) {original original' : S} (s : S)
-    (ordinal : Nat) (add : SaturatingAdd V) (same : port.counter original add.cell = port.counter original' add.cell) :
-    saturatingStep port original s ordinal add = saturatingStep port original' s ordinal add := by
-  have eligible : eligibleAt port original add = eligibleAt port original' add := by
-    unfold eligibleAt
-    rw [same]
-  unfold saturatingStep
-  rw [eligible]
+/-- Headroom and refusal are judged on the evolving state: a selected add's delta is `addDelta` of the evolving
+counter, its result is recorded even when that delta is zero, and a zero delta on a present row writes nothing. -/
+theorem a_bounded_add_records_its_result_from_the_evolving_state {port : ProgramPort S V} {s : S}
+    {ordinal : Nat} {add : CounterAdd} {run : Run V} (h : addStep port s ordinal add = .ok run) :
+    ∃ current delta, port.counter s add.cell = .ok current ∧ addDelta add (current.getD 0).toInt = some delta ∧
+      run.results = [⟨ordinal, delta⟩] ∧ (delta = 0 → current.isSome = true → run.writes = []) := by
+  obtain ⟨current, delta, counted, judged, rfl⟩ := add_step_eq_ok h
+  refine ⟨current, delta, counted, judged, rfl, fun zero present => ?_⟩
+  show addWrites port s add current delta = []
+  unfold addWrites
+  exact if_pos ⟨zero, present⟩
 
-/-- Headroom and the crossing read the evolving state: the selected add's delta is `saturatingDelta` of the
-evolving value when eligible and zero otherwise, its result is recorded even when the delta is zero, and the
-counter is written only for a nonzero delta. -/
-theorem a_saturating_add_records_its_result_from_the_evolving_state {port : ProgramPort S V} {original s : S}
-    {ordinal : Nat} {add : SaturatingAdd V} {run : Run V} (h : saturatingStep port original s ordinal add = .ok run) :
-    ∃ current eligible, port.counter s add.cell = .ok current ∧ eligibleAt port original add = .ok eligible ∧
-      run.results = [⟨ordinal, saturatingEffect add (current.getD 0).toInt eligible,
-        crosses (current.getD 0).toInt (saturatingEffect add (current.getD 0).toInt eligible) add.crossing⟩] ∧
-      (saturatingEffect add (current.getD 0).toInt eligible = 0 →
-        run.writes = crossingWrites (current.getD 0).toInt 0 add.crossing) := by
-  obtain ⟨current, eligible, counted, read, rfl⟩ := saturating_step_eq_ok h
-  refine ⟨current, eligible, counted, read, rfl, fun zero => ?_⟩
-  simp [saturatingOutcome, counterWrites, zero]
+/-- The step reads no state but the evolving one: two evolving states with the same counter answer give the
+same results and the same refusal. -/
+theorem a_bounded_add_judges_only_the_evolving_counter (port : ProgramPort S V) {s s' : S} (ordinal : Nat)
+    (add : CounterAdd) (same : port.counter s add.cell = port.counter s' add.cell) :
+    (addStep port s ordinal add).map Run.results = (addStep port s' ordinal add).map Run.results := by
+  unfold addStep
+  rw [same]
+  by_cases inverted : add.maximum.toInt < add.minimum.toInt
+  · rw [if_pos inverted, if_pos inverted]
+  · rw [if_neg inverted, if_neg inverted]
+    cases port.counter s' add.cell with
+    | error _ => rfl
+    | ok current =>
+      cases addDelta add (current.getD 0).toInt with
+      | none => rfl
+      | some _ => rfl
 
-/-- A crossing only moves forward. -/
-theorem a_crossing_moves_the_counter_forward {before delta : Int} {crossing : Option (Int64 × Op V)}
-    (crossed : crosses before delta crossing = true) : 0 < delta := by
-  rcases crossing with _ | ⟨threshold, _⟩
-  · simp [crosses] at crossed
-  · simp only [crosses, decide_eq_true_eq] at crossed
-    omega
+/-- The applied delta follows the overflow rule on the evolving value: a refusing add that fits applies its whole
+request, and a clamping add applies `saturatingDelta` (`effective_delta`). -/
+theorem the_applied_delta_follows_the_overflow_rule (add : CounterAdd) (before : Int) :
+    (add.overflow = .refuse → addFits add before → addDelta add before = some add.requested.toInt) ∧
+      (add.overflow = .clamp →
+        addDelta add before = some (saturatingDelta before add.requested.toInt add.minimum.toInt add.maximum.toInt)) := by
+  constructor
+  · intro refusing fits
+    unfold addDelta
+    rw [refusing]
+    exact if_pos fits
+  · intro clamping
+    unfold addDelta
+    rw [clamping]
 
-/-- The results of a run are the program's saturating adds in program order. -/
-theorem results_follow_program_order (port : ProgramPort S V) (original : S) :
-    ∀ (r : ResultProgram V) (s : S) (run : Run V), runProgramWithResults port original s r = .ok run →
-      run.results.map SaturatingResult.ordinal = r.ordinals
+/-- A refusing add whose sum from the evolving counter leaves `[min, max]` refuses `CounterBound`. -/
+theorem a_refusing_add_out_of_bounds_refuses {port : ProgramPort S V} {s : S} {ordinal : Nat}
+    {add : CounterAdd} {current : Option Int64} (refusing : add.overflow = .refuse)
+    (counted : port.counter s add.cell = .ok current) (outside : ¬ addFits add (current.getD 0).toInt) :
+    addStep port s ordinal add = .error (.counterOutOfBounds add.cell) := by
+  have judged : addDelta add (current.getD 0).toInt = none := by
+    unfold addDelta
+    rw [refusing]
+    exact if_neg outside
+  unfold addStep
+  by_cases inverted : add.maximum.toInt < add.minimum.toInt
+  · rw [if_pos inverted]
+  · rw [if_neg inverted, counted]
+    show (match addDelta add (current.getD 0).toInt with
+      | none => .error (.counterOutOfBounds add.cell)
+      | some delta => .ok (addOutcome port s ordinal add current delta)) = _
+    rw [judged]
+
+/-- Inverted bounds refuse `CounterBound` before the counter is read. -/
+theorem inverted_bounds_are_refused (port : ProgramPort S V) (s : S) (ordinal : Nat) {add : CounterAdd}
+    (inverted : add.maximum.toInt < add.minimum.toInt) :
+    addStep port s ordinal add = .error (.counterOutOfBounds add.cell) := by
+  unfold addStep
+  rw [if_pos inverted]
+
+/-- A refusal ends the batch: a sequence whose first part refuses refuses with it, so nothing after it runs and
+no result is recorded. -/
+theorem a_refused_part_refuses_the_program (port : ProgramPort S V) (s : S) (first next : ResultProgram V)
+    (refused : runProgramWithResults port s first = .error cause) :
+    runProgramWithResults port s (.sequence first next) = .error cause := by
+  show runThen (runProgramWithResults port s first)
+      (fun before => runProgramWithResults port (before.writes.foldl port.apply s) next) = .error cause
+  rw [refused]
+  rfl
+
+/-- The results of a run are the program's bounded adds in program order. -/
+theorem results_follow_program_order (port : ProgramPort S V) :
+    ∀ (r : ResultProgram V) (s : S) (run : Run V), runProgramWithResults port s r = .ok run →
+      run.results.map AddResult.ordinal = r.ordinals
   | .proposed op, s, run, h => by
     have mapped : (runProgram port s op).map Run.ofWrites = .ok run := h
     cases hp : runProgram port s op with
@@ -623,46 +672,35 @@ theorem results_follow_program_order (port : ProgramPort S V) (original : S) :
       simp only [Except.map, Except.ok.injEq] at mapped
       subst mapped
       rfl
-  | .saturatingAdd ordinal add, s, run, h => by
-    have step : saturatingStep port original s ordinal add = .ok run := h
-    obtain ⟨_, _, _, _, rfl⟩ := saturating_step_eq_ok step
+  | .boundedAdd ordinal add, s, run, h => by
+    have step : addStep port s ordinal add = .ok run := h
+    obtain ⟨_, _, _, _, rfl⟩ := add_step_eq_ok step
     rfl
   | .sequence first next, s, run, h => by
-    have split : runThen (runProgramWithResults port original s first)
-        (fun before => runProgramWithResults port original (before.writes.foldl port.apply s) next) = .ok run := h
-    obtain ⟨before, after, ran, rest, rfl⟩ := and_then_eq_ok split
-    show (before.results ++ after.results).map SaturatingResult.ordinal = first.ordinals ++ next.ordinals
-    rw [List.map_append, results_follow_program_order port original first s before ran,
-      results_follow_program_order port original next _ after rest]
+    have sequenced : runThen (runProgramWithResults port s first)
+        (fun before => runProgramWithResults port (before.writes.foldl port.apply s) next) = .ok run := h
+    obtain ⟨before, after, ran, rest, rfl⟩ := and_then_eq_ok sequenced
+    show (before.results ++ after.results).map AddResult.ordinal = first.ordinals ++ next.ordinals
+    rw [List.map_append, results_follow_program_order port first s before ran,
+      results_follow_program_order port next _ after rest]
 
-/-- A committed frame: the original state its program ran at, the program, and the run it recorded. -/
+/-- A committed frame: the predecessor its program ran at, the program, and the run it recorded. -/
 structure CommittedFrame (S V : Type) where
   original : S
   program : ResultProgram V
   run : Run V
 
 def CommittedFrame.Recorded (port : ProgramPort S V) (frame : CommittedFrame S V) : Prop :=
-  runProgramWithResults port frame.original frame.original frame.program = .ok frame.run
+  runProgramWithResults port frame.original frame.program = .ok frame.run
 
 /-- Replay returns the results the committed frame recorded; it does not recompute them at the retry head. -/
-def replayOutcomes (frame : CommittedFrame S V) : List SaturatingResult := frame.run.results
+def replayOutcomes (frame : CommittedFrame S V) : List AddResult := frame.run.results
 
 theorem replay_recovers_the_committed_outcomes (port : ProgramPort S V) (frame : CommittedFrame S V)
     (recorded : frame.Recorded port) :
-    runProgramWithResults port frame.original frame.original frame.program =
-        .ok ⟨frame.run.writes, replayOutcomes frame⟩ ∧
-      (replayOutcomes frame).map SaturatingResult.ordinal = frame.program.ordinals :=
-  ⟨recorded, results_follow_program_order port frame.original frame.program frame.original frame.run recorded⟩
-
-/-- The mutant crossing that ignores direction. -/
-def crossesEitherWay (before delta : Int) : Option (Int64 × Op V) → Bool
-  | some (threshold, _) => decide (threshold.toInt ≤ before + delta)
-  | none => false
-
-/-- The direction-blind mutant emits a put for a downward move that the bound crossing refuses. -/
-theorem the_downward_crossing_mutant_emits_a_put (put : Op V) :
-    crossesEitherWay 5 (-1) (some ((3 : Int64), put)) = true ∧ crosses 5 (-1) (some ((3 : Int64), put)) = false := by
-  constructor <;> rfl
+    runProgramWithResults port frame.original frame.program = .ok ⟨frame.run.writes, replayOutcomes frame⟩ ∧
+      (replayOutcomes frame).map AddResult.ordinal = frame.program.ordinals :=
+  ⟨recorded, results_follow_program_order port frame.program frame.original frame.run recorded⟩
 
 inductive Submission (V : Type) where
   | guardedWrite (guards : List Guard) (program : ProposedOp V)
