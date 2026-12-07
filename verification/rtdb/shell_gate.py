@@ -911,6 +911,9 @@ class ShellTests(unittest.TestCase):
              "let _ = latest_watermark;"),
             ("the cleanup deletes only an unfinished receipt of the same request",
              "&& existing.value.outcome.is_none()", ""),
+            ("the cleanup deletes only an unfinished receipt of the same request",
+             "let _ = reg.delete_tagged(&reg_key, &existing.tag).await?;",
+             "reg.delete(&reg_key).await?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         forbid_check = next(

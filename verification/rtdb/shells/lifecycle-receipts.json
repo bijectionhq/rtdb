@@ -21,7 +21,7 @@
         "the watermark only advances": "if\\s*current\\.is_some_and\\(\\|\\&v\\|\\s*v\\s*>=\\s*through_millis\\)\\s*\\{\\s*Ok\\(None\\)\\s*\\}\\s*else\\s*\\{\\s*Ok\\(Some\\(through_millis\\)\\)\\s*\\}",
         "a receipt begins only on an absent key": "match\\s*reg\\.create\\(\\&reg_key,\\s*record\\)\\.await\\?\\s*\\{\\s*PutOutcome::Applied\\(tag\\)\\s*=>\\s*Ok\\(Ok\\(tag\\)\\),",
         "an outcome is recorded only on an unfinished receipt of the same request": "if\\s*existing\\.request_fingerprint\\s*!=\\s*fingerprint\\s*\\|\\|\\s*existing\\.outcome\\.is_some\\(\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}",
-        "the cleanup deletes only an unfinished receipt of the same request": "pub\\s+async\\s+fn\\s+delete_unfinished_receipt\\([\\s\\S]*?if\\s+let\\s+Some\\(existing\\)\\s*=\\s*reg\\.read\\(&reg_key\\)\\.await\\?\\s*&&\\s*existing\\.value\\.request_fingerprint\\s*==\\s*fingerprint\\s*&&\\s*existing\\.value\\.outcome\\.is_none\\(\\)\\s*\\{\\s*reg\\.delete\\(&reg_key\\)\\.await\\?;"
+        "the cleanup deletes only an unfinished receipt of the same request": "pub\\s+async\\s+fn\\s+delete_unfinished_receipt\\([\\s\\S]*?if\\s+let\\s+Some\\(existing\\)\\s*=\\s*reg\\.read\\(&reg_key\\)\\.await\\?\\s*&&\\s*existing\\.value\\.request_fingerprint\\s*==\\s*fingerprint\\s*&&\\s*existing\\.value\\.outcome\\.is_none\\(\\)\\s*\\{\\s*let\\s+_\\s*=\\s*reg\\.delete_tagged\\(&reg_key,\\s*&existing\\.tag\\)\\.await\\?;"
       }
     },
     {

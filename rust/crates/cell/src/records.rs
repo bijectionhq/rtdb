@@ -1669,7 +1669,9 @@ impl ControlRecords {
             .await
     }
 
-    /// Removes an unfinished receipt created during a race where the watermark moved past `key`.
+    /// Removes an unfinished receipt created during a race where the watermark moved past `key`,
+    /// deleting conditionally on the observed tag so a concurrent finish between read and delete
+    /// is never removed.
     pub async fn delete_unfinished_receipt(
         &self,
         pool: &Pool,
@@ -1682,7 +1684,7 @@ impl ControlRecords {
             && existing.value.request_fingerprint == fingerprint
             && existing.value.outcome.is_none()
         {
-            reg.delete(&reg_key).await?;
+            let _ = reg.delete_tagged(&reg_key, &existing.tag).await?;
         }
         Ok(())
     }
@@ -2148,5 +2150,103 @@ mod tests {
         let missing_status = records.quarantine_key(&cell, Db(Uuid::from_u128(10))).unwrap();
         records.store().put_if(missing_status.as_str(), br#"{"format":1,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
         assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(10))).await.unwrap_err().code, "rtdb.directory/codec");
+    }
+
+    #[tokio::test]
+    async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delete() {
+        use std::path::Path;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use bytes::Bytes;
+        use rtdb_blob::key::ObjectKey;
+        use rtdb_store::{Condition, ObjectRead, ObjectStore, StoredObject, UploadStaging};
+
+        struct FinishBetweenReadAndDeleteStore {
+            inner: Arc<MemoryStore>,
+            receipt_key: String,
+            finished_bytes: Bytes,
+            armed: AtomicBool,
+        }
+
+        #[async_trait::async_trait]
+        impl ObjectStore for FinishBetweenReadAndDeleteStore {
+            async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<StoredObject> {
+                self.inner.head(key).await
+            }
+            async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
+                self.inner.read_object(key, read).await
+            }
+            async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(Bytes, Tag)>> {
+                let observed = self.inner.get_tagged(key).await?;
+                if key.as_str() == self.receipt_key
+                    && let Some((_, ref tag)) = observed
+                    && self.armed.swap(false, Ordering::SeqCst)
+                {
+                    let outcome = self
+                        .inner
+                        .put_if(key, self.finished_bytes.clone(), Condition::Matches(tag.clone()), UploadStaging::Plain)
+                        .await?;
+                    assert!(matches!(outcome, PutOutcome::Applied(_)));
+                }
+                Ok(observed)
+            }
+            async fn put_if(
+                &self,
+                key: &ObjectKey,
+                bytes: Bytes,
+                condition: Condition,
+                staging: UploadStaging<'_>,
+            ) -> rtdb_blob::error::Result<PutOutcome> {
+                self.inner.put_if(key, bytes, condition, staging).await
+            }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> rtdb_blob::error::Result<bool> {
+                self.inner.delete_tagged(key, tag).await
+            }
+            async fn put_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> rtdb_blob::error::Result<()> {
+                self.inner.put_file(key, source, staging).await
+            }
+            async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<StoredObject>> {
+                self.inner.list(directory).await
+            }
+            async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
+                self.inner.delete(key).await
+            }
+        }
+
+        let inner = Arc::new(MemoryStore::default());
+        let seed = ControlRecords::new(inner.clone());
+        let pool = Pool::new("p1");
+        let receipt_key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
+        let fingerprint = [0x42; 32];
+        let initial = ReceiptRecord {
+            request_fingerprint: fingerprint,
+            planned: Some(Db(Uuid::from_u128(1))),
+            outcome: None,
+            issued_at_millis: 1_000,
+        };
+        let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)) };
+        let finished = ReceiptRecord { outcome: Some(winner.clone()), ..initial.clone() };
+        let reg_key = seed.receipt_key(&pool, &receipt_key).unwrap();
+        let finished_bytes = Bytes::from(
+            rtdb_store::register::encode_envelope(ControlFamily::Receipt.declaration().format(), &finished).unwrap(),
+        );
+        assert!(seed.begin_receipt(&pool, &receipt_key, &initial).await.unwrap().is_ok());
+
+        let racing_store = Arc::new(FinishBetweenReadAndDeleteStore {
+            inner: inner.clone(),
+            receipt_key: reg_key.as_str().to_owned(),
+            finished_bytes,
+            armed: AtomicBool::new(true),
+        });
+        let racing_records = ControlRecords::new(racing_store);
+        racing_records.delete_unfinished_receipt(&pool, &receipt_key, fingerprint).await.unwrap();
+
+        let kept = seed.receipts().read(&reg_key).await.unwrap().expect("finished receipt must survive conditional delete");
+        assert_eq!(kept.value.outcome, Some(winner));
+
+        // When no concurrent finish raced, an unfinished receipt of the same fingerprint is removed.
+        let clean_key = ReceiptKey { issued_at_millis: 1_001, principal: "alice".into(), key: "k2".into() };
+        assert!(seed.begin_receipt(&pool, &clean_key, &initial).await.unwrap().is_ok());
+        seed.delete_unfinished_receipt(&pool, &clean_key, fingerprint).await.unwrap();
+        assert!(seed.receipts().read(&seed.receipt_key(&pool, &clean_key).unwrap()).await.unwrap().is_none());
     }
 }
