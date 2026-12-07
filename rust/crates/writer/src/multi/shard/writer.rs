@@ -51,7 +51,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
 
 use super::super::pipeline::{CUSTODY_FEATURES, FEATURES, log_record};
-use super::claims::{ClaimOpener, placed};
+use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
 mod adoption;
 mod cross;
 mod entry;
@@ -728,6 +728,16 @@ impl ShardWriter {
                 (None, Some(verified)) => verified,
                 (None, None) => claims,
             };
+            // A claim this writer cannot read is refused before the decision, definitely, as every other cross-shard
+            // refusal is (SHARD-v1 §13 A3): its versions are released and no receipt is written.
+            if self.peers.is_none()
+                && let Some(error) = request.claims().find_map(|claim| claims.verify(claim).err().filter(|error| error.code == SHARD_CROSS_SHARD))
+            {
+                released.push(grant.version);
+                released.extend(grant.terminal);
+                planned[index] = Some(Planned::Reply(Err(error)));
+                continue;
+            }
             let memory = Arc::clone(self.pipeline.durable().memory());
             let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
             let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, request, &mut admission,

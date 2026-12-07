@@ -736,20 +736,28 @@ fn claiming(key: &[u8], anchor: Place) -> Transact {
 async fn a_shard_refuses_a_claim_that_reaches_another_shard_s_places() {
     use rtdb_keys::claims::ClaimRegion;
 
-    let database = Database::new();
-    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let port = || Arc::clone(&database.home) as Arc<dyn ShardPort>;
+    // A database per footprint: each writer opens over an empty head, and home trims the `Place` once a writer of
+    // shard 1 applied it, so a second fresh writer of the same database would never learn its places.
+    async fn placed() -> Database {
+        let database = Database::new();
+        database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+        database
+    }
     // `docs` is not placed: its rows lie at `Home`, which home owns.
     let home_row = ClaimRegion::Row { table: TableRef::new("public", "docs"), iid: rtdb_value::id::Iid([0x50; 16]) };
     for footprint in [None, Some(vec![home_row.clone()]), Some(vec![ClaimRegion::Table(TableRef::new("public", "docs"))])] {
-        let mut one = database.writer_claiming(ShardId(1), 1, port(), Arc::new(Footprint(footprint.clone()))).await;
+        let database = placed().await;
+        let port = Arc::clone(&database.home) as Arc<dyn ShardPort>;
+        let mut one = database.writer_claiming(ShardId(1), 1, port, Arc::new(Footprint(footprint.clone()))).await;
         let replies = one.transact(&[claiming(b"a", ONE)]).await;
         let error = replies[0].as_ref().unwrap_err();
         assert_eq!(error.code, SHARD_CROSS_SHARD, "{footprint:?}: {error:?}");
     }
 
     // Within home's own places the claim is verified as at N = 1: whatever the decision, it is not refused cross-shard.
-    let mut home = database.writer_claiming(ShardId::HOME, HOME_EPOCH.0, port(), Arc::new(Footprint(Some(vec![home_row])))).await;
+    let database = placed().await;
+    let port = Arc::clone(&database.home) as Arc<dyn ShardPort>;
+    let mut home = database.writer_claiming(ShardId::HOME, HOME_EPOCH.0, port, Arc::new(Footprint(Some(vec![home_row])))).await;
     let replies = home.transact(&[claiming(b"b", Place::Home)]).await;
     assert!(replies[0].as_ref().err().is_none_or(|error| error.code != SHARD_CROSS_SHARD), "{:?}", replies[0]);
 }
