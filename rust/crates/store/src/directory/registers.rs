@@ -10,7 +10,6 @@ use crate::directory::RegisterObjects;
 use crate::{Condition, PutOutcome, Tag};
 
 
-pub mod pool_domain;
 pub mod census_fence;
 pub mod masking_mark;
 pub mod placed_reclaim;
@@ -143,10 +142,6 @@ impl Registers {
 
     pub fn census_fences(&self) -> census_fence::CensusFenceRegisters<'_> {
         census_fence::CensusFenceRegisters { store: &self.store }
-    }
-
-    pub fn pool_domains(&self) -> pool_domain::PoolDomainRegisters<'_> {
-        pool_domain::PoolDomainRegisters { store: &self.store }
     }
 
     pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {

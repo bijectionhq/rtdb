@@ -659,6 +659,12 @@ impl ControlRecords {
             .await
     }
 
+    /// Reads the storage domain bound to `pool`, if any.
+    pub async fn pool_domain(&self, pool: &Pool) -> Result<Option<Domain>> {
+        let key = ControlFamily::PoolDomain.key(pool.as_str(), &["domain"])?;
+        Ok(self.pool_domains().read(&key).await?.map(|tagged| tagged.value.domain))
+    }
+
     /// Create-only pool -> storage domain binding.
     pub async fn bind_pool_domain(&self, pool: &Pool, domain: &Domain) -> Result<()> {
         let key = ControlFamily::PoolDomain.key(pool.as_str(), &["domain"])?;

@@ -125,7 +125,8 @@ pub(super) async fn run_heartbeat(
     loop {
         if exit.is_cancelled() || presence.is_draining() { return; }
         if !bound {
-            match presence.registers.shared().pool_domains().bind_pool_domain(&presence.pool, &presence.domain).await {
+            let records = crate::records::ControlRecords::new(Arc::clone(presence.registers.shared().objects().store()));
+            match records.bind_pool_domain(&presence.pool, &presence.domain).await {
                 Ok(()) => bound = true,
                 Err(error) if error.category == AnomalyCategory::Incorrect => {
                     tracing::error!(code = %error.code, message = ?error.message, "This node serves another storage domain than its pool; exiting");

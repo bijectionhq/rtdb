@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(store,cell,multi): cut over pool_domain to rtdb-cell::records and delete store::directory::registers::pool_domain` (cx-control-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell records`, `cargo test --locked -p rtdb-cell a_move_between_pools_of_different_storage_domains_is_refused`, and `cargo check --locked -p rtdb-store -p rtdb-multi --all-targets`.
+
 - `refactor(cell): move in-memory visit deadlines into due_runner and delete agent/deadlines.rs` (cx-control-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell due_runner` and `cargo check --locked -p rtdb-cell --all-targets`.
 
 - `refactor(cell,store): delete legacy source_watch, SourceWatch/ParkedSource seam traits, and DueKind::Source` (cx-control-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-format format_235_predates_source_watch_projection_cutover`, `cargo test --locked -p rtdb-cell due_runner`, `cargo test --locked -p rtdb-cell registers::due`, and `cargo check --locked -p rtdb-store -p rtdb-cell -p rtdb-testkit --all-targets`.

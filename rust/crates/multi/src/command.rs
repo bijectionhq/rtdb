@@ -186,8 +186,8 @@ pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_bud
     let domain = config.domain_storage.as_ref()
         .ok_or_else(|| usage("A due signing key is kept in the key home of the configuration's domain storage".into()))?;
     let store = register_store(arguments.required("registers")?, clock).await?;
-    let registers = Registers::new(store.clone());
-    if registers.shared().pool_domains().pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != domain.domain.as_str()) {
+    let records = rtdb_cell::records::ControlRecords::new(store.clone());
+    if records.pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != domain.domain.as_str()) {
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
     let keys = crate::resources::domain_due_signing_keys(domain, &scope.cell, &scope.pool).await?;
