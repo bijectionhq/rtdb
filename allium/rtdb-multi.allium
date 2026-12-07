@@ -1397,6 +1397,8 @@ rule DisposeNativeApplication {
 -- A committed grant trust update publishes RootsRotated with the pool and new root-set version.
 -- The control process pushes the committed version to the pool nodes.
 -- Every pool node invalidates the prior observation on delivery and consumes the new version from the feed.
+-- A node publishes the fresh root set and its open signer as one observation.
+-- The signer may become available after the root set, and can open only against the public key in the current observation.
 -- A node expires its observation after 30 seconds and refreshes immediately on presentation of a newer activation version.
 -- A root's prior activation version is refused after the node observes the rotation.
 -- The watch verifies inline head evidence and writer seals, checks continuity against supplied database cursors, and delivers one entry per changed database.

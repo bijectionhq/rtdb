@@ -9,13 +9,17 @@ use crate::{PublicKey, SignatureAlgorithm, Signer, signed::{Signable, Signed}};
 
 use {rtdb_value::timestamp::Timestamp, rtdb_log::feed_key::FeedInterval};
 
-pub trait GrantRootSource: Send + Sync {
+pub trait RootRegisterRead: Send + Sync {
     fn current(&self) -> impl Future<Output = rtdb_value::error::Result<RootSet>> + Send;
-    fn signer(&self, version: u64) -> impl Future<Output = rtdb_value::error::Result<DueSigner>> + Send;
 }
 
-pub trait GrantRootRotations: Send + Sync {
+pub trait RootRotationFeed: Send + Sync {
     fn after(&self, position: u64) -> impl Future<Output = rtdb_value::error::Result<Option<(u64, u64)>>> + Send;
+}
+
+pub trait SignerCustody: Send + Sync {
+    fn stage(&self, version: u64) -> impl Future<Output = rtdb_value::error::Result<DueSigner>> + Send;
+    fn open(&self, version: u64) -> impl Future<Output = rtdb_value::error::Result<DueSigner>> + Send;
 }
 
 pub const DUE_ROOT_ID: &str = "rtdb-due";

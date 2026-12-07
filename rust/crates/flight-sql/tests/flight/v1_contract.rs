@@ -7,7 +7,7 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
     use base64::Engine as _;
     use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
     use rtdb_auth::{CurrentWorkloadScope, Method, MethodRule, OidcConfig, Principal, WorkloadGrantConfig, WorkloadScopeLookup};
-    use rtdb_auth::CapabilityRoots;
+    use rtdb_identity::trust_roots::TrustRootFreshness;
     use rtdb_identity::capability::{DueSigner, RootSet};
     use rtdb_store_api::v1 as store;
     use serde_json::{Value, json};
@@ -39,9 +39,9 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
             Ok(CurrentWorkloadScope { pool: "pool".into(), database_id: self.database_id, writer_epoch: self.epoch, feed_key: self.database_id.to_vec() })
         }
 
-        async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<CapabilityRoots>> {
+        async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<TrustRootFreshness>> {
             assert_eq!((cell, pool, version), ("cell", "pool", 1));
-            let roots = CapabilityRoots::new(self.clock);
+            let roots = TrustRootFreshness::new(self.clock);
             roots.install(RootSet::default().replace_due(DueSigner::new(1, &[9; 32]).root()).unwrap(), self.clock.steady_now());
             Ok(Arc::new(roots))
         }

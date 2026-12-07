@@ -1,4 +1,4 @@
-use rtdb_auth::{CapabilityAdmission, CapabilityRoots};
+use rtdb_identity::trust_roots::{CapabilityAdmission, TrustRootFreshness};
 use rtdb_cell::{grant_roots::RemoteFootprintRoots, head_access::{
     Census, CensusAt, CensusContents, FootprintBound, FootprintInventory, FootprintUnknown,
 }, head_evidence::NameGone};
@@ -20,7 +20,7 @@ impl NodeHeads {
 struct FootprintGrant<'a> {
     grant: &'a VerifiedWorkloadGrant,
     pool: &'a str,
-    roots: Arc<CapabilityRoots>,
+    roots: Arc<TrustRootFreshness>,
     clock: &'static dyn rtdb_budget::runtime::HostClock,
 }
 
@@ -63,7 +63,7 @@ impl BoundHeads {
             let started = watch.clock.steady_now();
             let root = source.read(pool, root_id).await.map_err(|error| refusal(&error))?
                 .ok_or(Reason::Unauthorized(Empty {}))?;
-            let roots = Arc::new(CapabilityRoots::new(watch.clock));
+            let roots = Arc::new(TrustRootFreshness::new(watch.clock));
             roots.install(RootSet { version: root.version, roots: [(root_id.to_owned(), root)].into() }, started);
             roots
         };

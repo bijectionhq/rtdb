@@ -191,7 +191,7 @@ impl HeadsBackend for BoundHeads {
         let grant = self.principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
         if request.pool != watch.pool { return Err(Reason::Forbidden(Empty {})); }
-        let held = watch.roots.read_grant_roots(grant, self.heads.access.cell(), &request.pool, (&watch.clock).now())
+        let held = grant.read_grant_roots(watch.roots.freshness(), self.heads.access.cell(), &request.pool, (&watch.clock).now())
             .map_err(|error| refusal(&error))?;
         let roots = held.roots.iter().map(|(root_id, root)| {
             Ok(proto::GrantRoot {
@@ -315,9 +315,9 @@ impl WorkloadScopeLookup for NodeHeads {
         let feed_key = rtdb_log::feed_key::at_birth(&feed_key, db);
         Ok(CurrentWorkloadScope { pool, database_id: *db.as_bytes(), writer_epoch, feed_key })
     }
-    async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_auth::CapabilityRoots>> {
+    async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_identity::trust_roots::TrustRootFreshness>> {
         let watch = self.pool_watch.get().filter(|watch| cell == self.access.cell() && pool == watch.pool.as_str())
-            .ok_or_else(rtdb_auth::grant_follower::unavailable)?;
+            .ok_or_else(rtdb_identity::trust_roots::follower::unavailable)?;
         watch.roots.for_version(version).await
     }
 

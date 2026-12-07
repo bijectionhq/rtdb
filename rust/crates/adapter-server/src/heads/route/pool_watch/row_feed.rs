@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_auth::{CapabilityAdmission, Clock as _, VerifiedWorkloadGrant};
+use rtdb_identity::trust_roots::CapabilityAdmission;
+use rtdb_auth::{Clock as _, VerifiedWorkloadGrant};
 use rtdb_cell::pool_watch::{
     ChangeKind, PoolWatchLog,
     page::{self, Applied, Drain, Entry, PageSource, Position},

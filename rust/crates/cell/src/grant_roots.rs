@@ -9,7 +9,7 @@ use rtdb_store::directory::{Cell, Db, Pool, RegisterObjects, Registers};
 use rtdb_store::{ObjectStore};
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, Result},
-    rtdb_identity::capability::{GrantRootRotations, GrantRootSource, Root, RootDefinition, RootEdit, RootSet, Rotation, Scope},
+    rtdb_identity::capability::{RootRotationFeed, RootRegisterRead, Root, RootDefinition, RootEdit, RootSet, Rotation, Scope},
 };
 
 /// Reads a public verification root through a cell control replica.
@@ -212,23 +212,17 @@ mod tests {
 pub struct GrantSource {
     registers: Registers,
     pool: Pool,
-    due_keys: rtdb_unit_store::crypt::due_signing::DueSigningKeys,
 }
 
 impl GrantSource {
-    pub fn new(registers: Registers, pool: Pool, due_keys: rtdb_unit_store::crypt::due_signing::DueSigningKeys) -> Self {
-        Self { registers, pool, due_keys }
+    pub fn new(registers: Registers, pool: Pool) -> Self {
+        Self { registers, pool }
     }
 }
 
-impl GrantRootSource for GrantSource {
+impl RootRegisterRead for GrantSource {
     async fn current(&self) -> Result<RootSet> {
         Ok(GrantRootRegisters::new(self.registers.objects()).current(&self.pool).await?.map(|held| held.value).unwrap_or_default())
-    }
-
-    async fn signer(&self, version: u64) -> Result<rtdb_identity::capability::DueSigner> {
-        self.due_keys.open(version).await.map_err(|_| Anomaly::new(AnomalyCategory::Unavailable,
-            "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable"))
     }
 }
 
@@ -243,7 +237,7 @@ impl GrantRotations {
     }
 }
 
-impl GrantRootRotations for GrantRotations {
+impl RootRotationFeed for GrantRotations {
     async fn after(&self, position: u64) -> Result<Option<(u64, u64)>> {
         self.feed.roots_rotated_after(&self.pool, position).await.map_err(|_| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable")

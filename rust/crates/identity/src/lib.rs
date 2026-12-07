@@ -30,6 +30,7 @@ mod sign;
 pub mod signed;
 mod subject;
 mod trust;
+pub mod trust_roots;
 
 pub use certificate::{Certificate, Leaf};
 pub use issuance::T_CERT;

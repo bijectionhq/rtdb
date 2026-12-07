@@ -257,8 +257,9 @@ impl Fixture {
             "domain", "cell", "pool", Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
         ).unwrap();
-        let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Pool::new("pool"), due_keys);
-        heads.attach_pool_watch("pool".into(), &rtdb_testkit::TestHostClock, source);
+        let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Pool::new("pool"));
+        let roots = rtdb_identity::trust_roots::follower::TrustRootFollower::new(&rtdb_testkit::TestHostClock, source, due_keys);
+        heads.attach_pool_watch("pool".into(), &rtdb_testkit::TestHostClock, roots);
         Self { memory, keepers, head_registers, logs, log, changing, feed, registers, heads, roots }
     }
 

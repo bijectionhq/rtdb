@@ -7,7 +7,6 @@ mod oidc;
 mod password;
 mod identity;
 mod visibility_scope;
-pub mod grant_follower;
 mod workload_grant;
 
 use std::collections::BTreeMap;
@@ -32,7 +31,7 @@ pub use oidc::{DeviceAuthorization, OidcConfig};
 pub use password::PasswordHash;
 pub use identity::{Clock, DatabaseAccess, SessionIdentity, SystemClock, process_monotonic_micros};
 pub use visibility_scope::VerifiedLabelScope;
-pub use workload_grant::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH, OriginalCustodyOperation, PlacementFence, StoreFence, CurrentWorkloadScope, FundedAppointment, GrantKind, ServingAdmission, ServingGrantRoute, WorkloadScopeLookup, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
+pub use workload_grant::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, OriginalCustodyOperation, PlacementFence, StoreFence, CurrentWorkloadScope, FundedAppointment, GrantKind, ServingAdmission, ServingGrantRoute, WorkloadScopeLookup, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
 
 #[derive(Clone)]
 pub struct Secret(Zeroizing<String>);

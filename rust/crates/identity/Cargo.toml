@@ -22,6 +22,7 @@ minicbor = { version = "=2.3.1", features = ["alloc"] }
 aws-lc-rs = "=1.19.0"
 rtdb-budget.workspace = true
 rtdb-log.workspace = true
+rtdb-observe.workspace = true
 rtdb-tls.workspace = true
 rtdb-value.workspace = true
 async-trait.workspace = true
@@ -33,6 +34,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 x509-parser = "0.18"

@@ -9,8 +9,10 @@ use prost::Message;
 use crate::{protocol::seal_evidence::decode, row_due::RowDueStatement};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_watch::{ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatchEntry, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
-use rtdb_auth::{CapabilityAdmission, Clock, VerifiedWorkloadGrant, grant_follower::RootFollower};
+use rtdb_identity::trust_roots::{CapabilityAdmission, follower::TrustRootFollower};
+use rtdb_auth::{Clock, VerifiedWorkloadGrant};
 use rtdb_cell::grant_roots::GrantSource;
+use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 use rtdb_cell::head_access::{SuspensionChange, suspension_change};
 use {rtdb_identity::capability::Target, rtdb_log::feed_key::FeedInterval};
 
@@ -91,15 +93,14 @@ struct ReadPage {
 pub(super) struct PoolWatch {
     pub(super) pool: String,
     pub(super) clock: &'static dyn rtdb_budget::runtime::HostClock,
-    pub(super) roots: RootFollower<GrantSource>,
+    pub(super) roots: TrustRootFollower<GrantSource, DueSigningKeys>,
 }
 
 impl NodeHeads {
     pub fn attach_pool_watch(
         &self, pool: String, clock: &'static dyn rtdb_budget::runtime::HostClock,
-        source: GrantSource,
+        roots: TrustRootFollower<GrantSource, DueSigningKeys>,
     ) {
-        let roots = RootFollower::new(clock, source);
         let _ = self.pool_watch.set(PoolWatch { pool, clock, roots });
     }
 }

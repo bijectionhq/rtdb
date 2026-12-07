@@ -566,7 +566,9 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
 
     let route = || {
         let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, None, Cell::new("cell")));
-        heads.attach_pool_watch(pool.to_string(), &TestHostClock, GrantSource::new(registers.shared().clone(), pool.clone(), due_keys()));
+        let source = GrantSource::new(registers.shared().clone(), pool.clone());
+        let roots = rtdb_identity::trust_roots::follower::TrustRootFollower::new(&TestHostClock, source, due_keys());
+        heads.attach_pool_watch(pool.to_string(), &TestHostClock, roots);
         heads.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), cell.storage().clone()));
         HeadsRoute(heads)
     };

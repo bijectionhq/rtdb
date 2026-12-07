@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use keyhome::{Error, Key32, KeyBucket, Kms, Precondition, Result};
-use rtdb_identity::capability::DueSigner;
+use rtdb_identity::capability::{DueSigner, SignerCustody};
+use rtdb_value::error::{Anomaly, AnomalyCategory};
 
 const FORMAT: &[u8] = b"RDS1";
 const CONTEXT: &[u8] = b"rtdb/keyhome/due-signing/v1\0";
@@ -81,6 +82,20 @@ impl DueSigningKeys {
             Err(error) => Err(error),
         }
     }
+}
+
+impl SignerCustody for DueSigningKeys {
+    async fn stage(&self, version: u64) -> rtdb_value::error::Result<DueSigner> {
+        Self::stage(self, version).await.map_err(unavailable)
+    }
+
+    async fn open(&self, version: u64) -> rtdb_value::error::Result<DueSigner> {
+        Self::open(self, version).await.map_err(unavailable)
+    }
+}
+
+fn unavailable(_: Error) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable")
 }
 
 fn context(path: &str) -> Vec<u8> { [CONTEXT, path.as_bytes()].concat() }

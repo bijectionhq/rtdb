@@ -5,8 +5,7 @@ use subtle::ConstantTimeEq;
 use rtdb_fold_persisted::custody_release::CustodyCarrierAuthority;
 use rtdb_identity::capability::{Chain, Confirmation, RootSet, Target};
 
-mod roots;
-pub use roots::{CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH};
+use rtdb_identity::trust_roots::{CapabilityAdmission, TrustRootFreshness};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_log::feed_key::{FeedInterval, MAX_FEED_INTERVALS}};
 use rtdb_tx::transaction_api::workload::{Authority, FundedAppointmentScope, Point, bounded};
 use serde::{Deserialize, Serialize};
@@ -251,7 +250,7 @@ pub trait WorkloadScopeLookup: std::fmt::Debug + Send + Sync {
         Err(invalid_grant())
     }
 
-    async fn capability_roots(&self, _cell: &str, _pool: &str, _version: u64) -> Result<Arc<CapabilityRoots>> {
+    async fn capability_roots(&self, _cell: &str, _pool: &str, _version: u64) -> Result<Arc<TrustRootFreshness>> {
         Err(invalid_grant())
     }
 }
@@ -530,7 +529,7 @@ impl VerifiedWorkloadGrant {
     }
 
     pub fn admit_footprint(
-        &self, roots: &Arc<CapabilityRoots>, cell: &str, pool: &str, target: Target<'_>, now: Timestamp,
+        &self, roots: &Arc<TrustRootFreshness>, cell: &str, pool: &str, target: Target<'_>, now: Timestamp,
     ) -> Result<CapabilityAdmission> {
         if !matches!(target, Target::Footprint(..)) || self.footprint_root(cell).is_none_or(|(own, _, _)| own != pool) {
             return Err(invalid_grant());
@@ -542,7 +541,7 @@ impl VerifiedWorkloadGrant {
     }
 
     pub(super) fn read_grant_roots(
-        &self, cache: &Arc<CapabilityRoots>, cell: &str, pool: &str, now: Timestamp,
+        &self, cache: &Arc<TrustRootFreshness>, cell: &str, pool: &str, now: Timestamp,
     ) -> Result<Arc<RootSet>> {
         let chain = self.capability_chain.as_ref().filter(|chain| chain.cell == cell && chain.pool == pool).ok_or_else(invalid_grant)?;
         let certificate = self.client_certificate.ok_or_else(invalid_grant)?;
@@ -632,7 +631,7 @@ impl VerifiedWorkloadGrant {
         let capability = grant.admit_capability(lookup, &current.pool, Target::Database(current.database_id, &current.feed_key), clock).await?;
         let admitted = ServingAdmission {
             pool: current.pool.into(), database_id: current.database_id, writer_epoch,
-            expires_at: grant.expires_at.min(capability.expires_at), declarations, capability,
+            expires_at: grant.expires_at.min(capability.expires_at()), declarations, capability,
         };
         admitted.check(current.database_id, clock.now())?;
         Ok(admitted)
@@ -1025,11 +1024,11 @@ mod tests {
             })
         }
 
-        async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<CapabilityRoots>> {
+        async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<TrustRootFreshness>> {
             let clock = &HostTime;
             assert_eq!((cell, pool, version), ("cell", "pool", 1));
             let signer = rtdb_identity::capability::DueSigner::new(1, &[5; 32]);
-            let roots = CapabilityRoots::new(clock);
+            let roots = TrustRootFreshness::new(clock);
             roots.install(rtdb_identity::capability::RootSet::default().replace_due(signer.root()).unwrap(), std::time::Instant::now());
             Ok(Arc::new(roots))
         }
