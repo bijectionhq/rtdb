@@ -20,7 +20,20 @@
       ],
       "require": {
         "the sequencer grants time after the database-wide predecessor at its batch's maximum floor": "let\\s+time\\s+=\\s+system_time::assign\\(request\\.lead,\\s+previous\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+observed_at\\(request\\.time,\\s+floor\\.0\\)\\)\\.map\\(Timestamp\\);\\s+if\\s+let\\s+Ok\\(time\\)\\s+=\\s+time\\s+\\{\\s+previous\\s+=\\s+Some\\(time\\);\\s+\\}",
-        "a grant's floor is the maximum floor of its batch": "let\\s+Some\\(floor\\)\\s+=\\s+batch\\.iter\\(\\)\\.map\\(\\|request\\|\\s+request\\.floor\\)\\.max\\(\\)"
+        "a grant's floor is the maximum floor of its batch": "let\\s+Some\\(floor\\)\\s+=\\s+batch\\.iter\\(\\)\\.map\\(\\|request\\|\\s+request\\.floor\\)\\.max\\(\\)",
+        "an aligned grant starts at the larger of the version above the last taken and the next log position's version": "let\\s+mut\\s+version\\s+=\\s+Version\\(self\\.last\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\.max\\(stream\\.version\\(after\\.next_lsn\\)\\?\\);\\s+let\\s+mut\\s+lsn\\s+=\\s+after\\.next_lsn;\\s+let\\s+mut\\s+previous\\s+=\\s+after\\.time;",
+        "an aligned grant checks every version against its record's log position": "if\\s+let\\s+Line::Aligned\\s+=\\s+line\\s+\\{\\s+stream\\.check_aligned\\(lsn,\\s+version\\)\\?;\\s+\\}",
+        "a framed request takes the next version for its terminal and a single one takes none": "let\\s+terminal\\s+=\\s+match\\s+request\\.slots\\s+\\{\\s+Slots::One\\s+=>\\s+None,\\s+Slots::Framed\\s+=>\\s+Some\\(Version\\(version\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\),\\s+\\};\\s+let\\s+last\\s+=\\s+terminal\\.unwrap_or\\(version\\);",
+        "a batch's versions and log positions advance together by each request's slots": "if\\s+index\\s+\\+\\s+1\\s+<\\s+batch\\.len\\(\\)\\s+\\{\\s+let\\s+taken\\s+=\\s+request\\.slots\\.count\\(\\);\\s+version\\s+=\\s+Version\\(version\\.0\\.checked_add\\(taken\\)\\.ok_or_else\\(exhausted\\)\\?\\);\\s+lsn\\s+=\\s+Lsn\\(lsn\\.0\\.checked_add\\(taken\\)\\.ok_or_else\\(exhausted\\)\\?\\);\\s+\\}",
+        "a request takes one version, or two with its terminal": "fn\\s+count\\(self\\)\\s+->\\s+u64\\s+\\{\\s+match\\s+self\\s+\\{\\s+Self::One\\s+=>\\s+1,\\s+Self::Framed\\s+=>\\s+2,\\s+\\}\\s+\\}",
+        "every production ask takes the observed time at its floor with no lead": "Self\\s+\\{\\s+floor,\\s+time:\\s+TimeReq::Observed\\(floor\\.0\\),\\s+lead:\\s+None,\\s+slots:\\s+Slots::of\\(terminal\\)\\s+\\}",
+        "a transaction with a terminal takes the framed slots": "if\\s+terminal\\s+\\{\\s+Self::Framed\\s+\\}\\s+else\\s+\\{\\s+Self::One\\s+\\}",
+        "a grant's observation is replaced by its batch's floor": "TimeReq::Observed\\(_\\)\\s+=>\\s+TimeReq::Observed\\(floor\\),\\s+TimeReq::Hint\\s+\\{\\s+hint,\\s+\\.\\.\\s+\\}\\s+=>\\s+TimeReq::Hint\\s+\\{\\s+hint,\\s+observed:\\s+floor\\s+\\},\\s+TimeReq::Explicit\\s+\\{\\s+requested,\\s+\\.\\.\\s+\\}\\s+=>\\s+TimeReq::Explicit\\s+\\{\\s+requested,\\s+observed:\\s+floor\\s+\\},",
+        "the owner of every global record has no ceiling": "Self::Owner\\s+\\|\\s+Self::Shard\\s+\\{\\s+uncommitted:\\s+None\\s+\\}\\s+=>\\s+None,",
+        "a grant's last version is its terminal's, else its own": "pub\\(super\\)\\s+fn\\s+last\\(self\\)\\s+->\\s+Version\\s+\\{\\s+self\\.terminal\\.unwrap_or\\(self\\.version\\)\\s+\\}",
+        "a grant's frame carries its versions and its time": "Frame\\s+\\{\\s+position:\\s+self\\.version,\\s+terminal:\\s+self\\.terminal,\\s+time:\\s+Some\\(self\\.time\\),\\s+commit_ts:\\s+None\\s+\\}",
+        "taking a grant raises the last version to the grant's last": "pub\\(super\\)\\s+fn\\s+took\\(&mut\\s+self,\\s+last:\\s+Version\\)\\s+\\{\\s+self\\.last\\s+=\\s+self\\.last\\.max\\(last\\);\\s+\\}",
+        "resuming sets the last version": "pub\\(super\\)\\s+fn\\s+resume\\(&mut\\s+self,\\s+last:\\s+Version\\)\\s+\\{\\s+self\\.last\\s+=\\s+last;\\s+\\}"
       }
     },
     {
@@ -28,7 +41,10 @@
         "rust/crates/writer/src/multi.rs"
       ],
       "require": {
-        "the home writer's grant follows its pipeline's applied predecessor": "let\\s+predecessor\\s+=\\s+self\\.pipeline\\.predecessor\\(\\);\\s+let\\s+after\\s+=\\s+Predecessor\\s+\\{\\s+next_lsn:\\s+self\\.next,\\s+time:\\s+\\(predecessor\\.basis\\.position\\(\\)\\s+>\\s+0\\)\\.then_some\\(predecessor\\.system_time\\),\\s+\\};"
+        "the home writer's grant follows its pipeline's applied predecessor": "let\\s+predecessor\\s+=\\s+self\\.pipeline\\.predecessor\\(\\);\\s+let\\s+after\\s+=\\s+Predecessor\\s+\\{\\s+next_lsn:\\s+self\\.next,\\s+time:\\s+\\(predecessor\\.basis\\.position\\(\\)\\s+>\\s+0\\)\\.then_some\\(predecessor\\.system_time\\),\\s+\\};",
+        "the home writer grants one request at the owner's gate": "self\\.sequencer\\.grant\\(stream,\\s+after,\\s+GlobalGate::Owner,\\s+&\\[request\\]\\)\\?\\.pop\\(\\)",
+        "a record that is not a decision takes the next log position": "fn\\s+reserve\\(&mut\\s+self\\)\\s+->\\s+Result<Lsn>\\s+\\{\\s+let\\s+at\\s+=\\s+self\\.next;\\s+self\\.next\\s+=\\s+next\\(at\\)\\?;\\s+Ok\\(at\\)\\s+\\}",
+        "an appended decision takes its grant at the next log position and moves past its last": "stream\\.check_aligned\\(self\\.next,\\s+grant\\.version\\)\\?;\\s+self\\.sequencer\\.took\\(grant\\.last\\(\\)\\);\\s+self\\.next\\s+=\\s+next\\(stream\\.own_lsn\\(grant\\.last\\(\\)\\)\\?\\)\\?;"
       }
     },
     {
@@ -65,7 +81,9 @@
       }
     },
     {
-      "paths": ["rust/crates/resolve/src/resolver/writer_batch.rs"],
+      "paths": [
+        "rust/crates/resolve/src/resolver/writer_batch.rs"
+      ],
       "require": {
         "materialization uses the resolver's attachment files and budget": "let\\s+storage\\s+=\\s+&self\\.resolve\\.context\\.storage;\\s+let\\s+memory\\s+=\\s+&self\\.resolve\\.context\\.memory;[\\s\\S]*?let\\s+mut\\s+admission\\s+=\\s+Admission::read\\(memory\\)\\?;\\s+let\\s+found\\s+=\\s+rtdb_fold_persisted::persisted::entities_ever\\(base\\.head\\(\\),\\s+storage,",
         "materialization binds the read footprint to the original batch cut": "let\\s+base\\s+=\\s+self\\.base\\(\\)\\.clone\\(\\);\\s+let\\s+reads\\s+=\\s+Arc::clone\\(self\\.claim_reads\\(\\)\\);[\\s\\S]*?let\\s+evidence\\s+=\\s+ClaimEvidence\\s+\\{\\s+scope:\\s+claim_scope\\(base\\.cut\\(\\)\\.basis\\),\\s+footprint:\\s+reads\\.footprint\\(\\),\\s+\\};\\s*Ok\\(\\(ops, evidence\\)\\)"
@@ -80,7 +98,9 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/database_handle/transaction.rs"],
+      "paths": [
+        "rust/crates/cell/src/database_handle/transaction.rs"
+      ],
       "require": {
         "the cell guards the supplied resolved effects with the admitted claim": "pub fn guarded\\(self, key: Vec<u8>, claim: Claim,[\\s\\S]*?guards:\\s+vec!\\[Guard::Unchanged\\(claim\\)\\],\\s+ops:\\s+self\\.0,"
       }
@@ -91,6 +111,68 @@
       ],
       "require": {
         "the placed claim uses the retained time of its exact cut": "pub\\(crate\\)\\s+fn\\s+exact\\(reads:\\s*&Reads<'_>,\\s*head:\\s*Cut,\\s*basis:\\s*Basis\\)\\s*->\\s*Result<Cut>\\s*\\{\\s*if\\s+basis\\.database_id\\(\\)\\s*!=\\s*head\\.basis\\.database_id\\(\\)\\s*\\|\\|\\s*basis\\.position\\(\\)\\s*>\\s*head\\.basis\\.position\\(\\)\\s*\\{[^}]*return\\s+Err\\([^}]*\\);\\s*\\}\\s*if\\s+basis\\s*==\\s*head\\.basis\\s*\\{\\s*return\\s+Ok\\(head\\);\\s*\\}\\s*let\\s+position\\s*=\\s*basis\\.position\\(\\);\\s*let\\s+system_time\\s*=\\s*match\\s+reads\\.batch_time\\(position\\)\\?\\s*\\{\\s*Some\\(recorded\\)\\s*=>\\s*recorded,\\s*None\\s+if\\s+position\\s*==\\s*0\\s*=>\\s*Timestamp::MIN,\\s*None\\s*=>\\s*\\{\\s*return\\s+Err\\(Anomaly::new\\(\\s*AnomalyCategory::NotFound,\\s*\\\"rtdb/unknown-basis\\\","
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a decision is decided at its grant's frame and then takes the grant": "\\|pipeline,\\s+reads\\|\\s+decide\\(pipeline,\\s+grant\\.frame\\(\\),\\s+reads\\)\\)\\.await\\?;\\s+writer\\.took\\(stream,\\s+grant,\\s+&decision\\)\\?;",
+        "a Refuse frees the versions after its terminal and resumes the sequencer there": "let\\s+at\\s+=\\s+stream\\.own_lsn\\(Version\\(position\\)\\)\\?;\\s+let\\s+record\\s+=\\s+log_record\\(record\\)\\?;\\s+if\\s+matches!\\(record,\\s+Record::Refuse\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{(?:\\s*//[^\\n]*)*\\s*writer\\.next\\s+=\\s+next\\(at\\)\\?;\\s+writer\\.sequencer\\.resume\\(Version\\(position\\)\\);\\s+\\}",
+        "a reload resumes the sequencer at the head's version": "writer\\.next\\s+=\\s+next\\(head\\)\\?;\\s+writer\\.sequencer\\.resume\\(stream\\.version\\(head\\)\\?\\);",
+        "a replay resumes the sequencer above the decided versions and the next log position above both": "let\\s+decided\\s+=\\s+Version\\(writer\\.pipeline\\.decided_through\\(\\)\\)\\.max\\(stream\\.version\\(head\\)\\?\\);\\s+writer\\.sequencer\\.resume\\(decided\\);\\s+writer\\.next\\s+=\\s+next\\(head\\)\\?\\.max\\(next\\(stream\\.own_lsn\\(decided\\)\\?\\)\\?\\);",
+        "a write recovery resumes the sequencer above the decided versions and the next log position above both": "let\\s+decided\\s+=\\s+Version\\(writer\\.pipeline\\.decided_through\\(\\)\\)\\.max\\(stream\\.version\\(acknowledged\\)\\.ok\\(\\)\\?\\);\\s+let\\s+next_lsn\\s+=\\s+next\\(acknowledged\\)\\.ok\\(\\)\\?\\.max\\(next\\(stream\\.own_lsn\\(decided\\)\\.ok\\(\\)\\?\\)\\.ok\\(\\)\\?\\);\\s+writer\\.sequencer\\.resume\\(decided\\);\\s+writer\\.next\\s+=\\s+next_lsn;",
+        "an installed writer's sequencer starts at the head's version": "let\\s+sequencer\\s+=\\s+Sequencer::home\\(writer_epoch\\.epoch,\\s+state\\.stream\\.version\\(state\\.head\\)\\?\\);\\s+let\\s+next\\s+=\\s+next\\(state\\.head\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "require": {
+        "the grant's predecessor is the durable head's cut while nothing is staged, else the staged metadata's head": "pub\\(crate\\)\\s+fn\\s+predecessor\\(&self\\)\\s+->\\s+Cut\\s+\\{\\s+if\\s+self\\.staged\\.is_empty\\(\\)\\s+\\{\\s+self\\.durable\\.head\\(\\)\\.cut\\(\\)\\s+\\}\\s+else\\s+\\{\\s+self\\.meta\\.head\\(\\)\\s+\\}\\s+\\}",
+        "the speculative head reads the root while nothing is staged, else the suffix with the staged metadata": "fn\\s+speculative\\(&self\\)\\s+->\\s+Result<HeadState>\\s+\\{\\s+if\\s+self\\.staged\\.is_empty\\(\\)\\s+\\{\\s+return\\s+self\\.durable_read\\(\\);\\s+\\}\\s+let\\s+root\\s+=\\s+self\\.root\\(\\);[\\s\\S]*?let\\s+suffix\\s+=\\s+rtdb_fold_persisted::read::Suffix\\s+\\{\\s+writes:\\s+&staged,\\s+meta:\\s+&self\\.meta\\s+\\};\\s+Ok\\(rtdb_fold_persisted::read::read\\(&root,\\s+Some\\(suffix\\),\\s+root\\.cut\\(\\)\\)\\?\\.into_head\\(\\)\\)",
+        "the durable read reads the root at its own cut": "fn\\s+durable_read\\(&self\\)\\s+->\\s+Result<HeadState>\\s+\\{\\s+let\\s+root\\s+=\\s+self\\.root\\(\\);\\s+Ok\\(rtdb_fold_persisted::read::read\\(&root,\\s+None,\\s+root\\.cut\\(\\)\\)\\?\\.into_head\\(\\)\\)\\s+\\}",
+        "the root is the durable head under the lineage erasures": "fn\\s+root\\(&self\\)\\s+->\\s+HeadState\\s+\\{\\s+self\\.durable\\.head\\(\\)\\.with_lineage_erasures\\(Arc::clone\\(&self\\.erasures\\)\\)\\s+\\}",
+        "a workload decision reads the speculative head": "self\\.require_after_decided\\(frame\\.position\\.0\\)\\?;\\s+let\\s+head\\s+=\\s+self\\.speculative\\(\\)\\?;\\s+let\\s+resolved\\s+=\\s+resolve_workload\\(",
+        "a funded decision reads the speculative head": "let\\s+scoped\\s+=\\s+input\\.authority\\.is_some\\(\\);\\s+let\\s+head\\s+=\\s+self\\.speculative\\(\\)\\?;\\s+let\\s+resolved\\s+=\\s+resolve_funded\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read.rs"
+      ],
+      "require": {
+        "a read over a suffix takes the suffix's metadata and a read at the root's cut the root's": "None\\s+if\\s+cut\\s+==\\s+root\\.cut\\(\\)\\s+=>\\s+\\(snapshot,\\s+Arc::clone\\(&root\\.meta\\)\\),[\\s\\S]*?Some\\(suffix\\)\\s+=>\\s+\\{[\\s\\S]*?\\(snapshot\\.with_staged\\(suffix\\.writes\\)\\?,\\s+Arc::clone\\(suffix\\.meta\\)\\)\\s+\\}\\s+\\};[\\s\\S]*?Ok\\(Read\\s+\\{\\s+head:\\s+HeadState\\s+\\{\\s+snapshot,\\s+catalog:\\s+Arc::clone\\(&root\\.catalog\\),\\s+meta\\s+\\},\\s+cut\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "a head's cut is its metadata's head": "pub\\s+fn\\s+cut\\(&self\\)\\s+->\\s+Cut\\s+\\{\\s+self\\.meta\\.head\\(\\)\\s+\\}",
+        "the lineage erasures keep a head's metadata": "pub\\s+fn\\s+with_lineage_erasures\\(&self,\\s+erased:\\s+Arc<rtdb_fold_core::erasure::LineageErasures>\\)\\s+->\\s+Self\\s+\\{\\s+Self\\s+\\{\\s+snapshot:\\s+self\\.snapshot\\.clone\\(\\)\\.with_lineage_erasures\\(erased\\),\\s+\\.\\.self\\.clone\\(\\)\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs",
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "a decision's view cut is its head's cut": "let\\s+view\\s+=\\s+View\\s+\\{\\s+head,\\s+cut:\\s+head_cut\\(head\\),",
+        "head_cut is the head's cut": "pub\\(crate\\)\\s+fn\\s+head_cut\\(head:\\s+&HeadState\\)\\s+->\\s+Cut\\s+\\{\\s+head\\.cut\\(\\)\\s+\\}",
+        "a workload and a funded decision take their frame's time as their input time": "pub\\s+fn\\s+resolve_workload\\([\\s\\S]*?position:\\s+frame\\.position\\.0,\\s+time:\\s+frame\\.time,[\\s\\S]*?pub\\s+fn\\s+resolve_funded\\([\\s\\S]*?position:\\s+frame\\.position\\.0,\\s+time:\\s+frame\\.time,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/funded.rs"
+      ],
+      "require": {
+        "a funded grant's floor is the clock sample raised to the managed appointment's receiver time": "let\\s+floor\\s+=\\s+now\\.max\\(funding\\.receiver_time\\(\\)\\.unwrap_or\\(Timestamp::MIN\\)\\);\\s+let\\s+ask\\s+=\\s+super::sequencer::GrantRequest::observed\\(floor,\\s+command\\.takes_terminal\\(\\)\\);\\s+let\\s+grant\\s+=\\s+writer\\.grant\\(stream,\\s+ask\\)\\?;"
       }
     }
   ]

@@ -1099,6 +1099,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_home_grant_is_todays_reservation(self):
+        shell = "funded-clock-range"
+        for law, original, replacement in (
+            ("an aligned grant starts at the larger of the version above the last taken and the next log position's version",
+             "Version(self.last.0.checked_add(1).ok_or_else(exhausted)?).max(stream.version(after.next_lsn)?);",
+             "Version(self.last.0.checked_add(1).ok_or_else(exhausted)?);"),
+            ("a framed request takes the next version for its terminal and a single one takes none",
+             "Slots::One => None,", "Slots::One => Some(Version(version.0.checked_add(1).ok_or_else(exhausted)?)),"),
+            ("a grant's floor is the maximum floor of its batch",
+             ".map(|request| request.floor).max()", ".map(|request| request.floor).next()"),
+            ("the sequencer grants time after the database-wide predecessor at its batch's maximum floor",
+             "observed_at(request.time, floor.0)", "request.time"),
+            ("the grant's predecessor is the durable head's cut while nothing is staged, else the staged metadata's head",
+             "if self.staged.is_empty() { self.durable.head().cut() } else { self.meta.head() }",
+             "self.durable.head().cut()"),
+            ("a Refuse frees the versions after its terminal and resumes the sequencer there",
+             "            writer.next = next(at)?;\n            writer.sequencer.resume(Version(position));\n",
+             "            writer.next = next(at)?;\n"),
+            ("an appended decision takes its grant at the next log position and moves past its last",
+             "self.sequencer.took(grant.last());", "self.sequencer.took(grant.version);"),
+            ("taking a grant raises the last version to the grant's last",
+             "self.last = self.last.max(last);", "self.last = last;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_fork_child_register_holds_only_positions_above_its_birth_edge(self):
         shell = "placed-reclaim-register"
         for law, original, replacement in (
