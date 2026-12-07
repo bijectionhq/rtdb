@@ -194,6 +194,9 @@ pub(super) mod record_receipt {
 
 impl ResolvedTransact {
     pub(super) fn validate_admission(&self) -> Result<()> {
+        if self.receipt_namespace == Some(crate::request::receipt_namespace()) {
+            return super::decide::source::validate_admission(self);
+        }
         if self
             .request
             .as_ref()

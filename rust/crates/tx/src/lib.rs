@@ -4,6 +4,7 @@ pub mod decision_clock;
 pub mod scheduled_operation;
 pub mod resolution;
 pub mod transact;
+pub mod request;
 pub mod log_entry;
 pub mod replay;
 pub mod restore_proof;

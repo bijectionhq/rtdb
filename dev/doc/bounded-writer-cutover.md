@@ -702,6 +702,7 @@ The register of formats:
 | 230 | Protected-read and peer envelopes use the keys crate's `RTDBT\x03` AES-SIV token format. The header authenticates the database, generation and namespaced purpose. Readers refuse format 229 stores and `RTDBT\x01` tokens. Wrapped token-key metadata keeps `RTDBT\x02`. |
 | 231 | Frame header v6 seals a genesis birth or a continuing header. Genesis carries its birth, coordinates and hiding digest without an entry time. Only a continuing control frame may carry a restore commitment. Readers refuse format 230 stores and v5 frame headers. Upgrade Adapter clients and servers together. |
 | 232 | Frame header v7 carries system time only for a timed entry, with historical pending and terminal evidence encoded as distinct choices. Beacons and untimed control entries omit the time bytes. Readers refuse format 231 stores and v6 frame headers. Upgrade Adapter clients and servers together. |
+| 233 | Source binding, restart, unbind and ingest decisions store the source retry key and fingerprint without encoding source commands as transaction operations. Readers refuse format 232 stores. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

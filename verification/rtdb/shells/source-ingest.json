@@ -38,11 +38,11 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/source.rs"
+        "rust/crates/tx/src/request.rs"
       ],
       "require": {
         "the ingest receipt input includes the binding position before the encoded cursor": "fn ingest_key\\(bound_at: u64, end: &SourceCursor\\) -> Vec<u8> \\{\\s*let mut hash = Sha256::new\\(\\);\\s*hash\\.update\\(b\"rtdb/v1/source-ingest\\\\0\"\\);\\s*hash\\.update\\(bound_at\\.to_be_bytes\\(\\)\\);\\s*match end",
-        "all writes and their advance use the same transaction key and record": "let key = ingest_key\\(bound_at, &end\\);\\s*let mut ops = writes;\\s*ops\\.push\\(Op::AdvanceSource \\{ bound_at, end, reinstated \\}\\);\\s*Self \\{\\s*key, require: Vec::new\\(\\), window: Window::default\\(\\), guards: Vec::new\\(\\), ops,"
+        "the prepared ingress retains the key of the submitted batch": "pub fn ingest\\(batch: &IngestBatch, rows: Vec<SourceWrite>, reinstated: Vec<Reinstated>\\) -> Result<Self> \\{\\s*Ok\\(Self::Ingest\\(IngestStep \\{\\s*bound_at: batch\\.bound_at,\\s*end: batch\\.end\\.clone\\(\\),\\s*rows,\\s*reinstated,\\s*retry: SourceRetry::ingest\\(batch\\)\\?,"
       }
     },
     {
@@ -50,7 +50,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "publication accepts an advance only with its source receipt and binding-scoped key": "FoldMetaEffect::AdvanceSource \\{ bound_at, end, \\.\\. \\} => \\{\\s*if namespace != Some\\(super::source::receipt_namespace\\(\\)\\) \\|\\| receipt\\.outcome != Outcome::Then\\s*\\|\\| workload\\.is_some\\(\\) \\|\\| receipt\\.key != super::source::ingest_key\\(\\*bound_at, end\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);"
+        "publication accepts an advance only with its source receipt and binding-scoped key": "FoldMetaEffect::AdvanceSource \\{ bound_at, end, \\.\\. \\} => \\{\\s*if namespace != Some\\(crate::request::receipt_namespace\\(\\)\\) \\|\\| receipt\\.outcome != Outcome::Then\\s*\\|\\| workload\\.is_some\\(\\) \\|\\| receipt\\.key != crate::request::ingest_key\\(\\*bound_at, end\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);"
       }
     },
     {
@@ -58,12 +58,12 @@
         "rust/crates/writer/src/multi/ingest.rs"
       ],
       "require": {
-        "the writer refreshes before checking role and exact binding": "self\\.database\\.refresh\\(\\)\\.await\\?;\\s*if !matches!\\(self\\.database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*let meta = self\\.database\\.head\\(\\)\\.meta;\\s*let binding = meta\\.running_source\\(\\)\\.ok_or_else\\(not_running\\)\\?;\\s*if binding\\.bound_at != batch\\.bound_at",
-        "a redelivery is covered by the current durable cursor and avoids another append": "let advanced = match &current \\{\\s*Some\\(cursor\\) => cursor\\.advanced_by\\(&end\\)\\?,\\s*None => end\\.clone\\(\\),\\s*\\};\\s*if current\\.as_ref\\(\\) == Some\\(&advanced\\) \\{\\s*return Ok\\(Ingested::AlreadyIngested \\{ cursor: advanced \\}\\);",
+        "the writer refreshes before checking role and exact binding": "self\\.database\\.refresh\\(\\)\\.await\\?;\\s*if let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_source\\(&SourceRetry::ingest\\(&batch\\)\\?\\)\\.await\\? \\{[\\s\\S]*?return Ok\\(Ingested::AlreadyIngested \\{ cursor \\}\\);\\s*\\}\\s*if !matches!\\(self\\.database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*let meta = self\\.database\\.head\\(\\)\\.meta;\\s*let binding = meta\\.running_source\\(\\)\\.ok_or_else\\(source_not_running\\)\\?;\\s*if binding\\.bound_at != batch\\.bound_at",
+        "a redelivery is covered by the current durable cursor and avoids another append": "let advanced = match &current \\{\\s*Some\\(cursor\\) => cursor\\.advanced_by\\(end\\)\\?,\\s*None => end\\.clone\\(\\),\\s*\\};\\s*if current\\.as_ref\\(\\) == Some\\(&advanced\\) \\{\\s*return Ok\\(Ingested::AlreadyIngested \\{ cursor: advanced \\}\\);",
         "replay eligibility uses the retained replay boundary on every admitted row": "if current\\.as_ref\\(\\)\\.map_or\\(Ok\\(true\\), \\|cursor\\| cursor\\.admits\\(row\\.position\\)\\)\\? \\{\\s*let replayed = meta\\.source_replay_below\\(\\)\\.map_or\\(Ok\\(false\\), \\|below\\| below\\.admits\\(row\\.position\\)\\.map\\(\\|above\\| !above\\)\\)\\?;\\s*admitted\\.push",
-        "the stream drops only a replayed put matched by an erase whose cursor covers it": "(?s)SourceWrite::Put \\{ table, id, doc, valid_from, valid_to \\} => \\{.*?let removed_by: Vec<&LineageErase> = erases\\.iter\\(\\)\\.filter\\(\\|erase\\| erase\\.removed\\(&table, &id, iid\\)\\)\\.collect\\(\\);.*?SourcePhase::Stream => replayed && removed_by\\.iter\\(\\)\\.any\\(\\|erase\\| erase\\.precedes\\(position\\)\\),\\s*\\};\\s*if skip \\{\\s*continue;\\s*\\}",
+        "the stream drops only a replayed put matched by an erase whose cursor covers it": "(?s)if let SourceWrite::Put \\{ table, id, doc, \\.\\. \\} = write \\{.*?let removed_by: Vec<&LineageErase> = erases\\.iter\\(\\)\\.filter\\(\\|erase\\| erase\\.removed\\(table, id, iid\\)\\)\\.collect\\(\\);.*?SourcePhase::Stream => replayed && removed_by\\.iter\\(\\)\\.any\\(\\|erase\\| erase\\.precedes\\(\\*position\\)\\),\\s*\\};\\s*if skip \\{\\s*continue;\\s*\\}",
         "an erase's cursor is the strict bound on replay": "fn precedes\\(&self, position: SourcePosition\\) -> bool \\{\\s*self\\.cursor\\.as_ref\\(\\)\\.is_some_and\\(\\|cursor\\| !cursor\\.admits\\(position\\)\\.unwrap_or\\(false\\)\\)",
-        "ingest returns a committed cursor only after its successful transaction": "let receipt = self\\.database\\.apply_transaction\\(&Transact::source_ingest\\(bound_at, writes, end, reinstated\\)\\)\\.await\\?;\\s*if let Outcome::Refused \\{ error \\} = &receipt\\.outcome \\{\\s*return Err\\(error\\.clone\\(\\)\\);\\s*\\}\\s*Ok\\(Ingested::Committed \\{ receipt, cursor: advanced \\}\\)",
+        "ingest returns a committed cursor only after its successful transaction": "let receipt = self\\.database\\.writes\\(\\)\\.apply_source\\(&SourceStep::ingest\\(&batch, writes, reinstated\\)\\?\\)\\.await\\?;\\s*if let Outcome::Refused \\{ error \\} = &receipt\\.outcome \\{\\s*return Err\\(error\\.clone\\(\\)\\);\\s*\\}\\s*Ok\\(Ingested::Committed \\{ receipt, cursor: advanced \\}\\)",
         "replay reads the whole lineage and each erase's recorded cursor": "(?s)let chain = self\\.database\\.options\\.domain_storage\\.chain_of\\(self\\.database\\.options\\.database, ancestors\\)\\.await\\?;.*?for issuer in chain \\{\\s*for position in erase_ledger::listed\\(store, domain, issuer\\)\\.await\\? \\{\\s*let \\(entry, subjects\\) = erase_ledger::subjects\\(store, domain, issuer, position\\)\\.await\\?;.*?erases\\.push\\(LineageErase \\{ at, cursor: entry\\.source_cursor\\.clone\\(\\), removed: subjects\\.tables, predicate \\}\\);"
       }
     },
@@ -106,6 +106,15 @@
       ],
       "require": {
         "the actor captures the running binding and cursor from the same head": "pub async fn source_start\\(&self\\) -> Result<Option<\\(SourceBinding, SourceStart\\)>> \\{\\s*self\\.ordered\\(\\|db\\| Box::pin\\(async move \\{ Ok\\(SourceStart::running\\(&db\\.head\\(\\)\\.meta\\)\\) \\}\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/source.rs"
+      ],
+      "require": {
+        "ingest rows and cursor advance become one list of effects": "(?s)SourceStep::Ingest\\(ingest\\) => \\{\\s*let writes = ingest\\.rows\\.iter\\(\\)\\.map\\(ingest_op\\)\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*candidate\\.execute\\(&writes, key\\)\\?;\\s*candidate\\.check_constraints\\(\\)\\?;\\s*FoldMetaEffect::AdvanceSource \\{\\s*bound_at: ingest\\.bound_at, end: ingest\\.end\\.clone\\(\\), reinstated: ingest\\.reinstated\\.clone\\(\\),\\s*\\}\\s*\\}\\s*\\};\\s*candidate\\.push_meta\\(effect\\)\\?;\\s*Ok\\(candidate\\.into_effects\\(\\)\\)",
+        "source effects and their receipt are decided for one record": "(?s)let \\(outcome, effects\\) = match effects\\(view, step, cut, &retry\\.key\\.key\\) \\{.*?let receipt = Receipt \\{\\s*key: retry\\.key\\.key\\.clone\\(\\), basis: cut\\.basis, system_time: cut\\.system_time,.*?let tx = ResolvedTransact \\{\\s*fingerprint: retry\\.fingerprint, receipt, effects,.*?Ok\\(Decision::Append \\{ position, tx, cut \\}\\)"
       }
     }
   ]

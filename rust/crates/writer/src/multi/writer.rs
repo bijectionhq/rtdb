@@ -53,6 +53,7 @@ use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::retained_charge;
 
 use rtdb_tx::log_entry::RecordLog;
+use rtdb_tx::request::{SourceRetry, SourceStep};
 
 use super::flush::UploadedCut;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
@@ -1703,11 +1704,23 @@ pub(super) async fn resolve_rounds(
     request: &Transact,
     authority: Option<ScopedTransact<'_>>,
     admission: &mut Admission,
-    mut decide: impl FnMut(&mut TransactPipeline, &ReadSet) -> Result<Decision>,
+    decide: impl FnMut(&mut TransactPipeline, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let head = pipeline.read_head(request)?;
+    let keys = pipeline.read_keys(request, authority);
+    resolve_prefetched(pipeline, head, buffers, keys, admission, decide).await
+}
+
+async fn resolve_prefetched(
+    pipeline: &mut TransactPipeline,
+    head: HeadState,
+    buffers: &Arc<BufferPool>,
+    keys: BTreeSet<ReadKey>,
+    admission: &mut Admission,
+    mut decide: impl FnMut(&mut TransactPipeline, &ReadSet) -> Result<Decision>,
+) -> Result<Decision> {
     let cut = head.cut();
-    let mut reads = prefetch(&head, buffers, &pipeline.read_keys(request, authority), cut, admission).await?;
+    let mut reads = prefetch(&head, buffers, &keys, cut, admission).await?;
     loop {
         match pipeline.within_room(admission.staging_room(), |pipeline| decide(pipeline, &reads))? {
             Decision::NeedReads(more) => reads.merge(prefetch(&head, buffers, &more, cut, admission).await?)?,
@@ -1800,6 +1813,16 @@ impl WriteView<'_> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let key = TransactState::anchored_receipt_read_key(&request.key, request.receipt_namespace(namespace), request.anchor);
         self.durable_lookup(BTreeSet::from([key]), |state, reads| state.retry_receipt(reads, request, namespace))
+            .await.map(|(receipt, _)| receipt)
+    }
+
+    pub(super) async fn retry_source(&self, retry: &SourceRetry) -> Result<Option<Receipt>> {
+        if self.database.seat.health.prefix().is_none() {
+            return Err(no_writer());
+        }
+        let key = retry.key();
+        let read = TransactState::receipt_read_key(&key.key, key.namespace);
+        self.durable_lookup(BTreeSet::from([read]), |state, reads| state.source_retry(reads, retry))
             .await.map(|(receipt, _)| receipt)
     }
 
@@ -1914,6 +1937,52 @@ impl Writes<'_> {
             self.recover_after_failure().await;
         }
         Err(error)
+    }
+
+    pub(super) async fn apply_source(&mut self, step: &SourceStep) -> Result<Receipt> {
+        let retry = step.retry()?;
+        let mut retries = 0;
+        loop {
+            let result = Box::pin(self.apply_source_once(step, &retry)).await;
+            if let Err(error) = &result {
+                Box::pin(self.recover_after_failure()).await;
+                if error.code == CENSUS_FENCE_ADVANCED && retries < 3 {
+                    retries += 1;
+                    continue;
+                }
+            }
+            return result;
+        }
+    }
+
+    async fn apply_source_once(&mut self, step: &SourceStep, retry: &SourceRetry) -> Result<Receipt> {
+        if let Some(receipt) = self.database.write_view().retry_source(retry).await? {
+            return Ok(receipt);
+        }
+        let mut admission = self.database.write_view().admit_source(step)?;
+        let authority = self.database.authority()?;
+        self.database.erasure().require_armed_erasure()?;
+        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let witnessed = writer.keeper_time.bounded().await?;
+        let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
+        let stream = self.database.state().stream;
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        let grant = writer.grant_witnessed(stream, &witnessed)?;
+        let (head, reads) = writer.pipeline.source_reads(step, retry)?;
+        let frame = grant.frame().with_commit_ts(commit_ts.max(writer.pipeline.meta().census_fold().moment_time()));
+        let decision = resolve_prefetched(&mut writer.pipeline, head, &self.database.buffers,
+            reads, &mut admission,
+            |pipeline, reads| pipeline.decide_source(frame, step, reads, witnessed.lower())).await?;
+        writer.took(stream, grant, &decision)?;
+        let planned = plan(decision, authority, stream)?.holding(admission);
+        match planned {
+            Planned::Answer(receipt) => Ok(receipt),
+            Planned::Append(write) => {
+                let position = stream.version(write.at)?.0;
+                let (_, receipts) = self.commit_one(authority, write).await?;
+                receipt_for(receipts, position, &retry.key().key)
+            }
+        }
     }
 
     pub(super) async fn decide_one(
@@ -2515,10 +2584,27 @@ impl WriteView<'_> {
         }
     }
 
-    /// Admission (§2.1): runs before time assignment, any prefetch and any append, and refuses with no effect.
-    /// The returned reservation is held until the batch applies, so a committed batch never fails for memory.
+    /// Reserves unpublished room after receipt lookup and before assigning time.
+    /// The reservation stays live until the batch applies.
     pub(super) fn admit(&self, request: &Transact) -> Result<Admission> {
         self.database.require_admitted(request.erasure_only())?;
+        self.require_available_for_admission()?;
+        self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?)
+    }
+
+    fn admit_source(&self, step: &SourceStep) -> Result<Admission> {
+        self.database.require_admitted(false)?;
+        self.require_available_for_admission()?;
+        self.reserve_unpublished(step.tables(), step.admission_bytes()?)
+    }
+
+    fn reserve_unpublished<'a>(&self, tables: impl Iterator<Item = &'a TableRef>, bytes: u64) -> Result<Admission> {
+        let head = self.database.durable_transactions().head();
+        let max_l0 = tables.map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
+        self.database.write_state.unpublished.admit(bytes, max_l0)
+    }
+
+    fn require_available_for_admission(&self) -> Result<()> {
         if self.database.seat.seating.parking() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking",
                 "The database is parking and admits no new batch"));
@@ -2526,9 +2612,7 @@ impl WriteView<'_> {
         if self.database.seat.health.prefix().is_none() {
             return Err(no_writer());
         }
-        let head = self.database.durable_transactions().head();
-        let max_l0 = request.tables().iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
-        self.database.write_state.unpublished.admit(request.admission_bytes()?, max_l0)
+        Ok(())
     }
 
     pub(super) fn sample_ordering_clock(&self, request: &Transact)

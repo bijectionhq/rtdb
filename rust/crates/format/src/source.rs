@@ -56,7 +56,7 @@ pub enum SourceCursor {
 }
 
 /// Where one upstream row sits, in the cursor's terms.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum SourcePosition {
     Pg(PgPosition),
     Offset { partition: i32, offset: i64 },

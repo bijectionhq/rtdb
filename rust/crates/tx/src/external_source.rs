@@ -4,16 +4,17 @@ use rtdb_fold_persisted::meta::FoldMetaView;
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
+use serde::Serialize;
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_format::source::{SourceBinding, SourceCursor, SourcePosition};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::transact::Receipt;
 
 /// One upstream change, at its upstream position. The driver stamps the position on what its indexer mapped the change
 /// to, so that an indexer is a pure mapping and the cursor stays the driver's.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct IngestRow {
     pub position: SourcePosition,
     pub write: SourceWrite,
@@ -22,14 +23,14 @@ pub struct IngestRow {
 /// A row an indexer maps an upstream change to. Its valid time is when the fact became true or known upstream, never
 /// a date the row describes, and never the time RTDB ingests it; an open `valid_to` runs to the end of time. A put's
 /// `doc` holds its columns without `_id` or the temporal columns, which it carries apart.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum SourceWrite {
     Put { table: TableRef, id: EntityId, doc: StructFields<Value>, valid_from: Timestamp, valid_to: Option<Timestamp> },
     Delete { table: TableRef, id: EntityId, valid_from: Timestamp, valid_to: Option<Timestamp> },
 }
 
 /// What a driver read since it last ingested, under the binding made at `bound_at`, through `end`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct IngestBatch {
     pub bound_at: u64,
     pub rows: Vec<IngestRow>,
@@ -94,6 +95,10 @@ pub trait SourceFactory: Send + Sync {
 
 /// The source kinds a node runs, by [`SourceBinding::kind`].
 pub type SourceFactories = BTreeMap<String, Arc<dyn SourceFactory>>;
+
+pub fn source_not_running() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb/source-not-running", "The database runs no external source")
+}
 
 pub fn unknown_source_kind(kind: &str) -> Anomaly {
     Anomaly::incorrect("rtdb/source-kind", format!("No source kind {kind} is registered on this node"))

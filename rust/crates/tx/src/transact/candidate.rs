@@ -203,7 +203,7 @@ impl<'a> Candidate<'a> {
         Cut { system_time: self.terms_time.unwrap_or(self.cut.system_time), ..self.cut }
     }
 
-    fn push_meta(&mut self, effect: FoldMetaEffect) -> Result<()> {
+    pub(super) fn push_meta(&mut self, effect: FoldMetaEffect) -> Result<()> {
         if let Some(table) = effect.addressed_table() { self.provision(table)?; }
         let snapshot = &self.view.head.snapshot;
         let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
@@ -362,20 +362,6 @@ impl<'a> Candidate<'a> {
                 Op::Store(_) | Op::StoreAddressCloses { .. } | Op::StoreCloses { .. }
                 | Op::StoreReadmissionEpochs { .. } => return Err(store_append_shape()),
                 Op::Adapter { .. } => return Err(super::adapter_resolve::adapter_shape()),
-                Op::BindSource { binding, cursor } => {
-                    self.require_unrestricted()?;
-                    self.push_meta(FoldMetaEffect::BindSource { binding: binding.clone(), cursor: cursor.clone() })?;
-                }
-                Op::AdvanceSource { bound_at, end, reinstated } => {
-                    self.require_unrestricted()?;
-                    self.push_meta(FoldMetaEffect::AdvanceSource {
-                        bound_at: *bound_at, end: end.clone(), reinstated: reinstated.clone(),
-                    })?;
-                }
-                Op::UnbindSource => {
-                    self.require_unrestricted()?;
-                    self.push_meta(FoldMetaEffect::UnbindSource)?;
-                }
             }
         }
         self.fold_tallies()

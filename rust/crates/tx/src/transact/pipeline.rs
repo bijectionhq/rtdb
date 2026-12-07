@@ -558,6 +558,38 @@ impl TransactPipeline {
         Ok(())
     }
 
+    /// A source step occupies one frame and is staged with its own receipt.
+    pub fn decide_source(
+        &mut self, frame: Frame, step: &crate::request::SourceStep, reads: &ReadSet, now: Timestamp,
+    ) -> Result<Decision> {
+        let retry = step.retry()?;
+        if self.deciding.contains_key(&retry.key) {
+            return Err(pending_error());
+        }
+        self.require_append_room()?;
+        self.require_after_decided(frame.position.0)?;
+        let head = self.speculative()?;
+        let resolved = state::prepare(&head, Settlement::Ready, self.durable.memory(), reads,
+            |view| super::decide::source::decide_source(view, step, &retry, frame, now))?;
+        self.stage_resolved(frame, retry.key, resolved, None, false, false)
+    }
+
+    pub fn source_reads(
+        &self, step: &crate::request::SourceStep, retry: &crate::request::SourceRetry,
+    ) -> Result<(HeadState, BTreeSet<ReadKey>)> {
+        let head = self.speculative()?;
+        let keys = state::source_read_keys(&head, step, retry);
+        Ok((head, keys))
+    }
+
+    fn require_append_room(&self) -> Result<()> {
+        if self.in_flight.len() >= self.max_in_flight {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/pipeline-full",
+                "The writer has the maximum number of unacknowledged transactions"));
+        }
+        Ok(())
+    }
+
     fn decide_with(&mut self, frame: Frame, input: Input<'_>, reads: &ReadSet, record_limit: Option<usize>) -> Result<Decision> {
         let Input { request, workload, authority, funding, timed_store, .. } = input;
         let namespace = workload.map(|admission| admission.namespace).or(authority.map(|authority| authority.receipt_namespace))
@@ -576,15 +608,22 @@ impl TransactPipeline {
                 Resolved::Decided(..) => Err(order_error("A validation cannot append")),
             };
         }
-        if self.in_flight.len() >= self.max_in_flight {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/pipeline-full",
-                "The writer has the maximum number of unacknowledged transactions"));
-        }
+        self.require_append_room()?;
         let position = frame.position.0;
         self.require_after_decided(position)?;
         let head = self.speculative()?;
         let input = Input { position, time: frame.time, commit_ts: frame.commit_ts, ..input };
-        let (prepared, write) = match state::resolve(&head, Settlement::Ready, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, input)? {
+        let resolved = state::resolve(&head, Settlement::Ready, self.durable.memory(),
+            self.durable.adapter_receipt_retention(), reads, input)?;
+        self.stage_resolved(frame, identity, resolved, record_limit, authority.is_some(), funding.is_some())
+    }
+
+    fn stage_resolved(
+        &mut self, frame: Frame, identity: TxKey, resolved: Resolved, record_limit: Option<usize>,
+        scoped: bool, funded: bool,
+    ) -> Result<Decision> {
+        let position = frame.position.0;
+        let (prepared, write) = match resolved {
             Resolved::Answered(receipt) => return Ok(Decision::Answer(receipt)),
             Resolved::NeedReads(keys) => return Ok(Decision::NeedReads(keys)),
             Resolved::Decided(prepared, write) => (prepared, write),
@@ -595,7 +634,7 @@ impl TransactPipeline {
         let bytes = prepared.record.encode()?;
         let TransactionRecord::Tx(tx) = &prepared.record else { return Err(order_error("A decision prepares a Tx record")) };
         if let Some(limit) = record_limit {
-            let charge = if authority.is_some() {
+            let charge = if scoped {
                 tx.canonical_request().ok_or_else(invalid_record)?.as_bytes().len().saturating_mul(4).saturating_add(4096)
             } else {
                 bytes.len()
@@ -609,7 +648,7 @@ impl TransactPipeline {
             return Err(order_error("A timed write reserves its terminal position directly after its own, and no other decision does"));
         }
         let (cut, meta) = (prepared.cut, Arc::clone(&prepared.meta));
-        let entry = if funding.is_some() && !timed {
+        let entry = if funded && !timed {
             Entry::Funded { record: prepared.record }
         } else if timed {
             // Kept to derive the terminal record; the in-flight copy is folded on acknowledgement.

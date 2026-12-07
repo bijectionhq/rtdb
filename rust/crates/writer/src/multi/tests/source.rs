@@ -51,6 +51,34 @@ async fn a_redelivered_batch_appends_nothing_and_an_overlapping_one_takes_only_i
 }
 
 #[tokio::test]
+async fn a_source_retry_is_checked_before_the_replaced_binding() {
+    let (_cell, mut writer, bound_at) = bound().await;
+    let batch = IngestBatch { bound_at, rows: vec![doc(0, 1, "text", "a")], end: at(0, 1) };
+    writer.source_ingest().ingest(batch.clone()).await.unwrap();
+    let replacement = binding(writer.database_id());
+    writer.source_ingest().bind_source(b"replacement", replacement, None).await.unwrap();
+    let head = writer.head().cut();
+    assert!(matches!(
+        writer.source_ingest().ingest(batch.clone()).await.unwrap(),
+        Ingested::AlreadyIngested { cursor } if cursor == batch.end
+    ));
+    let different = IngestBatch { rows: vec![doc(0, 1, "text", "different")], ..batch };
+    let error = writer.source_ingest().ingest(different).await.unwrap_err();
+    assert_eq!(error.code, "rtdb/idempotency-key");
+    assert_eq!(writer.head().cut(), head);
+}
+
+#[tokio::test]
+async fn retrying_a_source_restart_returns_the_original_binding() {
+    let (_cell, mut writer, bound_at) = bound().await;
+    let start = writer.source_ingest().restart_source(bound_at, None).await.unwrap();
+    let head = writer.head().cut();
+    let replayed = writer.source_ingest().restart_source(bound_at, None).await.unwrap();
+    assert_eq!(replayed, start);
+    assert_eq!(writer.head().cut(), head);
+}
+
+#[tokio::test]
 async fn a_batch_is_refused_without_a_running_source_or_under_a_replaced_binding() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

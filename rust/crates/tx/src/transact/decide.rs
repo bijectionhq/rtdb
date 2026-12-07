@@ -9,6 +9,8 @@ use super::db_writer::{Effect, FoldMetaEffect};
 use super::state::{Input, Rows, View};
 use super::*;
 
+pub(super) mod source;
+
 pub(super) enum Decision {
     Answer(Receipt),
     /// `cut` is where the record publishes: its own position, or the terminal slot of a timed write.
@@ -18,12 +20,6 @@ pub(super) enum Decision {
 pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
     let Input { request, position, time, fallback, commit_ts, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
     validate_key(&request.key)?;
-    if request.contains_source_command() {
-        if authority.is_some() || workload.is_some() || funding.is_some() || timed_store.is_some() {
-            return Err(source::source_command_shape());
-        }
-        request.check_source_command()?;
-    }
     let appointment = funding.filter(|input| input.is_appointment());
     let funding = funding.filter(|input| !input.is_appointment());
     let funded_request = funding.is_some() || appointment.is_some();

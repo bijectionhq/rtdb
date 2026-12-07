@@ -627,15 +627,15 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
             | FoldMetaEffect::Witnessed { .. } | FoldMetaEffect::PlaceShard { .. } | FoldMetaEffect::PrepareShard { .. }
             | FoldMetaEffect::StreamShard { .. } | FoldMetaEffect::LeaseVersions { .. } => return Err(invalid_record()),
             FoldMetaEffect::BindSource { .. } | FoldMetaEffect::UnbindSource => {
-                if namespace != Some(super::source::receipt_namespace()) || receipt.outcome != Outcome::Then
+                if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then
                     || workload.is_some()
                 {
                     return Err(invalid_record());
                 }
             }
             FoldMetaEffect::AdvanceSource { bound_at, end, .. } => {
-                if namespace != Some(super::source::receipt_namespace()) || receipt.outcome != Outcome::Then
-                    || workload.is_some() || receipt.key != super::source::ingest_key(*bound_at, end)
+                if namespace != Some(crate::request::receipt_namespace()) || receipt.outcome != Outcome::Then
+                    || workload.is_some() || receipt.key != crate::request::ingest_key(*bound_at, end)
                 {
                     return Err(invalid_record());
                 }
@@ -680,9 +680,18 @@ pub(super) fn resolve(
     head: &HeadState, settlement: Settlement, memory: &Arc<MemoryBudget>, adapter_receipt_retention: std::time::Duration, set: &ReadSet,
     input: Input<'_>,
 ) -> Result<Resolved> {
+    prepare(head, settlement, memory, set, |view| {
+        super::decide::decide_request(view, input, adapter_receipt_retention)
+    })
+}
+
+pub(super) fn prepare(
+    head: &HeadState, settlement: Settlement, memory: &Arc<MemoryBudget>, set: &ReadSet,
+    decide: impl FnOnce(&View<'_>) -> Result<super::decide::Decision>,
+) -> Result<Resolved> {
     let reads = Reads::new(set, head);
     let view = View { head, cut: head_cut(head), reads: &reads, settlement };
-    let result = super::decide::decide_request(&view, input, adapter_receipt_retention);
+    let result = decide(&view);
     let misses = reads.misses();
     if !misses.is_empty() || matches!(&result, Err(error) if error.code == NEED_READS) {
         return Ok(Resolved::NeedReads(misses));
@@ -789,6 +798,26 @@ pub(super) fn read_keys(
             }
             _ => {}
         }
+    }
+    keys
+}
+
+pub(super) fn source_read_keys(
+    head: &HeadState, step: &crate::request::SourceStep, retry: &crate::request::SourceRetry,
+) -> BTreeSet<ReadKey> {
+    use crate::external_source::SourceWrite;
+
+    let key = retry.key();
+    let mut keys = BTreeSet::from([TransactState::receipt_read_key(&key.key, key.namespace)]);
+    for row in step.rows() {
+        let (table, id, cells) = match row {
+            SourceWrite::Put { table, id, doc, .. } => (table, id, Some(doc)),
+            SourceWrite::Delete { table, id, .. } => (table, id, None),
+        };
+        if let Ok(iid) = head.snapshot.row_iid(table, id, cells) {
+            keys.insert(ReadKey::Point { table: table.clone(), iid });
+        }
+        constrained(&head.meta, table, &mut keys);
     }
     keys
 }

@@ -9,21 +9,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::meta::{FoldMetaView, EraseRef, Reinstated, SourcePhase, source_rebound};
 use rtdb_format::source::{SourceBinding, SourceCursor, SourcePosition};
-use rtdb_tx::external_source::{IngestBatch, IngestRow, Ingested, SourceStart, SourceWrite};
-use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime};
+use rtdb_tx::external_source::{IngestBatch, IngestRow, Ingested, SourceStart, SourceWrite, source_not_running};
+use rtdb_tx::request::{SourceRetry, SourceStep};
+use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, timestamp::Timestamp},
+    rtdb_value::{error::Result, id::{EntityId, Iid, TableRef}},
     rtdb_fold_persisted::erase_predicate::ErasePredicate,
 };
 use uuid::Uuid;
 
 use super::{MultiDatabase, Role};
 use rtdb_fold_persisted::ledger::{erase_ledger::self, erase_ledger::PredicateResolver};
-
-fn valid_time(valid_from: Timestamp, valid_to: Option<Timestamp>) -> Result<ValidTime> {
-    Ok(ValidTime::Literal(Interval::new(valid_from, valid_to.unwrap_or(Timestamp::MAX))?))
-}
 
 /// One erase of the lineage chain, as the ingest filter reads it.
 struct LineageErase {
@@ -50,10 +47,6 @@ impl LineageErase {
     }
 }
 
-fn not_running() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb/source-not-running", "The database runs no external source")
-}
-
 pub(super) struct SourceIngest<'a> {
     database: &'a mut MultiDatabase,
 }
@@ -69,56 +62,53 @@ impl SourceIngest<'_> {
     /// the lifecycle request's. A binding at an explicit cursor still ingests through the erase filter.
     pub(super) async fn bind_source(&mut self, retry_key: &[u8], binding: SourceBinding, cursor: Option<SourceCursor>) -> Result<Receipt> {
         self.database.refresh().await?;
-        if !matches!(self.database.role(), Role::Writer(_)) {
-            return Err(no_writer());
-        }
-        self.database.apply_transaction(&Transact::bind_source(retry_key, binding, cursor)).await
+        self.database.writes().apply_source(&SourceStep::Bind { retry_key: retry_key.to_vec(), binding, cursor }).await
     }
 
-    /// Stops the database's external source; `retry_key` is the lifecycle request's.
+    /// Stops the database's external source; the key identifies the lifecycle request.
     pub(super) async fn unbind_source(&mut self, retry_key: &[u8]) -> Result<Receipt> {
         self.database.refresh().await?;
-        if !matches!(self.database.role(), Role::Writer(_)) {
-            return Err(no_writer());
-        }
-        self.database.apply_transaction(&Transact::unbind_source(retry_key)).await
+        self.database.writes().apply_source(&SourceStep::Unbind { retry_key: retry_key.to_vec() }).await
     }
 
-    /// Binds the source bound at `bound_at` again from upstream's start, with `snapshot_until` as its high-water mark.
-    /// Refuses `rtdb/source-rebound` when another binding has replaced it since.
+    /// Restarts the binding from upstream's start, using `snapshot_until` as its high-water mark.
     pub(super) async fn restart_source(&mut self, bound_at: u64, snapshot_until: Option<SourceCursor>) -> Result<SourceStart> {
         self.database.refresh().await?;
-        if !matches!(self.database.role(), Role::Writer(_)) {
-            return Err(no_writer());
+        let receipt = self.database.writes().apply_source(&SourceStep::Restart { bound_at, snapshot_until }).await?;
+        if let Outcome::Refused { error } = receipt.outcome {
+            return Err(error);
         }
-        let running = self.database.head().meta.running_source().ok_or_else(not_running)?.clone();
-        if running.bound_at != bound_at {
-            return Err(source_rebound());
-        }
-        let retry_key = [b"rtdb/v1/source-restart\0".as_slice(), &bound_at.to_be_bytes()].concat();
-        let receipt = self.database.apply_transaction(&Transact::bind_source(&retry_key, SourceBinding { snapshot_until, ..running }, None)).await?;
-        if let Outcome::Refused { error } = &receipt.outcome {
-            return Err(error.clone());
-        }
-        Ok(SourceStart::running(&self.database.head().meta).ok_or_else(not_running)?.1)
+        Ok(SourceStart { bound_at: receipt.basis.position(), cursor: None })
     }
 
     /// Ingests `batch`: its rows the cursor admits and its end, in one record. Refuses `rtdb/source-not-running` when
     /// the database runs no source, and `rtdb/source-rebound` when the batch was read under a binding since replaced.
     pub(super) async fn ingest(&mut self, batch: IngestBatch) -> Result<Ingested> {
         self.database.refresh().await?;
+        if let Some(receipt) = self.database.write_view().retry_source(&SourceRetry::ingest(&batch)?).await? {
+            if let Outcome::Refused { error } = receipt.outcome {
+                return Err(error);
+            }
+            let head = self.database.head();
+            let cursor = match head.meta.running_source() {
+                Some(running) if running.bound_at == batch.bound_at =>
+                    head.meta.source_cursor().map_or_else(|| Ok(batch.end.clone()), |cursor| cursor.advanced_by(&batch.end))?,
+                _ => batch.end,
+            };
+            return Ok(Ingested::AlreadyIngested { cursor });
+        }
         if !matches!(self.database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
         let meta = self.database.head().meta;
-        let binding = meta.running_source().ok_or_else(not_running)?;
+        let binding = meta.running_source().ok_or_else(source_not_running)?;
         if binding.bound_at != batch.bound_at {
             return Err(source_rebound());
         }
-        let IngestBatch { bound_at, rows, end } = batch;
+        let IngestBatch { rows, end, .. } = &batch;
         let current = meta.source_cursor().cloned();
         let advanced = match &current {
-            Some(cursor) => cursor.advanced_by(&end)?,
+            Some(cursor) => cursor.advanced_by(end)?,
             None => end.clone(),
         };
         if current.as_ref() == Some(&advanced) {
@@ -144,44 +134,35 @@ impl SourceIngest<'_> {
         let mut reinstated: BTreeMap<(TableRef, Iid), BTreeSet<EraseRef>> = BTreeMap::new();
         let mut writes = Vec::with_capacity(admitted.len());
         for (phase, IngestRow { position, write }, replayed) in admitted {
-            writes.push(match write {
-                SourceWrite::Put { table, id, doc, valid_from, valid_to } => {
-                    let iid = head.snapshot.row_iid(&table, &id, Some(&doc))?;
-                    let removed_by: Vec<&LineageErase> = erases.iter().filter(|erase| erase.removed(&table, &id, iid)).collect();
-                    let key = (table.clone(), iid);
-                    let skip = match phase {
-                        SourcePhase::Snapshot => removed_by.iter().any(|erase| {
-                            !meta.source_reinstated(&table, iid).is_some_and(|held| held.contains(&erase.at))
-                                && !reinstated.get(&key).is_some_and(|held| held.contains(&erase.at))
-                        }),
-                        SourcePhase::Stream => replayed && removed_by.iter().any(|erase| erase.precedes(position)),
-                    };
-                    if skip {
-                        continue;
-                    }
-                    if phase == SourcePhase::Stream {
-                        let held = meta.source_reinstated(&table, iid);
-                        let fresh: BTreeSet<EraseRef> = removed_by.iter().map(|erase| erase.at)
-                            .filter(|at| !held.is_some_and(|held| held.contains(at))).collect();
-                        if !fresh.is_empty() {
-                            reinstated.entry(key).or_default().extend(fresh);
-                        }
-                    }
-                    let row = Row {
-                        id, valid: Some(valid_time(valid_from, valid_to)?), custody_group: None,
-                        protected_columns: Vec::new(), custody_payload: None,
-                        cells: doc.into_iter().map(|(name, value)| (name, Cell::Value(value))).collect(),
-                    };
-                    Op::Put { table, rows: vec![row], if_absent: false }
+            if let SourceWrite::Put { table, id, doc, .. } = write {
+                let iid = head.snapshot.row_iid(table, id, Some(doc))?;
+                let removed_by: Vec<&LineageErase> = erases.iter().filter(|erase| erase.removed(table, id, iid)).collect();
+                let key = (table.clone(), iid);
+                let skip = match phase {
+                    SourcePhase::Snapshot => removed_by.iter().any(|erase| {
+                        !meta.source_reinstated(table, iid).is_some_and(|held| held.contains(&erase.at))
+                            && !reinstated.get(&key).is_some_and(|held| held.contains(&erase.at))
+                    }),
+                    SourcePhase::Stream => replayed && removed_by.iter().any(|erase| erase.precedes(*position)),
+                };
+                if skip {
+                    continue;
                 }
-                SourceWrite::Delete { table, id, valid_from, valid_to } =>
-                    Op::Delete { table, ids: vec![id], valid: Some(valid_time(valid_from, valid_to)?) },
-            });
+                if phase == SourcePhase::Stream {
+                    let held = meta.source_reinstated(table, iid);
+                    let fresh: BTreeSet<EraseRef> = removed_by.iter().map(|erase| erase.at)
+                        .filter(|at| !held.is_some_and(|held| held.contains(at))).collect();
+                    if !fresh.is_empty() {
+                        reinstated.entry(key).or_default().extend(fresh);
+                    }
+                }
+            }
+            writes.push(write.clone());
         }
         let reinstated = reinstated.into_iter()
             .map(|((table, iid), erases)| Reinstated { table, iid, erases: erases.into_iter().collect() })
             .collect();
-        let receipt = self.database.apply_transaction(&Transact::source_ingest(bound_at, writes, end, reinstated)).await?;
+        let receipt = self.database.writes().apply_source(&SourceStep::ingest(&batch, writes, reinstated)?).await?;
         if let Outcome::Refused { error } = &receipt.outcome {
             return Err(error.clone());
         }

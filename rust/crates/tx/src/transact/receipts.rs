@@ -197,6 +197,10 @@ impl TransactState {
         })
     }
 
+    pub fn source_retry(&self, set: &ReadSet, retry: &crate::request::SourceRetry) -> Result<Lookup<Option<Receipt>>> {
+        lookup_view(set, self.head(), |view| super::decide::source::retry_receipt(view, retry))
+    }
+
     /// Reads the durable receipt for an ordinary row or catalog write before admission.
     pub fn retry_receipt(
         &self, set: &ReadSet, request: &Transact, namespace: Option<[u8; 32]>,

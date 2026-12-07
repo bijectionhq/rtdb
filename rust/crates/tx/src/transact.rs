@@ -3,8 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_fold_persisted::custody_release::{CustodyGroupId, CustodyWriterFence, CustodyRelease, CustodyResponseAdmission};
-pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, CustodyOccurrence, CustodyReservation, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount, IndexDefinition, PlacedOccurrence, ReservationRequest, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind, Reinstated};
-use rtdb_format::source::{SourceBinding, SourceCursor};
+pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, CustodyOccurrence, CustodyReservation, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount, IndexDefinition, PlacedOccurrence, ReservationRequest, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
 use rtdb_format::protected_row::CustodyPayload;
 use rtdb_store::read::KeyRange;
 use rtdb_store::append::{StoreBound, StoreDenial, StoreDenialCheck, StoreWrite};
@@ -60,7 +59,6 @@ mod store_clock;
 pub use store_clock::sample_store_clock;
 mod store_resolve;
 mod store_writer;
-mod source;
 pub mod system_tables;
 pub mod workload;
 use crate::transaction_api::workload::Family as WorkloadFamily;
@@ -277,7 +275,6 @@ impl Transact {
     pub fn receipt_namespace(&self, scope: Option<[u8; 32]>) -> Option<[u8; 32]> {
         scope.or_else(|| self.is_response_release().then_some(CUSTODY_RELEASE_NAMESPACE))
             .or_else(|| self.store_writer_change().map(|_| store_writer::receipt_namespace()))
-            .or_else(|| self.contains_source_command().then(source::receipt_namespace))
     }
 
     pub fn scoped_hold(command: ScopedHoldCommand) -> Self {
@@ -496,20 +493,10 @@ pub enum Op {
     /// An `rtdb.data.v1` submission by the authenticated `principal`: the request's only operation, resolved by
     /// [`adapter_resolve::resolve_adapter`] against the prefetched view and never executed as an operation.
     Adapter { principal: [u8; 32], submit: crate::adapter_request::Submit },
-    /// The writer's binding of the database's external source ([`Transact::bind_source`]).
-    #[serde(deserialize_with = "reject_native_operation")]
-    BindSource { binding: SourceBinding, cursor: Option<SourceCursor> },
-    /// The cursor an ingested batch takes the source to, read under the binding made at `bound_at`
-    /// ([`Transact::source_ingest`]).
-    #[serde(deserialize_with = "reject_native_operation")]
-    AdvanceSource { bound_at: u64, end: SourceCursor, reinstated: Vec<Reinstated> },
     /// An erase by predicate that names no row of this database: it fixes the erase's admission time and owes a ledger
     /// entry naming `table`, whose predicate every database forked from this one resolves against its own rows.
     #[serde(deserialize_with = "reject_native_operation")]
     EraseScope { table: TableRef, permit_digest: Option<[u8; 32]> },
-    /// The writer's stop of the database's external source ([`Transact::unbind_source`]).
-    #[serde(deserialize_with = "reject_native_operation")]
-    UnbindSource,
     /// Erases rows of a table placed by a column other than `_id`, each named by its `_id` and the locality value that
     /// places it (SHARD-v1 §7), as [`Op::Erase`] erases a home table's rows by `_id`. `permit_digest` is as there.
     ErasePlaced {

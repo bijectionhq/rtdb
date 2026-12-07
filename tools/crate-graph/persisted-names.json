@@ -1,5 +1,5 @@
 {
- "format_version": 232,
+ "format_version": 233,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -5043,8 +5043,6 @@
    "Op::Adapter",
    "Op::Add",
    "Op::AdmitCustodyResponse",
-   "Op::AdvanceSource",
-   "Op::BindSource",
    "Op::CreateCustodyGroup",
    "Op::CustodyRelease",
    "Op::Declare",
@@ -5071,7 +5069,6 @@
    "Op::StoreAddressCloses",
    "Op::StoreCloses",
    "Op::StoreReadmissionEpochs",
-   "Op::UnbindSource",
    "Operation::Observe",
    "Operation::Predecessor",
    "Operation::ReadCustody",
@@ -5427,6 +5424,10 @@
    "SourceCut::External",
    "SourceCut::Inherited",
    "SourceCut::Unbound",
+   "SourcePosition::Offset",
+   "SourcePosition::Pg",
+   "SourceWrite::Delete",
+   "SourceWrite::Put",
    "SplitChildRefusal::not_reserved",
    "SplitChildRefusal::wrong_cut",
    "SplitChildRefusal::wrong_filter",
