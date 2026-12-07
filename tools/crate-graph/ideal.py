@@ -17,7 +17,7 @@ TARGET = REPO / 'dev/doc/crate-graph-target.md'
 
 BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history observe pg-codec record-decode seal source-state sql-syntax text value wire',
-    'Storage and log': 'azure blob gcs identity identity-aws keys log outbound read-tiers s3 scratch store store-fs tls trust unit-store',
+    'Storage and log': 'azure blob gcs identity identity-aws keys log net outbound read-tiers s3 scratch store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance reclaim tx writer',
     'Query engine': 'eval lang ordered-index plan query '

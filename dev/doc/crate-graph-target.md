@@ -35,7 +35,7 @@ Observation recorders and exporters belong at the roots.
 
 ## 2. Storage and log
 
-**Crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
+**Crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`RetirementHandle`, content-addressed `publish`, tag-CAS `Register`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers`, unified Monitor `CacheBudget`, index-supplied `ViewKey`, and the peer client port) with no keys, no plaintext, and no TLS server.
@@ -58,6 +58,7 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-identity` owns certificate identity.
 `rtdb-identity-aws` implements AWS attestation, certificate issuance and the signed function URL client.
 `rtdb-tls` supplies TLS material and validates certificate paths.
+`rtdb-net` owns the `Network` port (`TcpNetwork`, `MemoryNetwork` running rustls mTLS over duplex streams), the passive stream fault decorator `faulty::Faulty<N>`, and the network contract suite.
 `rtdb-outbound` owns verified outbound TLS/plaintext transport security, node egress policy (`EgressPolicy`/`Destination`), `NonZeroTimeout`, the rustls HTTP client, and the OAuth `TokenSource` Monitor.
 `rtdb-identity` supplies the trust anchors and maps validated node certificates to subjects.
 The `rtdb-log` Logkeeper adapter implements the identity subject codec for its transport.
