@@ -2,8 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::LabelScope, timestamp::Timestamp};
-use rtdb_value::{zone::ZoneId, coord::{Lsn, Version, WriterEpoch}};
+use rtdb_value::{coord::{Lsn, Version}, id::{Iid, TableRef}, timestamp::Timestamp};
 
 pub type Time = Timestamp;
 pub type Digest = [u8; 32];
@@ -52,29 +51,6 @@ pub struct RetryKey {
 pub struct Cut {
     pub database_id: DatabaseId,
     pub through: Version,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Selector {
-    Default,
-    All,
-    At(Time),
-    FromTo { from: Time, to: Time },
-    Between { from: Time, to: Time },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Basis {
-    pub cut: Version,
-    pub seen: Version,
-    pub cap: Time,
-    pub valid: Selector,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ctx {
-    pub zone: ZoneId,
-    pub labels: LabelScope,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -135,15 +111,6 @@ pub enum Name {
     Cut(Cut),
     Key(KeyName),
     Src(Intake),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Owner {
-    Session(DatabaseId),
-    Hold(HoldId),
-    Fork(DatabaseId),
-    Recovery(Version),
-    Head,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -254,24 +221,6 @@ pub struct Removed {
     pub names: Vec<ObjectName>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum AuthorityKind {
-    Writer,
-    Custody,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Claim {
-    pub epoch: WriterEpoch,
-    pub authority: AuthorityKind,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Release {
-    pub to: Option<String>,
-    pub retire: bool,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HoldTarget {
     Retention {
@@ -299,75 +248,15 @@ pub struct ForkEdge {
     pub evidence: Digest,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Entry<V> {
-    Batch(Batch<V>),
-    RootPublish(RootPublish),
-    Publish(Publication),
-    Removed(Removed),
-    Claim(Claim),
-    Release(Release),
-    Hold(Hold),
-    Lineage(ForkEdge),
-}
-
-impl<V> Entry<V> {
-    pub fn is_batch(&self) -> bool {
-        matches!(self, Self::Batch(_))
-    }
-
-    pub fn is_publish(&self) -> bool {
-        matches!(self, Self::RootPublish(_))
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {
     pub prev: Digest,
     pub replay_from: Option<Version>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StoredEntry<V> {
-    pub entry: Entry<V>,
-    pub digest: Digest,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Framed<V> {
-    pub at: Version,
-    pub header: Header,
-    pub stored: StoredEntry<V>,
-}
-
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use super::*;
-
-    #[test]
-    fn kernel_basis_and_context_retain_read_admission_inputs() {
-        let basis = Basis {
-            cut: Version(5),
-            seen: Version(9),
-            cap: Timestamp(-7),
-            valid: Selector::At(Timestamp(15)),
-        };
-        let labels = LabelScope {
-            read: BTreeSet::from([vec![1]]),
-            write: BTreeSet::from([vec![2]]),
-        };
-        let ctx = Ctx {
-            zone: ZoneId::parse("UTC").unwrap(),
-            labels: labels.clone(),
-        };
-        assert_eq!(basis.seen, Version(9));
-        assert_eq!(basis.cut, Version(5));
-        assert_eq!(basis.cap, Timestamp(-7));
-        assert_eq!(basis.valid, Selector::At(Timestamp(15)));
-        assert_eq!(ctx.labels, labels);
-    }
 
     #[test]
     fn kernel_coordinates_order_signed_time_before_ordinal() {
@@ -387,21 +276,6 @@ mod tests {
     }
 
     #[test]
-    fn kernel_erasure_receipts_are_batch_operations() {
-        let entry = Entry::<()>::Batch(Batch {
-            t: Timestamp(1),
-            ops: vec![Op::Receipt(Receipt::Erasure {
-                erase_at: Version(1),
-                evidence: [0; 32],
-            })],
-            key: None,
-            intake: None,
-        });
-        assert!(entry.is_batch());
-        assert!(!entry.is_publish());
-    }
-
-    #[test]
     fn kernel_empty_batch_records_system_time() {
         let batch = Batch::<()> {
             t: Timestamp(-1),
@@ -410,26 +284,6 @@ mod tests {
             intake: None,
         };
         assert_eq!(batch.t_c(), Timestamp(-1));
-    }
-
-    #[test]
-    fn kernel_control_frames_have_replay_headers() {
-        let frame = Framed::<()> {
-            at: Version(4),
-            header: Header {
-                prev: [1; 32],
-                replay_from: Some(Version(2)),
-            },
-            stored: StoredEntry {
-                entry: Entry::Claim(Claim {
-                    epoch: WriterEpoch(3),
-                    authority: AuthorityKind::Writer,
-                }),
-                digest: [2; 32],
-            },
-        };
-        assert!(!frame.stored.entry.is_batch());
-        assert_eq!(frame.header.replay_from, Some(Version(2)));
     }
 }
 
