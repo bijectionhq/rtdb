@@ -216,15 +216,6 @@ impl Drop for InUse {
     }
 }
 
-/// Outcome of preflighting an adapter erase before waking a parked database.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ErasePreflight {
-    /// Proceed to acquire or relay to the database's writer.
-    Proceed,
-    /// The request already settled under exact retry comparison.
-    Settled(rtdb_tx::adapter_erase::ErasedRows),
-}
-
 /// Outcome of checking local residency for a stateless multi-database change wait.
 pub enum ResidentReader {
     /// The database is resident on this node and authorized for the caller.
@@ -417,27 +408,6 @@ impl Residency {
         let bound = self.cell.registers().control_records().name(self.cell.pool(), &named.name).await?
             .and_then(|name| NameRecord::serving(&name.value)) == Some(db);
         Ok(Some(if bound { provisioned.access } else { TenantAccess::Hidden }))
-    }
-
-    pub async fn preflight_erase(
-        &self, db_id: DatabaseId, request: &rtdb_tx::adapter_erase::EraseRows,
-    ) -> Result<ErasePreflight> {
-        let db = Db(db_id.uuid());
-        if matches!(self.tenant_access(db).await?, Some(crate::records::TenantAccess::Hidden)) {
-            return Err(Anomaly::gone("The database is hidden"));
-        }
-        self.cell.registers().control_records().require_clear_quarantine(self.cell.cell(), db).await?;
-        let storage = self.databases.storage();
-        match crate::database_handle::adapter_erase::recall_settled(storage.store().as_ref(), storage.domain_name(), db.0, request).await? {
-            crate::database_handle::adapter_erase::EraseRecall::Settled(erased) => return Ok(ErasePreflight::Settled(erased)),
-            crate::database_handle::adapter_erase::EraseRecall::InFlight => return Ok(ErasePreflight::Proceed),
-            crate::database_handle::adapter_erase::EraseRecall::Fresh => {}
-        }
-        if self.holdings.lock().get(&db_id).is_some() {
-            return Ok(ErasePreflight::Proceed);
-        }
-        self.cell.check_parked_erase(db, request.expected_head).await?;
-        Ok(ErasePreflight::Proceed)
     }
 
     pub async fn wake(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Verdict> {

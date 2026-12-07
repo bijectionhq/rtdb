@@ -1,8 +1,6 @@
 //! Serving ports for a placed database and its captured reads.
 
-pub mod adapter_erase;
 pub mod delivery;
-pub mod erase_progress;
 pub mod history;
 pub mod maintenance;
 pub mod ordered_reads;

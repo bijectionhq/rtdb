@@ -7,7 +7,7 @@ use rtdb_store::register::Db;
 use crate::{databases::WriterDatabases, lifecycle::CellLifecycle};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
-    rtdb_tx::{adapter_request::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit, SubmitSeal}, adapter_erase::{EraseRows, ErasedRows}},
+    rtdb_tx::{adapter_request::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit, SubmitSeal}},
     {rtdb_value::coord::TimedCut as Cut, rtdb_log::writer_seal::WriterSeal,
 }};
 
@@ -99,10 +99,6 @@ impl DatabaseHandle {
 
     pub async fn hold_feed(&self, name: &str, after: u64, until: Timestamp) -> Result<Cut> {
         self.writes.hold_feed(name, after, until).await
-    }
-
-    pub async fn erase_rows(&self, request: EraseRows) -> Result<ErasedRows> {
-        super::adapter_erase::erase_rows(&self.writes, request).await
     }
 
     /// The state of the erase recorded at `erased`: purged once this database's erase job covered its position, and

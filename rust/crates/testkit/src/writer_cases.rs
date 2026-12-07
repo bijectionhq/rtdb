@@ -42,12 +42,6 @@ macro_rules! writer_case_helpers {
             present_at(writer, cut, "text").await
         }
 
-        /// How many adapter rows `writer`'s head reads now: those carrying the adapter's value cell.
-        pub(super) async fn visible_adapter_rows(writer: &WriterHandle) -> u64 {
-            let cut = writer.applied_head().await.unwrap().cut();
-            present_at(writer, cut, rtdb_tx::adapter_request::VALUE_CELL).await
-        }
-
         /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
         pub(super) async fn present_at(writer: &WriterHandle, cut: rtdb_value::coord::TimedCut, column: &str) -> u64 {
             use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
@@ -172,42 +166,8 @@ macro_rules! writer_case_helpers {
             transact
         }
 
-
-
-
-
-        pub(super) fn adapter_erase(key: u8, reach: rtdb_tx::adapter_erase::EraseReach) -> rtdb_tx::adapter_erase::EraseRows {
-            rtdb_tx::adapter_erase::EraseRows {
-                table: table(),
-                key: vec![key; 16],
-                permit_digest: [7; 32],
-                selector: rtdb_tx::adapter_erase::EraseSelector::Keys(vec![rtdb_tx::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]),
-                reach,
-                expected_head: None,
-            }
-        }
-
         pub(super) fn erasable(key: u8) -> Transact {
             request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Erasable })
-        }
-
-        /// Writes `key` into `table()` as an adapter submission under retry key `retry`: an adapter key is a Binary id, which
-        /// no native `Op::Put` names.
-        pub(super) async fn put_adapter_key(writer: &WriterHandle, retry: u8, key: &'static [u8]) {
-            use rtdb_tx::adapter_request as adapter;
-            let epoch = writer.adapter_writer().await.unwrap().epoch;
-            let submit = adapter::Submit {
-                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
-                retry_key: vec![retry; 16],
-                guards: vec![],
-                ops: vec![adapter::Op::Put {
-                    key: adapter::Key { table: table(), bytes: bytes::Bytes::from_static(key) },
-                    value: bytes::Bytes::from_static(b"kept"),
-                }],
-                alternative: None,
-                within: None,
-            };
-            writer.adapter_submit(epoch, [4; 32], submit, adapter::SubmitSeal::None, None).await.unwrap();
         }
     };
 }
@@ -235,77 +195,6 @@ macro_rules! erased_family_fixture {
             parent.transact(erase(4, 1)).await.unwrap();
             parent.retained_root(None).await.unwrap();
             (cell, parent, child)
-        }
-    };
-}
-
-#[macro_export]
-macro_rules! byte_submission_fixture {
-    () => {
-        const PRINCIPAL: [u8; 32] = [4; 32];
-
-        fn bytes_table() -> TableRef {
-            TableRef::new("public", "bytes")
-        }
-
-        fn key(bytes: &'static [u8]) -> Key {
-            Key { table: bytes_table(), bytes: Bytes::from_static(bytes) }
-        }
-
-        /// A submission of `ops` under `guards`, with the cell clock moved just after the writer's head.
-        async fn submission(cell: &Cell, writer: &WriterHandle, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>) -> adapter::Submit {
-            let next = writer.applied_head().await.unwrap().cut().system_time.0.max(0) + 1;
-            cell.reach(next);
-            adapter::Submit {
-                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
-                retry_key: vec![retry; 16],
-                guards,
-                ops,
-                alternative: None,
-                within: None,
-            }
-        }
-
-        fn put_value(bytes: &'static [u8], value: &'static [u8]) -> adapter::Op {
-            adapter::Op::Put { key: key(bytes), value: Bytes::from_static(value) }
-        }
-
-        async fn writer_with_history(cell: &Cell) -> (WriterHandle, u64) {
-            let writer = cell.writer(DATABASE, 1).await;
-            writer.transact(put(1, 1, "history")).await.unwrap();
-            let epoch = writer.adapter_writer().await.unwrap().epoch;
-            (writer, epoch)
-        }
-
-        async fn submit(writer: &WriterHandle, epoch: u64, submit: adapter::Submit) -> Receipt {
-            writer.adapter_submit(epoch, PRINCIPAL, submit, adapter::SubmitSeal::None, None).await.unwrap().0
-        }
-    };
-}
-
-#[macro_export]
-macro_rules! suspended_writer_fixture {
-    () => {
-        /// A writer with an erasable table holding an adapter key, then suspended at its head as a wake under a standing
-        /// suspension opens it: the fence, and the admission.
-        async fn suspended_writer(cell: &Cell) -> (WriterHandle, u64) {
-            cell.create(DATABASE).await;
-            let writer = cell.writer(DATABASE, 1).await;
-            put_adapter_key(&writer, 1, b"subject").await;
-            writer.transact(erasable(2)).await.unwrap();
-            writer.transact(put(3, 3, "before")).await.unwrap();
-            let fence = writer.applied_head().await.unwrap().cut().basis.position();
-            drop(writer);
-            let writer = cell.writer_with_grant(
-                DATABASE,
-                1,
-                rtdb_writer::SeatGrant::from_admission(WriterAdmission::Suspended {
-                    scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
-                    fence: Some(TerminalCut { position: fence, time_micros: None }),
-                    retired_through: 0,
-                }),
-            ).await;
-            (writer, fence)
         }
     };
 }

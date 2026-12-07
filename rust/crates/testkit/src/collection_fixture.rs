@@ -143,31 +143,6 @@ impl FixtureCollector {
     }
 }
 
-/// Forwards adapter erasure through `rtdb-cell` for lower-layer erasure integration tests.
-pub async fn erase_rows(
-    writer: &rtdb_writer::WriterHandle,
-    request: rtdb_tx::adapter_erase::EraseRows,
-) -> Result<rtdb_tx::adapter_erase::ErasedRows> {
-    rtdb_cell::database_handle::adapter_erase::erase_rows(writer, request).await
-}
-
-pub async fn erase_selection(
-    store: &dyn ObjectStore,
-    domain: &str,
-    issuer: Uuid,
-    key: &[u8],
-) -> Result<Option<bytes::Bytes>> {
-    rtdb_cell::database_handle::erase_progress::selection(store, domain, issuer, key).await
-}
-
-pub fn erase_selection_key(
-    domain: &str,
-    issuer: Uuid,
-    key: &[u8],
-) -> Result<rtdb_blob::key::ObjectKey> {
-    rtdb_cell::database_handle::erase_progress::selection_key(domain, issuer, key)
-}
-
 /// A disposal pass's step, as [`WriterCollectionStorage::dispose`] reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FixtureDisposal {
