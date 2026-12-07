@@ -24,7 +24,6 @@ mod clojure_index;
 #[cfg(feature = "java-regex")]
 pub mod java_regex;
 pub mod java_text;
-pub mod scalar;
 mod legacy_zone;
 #[cfg(feature = "legacy-date")]
 mod locale_data;

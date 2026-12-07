@@ -407,7 +407,7 @@ fn cast_transit_number(tag: &str, value: Value) -> Result<Value> {
         Value::Null | Value::Undefined => Ok(Value::Null),
         Value::Oid(oid) | Value::RegClass(oid) | Value::RegProc(oid) if scalar == ScalarType::I32 => Ok(Value::I32(*oid)),
         _ if value.logical_type() == rtdb_value::logical::LogicalType::Scalar(scalar.clone()) => Ok(value),
-        _ => rtdb_java_date::scalar::cast_number(&value, &scalar),
+        _ => rtdb_value::numeric::cast_number(&value, &scalar),
     }
 }
 

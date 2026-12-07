@@ -1,6 +1,5 @@
 use std::{alloc::Layout, marker::PhantomData, sync::Arc};
 use {rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget}, rtdb_value::error::Anomaly};
-use rtdb_java_date::java_text::JavaText;
 use crate::lexer::{IndexedLexeme, StreamError, TokenStream};
 use crate::parser::grammar::{Grammar, GrammarError, OwnedGrammar, State, StateKindView, TokenSet, TokenType, TransitionView};
 use super::{Alternative, FactoryError, PredictionError, PredictionMode, PredictionStorage, Result, Semantic, push};
@@ -88,14 +87,10 @@ impl CapturedClassPolicy {
 
     pub(in crate::parser) fn capture_parser_atn<'text, E>(
         parser_atn_assertions: SourceAssertions,
-        get_safe_env: impl FnOnce(&'static str) -> std::result::Result<Option<JavaText<'text>>, E>,
+        get_safe_env: impl FnOnce(&'static str) -> std::result::Result<Option<&'text str>, E>,
     ) -> std::result::Result<Self, E> {
         let value = get_safe_env("TURN_OFF_LR_LOOP_ENTRY_BRANCH_OPT")?;
-        let disabled = value.is_some_and(|text| {
-            text.len_units() == 4 && text.units().zip(b"true").all(|(unit, &ascii)| {
-                unit == u16::from(ascii) || unit == u16::from(ascii.to_ascii_uppercase())
-            })
-        });
+        let disabled = value.is_some_and(|text| text.eq_ignore_ascii_case("true"));
         Ok(Self { options: ClosureOptions {
             pruning: if disabled { LoopEntryOption::Disabled } else { LoopEntryOption::Enabled },
             assertions: parser_atn_assertions,

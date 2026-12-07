@@ -12,7 +12,6 @@ rtdb-format.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-columnar.workspace = true
 rtdb-expr.workspace = true
-rtdb-java-date.workspace = true
 rtdb-plan.workspace = true
 rtdb-text.workspace = true
 rtdb-xtql.workspace = true

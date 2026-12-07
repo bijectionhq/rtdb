@@ -180,7 +180,7 @@ pub fn cast_integers(values: &Int64Array, target: &ScalarType, selection: Select
 pub fn cast_doubles(values: &Float64Array, target: &ScalarType, selection: Selection<'_>) -> Result<Int64Array> {
     Ok(cells(values, selection, |row| {
         let value = values.value(row);
-        if let Ok(integer) = rtdb_java_date::scalar::float_integer(value) && rtdb_value::numeric::integer_cell(integer, target).is_ok() { return Ok(integer as i64); }
+        if let Ok(integer) = rtdb_value::numeric::float_integer(value) && rtdb_value::numeric::integer_cell(integer, target).is_ok() { return Ok(integer as i64); }
         let cast = CastTarget::Fixed(LogicalType::Scalar(target.clone()));
         let cell = crate::pg_catalog::cast(&Value::F64(value), &cast, &crate::EvalContext::default())?;
         rtdb_value::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))

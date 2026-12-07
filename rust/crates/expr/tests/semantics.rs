@@ -1,6 +1,6 @@
 use rtdb_value::ordered::StructFields;
 use rtdb_expr::*;
-use rtdb_java_date::scalar::parse_timestamp;
+use rtdb_value::sql_time::parse_timestamp;
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
 use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType as T, ScalarType as S, TimeUnit}, timestamp::Timestamp, value::Value as V};
 

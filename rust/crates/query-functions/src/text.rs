@@ -461,7 +461,7 @@ where
         context.check_cancelled_at(row)?;
         match source.text(row) {
             Some(Some(text)) => {
-                let Some(value) = rtdb_java_date::scalar::parse_java_integer(text, target)
+                let Some(value) = rtdb_value::numeric::parse_integer(text, target)
                     .ok()
                     .and_then(|value| T::Native::try_from(value).ok())
                 else {

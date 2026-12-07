@@ -395,7 +395,7 @@ async fn cast_output<'a>(input: Output<'a>, target: &'a CastTarget, frame: &'a E
             }
             LogicalType::Scalar(ty @ (ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
                 | ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64)) => {
-                let integer = rtdb_java_date::scalar::decimal_integer(decimal.as_f64(frame.context)?)?;
+                let integer = rtdb_value::numeric::decimal_integer(decimal.as_f64(frame.context)?)?;
                 rtdb_value::numeric::integer_cell(integer, ty).map(Output::Number)
             }
             _ => cast_value(Output::Decimal(decimal).into_value()?, Target::Cast(target), frame)?.await.map(Output::Value),

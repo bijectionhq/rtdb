@@ -1,6 +1,5 @@
 use crate::numeric::{decimal, decimal_value, inapplicable, overflow};
-use rtdb_java_date::scalar::cast_number;
-use rtdb_value::sql_time::parse_timestamp;
+use rtdb_value::{numeric::cast_number, sql_time::parse_timestamp};
 use rtdb_value::numeric::{integer, number};
 use crate::timezone::{Zone, zone};
 use num_bigint::BigInt;

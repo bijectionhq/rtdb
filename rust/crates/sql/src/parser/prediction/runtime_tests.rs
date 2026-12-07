@@ -219,15 +219,16 @@ fn borrowed_recognition_fact_outlives_session_and_renders_from_original_sql() {
 fn class_initialization_accepts_all_sixteen_exact_java_true_spellings() {
     for assertions in [SourceAssertions::Enabled, SourceAssertions::Disabled] {
         for mask in 0u8..16 {
-            let mut units = [b't', b'r', b'u', b'e'].map(u16::from);
-            for (index, unit) in units.iter_mut().enumerate() {
-                if mask & (1 << index) != 0 { *unit -= 32; }
+            let mut bytes = *b"true";
+            for (index, byte) in bytes.iter_mut().enumerate() {
+                if mask & (1 << index) != 0 { *byte -= 32; }
             }
+            let spelling = std::str::from_utf8(&bytes).unwrap();
             let mut calls = 0;
             let selected = CapturedClassPolicy::capture_parser_atn(assertions, |name| {
                 calls += 1;
                 assert_eq!(name, "TURN_OFF_LR_LOOP_ENTRY_BRANCH_OPT");
-                Ok::<_, std::convert::Infallible>(Some(JavaText::from_utf16(&units)))
+                Ok::<_, std::convert::Infallible>(Some(spelling))
             }).unwrap();
             assert_eq!(calls, 1);
             assert_eq!(selected.options, ClosureOptions { pruning: LoopEntryOption::Disabled, assertions });
@@ -237,17 +238,10 @@ fn class_initialization_accepts_all_sixteen_exact_java_true_spellings() {
 
 #[test]
 fn missing_and_nontrue_class_inputs_keep_pruning_enabled_without_trim_or_lossy_projection() {
-    let long = [u16::from(b't'); 128];
-    let units: &[&[u16]] = &[
-        &[0xd800], &[0xdc00], &[0xd800, 0xdc00],
-        &[0x74, 0x72, 0xd800, 0x65], &[0x74, 0x72, 0xdc00, 0x65],
-        &[0x74, 0x72, 0xfc, 0x65], &[0xff54, 0x72, 0x75, 0x65],
-        &[0x74, 0x72, 0x75, 0x65, 0], &long,
-    ];
+    let long = "t".repeat(128);
     let values = [None].into_iter()
-        .chain(["", "false", "yes", " true", "true ", "true\n", "tr ue", "TRUE\0", "truefalse"]
-            .into_iter().map(|value| Some(JavaText::from_utf8(value))))
-        .chain(units.iter().map(|value| Some(JavaText::from_utf16(value))));
+        .chain(["", "false", "yes", " true", "true ", "true\n", "tr ue", "TRUE\0", "truefalse", "trüe", "\u{ff54}rue", long.as_str()]
+            .into_iter().map(Some));
     for value in values {
         for assertions in [SourceAssertions::Enabled, SourceAssertions::Disabled] {
             let mut calls = 0;
@@ -269,7 +263,7 @@ fn a_class_input_provider_error_keeps_its_identity_instead_of_selecting_a_policy
     let result = CapturedClassPolicy::capture_parser_atn(SourceAssertions::Enabled, |name| {
         calls += 1;
         assert_eq!(name, "TURN_OFF_LR_LOOP_ENTRY_BRANCH_OPT");
-        Err::<Option<JavaText<'_>>, _>(&failure)
+        Err::<Option<&str>, _>(&failure)
     });
     let Err(error) = result else { panic!("provider failure must survive capture"); };
     assert!(std::ptr::eq(error, &failure));
@@ -279,19 +273,17 @@ fn a_class_input_provider_error_keeps_its_identity_instead_of_selecting_a_policy
 #[test]
 fn captured_class_inputs_outlive_the_provider_and_text() {
     use std::cell::Cell;
-    use rtdb_java_date::java_text::JavaString;
 
     struct Provider<'a>(&'a Cell<usize>);
     impl Drop for Provider<'_> { fn drop(&mut self) { self.0.set(self.0.get() + 1); } }
 
     for (spelling, pruning) in [("TrUe", LoopEntryOption::Disabled), ("false", LoopEntryOption::Enabled)] {
         for assertions in [SourceAssertions::Enabled, SourceAssertions::Disabled] {
-            let text_memory = MemoryBudget::new(8192);
             let released = Cell::new(0);
             let calls = Cell::new(0);
             let selected = {
-                let source = JavaString::copy_utf8(spelling, &text_memory).unwrap();
-                let text = source.view();
+                let source = spelling.to_owned();
+                let text = source.as_str();
                 let provider = Provider(&released);
                 let calls = &calls;
                 CapturedClassPolicy::capture_parser_atn(assertions, move |name| {
@@ -303,7 +295,6 @@ fn captured_class_inputs_outlive_the_provider_and_text() {
             };
             assert_eq!(released.get(), 1);
             assert_eq!(calls.get(), 1);
-            assert_eq!(text_memory.used_bytes(), 0);
             let grammar_memory = MemoryBudget::new(8 << 20);
             let grammar = OwnedGrammar::load(&grammar_memory).unwrap();
             let memory = MemoryBudget::new(64 << 20);

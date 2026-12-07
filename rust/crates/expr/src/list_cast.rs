@@ -148,9 +148,9 @@ pub(crate) fn cast_number(input: NumericCell, ty: &ScalarType, target: Target<'_
             } else {
                 let number = input.as_f64().unwrap();
                 if matches!(input, N::Decimal(..)) {
-                    rtdb_java_date::scalar::decimal_integer(number)?
+                    rtdb_value::numeric::decimal_integer(number)?
                 } else {
-                    rtdb_java_date::scalar::float_integer(number)?
+                    rtdb_value::numeric::float_integer(number)?
                 }
             };
             rtdb_value::numeric::integer_cell(integer, target)?
@@ -179,9 +179,9 @@ pub(crate) fn cast_text_number(text: &str, target: Target<'_>) -> Result<Numeric
             let params = DecimalParameters { precision: *precision, scale: *scale, bit_width: *bit_width };
             NumericCell::Decimal(crate::decimal::cast_coefficient(value, params)?, params)
         }
-        S::F16 | S::F32 | S::F64 => rtdb_java_date::scalar::parse_java_float(text, target)?,
+        S::F16 | S::F32 | S::F64 => rtdb_value::numeric::parse_float(text, target)?,
         S::I8 | S::I16 | S::I32 | S::I64 => {
-            rtdb_value::numeric::integer_cell(rtdb_java_date::scalar::parse_java_integer(text, target)?, target)?
+            rtdb_value::numeric::integer_cell(rtdb_value::numeric::parse_integer(text, target)?, target)?
         }
         _ => rtdb_value::numeric::integer_cell(text.parse::<i128>().map_err(|_| mismatch("integer"))?, target)?,
     })

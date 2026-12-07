@@ -8,7 +8,6 @@ use arrow_array::{
 use arrow_buffer::IntervalMonthDayNano;
 use arrow_schema::{DataType, Field};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, pg::PgType};
-use rtdb_java_date::{jvm_number::Number};
 use rtdb_value::calendar::CivilDate;
 
 use crate::{
@@ -125,14 +124,14 @@ pub(super) fn read_scalar(
 }
 
 pub(super) fn float32(input: &str) -> Result<f32> {
-    if let Ok(Number::Float(value)) = Number::parse_float(input) {
+    if let Ok(value) = input.trim().parse::<f32>() {
         return Ok(value);
     }
     text::float32(input)
 }
 
 pub(super) fn float64(input: &str) -> Result<f64> {
-    if let Ok(Number::Double(value)) = Number::parse_double(input) {
+    if let Ok(value) = input.trim().parse::<f64>() {
         return Ok(value);
     }
     text::float(input)

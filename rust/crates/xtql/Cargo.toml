@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
-rtdb-java-date.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
 rtdb-columnar.workspace = true

@@ -2,7 +2,6 @@ use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use rtdb_plan::SourceSpan;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_java_date::jvm_number::Number;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -315,18 +314,24 @@ fn parse_ratio(numerator: &str, denominator: &str) -> std::result::Result<EdnKin
     let numerator = numerator.parse::<BigInt>().map_err(|_| "Invalid ratio numerator")?;
     let denominator = denominator.parse::<BigInt>().map_err(|_| "Invalid ratio denominator")?;
     if denominator.is_zero() { return Err("Ratio denominator is zero"); }
-
-    let narrow = |value: BigInt| match value.to_i64() {
-        Some(small) => Number::Long(small),
-        None => Number::BigInt(value),
-    };
-    let result = Number::divide(&narrow(numerator), &narrow(denominator)).map_err(|_| "Invalid ratio literal")?;
-    Ok(match result {
-        Number::Long(value) => EdnKind::Integer(value),
-        Number::BigInt(value) => EdnKind::BigInteger(value.to_string()),
-        ratio @ Number::Ratio { .. } => EdnKind::Ratio(ratio.text()),
-        _ => unreachable!("integer division produces an exact number"),
-    })
+    let (mut num, mut den) = if denominator < BigInt::from(0) { (-numerator, -denominator) } else { (numerator, denominator) };
+    let (mut a, mut b) = (if num < BigInt::from(0) { -&num } else { num.clone() }, den.clone());
+    while !b.is_zero() {
+        let r = &a % &b;
+        a = b;
+        b = r;
+    }
+    if a > BigInt::from(1) {
+        num /= &a;
+        den /= &a;
+    }
+    if den == BigInt::from(1) {
+        return Ok(match num.to_i64() {
+            Some(small) => EdnKind::Integer(small),
+            None => EdnKind::BigInteger(num.to_string()),
+        });
+    }
+    Ok(EdnKind::Ratio(format!("{num}/{den}")))
 }
 
 fn integer_token(value: &str) -> std::result::Result<BigInt, &'static str> {
