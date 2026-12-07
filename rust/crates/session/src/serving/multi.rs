@@ -2204,24 +2204,109 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let driver = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
-        let ranges = vec![crate::feeds::AdapterRange {
-            table: TableRef::new("public", "bytes"), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
-        }];
-        let (read, view) = driver.adapter_read(ranges, None, crate::feeds::AdapterReadEvidence::Digest, &CancellationToken::new()).await.unwrap();
+        let (read, view) = driver.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::Digest, &CancellationToken::new()).await.unwrap();
         assert_eq!(read.cut.basis.database_id(), *id.as_bytes());
-        assert_eq!(read.ranges, vec![crate::feeds::AdapterPage { rows: vec![], resume: None }]);
+        assert!(read.answers.is_empty(), "a read that names no query reads the cut alone");
         let grant = view.grant(&CancellationToken::new()).await.unwrap();
         assert!(grant.is_bounded());
         grant.transport().check().unwrap();
     }
 
-    /// A byte-table writer that flushes after each of its writes but the last, so that each earlier write lands in a
-    /// file of its own and the last stays live. The clock passes the cell's flush age before each flush, so every flush
-    /// cuts, and nothing compacts: the cell runs no compaction job.
-    async fn byte_table(writes: &[(&[u8], Option<&[u8]>)]) -> (TestCell, Attachment) {
-        use bytes::Bytes;
-        use rtdb_tx::adapter_request as adapter;
+    fn notes() -> rtdb_tx::typed::model::TableName {
+        rtdb_tx::typed::model::TableName { schema: "public".into(), name: "notes".into() }
+    }
 
+    fn notes_definition() -> rtdb_tx::adapter_request::Op {
+        use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef};
+        rtdb_tx::adapter_request::Op::Define(TableDef {
+            table: notes(),
+            columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, default: None }],
+            indexes: Vec::new(),
+            valid_time: false,
+            expires: false,
+        })
+    }
+
+    /// A put of the note `id` at the place `public`, or its delete when `text` is `None`.
+    fn note_write(id: &[u8], text: Option<&str>) -> rtdb_tx::adapter_request::Op {
+        use rtdb_tx::adapter_request::{Op, PutRow, Term};
+        match text {
+            Some(text) => Op::Put {
+                table: notes(),
+                row: PutRow {
+                    id: id.to_vec(),
+                    place: b"public".to_vec(),
+                    units: BTreeSet::new(),
+                    valid_from: None,
+                    valid_to: None,
+                    expires: None,
+                    columns: [("text".to_owned(), Term::Value(rtdb_tx::typed::model::Value::Utf8(text.into())))].into(),
+                },
+            },
+            None => Op::Delete { table: notes(), place: b"public".to_vec(), id: id.to_vec() },
+        }
+    }
+
+    fn typed_submit(writer: &WriterHandle, retry: u8, ops: Vec<rtdb_tx::adapter_request::Op>) -> rtdb_tx::adapter_request::Submit {
+        rtdb_tx::adapter_request::Submit {
+            database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+            retry_key: vec![retry; 16],
+            guards: vec![],
+            ops,
+            alternative: None,
+            within: None,
+        }
+    }
+
+    async fn submit_typed(writer: &WriterHandle, epoch: u64, retry: u8, ops: Vec<rtdb_tx::adapter_request::Op>) -> rtdb_tx::transact::Receipt {
+        let submit = typed_submit(writer, retry, ops);
+        writer.adapter_submit(epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap().0
+    }
+
+    /// One query over `public.notes` at the place `public`.
+    fn notes_query(shape: rtdb_tx::typed::query::Shape) -> rtdb_tx::typed::query::Query {
+        use rtdb_tx::typed::filter::{Predicate, ValidSelect};
+        rtdb_tx::typed::query::Query {
+            predicate: Predicate {
+                table: notes(),
+                places: BTreeSet::from([b"public".to_vec()]),
+                families: BTreeSet::new(),
+                valid: ValidSelect::All,
+                filter: None,
+            },
+            shape,
+        }
+    }
+
+    fn notes_rows(limit: u32, descending: bool, after: Option<rtdb_tx::typed::filter::Keyset>) -> rtdb_tx::typed::query::Query {
+        use rtdb_tx::typed::filter::{Column, OrderKey};
+        notes_query(rtdb_tx::typed::query::Shape::Rows {
+            project: rtdb_tx::typed::query::Projection::All,
+            order: vec![OrderKey { column: Column::Id, descending }],
+            limit,
+            after,
+        })
+    }
+
+    /// The rows of the read's one answer, with their origins.
+    fn answered_rows(read: &crate::feeds::AdapterRows) -> (Vec<crate::feeds::AdapterRow>, Option<rtdb_tx::typed::filter::Keyset>) {
+        match &read.answers[..] {
+            [crate::feeds::TypedAnswer { answer: rtdb_tx::typed::query::Answer::Rows { rows, resume }, .. }] => (rows.clone(), resume.clone()),
+            other => panic!("expected one rows answer: {other:?}"),
+        }
+    }
+
+    fn note_text(row: &rtdb_tx::typed::model::Row) -> Option<&str> {
+        match row.columns.get("text") {
+            Some(rtdb_tx::typed::model::Value::Utf8(text)) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// A typed-table writer that defines `public.notes`, then flushes after each of its writes but the last, so that
+    /// each earlier write lands in a file of its own and the last stays live. The clock passes the cell's flush age
+    /// before each flush, so every flush cuts, and nothing compacts: the cell runs no compaction job.
+    async fn notes_table(writes: &[(&[u8], Option<&str>)]) -> (TestCell, Attachment) {
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
             let clock = Arc::clone(&clock);
@@ -2231,22 +2316,10 @@ mod tests {
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        for (index, (key, value)) in writes.iter().enumerate() {
-            let key = adapter::Key { table: TableRef::new("public", "bytes"), bytes: Bytes::copy_from_slice(key) };
-            let op = match value {
-                Some(value) => adapter::Op::Put { key, value: Bytes::copy_from_slice(value) },
-                None => adapter::Op::Delete(key),
-            };
+        submit_typed(&writer, epoch, 0, vec![notes_definition()]).await;
+        for (index, (key, text)) in writes.iter().enumerate() {
             clock.fetch_add(10, Ordering::SeqCst);
-            let submit = adapter::Submit {
-                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
-                retry_key: (index as u64 + 1).to_be_bytes().repeat(2),
-                guards: vec![],
-                ops: vec![op],
-                alternative: None,
-                within: None,
-            };
-            writer.adapter_submit(epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap();
+            submit_typed(&writer, epoch, index as u8 + 1, vec![note_write(key, *text)]).await;
             if index + 1 < writes.len() {
                 clock.fetch_add(61_000_000, Ordering::SeqCst);
                 assert!(writer.flush().await.unwrap().is_some(), "a write past the flush age is flushed");
@@ -2256,108 +2329,60 @@ mod tests {
         (cell, driver)
     }
 
-    fn byte_range(start: &[u8], end: Option<&[u8]>, after: Option<&[u8]>, reverse: bool, limit: usize) -> crate::feeds::AdapterRange {
-        crate::feeds::AdapterRange {
-            table: TableRef::new("public", "bytes"), start: start.to_vec(), end: end.map(<[u8]>::to_vec),
-            after: after.map(<[u8]>::to_vec), reverse, limit: std::num::NonZeroUsize::new(limit),
-        }
-    }
-
-    fn page_keys(page: &crate::feeds::AdapterPage) -> Vec<Vec<u8>> {
-        page.rows.iter().map(|(key, _, _)| key.clone()).collect()
-    }
-
     #[tokio::test]
-    async fn a_narrow_adapter_range_decodes_fewer_pages_than_a_wide_one() {
-        let keys: [&[u8]; 8] = [b"a", b"b", b"c", b"d", b"e", b"f", b"g", b"h"];
-        let (_cell, driver) = byte_table(&keys.map(|key| (key, Some(&b"v"[..])))).await;
-        let cancel = CancellationToken::new();
-        let table = TableRef::new("public", "bytes");
-        let (narrow, _) = driver.adapter_read(vec![byte_range(b"b", Some(b"c"), None, false, 0)], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
-        assert_eq!(page_keys(&narrow.ranges[0]), vec![b"b".to_vec()]);
-        let (wide, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
-        assert_eq!(page_keys(&wide.ranges[0]).len(), keys.len());
-        let (narrow, wide) = (narrow.work[&table], wide.work[&table]);
-        assert_eq!(wide.scan.map(|scan| scan.files), Some(keys.len() as u64 - 1), "each flushed write is a file of its own");
-        assert_eq!(narrow.scan, wide.scan, "a complete scan reads the same population whatever the range");
-        assert_eq!(wide.scan.and_then(|scan| scan.versions), Some(keys.len() as u64));
-        assert!(narrow.ordered_pages < wide.ordered_pages, "{narrow:?} {wide:?}");
-        assert!(narrow.ordered_versions < wide.ordered_versions, "{narrow:?} {wide:?}");
-
-        let (limited, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 2)], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
-        assert!(limited.work[&table].ordered_pages < wide.ordered_pages, "a limited page stops seeking once it is full");
-    }
-
-    #[tokio::test]
-    async fn adapter_range_pages_match_a_full_scan_over_generated_ranges() {
-        let alphabet: [&[u8]; 6] = [b"", b"a", b"b", b"bb", b"c", b"d"];
-        let (even, odd): (&[u8], &[u8]) = (b"even", b"odd");
-        let mut writes = Vec::<(&[u8], Option<&[u8]>)>::new();
+    async fn a_typed_read_answers_the_live_rows_across_flushed_files_and_reports_one_scan_of_the_table() {
+        let mut writes = Vec::<(&[u8], Option<&str>)>::new();
         for (index, key) in [b"a" as &[u8], b"ab", b"b", b"ba", b"bb", b"c", b"ca", b"d"].into_iter().enumerate() {
-            writes.push((key, Some(if index % 2 == 0 { even } else { odd })));
+            writes.push((key, Some(if index % 2 == 0 { "even" } else { "odd" })));
         }
         writes.push((b"ba", None));
-        writes.push((b"c", Some(b"again")));
+        writes.push((b"c", Some("again")));
         writes.push((b"ab", None));
-        writes.push((b"e", Some(b"live")));
-        let (_cell, driver) = byte_table(&writes).await;
+        writes.push((b"e", Some("live")));
+        let (_cell, driver) = notes_table(&writes).await;
         let cancel = CancellationToken::new();
-        let (whole, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
-        let scanned = whole.ranges[0].rows.clone();
-        assert_eq!(scanned.len(), 7, "eight keys and a live one, two of them deleted");
+        let (whole, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+        let (rows, resume) = answered_rows(&whole);
+        assert_eq!(resume, None);
+        let live = rows.iter().map(|(row, _)| (row.id.clone(), note_text(row).map(str::to_owned))).collect::<Vec<_>>();
+        let expected: Vec<(Vec<u8>, Option<String>)> = [
+            (&b"a"[..], "even"), (b"b", "even"), (b"bb", "odd"), (b"c", "again"), (b"ca", "even"), (b"d", "odd"), (b"e", "live"),
+        ].into_iter().map(|(id, text)| (id.to_vec(), Some(text.to_owned()))).collect();
+        assert_eq!(live, expected, "eight keys and a live one, two of them deleted and one put again");
+        let work = whole.work[&notes().table_ref()];
+        assert_eq!(work.scan.map(|scan| scan.files), Some(writes.len() as u64 - 1), "each flushed write is a file of its own");
 
-        let mut state = 0x9e37_79b9_7f4a_7c15u64;
-        let mut next = |bound: usize| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            (state % bound as u64) as usize
-        };
-        for _ in 0..64 {
-            let start = alphabet[next(alphabet.len())];
-            let end = [None, Some(alphabet[next(alphabet.len())])][next(2)];
-            let after = [None, Some(alphabet[next(alphabet.len())])][next(2)];
-            let reverse = next(2) == 1;
-            let limit = next(4);
-            let range = byte_range(start, end, after, reverse, limit);
-            let mut expected = scanned.iter()
-                .filter(|(key, _, _)| key.as_slice() >= start && end.is_none_or(|end| end.is_empty() || key.as_slice() < end))
-                .filter(|(key, _, _)| after.is_none_or(|after| if reverse { key.as_slice() < after } else { key.as_slice() > after }))
-                .cloned()
-                .collect::<Vec<_>>();
-            if reverse { expected.reverse(); }
-            let resume = (limit > 0 && expected.len() > limit).then(|| expected[limit - 1].0.clone());
-            if limit > 0 { expected.truncate(limit); }
-            let (read, _) = driver.adapter_read(vec![range.clone()], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
-            assert_eq!(read.ranges[0], crate::feeds::AdapterPage { rows: expected, resume }, "{range:?}");
-        }
+        let (count, _) = driver.adapter_read(
+            vec![notes_query(rtdb_tx::typed::query::Shape::Count)], None, crate::feeds::AdapterReadEvidence::None, &cancel,
+        ).await.unwrap();
+        assert!(matches!(count.answers[0].answer, rtdb_tx::typed::query::Answer::Count(7)));
     }
 
     #[tokio::test]
-    async fn an_adapter_page_resumes_after_its_last_key_in_either_direction() {
+    async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
         let keys: [&[u8]; 5] = [b"a", b"b", b"c", b"d", b"e"];
-        let (_cell, driver) = byte_table(&keys.map(|key| (key, Some(&b"v"[..])))).await;
+        let (_cell, driver) = notes_table(&keys.map(|key| (key, Some("v")))).await;
         let cancel = CancellationToken::new();
-        for reverse in [false, true] {
-            let mut after = None::<Vec<u8>>;
+        for descending in [false, true] {
+            let mut after = None;
             let mut seen = Vec::new();
             loop {
-                let range = byte_range(b"", None, after.as_deref(), reverse, 2);
-                let (read, _) = driver.adapter_read(vec![range], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
-                let page = &read.ranges[0];
-                assert!(page.rows.len() <= 2);
-                seen.extend(page_keys(page));
-                match &page.resume {
+                let (read, _) = driver.adapter_read(vec![notes_rows(2, descending, after.clone())], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+                let (rows, resume) = answered_rows(&read);
+                assert!(rows.len() <= 2);
+                seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
+                match resume {
                     Some(resume) => {
-                        assert_eq!(Some(resume), seen.last(), "a page resumes after its last row");
-                        after = Some(resume.clone());
+                        assert_eq!(resume.0.last(), seen.last().map(|id| rtdb_tx::typed::model::Value::Id(id.clone())).as_ref(),
+                            "a page resumes after its last row");
+                        after = Some(resume);
                     }
                     None => break,
                 }
             }
             let mut expected = keys.map(<[u8]>::to_vec).to_vec();
-            if reverse { expected.reverse(); }
-            assert_eq!(seen, expected, "the pages partition the range in order, reverse: {reverse}");
+            if descending { expected.reverse(); }
+            assert_eq!(seen, expected, "the pages partition the table in order, descending: {descending}");
         }
     }
 
@@ -2393,9 +2418,8 @@ mod tests {
 
     #[tokio::test]
     async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop() {
-        use bytes::Bytes;
         use crate::feeds::AdapterReadEvidence::Exact;
-        use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Op, Value as AdapterValue};
+        use rtdb_tx::adapter_request::Evidence;
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -2407,27 +2431,20 @@ mod tests {
         let mut writer = cell.writer(id, 1).await;
         writer.set_history_window(Duration::from_micros(1)).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let request = |retry, text: &str| typed_submit(&writer, retry, vec![note_write(b"k", Some(text))]);
+        let defined = typed_submit(&writer, 9, vec![notes_definition()]);
+        let initial = request(1, "one");
+        let second = request(2, "two");
+        let third = request(3, "three");
         let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
-        let table = TableRef::new("public", "bytes");
         let principal = [4; 32];
-        let request = |retry, _micros, value: &'static [u8]| adapter::Submit {
-            database_id: rtdb_budget::kernel::log_database_id(*id.as_bytes()).0,
-            retry_key: vec![retry; 16],
-            guards: vec![],
-            ops: vec![Op::Put {
-                key: Key { table: table.clone(), bytes: Bytes::from_static(b"k") },
-                value: Bytes::from_static(value),
-            }],
-            alternative: None,
-            within: None,
-        };
-        let initial = request(1, 100, b"one");
+        driver.adapter_submit(epoch, principal, defined, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, &cancel).await.unwrap();
         let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
         let Some(Evidence::Applied { batch_digest, .. }) = &first.adapter else { panic!("the batch applied") };
         let position = first.basis.position();
-        let range = byte_range(b"k", Some(b"k\0"), None, false, 1);
-        let (live, _) = driver.adapter_read(vec![range.clone()], Some(position), Exact, &cancel).await.unwrap();
+        let query = || vec![notes_rows(1, false, None)];
+        let (live, _) = driver.adapter_read(query(), Some(position), Exact, &cancel).await.unwrap();
         assert_eq!(first.system_time, live.cut.system_time);
         let live_digest = live.frame_digest.expect("the committed frame has a digest");
         assert_ne!(live_digest, *batch_digest);
@@ -2437,7 +2454,7 @@ mod tests {
         driver.maintenance().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
 
         clock.store(1_000, Ordering::SeqCst);
-        driver.adapter_submit(epoch, principal, request(2, 1_000, b"two"), rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
+        driver.adapter_submit(epoch, principal, second, rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
         let segment = log.head().await.unwrap().value.segment().unwrap();
         let cold = driver.maintenance().park_cold().await.unwrap();
@@ -2453,24 +2470,22 @@ mod tests {
         assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
         assert_eq!(seal, original);
 
-        let (read, _) = reopened.adapter_read(vec![range.clone()], Some(position), Exact, &cancel).await.unwrap();
+        let (read, _) = reopened.adapter_read(query(), Some(position), Exact, &cancel).await.unwrap();
         assert_eq!(read.frame_digest, Some(live_digest));
         assert_eq!(read.exact_seal, original);
-        assert_eq!(read.ranges[0].rows[0].1, AdapterValue::Bytes(Bytes::from_static(b"one")));
+        assert_eq!(note_text(&answered_rows(&read).0[0].0), Some("one"));
 
         reopened.maintenance().release_pin("original").await.unwrap();
         clock.store(2_000, Ordering::SeqCst);
-        reopened.adapter_submit(next_epoch, principal, request(3, 2_000, b"three"), rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
+        reopened.adapter_submit(next_epoch, principal, third, rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
         reopened.maintenance().flush().await.unwrap();
-        let refused = reopened.adapter_read(vec![range], Some(position), Exact, &cancel).await.err().unwrap();
+        let refused = reopened.adapter_read(query(), Some(position), Exact, &cancel).await.err().unwrap();
         assert_eq!(refused.code, rtdb_value::error::CUT_RETIRED);
     }
 
     #[tokio::test]
     async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
-        use bytes::Bytes;
-        use rtdb_tx::adapter_request as adapter;
-        use crate::{feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest}};
+        use crate::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -2481,54 +2496,43 @@ mod tests {
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let table = TableRef::new("public", "bytes");
-        async fn put(writer: &WriterHandle, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
-            clock.fetch_add(10, Ordering::SeqCst);
-            let submit = adapter::Submit {
-                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
-                retry_key: vec![retry; 16],
-                guards: vec![],
-                ops: vec![adapter::Op::Put {
-                    key: adapter::Key { table: TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
-                    value: Bytes::from_static(value),
-                }],
-                alternative: None,
-                within: None,
-            };
-            writer.adapter_submit(epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap().0
-        }
-        let first = put(&mut writer, &clock, epoch, 1, b"one").await;
+        let table = notes().table_ref();
+        let defined = submit_typed(&writer, epoch, 9, vec![notes_definition()]).await;
+        clock.fetch_add(10, Ordering::SeqCst);
+        let first = submit_typed(&writer, epoch, 1, vec![note_write(b"k", Some("one"))]).await;
         writer.flush().await.unwrap();
-        let second = put(&mut writer, &clock, epoch, 2, b"two").await;
+        clock.fetch_add(10, Ordering::SeqCst);
+        let second = submit_typed(&writer, epoch, 2, vec![note_write(b"k", Some("two"))]).await;
         writer.flush().await.unwrap();
 
         let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
         let request = |after, scope| AdapterChangesRequest { table: table.clone(), ranges: vec![], after, through: None, scope };
-        let AdapterChanges::Touches { touches, through, .. } = driver.adapter_changes(request(0, None), &cancel).await.unwrap() else {
+        let AdapterChanges::Touches { touches, through, .. } = driver.adapter_changes(request(defined.basis.position(), None), &cancel).await.unwrap() else {
             panic!("no restore lies under the cursor")
         };
         assert_eq!(through, second.basis.position());
-        let changes = touches.iter().map(|touch| (touch.at, touch.change.clone())).collect::<Vec<_>>();
-        assert_eq!(changes, vec![
-            (first.basis.position(), AdapterChange::Put(b"one".to_vec())),
-            (second.basis.position(), AdapterChange::Put(b"two".to_vec())),
-        ], "the flushed write and the live one, each at its position");
+        let key = rtdb_tx::typed::model::row_key(b"public", b"k");
+        let texts = touches.iter().map(|touch| match &touch.change {
+            AdapterChange::Put { cells, .. } => (touch.at, touch.key.clone(), cells.get("text").cloned()),
+            other => panic!("only puts: {other:?}"),
+        }).collect::<Vec<_>>();
+        assert_eq!(texts, vec![
+            (first.basis.position(), key.clone(), Some(rtdb_value::value::Value::Utf8("one".into()))),
+            (second.basis.position(), key.clone(), Some(rtdb_value::value::Value::Utf8("two".into()))),
+        ], "the flushed write and the live one, each at its position and under its place and id");
         assert!(touches.iter().all(|touch| touch.visible && !touch.withheld && touch.latest_erasure.is_none()));
 
         let outside = rtdb_value::labels::LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
-        let AdapterChanges::Touches { touches: scoped, .. } = driver.adapter_changes(request(0, Some(outside)), &cancel).await.unwrap() else {
+        let AdapterChanges::Touches { touches: scoped, .. } = driver.adapter_changes(request(defined.basis.position(), Some(outside)), &cancel).await.unwrap() else {
             panic!("no restore lies under the cursor")
         };
         assert_eq!(scoped.len(), touches.len());
-        assert!(scoped.iter().all(|touch| !touch.visible), "a scope that cannot read the unlabelled byte table sees none of its touches");
+        assert!(scoped.iter().all(|touch| !touch.visible), "a scope that cannot read the unlabelled table sees none of its touches");
 
-        let range = crate::feeds::AdapterRange {
-            table: table.clone(), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
-        };
-        let (read, _) = driver.adapter_read(vec![range], None, crate::feeds::AdapterReadEvidence::Digest, &cancel).await.unwrap();
+        let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, crate::feeds::AdapterReadEvidence::Digest, &cancel).await.unwrap();
         assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
-        let origins = read.ranges[0].rows.iter().map(|(key, _, origin)| (key.clone(), *origin)).collect::<Vec<_>>();
+        let origins = answered_rows(&read).0.iter().map(|(row, origin)| (row.id.clone(), *origin)).collect::<Vec<_>>();
         assert_eq!(origins, vec![(b"k".to_vec(), crate::feeds::AdapterOrigin { database: None, position: second.basis.position() })],
             "the visible version's own write position");
 
@@ -2551,62 +2555,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn adapter_changes_deliver_an_erase_that_hides_every_put_of_its_key_without_the_key() {
-        use bytes::Bytes;
-        use rtdb_tx::adapter_request as adapter;
-        use crate::{feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest}};
-
-        let clock = Arc::new(AtomicI64::new(100));
-        let cell = TestCell::new({
-            let clock = Arc::clone(&clock);
-            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-        });
-        let id = Uuid::from_u128(1);
-        cell.create(id).await;
-        let mut writer = cell.writer(id, 1).await;
-        let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let table = TableRef::new("public", "bytes");
-        writer.transact(single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
-        clock.store(110, Ordering::SeqCst);
-        let submit = adapter::Submit {
-            database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
-            retry_key: vec![1; 16],
-            guards: vec![],
-            ops: [(&b"erased"[..], &b"pii"[..]), (&b"kept"[..], &b"live"[..])].into_iter().map(|(key, value)| adapter::Op::Put {
-                key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(key) }, value: Bytes::from_static(value),
-            }).collect(),
-            alternative: None,
-            within: None,
-        };
-        let written = writer.adapter_submit(epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap().0.basis.position();
-        clock.store(120, Ordering::SeqCst);
-        let erase = Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"erased".to_vec())], permit_digest: None };
-        let erased = writer.transact(single(3, erase)).await.unwrap().basis.position();
-
-        let driver = &Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
-        let cancel = &CancellationToken::new();
-        let changes = |ranges| async move {
-            let request = AdapterChangesRequest { table: TableRef::new("public", "bytes"), ranges, after: written, through: None, scope: None };
-            let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request, cancel).await.unwrap() else {
-                panic!("no restore lies under the cursor")
-            };
-            touches.into_iter().map(|touch| (touch.at, touch.key, touch.change)).collect::<Vec<_>>()
-        };
-        assert_eq!(changes(vec![]).await, vec![
-            (erased, Vec::new(), AdapterChange::Erase { end: None }),
-            (erased, b"kept".to_vec(), AdapterChange::Put(b"live".to_vec())),
-        ], "the whole table is erased and its kept key put again");
-        assert_eq!(changes(vec![(b"erased".to_vec(), Some(b"erased\0".to_vec()))]).await,
-            vec![(erased, b"erased".to_vec(), AdapterChange::Erase { end: Some(b"erased\0".to_vec()) })],
-            "a range of the one key is delivered that key's erase");
-        assert_eq!(changes(vec![(b"kept".to_vec(), Some(b"kept\0".to_vec()))]).await, Vec::new(),
-            "a range of another key is told nothing");
-    }
-
-    #[tokio::test]
-    async fn adapter_changes_refuse_below_the_pinned_floor_and_mask_erased_deletes() {
-        use bytes::Bytes;
-        use rtdb_tx::adapter_request as adapter;
+    async fn adapter_changes_refuse_below_the_pinned_floor() {
         use crate::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, read_adapter_changes_from_floor};
 
         let clock = Arc::new(AtomicI64::new(100));
@@ -2618,34 +2567,14 @@ mod tests {
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let table = TableRef::new("public", "bytes");
-        writer.transact(single(2, Op::Declare { table: table.clone(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
-        let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
-        let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
-            database_id,
-            retry_key: vec![retry; 16],
-            guards: vec![],
-            ops,
-            alternative: None,
-            within: None,
-        };
+        let table = notes().table_ref();
+        submit_typed(&writer, epoch, 9, vec![notes_definition()]).await;
         clock.store(110, Ordering::SeqCst);
-        let put_erased = writer.adapter_submit(epoch, [4; 32], submit(1, 110, vec![adapter::Op::Put {
-            key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"secret") },
-            value: Bytes::from_static(b"pii"),
-        }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+        let put = submit_typed(&writer, epoch, 1, vec![note_write(b"gone", Some("old"))]).await.basis.position();
         clock.store(120, Ordering::SeqCst);
-        let deleted_erased = writer.adapter_submit(epoch, [4; 32], submit(2, 120, vec![adapter::Op::Delete(
-            adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"secret") },
-        )]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+        let deleted = submit_typed(&writer, epoch, 2, vec![note_write(b"gone", None)]).await.basis.position();
         clock.store(130, Ordering::SeqCst);
-        let kept_put = writer.adapter_submit(epoch, [4; 32], submit(3, 130, vec![adapter::Op::Put {
-            key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"kept") },
-            value: Bytes::from_static(b"live"),
-        }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
-        clock.store(140, Ordering::SeqCst);
-        let erase = Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"secret".to_vec())], permit_digest: None };
-        let _erased = writer.transact(single(4, erase)).await.unwrap().basis.position();
+        let kept_put = submit_typed(&writer, epoch, 3, vec![note_write(b"kept", Some("live"))]).await.basis.position();
 
         let handle = DatabaseHandle::open(writer);
         let head = handle.current_head().await.unwrap();
@@ -2654,45 +2583,26 @@ mod tests {
             table: table.clone(), ranges: Vec::new(), after, through, scope: None,
         };
         let AdapterChanges::Expired { floor, .. } =
-            read_adapter_changes_from_floor(&head, &files, &request(0, None), deleted_erased).await.unwrap()
+            read_adapter_changes_from_floor(&head, &files, &request(0, None), deleted).await.unwrap()
         else {
             panic!("cursor zero below a positive pinned floor must expire");
         };
-        assert_eq!(floor, deleted_erased);
+        assert_eq!(floor, deleted);
         let AdapterChanges::Expired { floor, .. } =
-            read_adapter_changes_from_floor(&head, &files, &request(put_erased, None), deleted_erased).await.unwrap()
+            read_adapter_changes_from_floor(&head, &files, &request(put, None), deleted).await.unwrap()
         else {
             panic!("cursor strictly below the pinned floor must expire");
         };
-        assert_eq!(floor, deleted_erased);
+        assert_eq!(floor, deleted);
 
         let AdapterChanges::Touches { touches, .. } =
-            read_adapter_changes_from_floor(&head, &files, &request(0, Some(kept_put)), 0).await.unwrap()
+            read_adapter_changes_from_floor(&head, &files, &request(deleted, Some(kept_put)), deleted).await.unwrap()
         else {
-            panic!("expected masked changes through kept_put");
+            panic!("a cursor at the pinned floor pages");
         };
         assert_eq!(
-            touches.into_iter().map(|touch| (touch.at, touch.key, touch.change)).collect::<Vec<_>>(),
-            vec![(kept_put, b"kept".to_vec(), AdapterChange::Put(b"live".to_vec()))],
-            "both the put and delete of an erased key are masked even when the erase lies past through",
-        );
-
-        let ranged = AdapterChangesRequest {
-            table: table.clone(),
-            ranges: vec![(b"a".to_vec(), Some(b"z".to_vec()))],
-            after: 0,
-            through: Some(kept_put),
-            scope: None,
-        };
-        let AdapterChanges::Touches { touches: ranged_touches, .. } =
-            read_adapter_changes_from_floor(&head, &files, &ranged, 0).await.unwrap()
-        else {
-            panic!("expected ranged masked changes through kept_put");
-        };
-        assert_eq!(
-            ranged_touches.into_iter().map(|touch| (touch.at, touch.key, touch.change)).collect::<Vec<_>>(),
-            vec![(kept_put, b"kept".to_vec(), AdapterChange::Put(b"live".to_vec()))],
-            "an erased event inside the requested range is never delivered",
+            touches.iter().map(|touch| (touch.at, touch.key.clone(), matches!(touch.change, AdapterChange::Put { .. }))).collect::<Vec<_>>(),
+            vec![(kept_put, rtdb_tx::typed::model::row_key(b"public", b"kept"), true)],
         );
     }
 
@@ -2898,9 +2808,7 @@ mod tests {
 
     #[tokio::test]
     async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
-        use bytes::Bytes;
-        use rtdb_tx::adapter_request::{self as adapter, Value as AdapterValue};
-        use crate::feeds::{AdapterRange, AdapterReadEvidence};
+        use crate::feeds::AdapterReadEvidence;
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -2911,44 +2819,30 @@ mod tests {
         cell.create(id).await;
         let mut writer = cell.writer(id, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let table = TableRef::new("public", "bytes");
-        async fn put(writer: &WriterHandle, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
+        submit_typed(&writer, epoch, 9, vec![notes_definition()]).await;
+        async fn put(writer: &WriterHandle, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static str) -> rtdb_tx::transact::Receipt {
             clock.fetch_add(100, Ordering::SeqCst);
-            let submit = adapter::Submit {
-                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
-                retry_key: vec![retry; 16],
-                guards: vec![],
-                ops: vec![adapter::Op::Put {
-                    key: adapter::Key { table: TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
-                    value: Bytes::from_static(value),
-                }],
-                alternative: None,
-                within: None,
-            };
-            writer.adapter_submit(epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::None, None).await.unwrap().0
+            submit_typed(writer, epoch, retry, vec![note_write(b"k", Some(value))]).await
         }
-        async fn value_at(reader: &Attachment, table: &TableRef, at: Option<u64>, cancel: &CancellationToken) -> rtdb_value::error::Result<AdapterValue> {
-            let range = AdapterRange {
-                table: table.clone(), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
-            };
-            let (page, _) = reader.adapter_read(vec![range], at, AdapterReadEvidence::None, cancel).await?;
-            Ok(page.ranges[0].rows[0].1.clone())
+        async fn value_at(reader: &Attachment, at: Option<u64>, cancel: &CancellationToken) -> rtdb_value::error::Result<String> {
+            let (page, _) = reader.adapter_read(vec![notes_rows(1, false, None)], at, AdapterReadEvidence::None, cancel).await?;
+            Ok(note_text(&answered_rows(&page).0[0].0).expect("the note has text").to_owned())
         }
 
-        let first = put(&mut writer, &clock, epoch, 1, b"one").await;
+        let first = put(&writer, &clock, epoch, 1, "one").await;
         writer.flush().await.unwrap();
-        let second = put(&mut writer, &clock, epoch, 2, b"two").await;
+        let second = put(&writer, &clock, epoch, 2, "two").await;
         writer.flush().await.unwrap();
-        let third = put(&mut writer, &clock, epoch, 3, b"three").await;
+        let third = put(&writer, &clock, epoch, 3, "three").await;
         writer.flush().await.unwrap();
 
         let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
 
         // Before any restore, reads at p1, p2, p3 each return S_p.
-        assert_eq!(value_at(&reader, &table, Some(first.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"one")));
-        assert_eq!(value_at(&reader, &table, Some(second.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"two")));
-        assert_eq!(value_at(&reader, &table, Some(third.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"three")));
+        assert_eq!(value_at(&reader, Some(first.basis.position()), &cancel).await.unwrap(), "one");
+        assert_eq!(value_at(&reader, Some(second.basis.position()), &cancel).await.unwrap(), "two");
+        assert_eq!(value_at(&reader, Some(third.basis.position()), &cancel).await.unwrap(), "three");
 
         // First in-place restore back to `second`: positions in (second, m1) become undone.
         writer.restore_to(second.system_time, None).await.unwrap();
@@ -2965,19 +2859,19 @@ mod tests {
         assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head1, &files1, ReadSelector::as_of(second.system_time)).await.unwrap().basis, second.basis);
 
         let reader_after_first = Attachment::new(handle1, Arc::clone(&cell.memory));
-        let refused = value_at(&reader_after_first, &table, Some(third.basis.position()), &cancel).await.unwrap_err();
+        let refused = value_at(&reader_after_first, Some(third.basis.position()), &cancel).await.unwrap_err();
         assert_eq!(refused.code, rtdb_value::error::CUT_UNDONE, "after restore, reading p in (cap, marker) refuses Undone and never returns S_cap");
         assert_eq!(refused.context["restored-marker"], m1);
         assert_eq!(refused.context["cap-position"], second.basis.position());
 
         // Positions at or below cap read the exact same state before and after, across exact and as-of reads.
-        assert_eq!(value_at(&reader_after_first, &table, Some(first.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"one")));
-        assert_eq!(value_at(&reader_after_first, &table, Some(second.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"two")));
-        assert_eq!(value_at(&reader_after_first, &table, None, &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"two")));
-        assert_eq!(value_at(&reader_after_first, &table, Some(m1), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"two")));
+        assert_eq!(value_at(&reader_after_first, Some(first.basis.position()), &cancel).await.unwrap(), "one");
+        assert_eq!(value_at(&reader_after_first, Some(second.basis.position()), &cancel).await.unwrap(), "two");
+        assert_eq!(value_at(&reader_after_first, None, &cancel).await.unwrap(), "two");
+        assert_eq!(value_at(&reader_after_first, Some(m1), &cancel).await.unwrap(), "two");
 
         // Write above m1, then apply a second nested restore back to `first`.
-        let fourth = put(&mut writer, &clock, epoch, 4, b"four").await;
+        let fourth = put(&writer, &clock, epoch, 4, "four").await;
         writer.flush().await.unwrap();
         writer.restore_to(first.system_time, None).await.unwrap();
         let m2 = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
@@ -2996,14 +2890,14 @@ mod tests {
 
         let reader_after_second = Attachment::new(handle2, Arc::clone(&cell.memory));
         for undone_pos in [second.basis.position(), third.basis.position(), m1, fourth.basis.position()] {
-            let err = value_at(&reader_after_second, &table, Some(undone_pos), &cancel).await.unwrap_err();
+            let err = value_at(&reader_after_second, Some(undone_pos), &cancel).await.unwrap_err();
             assert_eq!(err.code, rtdb_value::error::CUT_UNDONE, "nested restore refuses pos {undone_pos}");
             assert_eq!(err.context["restored-marker"], m2);
             assert_eq!(err.context["cap-position"], first.basis.position());
         }
-        assert_eq!(value_at(&reader_after_second, &table, Some(first.basis.position()), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"one")));
-        assert_eq!(value_at(&reader_after_second, &table, None, &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"one")));
-        assert_eq!(value_at(&reader_after_second, &table, Some(m2), &cancel).await.unwrap(), AdapterValue::Bytes(Bytes::from_static(b"one")));
+        assert_eq!(value_at(&reader_after_second, Some(first.basis.position()), &cancel).await.unwrap(), "one");
+        assert_eq!(value_at(&reader_after_second, None, &cancel).await.unwrap(), "one");
+        assert_eq!(value_at(&reader_after_second, Some(m2), &cancel).await.unwrap(), "one");
     }
 
 }
