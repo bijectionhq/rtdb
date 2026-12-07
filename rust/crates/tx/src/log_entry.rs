@@ -446,6 +446,33 @@ mod tests {
 
     use super::*;
 
+    /// `decode_copied` inverts `copied_frame` (SHARD-v1 §8 step 2, a stage-2 copied adopted tail): a bare record, a
+    /// beacon, and an entry of sections (a transaction's `TxBatch`, a history window) each come back with their version.
+    /// A frame is either a record or a sections entry, whose record is the `Beacon`.
+    #[test]
+    fn a_copied_adopted_frame_round_trips_its_version_record_and_sections() {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+        let entry = |section: rtdb_format::schema::Framed| HistoryEntry::new(vec![section]).unwrap();
+        let frames = [
+            (Version(1), Record::Beacon, HistoryEntry::default()),
+            (Version(7), Record::Shard(ShardRecord::Place {
+                places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 3,
+            }), HistoryEntry::default()),
+            (Version(9), Record::Shard(ShardRecord::Apply { slot: 5, share: vec![1, 2, 3] }), HistoryEntry::default()),
+            (Version(u64::MAX), Record::Beacon, entry(rtdb_format::schema::Framed::encode(
+                &rtdb_fold_persisted::sections::TxBatch { payload: vec![9, 8, 7], objects: Vec::new() },
+            ).unwrap().into_untyped())),
+            (Version(12), Record::Beacon, entry(rtdb_format::schema::Framed::encode(
+                &rtdb_fold_persisted::sections::HistoryWindow { micros: 1 },
+            ).unwrap().into_untyped())),
+        ];
+        for (version, record, sections) in frames {
+            let bytes = copied_frame(version, &record, &sections).unwrap();
+            assert_eq!(decode_copied(&bytes).unwrap(), (version, record, sections));
+        }
+        assert!(decode_copied(&[0; 7]).is_err(), "a copied frame shorter than its version is refused");
+    }
+
     #[test]
     fn created_genesis_refuses_a_body_or_a_mismatched_epoch() {
         let database = uuid::Uuid::from_u128(1);
