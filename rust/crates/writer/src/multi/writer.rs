@@ -12,7 +12,7 @@ use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
-use rtdb_store::directory::{Cell, Db, Registers};
+use rtdb_store::directory::{Cell, Db, RegisterObjects};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
@@ -596,7 +596,7 @@ pub(super) struct Append {
 
 pub(super) struct Authority {
     db_log: SegmentLog,
-    row_deadline_registers: Option<Registers>,
+    row_deadline_store: Option<RegisterObjects>,
     census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
@@ -2097,7 +2097,7 @@ impl WriteView<'_> {
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
-            row_deadline_registers: self.database.options.domain_storage.directory_registers().cloned(),
+            row_deadline_store: self.database.options.domain_storage.row_deadline_store().cloned(),
             census_fence_reader: self.database.options.domain_storage.census_fence_reader().cloned(),
             memory: Arc::clone(&self.database.options.memory),
             obligation_sink: self.database.options.obligation_sink.clone(),

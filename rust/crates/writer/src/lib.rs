@@ -10,7 +10,7 @@ pub use multi::BindSourceRequest;
 
 pub use domain::{
     CensusFenceReader, Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, JobPacing,
-    WorkerDirectory,
+    TerminalRetentionReader, WorkerDirectory,
 };
 pub use multi::{
     Drained, EquivocationReport, Narrowing, SeatGrant, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiOptions, Parked, PlannedPublisher, Role, WriterHandle, WriterStatus,

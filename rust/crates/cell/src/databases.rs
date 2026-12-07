@@ -65,16 +65,30 @@ pub fn writer_databases(
     Arc::new(DomainDatabases { storage, workers })
 }
 
-/// Installs the pool's commit obligations and directory registers in a writer's storage.
+struct CellTerminalRetentionReader {
+    registers: Registers,
+    cell: Cell,
+}
+
+#[async_trait::async_trait]
+impl rtdb_writer::TerminalRetentionReader for CellTerminalRetentionReader {
+    async fn retains_terminal_root(&self, database: uuid::Uuid, through: u64) -> Result<bool> {
+        Ok(self.registers.shared().terminals().terminal(&self.cell, rtdb_store::directory::Db(database)).await?
+            .is_some_and(|kept| kept.value.retain_until.is_some()
+                && kept.value.record.replay().is_some_and(|decision| decision.expected.position == through)))
+    }
+}
+
+/// Installs the pool's commit obligations, row-deadline object store, and control-plane readers in a writer's storage.
 pub fn writer_storage(
     storage: DomainStorage, registers: &Registers, cell: Cell, pool: &Pool, node: &rtdb_store::directory::NodeId,
 ) -> DomainStorage {
     let obligations = crate::timers::TimerSink::new(registers.clone(), pool.clone(), node.as_str());
     storage.with_obligation_sink(obligations)
         .with_masking_marks(registers.shared().clone())
-        .with_directory_registers(registers.shared().clone())
+        .with_row_deadline_store(registers.shared().objects().clone())
         .with_census_fence_reader(Arc::new(registers.control_records()))
-        .with_terminal_cell(cell)
+        .with_terminal_retention_reader(Arc::new(CellTerminalRetentionReader { registers: registers.clone(), cell }))
         .with_reclaim_registers(registers.shared().clone())
 }
 

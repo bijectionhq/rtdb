@@ -49,10 +49,10 @@ async fn a_call_bound_to_a_writer_epoch_is_suspended_while_suspended_and_gone_on
 }
 
 #[test]
-fn a_scoped_read_checks_suspension_but_skips_the_head_until_its_lease_expires() {
+fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_until_its_lease_expires() {
     use std::sync::atomic::Ordering::Relaxed;
     use std::time::Duration;
-    use rtdb_store::directory::Registers;
+    use rtdb_store::directory::RegisterObjects;
 
     let det = rtdb_effects::deterministic::DeterministicEffects::new(
         rtdb_effects::deterministic::Seed(0),
@@ -62,7 +62,7 @@ fn a_scoped_read_checks_suspension_but_skips_the_head_until_its_lease_expires() 
     det.block_on(async move {
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let logs = cell.logs.with_storage(cell.storage.clone().with_directory_registers(Registers::new(cell.marks.clone())));
+        let logs = cell.logs.with_storage(cell.storage.clone().with_row_deadline_store(RegisterObjects::new(cell.marks.clone())));
         let mut writer = logs.writer(DATABASE, 1).await.unwrap();
         let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
         let heads = super::seated::count_scope_heads(&mut writer);
@@ -74,14 +74,25 @@ fn a_scoped_read_checks_suspension_but_skips_the_head_until_its_lease_expires() 
         writer.require_scope(epoch.0).await.unwrap();
         writer.require_scope(epoch.0).await.unwrap();
         assert_eq!(heads.load(Relaxed), before);
-        assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions + 2);
+        assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
 
         let quiet_ms = writer.db_log.quiet_micros() / 1_000;
         let rate_drift_ms = (quiet_ms * 2 * logkeeper_contract::WITNESS_DRIFT_PPM).div_ceil(1_000_000);
         monotonic.sleep(Duration::from_millis(quiet_ms - rate_drift_ms - 1)).await;
         writer.require_scope(epoch.0).await.unwrap();
         assert_eq!(heads.load(Relaxed), before + 1);
-        assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions + 3);
+        assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
+
+        writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
+            scope: rtdb_store::directory::registers::suspension::ScopeRef {
+                database_id: rtdb_store::directory::Db(DATABASE),
+                writer_epoch: epoch.0,
+            },
+            fence: None,
+            retired_through: 0,
+        });
+        assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code, SUSPENDED);
+        assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
     });
 }
 

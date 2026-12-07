@@ -851,7 +851,7 @@ mod writer_scope {
         cell.create(DATABASE).await;
         let logs = cell.logs().with_storage(
             cell.storage().clone()
-                .with_directory_registers(registers.shared().clone())
+                .with_row_deadline_store(registers.shared().objects().clone())
                 .with_census_fence_reader(Arc::new(registers.control_records())),
         );
         let writer = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(logs.writer(DATABASE, 1).await.unwrap()), Arc::clone(&cell.memory)));
@@ -928,7 +928,7 @@ mod writer_scope {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
-        let (running, epoch, _) = start(delay.clone(), &cell, &registers).await;
+        let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
         let pending = tokio::spawn(async move {
             scoped_exchange(&mut client, epoch, "rtdb.data.v1.read", read()).await
@@ -948,6 +948,7 @@ mod writer_scope {
             successor_epoch, retired_through: epoch,
         };
         assert!(matches!(registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
+        writer.maintenance().admit_writes(SuspensionRecord::admission(Some(&resumed))).await.unwrap();
         delay.release.notify_one();
         let reply = read_outcome(pending.await.unwrap());
         let read_reply::Outcome::Refusal(refused) = reply else { panic!("a retired epoch must never serve a page: {reply:?}") };
@@ -989,6 +990,7 @@ mod writer_scope {
                 successor_epoch, retired_through: epoch,
             };
             assert!(matches!(registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
+            writer.maintenance().admit_writes(SuspensionRecord::admission(Some(&resumed))).await.unwrap();
             delay.release.notify_one();
             let reply = read_outcome(pending.await.unwrap());
             let read_reply::Outcome::Refusal(refused) = reply else { panic!("a successor fenced the read's epoch: {reply:?}") };
@@ -1045,6 +1047,7 @@ mod writer_scope {
             scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16], retired_through: 0,
         };
         assert!(matches!(registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &suspending).await.unwrap(), PutOutcome::Applied(_)));
+        writer.maintenance().admit_writes(SuspensionRecord::admission(Some(&suspending))).await.unwrap();
         delay.release.notify_one();
         let reply = read_outcome(pending.await.unwrap());
         assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));

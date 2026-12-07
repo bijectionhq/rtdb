@@ -1085,7 +1085,7 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let registers = Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()));
-    writer.options.domain_storage = writer.options.domain_storage.clone().with_directory_registers(registers.clone());
+    writer.options.domain_storage = writer.options.domain_storage.clone().with_row_deadline_store(registers.objects().clone());
     let invitations = Arc::new(Invitations::default());
     writer.options.obligation_sink = Some(invitations.clone());
 
@@ -1165,7 +1165,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let registers = Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()));
-    writer.options.domain_storage = writer.options.domain_storage.clone().with_directory_registers(registers.clone());
+    writer.options.domain_storage = writer.options.domain_storage.clone().with_row_deadline_store(registers.objects().clone());
     let sink = Arc::new(RecordingSink::default());
     writer.options.obligation_sink = Some(sink.clone());
 

@@ -8,7 +8,7 @@ use rtdb_log::segment_log::{FindTxError, ScanError, segment_log_error};
 use rtdb_fold_core::erasure::EraseInflight;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::ObjectStore;
-use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
+use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
@@ -55,19 +55,13 @@ impl ErasureView<'_> {
         let current_position = cut.basis.position();
         let current_time = (current_position > 0).then_some(cut.system_time.0);
         let db_bytes = self.database.options.database.into_bytes();
-        let (head_version, placement, suspension_record) = match self.database.db_log.seat() {
+        let (head_version, placement) = match self.database.db_log.seat() {
             Some(seat) => {
                 let head_version = seat.log.head().await.map_or(seat.epoch.0, |head| head.version.0);
-                let cell = Cell::new(seat.log.db.cell.as_str());
                 let pool = seat.log.db.pool.as_str().to_owned();
-                let record = match self.database.options.domain_storage.directory_registers() {
-                    Some(registers) => registers.suspensions().suspension(&cell, Db(self.database.options.database)).await?
-                        .map(|record| record.value),
-                    None => None,
-                };
-                (head_version, Some((pool, seat.log.db.cell.as_str().to_owned())), record)
+                (head_version, Some((pool, seat.log.db.cell.as_str().to_owned())))
             }
-            None => (0, None, None),
+            None => (0, None),
         };
         let attach_placement = |mut error: Anomaly| {
             if let Some((pool, cell)) = &placement {
@@ -75,42 +69,27 @@ impl ErasureView<'_> {
             }
             error
         };
-        let held = match &suspension_record {
-            Some(SuspensionRecord::Suspending { scope, .. }) => {
+        match self.database.admission() {
+            WriterAdmission::Suspended { scope, fence: None, .. } => {
                 return Err(if expected.is_none() {
                     attach_placement(Anomaly::suspended(db_bytes, scope.writer_epoch, None))
                 } else {
                     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/suspension-busy", "A suspension is deciding; retry")
                 });
             }
-            Some(record @ SuspensionRecord::Suspended { suspension, .. }) => {
+            WriterAdmission::Suspended { scope, fence: Some(fence), .. } => {
                 if expected.is_none() {
                     return Err(attach_placement(Anomaly::suspended(
-                        db_bytes, suspension.scope.writer_epoch, Some((suspension.fence.position, suspension.fence.time_micros)),
+                        db_bytes, scope.writer_epoch, Some((fence.position, fence.time_micros)),
                     )));
                 }
-                record.active_suspension_identity(Db(self.database.options.database))
             }
-            Some(SuspensionRecord::Resuming { .. } | SuspensionRecord::Resumed { .. }) => None,
-            None => match self.database.admission() {
-                WriterAdmission::Suspended { scope, fence, .. } => {
-                    if expected.is_none() {
-                        return Err(attach_placement(Anomaly::suspended(
-                            db_bytes, scope.writer_epoch, fence.map(|fence| (fence.position, fence.time_micros)),
-                        )));
-                    }
-                    None
-                }
-                WriterAdmission::Serving { .. } => None,
-            },
-        };
+            WriterAdmission::Serving { .. } => {}
+        }
         if let Some(expected) = expected
             && (expected.position != current_position || expected.time_micros != current_time)
         {
-            let held = held.as_ref().zip(placement.as_ref()).map(|(held, (pool, cell))| {
-                (held.scope.writer_epoch, held.retry_key.as_slice(), pool.as_str(), cell.as_str())
-            });
-            return Err(Anomaly::head_moved(db_bytes, current_position, current_time, head_version, held));
+            return Err(Anomaly::head_moved(db_bytes, current_position, current_time, head_version, None));
         }
         Ok(())
     }

@@ -55,7 +55,7 @@ impl Authority {
         });
         let Some((edits, at, plain_commit)) = decisions.next().transpose().map_err(AttemptError::BeforeAppend)? else { return Ok(None); };
         if writes.len() != 1 { return Err(AttemptError::BeforeAppend(invalid_frame())); }
-        let Some(registers) = &self.row_deadline_registers else {
+        let Some(objects) = &self.row_deadline_store else {
             if edits.edits.is_empty() { return Ok(None); }
             return Err(AttemptError::BeforeAppend(timer_unavailable()));
         };
@@ -63,7 +63,7 @@ impl Authority {
         let log = seat.log.clone();
         let db = Db(self.db_log.database);
         let pool = Pool::new(log.db.pool.as_str());
-        let index = RowDeadlineIndex::new(registers.objects(), &self.memory, &pool, db);
+        let index = RowDeadlineIndex::new(objects, &self.memory, &pool, db);
         let mut observed = log.head().await.map_err(|error| AttemptError::BeforeAppend(rtdb_log::log_error(error)))?;
         for _ in 0..8 {
             if observed.value.segment().is_none_or(|segment| segment.id != seat.segment().id) {

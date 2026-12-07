@@ -29,10 +29,12 @@
         "rust/crates/writer/src/record_protection.rs",
         "rust/crates/writer/src/multi/quarantine.rs",
         "rust/crates/writer/src/multi/admission.rs",
+        "rust/crates/writer/src/multi/suspension.rs",
+        "rust/crates/writer/src/multi/erase_port.rs",
         "rust/crates/writer/src/domain.rs"
       ],
       "forbid": {
-        "the writer performs no quarantine register I/O": "\\bquarantines\\s*\\(|registers::quarantine"
+        "the writer performs no control-register I/O": "\\b(quarantines|suspensions|terminals|directory_registers)\\s*\\(|registers::quarantine"
       }
     }
   ]

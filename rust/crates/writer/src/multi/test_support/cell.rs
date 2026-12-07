@@ -89,7 +89,7 @@ impl Cell {
         ).unwrap()
             .with_incidents(Arc::clone(self.storage.incidents()))
             .with_masking_marks(rtdb_store::directory::Registers::new(self.marks.clone()))
-            .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default())))
+            .with_row_deadline_store(rtdb_store::directory::RegisterObjects::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default())))
     }
 
     pub fn ledger_lists(&self) -> u64 {
@@ -176,7 +176,7 @@ impl Cell {
             keys.clone(), Arc::clone(&keyrings), options, Arc::new(FixtureCollection(passes.clone()))).unwrap()
             .with_incidents(Arc::clone(passes.storage().incidents()))
             .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
-            .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default())));
+            .with_row_deadline_store(rtdb_store::directory::RegisterObjects::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default())));
         let logs = LogCell::new(storage.clone(), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));

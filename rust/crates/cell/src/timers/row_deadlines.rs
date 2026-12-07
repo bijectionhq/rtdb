@@ -718,7 +718,7 @@ mod tests {
 
         let storage = cell.storage().clone()
             .with_obligation_sink(TimerSink::new(registers.clone(), pool.clone(), "test"))
-            .with_directory_registers(registers.shared().clone())
+            .with_row_deadline_store(registers.shared().objects().clone())
             .with_census_fence_reader(Arc::new(registers.control_records()));
         let writer_logs = cell.logs().with_storage(storage.clone());
 

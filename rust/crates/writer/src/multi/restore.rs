@@ -441,7 +441,7 @@ impl Forks<'_> {
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
         use rtdb_store::directory::Pool;
 
-        let Some(registers) = self.database.options.domain_storage.directory_registers() else { return Ok(None); };
+        let Some(objects) = self.database.options.domain_storage.row_deadline_store() else { return Ok(None); };
         let RowDeadlineHead::Open(pre_roots) = log.read_row_deadline_head(base).await.map_err(log_anomaly)? else {
             return Ok(None);
         };
@@ -457,7 +457,7 @@ impl Forks<'_> {
             return Ok(None);
         }
         let pool = Pool::new(log.db.pool.as_str());
-        let index = RowDeadlineIndex::new(registers.objects(), &self.database.options.memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
         let pre_restore = index.all_slots(pre_roots).await?;
         let witnessed_upper = rtdb_log::KeeperTime::new(log).witness(super::fresh_nonce()).await?.upper();
         let reconciled = reconcile_restored_slots(folded, &pre_restore, cap, restore_at, position, witnessed_upper);
@@ -472,7 +472,7 @@ impl Forks<'_> {
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
         use rtdb_store::directory::Pool;
 
-        let Some(registers) = self.database.options.domain_storage.directory_registers() else { return Ok(()); };
+        let Some(objects) = self.database.options.domain_storage.row_deadline_store() else { return Ok(()); };
         let head = self.database.state().transactions.head();
         let restored_cut = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position),
@@ -482,7 +482,7 @@ impl Forks<'_> {
             head, &self.database.buffers, &self.database.options.memory, restored_cut,
         ).await?;
         let pool = Pool::new(log.db.pool.as_str());
-        let index = RowDeadlineIndex::new(registers.objects(), &self.database.options.memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
         let mut observed = log.head().await.map_err(log_anomaly)?;
         let mut reconciled_timers = Vec::new();
         for _ in 0..8 {

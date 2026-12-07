@@ -8,7 +8,7 @@ use rtdb_store::ObjectStore as _;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_unit_store::crypt::{KeyService, database_keys::DatabaseKeys};
-use rtdb_store::directory::{Cell, Db, Registers};
+use rtdb_store::directory::{Cell, Db, RegisterObjects, Registers};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore, read_tiers_for};
 use rtdb_unit_store::keyrings::{LeaseClock, UnitKeyrings};
@@ -132,9 +132,9 @@ pub struct DomainStorage {
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
     /// without it they list the ledgers on every read.
     masking_marks: Option<erase_ledger::MaskingMarks>,
-    directory_registers: Option<Registers>,
+    row_deadline_store: Option<RegisterObjects>,
     census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
-    terminal_cell: Option<Cell>,
+    terminal_retention_reader: Option<Arc<dyn TerminalRetentionReader>>,
     reclaim_registers: Registers,
     /// The clock this node's keyrings are leased on, which bounds how long it holds an ancestor's masking mark.
     lease_clock: Arc<dyn LeaseClock>,
@@ -156,6 +156,12 @@ pub enum DisposalStep {
 #[async_trait::async_trait]
 pub trait CensusFenceReader: Send + Sync {
     async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>>;
+}
+
+/// Passive port answering whether a database's terminal decision retains its root through `through`.
+#[async_trait::async_trait]
+pub trait TerminalRetentionReader: Send + Sync {
+    async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool>;
 }
 
 /// The domain's collection and erase passes, as its writers and timers ask for them.
@@ -221,7 +227,7 @@ impl DomainStorage {
         attach_root_objects(&parent_roots, Arc::clone(&store));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, due_reporter: None, masking_marks: None, lease_clock,
-            directory_registers: None, census_fence_reader: None, terminal_cell: None, parent_roots, collection,
+            row_deadline_store: None, census_fence_reader: None, terminal_retention_reader: None, parent_roots, collection,
             reclaim_registers, incidents: Arc::default(),
         })
     }
@@ -269,12 +275,13 @@ impl DomainStorage {
         self.masking_marks.clone()
     }
 
-    pub fn with_directory_registers(self, registers: Registers) -> Self {
-        Self { directory_registers: Some(registers), ..self }
+    /// The same domain, staging Amendment 7 row-deadline index pages in `objects`.
+    pub fn with_row_deadline_store(self, objects: RegisterObjects) -> Self {
+        Self { row_deadline_store: Some(objects), ..self }
     }
 
-    pub(crate) fn directory_registers(&self) -> Option<&Registers> {
-        self.directory_registers.as_ref()
+    pub(crate) fn row_deadline_store(&self) -> Option<&RegisterObjects> {
+        self.row_deadline_store.as_ref()
     }
 
     /// The same domain, whose writers honor the census read fence served by `reader`.
@@ -286,15 +293,14 @@ impl DomainStorage {
         self.census_fence_reader.as_ref()
     }
 
-    pub fn with_terminal_cell(self, cell: Cell) -> Self {
-        Self { terminal_cell: Some(cell), ..self }
+    /// The same domain, querying terminal root retention through `reader`.
+    pub fn with_terminal_retention_reader(self, reader: Arc<dyn TerminalRetentionReader>) -> Self {
+        Self { terminal_retention_reader: Some(reader), ..self }
     }
 
     pub async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool> {
-        let Some((registers, cell)) = self.directory_registers().zip(self.terminal_cell.as_ref()) else { return Ok(false) };
-        Ok(registers.terminals().terminal(cell, Db(database)).await?
-            .is_some_and(|kept| kept.value.retain_until.is_some()
-                && kept.value.record.replay().is_some_and(|decision| decision.expected.position == through)))
+        let Some(reader) = self.terminal_retention_reader.as_ref() else { return Ok(false) };
+        reader.retains_terminal_root(database, through).await
     }
 
     /// The same domain, remembering fork parents' roots in `roots`, which a node shares with the `RootFetch` it

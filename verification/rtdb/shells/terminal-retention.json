@@ -36,10 +36,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/domain.rs"
+        "rust/crates/cell/src/databases.rs"
       ],
       "require": {
-        "the predicate job completes from the exact retained terminal root": "Ok\\(registers\\.terminals\\(\\)\\.terminal\\(cell,\\s+Db\\(database\\)\\)\\.await\\?\\s+\\.is_some_and\\(\\|kept\\|\\s+kept\\.value\\.retain_until\\.is_some\\(\\)\\s+\\&\\&\\s+kept\\.value\\.record\\.replay\\(\\)\\.is_some_and\\(\\|decision\\|\\s+decision\\.expected\\.position\\s+==\\s+through\\)\\)\\)"
+        "the predicate job completes from the exact retained terminal root": "Ok\\(self\\.registers\\.shared\\(\\)\\.terminals\\(\\)\\.terminal\\(&self\\.cell,\\s+rtdb_store::directory::Db\\(database\\)\\)\\.await\\?\\s+\\.is_some_and\\(\\|kept\\|\\s+kept\\.value\\.retain_until\\.is_some\\(\\)\\s+\\&\\&\\s+kept\\.value\\.record\\.replay\\(\\)\\.is_some_and\\(\\|decision\\|\\s+decision\\.expected\\.position\\s+==\\s+through\\)\\)\\)"
       }
     },
     {

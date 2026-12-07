@@ -3,7 +3,7 @@
 //! call bound to a writer epoch; a call naming an epoch a resume retired is `Gone`.
 
 use logkeeper_contract::Lsn;
-use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
+use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_format::log_record::Record;
 use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, next, segment_log_error}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
@@ -54,13 +54,7 @@ impl WriterCore {
             return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
                 "The workload grant names a different writer pool"));
         }
-        let admission = match self.options.domain_storage.directory_registers() {
-            Some(registers) => {
-                registers.suspensions().suspension(&Cell::new(log.db.cell.as_str()), Db(self.options.database)).await?
-                    .map_or(self.seat.admission.suspension, |record| SuspensionRecord::admission(Some(&record.value)))
-            }
-            None => self.seat.admission.suspension,
-        };
+        let admission = self.seat.admission.suspension;
         // A database of shards (SHARD-v1 §3): the scope names home's writer epoch, under which home appends for every
         // shard and the keepers fence its appends; this database holds no writer of its own.
         if let Some(sharded) = self.sharded.as_deref() {

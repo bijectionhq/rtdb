@@ -1999,7 +1999,22 @@ async fn terminal_retention_defers_disposal_but_resolves_a_later_predicate_erase
     child.park().await.unwrap();
     let until = TERMINAL_RETENTION_UNTIL;
     let (pool, registers, cell_name, head) = retained_end(&cell, CHILD, until).await;
-    let storage = cell.storage.clone().with_directory_registers(registers.clone()).with_terminal_cell(cell_name.clone());
+    struct TestTerminalRetention {
+        registers: rtdb_store::directory::Registers,
+        cell: rtdb_store::directory::Cell,
+    }
+    #[async_trait::async_trait]
+    impl rtdb_writer::TerminalRetentionReader for TestTerminalRetention {
+        async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool> {
+            Ok(self.registers.terminals().terminal(&self.cell, rtdb_store::directory::Db(database)).await?
+                .is_some_and(|kept| kept.value.retain_until.is_some()
+                    && kept.value.record.replay().is_some_and(|decision| decision.expected.position == through)))
+        }
+    }
+    let storage = cell.storage.clone().with_terminal_retention_reader(Arc::new(TestTerminalRetention {
+        registers: registers.clone(),
+        cell: cell_name.clone(),
+    }));
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
 
     let erased = crate::erase_rows(&parent, predicate_erase(9, b"s", b"t")).await.unwrap();
