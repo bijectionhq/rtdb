@@ -1841,7 +1841,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## Pass E-window — keeper-witnessed row write admission: the window half
 
 - status: written 0ad6e62bd0 (keeper-witnessed write and group paths at N = 1; see source findings for the workload and shard-writer paths)
-- E-window-paths: workload half closed by deletion (ax-exit at resume); ShardWriter N > 1: blocked: source (SHARD session)
+- E-window-paths: workload half closed by deletion (ax-exit at resume); ShardWriter N > 1: source landed in bcac89c74f (`ShardGrant::witnessed_lo` from `HomeLog::commit_window`, judged in `decide_granted` and `decide_cross`); claimed RT-B 2026-12-07T21:50 (binds the judgement `lo ≥ not_before` at commit, not the witness-round mechanics)
 - E-window-submit: todo (a Lean law or shell binding that an adapter Submit commits only with assigned t ≥ not_before, `Outside(Early|Late)` terminal and receipted)
 - split: coordinator ruling 2026-12-07; the original Pass E task is divided into E-assign and E-window.
 - files: `rust/crates/log/src/time.rs` (`KeeperTime::bounded`, `Witnessed`), `rust/crates/tx/src/time.rs` (`assign`), `rust/crates/tx/src/decide.rs` (`check_not_before`, `window_pending`, `Dispatched::NotYet`, `dispatch_request`), `rust/crates/tx/src/transact/decide.rs` (`decide_request`), `rust/crates/writer/src/speculation.rs` (`SpeculativeHead::decide_kernel`, `SpeculativeHead::stage_decided`, `SpeculativeHead::assign_witnessed_time`), `rust/crates/writer/src/multi.rs` (`Speculation::grant_witnessed`, `Speculation::grant_witnessed_timed`, `Speculation::took`), and `rust/crates/writer/src/multi/writer.rs` (`WriteView::retry_receipt`, `WriteView::write_witness`, `Writes::decide_one`, `Writes::decide_group`, `plan`).
