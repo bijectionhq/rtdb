@@ -107,7 +107,7 @@ mod tests {
     use rtdb_value::coord::Cut as Basis;
 
     use super::*;
-    use rtdb_log::applied_cut::Cut;
+    use rtdb_value::coord::TimedCut as Cut;
 
     const INC: [u8; 16] = [3; 16];
 

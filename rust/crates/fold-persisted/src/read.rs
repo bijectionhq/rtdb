@@ -25,7 +25,7 @@ use crate::HeadState;
 use crate::live::TransactionBuffer;
 use crate::snapshot::Snapshot;
 use crate::live::StagedWrite;
-use rtdb_log::applied_cut::{Cut, history_window};
+use {rtdb_value::coord::TimedCut as Cut, rtdb_log::applied_cut::history_window};
 use crate::meta::{BranchTable, FoldMeta, UNIT_UNREADABLE};
 use crate::table_catalog::TableCatalog;
 use rtdb_fold_core::erase_mask::{LineageErasures, MissingPage, RevokedVersion};

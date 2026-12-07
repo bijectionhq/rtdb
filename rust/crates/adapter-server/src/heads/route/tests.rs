@@ -264,7 +264,7 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
 async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasure() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root, recovery::Won}};
     use rtdb_testkit::placed::TestCell;
-    use {rtdb_log::applied_cut::Cut, rtdb_value::{lineage::ForkFilter, timestamp::Timestamp}};
+    use {rtdb_value::coord::TimedCut as Cut, rtdb_value::{lineage::ForkFilter, timestamp::Timestamp}};
 
     let cell = TestCell::new(Arc::new(|| Timestamp(100)));
     let storage = cell.storage();

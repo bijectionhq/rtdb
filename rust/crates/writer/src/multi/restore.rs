@@ -420,7 +420,7 @@ impl Forks<'_> {
             return Ok(None);
         };
         let head = self.database.state().transactions.head();
-        let restored_cut = rtdb_log::applied_cut::Cut {
+        let restored_cut = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position),
             system_time: cap,
         };
@@ -448,7 +448,7 @@ impl Forks<'_> {
 
         let Some(registers) = self.database.options.domain_storage.directory_registers() else { return Ok(()); };
         let head = self.database.state().transactions.head();
-        let restored_cut = rtdb_log::applied_cut::Cut {
+        let restored_cut = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position),
             system_time: cap,
         };

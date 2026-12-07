@@ -5,7 +5,7 @@ use rtdb_fold_persisted::{HeadState, persisted::{KeySeek, range_work}};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef, TypedRange}, timestamp::Timestamp, coord::Cut as Basis},
-    rtdb_log::applied_cut::Cut,
+    rtdb_value::coord::TimedCut as Cut,
 };
 
 use super::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};

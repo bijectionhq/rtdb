@@ -252,7 +252,7 @@ Every lane uses these paths; the catalog lane creates them.
 
 | Today | After |
 | --- | --- |
-| [`BranchCut { basis, system_time }`](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches.rs#L33) | `rtdb_log::applied_cut::Cut { basis, system_time }` |
+| [`BranchCut { basis, system_time }`](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches.rs#L33) | `rtdb_value::coord::TimedCut { basis, system_time }` |
 | [branch Store module](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches/store.rs) (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index_store` for Store requests and `rtdb_fold_persisted::store_writer` for writer claims and handoffs |
 | custody, store-writer, scoped-hold, lineage and definition types in `branches.rs` and `branches/**` | `rtdb_fold_persisted::meta::*`, same names, held by `FoldMeta` |
 | `visible_version`, `project` (`branches/visibility.rs`) | `rtdb_fold_persisted::meta::visible_version` and its private projection |

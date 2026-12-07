@@ -1,7 +1,7 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
 use rtdb_query_scan::{IdentityParameters, read_route};

@@ -1,6 +1,6 @@
 use std::ops::Bound;
 
-use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_log::applied_cut::Cut};
+use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_value::coord::TimedCut as Cut};
 
 mod range;
 

@@ -472,7 +472,7 @@ mod tests {
             rtdb_testkit::keys::lineage_keys().object_names().clone(), crate::pages::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
         let meta = FoldMeta::new([7; 16])
-            .advance(rtdb_log::applied_cut::Cut { basis: rtdb_value::coord::Cut::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
+            .advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
         state.install_head(Arc::new(catalog), Arc::new(meta), Arc::clone(state.value().trie_catalog()));
         let read = state.read(state.snapshot()).unwrap();
         assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(499))).unwrap_err().code, rtdb_value::error::HISTORY_WINDOW,

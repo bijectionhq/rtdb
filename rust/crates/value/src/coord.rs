@@ -1,6 +1,6 @@
 //! Logical history versions and physical log positions.
 
-use crate::error::{Anomaly, Result};
+use crate::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -95,6 +95,13 @@ fn invalid_basis() -> Anomaly {
     Anomaly::incorrect("rtdb/invalid-basis", "Invalid basis encoding")
 }
 
+/// An applied transaction cut: the position a request reads or writes at, and its system time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimedCut {
+    pub basis: Cut,
+    pub system_time: Timestamp,
+}
+
 #[cfg(test)]
 mod tests {
     use super::Cut;
@@ -116,4 +123,14 @@ mod tests {
             serde_json::json!({"database_id": database_id, "position": position}),
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn applied_cut_keeps_the_database_position_and_time() {
+    let cut = TimedCut { basis: Cut::new([3; 16], 4), system_time: Timestamp(7) };
+    let encoded = serde_json::to_value(cut).unwrap();
+    assert_eq!(encoded["basis"], serde_json::to_value(cut.basis).unwrap());
+    assert_eq!(encoded["system_time"], serde_json::to_value(Timestamp(7)).unwrap());
+    assert_eq!(serde_json::from_value::<TimedCut>(encoded).unwrap(), cut);
 }

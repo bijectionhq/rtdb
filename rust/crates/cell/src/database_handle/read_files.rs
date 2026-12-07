@@ -8,7 +8,7 @@ use rtdb_unit_store::cache::BufferPool;
 use {
     rtdb_value::{id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::{memory::MemoryBudget, kernel::LabelScope},
-    rtdb_log::applied_cut::Cut,
+    rtdb_value::coord::TimedCut as Cut,
     rtdb_columnar::object_keys::TableSlug,
 };
 use tokio_util::sync::CancellationToken;

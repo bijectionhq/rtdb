@@ -70,7 +70,7 @@ impl Forks<'_> {
     /// A repeat of a live hold with the same name and cursor appends a renewal only when `until` extends the expiry.
     /// Refuses as [`Forks::pin_time`] does, and `rtdb/pin-conflict` for a name held from another `after`, matched
     /// exactly rather than by the cursor's batch time.
-    pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_log::applied_cut::Cut> {
+    pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_value::coord::TimedCut> {
         self.database.refresh().await?;
         let held = match self.database.head().meta.pin(name) {
             Some(held) if held.after != Some(after) => {
@@ -91,7 +91,7 @@ impl Forks<'_> {
         };
         let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A logged pin carries its record's position"))?;
         let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.head(), &self.database.buffers, at).await?;
-        Ok(rtdb_log::applied_cut::Cut { basis: Basis::new(self.database.database_id(), at), system_time })
+        Ok(rtdb_value::coord::TimedCut { basis: Basis::new(self.database.database_id(), at), system_time })
     }
 }
 

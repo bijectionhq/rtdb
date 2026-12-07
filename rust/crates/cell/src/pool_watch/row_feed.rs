@@ -403,7 +403,7 @@ pub async fn delta_head_rows(
         });
     }
     let tables = selected_tables(head, selections);
-    let from_cut = rtdb_log::applied_cut::Cut {
+    let from_cut = rtdb_value::coord::TimedCut {
         basis: Basis::new(current.basis.database_id(), after),
         system_time: after_time,
     };

@@ -36,7 +36,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 use rtdb_fold_persisted::live::StagedWrite;
 
-use super::db_writer::{Cut, FoldMeta, FoldMetaEffect, HeadState, Staged, stage};
+use rtdb_value::coord::TimedCut as Cut;
+use super::db_writer::{FoldMeta, FoldMetaEffect, HeadState, Staged, stage};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use super::state::{Input, Resolved, Settlement, refused_terminal};
 use super::*;

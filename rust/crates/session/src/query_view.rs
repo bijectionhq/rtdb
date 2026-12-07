@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead, EngineParts};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;

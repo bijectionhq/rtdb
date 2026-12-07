@@ -72,8 +72,8 @@ async fn prepared_filtered_fork(
     Err(Anomaly::new(AnomalyCategory::Forbidden, crate::decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
 }
 
-fn selection_cut(parent: Db, selection: &ForkSelection) -> rtdb_log::applied_cut::Cut {
-    rtdb_log::applied_cut::Cut {
+fn selection_cut(parent: Db, selection: &ForkSelection) -> rtdb_value::coord::TimedCut {
+    rtdb_value::coord::TimedCut {
         basis: rtdb_value::coord::Cut::new(*parent.0.as_bytes(), selection.position),
         system_time: Timestamp(selection.time_micros),
     }

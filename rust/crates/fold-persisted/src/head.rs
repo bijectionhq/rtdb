@@ -13,7 +13,7 @@ use crate::snapshot::Snapshot;
 use crate::pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use crate::live::LiveIndex;
 use crate::table_catalog::TableCatalog;
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use crate::meta::{FoldMeta, FoldMetaLimits, RestoreRecord};
 
 mod sketches;

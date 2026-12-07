@@ -1827,7 +1827,7 @@ mod tests {
     async fn node_read_page_carries_the_observed_census_register_version_and_digest() {
         use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, SystemClock};
         use rtdb_format::census::{CensusGroup, CensusRegister};
-        use rtdb_log::applied_cut::Cut;
+        use rtdb_value::coord::TimedCut as Cut;
         use rtdb_session::feeds::{
             AdapterChanges, AdapterChangesRequest, AdapterRange, AdapterReadEvidence, AdapterReader, AdapterRows,
         };

@@ -2,7 +2,7 @@ use rtdb_fold_persisted::{meta::{FoldMetaView, Visibility, scoped_publication_ve
 use rtdb_format::data::StoredEvent;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
-    rtdb_log::applied_cut::Cut,
+    rtdb_value::coord::TimedCut as Cut,
     rtdb_budget::kernel::LabelScope,
     rtdb_fold_persisted::scoped_hold::ScopedHold,
 };

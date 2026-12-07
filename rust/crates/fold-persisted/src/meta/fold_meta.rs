@@ -67,7 +67,7 @@ use crate::scoped_hold::ScopedHoldCommand;
 use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold};
 use scoped_hold::HeldScope;
 pub(crate) use store_fence::StoreFence;
-use rtdb_log::applied_cut::{Cut, RestoreMark};
+use {rtdb_value::coord::TimedCut as Cut, rtdb_log::applied_cut::RestoreMark};
 use crate::custody_release::{CustodyGroupId, CustodyRelease};
 use crate::store_writer::WriterHistory;
 use rtdb_store::writer::{StoreWriterFence, StoreWriterHandoff};

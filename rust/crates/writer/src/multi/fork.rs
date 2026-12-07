@@ -15,7 +15,7 @@ use std::time::Duration;
 use std::sync::Arc;
 
 use rtdb_format::log_record::Record;
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
 use rtdb_fold_persisted::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_log::restorable_floor::RestorableFloor;

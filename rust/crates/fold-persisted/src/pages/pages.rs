@@ -1602,7 +1602,7 @@ mod tests {
     /// them all at position 1.
     fn revoking(catalog: BoundedCatalog, groups: &[CustodyGroup], from: u64) -> BoundedCatalog {
         use crate::meta::FoldMetaEffect;
-        let cut = |position, time| rtdb_log::applied_cut::Cut { basis: rtdb_value::coord::Cut::new([1; 16], position), system_time: rtdb_value::timestamp::Timestamp(time) };
+        let cut = |position, time| rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], position), system_time: rtdb_value::timestamp::Timestamp(time) };
         let mut meta = FoldMeta::new([1; 16]).advance(cut(1, 10)).unwrap();
         for group in groups { meta = meta.apply(FoldMetaEffect::CreateCustodyGroup { group: *group }).unwrap(); }
         let mut catalog = catalog;

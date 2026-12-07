@@ -13,7 +13,7 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use super::candidate::Candidate;
 use super::decide::Decision;
-use super::db_writer::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use super::state::View;
 use super::*;
 

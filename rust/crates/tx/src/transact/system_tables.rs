@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_value::{id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis};
 
-use super::db_writer::{Cut, FoldMeta, FoldMetaEffect};
+use rtdb_value::coord::TimedCut as Cut;
+use super::db_writer::{FoldMeta, FoldMetaEffect};
 use super::{BranchTable, CountRange, CustodyGroupId, GroupedCount, RankedIndexKind};
 
 pub fn ordered_indexes() -> TableRef { TableRef::new("xt", "ordered_indexes") }

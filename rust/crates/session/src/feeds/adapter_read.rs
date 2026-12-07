@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{feeds::{AdapterChanges, AdapterChangesRequest}};
 use rtdb_format::data::StoredOperation;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek, adapter_read_cut};
 use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};

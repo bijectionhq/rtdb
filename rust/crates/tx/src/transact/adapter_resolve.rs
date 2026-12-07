@@ -11,7 +11,8 @@ use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::coord::Version};
 
 use super::candidate::Candidate;
 use super::decide::Decision;
-use super::db_writer::{Cut, Effect, Version, point, visible};
+use rtdb_value::coord::TimedCut as Cut;
+use super::db_writer::{Effect, Version, point, visible};
 use rtdb_fold_persisted::persisted::ReadKey;
 use super::state::{View, current_generation};
 use super::*;

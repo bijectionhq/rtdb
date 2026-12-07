@@ -6,8 +6,8 @@ use rtdb_fold_persisted::{HeadState, meta::erase_inflight::EraseBasis, persisted
 use super::read_files::DatabaseFiles;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, OverloadCause, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::Cut as Basis},
-    rtdb_log::{applied_cut::Cut, selection::At},
-};
+    {rtdb_value::coord::TimedCut as Cut, rtdb_log::selection::At,
+}};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]

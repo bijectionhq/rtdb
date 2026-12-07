@@ -14,7 +14,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 pub(crate) use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
 use rtdb_fold_persisted::meta::{FoldMetaView, CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
 pub use rtdb_fold_persisted::head::HeadState;
-pub(crate) use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_fold_persisted::table_catalog::TableCatalog;

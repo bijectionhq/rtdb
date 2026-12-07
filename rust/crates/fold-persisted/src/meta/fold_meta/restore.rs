@@ -303,7 +303,7 @@ impl FoldMeta {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_log::applied_cut::Cut;
+    use rtdb_value::coord::TimedCut as Cut;
     use rtdb_value::coord::Cut as Basis;
 
     fn at(position: u64, time: i64) -> FoldMeta {

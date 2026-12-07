@@ -4,7 +4,8 @@ use rtdb_fold_persisted::meta::FoldMetaView;
 use super::candidate::Candidate;
 use rtdb_format::data::StoredEvent;
 
-use super::db_writer::{Cut, Effect, FoldMetaEffect};
+use rtdb_value::coord::TimedCut as Cut;
+use super::db_writer::{Effect, FoldMetaEffect};
 use super::state::{Input, Rows, View};
 use super::*;
 

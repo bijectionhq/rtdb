@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_tx::adapter_erase::{EraseRows, ErasedRows}};
 use tokio_util::sync::CancellationToken;
 

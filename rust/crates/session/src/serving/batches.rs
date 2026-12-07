@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};

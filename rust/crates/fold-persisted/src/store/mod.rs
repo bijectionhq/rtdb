@@ -22,7 +22,7 @@ use {
     rtdb_keys::lineage::{LineageKeys, TableIids},
 };
 
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_store::append::{StoreBound, StoreWrite};
 use rtdb_store::read::{KeyRange, MAX_PAGE_ENTRIES, Projection, StoreEntry, StorePage, StoreRead};
 use crate::meta::{FoldMeta, visible_version, store_rows::{StoreReads, store_table}};

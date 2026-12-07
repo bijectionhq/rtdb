@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use {rtdb_value::error::Anomaly, rtdb_log::applied_cut::Cut, rtdb_store::writer::StoreWriterClaim};
+use {rtdb_value::error::Anomaly, rtdb_value::coord::TimedCut as Cut, rtdb_store::writer::StoreWriterClaim};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {

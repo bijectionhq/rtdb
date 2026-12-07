@@ -953,13 +953,13 @@ async fn materialize(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase, key: 
 
 /// A database with one flushed row at `c`, the time this returns, and a second row after it.
 /// It also returns the undone write's cut.
-async fn written_past(cell: &Cell) -> (MultiDatabase, Timestamp, rtdb_log::applied_cut::Cut) {
+async fn written_past(cell: &Cell) -> (MultiDatabase, Timestamp, rtdb_value::coord::TimedCut) {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "before the restore point")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let c = writer.head().cut().system_time;
     let undone = writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
-    (writer, c, rtdb_log::applied_cut::Cut { basis: undone.basis, system_time: undone.system_time })
+    (writer, c, rtdb_value::coord::TimedCut { basis: undone.basis, system_time: undone.system_time })
 }
 
 #[tokio::test]
@@ -1695,7 +1695,7 @@ async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
     writer.apply_transaction(&put(1, 1, "erase first")).await.unwrap();
     writer.apply_transaction(&erase(2, 1)).await.unwrap();
     let visible = writer.apply_transaction(&put(3, 2, "erase on recovery")).await.unwrap();
-    let cut = rtdb_log::applied_cut::Cut { basis: visible.basis, system_time: visible.system_time };
+    let cut = rtdb_value::coord::TimedCut { basis: visible.basis, system_time: visible.system_time };
     assert_eq!(visible_docs_at(&writer, cut).await, 1);
     let marks = cell.storage.masking_marks().unwrap();
     let before = marks.read(DATABASE).await.unwrap().erase.unwrap();
@@ -3533,7 +3533,7 @@ async fn a_disposal_deferred_on_an_owed_destroy_completes_once_the_destroy_is_di
 }
 
 /// `DATABASE` with one row rooted at the root its declared-loss successor `CHILD` is born on, and `DATABASE`'s writer.
-async fn a_lost_database_and_its_successor() -> (Cell, MultiDatabase, rtdb_log::applied_cut::Cut) {
+async fn a_lost_database_and_its_successor() -> (Cell, MultiDatabase, rtdb_value::coord::TimedCut) {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut lost = cell.writer(DATABASE, 1).await;

@@ -7,6 +7,7 @@
 -- RTDB history versions name logical database cuts.
 -- Log sequence numbers name physical positions in a log segment.
 -- A cut identifies its database and logical version.
+-- A timed cut pairs a cut with its resolved system time.
 -- The basis token carries the 16 database identifier bytes followed by the 8-byte big-endian version.
 -- An RTDB history entry carries an ordered list of sections with at most one section per family.
 -- Each section carries the owner schema name, schema identity and encoded record.

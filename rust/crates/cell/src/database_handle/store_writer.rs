@@ -6,7 +6,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use {
     rtdb_value::{error::Anomaly, timestamp::Timestamp},
     rtdb_budget::memory::MemoryReservation,
-    rtdb_log::applied_cut::Cut,
+    rtdb_value::coord::TimedCut as Cut,
     rtdb_store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff},
 };
 

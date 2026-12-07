@@ -345,7 +345,7 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
 
 #[tokio::test]
 async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
-    use rtdb_log::applied_cut::Cut;
+    use rtdb_value::coord::TimedCut as Cut;
     use rtdb_fold_persisted::meta::{DEFAULT_HISTORY_WINDOW};
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, put_birth_root};
@@ -449,7 +449,7 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
     use rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_fold_persisted::placed_roots::{ColdRoot, put_birth_root};
-    use rtdb_log::applied_cut::Cut;
+    use rtdb_value::coord::TimedCut as Cut;
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_value::lineage::{ForkFilter, ForkKeyRange};
 
@@ -1285,7 +1285,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
         placed_roots::{ColdImage, put_birth_root},
     };
     use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusGroup, CensusRegister};
-    use rtdb_log::applied_cut::Cut;
+    use rtdb_value::coord::TimedCut as Cut;
     use rtdb_value::lineage::ForkFilter;
 
     fn assert_zero_integral(aggregate: &Aggregate, at: Timestamp) {

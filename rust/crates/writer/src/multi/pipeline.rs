@@ -2765,7 +2765,7 @@ async fn project_scoped_receipt(
     head: &rtdb_fold_persisted::head::HeadState, storage: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>, mut receipt: Receipt,
     labels: &rtdb_budget::kernel::LabelScope,
 ) -> Result<Receipt> {
-    let cut = rtdb_log::applied_cut::Cut { basis: receipt.basis, system_time: receipt.system_time };
+    let cut = rtdb_value::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time };
     let position = rtdb_fold_persisted::persisted::projected_basis(head, storage, memory, cut, labels).await?;
     receipt.basis = rtdb_value::coord::Cut::new(receipt.basis.database_id(), position);
     Ok(receipt)

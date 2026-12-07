@@ -18,7 +18,7 @@ use rtdb_cell::database_handle::read_tokens::ReadTokens;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, maintenance::DatabaseMaintenance, read_progress::InflightBasis};
 use rtdb_cell::database_handle::{read_capture::CapturedHead, sharded_read, transaction::OrderedTransaction};
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_cell::database_handle::store_reads::StoreSizes;
@@ -961,7 +961,7 @@ impl StorePort<'_> {
 
 #[async_trait]
 impl AdapterLifecycle for Attachment {
-    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_log::applied_cut::Cut> {
+    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_value::coord::TimedCut> {
         self.serve(async { self.handle.hold_feed(&name, after, until).await }).await
     }
 
@@ -3673,7 +3673,7 @@ mod tests {
             (filtered_after_edit, cut2, &r2),
         ] {
             let origin = parent_reader.forks().cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
-            let at = rtdb_log::applied_cut::Cut { basis: cut.basis, system_time: cut.system_time };
+            let at = rtdb_value::coord::TimedCut { basis: cut.basis, system_time: cut.system_time };
             let birth = parent_reader.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, at).await.unwrap();
             put_birth_root(cell.storage().store().as_ref(), child, &birth).await.unwrap();
             cell.logs().database_log(Arc::new(cell.logs().handle(1)), child)

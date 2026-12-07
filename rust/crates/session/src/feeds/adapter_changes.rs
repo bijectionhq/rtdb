@@ -120,7 +120,7 @@ pub async fn read_adapter_changes_from_floor(
     if after > seen {
         return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The cursor is past the applied head"));
     }
-    let from = rtdb_log::applied_cut::Cut { basis: Basis::new(current.basis.database_id(), after), system_time: after_time };
+    let from = rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), after), system_time: after_time };
     head.require_erasures_masked(from, [table.clone()]).await?;
     let bound = history.bound(after, upper.max(after))?;
     let through = bound.through;
@@ -257,7 +257,7 @@ fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<u64> {
 }
 
 async fn batch_time_at(
-    head: &CapturedHead, storage: &DatabaseFiles, current: rtdb_log::applied_cut::Cut, position: u64,
+    head: &CapturedHead, storage: &DatabaseFiles, current: rtdb_value::coord::TimedCut, position: u64,
 ) -> Result<Timestamp> {
     match position {
         0 => Ok(Timestamp::MIN),
@@ -268,7 +268,7 @@ async fn batch_time_at(
 
 async fn expired_floor(
     head: &CapturedHead, storage: &DatabaseFiles, history: &FeedHistory<'_>,
-    current: rtdb_log::applied_cut::Cut, floor: u64,
+    current: rtdb_value::coord::TimedCut, floor: u64,
 ) -> AdapterChanges {
     let last_restore = match history.coverage(floor) {
         None => None,

@@ -6,7 +6,7 @@ use super::{StoredEvent, StoredOperation};
 use crate::snapshot::{ReadBasis, hides_stored_event};
 use crate::meta::{store_rows::StoreReads, store_rows::store_keys_table, store_rows::store_table};
 use crate::table_catalog::Admission;
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batches_table, receipts_table};
 use {

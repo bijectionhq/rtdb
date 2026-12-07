@@ -153,7 +153,7 @@ mod tests {
 
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;
-    use rtdb_log::applied_cut::Cut;
+    use rtdb_value::coord::TimedCut as Cut;
     use rtdb_format::protected_row::WRITTEN_BASIS_COLUMN;
     use crate::table_catalog::TableCatalog;
 

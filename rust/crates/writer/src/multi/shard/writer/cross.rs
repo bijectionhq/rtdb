@@ -31,7 +31,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::log_record::{Record, shard::{Hold, Share, ShardId, ShardOutcome, ShardRecord}};
 use rtdb_fold_persisted::{head::HeadState, persisted::{ReadKey, ReadSet, prefetch}, table_catalog::Admission};
 use rtdb_keys::claims::{Claim, ClaimVerifier};
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_tx::transact::{Decision, Effect, Receipt, Transact, TransactPipeline, TransactState, TransactionRecord, workload};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};

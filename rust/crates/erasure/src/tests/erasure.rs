@@ -2746,7 +2746,7 @@ async fn an_acknowledged_erase_hides_its_rows_at_a_cut_older_than_itself() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let written = writer.apply_transaction(&put_ids(1, &[EntityId::Integer(1), EntityId::Integer(2)])).await.unwrap();
-    let written = rtdb_log::applied_cut::Cut { basis: written.basis, system_time: written.system_time };
+    let written = rtdb_value::coord::TimedCut { basis: written.basis, system_time: written.system_time };
     writer.apply_transaction(&request(2, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap();
     assert_eq!(visible_docs_at(&writer, written).await, 1, "the erased row reads absent as of the write that put it");
 }

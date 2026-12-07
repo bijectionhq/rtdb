@@ -2,7 +2,8 @@
 
 use crate::transaction_api::branches_retired;
 use rtdb_format::{CUSTODY_GROUP_COLUMN, protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}};
-use super::db_writer::{ Cut, Effect, FoldMeta, FoldMetaEffect, PlacedWrite, Reads, Version, visible};
+use rtdb_value::coord::TimedCut as Cut;
+use super::db_writer::{Effect, FoldMeta, FoldMetaEffect, PlacedWrite, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
 use rtdb_fold_persisted::meta::{FoldMetaView, store_rows::store_keys_table, store_rows::store_table};
 use super::*;

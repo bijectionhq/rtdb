@@ -133,7 +133,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
 
 #[tokio::test]
 async fn a_revocation_rewrites_alone_only_the_files_that_may_hold_its_group() {
-    use rtdb_log::applied_cut::Cut;
+    use rtdb_value::coord::TimedCut as Cut;
     use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
     use rtdb_value::coord::Cut as Basis;
     let group = [5; 16];
@@ -194,7 +194,7 @@ async fn job_edges_refuse_conflicting_digests_for_one_object() {
 /// A child forked at the parent's position `at` of a root whose head is at system time 200, capped at the parent's
 /// cut at position 1, system time 100.
 fn capped_fold(at: u64) -> rtdb_fold_persisted::meta::FoldMeta {
-    use rtdb_log::applied_cut::Cut;
+    use rtdb_value::coord::TimedCut as Cut;
     use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaLimits};
     use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_budget::kernel::{Cut as KernelCut, ForkEdge}};
     const PARENT: [u8; 16] = [3; 16];

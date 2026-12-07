@@ -8,7 +8,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::protected_row::written_basis;
 use rtdb_keys::lineage::LineageKeys;
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_value::{error::Result, time::EventOp, timestamp::Timestamp};
 
 pub(super) struct MaterializedCensus {

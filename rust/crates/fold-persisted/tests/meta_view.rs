@@ -1,5 +1,5 @@
 use rtdb_fold_persisted::meta::{BranchTable, FoldMeta, FoldMetaEffect, FoldMetaView};
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Cut as Basis}, rtdb_log::applied_cut::Cut};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Cut as Basis}, rtdb_value::coord::TimedCut as Cut};
 
 #[test]
 fn metadata_view_reads_the_held_cut() -> Result<()> {

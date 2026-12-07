@@ -8,8 +8,8 @@ use crate::{databases::WriterDatabases, lifecycle::CellLifecycle};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
     rtdb_tx::{adapter_request::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit, SubmitSeal}, adapter_erase::{EraseRows, ErasedRows}},
-    rtdb_log::{applied_cut::Cut, writer_seal::WriterSeal},
-};
+    {rtdb_value::coord::TimedCut as Cut, rtdb_log::writer_seal::WriterSeal,
+}};
 
 use super::DatabaseHandle;
 

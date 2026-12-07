@@ -8,7 +8,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::meta::{FoldMetaView, store_rows::StoreReads, store_rows::store_key};
 use rtdb_fold_persisted::store::watch::StoreWatchIndex;
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_fold_persisted::persisted::ReadKey;
 use super::{read_capture, read_files::DatabaseFiles};

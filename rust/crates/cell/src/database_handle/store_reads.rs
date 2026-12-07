@@ -6,7 +6,7 @@ use rtdb_format::data::StoredEvent;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
-    rtdb_log::applied_cut::{Cut, RestoreMark},
+    {rtdb_value::coord::TimedCut as Cut, rtdb_log::applied_cut::RestoreMark},
     rtdb_store::read::{KeyRange, StorePage, StoreRead},
 };
 
@@ -196,7 +196,7 @@ fn store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head() {
     let ranges = [KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
     let after = Basis::new(database_id, 7);
     let head = Basis::new(database_id, 9);
-    let cut = rtdb_log::applied_cut::Cut { basis: Basis::new(database_id, 10), system_time: rtdb_value::timestamp::Timestamp(0) };
+    let cut = rtdb_value::coord::TimedCut { basis: Basis::new(database_id, 10), system_time: rtdb_value::timestamp::Timestamp(0) };
     let watches = store_touches_from_batches(&[
         AppliedBatch {
             cut, previous: cut,

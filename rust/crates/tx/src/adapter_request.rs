@@ -19,7 +19,7 @@ pub const VALUE_CELL: &str = "v";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterHandoff {
     pub epoch: u64,
-    pub cut: rtdb_log::applied_cut::Cut,
+    pub cut: rtdb_value::coord::TimedCut,
     /// The head register's version this writer's seat stands at: the version the successor's seal expects.
     pub version: u64,
     /// The departing writer's key, the `writer` of the `Hot` head the successor's seal replaces.

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{meta::ShardPlacement, read::Read};
 use rtdb_keys::claim_reads::ClaimReads;
-use rtdb_log::applied_cut::Cut;
+use rtdb_value::coord::TimedCut as Cut;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_keys::claims::ClaimEvidence, crate::transaction_api::submission::SubmitOptions};
 
 use crate::{transact::Op, values::TxOp};

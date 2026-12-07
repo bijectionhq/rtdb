@@ -150,7 +150,7 @@ mod tests {
     use rtdb_fold_persisted::{HeadState, PartitionState};
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
-    use rtdb_log::applied_cut::Cut;
+    use rtdb_value::coord::TimedCut as Cut;
     use rtdb_fold_persisted::meta::{FoldMeta};
     use rtdb_fold_core::erase_mask::{LineageErasures, ErasedSubjects};
     use rtdb_testkit::memory_store::MemoryStore;

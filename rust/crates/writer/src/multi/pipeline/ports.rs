@@ -8,8 +8,8 @@ use rtdb_tx::transact::workload::ManagedAppointment;
 use {
     rtdb_value::{timestamp::Timestamp, lineage::{Digest, ForkFilter, LineageDbId}},
     rtdb_tx::{adapter_request::{AdapterHandoff, AdapterWriter}, adapter_erase::{EraseRows, ErasedRows}},
-    rtdb_log::{applied_cut::Cut, writer_seal::WriterSeal},
-};
+    {rtdb_value::coord::TimedCut as Cut, rtdb_log::writer_seal::WriterSeal,
+}};
 
 use super::*;
 use crate::{ColdParked, ReadTo, ReclaimedKeys, Restored, Roll, SegmentReading};
