@@ -6566,6 +6566,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-geometry",
+ "rtdb-plan",
  "rtdb-query",
  "rtdb-unit-store",
  "rtdb-value",

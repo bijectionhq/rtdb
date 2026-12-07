@@ -19,6 +19,7 @@ rtdb-geometry.workspace = true
 rtdb-columnar.workspace = true
 rtdb-expr.workspace = true
 rtdb-format.workspace = true
+rtdb-plan.workspace = true
 rtdb-query.workspace = true
 async-trait.workspace = true
 sha2.workspace = true

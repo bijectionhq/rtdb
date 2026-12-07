@@ -47,6 +47,8 @@ pub struct NodeServices {
     pub scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     /// Consulted by every scan before it opens, unless `NodeOptions::scan_acceleration` is off.
     pub indexes: Vec<Arc<dyn rtdb_query::IndexAccess>>,
+    /// Immutable side-index plug-in registry assembled at host startup.
+    pub side_indexes: Arc<rtdb_query::SideIndexes>,
 }
 
 /// Process-supplied initialization and ordered index capabilities for this runtime.
@@ -134,7 +136,9 @@ impl Node {
         let factory = Arc::new(DatabaseFactory { write_resolver: assembly.write_resolver, query_memory: memory.scope(), memory,
             authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic, decision_clock: services.decision_clock,
-            indexes: Arc::from(if options.scan_acceleration { services.indexes } else { Vec::new() }), options });
+            indexes: Arc::from(if options.scan_acceleration { services.indexes } else { Vec::new() }),
+            side_indexes: services.side_indexes,
+            options });
         let (placement, catalog_driver) = LocalPlacement::channel(
             Arc::clone(&catalog), factory.options.command_capacity, placed_opens_for(factory.memory.limit_bytes() as u64), closed,
         );
@@ -362,6 +366,7 @@ impl PlacedSessionHost for Node {
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
             .with_effects(self.factory.entropy.clone(), self.factory.monotonic.clone());
         Ok(context.with_indexes(Arc::clone(&self.factory.indexes))
+            .with_side_indexes(Arc::clone(&self.factory.side_indexes))
             .with_read_options(&basis.snapshot, basis.snapshot_time, basis.current_time)?
             .with_query_cpu(held.query_cpu_tracker()))
     }

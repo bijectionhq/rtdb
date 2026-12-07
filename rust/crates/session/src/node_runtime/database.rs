@@ -157,6 +157,7 @@ pub struct WriteResolverContext {
     pub memory: Arc<MemoryBudget>,
     pub query_options: rtdb_query::QueryOptions,
     pub indexes: Arc<[Arc<dyn rtdb_query::IndexAccess>]>,
+    pub side_indexes: Arc<rtdb_query::SideIndexes>,
     pub cancellation: CancellationToken,
     pub default_timezone: String,
     pub authorization: Arc<dyn TransactionAuthorization>,
@@ -179,6 +180,7 @@ pub(crate) struct DatabaseFactory {
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     pub indexes: Arc<[Arc<dyn rtdb_query::IndexAccess>]>,
+    pub side_indexes: Arc<rtdb_query::SideIndexes>,
 }
 
 impl DatabaseFactory {
@@ -195,6 +197,7 @@ impl DatabaseFactory {
             database: name.clone(), files: storage.clone(), memory: Arc::clone(&memory),
             query_options: self.options.query.clone(),
             indexes: Arc::clone(&self.indexes),
+            side_indexes: Arc::clone(&self.side_indexes),
             cancellation: cancellation.clone(), default_timezone: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),
             execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() });
         let fragment_origin = rtdb_query_scan::FragmentOrigin { database: driver.database_id() };

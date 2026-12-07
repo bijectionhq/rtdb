@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(plugins,session,multi): implement passive side-index ports for search, vector, spatial, and ordered-index and wire SideIndexes at host assembly` (kx-index-2). Built: no. From `rust/`, run `cargo test --locked -p rtdb-search plugin`, `cargo test --locked -p rtdb-vector plugin`, `cargo test --locked -p rtdb-spatial plugin`, `cargo test --locked -p rtdb-ordered-index plugin`, and `cargo check --locked -p rtdb-session -p rtdb-multi -p rtdb-testkit --all-targets`.
 - `refactor(pgwire,native-api,flight-sql,pg-source,proto): add exhaustive rtdb-pgwire::sqlstate, remove stable-code allowlist, sql-state context, and fabricated retry_after_millis` (nx-wire). Built: no. From `rust/`, run `cargo test --locked -p rtdb-pgwire sqlstate`, `cargo test --locked -p rtdb-pgwire error`, `cargo test --locked -p rtdb-native-api error`, `cargo check --locked -p rtdb-flight-sql -p rtdb-pg-source --all-targets`.
 - `refactor(query,cell,session,flight-sql): remove custody read path, cell_opener, CustodyScan, and custody delivery checks` (ax-exit). Built: no. From `rust/`, run `cargo test --locked -p rtdb-query`, `cargo test --locked -p rtdb-cell database_handle`, `cargo test --locked -p rtdb-session`, `cargo test --locked -p rtdb-flight-sql`, and `cargo check --locked -p rtdb-node --all-targets`.
 

@@ -18,6 +18,16 @@ pub enum SearchFileFormat {
     Logical,
 }
 
+/// The immutable side-index plug-in registry assembled at host startup.
+pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
+    Ok(Arc::new(rtdb_query::SideIndexes::new([
+        rtdb_search::search_plugin(),
+        rtdb_vector::vector_plugin(),
+        rtdb_spatial::spatial_plugin(),
+        rtdb_ordered_index::ordered_index_plugin(),
+    ])?))
+}
+
 /// The side-index plug-ins a node installs by default.
 pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>> {
     default_search(format).artefact_kinds.into_iter().chain([
@@ -62,7 +72,9 @@ pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthoriza
             .chain([
                 Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::IndexAccess>,
                 Arc::new(rtdb_spatial::SpatialIndex),
-            ]).collect() };
+            ]).collect(),
+        side_indexes: default_side_indexes().expect("built-in side-index plug-ins have distinct KindIds"),
+    };
     (services, artefact_kinds)
 }
 
