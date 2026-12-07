@@ -103,7 +103,7 @@ impl CellLifecycle {
             return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
         }
         let selection = filter.map(|filter| {
-            filter.check()?;
+            super::admit_fork_filter(&filter)?;
             let time_micros = cut.time_micros.ok_or_else(|| Anomaly::incorrect("rtdb.multi/fork-evidence", "A filtered fork requires an exact cut time"))?;
             Ok::<_, Anomaly>(ForkSelection { filter, position: cut.position, time_micros })
         }).transpose()?;
@@ -399,5 +399,22 @@ impl CellLifecycle {
             Place::Parked { .. } => self.storage.parked.cold_cut_time(db, position).await,
             Place::Writer(_) | Place::Ended { .. } => Err(unreadable()),
         }
+    }
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use rtdb_value::lineage::{ForkFilter, ForkKeyRange};
+
+    #[test]
+    fn cell_admits_at_most_sixty_four_canonical_ranges() {
+        let ranges: Vec<_> = (0..=64)
+            .map(|i| ForkKeyRange { start: vec![i * 2], end: Some(vec![i * 2 + 1]) })
+            .collect();
+        let admitted = ForkFilter::new(ranges[..64].to_vec()).unwrap();
+        assert!(super::super::admit_fork_filter(&admitted).is_ok());
+        let oversized = ForkFilter::new(ranges).unwrap();
+        assert_eq!(super::super::admit_fork_filter(&oversized).unwrap_err().code, "rtdb/fork-range");
+        assert_eq!(ForkFilter::from_split_bytes(&oversized.split_bytes().unwrap()).unwrap(), oversized);
     }
 }

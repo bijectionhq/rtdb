@@ -1543,6 +1543,7 @@ pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
             end: range.end.as_ref().map(|end| end.to_vec()),
         }).collect();
         rtdb_value::lineage::ForkFilter::new(ranges)
+            .and_then(|filter| rtdb_cell::lifecycle::admit_fork_filter(&filter))
             .map_err(|error| invalid_request_status(error.message.unwrap_or_default()))?;
     }
     custody_seal(request.parent_seal.as_ref(), cut.position)
@@ -2209,12 +2210,12 @@ mod suspension_tests {
         assert!(fork(&base(Vec::new())).is_ok(), "empty key_ranges selects the whole database");
         assert!(fork(&base(vec![range(b"a", Some(b"b")), range(b"c", None)])).is_ok());
 
-        let max_ranges: Vec<_> = (0..rtdb_value::lineage::MAX_FORK_FILTER_RANGES)
+        let max_ranges: Vec<_> = (0..rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES)
             .map(|i| proto::ByteRange { start: vec![(i * 2) as u8].into(), end: Some(vec![(i * 2 + 1) as u8].into()) })
             .collect();
         assert!(fork(&base(max_ranges.clone())).is_ok());
         let mut too_many = max_ranges;
-        too_many.push(proto::ByteRange { start: vec![(rtdb_value::lineage::MAX_FORK_FILTER_RANGES * 2) as u8].into(), end: None });
+        too_many.push(proto::ByteRange { start: vec![(rtdb_cell::lifecycle::MAX_FORK_FILTER_RANGES * 2) as u8].into(), end: None });
         assert!(fork(&base(too_many)).is_err());
 
         for invalid in [

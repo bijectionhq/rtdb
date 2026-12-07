@@ -33,7 +33,7 @@ use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
-use {rtdb_value::lineage::LineageDbId, rtdb_log::log_address};
+use {rtdb_value::lineage::{ForkFilter, LineageDbId}, rtdb_log::log_address};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::{
@@ -65,6 +65,19 @@ mod restore;
 mod suspend;
 mod terminal;
 mod wake;
+
+/// Maximum number of ranges accepted when admitting a filtered fork.
+pub const MAX_FORK_FILTER_RANGES: usize = 64;
+
+pub fn admit_fork_filter(filter: &ForkFilter) -> Result<()> {
+    if filter.ranges().len() > MAX_FORK_FILTER_RANGES {
+        return Err(Anomaly::incorrect(
+            "rtdb/fork-range",
+            format!("A fork filter admits at most {MAX_FORK_FILTER_RANGES} key ranges"),
+        ));
+    }
+    Ok(())
+}
 
 fn unreadable_stream() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/stream-unreadable", "The database's stream map is not readable here; retry")

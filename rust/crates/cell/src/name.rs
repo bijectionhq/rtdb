@@ -3,12 +3,6 @@ use std::fmt;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
-/// Maximum number of byte ranges admitted in a filtered fork selection (Pass C / Amendment 6).
-///
-/// Ranges are sorted, non-overlapping and non-adjacent; `rtdb_value::lineage::ForkFilter` enforces
-/// the same structural bound.
-pub const MAX_FORK_FILTER_RANGES: usize = rtdb_value::lineage::MAX_FORK_FILTER_RANGES;
-
 /// One validated database name, parsed once at admission.
 ///
 /// Non-empty, at most 255 bytes, no control characters, and no `#` or `/`, which register keys
@@ -70,8 +64,4 @@ mod tests {
         assert!(DatabaseName::parse(&"a".repeat(256)).is_err());
     }
 
-    #[test]
-    fn fork_filter_range_cap_is_sixty_four() {
-        assert_eq!(MAX_FORK_FILTER_RANGES, 64);
-    }
 }

@@ -1347,10 +1347,10 @@ class ShellTests(unittest.TestCase):
              "database_id: wire(source.database), position: 0, time_micros: source.cut.time_micros,"),
             ("the pool feed roundtrips the ordered split digests",
              "filter_digest: Bytes::copy_from_slice(digest),", "filter_digest: Bytes::new(),"),
-            ("fork filter enforces sorted non-overlapping non-adjacent bounded ranges and canonical bytes",
+            ("fork filter enforces sorted non-overlapping non-adjacent ranges and canonical bytes",
              "if prev_end >= &pair[1].start {", "if prev_end > &pair[1].start {"),
-            ("fork filter enforces sorted non-overlapping non-adjacent bounded ranges and canonical bytes",
-             "if self.ranges.len() > MAX_FORK_FILTER_RANGES {", "if false {"),
+            ("cell admission bounds the range count",
+             "if filter.ranges().len() > MAX_FORK_FILTER_RANGES {", "if false {"),
             ("fork request and receipt validation bind key ranges to the birth filter digest",
              "point.filter.is_some() != !request.key_ranges.is_empty()", "false"),
         ):

@@ -87,4 +87,4 @@ pub(crate) fn pool_id(pool: &Pool) -> Result<PoolId> {
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 
 pub mod name;
-pub use name::{DatabaseName, MAX_FORK_FILTER_RANGES};
+pub use name::DatabaseName;

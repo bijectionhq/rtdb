@@ -6,9 +6,6 @@ use uuid::Uuid;
 
 pub type Digest = [u8; 32];
 
-/// Maximum number of byte ranges in a single filtered fork selection.
-pub const MAX_FORK_FILTER_RANGES: usize = 64;
-
 /// One half-open byte range `[start, end)` in unsigned lexicographic order (`end: None` is unbounded above).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,7 +44,7 @@ impl ForkKeyRange {
 }
 
 /// Byte keys selected from the parent when preparing a filtered fork: a non-empty, sorted,
-/// non-overlapping, non-adjacent set of at most `MAX_FORK_FILTER_RANGES` half-open byte ranges.
+/// non-overlapping, non-adjacent set of half-open byte ranges.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawForkFilter")]
 pub struct ForkFilter {
@@ -90,12 +87,6 @@ impl ForkFilter {
     pub fn check(&self) -> Result<()> {
         if self.ranges.is_empty() {
             return Err(Anomaly::incorrect("rtdb/fork-range", "A fork filter requires at least one key range"));
-        }
-        if self.ranges.len() > MAX_FORK_FILTER_RANGES {
-            return Err(Anomaly::incorrect(
-                "rtdb/fork-range",
-                format!("A fork filter admits at most {MAX_FORK_FILTER_RANGES} key ranges"),
-            ));
         }
         for range in &self.ranges {
             range.check()?;
@@ -167,19 +158,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fork_filter_enforces_sorted_disjoint_non_adjacent_bounded_ranges() {
+    fn fork_filter_enforces_sorted_disjoint_non_adjacent_ranges() {
         assert_eq!(ForkFilter::new(Vec::new()).unwrap_err().code, "rtdb/fork-range");
         assert_eq!(ForkKeyRange::new(b"b".to_vec(), Some(b"b".to_vec())).unwrap_err().code, "rtdb/fork-range");
         assert_eq!(ForkKeyRange::new(b"c".to_vec(), Some(b"b".to_vec())).unwrap_err().code, "rtdb/fork-range");
-
-        let max_ranges: Vec<_> = (0..MAX_FORK_FILTER_RANGES)
-            .map(|i| ForkKeyRange { start: vec![(i * 2) as u8], end: Some(vec![(i * 2 + 1) as u8]) })
-            .collect();
-        let max_filter = ForkFilter::new(max_ranges.clone()).unwrap();
-        assert_eq!(max_filter.ranges().len(), MAX_FORK_FILTER_RANGES);
-        let mut too_many = max_ranges;
-        too_many.push(ForkKeyRange { start: vec![(MAX_FORK_FILTER_RANGES * 2) as u8], end: None });
-        assert_eq!(ForkFilter::new(too_many).unwrap_err().code, "rtdb/fork-range");
 
         for invalid in [
             vec![

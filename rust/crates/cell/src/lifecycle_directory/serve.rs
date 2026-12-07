@@ -197,7 +197,7 @@ impl CellLifecycle {
             Command::Fork { child, parent, cut, filter, order, feed_key } => {
                 let child = child?;
                 let filter = filter?;
-                if let Some(filter) = &filter { filter.check()?; }
+                if let Some(filter) = &filter { crate::lifecycle::admit_fork_filter(filter)?; }
                 let fork = ForkOrder { parent: parent?, proof: cut?, filter, feed_key };
                 if fork.parent == child { return Err(LifecycleRefusal::Forbidden); }
                 if matches!(order?, Order::Replay) {
@@ -208,7 +208,7 @@ impl CellLifecycle {
             Command::DiscardFork { child, parent, cut, filter, feed_key } => {
                 let child = child?;
                 let filter = filter?;
-                if let Some(filter) = &filter { filter.check()?; }
+                if let Some(filter) = &filter { crate::lifecycle::admit_fork_filter(filter)?; }
                 let fork = ForkOrder { parent: parent?, proof: cut?, filter, feed_key };
                 if fork.parent == child { return Err(LifecycleRefusal::Forbidden); }
                 return self.discard_fork(caller, &id, &fingerprint, child, &fork).await.map(Served::Fresh);

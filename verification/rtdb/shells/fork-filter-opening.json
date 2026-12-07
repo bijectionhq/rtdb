@@ -136,7 +136,23 @@
         "rust/crates/value/src/lineage.rs"
       ],
       "require": {
-        "fork filter enforces sorted non-overlapping non-adjacent bounded ranges and canonical bytes": "pub\\s+const\\s+MAX_FORK_FILTER_RANGES:\\s+usize\\s+=\\s+64;[\\s\\S]*?if\\s+self\\.ranges\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?if\\s+self\\.ranges\\.len\\(\\)\\s+>\\s+MAX_FORK_FILTER_RANGES\\s+\\{[\\s\\S]*?for\\s+range\\s+in\\s+\\&self\\.ranges\\s+\\{\\s+range\\.check\\(\\)\\?;\\s+\\}\\s+for\\s+pair\\s+in\\s+self\\.ranges\\.windows\\(2\\)\\s+\\{\\s+let\\s+Some\\(prev_end\\)\\s+=\\s+\\&pair\\[0\\]\\.end\\s+else\\s+\\{[\\s\\S]*?if\\s+prev_end\\s+>=\\s+\\&pair\\[1\\]\\.start\\s+\\{[\\s\\S]*?if\\s+filter\\.split_bytes\\(\\)\\?\\.as_slice\\(\\)\\s+!=\\s+bytes\\s+\\{"
+        "fork filter enforces sorted non-overlapping non-adjacent ranges and canonical bytes": "if\\s+self\\.ranges\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?for\\s+range\\s+in\\s+\\&self\\.ranges\\s+\\{\\s+range\\.check\\(\\)\\?;\\s+\\}\\s+for\\s+pair\\s+in\\s+self\\.ranges\\.windows\\(2\\)\\s+\\{\\s+let\\s+Some\\(prev_end\\)\\s+=\\s+\\&pair\\[0\\]\\.end\\s+else\\s+\\{[\\s\\S]*?if\\s+prev_end\\s+>=\\s+\\&pair\\[1\\]\\.start\\s+\\{[\\s\\S]*?if\\s+filter\\.split_bytes\\(\\)\\?\\.as_slice\\(\\)\\s+!=\\s+bytes\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle.rs"
+      ],
+      "require": {
+        "cell admission bounds the range count": "pub\\s+const\\s+MAX_FORK_FILTER_RANGES:\\s+usize\\s+=\\s+64;\\s+pub\\s+fn\\s+admit_fork_filter\\(filter:\\s+&ForkFilter\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+filter\\.ranges\\(\\)\\.len\\(\\)\\s+>\\s+MAX_FORK_FILTER_RANGES\\s+\\{\\s+return\\s+Err\\(Anomaly::incorrect\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/fork.rs"
+      ],
+      "require": {
+        "fork preparation requires cell range admission": "let\\s+selection\\s+=\\s+filter\\.map\\(\\|filter\\|\\s+\\{\\s+super::admit_fork_filter\\(&filter\\)\\?;"
       }
     },
     {
