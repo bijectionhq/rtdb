@@ -1886,6 +1886,7 @@ rule FireRowDeadlineSlot {
 rule ReadPendingRowDeadlines {
     -- Row feed notices advance on independent head-shard progress, and a prefix snapshot includes pending slots of the visible selected rows.
     -- The pending read pages the fired index by witnessed firing time and event identity, applying masking before selection.
+    -- While a database is suspended, due armed deadlines whose firing is deferred are also surfaced as due with their original due times without advancing the head.
     -- Each delivered ticket binds the serving epoch, row address, deadline, event and edit generation.
     -- During terminal retention the read serves the frozen index at the terminal cut and marks the page terminal.
     when: RowDeadlineDeliveryRequested(database, selection)
@@ -2093,7 +2094,7 @@ rule NoCommitAfterASuspensionReceipt {
     -- The suspend writes `Suspending` on the database's suspension register `suspension/<cell>/<db>` before anything else, then parks the database, and records `Suspended` with the receipt: the parked head's fence cut and version, its frame digest, and the exact seal of the batch holding it with the segment genesis inlined.
     -- ReadSuspension returns the same fence cut and version for the scope, which identify a LogicalCensus at its fence.
     -- Every wake, failover, handoff seal and teardown reseal reads that register after the head and before its seal to `Hot`, and installs a writer that commits nothing but an erase from `Suspending` until the resume; a seal that wins at the head it read followed every suspension written before that read, and the suspend parks any writer sealed before its own write, so no writer that admits a commit is awake once the receipt is sent.
-    -- While a suspension holds on a parked head, only ordered erases (unbound to a writer epoch), restorable-floor raises, and pool moves (as content-preserving head advances) advance the parked head register; ordinary wakes, due row deadlines and `Resume` (before transitioning to `Resuming`) never advance it.
+    -- While a suspension holds on a parked head, only ordered erases (unbound to a writer epoch), restorable-floor raises, and pool moves (as content-preserving head advances) advance the parked head register; ordinary wakes, due row deadlines and `Resume` (before transitioning to `Resuming`) never advance it, and due row deadlines are deferred (never dropped) until `Resume` clears the suspension.
     -- Such a writer's epoch is above the suspended one, so no seal is ever under the suspended epoch.
     -- Calls acting under a writer epoch require an exact match to the current writer epoch and refuse `Suspended` when that scope is suspended.
     -- Scoped reads and changes check the epoch before dispatch and linearize at the final scope check after taking each batch or page's data snapshot.

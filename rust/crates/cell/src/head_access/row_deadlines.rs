@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use rtdb_fold_persisted::row_deadlines::{FiredPosition, FiredRow, RowAddress, RowDeadlineIndex};
-use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, scoped_head::HeadObservation};
+use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots, row::{Armed, FiredPending}}, scoped_head::HeadObservation};
+use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_value::error::{Anomaly, AnomalyCategory};
+use sha2::{Digest, Sha256};
 
 use crate::pool_watch::row_feed::row_is_visible;
 
@@ -136,39 +138,75 @@ impl HeadAccess {
         let files = read.handle.files();
         let cut = head.cut().basis.position();
         let writer_epoch = read.observed.writer_epoch;
+        let is_suspended = || async {
+            Ok::<_, Anomaly>(!read.terminal && matches!(
+                self.registers.shared().suspensions().admission(&self.cell, Db(database)).await?,
+                WriterAdmission::Suspended { .. }
+            ))
+        };
+        let suspended = is_suspended().await?;
+        let cursor_root = pending_cursor_root(read.roots, suspended);
         if let Some(resume) = resume
-            && (Some(resume.root) != read.roots.fired || resume.cut != cut || resume.writer_epoch != writer_epoch || resume.terminal != read.terminal)
+            && (Some(resume.root) != cursor_root || resume.cut != cut || resume.writer_epoch != writer_epoch || resume.terminal != read.terminal)
         {
             return Err(PendingRowDuesError::CursorExpired);
         }
         let memory = &reader.storage.options().memory;
         let index = RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, Db(database));
-        let mut after = resume.map(|resume| resume.after);
+        let start_after = resume.map(|resume| resume.after);
+        let mut fired_after = start_after;
         let mut rows = Vec::new();
         while rows.len() <= limit {
             let mut scanned = Vec::new();
-            index.visit_fired(read.roots.fired, after, |row| {
+            index.visit_fired(read.roots.fired, fired_after, |row| {
                 scanned.push(row);
                 Ok(scanned.len() < 64)
             }).await?;
             let complete = scanned.len() < 64;
             for row in scanned {
-                after = Some(row.position());
+                fired_after = Some(row.position());
                 if !row_is_visible(&head, &files, &row.row).await? { continue; }
-                if selection.table.is_some_and(|table| *table != row.row.table)
-                    || row.row.row_key.as_slice() < selection.start
-                    || selection.end.is_some_and(|end| row.row.row_key.as_slice() >= end)
-                {
-                    continue;
-                }
+                if !matches_selection(&row, &selection) { continue; }
                 rows.push(row);
                 if rows.len() > limit { break; }
             }
             if complete { break; }
         }
+        if suspended && read.roots.slots.is_some() {
+            let now_millis = KeeperWitness::new(&read.log).bounded_time().await?.lower.0.div_euclid(1_000);
+            let mut deferred = Vec::new();
+            index.visit_armed(read.roots, |timer| {
+                if timer.at_millis <= now_millis {
+                    let row = FiredRow {
+                        row: RowAddress { table: timer.table, row_key: timer.row_key },
+                        role: timer.role,
+                        slot: FiredPending {
+                            armed: Armed { at_millis: timer.at_millis, event_id: timer.event_id },
+                            fired_at_millis: timer.at_millis,
+                        },
+                    };
+                    if start_after.is_none_or(|after| row.position() > after) && matches_selection(&row, &selection) {
+                        deferred.push(row);
+                    }
+                }
+                std::future::ready(Ok(()))
+            }).await?;
+            deferred.sort_by_key(FiredRow::position);
+            let mut visible_deferred = Vec::new();
+            for row in deferred {
+                if !row_is_visible(&head, &files, &row.row).await? { continue; }
+                visible_deferred.push(row);
+                if visible_deferred.len() > limit { break; }
+            }
+            if !visible_deferred.is_empty() {
+                rows.extend(visible_deferred);
+                rows.sort_by_key(FiredRow::position);
+                rows.truncate(limit + 1);
+            }
+        }
         let resume = if rows.len() > limit {
             rows.pop();
-            read.roots.fired.zip(rows.last()).map(|(root, last)| PendingRowPosition {
+            cursor_root.zip(rows.last()).map(|(root, last)| PendingRowPosition {
                 root, cut, writer_epoch, terminal: read.terminal, after: last.position(),
             })
         } else { None };
@@ -177,6 +215,7 @@ impl HeadAccess {
             Some(exact.ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/frame-unavailable", "The pending due cut has no Exact seal"))?)
         };
         read.confirm().await?;
+        if suspended && !is_suspended().await? { return Err(changed().into()); }
         if read.terminal { self.confirm_sealed_hold(reader, pool, database).await?; }
         Ok(PendingRowDues {
             writer_epoch, cut, time_micros: (cut > 0).then_some(head.cut().system_time.0),
@@ -190,6 +229,33 @@ impl RowDeadlineRead {
         let current = self.log.head().await.map_err(keeper_refusal)?;
         if current == self.observed.head { Ok(()) } else { Err(changed()) }
     }
+}
+
+fn matches_selection(row: &FiredRow, selection: &PendingRowSelection<'_>) -> bool {
+    !selection.table.is_some_and(|table| *table != row.row.table)
+        && row.row.row_key.as_slice() >= selection.start
+        && !selection.end.is_some_and(|end| row.row.row_key.as_slice() >= end)
+}
+
+fn pending_cursor_root(roots: RowDeadlineRoots, suspended: bool) -> Option<[u8; 32]> {
+    if !suspended {
+        return roots.fired;
+    }
+    if roots.fired.is_none() && roots.slots.is_none() {
+        return None;
+    }
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.cell/pending-row-dues-suspended\0");
+    for root in [roots.fired, roots.slots] {
+        match root {
+            Some(root) => {
+                digest.update([1]);
+                digest.update(root);
+            }
+            None => digest.update([0]),
+        }
+    }
+    Some(digest.finalize().into())
 }
 
 fn changed() -> Anomaly {

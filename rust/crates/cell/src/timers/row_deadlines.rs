@@ -435,4 +435,179 @@ mod tests {
         assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
         assert_eq!(log.head().await.unwrap(), parked);
     }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_and_fires_once_after_resume() {
+        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
+        use rtdb_log::{feed_key::FeedInterval, head_feed::ChangeKind};
+        use rtdb_store::directory::registers::{
+            suspension::{Resume, ScopeRef, Suspension, SuspensionRecord},
+            terminal::TerminalCut,
+        };
+        use rtdb_testkit::{cell::FakeStorage, placed::{FixedWitnesses, TestCell}};
+        use rtdb_tx::adapter_request::{Key, Op, Submit};
+        use rtdb_value::timestamp::Timestamp;
+
+        use crate::{
+            PoolLogs,
+            head_access::{HeadAccess, PendingRowSelection, SealedChangesReader},
+            lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing},
+        };
+
+        struct SinglePool(PoolLog);
+        impl PoolLogs for SinglePool {
+            fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
+        }
+
+        let objects = Arc::new(MemoryStore::default());
+        let cell = TestCell::over(
+            objects.clone(),
+            Arc::new(|| Timestamp(100)),
+            Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
+        );
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let pool = Pool::new("pool");
+        let cell_id = CellId::new("cell").unwrap();
+        let scope = Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
+        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), &TestHostClock));
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+        let tier = LogTier::new(
+            keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
+            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+        ).unwrap().with_head_feed(feed.clone(), || 1_000);
+        let writer_log = tier.log(&scope.pool).unwrap();
+        let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), None, scope.clone())
+            .with_scoped_heads(tier.scoped_heads());
+        let logs = Arc::new(SinglePool(pool_log.clone()));
+        let ports = Arc::new(FakeStorage::default());
+        let lifecycle = CellLifecycle::new(
+            registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
+            ports.lifecycle_ports(), Options {
+                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
+                me: [1; 32], timing: Timing::default(),
+            }, &TestHostClock,
+        ).unwrap();
+        let runner = lifecycle.due_timers(8);
+        let db = Db(Uuid::from_u128(27));
+        let log = pool_log.database(db.0);
+
+        let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
+        put_birth_root(objects.as_ref(), db.0, &birth).await.unwrap();
+        log.create(birth.root).await.unwrap();
+        let mut writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let table = TableRef::new("public", "bytes");
+        let row = RowAddress { table: table.clone(), row_key: b"seat".to_vec() };
+        writer.writes().adapter_submit(epoch, [4; 32], Submit {
+            database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
+            anchor: None, retry_key: vec![9; 16], requested: Timestamp(100), guards: vec![], alternative: None,
+            ops: vec![Op::Put { key: Key { table, bytes: Bytes::from_static(b"seat") }, value: Bytes::from_static(b"standing") }],
+        }).await.unwrap();
+        let cold = writer.seat_lifecycle().park_cold().await.unwrap();
+        let parked = writer.seat_lifecycle().seal_parked(cold).await.unwrap();
+        drop(writer);
+
+        let timer = |role: &str, at_millis, id| RowDeadlineTimer {
+            table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_millis, event_id: Uuid::from_u128(id),
+        };
+        let earlier_fired = timer("earlier", 0, 28);
+        let due_during = timer("due_during", 20, 29);
+        let future_after = timer("future_after", 500_000, 30);
+        let mut slots = Slots::default();
+        for item in [&earlier_fired, &due_during, &future_after] {
+            slots.edit(&item.role, Edit::Set { at_millis: item.at_millis }, || item.event_id).unwrap();
+            arm(&registers, &pool, db, item, "test").await.unwrap();
+        }
+        let index = RowDeadlineIndex::new(registers.shared().objects(), &cell.memory, &pool, db);
+        let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
+        log.compare_row_deadline_roots(parked, roots).await.unwrap();
+        runner.fire(&DueMarker::of_row_deadline(pool.clone(), db, &earlier_fired), 0).await.unwrap();
+        let suspended_head = log.head().await.unwrap();
+
+        let cell_name = Cell::new(cell_id.as_str());
+        let suspension = Suspension {
+            scope: ScopeRef { database_id: db, writer_epoch: suspended_head.version.0 },
+            retry_key: vec![9; 16],
+            fence: TerminalCut { position: suspended_head.value.recorded().0, time_micros: Some(100) },
+            fence_head_version: suspended_head.version.0,
+            frame_digest: None,
+            sealed: None,
+        };
+        let suspended = SuspensionRecord::Suspending {
+            scope: suspension.scope, retry_key: suspension.retry_key.clone(), retired_through: 0,
+        }.suspended(suspension.clone()).unwrap();
+        registers.shared().suspensions().put_suspension(&cell_name, db, None, &suspended).await.unwrap();
+
+        let due_marker = DueMarker::of_row_deadline(pool.clone(), db, &due_during);
+        tokio::time::advance(Duration::from_millis(50)).await;
+        assert_eq!(runner.pass_prefix(due_marker.prefix(), 50).await.unwrap(), 0);
+        assert_eq!(log.head().await.unwrap(), suspended_head);
+
+        let deferred_markers = registers.timers().markers_of(&pool, due_marker.subject()).await.unwrap();
+        assert_eq!(deferred_markers.len(), 1);
+        let rescheduled = deferred_markers[0].clone();
+        assert_eq!(rescheduled.id, due_marker.id);
+        assert!(rescheduled.at > 50);
+
+        let heads = HeadAccess::new(registers.clone(), logs, None, None, cell_name.clone());
+        let reader = SealedChangesReader::new(pool.clone(), cell.storage().clone());
+        let selection = PendingRowSelection { table: None, start: b"", end: None };
+        let while_suspended = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection, None, 4)
+            .await.ok().expect("pending_row_dues succeeds while suspended");
+        assert!(!while_suspended.terminal);
+        assert!(while_suspended.seal.is_some());
+        assert_eq!(
+            while_suspended.rows.iter().map(|row| (row.slot.armed.event_id, row.slot.armed.at_millis)).collect::<Vec<_>>(),
+            vec![(earlier_fired.event_id, 0), (due_during.event_id, 20)],
+        );
+        let page_one = heads.pending_row_dues(&reader, pool.as_str(), db.0,
+            PendingRowSelection { table: None, start: b"", end: None }, None, 1)
+            .await.ok().expect("first suspended page");
+        assert_eq!(page_one.rows.len(), 1);
+        assert_eq!(page_one.rows[0].slot.armed.event_id, earlier_fired.event_id);
+        let page_two = heads.pending_row_dues(&reader, pool.as_str(), db.0,
+            PendingRowSelection { table: None, start: b"", end: None }, page_one.resume, 1)
+            .await.ok().expect("second suspended page");
+        assert_eq!(page_two.rows.len(), 1);
+        assert_eq!(page_two.rows[0].slot.armed.event_id, due_during.event_id);
+        assert_eq!(page_two.rows[0].slot.armed.at_millis, 20);
+        assert!(page_two.resume.is_none());
+        assert_eq!(log.head().await.unwrap(), suspended_head);
+
+        let current = registers.shared().suspensions().suspension(&cell_name, db).await.unwrap().unwrap();
+        let resumed = current.value.resuming(Resume {
+            suspension, retry_key: vec![8; 16], resumed: TerminalCut { position: suspended_head.value.recorded().0, time_micros: Some(100) }, sealed: None,
+        }, suspended_head.version.0).unwrap().resumed(suspended_head.version.0 + 1).unwrap();
+        registers.shared().suspensions().put_suspension(&cell_name, db, Some(&current.tag), &resumed).await.unwrap();
+
+        let fire_at = rescheduled.at + 50;
+        tokio::time::advance(Duration::from_millis(fire_at as u64)).await;
+        assert_eq!(runner.pass_prefix(rescheduled.prefix(), fire_at).await.unwrap(), 1);
+        assert!(registers.timers().markers_of(&pool, due_marker.subject()).await.unwrap().is_empty());
+        let fired_head = log.head().await.unwrap();
+        assert!(fired_head.version > suspended_head.version);
+
+        runner.fire(&due_marker, fire_at).await.unwrap();
+        assert_eq!(runner.pass_prefix(rescheduled.prefix(), fire_at).await.unwrap(), 0);
+        assert_eq!(log.head().await.unwrap(), fired_head);
+
+        let after_resume = heads.pending_row_dues(&reader, pool.as_str(), db.0,
+            PendingRowSelection { table: None, start: b"", end: None }, None, 4)
+            .await.ok().expect("pending_row_dues after resume");
+        assert_eq!(after_resume.rows.len(), 2);
+        assert_eq!(after_resume.rows[0].slot.armed.event_id, earlier_fired.event_id);
+        assert_eq!(after_resume.rows[1].slot.armed.event_id, due_during.event_id);
+        assert_eq!(after_resume.rows[1].slot.armed.at_millis, 20);
+        assert!(after_resume.rows[1].slot.fired_at_millis >= 20);
+
+        let range = FeedInterval::root(db.0.as_bytes()[0]);
+        let events = feed.pages(&scope, &[range], &BTreeMap::new(), 32).await.unwrap();
+        let due_events: Vec<_> = events.iter().flat_map(|page| &page.entries)
+            .filter(|entry| entry.kind == ChangeKind::RowDue)
+            .map(|entry| RowDueNotice::decode(&entry.detail).unwrap().event_id)
+            .collect();
+        assert_eq!(due_events, vec![earlier_fired.event_id, due_during.event_id]);
+    }
 }

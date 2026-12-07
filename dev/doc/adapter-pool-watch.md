@@ -281,12 +281,12 @@ The retained Submit receipt carries the event identity and edit generation for e
 A move or cancellation names the event currently in that slot.
 Deleting a row in Submit clears its slots at the deletion cut.
 
-The pool due runner advances a slot from Armed to FiredPending without waking the database.
+The pool due runner advances a slot from Armed to FiredPending without waking the database, deferring due firings while a suspension holds until Resume clears it.
 Incremental row feeds carry signed RowDue events on their head-shard continuations.
 A prefix snapshot includes pending events for each visible selected row.
 The signed ticket binds the serving epoch, table, row key, purpose, deadline, and event identity and generation.
 
-The unary Exact pending row due read serves the fired index in witnessed firing order, breaking ties by event identity.
+The unary Exact pending row due read serves the fired index in witnessed firing order, breaking ties by event identity, and while a database is suspended also includes armed slots whose original due time has reached keeper-witnessed time without advancing the head.
 It applies erase and custody masking and supports an optional half-open key range and table selection.
 A continuation resumes after the last event on its page at the same fired index root and cut.
 A changed live cut or index root expires that continuation so the consumer can restart from the current pending view.
