@@ -34,7 +34,6 @@ use logkeeper_contract::Lsn as LogPosition;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     rtdb_budget::memory::MemoryReservation,
-    rtdb_log::selection::At,
     rtdb_keys::claims::ClaimVerifier,
 };
 use tokio::{

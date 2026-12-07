@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_format::log_record::shard::PlaceRange;
-use rtdb_log::selection::At;
+use rtdb_fold_persisted::read::ReadSelector;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_query::{CatalogSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
@@ -140,7 +140,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
         // it, and a marker is written only behind a real frame), so a head sampled after the marker waits out the
         // deadline below.
         let bounded_to_one = Reads::Sql { database: "xtdb".into(), sql: format!("SELECT note FROM orders WHERE customer = {far}") };
-        let fresh = writer.query().open(QuerySource::new(At::Latest, bounded_to_one), false, node.now(), &cancellation).await.unwrap().cut.basis;
+        let fresh = writer.query().open(QuerySource::new(ReadSelector::latest(), bounded_to_one), false, node.now(), &cancellation).await.unwrap().cut.basis;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (follower, assigned, view) = loop {
             let follower = Arc::new(Attachment::new(
@@ -148,7 +148,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
                 Arc::clone(&placed.cell.memory),
             ));
             let assigned = follower.assign_follower().await.unwrap();
-            match assigned.query(QuerySource::new(At::AtLeast(fresh), Reads::Unknown), node.now(), false, &cancellation).await {
+            match assigned.query(QuerySource::new(ReadSelector::at_least(fresh), Reads::Unknown), node.now(), false, &cancellation).await {
                 Ok((view, _)) => break (follower, assigned, view),
                 Err(error) if error.code == "rtdb.shard/incomplete" && tokio::time::Instant::now() < deadline => {
                     drop((assigned, follower));
@@ -165,7 +165,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
 
         // A follower read bounded to shard 1 is complete through shard 1's head, and reads its later row.
         let bounded = Reads::Sql { database: "xtdb".into(), sql: format!("SELECT note FROM orders WHERE customer = {far}") };
-        let (view, _) = assigned.query(QuerySource::new(At::Latest, bounded), node.now(), false, &cancellation).await.unwrap();
+        let (view, _) = assigned.query(QuerySource::new(ReadSelector::latest(), bounded), node.now(), false, &cancellation).await.unwrap();
         assert_eq!(view.cut.basis, fresh, "shard 1's write is the writer's latest");
         placed.stop().await;
     }).await.unwrap();

@@ -16,7 +16,7 @@ use rtdb_session::{cut::{QuerySource, Reads}, query_arguments::QueryArguments};
 use rtdb_session::restart::{ReadRestarts, after_delivery};
 #[cfg(test)]
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{labels::LabelScope, timestamp::Timestamp, coord::Cut as Basis}, rtdb_log::selection::At, rtdb_keys::claims::ClaimEvidence};
+use {rtdb_value::{labels::LabelScope, timestamp::Timestamp, coord::Cut as Basis}, rtdb_fold_persisted::read::{ReadPoint, ReadSelector}, rtdb_keys::claims::ClaimEvidence};
 use sha2::{Digest, Sha256};
 use tonic::{Response, Status};
 
@@ -533,7 +533,7 @@ impl Service {
         let mut shared_plans = None;
         let (context, page, cut, scoped_claim, key_generation, scoped_source_basis, follower_evidence, inflight) = if let Some(read) = &exact_read {
             let (at, _, offset) = applied_at(selection, continuation, read.time)?;
-            let At::Exactly(basis) = at else {
+            let ReadPoint::Exact(basis) = at.point else {
                 return Err(error::unsupported(super::exact_read::FEATURE));
             };
             let context = read.page_context(basis, request.track, &call.cancellation)?;
@@ -624,16 +624,16 @@ fn applied_at(
     selection: Option<&Selection>,
     continuation: Option<PageToken>,
     now: Timestamp,
-) -> Result<(At, Timestamp, u64), Status> {
+) -> Result<(ReadSelector, Timestamp, u64), Status> {
     let read_basis = |basis: &proto::Basis| Basis::from_bytes(&basis.value).map_err(error::anomaly);
     Ok(match continuation {
-        Some(page) => (At::Exactly(page.basis), page.clock, page.offset),
+        Some(page) => (ReadSelector::exact(page.basis), page.clock, page.offset),
         None => match selection {
-            None | Some(Selection::Latest(_)) => (At::Latest, now, 0),
-            Some(Selection::AtLeast(basis)) => (At::AtLeast(read_basis(basis)?), now, 0),
-            Some(Selection::Exactly(basis)) => (At::Exactly(read_basis(basis)?), now, 0),
-            Some(Selection::Linearizable(_)) => (At::Linearizable, now, 0),
-            Some(Selection::AsOfMicros(time)) => (At::AsOf(Timestamp(*time)), Timestamp(*time), 0),
+            None | Some(Selection::Latest(_)) => (ReadSelector::latest(), now, 0),
+            Some(Selection::AtLeast(basis)) => (ReadSelector::at_least(read_basis(basis)?), now, 0),
+            Some(Selection::Exactly(basis)) => (ReadSelector::exact(read_basis(basis)?), now, 0),
+            Some(Selection::Linearizable(_)) => (ReadSelector::linearizable(), now, 0),
+            Some(Selection::AsOfMicros(time)) => (ReadSelector::as_of(Timestamp(*time)), Timestamp(*time), 0),
         },
     })
 }

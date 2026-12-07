@@ -8,7 +8,7 @@ use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_tx::transact::{Cell as TxCell, Op, Receipt, Row, Transact, Window};
 use rtdb_reclaim::erase::settlement::Erasure;
-use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}, rtdb_log::selection::At};
+use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
 
 use super::*;

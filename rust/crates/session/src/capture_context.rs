@@ -3,7 +3,8 @@ use std::{future::Future, sync::{Arc, Weak}};
 use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_query::{QueryContext, QueryDeliveryGuard};
-use {rtdb_value::{error::{Anomaly, Result}, instant_text::Instant, timestamp::Timestamp}, rtdb_log::selection::At};
+use rtdb_fold_persisted::read::ReadSelector;
+use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant, timestamp::Timestamp};
 
 use crate::{CaptureResidency, LogQueryCapture, connection::QueryBasis, QueryCapture, QueryFiles, QueryHead};
 
@@ -15,9 +16,9 @@ pub enum CatalogReadCut {
 }
 
 impl CatalogReadCut {
-    pub fn fresh_read<C>(self, basis: &QueryBasis<C>) -> Result<(At, Timestamp)> {
+    pub fn fresh_read<C>(self, basis: &QueryBasis<C>) -> Result<(ReadSelector, Timestamp)> {
         let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
-        let at = if matches!(self, Self::CurrentWriter) { At::Linearizable } else { At::AsOf(time) };
+        let at = if matches!(self, Self::CurrentWriter) { ReadSelector::linearizable() } else { ReadSelector::as_of(time) };
         Ok((at, time))
     }
 }

@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, id::TableRef, coord::Version, coord::Cut as Basis};
-use {rtdb_value::coord::TimedCut as Cut, rtdb_log::selection::At};
+use rtdb_fold_persisted::read::{ReadPoint, ReadSelector};
+use rtdb_value::coord::TimedCut as Cut;
 
 pub use rtdb_writer::shard::{FreshRead, SHARD_CROSS_SHARD, SHARD_INCOMPLETE, ShardHead, ShardReads};
 
@@ -87,17 +88,14 @@ impl ShardCut {
 /// ([`ShardReads::fresh`]), `AtLeast` and `Exactly` waiting until every shard is complete through their basis; an
 /// `Exactly` read at its basis, and an `AsOf` read at the last version at or below its time that none of the shards
 /// passed. Each part reads at its own last batch at or below the version, refused `rtdb/history-window` below its floor.
-pub async fn select(reads: &ShardReads, shards: &BTreeSet<ShardId>, storage: &DatabaseFiles, at: At) -> Result<ShardCuts> {
-    let basis = match at {
-        At::Latest | At::Linearizable | At::AsOf(_) => None,
-        At::AtLeast(basis) | At::Exactly(basis) => Some(Version(basis.position())),
-    };
+pub async fn select(reads: &ShardReads, shards: &BTreeSet<ShardId>, storage: &DatabaseFiles, selector: ReadSelector) -> Result<ShardCuts> {
+    let basis = selector.required_version();
     let fresh = reads.fresh(shards, basis).await?;
     let heads: Vec<(ShardId, CapturedHead)> = fresh.heads.into_iter()
         .map(|part| (part.shard, CapturedHead::from(part.head))).collect();
-    let version = match at {
-        At::Exactly(basis) => basis.position(),
-        At::AsOf(time) => {
+    let version = match selector.point {
+        ReadPoint::Exact(basis) => basis.position(),
+        ReadPoint::AsOf(time) => {
             let mut latest = 0;
             for (_, head) in &heads {
                 let pos = storage.batch_at(head, time).await?;
@@ -105,9 +103,9 @@ pub async fn select(reads: &ShardReads, shards: &BTreeSet<ShardId>, storage: &Da
             }
             latest.min(fresh.version.0)
         }
-        At::Latest | At::Linearizable | At::AtLeast(_) => fresh.version.0,
+        ReadPoint::Head | ReadPoint::Linearizable => fresh.version.0,
     };
-    cuts_at(heads, storage, version, at).await
+    cuts_at(heads, storage, version, selector).await
 }
 
 /// One shard as a follower folded it from home's multiplexed log: its head, and the last version of its own stream the
@@ -134,17 +132,21 @@ impl FollowerPart {
 /// at `v_c`, `Exactly` at its basis, and `AsOf` at the last version at or below its time and `v_c`. A basis above `v_c`
 /// is refused [`SHARD_INCOMPLETE`] (Busy) until the follower has read a frame at or above it on every touched shard,
 /// which an idle shard's marker gives within a bounded delay; a linearizable read is the writer's.
-pub async fn complete_cuts(parts: Vec<FollowerPart>, storage: &DatabaseFiles, at: At) -> Result<ShardCuts> {
+pub async fn complete_cuts(parts: Vec<FollowerPart>, storage: &DatabaseFiles, selector: ReadSelector) -> Result<ShardCuts> {
     let complete = parts.iter().map(FollowerPart::complete_through).min()
         .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards touches no shard"))?;
     let heads: Vec<(ShardId, CapturedHead)> = parts.into_iter().map(|part| (part.shard, part.head)).collect();
-    let version = match at {
-        At::Linearizable => return Err(Anomaly::unsupported("rtdb/follower-source", "A linearizable read is the writer's")),
-        At::Latest => complete,
-        At::AtLeast(basis) | At::Exactly(basis) if basis.position() > complete => return Err(incomplete(complete)),
-        At::AtLeast(_) => complete,
-        At::Exactly(basis) => basis.position(),
-        At::AsOf(time) => {
+    if selector.is_linearizable() {
+        return Err(Anomaly::unsupported("rtdb/follower-source", "A linearizable read is the writer's"));
+    }
+    if selector.required_version().is_some_and(|version| version.0 > complete) {
+        return Err(incomplete(complete));
+    }
+    let version = match selector.point {
+        ReadPoint::Linearizable => unreachable!(),
+        ReadPoint::Head => complete,
+        ReadPoint::Exact(basis) => basis.position(),
+        ReadPoint::AsOf(time) => {
             let mut latest = 0;
             for (_, head) in &heads {
                 let pos = storage.batch_at(head, time).await?;
@@ -153,7 +155,7 @@ pub async fn complete_cuts(parts: Vec<FollowerPart>, storage: &DatabaseFiles, at
             latest.min(complete)
         }
     };
-    cuts_at(heads, storage, version, at).await
+    cuts_at(heads, storage, version, selector).await
 }
 
 fn incomplete(complete: u64) -> Anomaly {
@@ -163,9 +165,9 @@ fn incomplete(complete: u64) -> Anomaly {
 }
 
 /// Each of `heads` at its own last batch at or below `version`, refused `rtdb/history-window` below its floor.
-async fn cuts_at(heads: Vec<(ShardId, CapturedHead)>, storage: &DatabaseFiles, version: u64, at: At) -> Result<ShardCuts> {
+async fn cuts_at(heads: Vec<(ShardId, CapturedHead)>, storage: &DatabaseFiles, version: u64, selector: ReadSelector) -> Result<ShardCuts> {
     let mut parts = Vec::with_capacity(heads.len());
-    let check_undone = matches!(at, At::Exactly(_) | At::AsOf(_));
+    let check_undone = matches!(selector.point, ReadPoint::Exact(_) | ReadPoint::AsOf(_));
     for (shard, head) in heads {
         if check_undone {
             head.check_not_undone(version)?;
@@ -174,13 +176,21 @@ async fn cuts_at(heads: Vec<(ShardId, CapturedHead)>, storage: &DatabaseFiles, v
         let cut = if current.basis.position() <= version { current }
             else { exact(&head, storage, Basis::new(current.basis.database_id(), version)).await? };
         rtdb_fold_persisted::read::within_floor(cut, head.history_floor())?;
+        if let Some(cap) = selector.cap {
+            rtdb_fold_persisted::read::within_floor(Cut { basis: cut.basis, system_time: cap }, head.history_floor())?;
+        }
         parts.push(ShardCut { shard, head, cut });
     }
     // `fresh` answers in shard order, so home's part, shard 0, is first where the read touches home.
     let first = parts.first().map(|part| part.cut)
         .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards touches no shard"))?;
-    if let At::AtLeast(basis) | At::Exactly(basis) = at && basis.database_id() != first.basis.database_id() {
-        return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+    for required in [selector.floor, selector.exact_basis()].into_iter().flatten() {
+        if required.database_id() != first.basis.database_id() {
+            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+        }
+    }
+    if let Some(floor) = selector.floor && floor.position() > version {
+        return Err(rtdb_fold_persisted::persisted::basis_ahead());
     }
     let system_time = parts.iter().map(|part| part.cut.system_time).max().unwrap_or(first.system_time);
     Ok(ShardCuts { cut: Cut { basis: Basis::new(first.basis.database_id(), version), system_time }, parts })

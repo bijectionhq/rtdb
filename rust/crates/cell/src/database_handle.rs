@@ -29,7 +29,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_tx::{ingest::{SourceRunHandle, SourceRuntime}, transact::Receipt};
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result},
-    rtdb_log::selection::At,
+    rtdb_fold_persisted::read::{ReadPoint, ReadSelector},
     rtdb_source_state::{Cursor, SourceBinding},
 };
 use rtdb_writer::{BindSourceRequest, JobDispatcher, JobPacing, Parked, Role, WriterHandle, start_source_ingest};
@@ -140,8 +140,11 @@ impl DatabaseHandle {
     /// Rows written or floors raised past it leave its cuts as they were, but an erase, a custody revocation or
     /// transfer there, by this writer or a successor, changes them, and so does an erase an ancestor's ledger gained
     /// since the head read it, so the read then takes the confirmed path however old its basis.
-    pub async fn mirrored_head(&self, at: At) -> Result<Option<CapturedHead>> {
-        let (At::Exactly(basis) | At::AtLeast(basis)) = at else { return Ok(None) };
+    pub async fn mirrored_head(&self, selector: ReadSelector) -> Result<Option<CapturedHead>> {
+        if !matches!(selector.point, ReadPoint::Head | ReadPoint::Exact(_)) {
+            return Ok(None);
+        }
+        let Some(basis) = selector.required_basis() else { return Ok(None) };
         let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
         let live = self.quorum_head.run(false, |_| {
             let probe = mirrored.probe.clone();
@@ -355,5 +358,5 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
     assert!(matches!(handle.status(), AttachmentHealth::Writing { writer_epoch, .. } if writer_epoch == expected_epoch));
     let confirmed = handle.linearizable_head().await.unwrap();
     assert_eq!(confirmed.cut().basis.database_id(), *id.as_bytes());
-    assert_eq!(read_capture::resolve(&confirmed, &files, At::Latest).await.unwrap(), confirmed.cut());
+    assert_eq!(read_capture::resolve(&confirmed, &files, ReadSelector::latest()).await.unwrap(), confirmed.cut());
 }

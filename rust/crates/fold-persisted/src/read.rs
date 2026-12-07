@@ -18,6 +18,8 @@
 //! catalog, and shared by every read over them.
 
 pub mod partition_share;
+pub mod selector;
+pub use selector::{ReadPoint, ReadSelector};
 
 use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 

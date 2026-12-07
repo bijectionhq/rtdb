@@ -55,7 +55,7 @@ use rtdb_session::cut::{QuerySource, Reads};
 use rtdb_session::{AdapterAttachment, feeds::AdapterReadEvidence};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_log::selection::At,
+    rtdb_fold_persisted::read::ReadSelector,
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS,
 };
 use logkeeper::PortError;
@@ -724,7 +724,7 @@ impl Node {
         let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
         let driver = database.serving();
         let files = driver.files();
-        let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
+        let source = QuerySource::new(ReadSelector::linearizable(), Reads::Tables(vec![docs()]));
         let view = driver.query().open(source, false, self.server.node().now(), &CancellationToken::new()).await?;
         let ids = ids.iter().copied().map(EntityId::Integer).collect::<Vec<_>>();
         let (rows, total) = rtdb_testkit::visible_rows::visible_rows(view.snapshot.engine_read(), view.cut, files.engine_files(), &docs(), &ids).await?;
@@ -877,7 +877,7 @@ impl Node {
     pub async fn search_files(&self, db: Db) -> Result<usize> {
         let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
         let driver = database.serving();
-        let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
+        let source = QuerySource::new(ReadSelector::linearizable(), Reads::Tables(vec![docs()]));
         let view = driver.query().open(source, false, self.server.node().now(), &CancellationToken::new()).await?;
         let tries = view.snapshot.engine_read().head().catalog.tries(&docs()).await?;
         Ok(tries.descriptors().iter()

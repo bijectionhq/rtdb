@@ -11,7 +11,7 @@ use rtdb_query_scan::ReaderScope;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
-    rtdb_log::selection::At,
+    rtdb_fold_persisted::read::{ReadPoint, ReadSelector},
 };
 
 use crate::{feeds::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows}, cut::{self, QuerySource}};
@@ -44,14 +44,28 @@ impl ServingScope {
     pub async fn query(
         &self, head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, source: QuerySource, now: Timestamp,
     ) -> Result<(ScopedQuery, Basis)> {
-        let raw = match source.at {
-            At::Latest | At::Linearizable => head.cut(),
-            At::AtLeast(projected) => {
-                storage.source_cut(head, memory, &self.labels, projected).await?;
+        let raw = match source.at.point {
+            ReadPoint::Head | ReadPoint::Linearizable => {
+                if let Some(projected) = source.at.floor {
+                    storage.source_cut(head, memory, &self.labels, projected).await?;
+                }
                 head.cut()
             }
-            At::Exactly(projected) => storage.source_cut(head, memory, &self.labels, projected).await?,
-            At::AsOf(_) => rtdb_cell::database_handle::read_capture::resolve(head, storage, source.at).await?,
+            ReadPoint::Exact(projected) => {
+                if let Some(floor) = source.at.floor {
+                    storage.source_cut(head, memory, &self.labels, floor).await?;
+                    if floor > projected {
+                        return Err(rtdb_fold_persisted::persisted::basis_ahead());
+                    }
+                }
+                storage.source_cut(head, memory, &self.labels, projected).await?
+            }
+            ReadPoint::AsOf(_) => {
+                if let Some(floor) = source.at.floor {
+                    storage.source_cut(head, memory, &self.labels, floor).await?;
+                }
+                rtdb_cell::database_handle::read_capture::resolve(head, storage, source.at.with_floor(None)).await?
+            }
         };
         let basis = storage.projected(head, memory, &self.labels, raw).await?;
         if let Some(id) = self.hold {

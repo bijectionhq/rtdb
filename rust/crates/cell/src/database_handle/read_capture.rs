@@ -3,12 +3,10 @@ use rtdb_format::log_record::shard::ShardId;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::EraseBasis;
-use rtdb_fold_persisted::{HeadState, persisted::basis_ahead, read::Read};
+use rtdb_fold_persisted::read::{Read, ReadPoint, ReadSelector};
+use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use super::read_files::DatabaseFiles;
-use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::Cut as Basis},
-    {rtdb_value::coord::TimedCut as Cut, rtdb_log::selection::At,
-}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut}};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]
@@ -280,31 +278,41 @@ fn within_residency(loading: usize, budget: usize) -> Result<()> {
         format!("A read that names no tables would load {loading} tables, over its residency budget of {budget}")))
 }
 
-/// The cut `at` selects against `head`, refused `rtdb/history-window` below its floor.
-/// `Linearizable` is the head: the caller has already confirmed it.
-pub async fn resolve(head: &CapturedHead, storage: &DatabaseFiles, at: At) -> Result<Cut> {
-    let cut = select(head, storage, at).await?;
-    rtdb_fold_persisted::read::within_floor(cut, head.history_floor())?;
+/// The cut `selector` resolves against `head`, refused `rtdb/basis-ahead` if `floor` exceeds the resolved point
+/// and `rtdb/history-window` below `head`'s history floor.
+/// `ReadPoint::Linearizable` is the head: the caller has already confirmed it.
+pub async fn resolve(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<Cut> {
+    let cut = select(head, storage, selector).await?;
+    let floor = head.history_floor();
+    rtdb_fold_persisted::read::within_floor(cut, floor)?;
+    if let Some(cap) = selector.cap {
+        rtdb_fold_persisted::read::within_floor(Cut { basis: cut.basis, system_time: cap }, floor)?;
+    }
     Ok(cut)
 }
 
-async fn select(head: &CapturedHead, storage: &DatabaseFiles, at: At) -> Result<Cut> {
+async fn select(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<Cut> {
     let current = head.cut();
-    match at {
-        At::Latest | At::Linearizable => Ok(current),
-        At::AtLeast(basis) => {
-            require_database_id(current, basis)?;
-            if basis > current.basis { return Err(basis_ahead()); }
-            Ok(current)
+    let resolved = match selector.point {
+        ReadPoint::Head | ReadPoint::Linearizable => current,
+        ReadPoint::Exact(basis) => exact(head, storage, basis).await?,
+        ReadPoint::AsOf(time) => {
+            if time >= current.system_time {
+                current
+            } else {
+                let position = storage.batch_at(head, time).await?;
+                let position = head.surviving_position_at(position, time);
+                exact(head, storage, Basis::new(current.basis.database_id(), position)).await?
+            }
         }
-        At::Exactly(basis) => exact(head, storage, basis).await,
-        At::AsOf(time) => {
-            if time >= current.system_time { return Ok(current); }
-            let position = storage.batch_at(head, time).await?;
-            let position = head.surviving_position_at(position, time);
-            exact(head, storage, Basis::new(current.basis.database_id(), position)).await
+    };
+    if let Some(floor) = selector.floor {
+        require_database_id(current, floor)?;
+        if floor > resolved.basis {
+            return Err(basis_ahead());
         }
     }
+    Ok(resolved)
 }
 
 pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -> Result<Cut> {

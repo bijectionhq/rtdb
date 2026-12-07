@@ -13,7 +13,7 @@ use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TimeBasis, TxBasis, TxId}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
-    rtdb_log::selection::At,
+    rtdb_fold_persisted::read::ReadSelector,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -135,7 +135,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         let placement = Arc::downgrade(&local);
         let capture = if linearizable {
             self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-            Some(QueryCapture::Log(Arc::new(open_log_sql(&local, At::Linearizable, current_time.as_micros()?, cancellation).await?)))
+            Some(QueryCapture::Log(Arc::new(open_log_sql(&local, ReadSelector::linearizable(), current_time.as_micros()?, cancellation).await?)))
         } else { None };
         let basis = QueryBasis {
             snapshot: TimeBasis::default(), capture, resume_token: None,
@@ -156,7 +156,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         let driver = database.serving();
         let feed = driver.feed();
         crate::await_applied_time(
-            feed.watch_applied(), || async { Ok(driver.query().head(At::Latest, now, cancellation).await?.cut.system_time) },
+            feed.watch_applied(), || async { Ok(driver.query().head(ReadSelector::latest(), now, cancellation).await?.cut.system_time) },
             time, deadline, monotonic.as_ref(), cancellation, cancelled,
         ).await
     }
@@ -271,7 +271,7 @@ impl<H: PlacedSessionHost> NativeSessionService<H> {
         let Some(clock) = default_sql_clock else { return Ok((self.snapshot_basis()?, None)) };
         let admitted = self.node.admit_attached(&self.database, DatabaseAccess::Read, self.identity.as_ref(), cancellation).await?;
         let attachment = self.node.admitted_database(admitted, &self.database, Some(&Arc::downgrade(&database)))?;
-        let capture = open_log_sql(&attachment, At::Linearizable, clock.as_micros()?, cancellation).await?;
+        let capture = open_log_sql(&attachment, ReadSelector::linearizable(), clock.as_micros()?, cancellation).await?;
         self.node.attached_database(&self.database, Some(&capture.attachment))?;
         Ok((TimeBasis::default(), Some(QueryCapture::Log(Arc::new(capture)))))
     }
@@ -395,10 +395,10 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
 }
 
 async fn open_log_sql<A: ServingAttachment>(
-    attachment: &Arc<A>, at: At, now: Timestamp, cancellation: &CancellationToken,
+    attachment: &Arc<A>, at: ReadSelector, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<LogQueryCapture<A, QueryHead>> {
     let read = attachment.serving().query().head(at, now, cancellation).await.map_err(|error| {
-        if at == At::Linearizable && error.is(rtdb_value::error::AnomalyKind::NoWriter) {
+        if at.is_linearizable() && error.is(rtdb_value::error::AnomalyKind::NoWriter) {
             lost_placement(attachment.name())
         } else {
             error

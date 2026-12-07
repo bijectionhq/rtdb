@@ -1057,7 +1057,7 @@ mod erase {
     use rtdb_session::cut::{QuerySource, Reads};
     use rtdb_testkit::placed::TestCell;
     use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Row, Transact, Window};
-    use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_log::selection::At};
+    use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_fold_persisted::read::ReadSelector};
     use tokio_util::sync::CancellationToken;
     use uuid::Uuid;
 
@@ -1118,7 +1118,7 @@ mod erase {
     }
 
     /// The ids of `ids` that read in `name` at `at` through the node's served driver, and how many rows `name` holds.
-    async fn visible(running: &Running, name: &str, at: At, ids: &[EntityId]) -> (Vec<EntityId>, u64) {
+    async fn visible(running: &Running, name: &str, at: ReadSelector, ids: &[EntityId]) -> (Vec<EntityId>, u64) {
         let database = running.node.catalog().database("tenant").unwrap();
         let driver = database.serving();
         let files = driver.files();
@@ -1194,10 +1194,10 @@ mod erase {
         let check = async |when: &str| {
             let basis = |position| rtdb_value::coord::Cut::new(*DATABASE.as_bytes(), position);
             for at in [
-                At::Exactly(written.basis),
-                At::Exactly(basis(erase_ints_cut.position)),
-                At::Exactly(basis(erase_strs_cut.position)),
-                At::Latest,
+                ReadSelector::exact(written.basis),
+                ReadSelector::exact(basis(erase_ints_cut.position)),
+                ReadSelector::exact(basis(erase_strs_cut.position)),
+                ReadSelector::latest(),
             ] {
                 for (name, erased, kept) in [("ints", &integers, &integer_kept), ("strs", &strings, &string_kept)] {
                     let probe = [&erased[..], &[kept.clone()]].concat();
@@ -1275,7 +1275,7 @@ mod erase {
             }
             refused => panic!("an erase under the erase authority is never blocked by a suspension: {refused:?}"),
         }
-        let (read, _) = visible(&running, "ints", At::Latest, &ids).await;
+        let (read, _) = visible(&running, "ints", ReadSelector::latest(), &ids).await;
         assert_eq!(read, vec![ids[1].clone()], "a read that names no writer epoch is served while suspended");
         running.stop().await;
     }

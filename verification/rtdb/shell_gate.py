@@ -1464,7 +1464,7 @@ class ShellTests(unittest.TestCase):
 
     def test_a_session_write_s_joined_read_across_shards_seals_its_claim_at_the_read(self):
         shell = "funded-clock-range"
-        fresh = "driver.query().open(QuerySource::new(At::Linearizable, Reads::Unknown), false, now, cancellation).await?"
+        fresh = "driver.query().open(QuerySource::new(ReadSelector::linearizable(), Reads::Unknown), false, now, cancellation).await?"
         for law, original, replacement in (
             ("the attachment seals its recorded reads at the original linearizable cut",
              "let batch = batch_at(database, view, now, options)?;",

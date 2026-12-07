@@ -11,7 +11,8 @@ use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_log::selection::At};
+use rtdb_fold_persisted::read::ReadSelector;
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -221,7 +222,7 @@ impl Node {
         // A replay reads the basis as an exact cut, so a flush or a newer capture since the fragment was planned does
         // not refuse it.
         let query = database.serving().query();
-        let head = tokio::time::timeout(catch_up, query.head(At::Exactly(basis), self.now(), cancellation));
+        let head = tokio::time::timeout(catch_up, query.head(ReadSelector::exact(basis), self.now(), cancellation));
         let head = cancellation.run_until_cancelled(head).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
         let read = head.head.read(head.cut, &[]).await?
             .with_system_time_cap(Some(fragment.basis.system_time))?;

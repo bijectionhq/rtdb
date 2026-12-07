@@ -7,7 +7,8 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
 use rtdb_cell::database_handle::placement::Placement;
 use rtdb_plan::access::{IdentityParameters, ScanKeys};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Cut as Basis}, rtdb_log::selection::At};
+use rtdb_fold_persisted::read::ReadSelector;
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Cut as Basis};
 
 use rtdb_value::coord::PageToken;
 
@@ -16,26 +17,26 @@ use crate::HeldQueryRead;
 /// The tables a read scans, which its snapshot makes resident.
 #[derive(Clone)]
 pub struct QuerySource {
-    pub at: At,
+    pub at: ReadSelector,
     pub reads: Reads,
     continued: Option<Basis>,
 }
 
 impl QuerySource {
     /// A read whose cut the history window has yet to admit.
-    pub fn new(at: At, reads: Reads) -> Self {
+    pub fn new(at: ReadSelector, reads: Reads) -> Self {
         Self { at, reads, continued: None }
     }
 
     /// A later page at the cut of `page`, which this server sealed and has just opened.
     /// It is gated as a fresh read is: below the history floor its versions may already be compacted away.
     pub fn continuing(page: &PageToken, reads: Reads) -> Self {
-        Self { at: At::Exactly(page.basis), reads, continued: Some(page.basis) }
+        Self { at: ReadSelector::exact(page.basis), reads, continued: Some(page.basis) }
     }
 
     /// Whether this read continues a page at exactly the cut it was opened at.
     pub fn continues(&self) -> bool {
-        self.continued.is_some_and(|basis| self.at == At::Exactly(basis))
+        self.continued.is_some_and(|basis| self.at == ReadSelector::exact(basis))
     }
 }
 

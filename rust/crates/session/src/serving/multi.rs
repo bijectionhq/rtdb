@@ -21,7 +21,7 @@ use rtdb_format::log_record::shard::ShardId;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
-    rtdb_log::selection::At,
+    rtdb_fold_persisted::read::{ReadPoint, ReadSelector},
     rtdb_keys::claims::ClaimEvidence,
 };
 use tokio::time::Instant;
@@ -155,7 +155,7 @@ impl MultiFollower {
     ) -> Result<QueryHead> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
+                let source = QuerySource::new(ReadSelector::exact(basis), cut::Reads::Unknown);
                 let (head, selection) = self.select(&source, now).await?;
                 Ok(match selection {
                     Selection::Head(cut) =>
@@ -193,7 +193,7 @@ impl MultiFollower {
     /// as the writer does, and reads where every touched shard is complete ([`sharded_read::complete_cuts`]).
     async fn select(&self, source: &QuerySource, now: Timestamp) -> Result<(CapturedHead, Selection)> {
         let at = self.confirmed(source.at).await?;
-        if !matches!(at, At::Latest | At::AtLeast(_) | At::Exactly(_)) {
+        if !matches!(at.point, ReadPoint::Head | ReadPoint::Exact(_)) {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
         }
         let head = self.follower_head().await?;
@@ -220,7 +220,7 @@ impl MultiFollower {
                 let placement = head.shard_placement();
                 if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
                     let parts = self.serving.handle.follower_shard_heads(&self.owner).await?;
-                    return sharded_read::complete_cuts(parts, &self.serving.storage, At::Exactly(basis)).await.map(drop);
+                    return sharded_read::complete_cuts(parts, &self.serving.storage, ReadSelector::exact(basis)).await.map(drop);
                 }
                 rtdb_cell::database_handle::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
             }).await.ok_or_else(interrupted)?
@@ -322,10 +322,11 @@ impl Attachment {
         self.handle.current_head().await
     }
 
-    async fn head_for(&self, at: At) -> Result<CapturedHead> {
-        match at {
-            At::Linearizable => self.linearizable_head().await,
-            _ => self.current_head().await,
+    async fn head_for(&self, at: ReadSelector) -> Result<CapturedHead> {
+        if at.is_linearizable() {
+            self.linearizable_head().await
+        } else {
+            self.current_head().await
         }
     }
 
@@ -340,9 +341,10 @@ impl Attachment {
         if let Some(admitted) = self.mirror_admits(source).await? {
             return Ok(admitted);
         }
-        let reply = match source.at {
-            At::Linearizable => Arc::new(self.linearizable_head().await?),
-            _ => self.handle.coalesced_head().await?,
+        let reply = if source.at.is_linearizable() {
+            Arc::new(self.linearizable_head().await?)
+        } else {
+            self.handle.coalesced_head().await?
         };
         let admitted = self.admit_read(&reply, source).await?;
         Ok((reply, admitted))
@@ -364,7 +366,7 @@ impl Attachment {
         Ok(AdmittedRead { selected })
     }
 
-    async fn open_query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
+    async fn open_query_head(&self, at: ReadSelector, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 if let Some(head) = self.open_sharded_head(at).await? {
@@ -415,17 +417,18 @@ impl Attachment {
 
     /// Home's head a read across shards routes and answers its catalog against: the writer's own for a linearizable
     /// read, the coalesced one otherwise.
-    async fn sharded_home(&self, at: At) -> Result<Arc<CapturedHead>> {
-        match at {
-            At::Linearizable => Ok(Arc::new(self.linearizable_head().await?)),
-            _ => self.handle.coalesced_head().await,
+    async fn sharded_home(&self, at: ReadSelector) -> Result<Arc<CapturedHead>> {
+        if at.is_linearizable() {
+            Ok(Arc::new(self.linearizable_head().await?))
+        } else {
+            self.handle.coalesced_head().await
         }
     }
 
     /// The query head of a capture of a database this node writes across shards (SHARD-v1 §4), `None` at one shard.
     /// A capture's statements are not known when it opens, so it holds every shard's cut at one version `v_r`, each
     /// statement making its tables resident at every part's own cut, and its catalog answered from the primary part.
-    async fn open_sharded_head(&self, at: At) -> Result<Option<QueryHead>> {
+    async fn open_sharded_head(&self, at: ReadSelector) -> Result<Option<QueryHead>> {
         let Some(reads) = self.handle.shard_reads().await? else { return Ok(None) };
         let home = self.sharded_home(at).await?;
         let cuts = sharded_read::select(&reads, &reads.every_shard(), &self.storage, at).await?;
@@ -553,7 +556,7 @@ impl QueryPort<'_> {
         self.0.open_query_view(source, track, now, cancellation).await
     }
 
-    pub async fn head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
+    pub async fn head(&self, at: ReadSelector, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.0.open_query_head(at, now, cancellation).await
     }
 
@@ -738,10 +741,15 @@ impl QueryPort<'_> {
                 if head.has_label_history() || cut.basis.database_id() != self.0.database_id {
                     return Err(workload_denied());
                 }
-                let basis = match source.at {
-                    At::Exactly(basis) if basis.database_id() == self.0.database_id && basis <= cut.basis => basis,
-                    At::AtLeast(basis) if basis.database_id() == self.0.database_id && basis <= cut.basis => cut.basis,
-                    At::Linearizable => cut.basis,
+                let basis = match (source.at.point, source.at.floor) {
+                    (ReadPoint::Exact(basis), floor)
+                        if basis.database_id() == self.0.database_id
+                            && basis <= cut.basis
+                            && floor.is_none_or(|f| f.database_id() == self.0.database_id && f <= basis) => basis,
+                    (ReadPoint::Head, Some(basis))
+                        if basis.database_id() == self.0.database_id && basis <= cut.basis => cut.basis,
+                    (ReadPoint::Linearizable, floor)
+                        if floor.is_none_or(|f| f.database_id() == self.0.database_id && f <= cut.basis) => cut.basis,
                     _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-ahead",
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
@@ -995,12 +1003,12 @@ impl Attachment {
 impl MultiFollower {
     /// The selector a follower reads at: `Linearizable` waits for the follower to apply the committed head and then
     /// reads the latest cut.
-    async fn confirmed(&self, at: At) -> Result<At> {
-        if at != At::Linearizable {
+    async fn confirmed(&self, at: ReadSelector) -> Result<ReadSelector> {
+        if !at.is_linearizable() {
             return Ok(at);
         }
         self.serving.confirm_linearizable().await?;
-        Ok(At::Latest)
+        Ok(ReadSelector { point: ReadPoint::Head, ..at })
     }
 }
 
@@ -1053,7 +1061,7 @@ mod tests {
     }
 
     fn latest() -> QuerySource {
-        QuerySource::new(At::Latest, Reads::Tables(vec![TableRef::new("public", "notes")]))
+        QuerySource::new(ReadSelector::latest(), Reads::Tables(vec![TableRef::new("public", "notes")]))
     }
 
     async fn titles(view: QueryView, cell: &TestCell) -> Vec<Value> {
@@ -1191,23 +1199,23 @@ mod tests {
         let cancellation = CancellationToken::new();
         let select = |at, progress| reader.query(QuerySource::new(at, notes()), Timestamp(10), progress, &cancellation);
 
-        for selector in [At::AtLeast(second.basis), At::Exactly(second.basis)] {
+        for selector in [ReadSelector::at_least(second.basis), ReadSelector::exact(second.basis)] {
             assert_eq!(select(selector, false).await.err().unwrap().code, "rtdb/basis-ahead");
         }
-        let (local, evidence) = select(At::Latest, true).await.unwrap();
+        let (local, evidence) = select(ReadSelector::latest(), true).await.unwrap();
         assert_eq!(local.cut.basis, first.basis);
         let evidence = evidence.unwrap();
         assert_eq!(evidence.writer_head, second.basis);
         assert_eq!(evidence.writer_head_position, evidence.applied_position + 2);
-        assert_eq!(select(At::AtLeast(first.basis), false).await.unwrap().0.cut.basis, second.basis);
-        assert_eq!(select(At::Exactly(first.basis), false).await.unwrap().0.cut.basis, first.basis);
+        assert_eq!(select(ReadSelector::at_least(first.basis), false).await.unwrap().0.cut.basis, second.basis);
+        assert_eq!(select(ReadSelector::exact(first.basis), false).await.unwrap().0.cut.basis, first.basis);
         let unretained = Basis::new(*id.as_bytes(), evidence.applied_position + 1);
-        assert_eq!(select(At::Exactly(unretained), false).await.err().unwrap().code, "rtdb/cursor-expired");
-        assert_eq!(select(At::Exactly(Basis::new([5; 16], 0)), false).await.err().unwrap().code, "rtdb/foreign-basis");
+        assert_eq!(select(ReadSelector::exact(unretained), false).await.err().unwrap().code, "rtdb/cursor-expired");
+        assert_eq!(select(ReadSelector::exact(Basis::new([5; 16], 0)), false).await.err().unwrap().code, "rtdb/foreign-basis");
 
         clock.store(200, Ordering::Relaxed);
         assert_eq!(
-            select(At::Latest, true).await.err().unwrap().code,
+            select(ReadSelector::latest(), true).await.err().unwrap().code,
             "rtdb/follower-progress-unavailable",
         );
         let scope = reader.retained_head(first.basis, Timestamp(200), &cancellation).await.unwrap();
@@ -1262,7 +1270,7 @@ mod tests {
 
         let view = driver
             .query().open(
-                QuerySource::new(At::Linearizable, Reads::Unknown),
+                QuerySource::new(ReadSelector::linearizable(), Reads::Unknown),
                 true,
                 Timestamp(11),
                 &cancel,
@@ -1395,7 +1403,7 @@ mod tests {
         let receipt = driver.write().transact_scoped(labelled(2, 1, 1).into(), scope.clone(), &cancel).await.unwrap();
         assert_eq!(receipt.outcome, Outcome::Then);
         let raw = driver.write().transact(labelled(3, 2, 2).into(), &cancel).await.unwrap();
-        let source = QuerySource::new(At::Linearizable, Reads::Unknown);
+        let source = QuerySource::new(ReadSelector::linearizable(), Reads::Unknown);
         let view = driver.query().query_scoped(source, true, Timestamp(11), &scope, &cancel).await.unwrap();
         assert_eq!(view.cut.basis, receipt.basis);
         assert_ne!(view.cut.basis.database_id(), raw.basis.database_id());
@@ -1451,7 +1459,7 @@ mod tests {
         assert_eq!(row.id, EntityId::Integer(4));
     }
 
-    fn notes_at(at: At) -> QuerySource {
+    fn notes_at(at: ReadSelector) -> QuerySource {
         QuerySource::new(at, Reads::Tables(vec![TableRef::new("public", "notes")]))
     }
 
@@ -1510,16 +1518,16 @@ mod tests {
         writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
         clock.store(40, Ordering::Relaxed);
 
-        let view = writer.query().open(notes_at(At::Exactly(second.basis)), false, now(), &cancellation).await.unwrap();
+        let view = writer.query().open(notes_at(ReadSelector::exact(second.basis)), false, now(), &cancellation).await.unwrap();
         assert_eq!(view.cut.basis, second.basis);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
-        for at in [At::Exactly(first.basis), At::AsOf(first.system_time)] {
+        for at in [ReadSelector::exact(first.basis), ReadSelector::as_of(first.system_time)] {
             let refused = writer.query().open(notes_at(at), false, now(), &cancellation).await.err().unwrap();
             assert_eq!(refused.code, "rtdb/history-window");
             assert_eq!(refused.category, AnomalyCategory::Incorrect);
             assert_eq!(refused.context["earliest-system-time"], floor.0);
         }
-        let held = writer.query().head(At::AsOf(first.system_time), now(), &cancellation).await.err().unwrap();
+        let held = writer.query().head(ReadSelector::as_of(first.system_time), now(), &cancellation).await.err().unwrap();
         assert_eq!(held.code, "rtdb/history-window");
     }
 
@@ -1536,7 +1544,7 @@ mod tests {
         writer.maintenance().retained_root(None).await.unwrap();
         assert!(writer.maintenance().history_floor().await.unwrap() <= first.system_time);
 
-        for at in [At::Exactly(first.basis), At::AsOf(first.system_time)] {
+        for at in [ReadSelector::exact(first.basis), ReadSelector::as_of(first.system_time)] {
             let view = writer.query().open(notes_at(at), false, now(), &cancellation).await.unwrap();
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
         }
@@ -1549,7 +1557,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
 
-        let opened = writer.query().open(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.unwrap();
+        let opened = writer.query().open(notes_at(ReadSelector::exact(first.basis)), false, now(), &cancellation).await.unwrap();
         let page = rtdb_value::coord::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
         clock.store(20, Ordering::Relaxed);
         writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
@@ -1558,7 +1566,7 @@ mod tests {
         assert!(writer.maintenance().history_floor().await.unwrap() > first.system_time);
 
         let reads = || Reads::Tables(vec![TableRef::new("public", "notes")]);
-        for source in [QuerySource::continuing(&page, reads()), QuerySource::new(At::Exactly(page.basis), reads())] {
+        for source in [QuerySource::continuing(&page, reads()), QuerySource::new(ReadSelector::exact(page.basis), reads())] {
             let refused = writer.query().open(source, false, now(), &cancellation).await.err().unwrap();
             assert_eq!(refused.code, "rtdb/history-window");
         }
@@ -1580,7 +1588,7 @@ mod tests {
         writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
         clock.store(40, Ordering::Relaxed);
 
-        for at in [At::Exactly(first.basis), At::AsOf(first.system_time)] {
+        for at in [ReadSelector::exact(first.basis), ReadSelector::as_of(first.system_time)] {
             let view = writer.query().open(notes_at(at), false, now(), &cancellation).await.unwrap();
             assert_eq!(view.cut.basis, first.basis);
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -1592,7 +1600,7 @@ mod tests {
     }
 
     /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
-    async fn both_heads(writer: &Attachment, at: At) -> [Arc<CapturedHead>; 2] {
+    async fn both_heads(writer: &Attachment, at: ReadSelector) -> [Arc<CapturedHead>; 2] {
         let mirrored = writer.handle.mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
         [Arc::new(mirrored), writer.handle.coalesced_head().await.unwrap()]
     }
@@ -1603,10 +1611,10 @@ mod tests {
         let cancellation = CancellationToken::new();
         let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         let ahead = Basis::new(first.basis.database_id(), first.basis.position() + 1);
-        for at in [At::Latest, At::Linearizable, At::AsOf(first.system_time), At::Exactly(ahead), At::AtLeast(ahead)] {
+        for at in [ReadSelector::latest(), ReadSelector::linearizable(), ReadSelector::as_of(first.system_time), ReadSelector::exact(ahead), ReadSelector::at_least(ahead)] {
             assert!(writer.handle.mirrored_head(at).await.unwrap().is_none(), "{at:?}");
         }
-        let [mirrored, confirmed] = both_heads(&writer, At::AtLeast(first.basis)).await;
+        let [mirrored, confirmed] = both_heads(&writer, ReadSelector::at_least(first.basis)).await;
         assert_eq!(mirrored.cut(), confirmed.cut());
     }
 
@@ -1622,12 +1630,12 @@ mod tests {
         clock.store(30, Ordering::Relaxed);
         writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
 
-        for reply in both_heads(&writer, At::Exactly(first.basis)).await {
-            let refused = writer.open_view(reply, &notes_at(At::Exactly(first.basis)), false).await.err().unwrap();
+        for reply in both_heads(&writer, ReadSelector::exact(first.basis)).await {
+            let refused = writer.open_view(reply, &notes_at(ReadSelector::exact(first.basis)), false).await.err().unwrap();
             assert_eq!(refused.code, "rtdb/history-window");
         }
-        for reply in both_heads(&writer, At::Exactly(second.basis)).await {
-            let view = writer.open_view(reply, &notes_at(At::Exactly(second.basis)), false).await.unwrap();
+        for reply in both_heads(&writer, ReadSelector::exact(second.basis)).await {
+            let view = writer.open_view(reply, &notes_at(ReadSelector::exact(second.basis)), false).await.unwrap();
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
         }
     }
@@ -1645,8 +1653,8 @@ mod tests {
         clock.store(30, Ordering::Relaxed);
         writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
 
-        for reply in both_heads(&writer, At::Exactly(first.basis)).await {
-            let view = writer.open_view(reply, &notes_at(At::Exactly(first.basis)), false).await.unwrap();
+        for reply in both_heads(&writer, ReadSelector::exact(first.basis)).await {
+            let view = writer.open_view(reply, &notes_at(ReadSelector::exact(first.basis)), false).await.unwrap();
             assert_eq!(view.cut.basis, first.basis);
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
         }
@@ -1712,8 +1720,8 @@ mod tests {
         let (cell, _, writer, _, erased) = erased_in_a_flushed_file().await;
         let later = writer.write().transact(note(4, 3, "later").into(), &CancellationToken::new()).await.unwrap().basis;
         for basis in [erased, later] {
-            for reply in both_heads(&writer, At::Exactly(basis)).await {
-                let view = writer.open_view(reply, &notes_at(At::Exactly(basis)), false).await.unwrap();
+            for reply in both_heads(&writer, ReadSelector::exact(basis)).await {
+                let view = writer.open_view(reply, &notes_at(ReadSelector::exact(basis)), false).await.unwrap();
                 let read = titles(view, &cell).await;
                 assert!(!read.contains(&Value::Utf8("erased".into())), "{basis:?}: {read:?}");
                 assert!(read.contains(&Value::Utf8("kept".into())), "{basis:?}: {read:?}");
@@ -1724,8 +1732,8 @@ mod tests {
     #[tokio::test]
     async fn a_read_before_an_erase_reads_the_row_absent_before_its_rewrite() {
         let (cell, _, writer, written, _) = erased_in_a_flushed_file().await;
-        for reply in both_heads(&writer, At::Exactly(written)).await {
-            let view = writer.open_view(reply, &notes_at(At::Exactly(written)), false).await.unwrap();
+        for reply in both_heads(&writer, ReadSelector::exact(written)).await {
+            let view = writer.open_view(reply, &notes_at(ReadSelector::exact(written)), false).await.unwrap();
             assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
         }
         assert!(notes_tainted(&writer).await, "the rewrite has not run");
@@ -1886,15 +1894,15 @@ mod tests {
         cell.past_lease();
         child.write().transact(note(5, 4, "later").into(), &cancellation).await.unwrap();
         child.handle.coalesced_head().await.unwrap();
-        for reply in both_heads(&child, At::Exactly(own)).await {
-            let view = child.open_view(reply, &notes_at(At::Exactly(own)), false).await.unwrap();
+        for reply in both_heads(&child, ReadSelector::exact(own)).await {
+            let view = child.open_view(reply, &notes_at(ReadSelector::exact(own)), false).await.unwrap();
             let mut read = titles(view, &cell).await;
             read.sort_by_key(|title| format!("{title:?}"));
             assert_eq!(read, vec![Value::Utf8("kept".into()), Value::Utf8("own".into())]);
         }
         let before_fork = Basis::new(own.database_id(), shared.position());
-        for reply in both_heads(&child, At::Exactly(before_fork)).await {
-            let view = child.open_view(reply, &notes_at(At::Exactly(before_fork)), false).await.unwrap();
+        for reply in both_heads(&child, ReadSelector::exact(before_fork)).await {
+            let view = child.open_view(reply, &notes_at(ReadSelector::exact(before_fork)), false).await.unwrap();
             assert_eq!(titles(view, &cell).await, Vec::<Value>::new(), "the parent's row, as of the write that put it");
         }
         let imaged = imaged_titles(&child).await.unwrap();
@@ -1935,18 +1943,18 @@ mod tests {
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let written = child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap().basis;
-        let mirrored = child.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
-        let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
+        let mirrored = child.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
+        let view = child.open_view(Arc::new(mirrored), &notes_at(ReadSelector::exact(written)), false).await.unwrap();
         assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 
         clock.store(30, Ordering::Relaxed);
         parent.handle.transact(erase_note(3, 1).into()).await.unwrap();
         cell.past_lease();
-        assert!(child.handle.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
-        let view = child.query().open(notes_at(At::Exactly(written)), false, Timestamp(30), &cancellation).await.unwrap();
+        assert!(child.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
+        let view = child.query().open(notes_at(ReadSelector::exact(written)), false, Timestamp(30), &cancellation).await.unwrap();
         assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
-        let mirrored = child.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
-        let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
+        let mirrored = child.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
+        let view = child.open_view(Arc::new(mirrored), &notes_at(ReadSelector::exact(written)), false).await.unwrap();
         assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
     }
 
@@ -2087,8 +2095,8 @@ mod tests {
         };
 
         let mut columns = Vec::new();
-        for reply in both_heads(&writer, At::Exactly(raw.basis)).await {
-            let source = QuerySource::new(At::Latest, Reads::Unknown);
+        for reply in both_heads(&writer, ReadSelector::exact(raw.basis)).await {
+            let source = QuerySource::new(ReadSelector::latest(), Reads::Unknown);
             let (view, basis) = scope.query(&reply, &writer.storage, &writer.memory, source, Timestamp(11)).await.unwrap();
             assert_eq!(basis, raw.basis);
             assert_eq!(view.reader_scope, rtdb_query_scan::ReaderScope::scoped(scope.labels.clone()));
@@ -2117,9 +2125,9 @@ mod tests {
             successor.transact(note(key, i64::from(key), "later")).await.unwrap();
         }
 
-        let mirrored = writer.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("row writes leave the mirror serving");
+        let mirrored = writer.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("row writes leave the mirror serving");
         assert!(mirrored.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
-        let view = writer.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
+        let view = writer.open_view(Arc::new(mirrored), &notes_at(ReadSelector::exact(written)), false).await.unwrap();
         assert_eq!(view.cut.basis, written);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
     }
@@ -2133,7 +2141,7 @@ mod tests {
             successor.flush().await.unwrap();
         }
 
-        let source = notes_at(At::Exactly(written));
+        let source = notes_at(ReadSelector::exact(written));
         let (reply, admitted) = writer.mirror_admits(&source).await.unwrap()
             .expect("floor raises past the mirror leave it serving");
         assert!(reply.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
@@ -2151,7 +2159,7 @@ mod tests {
         clock.store(first.system_time.0 + 1_000_000, Ordering::Relaxed);
         writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
 
-        let source = notes_at(At::Exactly(first.basis));
+        let source = notes_at(ReadSelector::exact(first.basis));
         let (reply, admitted) = writer.mirror_admits(&source).await.unwrap().expect("a quiet writer's mirror serves");
         let view = writer.open_admitted(reply, admitted, &source, false).await.unwrap();
         assert_eq!(view.cut.basis, first.basis);
@@ -2164,14 +2172,14 @@ mod tests {
         successor.transact(erase_note(2, 1)).await.unwrap();
         successor.transact(note(3, 3, "later")).await.unwrap();
 
-        assert!(writer.handle.mirrored_head(At::Exactly(written)).await.unwrap().is_none());
-        let view = writer.query().open(notes_at(At::Exactly(written)), false, Timestamp(10), &CancellationToken::new()).await.unwrap();
+        assert!(writer.handle.mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none());
+        let view = writer.query().open(notes_at(ReadSelector::exact(written)), false, Timestamp(10), &CancellationToken::new()).await.unwrap();
         assert_eq!(view.cut.basis, written);
         assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
     }
 
     fn linearizable() -> QuerySource {
-        QuerySource::new(At::Linearizable, Reads::Unknown)
+        QuerySource::new(ReadSelector::linearizable(), Reads::Unknown)
     }
 
     /// Node 1 writes `id`, then node 2 takes it over and writes too: the deposed writer and its successor.
@@ -2973,8 +2981,8 @@ mod tests {
         let files1 = handle1.files();
         let exact_refused = rtdb_cell::database_handle::read_capture::exact(&head1, &files1, third.basis).await.unwrap_err();
         assert_eq!(exact_refused.code, rtdb_value::error::CUT_UNDONE);
-        assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head1, &files1, At::AsOf(first.system_time)).await.unwrap().basis, first.basis);
-        assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head1, &files1, At::AsOf(second.system_time)).await.unwrap().basis, second.basis);
+        assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head1, &files1, ReadSelector::as_of(first.system_time)).await.unwrap().basis, first.basis);
+        assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head1, &files1, ReadSelector::as_of(second.system_time)).await.unwrap().basis, second.basis);
 
         let reader_after_first = Attachment::new(handle1, Arc::clone(&cell.memory));
         let refused = value_at(&reader_after_first, &table, Some(third.basis.position()), &cancel).await.unwrap_err();
@@ -3004,7 +3012,7 @@ mod tests {
             ).await.unwrap_err();
             assert_eq!(exact_err.code, rtdb_value::error::CUT_UNDONE);
         }
-        assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head2, &files2, At::AsOf(first.system_time)).await.unwrap().basis, first.basis);
+        assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head2, &files2, ReadSelector::as_of(first.system_time)).await.unwrap().basis, first.basis);
 
         let reader_after_second = Attachment::new(handle2, Arc::clone(&cell.memory));
         for undone_pos in [second.basis.position(), third.basis.position(), m1, fourth.basis.position()] {

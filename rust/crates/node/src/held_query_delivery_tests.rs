@@ -79,7 +79,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let admitted = admit(&caller, &database, Right::Read, &node, &cancellation).unwrap();
     admitted.check_still_attached().unwrap();
 
-    let source = rtdb_session::cut::QuerySource::new(rtdb_log::selection::At::Latest, rtdb_session::cut::Reads::Unknown);
+    let source = rtdb_session::cut::QuerySource::new(rtdb_fold_persisted::read::ReadSelector::latest(), rtdb_session::cut::Reads::Unknown);
     let view = admitted.query(source, true, node.now()).await.unwrap();
     assert!(view.claim.is_none());
 

@@ -24,7 +24,7 @@ use rtdb_tx::transaction_result::TransactionResult;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
-    rtdb_log::selection::At,
+    rtdb_fold_persisted::read::ReadSelector,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -196,7 +196,7 @@ impl<A: PlacedWriteHost, F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for 
 async fn open_batch<A: PlacedWriteHost>(
     database: &A, driver: &Attachment, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<Staged<A>> {
-    let view = driver.query().open(QuerySource::new(At::Linearizable, Reads::Unknown), false, now, cancellation).await?;
+    let view = driver.query().open(QuerySource::new(ReadSelector::linearizable(), Reads::Unknown), false, now, cancellation).await?;
     let across = view.snapshot.shard_parts().is_some()
         .then(|| Across { view: view.snapshot.clone(), places: Some(BTreeSet::new()) });
     let batch = batch_at(database, view, now, options)?;

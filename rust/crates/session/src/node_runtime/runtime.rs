@@ -6,7 +6,7 @@ use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::LocalCatalog;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
-use rtdb_log::selection::At;
+use rtdb_fold_persisted::read::ReadSelector;
 use rtdb_observe::{CatalogMetrics, CatalogRows};
 use rtdb_pg_codec::pg_name_oid;
 use rtdb_plan::{Scan, VirtualRelation, VirtualRelationId};
@@ -48,7 +48,7 @@ impl NodeAuthVirtualRelation {
                 database
                     .serving()
                     .query()
-                    .head(At::Latest, self.node.factory.clock.now(), &self.cancellation)
+                    .head(ReadSelector::latest(), self.node.factory.clock.now(), &self.cancellation)
                     .await?,
             ),
             None => None,
