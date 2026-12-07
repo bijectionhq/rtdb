@@ -176,11 +176,15 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
     let time = Arc::new(AtomicI64::new(START_MICROS));
     let clock = Arc::clone(&time);
     let cell = crate::placed::TestCell::new(Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))));
+    // The keepers' clock drives each append's witness and so the batch times: pin it, as the writer's, to the workload's.
+    let keepers = |micros: i64| cell.logs().log().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_time(micros);
+    keepers(START_MICROS);
     cell.create(DATABASE).await;
     let pipeline = rtdb_writer::WritePipeline::new(cell.writer(DATABASE, 1).await);
     let mut requests = Vec::new();
     for (index, write) in workload.writes.iter().enumerate() {
         time.store(at(index), Ordering::SeqCst);
+        keepers(at(index));
         match request(*write, index) {
             Some(request) => {
                 requests.push(serde_json::to_value(&request).map_err(json_error)?);
