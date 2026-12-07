@@ -19,10 +19,10 @@ Source, bound in `shells/placed-row-keys.json`:
   (`deleteEffect`).
 - `tx/src/transact/db_writer.rs` `stage_over`: `Effect::DeletePlaced` stages `TransactionBuffer::delete_iid` at its
   own iid (`PlacedKeys.stageEffect`).
-- `tx/src/log_entry.rs` `effect_masks`, `tx/src/transact.rs` `ResolvedTransact::{writes_beyond_erasure,
-  retaining_places, written_rows}` and `writer/src/multi/shard/writer.rs` `{row_places, home_only, may_gate}`: a
-  placed delete is a row write that never masks, commits beyond erasure, never gates a grant, is routed and retained by
-  its iid's prefix, the place `TableIids::at` writes first.
+- `tx/src/log_entry.rs` `effect_masks` and `tx/src/transact.rs` `ResolvedTransact::{writes_beyond_erasure,
+  retaining_places, written_rows}`: a placed delete is a row write that never masks, commits beyond erasure, and is
+  retained by its iid's prefix, the place `TableIids::at` writes first. (The shard writer's `row_places`, `home_only`
+  and `may_gate`, and the route law over them, retired with RTDB d3b8d044b9, which deleted the shard runtime.)
 
 Ids, places and iids are opaque.
 -/
@@ -191,30 +191,20 @@ def putOwner (placement : Placement Id Place) (cells : Cells Id) : Option (Optio
   | .byId place => some (some (place cells.id))
   | .byColumn column place => (cells.locality column).map fun value => some (place value)
 
-/-- `row_places`' place of an `Op::DeletePlaced` row: the prefix of `RowIids::of(id, Some(locality))`. -/
-def deletePlacedRoute (iids : Iids Id Place Iid) (prefixOf : Iid → Place) (placement : Placement Id Place) (id : Id)
-    (locality : Id) : Option Place :=
-  match placement with
-  | .home => none
-  | .byId place => some (prefixOf (iids.placed (place id) id))
-  | .byColumn _ place => some (prefixOf (iids.placed (place locality) id))
-
-/-- With `TableIids::at` writing its place first (`prefixed`), an `Op::DeletePlaced` of a column-placed row is routed
-to, and its `Effect::DeletePlaced` retained by, exactly the shard owning its put's place: a share split by
-`retaining_places` keeps the delete with the row it deletes. -/
+/-- With `TableIids::at` writing its place first (`prefixed`), the `Effect::DeletePlaced` of a column-placed row is
+retained by exactly the owner of its put's place: a share split by `retaining_places` keeps the delete with the row it
+deletes. -/
 theorem a_placed_delete_goes_to_the_shard_of_its_put [DecidableEq Iid] {iids : Iids Id Place Iid}
     {prefixOf : Iid → Place} (prefixed : ∀ place id, prefixOf (iids.placed place id) = place) {column : Nat}
     {place : Id → Place} {id value : Id} {cells : Cells Id} {row : Option (PlacedRow Iid)} {keyed : Option Iid}
     {row' : Option (PlacedRow Iid)} (named : cells.id = id) (located : cells.locality column = some value)
     (keying : keyPlacedDelete iids (.byColumn column place) id (some value) row = some (keyed, row')) :
     ∃ iid, keyed = some iid ∧ placedDeleteOwner prefixOf (.byColumn column place) iid = some (place value) ∧
-      putOwner (.byColumn column place) cells = some (some (place value)) ∧
-      deletePlacedRoute iids prefixOf (.byColumn column place) id value = some (place value) := by
+      putOwner (.byColumn column place) cells = some (some (place value)) := by
   obtain ⟨rfl, _⟩ := a_delete_placed_stages_where_the_put_did named located keying
-  refine ⟨iids.placed (place value) id, rfl, ?_, ?_, ?_⟩
+  refine ⟨iids.placed (place value) id, rfl, ?_, ?_⟩
   · simp [placedDeleteOwner, prefixed]
   · simp [putOwner, located]
-  · simp [deletePlacedRoute, prefixed]
 
 /-! ## A placed delete is a row write -/
 
@@ -302,13 +292,6 @@ def suspendedAdmitsPlaced (record : List Kind) : Bool :=
 
 theorem a_masking_placed_delete_is_admitted_while_suspended :
     suspendedAdmitsPlaced [.deletePlaced] = true ∧ suspendedAdmits [.deletePlaced] = false := by
-  constructor <;> rfl
-
-/-- Mutation: a placed delete routed by its `_id`'s place in `row_places`; the row lies at its locality value's. -/
-def routeById (prefixOf : Nat → Nat) (id : Nat) : Option Nat := some (prefixOf (iids.placed id id))
-
-theorem a_delete_routed_by_id_reaches_another_shard :
-    routeById (· / 100) 1 = some 1 ∧ deletePlacedRoute iids (· / 100) byColumn 1 3 = some 3 := by
   constructor <;> rfl
 
 end Controls
