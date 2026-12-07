@@ -38,6 +38,7 @@ import RTDB.Multi.OwnWake
 import RTDB.Multi.LostOwn
 import RTDB.Multi.StreamMerge
 import RTDB.Multi.CopiedTail
+import RTDB.Multi.VersionLease
 import RTDB.Multi.ShardPlacement
 import RTDB.Multi.ShardFence
 import RTDB.Multi.GlobalGate

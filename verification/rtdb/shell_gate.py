@@ -1596,6 +1596,31 @@ class ShellTests(unittest.TestCase):
             (classify.replace("rtdb_fold_persisted::sections::is_idle_marker(record, sections)", "matches!(record, Record::Beacon) && sections.is_empty()"),),
         )
 
+    def test_the_version_lease_and_the_beacon(self):
+        shell = "version-lease"
+        for law, original, replacement in (
+            ("check_lease admits a grant only within the lease home holds, and refuses it before the first",
+             "last <= lease.through && time <= lease.time", "time <= lease.time"),
+            ("home holds the larger of each bound of the leases committed", "lease.through.max(through)", "through"),
+            ("the beacon takes a fresh version under a lease of this home's and is owed to every own-log shard",
+             "self.ensure_lease().await?;", ""),
+            ("a landed frame above the old lease clears the unknown floor", "frame.version > *floor", "frame.version >= *floor"),
+            ("frames given back are owed again ahead of anything owed since",
+             "let later = std::mem::replace(mail, batches);\n        mail.extend(later);", "mail.extend(batches);"),
+            ("a grant to a shard writing its own log is checked against the lease before it is taken",
+             "self.check_lease(state, &grants)?;", "let _ = &grants;"),
+            ("a slot whose participant writes its own log is checked against the lease",
+             "self.check_lease(&mut state, &[grant])", "Ok::<(), Anomaly>(())"),
+            ("home takes a lease only once its record committed in home's log",
+             "state.own.leased(Version(*through_version), Timestamp(*through_micros));", "let _ = (through_version, through_micros);"),
+            ("a home over a lease takes every own-log shard as unknown through it",
+             "(shard, Version(lease.through_version))", "(shard, Version(0))"),
+            ("a batch is admitted only above the last version of its stream", "frame.version <= previous", "frame.version < previous"),
+            ("home's log admits no frame of a moved shard above its Stream",
+             "frame.version.0 > own.since", "false && frame.version.0 > own.since"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_copied_adopted_tail_and_the_merge_back(self):
         shell = "copied-tail"
         merge = "the merge back copies the frames it applies, read across home's log through Stream and its own log above, up to the Place"
