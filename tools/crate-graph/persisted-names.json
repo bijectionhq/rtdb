@@ -1,5 +1,5 @@
 {
- "format_version": 248,
+ "format_version": 249,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -386,6 +386,7 @@
    "rtdb.multi/erase-ledger",
    "rtdb.multi/erase-predicate",
    "rtdb.multi/erase-predicate-spent",
+   "rtdb.multi/erase-progress",
    "rtdb.multi/erasure-deadline-unknown",
    "rtdb.multi/erasure-incident",
    "rtdb.multi/erasure-patch",
@@ -1344,6 +1345,7 @@
    "dropped/",
    "due/",
    "erase-ledger/",
+   "erase-progress/",
    "family/",
    "fork-disposition/",
    "fork-retry-watermark/",
@@ -4696,6 +4698,10 @@
    "EraseForm::Scope",
    "EraseKey::Bytes",
    "EraseKey::Id",
+   "EraseProgress::Audited",
+   "EraseProgress::Covered",
+   "EraseProgress::Judged",
+   "EraseProgress::Landed",
    "Erasure::Armed",
    "Erasure::Pending",
    "Event::pgwire",

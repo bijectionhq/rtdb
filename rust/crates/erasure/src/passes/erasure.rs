@@ -36,7 +36,7 @@ use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
 use self::patch::{PatchKind, read_metadata_patch};
 use self::plan::{ErasePlan, Erased, family};
 use self::swap::EraseSwap;
-use super::{collector::Collector, erase_progress};
+use super::collector::Collector;
 use rtdb_fold_persisted::ledger::erase_ledger;
 
 /// The most successors a read follows from one page: each erase of a lineage adds at most one link per database.
@@ -583,13 +583,14 @@ impl Collector {
             if !authority.as_ref().is_some_and(|history| history.authorizes_ledger_entry(position)) {
                 return Err(rtdb_reclaim::collection::placed::uncertified());
             }
-            let covered = erase_progress::covered(self.storage.store().as_ref(), &domain, issuer, position).await?;
+            let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), &domain);
+            let covered = progress.covered(issuer, position).await?;
             if let Some(request) = entry.predicate
                 && plan.resolve_predicate_roots(issuer, position, &entry, request, &members, marking.as_ref()).await?
             {
                 (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             }
-            let clean = erase_progress::audited(self.storage.store().as_ref(), &domain, issuer, position).await?;
+            let clean = progress.audited(issuer, position).await?;
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects };

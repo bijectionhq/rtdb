@@ -20,7 +20,7 @@ use super::{
     plan::{ErasePlan, Erased, Member, in_subtree},
 };
 use crate::erasure_writer::domain::DomainStorage;
-use super::super::erase_progress;
+use crate::progress::{EraseProgress, EraseProgressRecords, audited_name};
 #[cfg(test)]
 use super::plan::family;
 #[cfg(test)]
@@ -91,7 +91,7 @@ pub(super) struct ContentAudit<'a> {
     buffers: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
     search: Arc<dyn SearchAudit>,
-    /// Each object read clean, by [`erase_progress::audited_name`]: by an earlier pass, or by this one.
+    /// Each object read clean, by [`audited_name`]: by an earlier pass, or by this one.
     clean: BTreeSet<String>,
     /// Each object this pass found holding a subject, so that it is read once.
     held: BTreeSet<String>,
@@ -121,7 +121,8 @@ impl<'a> ContentAudit<'a> {
             return Ok(Read::Holds);
         }
         if let Some(record) = &self.record {
-            erase_progress::record_audited(record.store.as_ref(), record.domain, record.issuer, record.position, &name).await?;
+            EraseProgressRecords::new(record.store.as_ref(), record.domain)
+                .write(record.issuer, record.position, &EraseProgress::Audited { object: name.clone() }).await?;
         }
         self.clean.insert(name);
         Ok(Read::Clean)
@@ -146,7 +147,7 @@ impl<'a> ContentAudit<'a> {
         let erased: &'a ErasedSubjects = self.subjects;
         let Some(subjects) = erased.tables.get(table).filter(|subjects| !subjects.is_empty()) else { return Ok(Read::Clean) };
         let Some(key) = data_key(file, slug)? else { return Ok(Read::Clean) };
-        let name = erase_progress::audited_name(&key);
+        let name = audited_name(&key);
         if let Some(known) = self.known(&name) { return Ok(known) }
         if !self.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(file)?;
@@ -189,7 +190,7 @@ impl<'a> ContentAudit<'a> {
                 return Err(corrupt("a search run the audit must read names no object"));
             }
             let key = ObjectKey::new(run.object_key()?)?;
-            let name = erase_progress::audited_name(&key);
+            let name = audited_name(&key);
             let found = match self.known(&name) {
                 Some(known) => known,
                 None if !self.admit() => Read::Unread,
@@ -273,7 +274,7 @@ impl<'a> ErasureAudit<'a> {
         let mut audits = BTreeMap::new();
         for position in erase_ledger::listed(self.storage.store().as_ref(), domain, issuer).await? {
             let (_, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), domain, issuer, position).await?;
-            let clean = erase_progress::audited(self.storage.store().as_ref(), domain, issuer, position).await?;
+            let clean = EraseProgressRecords::new(self.storage.store().as_ref(), domain).audited(issuer, position).await?;
             let mut content = self.content_audit(&subjects, clean, None);
             audits.insert(position, self.audit_erased_content(&Erased { issuer, position, subjects: &subjects }, &family, &mut content).await?);
         }
@@ -385,8 +386,9 @@ impl<'a> ErasureAudit<'a> {
 pub(super) async fn record_coverage(
     marking: &dyn ObjectStore, domain: &str, erased: &Erased<'_>, members: &[Member], reached: &BTreeSet<Uuid>,
 ) -> Result<()> {
+    let progress = EraseProgressRecords::new(marking, domain);
     for member in members.iter().filter(|member| reached.contains(&member.database)) {
-        erase_progress::record_covered(marking, domain, erased.issuer, erased.position, member.database, member.through).await?;
+        progress.write(erased.issuer, erased.position, &EraseProgress::Covered { db: *member.database.as_bytes(), through: member.through }).await?;
     }
     Ok(())
 }

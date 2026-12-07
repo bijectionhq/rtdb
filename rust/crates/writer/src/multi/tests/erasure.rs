@@ -70,7 +70,7 @@ async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_maski
     child.forks().retained_root(None).await.unwrap();
     assert!(logged(&parent) && logged(&child), "each writer of the subtree logs the puncture at its next root");
     for database in [DATABASE, CHILD] {
-        assert!(rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(cell.store.as_ref(), "test", DATABASE, database).await.unwrap().is_empty(),
+        assert!(rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(cell.units().as_ref(), "test", DATABASE, database).await.unwrap().is_empty(),
             "a logged puncture is not logged again");
     }
 }

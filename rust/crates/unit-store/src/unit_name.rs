@@ -13,6 +13,8 @@ pub enum KeyFamily {
     CatalogPage,
     /// `data/<domain>/erase-ledger/`: a database's erase ledger, the subjects of each erase it admitted, create-only.
     EraseLedger,
+    /// `data/<domain>/erase-progress/`: an erase job's closed, value-digest-named progress records, create-only.
+    EraseProgress,
     /// `data/<domain>/patches/`: an erase's patch objects, each holding the descriptors successors replace files by,
     /// create-only.
     ErasurePatch,
@@ -51,6 +53,7 @@ impl KeyFamily {
             ("tags", _) => Some(Self::UploadTag),
             ("data", rest) => match rest.split_once('/') {
                 Some((_, path)) if path.starts_with("erase-ledger/") => Some(Self::EraseLedger),
+                Some((_, path)) if path.starts_with("erase-progress/") => Some(Self::EraseProgress),
                 Some((_, path)) if path.starts_with("patches/") => Some(Self::ErasurePatch),
                 Some((_, path)) if path.strip_prefix("adapter-seals/")
                     .and_then(|path| path.split_once('/')).is_some_and(|(_, name)| name == "manifest") =>
@@ -66,7 +69,7 @@ impl KeyFamily {
     /// Whether the family's objects are units, sealed under a publication keyring.
     pub fn sealed(self) -> bool {
         match self {
-            Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch | Self::AdapterEvidence => true,
+            Self::Object | Self::CatalogPage | Self::EraseLedger | Self::EraseProgress | Self::ErasurePatch | Self::AdapterEvidence => true,
             Self::WrappedTokenKey | Self::RegistryOfNames
             | Self::RootOfPositions | Self::ManifestOfIds | Self::DisposalTombstone
             | Self::CollectionOfNames | Self::UploadTag => false,

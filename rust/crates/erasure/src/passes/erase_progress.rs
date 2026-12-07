@@ -5,7 +5,6 @@
 //! The ledger's writer reads none of them.
 
 use rtdb_store::ObjectRead;
-use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
@@ -19,36 +18,10 @@ use rtdb_fold_persisted::ledger::erase_ledger;
 /// once no descendant reads it.
 pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> Vec<String> {
     let mut prefixes = Vec::from(erase_ledger::prefixes(domain, issuer));
-    prefixes.extend([format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer),
+    prefixes.extend([crate::progress::EraseProgressRecords::issuer_prefix(domain, issuer), selectors(domain, issuer),
         selections(domain, issuer), frames(domain, issuer), seals(domain, issuer), attempts(domain, issuer),
-        settled_prefix(domain, issuer),
-        format!("data/{domain}/erase-ledger/audited/{}", issuer.simple()), unjudged_prefix(domain, issuer)]);
+        settled_prefix(domain, issuer)]);
     prefixes
-}
-
-/// Where the erase job records each landing of punctures for one of `issuer`'s erases that no keeper witness judged
-/// against its deadline, `<position>/<landing>`, and beside it `<position>/<landing>.judged` once a later pass's
-/// witness has.
-fn unjudged_prefix(domain: &str, issuer: Uuid) -> String {
-    format!("data/{domain}/erase-ledger/unjudged/{}", issuer.simple())
-}
-
-/// Records a landing of punctures for `issuer`'s erase at `position` that no witness judged; create-only.
-pub(crate) async fn record_unjudged(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, landing: &str) -> Result<()> {
-    erase_ledger::put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{landing}", unjudged_prefix(domain, issuer)))?).await
-}
-
-/// Records that a witness judged the landing `landing` of `issuer`'s erase at `position`; create-only.
-pub(crate) async fn record_judged(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, landing: &str) -> Result<()> {
-    erase_ledger::put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{landing}.judged", unjudged_prefix(domain, issuer)))?).await
-}
-
-/// The landings of punctures for `issuer`'s erase at `position` that no witness has judged yet.
-pub(crate) async fn unjudged(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Vec<String>> {
-    let prefix = format!("{}/{position:016x}", unjudged_prefix(domain, issuer));
-    let names: BTreeSet<String> = store.list(Some(&ObjectKey::new(prefix.clone())?)).await?.into_iter()
-        .filter_map(|object| object.key.as_str().strip_prefix(&prefix)?.strip_prefix('/').map(str::to_owned)).collect();
-    Ok(names.iter().filter(|name| !name.ends_with(".judged") && !names.contains(&format!("{name}.judged"))).cloned().collect())
 }
 
 fn selectors(domain: &str, issuer: Uuid) -> String {
@@ -218,65 +191,6 @@ pub(crate) async fn settled(store: &dyn ObjectStore, domain: &str, issuer: Uuid,
     match store.read_object(&settled_key(domain, issuer, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// Where the erase job records, for `issuer`'s erase at `position`, each database it covered and through which root.
-/// Coverage is per database and per root: a database whose newer root the job has not yet walked is not covered by an
-/// older record, so a flush of rows at or below `t_e` that lands after a pass is walked by the next one.
-fn covered_prefix(domain: &str, issuer: Uuid, position: u64) -> String {
-    format!("data/{domain}/erase-ledger/covered/{}/{position:016x}", issuer.simple())
-}
-
-/// The newest root through which the erase job covered each database for `issuer`'s erase at `position`.
-pub(crate) async fn covered(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<BTreeMap<Uuid, u64>> {
-    let prefix = covered_prefix(domain, issuer, position);
-    let mut covered: BTreeMap<Uuid, u64> = BTreeMap::new();
-    for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
-        let mut parts = object.key.as_str().strip_prefix(&prefix).unwrap_or_default().trim_start_matches('/').split('/');
-        let (Some(Ok(database)), Some(Ok(through))) = (parts.next().map(Uuid::try_parse), parts.next().map(|text| u64::from_str_radix(text, 16)))
-        else { continue };
-        let newest = covered.entry(database).or_default();
-        *newest = (*newest).max(through);
-    }
-    Ok(covered)
-}
-
-/// Records, through `sealing`, that the erase job covered `database` through its root at `through`.
-pub(crate) async fn record_covered(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, database: Uuid, through: u64) -> Result<()> {
-    let key = ObjectKey::new(format!("{}/{}/{through:016x}", covered_prefix(domain, issuer, position), database.simple()))?;
-    match erase_ledger::put_unit(sealing, key, Bytes::new()).await {
-        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// Where the audit records, for `issuer`'s erase at `position`, each object it read and found no subject version at or
-/// below `t_e` in. An object is immutable, so the record holds for good and a later pass of the audit resumes past it.
-fn audited_prefix(domain: &str, issuer: Uuid, position: u64) -> String {
-    format!("data/{domain}/erase-ledger/audited/{}/{position:016x}", issuer.simple())
-}
-
-/// The name an audited object is recorded under: its key's digest, so that no record name holds an object key.
-pub(crate) fn audited_name(object: &ObjectKey) -> String {
-    use sha2::{Digest as _, Sha256};
-    rtdb_unit_store::upload_tags::hex(&Sha256::digest(object.as_str().as_bytes()))
-}
-
-/// Every object the audit of `issuer`'s erase at `position` has read clean, by [`audited_name`].
-pub(crate) async fn audited(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<BTreeSet<String>> {
-    let prefix = audited_prefix(domain, issuer, position);
-    Ok(store.list(Some(&ObjectKey::new(prefix.clone())?)).await?.into_iter()
-        .filter_map(|object| object.key.as_str().strip_prefix(&prefix).map(|name| name.trim_start_matches('/').to_owned()))
-        .collect())
-}
-
-/// Records, through `sealing`, that the audit of `issuer`'s erase at `position` read the object `name` clean.
-pub(crate) async fn record_audited(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, name: &str) -> Result<()> {
-    let key = ObjectKey::new(format!("{}/{name}", audited_prefix(domain, issuer, position)))?;
-    match erase_ledger::put_unit(sealing, key, Bytes::new()).await {
-        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }

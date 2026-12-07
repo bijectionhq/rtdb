@@ -994,6 +994,7 @@ mod tests {
             ("catalog/ab/0000000000000001", KeyFamily::CatalogPage),
             ("data/d/erase-ledger/ab/0000000000000001", KeyFamily::EraseLedger),
             ("data/d/erase-ledger/pages/ab/0000000000000001/00000001.00000001", KeyFamily::EraseLedger),
+            ("data/d/erase-progress/ab/0000000000000001/0123", KeyFamily::EraseProgress),
             ("data/d/patches/ab/0123", KeyFamily::ErasurePatch),
             ("data/d/adapter-seals/ab/cuts/0000000000000001", KeyFamily::AdapterEvidence),
             ("data/d/adapter-seals/ab/manifest", KeyFamily::ManifestOfIds),

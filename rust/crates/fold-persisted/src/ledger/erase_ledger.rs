@@ -7,7 +7,7 @@
 //! What the erase job records of its own progress beside the ledger is `erase_progress`'s.
 
 use rtdb_store::ObjectRead;
-use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_store::directory::{Db, Registers};
@@ -27,8 +27,6 @@ use uuid::Uuid;
 
 use rtdb_fold_core::erase_mask::erase_predicate::{PredicateErase, ReadResolve, Resolutions, Resolver};
 use rtdb_observe::reclaim::erasure_incidents::{PREDICATE_SPENT_TOTAL, record_predicate_spent};
-
-static LEDGER_LISTS: AtomicU64 = AtomicU64::new(0);
 
 /// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
 pub const LEDGER_PAGE_SUBJECTS: usize = 4096;
@@ -258,13 +256,35 @@ impl MaskingMarks {
     }
 }
 
+fn parse_hex_position(segment: &str, key: &ObjectKey) -> Result<u64> {
+    if segment.len() != 16 {
+        return Err(corrupt(format!("Erase-ledger key {} has a malformed position segment", key.as_str())));
+    }
+    u64::from_str_radix(segment, 16)
+        .map_err(|_| corrupt(format!("Erase-ledger key {} has a non-hex position segment", key.as_str())))
+}
+
+fn parse_simple_uuid(segment: &str, key: &ObjectKey) -> Result<Uuid> {
+    if segment.len() != 32 || !segment.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(corrupt(format!("Erase-ledger key {} has a malformed database segment", key.as_str())));
+    }
+    Uuid::try_parse(segment)
+        .map_err(|_| corrupt(format!("Erase-ledger key {} has an invalid database id", key.as_str())))
+}
+
 /// The positions of `issuer`'s revocation records in `domain`, ascending.
 pub async fn revocations_listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
-    LEDGER_LISTS.fetch_add(1, Ordering::Relaxed);
-
-    let mut listed: Vec<u64> = store.list(Some(&ObjectKey::new(revocations(domain, issuer))?)).await?.into_iter()
-        .filter_map(|object| u64::from_str_radix(object.key.as_str().rsplit('/').next()?, 16).ok())
-        .collect();
+    let prefix = revocations(domain, issuer);
+    let mut listed = Vec::new();
+    for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
+        let Some(tail) = object.key.as_str().strip_prefix(&prefix).and_then(|rest| rest.strip_prefix('/')) else {
+            return Err(corrupt(format!("Unexpected revocation key {}", object.key.as_str())));
+        };
+        if tail.contains('/') {
+            return Err(corrupt(format!("Unexpected extra segment in revocation key {}", object.key.as_str())));
+        }
+        listed.push(parse_hex_position(tail, &object.key)?);
+    }
     listed.sort_unstable();
     Ok(listed)
 }
@@ -307,21 +327,83 @@ pub async fn record_logged_puncture(store: &dyn ObjectStore, domain: &str, issue
     put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{}", punctured_prefix(domain, issuer), database.simple()))?).await
 }
 
-/// The positions of `issuer`'s erases whose swap punctured and whose `Punctured` `database`'s log does not yet carry:
-/// one listing of the issuer's puncture records.
-pub async fn unlogged_punctures(store: &dyn ObjectStore, domain: &str, issuer: Uuid, database: Uuid) -> Result<Vec<u64>> {
+/// The positions an issuer's erase pass punctured that the asking database's log does not yet carry,
+/// built strictly from opened base units minus opened logged-sibling units for the asking database.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UnloggedPunctures(BTreeSet<u64>);
+
+impl UnloggedPunctures {
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn len(&self) -> usize { self.0.len() }
+    pub fn contains(&self, position: u64) -> bool { self.0.contains(&position) }
+    pub fn iter(&self) -> impl Iterator<Item = u64> + '_ { self.0.iter().copied() }
+}
+
+impl IntoIterator for UnloggedPunctures {
+    type Item = u64;
+    type IntoIter = std::collections::btree_set::IntoIter<u64>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PunctureKey {
+    Base { position: u64 },
+    Logged { position: u64, database: Uuid },
+}
+
+impl PunctureKey {
+    fn parse(prefix: &str, key: &ObjectKey) -> Result<Self> {
+        let Some(tail) = key.as_str().strip_prefix(prefix).and_then(|rest| rest.strip_prefix('/')) else {
+            return Err(corrupt(format!("Unexpected punctured key {}", key.as_str())));
+        };
+        let mut parts = tail.split('/');
+        let position = parse_hex_position(parts.next().unwrap_or_default(), key)?;
+        match (parts.next(), parts.next()) {
+            (None, None) => Ok(Self::Base { position }),
+            (Some(database), None) => Ok(Self::Logged { position, database: parse_simple_uuid(database, key)? }),
+            _ => Err(corrupt(format!("Unexpected extra segment in punctured key {}", key.as_str()))),
+        }
+    }
+}
+
+/// The positions of `issuer`'s erases whose swap punctured and whose `Punctured` `database`'s log does not yet carry.
+/// Lists `punctured/<issuer>/` only to nominate keys, decodes every key through the typed codec (aborting on any
+/// malformed or extra-segment key), opens every base unit and every sibling unit naming `database` through the store's
+/// opening read, passes over other databases' siblings unopened, and fails closed on any decode or opening error.
+pub async fn unlogged_punctures(store: &dyn ObjectStore, domain: &str, issuer: Uuid, database: Uuid) -> Result<UnloggedPunctures> {
     let prefix = punctured_prefix(domain, issuer);
     let (mut punctured, mut logged) = (BTreeSet::new(), BTreeSet::new());
     for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
-        let mut parts = object.key.as_str().strip_prefix(&prefix).unwrap_or_default().trim_start_matches('/').split('/');
-        let Some(Ok(position)) = parts.next().map(|text| u64::from_str_radix(text, 16)) else { continue };
-        match parts.next().map(Uuid::try_parse) {
-            None => { punctured.insert(position); }
-            Some(Ok(logged_by)) if logged_by == database => { logged.insert(position); }
-            Some(_) => {}
+        match PunctureKey::parse(&prefix, &object.key)? {
+            PunctureKey::Base { position } => match store.read_object(&object.key, ObjectRead::Whole).await {
+                Ok(bytes) => {
+                    if !bytes.is_empty() {
+                        return Err(corrupt(format!("Punctured base {} carries unexpected body bytes", object.key.as_str())));
+                    }
+                    punctured.insert(position);
+                }
+                Err(rtdb_blob::error::Error::MissingObject(_)) => {}
+                Err(error) => return Err(error.into()),
+            },
+            PunctureKey::Logged { position, database: logged_by } if logged_by == database => {
+                match store.read_object(&object.key, ObjectRead::Whole).await {
+                    Ok(bytes) => {
+                        if !bytes.is_empty() {
+                            return Err(corrupt(format!("Logged puncture {} carries unexpected body bytes", object.key.as_str())));
+                        }
+                        logged.insert(position);
+                    }
+                    Err(rtdb_blob::error::Error::MissingObject(_)) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            PunctureKey::Logged { .. } => {}
         }
     }
-    Ok(punctured.difference(&logged).copied().collect())
+    Ok(UnloggedPunctures(punctured.difference(&logged).copied().collect()))
 }
 
 pub async fn put_once(sealing: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
@@ -407,12 +489,15 @@ pub async fn resolutions(store: &dyn ObjectStore, domain: &str, issuer: Uuid, po
     let prefix = format!("{}/{position:016x}", resolved(domain, issuer));
     let mut resolutions = Resolutions::default();
     for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
-        let mut parts = object.key.as_str().strip_prefix(&prefix).unwrap_or_default().trim_start_matches('/').split('/');
-        let Some(Ok(database)) = parts.next().map(Uuid::try_parse) else { continue };
-        let through = match parts.next().map(|text| u64::from_str_radix(text, 16)) {
-            None => None,
-            Some(Ok(through)) => Some(through),
-            Some(Err(_)) => continue,
+        let Some(tail) = object.key.as_str().strip_prefix(&prefix).and_then(|rest| rest.strip_prefix('/')) else {
+            return Err(corrupt(format!("Unexpected resolution key {}", object.key.as_str())));
+        };
+        let mut parts = tail.split('/');
+        let database = parse_simple_uuid(parts.next().unwrap_or_default(), &object.key)?;
+        let through = match (parts.next(), parts.next()) {
+            (None, None) => None,
+            (Some(text), None) => Some(parse_hex_position(text, &object.key)?),
+            _ => return Err(corrupt(format!("Unexpected extra segment in resolution key {}", object.key.as_str()))),
         };
         let bytes = store.read_object(&object.key, ObjectRead::Whole).await?;
         let Resolution { iids, cut } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
@@ -441,11 +526,17 @@ fn corrupt(error: impl std::fmt::Display) -> Anomaly {
 
 /// The positions of `issuer`'s entries in `domain`, ascending.
 pub async fn listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
-    LEDGER_LISTS.fetch_add(1, Ordering::Relaxed);
-
-    let mut listed: Vec<u64> = store.list(Some(&ObjectKey::new(entries(domain, issuer))?)).await?.into_iter()
-        .filter_map(|object| u64::from_str_radix(object.key.as_str().rsplit('/').next()?, 16).ok())
-        .collect();
+    let prefix = entries(domain, issuer);
+    let mut listed = Vec::new();
+    for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
+        let Some(tail) = object.key.as_str().strip_prefix(&prefix).and_then(|rest| rest.strip_prefix('/')) else {
+            return Err(corrupt(format!("Unexpected erase-ledger key {}", object.key.as_str())));
+        };
+        if tail.contains('/') {
+            return Err(corrupt(format!("Unexpected extra segment in erase-ledger key {}", object.key.as_str())));
+        }
+        listed.push(parse_hex_position(tail, &object.key)?);
+    }
     listed.sort_unstable();
     Ok(listed)
 }
@@ -887,5 +978,104 @@ mod tests {
         put_unit(&store, entry_key("test", issuer, 8).unwrap(), Bytes::from(bytes)).await.unwrap();
         assert_eq!(subjects(&store, "test", issuer, 8).await.unwrap_err().code, "rtdb.multi/erase-ledger",
             "a page written before its subjects carried their ordinals is refused");
+    }
+
+    async fn sealed_store() -> (Arc<rtdb_testkit::memory_store::MemoryStore>, Arc<rtdb_unit_store::unit_store::UnitStore>) {
+        let raw = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let keyrings = rtdb_testkit::keyrings::memory_keyrings(Arc::new(rtdb_testkit::keyrings::ManualClock::default())).await.unwrap();
+        let units = Arc::new(rtdb_unit_store::unit_store::UnitStore::new(Arc::clone(&raw) as Arc<dyn ObjectStore>, keyrings));
+        (raw, units)
+    }
+
+    async fn sealing_handle(
+        raw: &Arc<rtdb_testkit::memory_store::MemoryStore>,
+        units: &Arc<rtdb_unit_store::unit_store::UnitStore>,
+        issuer: Uuid,
+    ) -> (Arc<rtdb_unit_store::keyrings::PublicationKeys>, Arc<dyn ObjectStore>) {
+        let lineage = rtdb_budget::kernel::LineageId(*issuer.as_bytes());
+        let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(units.keys()), lineage));
+        let uploads: Arc<dyn rtdb_unit_store::upload_tags::UploadTag> =
+            rtdb_unit_store::upload_tags::EraseUploads::new(Arc::clone(raw) as Arc<dyn ObjectStore>, issuer);
+        let sealing = units.sealing(Arc::clone(&keys), uploads);
+        (keys, sealing)
+    }
+
+    #[tokio::test]
+    async fn unlogged_punctures_rejects_a_plaintext_plant_at_the_asking_databases_sibling() {
+        use rtdb_store::ObjectStore as _;
+        let (raw, units) = sealed_store().await;
+        let (issuer, asking) = (Uuid::from_u128(10), Uuid::from_u128(11));
+        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        record_punctured(sealing.as_ref(), "test", issuer, 7).await.unwrap();
+        keys.publish().await.unwrap();
+
+        let sibling = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 7u64, asking.simple())).unwrap();
+        raw.put(&sibling, Bytes::new()).await.unwrap();
+
+        let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
+        assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn unlogged_punctures_rejects_a_sealed_unit_copied_from_another_sibling_name() {
+        use rtdb_store::ObjectStore as _;
+        let (raw, units) = sealed_store().await;
+        let (issuer, other, asking) = (Uuid::from_u128(20), Uuid::from_u128(21), Uuid::from_u128(22));
+        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        record_punctured(sealing.as_ref(), "test", issuer, 9).await.unwrap();
+        record_logged_puncture(sealing.as_ref(), "test", issuer, 9, other).await.unwrap();
+        keys.publish().await.unwrap();
+
+        let src = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 9u64, other.simple())).unwrap();
+        let dst = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 9u64, asking.simple())).unwrap();
+        let ciphertext = raw.read_object(&src, ObjectRead::Whole).await.unwrap();
+        raw.put(&dst, ciphertext).await.unwrap();
+
+        let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
+        assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn unlogged_punctures_passes_over_another_databases_sibling_unopened() {
+        use rtdb_store::ObjectStore as _;
+        let (raw, units) = sealed_store().await;
+        let (issuer, other, asking) = (Uuid::from_u128(30), Uuid::from_u128(31), Uuid::from_u128(32));
+        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        record_punctured(sealing.as_ref(), "test", issuer, 12).await.unwrap();
+        keys.publish().await.unwrap();
+
+        let other_sibling = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 12u64, other.simple())).unwrap();
+        raw.put(&other_sibling, Bytes::from_static(b"unopenable plant for another db")).await.unwrap();
+
+        let unlogged = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap();
+        assert_eq!(unlogged.iter().collect::<Vec<_>>(), vec![12]);
+    }
+
+    #[tokio::test]
+    async fn unlogged_punctures_omits_a_deleted_base_without_error() {
+        use rtdb_store::ObjectStore as _;
+        let (raw, units) = sealed_store().await;
+        let (issuer, asking) = (Uuid::from_u128(40), Uuid::from_u128(41));
+        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        record_punctured(sealing.as_ref(), "test", issuer, 15).await.unwrap();
+        keys.publish().await.unwrap();
+
+        let base = ObjectKey::new(format!("{}/{:016x}", punctured_prefix("test", issuer), 15u64)).unwrap();
+        raw.delete(&base).await.unwrap();
+
+        let unlogged = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap();
+        assert!(unlogged.is_empty());
+    }
+
+    #[tokio::test]
+    async fn unlogged_punctures_aborts_on_malformed_or_extra_segment_keys() {
+        use rtdb_store::ObjectStore as _;
+        let (raw, units) = sealed_store().await;
+        let (issuer, asking) = (Uuid::from_u128(50), Uuid::from_u128(51));
+        let extra = ObjectKey::new(format!("{}/{:016x}/{}/extra", punctured_prefix("test", issuer), 1u64, asking.simple())).unwrap();
+        raw.put(&extra, Bytes::new()).await.unwrap();
+
+        let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
+        assert_eq!(err.code, "rtdb.multi/erase-ledger");
     }
 }

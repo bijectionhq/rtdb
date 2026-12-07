@@ -1,0 +1,297 @@
+//! Erase-job progress records in their own sealed family (`KeyFamily::EraseProgress`).
+//!
+//! Every progress fact is a closed, subject-free [`EraseProgress`] value sealed under the issuer's
+//! publication keyring at `data/<domain>/erase-progress/<issuer>/<position:016x>/<sha256-digest>`.
+//! A listing only nominates keys; every read opens, verifies the SHA-256 value digest against the
+//! key name, and decodes the canonical CBOR body. Any malformed key, opening error, digest mismatch,
+//! or decode failure aborts the pass.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bytes::Bytes;
+use rtdb_blob::key::ObjectKey;
+use rtdb_fold_persisted::ledger::erase_ledger;
+use rtdb_store::ObjectRead;
+use rtdb_unit_store::ObjectStore;
+use rtdb_value::error::{Anomaly, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
+use uuid::Uuid;
+
+/// A closed, subject-free progress fact recorded by the erase or audit pass.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum EraseProgress {
+    /// The erase pass covered `db` through its published root at `through`.
+    Covered { db: [u8; 16], through: u64 },
+    /// The audit pass read the object named by its SHA-256 digest `object` clean.
+    Audited { object: String },
+    /// Punctures for this erase landed without a keeper witness to judge them.
+    Landed { landing: String },
+    /// A later pass's keeper witness judged the earlier unjudged landing `landing`.
+    Judged { landing: String },
+}
+
+fn fault(message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::fault("rtdb.multi/erase-progress", message.to_string())
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn unhex_32(text: &str, key: &ObjectKey) -> Result<[u8; 32]> {
+    if text.len() != 64 {
+        return Err(fault(format!("Erase-progress key {} has a malformed value digest", key.as_str())));
+    }
+    let mut out = [0u8; 32];
+    for (index, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)
+            .map_err(|_| fault(format!("Erase-progress key {} has a non-hex value digest", key.as_str())))?;
+    }
+    Ok(out)
+}
+
+fn canonical_bytes(value: &EraseProgress) -> Result<(Vec<u8>, [u8; 32])> {
+    let mut bytes = Vec::new();
+    ciborium::into_writer(value, &mut bytes).map_err(fault)?;
+    let digest: [u8; 32] = Sha256::digest(&bytes).into();
+    Ok((bytes, digest))
+}
+
+/// The digest name an audited object is recorded under, so no progress value carries a raw key.
+pub fn audited_name(object: &ObjectKey) -> String {
+    hex_bytes(&Sha256::digest(object.as_str().as_bytes()))
+}
+
+/// Passive reader and writer of the sealed `KeyFamily::EraseProgress` family.
+#[derive(Clone, Copy)]
+pub struct EraseProgressRecords<'a> {
+    store: &'a dyn ObjectStore,
+    domain: &'a str,
+}
+
+impl<'a> EraseProgressRecords<'a> {
+    pub fn new(store: &'a dyn ObjectStore, domain: &'a str) -> Self {
+        Self { store, domain }
+    }
+
+    /// The whole-issuer prefix swept by the disposer before key destruction.
+    pub fn issuer_prefix(domain: &str, issuer: Uuid) -> String {
+        format!("data/{domain}/erase-progress/{}", issuer.simple())
+    }
+
+    fn position_prefix(&self, issuer: Uuid, position: u64) -> String {
+        format!("{}/{position:016x}", Self::issuer_prefix(self.domain, issuer))
+    }
+
+    fn record_key(&self, issuer: Uuid, position: u64, digest: &[u8; 32]) -> Result<ObjectKey> {
+        Ok(ObjectKey::new(format!("{}/{}", self.position_prefix(issuer, position), hex_bytes(digest)))?)
+    }
+
+    /// Writes `value` create-only under its canonical SHA-256 value-digest name.
+    pub async fn write(&self, issuer: Uuid, position: u64, value: &EraseProgress) -> Result<()> {
+        let (bytes, digest) = canonical_bytes(value)?;
+        let key = self.record_key(issuer, position, &digest)?;
+        match erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await {
+            Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Reads and verifies every progress record for `issuer`'s erase at `position`.
+    /// Lists only to nominate; every listed key is parsed strictly, opened, digest-checked against
+    /// its key name, and decoded. Any malformed key, opening error, digest mismatch, or decode
+    /// error aborts the call.
+    pub async fn read_all(&self, issuer: Uuid, position: u64) -> Result<Vec<EraseProgress>> {
+        let prefix = self.position_prefix(issuer, position);
+        let mut records = Vec::new();
+        for object in self.store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
+            let expected_digest = parse_progress_digest(&prefix, &object.key)?;
+            let bytes = self.store.read_object(&object.key, ObjectRead::Whole).await?;
+            records.push(verify_and_decode(&object.key, expected_digest, &bytes)?);
+        }
+        Ok(records)
+    }
+
+    /// The newest root through which the erase job covered each database for `(issuer, position)`,
+    /// built strictly from opened and verified [`EraseProgress::Covered`] units.
+    pub async fn covered(&self, issuer: Uuid, position: u64) -> Result<BTreeMap<Uuid, u64>> {
+        let mut out: BTreeMap<Uuid, u64> = BTreeMap::new();
+        for record in self.read_all(issuer, position).await? {
+            if let EraseProgress::Covered { db, through } = record {
+                let entry = out.entry(Uuid::from_bytes(db)).or_default();
+                *entry = (*entry).max(through);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Every object digest the audit of `(issuer, position)` read clean, built strictly from opened
+    /// and verified [`EraseProgress::Audited`] units.
+    pub async fn audited(&self, issuer: Uuid, position: u64) -> Result<BTreeSet<String>> {
+        let mut out = BTreeSet::new();
+        for record in self.read_all(issuer, position).await? {
+            if let EraseProgress::Audited { object } = record {
+                out.insert(object);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Direct point-read check whether `object_digest` has an opened, digest-verified
+    /// [`EraseProgress::Audited`] unit for `(issuer, position)`.
+    pub async fn is_audited(&self, issuer: Uuid, position: u64, object_digest: &str) -> Result<bool> {
+        let expected = EraseProgress::Audited { object: object_digest.to_owned() };
+        let (_, digest) = canonical_bytes(&expected)?;
+        let key = self.record_key(issuer, position, &digest)?;
+        match self.store.read_object(&key, ObjectRead::Whole).await {
+            Ok(bytes) => {
+                let decoded = verify_and_decode(&key, digest, &bytes)?;
+                if decoded != expected {
+                    return Err(fault(format!("Erase-progress unit {} decoded to an unexpected value", key.as_str())));
+                }
+                Ok(true)
+            }
+            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// The landings of punctures for `(issuer, position)` that no witness has judged yet, built
+    /// strictly from opened [`EraseProgress::Landed`] minus [`EraseProgress::Judged`] units.
+    pub async fn unjudged(&self, issuer: Uuid, position: u64) -> Result<Vec<String>> {
+        let mut landed = BTreeSet::new();
+        let mut judged = BTreeSet::new();
+        for record in self.read_all(issuer, position).await? {
+            match record {
+                EraseProgress::Landed { landing } => { landed.insert(landing); }
+                EraseProgress::Judged { landing } => { judged.insert(landing); }
+                EraseProgress::Covered { .. } | EraseProgress::Audited { .. } => {}
+            }
+        }
+        Ok(landed.difference(&judged).cloned().collect())
+    }
+}
+
+fn parse_progress_digest(prefix: &str, key: &ObjectKey) -> Result<[u8; 32]> {
+    let Some(tail) = key.as_str().strip_prefix(prefix).and_then(|rest| rest.strip_prefix('/')) else {
+        return Err(fault(format!("Unexpected erase-progress key {}", key.as_str())));
+    };
+    if tail.contains('/') {
+        return Err(fault(format!("Unexpected extra segment in erase-progress key {}", key.as_str())));
+    }
+    unhex_32(tail, key)
+}
+
+fn verify_and_decode(key: &ObjectKey, expected_digest: [u8; 32], bytes: &[u8]) -> Result<EraseProgress> {
+    let actual: [u8; 32] = Sha256::digest(bytes).into();
+    if actual != expected_digest {
+        return Err(fault(format!("Erase-progress unit {} digest does not match its value", key.as_str())));
+    }
+    ciborium::from_reader(bytes).map_err(fault)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rtdb_budget::kernel::LineageId;
+    use rtdb_store::ObjectStore as _;
+    use rtdb_unit_store::{keyrings::PublicationKeys, unit_store::UnitStore, upload_tags::EraseUploads};
+
+    use super::*;
+
+    async fn sealed_store() -> (Arc<rtdb_testkit::memory_store::MemoryStore>, Arc<UnitStore>) {
+        let raw = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let keyrings = rtdb_testkit::keyrings::memory_keyrings(Arc::new(rtdb_testkit::keyrings::ManualClock::default())).await.unwrap();
+        let units = Arc::new(UnitStore::new(Arc::clone(&raw) as Arc<dyn ObjectStore>, keyrings));
+        (raw, units)
+    }
+
+    async fn sealing_handle(
+        raw: &Arc<rtdb_testkit::memory_store::MemoryStore>,
+        units: &Arc<UnitStore>,
+        issuer: Uuid,
+    ) -> (Arc<PublicationKeys>, Arc<dyn ObjectStore>) {
+        let keys = Arc::new(PublicationKeys::new(Arc::clone(units.keys()), LineageId(*issuer.as_bytes())));
+        let uploads: Arc<dyn rtdb_unit_store::upload_tags::UploadTag> =
+            EraseUploads::new(Arc::clone(raw) as Arc<dyn ObjectStore>, issuer);
+        let sealing = units.sealing(Arc::clone(&keys), uploads);
+        (keys, sealing)
+    }
+
+    #[tokio::test]
+    async fn progress_records_roundtrip_all_variants_through_sealed_units() {
+        let (raw, units) = sealed_store().await;
+        let (issuer, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
+        let object = audited_name(&ObjectKey::new("~objects/a/0").unwrap());
+
+        writer.write(issuer, 7, &EraseProgress::Covered { db: *child.as_bytes(), through: 11 }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Covered { db: *child.as_bytes(), through: 19 }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Audited { object: object.clone() }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Landed { landing: "l1".into() }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Landed { landing: "l2".into() }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Judged { landing: "l1".into() }).await.unwrap();
+        keys.publish().await.unwrap();
+
+        let reader = EraseProgressRecords::new(units.as_ref(), "test");
+        assert_eq!(reader.covered(issuer, 7).await.unwrap(), BTreeMap::from([(child, 19)]));
+        assert!(reader.audited(issuer, 7).await.unwrap().contains(&object));
+        assert!(reader.is_audited(issuer, 7, &object).await.unwrap());
+        assert!(!reader.is_audited(issuer, 7, "absent").await.unwrap());
+        assert_eq!(reader.unjudged(issuer, 7).await.unwrap(), vec!["l2".to_owned()]);
+    }
+
+    #[tokio::test]
+    async fn a_plaintext_plant_under_erase_progress_aborts_read() {
+        let (raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(3);
+        let value = EraseProgress::Landed { landing: "planted".into() };
+        let (bytes, digest) = canonical_bytes(&value).unwrap();
+        let key = EraseProgressRecords::new(units.as_ref(), "test").record_key(issuer, 4, &digest).unwrap();
+        raw.put(&key, Bytes::from(bytes)).await.unwrap();
+
+        let err = EraseProgressRecords::new(units.as_ref(), "test").read_all(issuer, 4).await.unwrap_err();
+        assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_unit_copied_to_another_progress_digest_name_aborts_read() {
+        let (raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(4);
+        let (keys, sealing) = sealing_handle(&raw, &units, issuer).await;
+        let value = EraseProgress::Landed { landing: "real".into() };
+        let (_, real_digest) = canonical_bytes(&value).unwrap();
+        EraseProgressRecords::new(sealing.as_ref(), "test").write(issuer, 5, &value).await.unwrap();
+        keys.publish().await.unwrap();
+
+        let src = EraseProgressRecords::new(units.as_ref(), "test").record_key(issuer, 5, &real_digest).unwrap();
+        let dst = EraseProgressRecords::new(units.as_ref(), "test").record_key(issuer, 5, &[0xaa; 32]).unwrap();
+        let ciphertext = raw.read_object(&src, ObjectRead::Whole).await.unwrap();
+        raw.put(&dst, ciphertext).await.unwrap();
+
+        let err = EraseProgressRecords::new(units.as_ref(), "test").read_all(issuer, 5).await.unwrap_err();
+        assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_digest_mismatch_on_unsealed_body_and_malformed_keys_abort_read() {
+        let raw = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let issuer = Uuid::from_u128(5);
+        let records = EraseProgressRecords::new(raw.as_ref(), "test");
+
+        let value = EraseProgress::Landed { landing: "a".into() };
+        let (bytes, _) = canonical_bytes(&value).unwrap();
+        let wrong_digest_key = records.record_key(issuer, 6, &[0xbb; 32]).unwrap();
+        raw.put(&wrong_digest_key, Bytes::from(bytes)).await.unwrap();
+        assert_eq!(records.read_all(issuer, 6).await.unwrap_err().code, "rtdb.multi/erase-progress");
+
+        raw.delete(&wrong_digest_key).await.unwrap();
+        let extra = ObjectKey::new(format!("{}/{:016x}/not-a-digest/extra", EraseProgressRecords::issuer_prefix("test", issuer), 6u64)).unwrap();
+        raw.put(&extra, Bytes::new()).await.unwrap();
+        assert_eq!(records.read_all(issuer, 6).await.unwrap_err().code, "rtdb.multi/erase-progress");
+    }
+}

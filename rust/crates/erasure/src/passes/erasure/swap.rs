@@ -23,7 +23,7 @@ use super::{
     plan::{ErasePlan, Erased, Member, RootPages, in_subtree},
 };
 use crate::erasure_writer::domain::{self, DomainStorage};
-use super::super::erase_progress;
+use crate::progress::{EraseProgress, EraseProgressRecords};
 
 /// How many times a pass rebuilds an erase whose keyring swap another erase's successor refused, before it leaves the
 /// erase to its next pass.
@@ -240,24 +240,25 @@ impl<'a> EraseSwap<'a> {
     pub(super) async fn judge_punctures(
         &self, marking: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
     ) -> Result<()> {
-        let unjudged = erase_progress::unjudged(self.storage.store().as_ref(), domain, issuer, position).await?;
+        let unjudged = EraseProgressRecords::new(self.storage.store().as_ref(), domain).unjudged(issuer, position).await?;
         if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
         let witnessed = match self.storage.collection_clock() {
             Some(witnesses) => witnesses.bounded_time().await,
             None => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed", "No keeper witness is wired")),
         };
+        let progress = EraseProgressRecords::new(marking, domain);
         match witnessed {
             Ok(witnessed) => {
                 let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
                 // A reused witness is widened; judging lateness by its upper bound errs toward the incident.
                 outcome.late = (witnessed.upper > deadline).then_some(witnessed.upper);
                 for landing in &unjudged {
-                    erase_progress::record_judged(marking, domain, issuer, position, landing).await?;
+                    progress.write(issuer, position, &EraseProgress::Judged { landing: landing.clone() }).await?;
                 }
             }
             Err(error) if outcome.punctured > 0 => {
                 let landing = format!("{:032x}", u128::from_be_bytes(rand_landing()?));
-                erase_progress::record_unjudged(marking, domain, issuer, position, &landing).await?;
+                progress.write(issuer, position, &EraseProgress::Landed { landing }).await?;
                 rtdb_observe::reclaim::erasure_incidents::record_puncture_unjudged();
                 tracing::error!(metric = rtdb_observe::reclaim::erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, %issuer, position,
                     code = %error.code, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY; a later pass judges them");

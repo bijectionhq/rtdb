@@ -607,13 +607,18 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     let (cell, _parent, _child) = erased_in_a_family().await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     // The child recorded as covered, so the pass walks the parent alone and leaves the child's own erased version open.
-    crate::passes::erase_progress::record_covered(cell.store.as_ref(), "test", DATABASE, position, CHILD, u64::MAX).await.unwrap();
+    let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())));
+    let sealing = cell.storage.units().sealing(Arc::clone(&keys),
+        rtdb_unit_store::upload_tags::EraseUploads::new(Arc::clone(&cell.store), DATABASE) as Arc<dyn rtdb_unit_store::upload_tags::UploadTag>);
+    crate::progress::EraseProgressRecords::new(sealing.as_ref(), "test")
+        .write(DATABASE, position, &crate::progress::EraseProgress::Covered { db: *CHILD.as_bytes(), through: u64::MAX }).await.unwrap();
+    keys.publish().await.unwrap();
 
     let failed = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(failed.code, "rtdb.multi/erase-audit-failed", "{failed:?}");
     let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "the child's own file still opens and holds the erased row: {audit:?}");
-    let covered = crate::passes::erase_progress::covered(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    let covered = crate::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").covered(DATABASE, position).await.unwrap();
     assert!(!covered.contains_key(&DATABASE), "the issuer's coverage waits for an audit that passes: {covered:?}");
 
     assert!(Collector::over(&cell.storage).run_erasures(DATABASE).await.is_err(), "the next pass audits again and still does not complete");
@@ -1050,7 +1055,7 @@ async fn the_issuers_view_follows_the_patch_and_the_completeness_gate_records_co
     let parsed = rtdb_unit_store::page_view::PageView::parse(&view).unwrap().expect("a page view");
     assert_eq!(parsed.base(), &data.key, "the catalog still names the original");
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let covered = crate::passes::erase_progress::covered(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    let covered = crate::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").covered(DATABASE, position).await.unwrap();
     assert!(covered.get(&DATABASE).is_some_and(|covered| *covered >= through), "the patched root counts as covered: {covered:?}");
 }
 

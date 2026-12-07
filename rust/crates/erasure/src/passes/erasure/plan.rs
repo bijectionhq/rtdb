@@ -31,7 +31,7 @@ use super::{DISPOSAL_AWAITS_RESOLUTION, ErasureIncident, LineageSuccessors, corr
 use crate::erasure_writer::{
     domain::{self, DomainStorage},
 };
-use super::super::{collection, erase_progress};
+use super::super::collection;
 
 /// One database of the domain the erase job may reach: its newest root, and its lineage chain nearest first.
 pub(super) struct Member {
@@ -403,7 +403,7 @@ impl<'a> ErasePlan<'a> {
     /// it the keyed iids it recorded stand in for the predicate. Repeatable.
     pub(super) async fn spend_predicate_key(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], members: &[Member]) -> Result<()> {
         let domain = self.storage.domain_name();
-        let recorded = erase_progress::covered(self.storage.store().as_ref(), domain, issuer, position).await?;
+        let recorded = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain).covered(issuer, position).await?;
         let covered: BTreeSet<Uuid> = members.iter()
             .filter(|member| recorded.get(&member.database).is_some_and(|through| *through >= member.through))
             .map(|member| member.database).collect();

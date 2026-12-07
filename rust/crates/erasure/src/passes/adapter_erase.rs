@@ -527,7 +527,7 @@ impl<T: EraseTarget> AdapterErase<T> {
         let (domain, database) = (self.site.domain.as_str(), self.site.database);
         let mut waiting = 0;
         for position in rtdb_fold_persisted::ledger::erase_ledger::listed(store, domain, database).await?.into_iter().rev() {
-            if super::erase_progress::covered(store, domain, database, position).await?.contains_key(&database) {
+            if crate::progress::EraseProgressRecords::new(store, domain).covered(database, position).await?.contains_key(&database) {
                 break;
             }
             waiting += 1;
