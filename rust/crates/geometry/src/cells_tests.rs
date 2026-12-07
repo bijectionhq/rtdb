@@ -167,6 +167,14 @@ fn covered(cover: &[CellId], p: Pos) -> bool {
 }
 
 #[test]
+fn cover_refuses_when_the_frontier_cannot_be_funded() {
+    let target = Cap { centre: arcs::unit(arcs::direction([1.0, 0.0])), angle: 0.1 };
+    let mut budget = crate::GeometryWork::with_limits(usize::MAX, 1);
+    let error = cover(&target, 32, &mut budget).unwrap_err();
+    assert_eq!(error.bound.unwrap().kind, crate::TierBound::AllocatedBytes);
+}
+
+#[test]
 fn cap_and_arc_covers_hold_every_member() -> anyhow::Result<()> {
     let mut random = Random(17);
     for _ in 0..40 {

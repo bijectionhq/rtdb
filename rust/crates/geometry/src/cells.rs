@@ -441,16 +441,18 @@ pub fn cover(
             "A global cell cover needs room for six faces",
         ));
     }
-    work.allocate(max_cells.saturating_mul(128))?;
-    let (mut kept, mut meets) = (Vec::new(), Vec::new());
+    let bytes = max_cells.saturating_mul(
+        std::mem::size_of::<CellId>() + std::mem::size_of::<std::cmp::Reverse<(u32, CellId)>>(),
+    ).saturating_add((6 + 2 * 4) * std::mem::size_of::<CellId>());
+    work.allocate(bytes)?;
+    let (mut kept, mut meets) = (Vec::with_capacity(max_cells), Vec::with_capacity(6));
     for face in CellId::faces() {
         classify(face, &mut kept, &mut meets, work)?;
     }
     // The frontier is a min-heap on (level, id): the same unique next cell
     // as a linear scan, at a logarithmic cost charged per selection.
-    let mut frontier = std::collections::BinaryHeap::from_iter(
-        meets.into_iter().map(|id| std::cmp::Reverse((id.level(), id))),
-    );
+    let mut frontier = std::collections::BinaryHeap::with_capacity(max_cells);
+    frontier.extend(meets.into_iter().map(|id| std::cmp::Reverse((id.level(), id))));
     while let Some(std::cmp::Reverse((_, id))) = frontier.pop() {
         work.charge(1 + (usize::BITS - frontier.len().leading_zeros()) as usize)?;
         let Some(children) = id.children() else {

@@ -257,10 +257,7 @@ impl PreparedGeometry {
     }
 
     pub fn reference_segments_bound(&self) -> usize {
-        self.geometry.position_count().saturating_mul(128)
-            .saturating_add(self.geometry.ring_count().saturating_mul(32))
-            .saturating_add(self.geometry.component_count().saturating_mul(32))
-            .saturating_add(256)
+        self.geometry.position_count().saturating_mul(std::mem::size_of::<(Pos, Pos)>())
     }
 
     /// Retains the reference traversal order for exact distance and classification.

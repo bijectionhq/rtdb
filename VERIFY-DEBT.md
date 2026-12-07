@@ -2625,3 +2625,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(value): build nullable numeric lists and bound URI normalization` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-value --lib nullable_decimal_list`.
 
 - Per commit: `refactor(format): fund entity history revision buffers` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-format --lib forward_ranges`.
+
+- Per commit: `refactor(geometry): bound geometry cover and candidate storage` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-geometry --lib cover_refuses`.

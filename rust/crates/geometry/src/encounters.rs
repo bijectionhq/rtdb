@@ -258,7 +258,12 @@ pub fn candidates(
         .len()
         .saturating_mul(motions.len().saturating_sub(1))
         / 2;
-    work.allocate(possible.min(maximum.saturating_add(1)).saturating_mul(128))?;
+    let capacity = possible.min(maximum.saturating_add(1));
+    let bytes = capacity.saturating_mul(std::mem::size_of::<(usize, usize)>())
+        .saturating_add(motions.len().saturating_mul(std::mem::size_of::<usize>()));
+    work.allocate(bytes)?;
+    let mut selected = Vec::with_capacity(capacity);
+    let mut seen_from = vec![usize::MAX; motions.len()];
     work.charge(
         motions
             .len()
@@ -280,7 +285,6 @@ pub fn candidates(
     }
     let tree = crate::spatial_tree::PackedBoxes::new(&boxes, work)?;
     let hulls = tree.aggregates(&times, |a, b| [a[0].min(b[0]), a[1].max(b[1])], work)?;
-    let mut selected = std::collections::BTreeSet::new();
     for (index, motion) in motions.iter().enumerate() {
         work.charge(8)?;
         let bounds = crate::arcs::arc_bounds(motion.points[0], motion.points[1]);
@@ -293,11 +297,13 @@ pub fn candidates(
                 &mut |leaf| {
                     let other = owners[leaf];
                     if other > index
+                        && seen_from[other] != index
                         && motions[other].group != motion.group
                         && motion.from <= motions[other].to
                         && motions[other].from <= motion.to
                     {
-                        selected.insert((index, other));
+                        seen_from[other] = index;
+                        selected.push((index, other));
                     }
                     selected.len() > maximum
                 },
@@ -310,12 +316,8 @@ pub fn candidates(
             }
         }
     }
-    work.allocate(
-        selected
-            .len()
-            .saturating_mul(2 * std::mem::size_of::<usize>()),
-    )?;
-    Ok(selected.into_iter().collect())
+    selected.sort_unstable();
+    Ok(selected)
 }
 
 /// Maximal closed intervals within the radius. All input positions must be

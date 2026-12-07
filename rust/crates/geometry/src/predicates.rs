@@ -225,16 +225,27 @@ fn vertices(geometry: &Geometry) -> Vec<Pos> {
     points
 }
 pub(crate) fn segments(geometry: &Geometry) -> Vec<(Pos, Pos)> {
-    if let Coords::Collection(members) = &geometry.coords {
-        return members.iter().flat_map(segments).collect();
+    fn append(geometry: &Geometry, output: &mut Vec<(Pos, Pos)>) {
+        if let Coords::Collection(members) = &geometry.coords {
+            for member in members { append(member, output); }
+            return;
+        }
+        if matches!(geometry.kind, Kind::Point | Kind::MultiPoint) {
+            geometry.for_each(|point| output.push((*point, *point)));
+            return;
+        }
+        let mut path = |points: &[Pos]| output.extend(points.windows(2).map(|pair| (pair[0], pair[1])));
+        match &geometry.coords {
+            Coords::Points(points) => path(points),
+            Coords::Lines(lines) => lines.iter().for_each(|line| path(line)),
+            Coords::Polygons(polygons) => polygons.iter().flatten().for_each(|ring| path(ring)),
+            Coords::Empty | Coords::Point(_) | Coords::MultiPoint(_) | Coords::Collection(_) => {}
+        }
     }
-    if matches!(geometry.kind, Kind::Point | Kind::MultiPoint) {
-        return vertices(geometry).into_iter().map(|p| (p, p)).collect();
-    }
-    paths(geometry)
-        .iter()
-        .flat_map(|path| path.windows(2).map(|pair| (pair[0], pair[1])))
-        .collect()
+
+    let mut output = Vec::with_capacity(geometry.position_count());
+    append(geometry, &mut output);
+    output
 }
 fn is_area(geometry: &Geometry) -> bool {
     match &geometry.coords {

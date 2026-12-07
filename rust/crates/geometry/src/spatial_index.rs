@@ -119,7 +119,8 @@ pub fn shape_keys(
         return Ok(vec![empty_key()]);
     }
     work.scoped(|work| {
-        work.allocate(geometry.position_count().saturating_mul(64) + MAX_SHAPE_CELLS * 128)?;
+        let keys = MAX_SHAPE_CELLS * std::mem::size_of::<i64>();
+        work.allocate(geometry.retained_bytes().saturating_add(keys))?;
         let prepared = PreparedGeometry::new(
             geometry.clone(),
             geometry::predicates::prepared::Preparation::Topology,

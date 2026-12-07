@@ -1706,9 +1706,12 @@ pub fn geometries_bounds(
         }
         return Ok(bounds);
     }
-    // Vertices, edge bounds and two possible poles per ring. Reserve before
-    // collecting, not after allocating the temporary cover.
-    work.allocate(positions.saturating_mul(128))?;
+    let rings = geometries.iter().fold(0usize, |total, geometry| total.saturating_add(geometry.ring_count()));
+    // A vertex and an edge bound per position, plus up to two poles per ring.
+    // Longitude coverage splits each box into at most two spans and merges into at most as many runs.
+    let boxes = positions.saturating_add(rings).saturating_mul(2);
+    let width = std::mem::size_of::<[f64; 4]>() + 6 * std::mem::size_of::<(f64, f64)>();
+    work.allocate(boxes.saturating_mul(width))?;
     fn collect(
         geometry: &crate::Geometry,
         boxes: &mut Vec<[f64; 4]>,
@@ -1741,7 +1744,7 @@ pub fn geometries_bounds(
         }
         Ok(())
     }
-    let mut boxes = Vec::new();
+    let mut boxes = Vec::with_capacity(boxes);
     for geometry in geometries {
         collect(geometry, &mut boxes, work)?;
     }
@@ -1759,7 +1762,7 @@ pub fn geometries_bounds(
 /// with east at or past west: the complement of the widest uncovered gap.
 pub fn covering(intervals: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
     // Each interval within [-180, 180], split where it passes the seam.
-    let mut spans: Vec<(f64, f64)> = Vec::new();
+    let mut spans: Vec<(f64, f64)> = Vec::with_capacity(intervals.size_hint().0.saturating_mul(2));
     for (west, east) in intervals {
         let length = east - west;
         if length.is_nan() || length >= 360.0 {
@@ -1778,7 +1781,7 @@ pub fn covering(intervals: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
         return (f64::INFINITY, f64::NEG_INFINITY);
     }
     spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut runs: Vec<(f64, f64)> = Vec::new();
+    let mut runs: Vec<(f64, f64)> = Vec::with_capacity(spans.len());
     for (start, end) in spans {
         match runs.last_mut() {
             Some(last) if start <= last.1 => last.1 = last.1.max(end),
