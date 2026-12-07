@@ -1,4 +1,3 @@
-use rtdb_native_api::action as native_action;
 use rtdb_session::node_runtime::registry::{Leased, Lookup, Registry, lease_duration};
 use std::{pin::Pin, sync::Arc};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
@@ -40,15 +39,12 @@ pub(crate) type Output<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send 
 pub(crate) struct Service(pub Arc<Inner>);
 pub(crate) struct Inner {
     pub node: Node,
-    pub(crate) v1: crate::v1::State,
     pub config: FlightConfig,
     binding: Binding,
     pub cancellation: CancellationToken,
     pub sessions: Registry<String, FlightClientSession>,
     pub transactions: Registry<Bytes, Transaction>,
     pub prepared: Registry<Bytes, Prepared>,
-    pub exact_read_slots: Arc<Semaphore>,
-    pub exact_reads: Registry<Uuid, crate::v1::exact_read::ExactRead>,
     pub(crate) auth: Authentication,
     permits: Arc<Semaphore>,
     #[cfg(feature = "multi")]
@@ -57,7 +53,11 @@ pub(crate) struct Inner {
 }
 
 #[derive(Clone, Copy)]
-enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1Transact, ManagedCreate, TxStatus,
+enum CallKind {
+    Ordinary,
+    Handshake,
+    Action,
+    SessionClose,
     #[cfg(feature = "multi")]
     Adapter,
     #[cfg(feature = "multi")]
@@ -74,28 +74,12 @@ impl CallKind {
         true
     }
 
-    fn serves_assigned_follower(self) -> bool {
-        matches!(self, Self::Handshake | Self::SessionClose | Self::V1Query | Self::V1Capabilities | Self::V1ExactRead)
-    }
-
-    fn required_right(self) -> Option<Right> {
-        match self {
-            Self::V1Query | Self::V1Changes | Self::V1Capabilities | Self::V1ExactRead | Self::V1Action => Some(Right::Read),
-            Self::TxStatus => Some(Right::Write),
-            _ => None,
-        }
-    }
-
     fn allows_capability(self) -> bool {
         #[cfg(feature = "multi")]
         if self.is_adapter() {
             return true;
         }
         matches!(self, Self::Handshake | Self::SessionClose)
-    }
-
-    fn v1_admission_status(self, status: Status) -> Status {
-        rtdb_native_api::error::map_status(status)
     }
 
     fn action(name: &str) -> Self {
@@ -280,24 +264,16 @@ impl Service {
         let memory = Arc::clone(node.memory());
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
         let monotonic = node.monotonic();
-        let exact_reads = Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic));
         #[cfg(feature = "multi")]
         let watch_memory = memory.scope_with_limit(256 * 1024 * 1024);
         Ok(Self(Arc::new(Inner {
             #[cfg(feature = "multi")]
             watch_memory,
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), exact_read_slots: Arc::new(Semaphore::new(64)), exact_reads, v1: Default::default(), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
     }
-    #[cfg(feature = "multi")]
-    pub(crate) fn follower(&self) -> Option<&crate::follower::FollowerRoute> {
-        match &self.0.binding { Binding::Follower(route) => Some(route), _ => None }
-    }
-    pub(crate) fn follower_only(&self) -> bool {
-        match &self.0.binding {
-            Binding::Ordinary | Binding::Standalone => false,
-            #[cfg(feature = "multi")]
-            Binding::Follower(_) => true,
-        }
+    pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
+        rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
+            .map_err(rtdb_native_api::error::anomaly)
     }
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.0.node.memory() }
     /// The largest request message the transport decodes.
@@ -309,7 +285,6 @@ impl Service {
     }
     fn fence_session(&self, session: &FlightClientSession) {
         session.close();
-        self.0.exact_reads.close_where(|read| read.session == session.id);
     }
     fn retire_session(&self, session: &FlightClientSession) {
         self.fence_session(session);
@@ -317,12 +292,10 @@ impl Service {
     }
     pub fn sweep(&self) {
         self.0.sessions.sweep(); self.0.transactions.sweep(); self.0.prepared.sweep();
-        self.0.exact_reads.sweep();
         self.publish();
     }
     pub fn close(&self) {
         self.0.cancellation.cancel();
-        self.0.exact_reads.close();
         self.0.prepared.close(); self.0.transactions.close(); self.0.sessions.close();
         self.publish();
     }
@@ -339,12 +312,6 @@ impl Service {
     }
     async fn call_with_kind<T>(&self, request: &Request<T>, body_bytes: usize, kind: CallKind) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
-        if self.follower_only() && (!kind.serves_assigned_follower()
-            || request.metadata().contains_key(FORWARDED_PEER_HEADER)
-            || request.metadata().contains_key(crate::GATEWAY_ANSWER_DEADLINE_HEADER))
-        {
-            return Err(follower_refusal());
-        }
         let transport = request.extensions().get::<crate::server::FlightConnectInfo>();
         #[cfg(feature = "multi")]
         if transport.is_some_and(|transport| transport.relayed) && !kind.is_adapter() {
@@ -375,11 +342,6 @@ impl Service {
             if kind.uses_unary_permit() { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
         })?;
         let requested_database = request.metadata().get("x-xtdb-database").map(|value| value.to_str().map_err(arrow)).transpose()?;
-        let follower_attachment: Option<Arc<rtdb_session::node_runtime::Database>> = None;
-        #[cfg(feature = "multi")]
-        let (requested_database, follower_attachment) = if let Some(follower) = self.follower() {
-            (Some(follower.select(request.metadata()).map_err(rtdb_native_api::error::anomaly)?), Some(follower.current(&self.0.node).map_err(rtdb_native_api::error::anomaly)?))
-        } else { (requested_database, follower_attachment) };
         #[cfg(feature = "multi")]
         let pool_adapter = kind.is_adapter()
             && self.0.config.adapter.as_ref().is_some_and(|adapter| adapter.authenticates_each_request());
@@ -392,13 +354,10 @@ impl Service {
                 if proved != Some(capability.subject_key()) {
                     return Err(Status::permission_denied("The capability does not match the connection key"));
                 }
-                if self.follower_only() || fresh_replica || forwarded_peer.is_some() || !kind.allows_capability() {
+                if fresh_replica || forwarded_peer.is_some() || !kind.allows_capability() {
                     return Err(Status::permission_denied("The capability cannot be used on this route"));
                 }
                 return Ok(());
-            }
-            if let Some((database, right)) = requested_database.filter(|name| !name.is_empty()).zip(kind.required_right()) {
-                principal.authorize_right(database, right).map_err(status)?;
             }
             Ok(())
         };
@@ -434,11 +393,11 @@ impl Service {
             if session.closed() && !matches!(kind, CallKind::SessionClose) {
                 return Err(session_error(bearer.is_some(), "session closed"));
             }
-            if session.fresh_replica && !matches!(kind, CallKind::Action | CallKind::SessionClose | CallKind::V1Capabilities | CallKind::V1Action | CallKind::V1Transact | CallKind::TxStatus) {
+            if session.fresh_replica && !matches!(kind, CallKind::Action | CallKind::SessionClose) {
                 return Err(Status::permission_denied("The fresh Flight session only admits its read route"));
             }
-            if session.exact_read_only() && !matches!(kind, CallKind::SessionClose | CallKind::V1Capabilities | CallKind::V1Query) {
-                return Err(Status::permission_denied("The exact-read Flight session only admits exact v1 queries"));
+            if session.exact_read_only() && !matches!(kind, CallKind::SessionClose) {
+                return Err(Status::permission_denied("The exact-read Flight session only admits session close on Flight SQL"));
             }
             if let Some(raw) = credentials.raw() {
                 if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.keyring.credential_mac(raw))) { return Err(auth::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
@@ -454,37 +413,25 @@ impl Service {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
                 .ok_or_else(|| Status::invalid_argument("A placed Flight SQL session requires x-xtdb-database"));
-            let (peer, verified_attachment, fresh_replica, exact_writer, exact_replica) = if let Some(proof) = forwarded_peer {
+            let (peer, verified_attachment, fresh_replica, exact_writer) = if let Some(proof) = forwarded_peer {
                 let verifier = self.0.config.forwarded_peer.as_ref()
                     .ok_or_else(|| auth::unauthenticated("This listener does not accept forwarded peers"))?;
                 let proof = proof.to_str().map_err(|_| auth::unauthenticated("Invalid forwarded peer proof"))?;
-                if let Some((peer, installation, instance)) = verifier.verify_exact_replica(proof).map_err(auth::auth_error)? {
+                let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
+                if let Some(peer) = verifier.verify_exact_writer(proof, &attachment).map_err(auth::auth_error)? {
                     if !is_handshake {
                         return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
                     }
-                    let name = placed_name()?;
-                    let resolver = self.0.config.exact_replicas.as_ref().ok_or_else(crate::state::placement_changed)?;
-                    if resolver.resolve(name, installation, instance).is_none() {
-                        return Err(crate::state::placement_changed());
-                    }
-                    (Some(peer.to_string()), None, false, false, Some((name.to_owned(), installation, instance)))
+                    (Some(peer.to_string()), Some(attachment), false, true)
                 } else {
-                    let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
-                    if let Some(peer) = verifier.verify_exact_writer(proof, &attachment).map_err(auth::auth_error)? {
-                        if !is_handshake {
-                            return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
-                        }
-                        (Some(peer.to_string()), Some(attachment), false, true, None)
-                    } else {
-                        let (peer, fresh_replica) = verifier.verify(proof, &attachment).map_err(auth::auth_error)?;
-                        if fresh_replica && !is_handshake {
-                            return Err(Status::permission_denied("A replica route requires its fresh Flight handshake"));
-                        }
-                        (Some(peer.to_string()), Some(attachment), fresh_replica, false, None)
+                    let (peer, fresh_replica) = verifier.verify(proof, &attachment).map_err(auth::auth_error)?;
+                    if fresh_replica && !is_handshake {
+                        return Err(Status::permission_denied("A replica route requires its fresh Flight handshake"));
                     }
+                    (Some(peer.to_string()), Some(attachment), fresh_replica, false)
                 }
             } else {
-                (transport.and_then(|transport| transport.peer.remote_addr()).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false, None)
+                (transport.and_then(|transport| transport.peer.remote_addr()).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false)
             };
             let caller = match capability_chain {
                 Some(chain) => self.0.cancellation.run_until_cancelled(
@@ -499,20 +446,11 @@ impl Service {
                 ).await.ok_or_else(cancelled)??,
                 None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??,
             };
-            if (exact_replica.is_some() || exact_writer) && caller.principal.is_capability() {
+            if exact_writer && caller.principal.is_capability() {
                 return Err(Status::permission_denied("The exact-read route requires a configured principal"));
             }
-            if self.follower_only() && caller.principal.is_capability() {
-                return Err(Status::permission_denied("The assigned follower requires a configured principal"));
-            }
             admit_principal(&caller.principal, fresh_replica)?;
-            let placement = if let Some((name, installation, instance)) = exact_replica {
-                caller.principal.authorize_right(&name, Right::Read).map_err(status)?;
-                Some(SessionPlacement::ExactReplica { name, installation, instance })
-            } else if let Some(attachment) = follower_attachment {
-                caller.principal.authorize_right(attachment.name(), Right::Read).map_err(status)?;
-                Some(SessionPlacement::catalog(attachment.name().into(), &attachment, false))
-            } else if pool_adapter || caller.principal.is_capability() {
+            let placement = if pool_adapter || caller.principal.is_capability() {
                 None
             } else {
                 let name = placed_name()?;
@@ -542,12 +480,6 @@ impl Service {
         } else {
             session.resolve_database(requested_database, &self.0.node)?
         };
-        if !matches!(kind, CallKind::SessionClose)
-            && let Some((name, installation, instance)) = session.exact_replica()
-            && self.0.config.exact_replicas.as_ref().and_then(|resolver| resolver.resolve(name, installation, instance)).is_none()
-        {
-            return Err(crate::state::placement_changed());
-        }
         if let Some(attachment) = &attachment {
             attachment.serving().authorize_provisioned(session.caller.principal.user_id()).map_err(status)?;
         }
@@ -563,26 +495,8 @@ impl Service {
         };
         self.publish(); Ok(call)
     }
-    pub(crate) fn action_body_response(
-        &self, call: Call, outcome: Result<Vec<u8>, Status>,
-    ) -> Result<Response<Output<flight::Result>>, Status> {
-        let result = outcome.map_err(|status| call.error(status))?;
-        let charge = call
-            .reserve(result.len())
-            .map_err(|status| call.error(rtdb_native_api::error::map_status(status)))?;
-        let body = rtdb_native_api::flight::wire::retain(result, charge);
-        result_stream(call, vec![Ok(flight::Result { body })]).map_err(rtdb_native_api::error::map_status)
-    }
-
     pub async fn admit_database(&self, database: &str) -> Result<bool, Status> {
         Ok(self.0.node.catalog().database(database).is_ok())
-    }
-    pub(crate) fn exact_replica(&self, call: &Call) -> Result<crate::ExactReplicaAttachment, Status> {
-        let (name, installation, instance) = call.session.exact_replica()
-            .ok_or_else(|| rtdb_native_api::error::unsupported("rtdb.v1.route"))?;
-        self.0.config.exact_replicas.as_ref()
-            .and_then(|resolver| resolver.resolve(name, installation, instance))
-            .ok_or_else(|| rtdb_native_api::error::map_status(crate::state::placement_changed()))
     }
     pub async fn connection(&self, call: &Call, database: &str) -> Result<Arc<ConnectionResource>, Status> {
         call.session.connection(database, &self.0.node)
@@ -692,11 +606,7 @@ impl FlightService for Service {
     async fn list_actions(&self, request: Request<flight::Empty>) -> Result<Response<Self::ListActionsStream>, Status> {
         let call = self.call(&request, 0).await?;
         let actions = ["BeginSavepoint", "BeginTransaction", "CreatePreparedStatement", "ClosePreparedStatement", "CreatePreparedSubstraitPlan", "CancelQuery", "EndSavepoint", "EndTransaction"];
-        #[cfg(feature = "multi")]
-        let actions = actions.into_iter().chain(rtdb_native_api::deployment::ACTIONS.into_iter().filter(|_| self.has_admin_route(&call)))
-            .collect::<Vec<_>>();
-        result_stream(call, actions.into_iter().chain(native_action::ACTIONS.into_iter()
-            .filter(|name| !matches!(*name, native_action::OPEN_EXACT_READ | native_action::CLOSE_EXACT_READ)))
+        result_stream(call, actions.into_iter()
             .map(|name| Ok(flight::ActionType { r#type: name.into(), description: name.into() })).collect())
     }
     async fn get_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::FlightInfo>, Status> {
@@ -728,16 +638,6 @@ impl FlightService for Service {
         let result = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?; call.response(result)
     }
     async fn do_get(&self, request: Request<flight::Ticket>) -> Result<Response<Self::DoGetStream>, Status> {
-        let ticket = &request.get_ref().ticket;
-        if let Some(command) = native_action::decode_ticket(ticket) {
-            let kind = match &command {
-                native_action::Ticket::Query(_) => CallKind::V1Query,
-                native_action::Ticket::Changes(_) => CallKind::V1Changes,
-            };
-            let call = self.call_with_kind(&request, request.get_ref().encoded_len(), kind)
-                .await.map_err(rtdb_native_api::error::map_read_status)?;
-            return self.v1_get(call, command).await;
-        }
         let call = self.call(&request, request.get_ref().encoded_len()).await?;
         let command = command(&request.into_inner().ticket).map_err(|error| call.error(error))?;
         match command {
@@ -751,28 +651,10 @@ impl FlightService for Service {
     }
     async fn do_action(&self, request: Request<flight::Action>) -> Result<Response<Self::DoActionStream>, Status> {
         let name = request.get_ref().r#type.as_str();
-        if native_action::is_action(name) {
-            let kind = match name {
-                native_action::CAPABILITIES => CallKind::V1Capabilities,
-                native_action::OPEN_EXACT_READ | native_action::CLOSE_EXACT_READ => CallKind::V1ExactRead,
-                native_action::MANAGED_CREATE => CallKind::ManagedCreate,
-                native_action::TX_STATUS => CallKind::TxStatus,
-                native_action::TRANSACT => CallKind::V1Transact,
-                _ => CallKind::V1Action,
-            };
-            let call = self.call_with_kind(&request, request.get_ref().encoded_len(), kind)
-                .await.map_err(|status| kind.v1_admission_status(status))?;
-            let action = request.into_inner();
-            return rtdb_budget::future::boxed(|| self.v1_action(call, action)).await;
-        }
         let kind = CallKind::action(name);
         let call = rtdb_budget::future::boxed(|| self.call_with_kind(&request, request.get_ref().encoded_len(), kind)).await?;
         rtdb_budget::future::boxed(|| self.action(call, request.into_inner())).await
     }
-}
-
-fn follower_refusal() -> Status {
-    Status::permission_denied("The assigned follower does not serve this call")
 }
 
 pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
@@ -821,19 +703,7 @@ mod tests {
     }
 
     #[test]
-    fn follower_admission_has_a_positive_query_allowlist() {
-        for kind in [CallKind::Handshake, CallKind::V1Query, CallKind::V1Capabilities, CallKind::V1ExactRead] {
-            assert!(kind.serves_assigned_follower());
-        }
-        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Changes, CallKind::V1Action, CallKind::ManagedCreate, CallKind::TxStatus] {
-            assert!(!kind.serves_assigned_follower());
-        }
-    }
-
-    #[test]
-    fn native_routes_declare_required_rights_and_adapter_permits() {
-        assert_eq!(CallKind::V1Changes.required_right(), Some(Right::Read));
-        assert_eq!(CallKind::TxStatus.required_right(), Some(Right::Write));
+    fn adapter_permits_and_capabilities() {
         #[cfg(feature = "multi")]
         {
             assert!(CallKind::AdapterWatch.allows_capability());

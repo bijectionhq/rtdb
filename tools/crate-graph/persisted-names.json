@@ -246,6 +246,7 @@
    "rtdb.catalog/unregistered-table",
    "rtdb.cell-api/heads-limit",
    "rtdb.cell-api/invalid-request",
+   "rtdb.cell-api/root-admin",
    "rtdb.cell-api/unimplemented",
    "rtdb.cell/grant-root-change",
    "rtdb.cell/grant-root-write",
@@ -606,7 +607,6 @@
    "rtdb.multi/not-lost",
    "rtdb.multi/open",
    "rtdb.multi/operator",
-   "rtdb.multi/operator-flight",
    "rtdb.multi/park",
    "rtdb.multi/park-unchecked",
    "rtdb.multi/parked-seal",
@@ -1087,7 +1087,6 @@
    "rtdb/erase-settled",
    "rtdb/erased-since-basis",
    "rtdb/erased-under-view",
-   "rtdb/exact-scope-expired",
    "rtdb/extension-storage-type",
    "rtdb/feature-required",
    "rtdb/feed-restored",
@@ -1096,7 +1095,6 @@
    "rtdb/flush-chain",
    "rtdb/flush-unsettled",
    "rtdb/fold-meta-full",
-   "rtdb/follower-assignment",
    "rtdb/follower-plain",
    "rtdb/follower-progress-unavailable",
    "rtdb/follower-source",
@@ -5073,12 +5071,9 @@
    "Request::fork",
    "Request::move",
    "Request::read_quarantine",
-   "Request::release",
-   "Request::reopen",
    "Request::resolve",
    "Request::restore",
    "Request::restore_points",
-   "Request::retain",
    "Request::rotate_grant_root",
    "Request::route",
    "Request::set_history_window",
@@ -5714,6 +5709,17 @@
     "error.code rtdb.multi/peer-frame"
    ],
    "reason": "Pass C I05-54: unify peer framing onto peer_protocol (rtdb.peer/{codec,frame-size,malformed-frame})"
+  },
+  {
+   "names": [
+    "error.code rtdb.multi/operator-flight",
+    "error.code rtdb/exact-scope-expired",
+    "error.code rtdb/follower-assignment",
+    "serde.variant Request::release",
+    "serde.variant Request::reopen",
+    "serde.variant Request::retain"
+   ],
+   "reason": "Pass N/O: move rtdb.v1 and root-admin off flight-sql to native-api and cell-api, retire flight-sql scoped_hold and follower routes"
   }
  ]
 }

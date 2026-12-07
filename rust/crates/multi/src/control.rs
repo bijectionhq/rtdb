@@ -62,7 +62,7 @@ pub async fn run_control(
         rtdb_cell::membership::run_cell(&membership, &membership_registers, &membership_client, refresh_wall.as_ref(), membership_cancel).await;
     });
     let (operator_http2, incoming) = tokio::sync::mpsc::channel(32);
-    let admin = rtdb_flight_sql::serve_root_admin(Arc::new(RootAdmin(plane.clone())), incoming, cancellation.clone());
+    let admin = rtdb_cell_api::serve_root_admin(Arc::new(RootAdmin(plane.clone())), incoming, cancellation.clone());
     let peers = peer::serve(listener, identity, peer_wall, Arc::new(ControlHandler { plane, operator_http2 }), cancellation);
     let served = tokio::try_join!(peers, admin).map(|((), ())| ());
     refresh.abort();

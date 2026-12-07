@@ -291,9 +291,9 @@ impl Mount {
         let permit = node
             .try_reserve_placed_open()?
             .context("RTDB could not reserve a placed open")?;
+        let _ = deployment_admin;
         let config = FlightConfig {
             address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-            deployment_admin,
             ..FlightConfig::default()
         };
         let (flight, server) = ServerDriver::for_dst(config, node.clone(), authenticator, clock)?;

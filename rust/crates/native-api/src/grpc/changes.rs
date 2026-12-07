@@ -1,33 +1,42 @@
+//! Session-backed `rtdb.v1` change-feed delivery.
+
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use arrow_array::{
-    ArrayRef, BinaryArray, BooleanArray, RecordBatch, StringArray,
-    TimestampMicrosecondArray, UInt64Array,
+    ArrayRef, BinaryArray, BooleanArray, RecordBatch, StringArray, TimestampMicrosecondArray,
+    UInt64Array,
 };
 use arrow_buffer::{Buffer, OffsetBuffer};
 use arrow_flight::FlightData;
 use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit as ArrowTime};
-use rtdb_native_api::{error::{self, cursor_expired}, flight::wire};
 use rtdb_auth::Right;
+use rtdb_history::lineage::RestoreMark;
 use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::Database;
-use {
-    rtdb_value::{ordered::StructFields, id::TableRef, logical::TimeUnit, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_history::lineage::RestoreMark,
+use rtdb_value::{
+    coord::Cut as Basis,
+    id::TableRef,
+    logical::TimeUnit,
+    ordered::StructFields,
+    timestamp::Timestamp,
+    value::Value,
 };
 use tonic::{Response, Status};
 
-use crate::service::{Call, Output, Service};
+use crate::{
+    error::{self, cursor_expired},
+    flight::wire,
+    grpc::session_service::{MAX_CHANGE_GROUPS, MAX_WAIT, NativeCall, NativeSessionService, Output, trailer},
+    v1 as proto,
+};
 
-use super::{MAX_CHANGE_GROUPS, MAX_WAIT, proto, trailer};
+pub const PROGRESS_ONLY: &str = "changes.progress-only";
+pub const APPLIED_POSITIONS: &str = "changes.applied-positions";
 
-pub(super) const PROGRESS_ONLY: &str = "changes.progress-only";
-pub(super) const APPLIED_POSITIONS: &str = "changes.applied-positions";
-
-impl Service {
-    pub(super) async fn v1_changes(
+impl NativeSessionService {
+    pub async fn v1_changes(
         &self,
-        call: Call,
+        call: NativeCall,
         request: proto::ChangesRequest,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let database = self
@@ -39,7 +48,7 @@ impl Service {
 
     async fn applied_changes(
         &self,
-        call: Call,
+        call: NativeCall,
         database: Arc<Database>,
         request: proto::ChangesRequest,
     ) -> Result<Response<Output<FlightData>>, Status> {
@@ -47,15 +56,13 @@ impl Service {
         let observe_positions = request.observe_applied_positions;
         let (page, images, context, initial, headers, cutoff) = async {
             let admitted = self.admit_attached(&call, &database, Right::Read)?;
-            if observe_positions && (
-                admitted.scope().is_some()
-                    || call.session.fresh_replica
-            ) {
+            if observe_positions && (admitted.scope().is_some() || call.fresh_replica) {
                 return Err(error::unsupported(APPLIED_POSITIONS));
             }
-            let database_id = admitted.scope().map_or_else(|| database.database_id(), |scope| {
-                scope.labels.main_read_database_id(database.database_id())
-            });
+            let database_id = admitted.scope().map_or_else(
+                || database.database_id(),
+                |scope| scope.labels.main_read_database_id(database.database_id()),
+            );
             let tables = tables(&request.tables)?;
             let read_basis = |basis: proto::Basis| {
                 Basis::from_bytes(&basis.value)
@@ -91,13 +98,13 @@ impl Service {
                 return Err(error::incorrect("Progress-only Changes requires IMAGES_NONE"));
             }
             let change = Changes {
-                        tables,
-                        after,
-                        until,
-                        order,
-                        images,
-                        limit: request.limit as usize,
-                        wait,
+                tables,
+                after,
+                until,
+                order,
+                images,
+                limit: request.limit as usize,
+                wait,
             };
             let (page, context) = admitted.changes(change, call.memory()).await.map_err(error::anomaly)?;
             self.check_attachment(&call, &database)?;
@@ -186,7 +193,6 @@ impl Service {
     }
 }
 
-/// The metadata-only frame a change stream yields ahead of every group of a page whose cursor crosses a restore.
 fn restored_frame(database_id: [u8; 16], mark: RestoreMark) -> FlightData {
     trailer(proto::ChangesFrame {
         frame: Some(proto::changes_frame::Frame::Restored(proto::ChangesRestored {
@@ -266,9 +272,7 @@ fn write_values<'a>(
 
 fn tables(names: &[String]) -> Result<BTreeSet<TableRef>, Status> {
     if !(1..=16).contains(&names.len()) {
-        return Err(error::incorrect(
-            "Changes requires one to sixteen distinct tables",
-        ));
+        return Err(error::incorrect("Changes requires one to sixteen distinct tables"));
     }
     let tables = names
         .iter()
@@ -280,9 +284,7 @@ fn tables(names: &[String]) -> Result<BTreeSet<TableRef>, Status> {
         })
         .collect::<Result<BTreeSet<_>, _>>()?;
     if names.len() != tables.len() {
-        return Err(error::incorrect(
-            "Changes requires one to sixteen distinct tables",
-        ));
+        return Err(error::incorrect("Changes requires one to sixteen distinct tables"));
     }
     Ok(tables)
 }
@@ -349,8 +351,12 @@ mod tests {
             Arc::new(present),
             Arc::new(applied_image_array(None).unwrap()),
         ]).unwrap();
-        let frame = |batch: &RecordBatch| wire::Encoder::new(&schema, &frame_memory)
-            .unwrap().batch(batch, &frame_memory).unwrap();
+        let frame = |batch: &RecordBatch| {
+            wire::Encoder::new(&schema, &frame_memory)
+                .unwrap()
+                .batch(batch, &frame_memory)
+                .unwrap()
+        };
         assert_eq!(frame(&shared), frame(&legacy));
         assert_eq!(image_memory.used_bytes(), charge);
         drop(shared);

@@ -38,7 +38,7 @@ TEST_ROOTS = {'acceptance', 'e2e', 'node'}
 UPWARD_TEST_USES = set()
 PLUGINS = {'ordered-index', 'search', 'spatial', 'vector'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
-PROTOCOL_CONTRACTS = {'adapter-api', 'native-api', 'xtdb-wire'}
+PROTOCOL_CONTRACTS = {'adapter-api', 'xtdb-wire'}
 
 LOWER_LAYERS = {
     'Foundation': {'Foundation'},
@@ -84,10 +84,10 @@ USES = {
     'edge': 'cell identity',
     'auth': 'trust',
     'session': 'auth blob cell fold-persisted keys log store tx',
-    'cell-api': 'blob fold-persisted trust log store tx',
-    'data-api': 'blob cell-api fold-persisted trust log store tx',
-    'flight-sql': 'blob fold-persisted trust keys log store tx',
-    'native-api': 'fold-persisted trust keys plan tx',
+    'cell-api': 'blob fold-persisted native-api trust log store tx',
+    'data-api': 'blob cell-api fold-persisted native-api trust log store tx',
+    'flight-sql': 'blob fold-persisted native-api trust keys log store tx',
+    'native-api': 'blob fold-persisted trust keys log plan store tx',
     'ffi': 'host',
     'filesystem-observer': 'host',
     'host': 'cloud-identity',

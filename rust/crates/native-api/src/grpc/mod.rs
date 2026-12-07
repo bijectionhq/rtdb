@@ -1,10 +1,18 @@
-//! Tonic HTTP/2 `tower::Service` for `rtdb.v1` (`/rtdb.v1.Rtdb/*`) and single-listener
-//! HTTP/2 gRPC path router (`GrpcPathRouter`, Pass N §3.3).
+//! Tonic HTTP/2 `tower::Service` for `rtdb.v1` (`/rtdb.v1.Rtdb/*`), session-backed native
+//! service implementation, and single-listener HTTP/2 gRPC path router (`GrpcPathRouter`, Pass N §3.3).
 //!
 //! `GrpcPathRouter` routes requests by gRPC service prefix (`/rtdb.v1.Rtdb/`,
 //! `/rtdb.data.v1.Data/`, `/rtdb.cell.v1.Cell/`, or Flight SQL) on one HTTP/2 listener.
 //! An unassembled service is absent (`None`) and answers with typed `UNIMPLEMENTED`
 //! carrying `rtdb-error-bin` (Amendment 9).
+
+pub mod changes;
+pub mod query;
+pub mod replica;
+pub mod session_service;
+
+pub use replica::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver};
+pub use session_service::{NativeCall, NativeSessionService, Output};
 
 use std::convert::Infallible;
 use std::pin::Pin;

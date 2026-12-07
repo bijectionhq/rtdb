@@ -674,33 +674,8 @@ impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>
 }
 
 #[tokio::test]
-async fn an_administrators_create_and_delete_reach_the_control_plane_through_the_lifecycle_route() {
-    let route = Arc::new(RecordedLifecycle::default());
-    let config = FlightConfig { deployment_lifecycle: Some(route.clone()), deployment_admin: Some(Arc::new(Administrators)), ..Default::default() };
-    let running = Running::start_with_placements(Some("secret"), config, &["tenant"]).await;
-    let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-
-    let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: Some(TENANT.to_wire().to_vec()) };
-    let reply = client.action("rtdb.admin.v1.CreateDeployment", create.encode_to_vec().into()).await.unwrap();
-    let deployment = admin::Deployment::decode(reply[0].body.clone()).unwrap();
-    assert_eq!(deployment, admin::Deployment { deployment: "ledger".into(), basis: None, database_id: TENANT.to_wire().to_vec(), scope: Some(admin_scope()) });
-
-    let zero = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: Some(vec![0; 16]) };
-    assert_eq!(client.action("rtdb.admin.v1.CreateDeployment", zero.encode_to_vec().into()).await.unwrap_err().code(), Code::InvalidArgument);
-
-    let delete = admin::DeleteDeploymentRequest { deployment: "ledger".into() };
-    let reply = client.action("rtdb.admin.v1.DeleteDeployment", delete.encode_to_vec().into()).await.unwrap();
-    let proof = admin::ErasureProof::decode(reply[0].body.clone()).unwrap();
-    assert_eq!(proof.unreadable_by_micros, DROPPED_DEADLINE);
-    assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap().unreadable_by_micros, DROPPED_DEADLINE);
-    assert_eq!(*route.deployments.lock().unwrap(), ["create ledger", "delete ledger"]);
-    running.stop().await;
-}
-
-#[tokio::test]
-async fn a_deployment_create_without_a_lifecycle_route_is_unsupported() {
-    let config = FlightConfig { deployment_admin: Some(Arc::new(Administrators)), ..Default::default() };
-    let running = Running::start_with_placements(Some("secret"), config, &["tenant"]).await;
+async fn deployment_admin_actions_are_not_served_on_flight_sql() {
+    let running = Running::start_with_placements(Some("secret"), FlightConfig::default(), &["tenant"]).await;
     let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
     let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: None };
     let refused = client.action("rtdb.admin.v1.CreateDeployment", create.encode_to_vec().into()).await.unwrap_err();

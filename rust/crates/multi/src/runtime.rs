@@ -15,7 +15,7 @@ use crate::{config::NodeConfiguration, health::{HealthConfig, HealthDriver, Heal
 #[derive(Default)]
 pub struct PlacedOptions {
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
-    pub exact_replicas: Option<Arc<dyn rtdb_flight_sql::ExactReplicaResolver>>,
+    pub exact_replicas: Option<Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>>,
     #[cfg(feature = "multi")]
     pub adapter_ingress: Option<Arc<dyn rtdb_data_api::AdapterIngress>>,
 }
@@ -98,7 +98,7 @@ impl ServerDriver {
             Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone()));
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
         let PlacedOptions {
-            flight_peer, exact_replicas,
+            flight_peer, exact_replicas: _,
             #[cfg(feature = "multi")]
             adapter_ingress,
         } = placed;
@@ -149,9 +149,7 @@ impl ServerDriver {
             let ordinary = rtdb_flight_sql::FlightConfig { address: address(&settings.host, settings.port).await?,
                 transaction_idle_timeout: settings.transaction_idle_timeout, prepared_statement_idle_timeout: settings.prepared_statement_idle_timeout,
                 session_idle_timeout: settings.session_idle_timeout, session_unclaimed_timeout: settings.session_unclaimed_timeout, page_token_ttl: settings.page_token_ttl,
-                forwarded_peer: flight_peer, exact_replicas,
-                #[cfg(feature = "multi")]
-                deployment_admin: config.deployment_admin.clone(),
+                forwarded_peer: flight_peer,
                 #[cfg(feature = "multi")]
                 adapter: Some(Arc::new(rtdb_data_api::AdapterServer {
                     read: Some(Arc::new(rtdb_data_api::NodeRead)),
@@ -170,9 +168,6 @@ impl ServerDriver {
                 })),
                 #[cfg(feature = "multi")]
                 trust_roots: config.trust_roots.clone(),
-                #[cfg(feature = "multi")]
-                deployment_lifecycle: config.adapter_lifecycle.clone()
-                    .map(|route| -> Arc<dyn rtdb_native_api::deployment::DeploymentLifecycle> { route }),
                 ..Default::default() };
             let (handle, driver) = match &placed_tls {
                 Some(tls) => rtdb_flight_sql::ServerDriver::bind_loopback_tls(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,

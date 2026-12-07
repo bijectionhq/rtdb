@@ -53,7 +53,7 @@ async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailabl
 
 #[tokio::test]
 async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_catalog() {
-    use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
+    use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaResolver};
 
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
@@ -241,7 +241,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
 async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     use rtdb_unit_store::crypt::KeyService;
     use rtdb_testkit::local_key_service::LocalKeyService;
-    use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
+    use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaResolver};
     use rtdb_session::serving::Attachment;
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -273,7 +273,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     }
 
     #[async_trait]
-    impl rtdb_flight_sql::ExactReplicaRead for FencedExactDriver {
+    impl rtdb_native_api::grpc::ExactReplicaRead for FencedExactDriver {
         fn database_id(&self) -> [u8; 16] { self.inner.database_id() }
         fn read_tokens(&self) -> rtdb_cell::database_handle::read_tokens::ReadTokens { self.tokens.clone().into() }
 

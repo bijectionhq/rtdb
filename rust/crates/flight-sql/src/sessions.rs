@@ -468,7 +468,10 @@ mod tests {
 
     #[test]
     fn flight_sessions_take_closes_by_value_and_expires_idle_entries() {
-        let effects = rtdb_effects::deterministic::DeterministicEffects::new();
+        let effects = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        );
         let sessions = FlightSessions::new(effects.monotonic());
         sessions.insert("s1".to_owned(), 10u32, Duration::from_secs(5));
         sessions.insert("s2".to_owned(), 20u32, Duration::from_secs(10));
@@ -492,7 +495,10 @@ mod tests {
 
     #[tokio::test]
     async fn flight_session_sweeper_drains_on_shutdown() {
-        let effects = rtdb_effects::deterministic::DeterministicEffects::new();
+        let effects = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        );
         let sessions = Arc::new(FlightSessions::new(effects.monotonic()));
         sessions.insert("s1".to_owned(), 42u32, Duration::from_secs(60));
         let shutdown = CancellationToken::new();

@@ -8,6 +8,7 @@ pub mod decode;
 pub mod heads;
 pub mod lifecycle;
 pub mod protocol;
+pub mod root_admin;
 pub mod routes;
 pub mod row_due;
 pub mod service;
@@ -18,5 +19,6 @@ pub use decode::{
 };
 pub use heads::collaborators::CellHeadsCollaborators;
 pub use heads::route::{HeadsRoute, NodeHeads};
+pub use root_admin::serve_root_admin;
 pub use routes::{AdapterHeadsRoute, AdapterLifecycleRoute};
 pub use service::{CELL_SERVICE_NAME, CellPort, CellService, cell_capabilities};
