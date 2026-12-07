@@ -115,7 +115,7 @@ fn cast_from(value: &Value, source: &LogicalType, target: &CastTarget, context: 
             let parsed;
             let values = match value {
                 Value::List(_) | Value::FixedSizeList(_) => value.list_view().unwrap(),
-                Value::Utf8(text) => { parsed = crate::cast::pg_array_text(text)?; rtdb_value::list_value::ListView::Values(&parsed) },
+                Value::Utf8(text) => { parsed = crate::cast::pg_array_text_in(text, |bytes| context.reserve(bytes))?; rtdb_value::list_value::ListView::Values(&parsed) },
                 _ => return crate::cast::cast_target_from(value, source, target, context.timezone_str()),
             };
             if let Some(list) = crate::scalar_list_cast::cast_list(

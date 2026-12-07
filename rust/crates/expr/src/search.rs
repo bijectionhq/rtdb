@@ -130,7 +130,14 @@ fn document_terms(query: &Query, value: &Value, phrases: bool, context: &EvalCon
 }
 
 fn parse_query(text: &str, analyzer: Analyzer, context: &EvalContext<'_>) -> Result<Query> {
-    context.reserve(text.len().saturating_mul(128).saturating_add(256))?;
+    let mut bytes = std::mem::size_of::<Query>().saturating_add(text.len());
+    analyzer.visit_tokens(text, |token| {
+        bytes = bytes
+            .saturating_add(std::mem::size_of::<String>())
+            .saturating_add(token.len())
+            .saturating_add(32);
+    });
+    context.reserve(bytes)?;
     Ok(Query::analyzed(analyzer, text))
 }
 

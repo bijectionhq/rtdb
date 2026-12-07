@@ -384,13 +384,22 @@ pub(crate) fn cast_target_from(value: &Value, source: &LogicalType, target: &rtd
 }
 
 pub(crate) fn pg_array_text(text: &str) -> Result<Vec<Value>> {
+    pg_array_text_in(text, |_| Ok(()))
+}
+
+pub(crate) fn pg_array_text_in(text: &str, mut reserve: impl FnMut(usize) -> Result<()>) -> Result<Vec<Value>> {
     let text = text.trim();
     let inner = text.strip_prefix('{').and_then(|text| text.strip_suffix('}')).ok_or_else(|| Anomaly::incorrect("xtdb.expression/malformed-array-literal", format!("Malformed array literal: '{text}'")))?;
     if inner.trim_start().starts_with('{') { return Err(Anomaly::unsupported("xtdb.expression/multi-dimensional-array-literal", "Multi-dimensional array literals aren't supported")); }
     if inner.is_empty() { return Ok(Vec::new()); }
-    let finish = |element: &mut String, quoted: bool| {
+    reserve(inner.len())?;
+    let mut push_value = |values: &mut Vec<Value>, element: &mut String, quoted: bool| -> Result<()> {
         let text = std::mem::take(element);
-        if quoted { Value::Utf8(text) } else if text.trim().eq_ignore_ascii_case("NULL") { Value::Null } else { Value::Utf8(text.trim().to_owned()) }
+        let value = if quoted { Value::Utf8(text) } else if text.trim().eq_ignore_ascii_case("NULL") { Value::Null } else { Value::Utf8(text.trim().to_owned()) };
+        let extra = match &value { Value::Utf8(s) => s.len(), _ => 0 };
+        reserve(std::mem::size_of::<Value>().saturating_add(extra))?;
+        values.push(value);
+        Ok(())
     };
     let mut values = Vec::new(); let mut element = String::new(); let mut quoted = false; let mut in_quotes = false;
     let mut chars = inner.chars();
@@ -398,11 +407,11 @@ pub(crate) fn pg_array_text(text: &str) -> Result<Vec<Value>> {
         match character {
             '\\' => { element.push(chars.next().unwrap_or('}')); quoted = true; }
             '"' => { in_quotes = !in_quotes; quoted = true; }
-            ',' if !in_quotes => { values.push(finish(&mut element, quoted)); quoted = false; }
+            ',' if !in_quotes => { push_value(&mut values, &mut element, quoted)?; quoted = false; }
             other => element.push(other),
         }
     }
-    values.push(finish(&mut element, quoted));
+    push_value(&mut values, &mut element, quoted)?;
     Ok(values)
 }
 
@@ -438,5 +447,15 @@ mod tests {
         let context = env.context();
         assert_eq!(crate::evaluate(&subscript(0), &schema, &[], &context).unwrap(), Value::I64(7));
         assert_eq!(crate::evaluate(&subscript(1), &schema, &[], &context).unwrap_err().code, "xtdb/invalid-argument-types");
+    }
+
+    #[test]
+    fn pg_array_text_in_charges_elements_and_refuses_when_budget_exhausted() {
+        let budget = rtdb_budget::memory::MemoryBudget::new(16);
+        let credit = rtdb_budget::credit::Credit::with_chunk(&budget, 0);
+        let error = pg_array_text_in("{alpha,beta,gamma}", |bytes| credit.charge(bytes)).unwrap_err();
+        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        drop(credit);
+        assert_eq!(budget.used_bytes(), 0);
     }
 }

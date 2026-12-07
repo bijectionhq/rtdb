@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_budget::memory::MemoryBudget;
+use rtdb_budget::{credit::Credit, memory::MemoryBudget};
 use rtdb_fold_persisted::{
     census::{self, CensusFold, FilteredBirthCensus},
     live::LiveTable,
@@ -31,8 +31,8 @@ impl MaterializedCensus {
             None => 0,
         };
         let table_id = census::table_id(keys, table);
-        let _scratch = memory.reserve((rows.row_count() as usize).saturating_mul(128))?;
-        let mut events = rows.ordered_events()?;
+        let credit = Credit::new(memory);
+        let mut events = rows.ordered_events_in(&credit)?;
         events.sort_unstable_by_key(|row| (row.header.iid, row.header.precedence()));
         for row in events {
             let event = row.source.event()?;

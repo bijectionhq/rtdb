@@ -840,8 +840,8 @@ fn cast_value<'a>(value: EvalValue<'a>,target: Target<'a>,frame: &'a EvaluationF
             let value = match value {
                 value @ EvalValue::List(Kind::List | Kind::Fixed,_) => value,
                 EvalValue::Scalar(Value::Utf8(text)) => {
-                    frame.context.reserve(text.len().checked_mul(128).and_then(|n|n.checked_add(4096)).ok_or_else(overflow)?)?;
-                    from_value(Value::list(crate::cast::pg_array_text(&text)?),frame)?
+                    let parsed = crate::cast::pg_array_text_in(&text, |bytes| frame.context.reserve(bytes))?;
+                    from_value(Value::list(parsed), frame)?
                 }
                 _ => return Err(invalid("list cast")),
             };

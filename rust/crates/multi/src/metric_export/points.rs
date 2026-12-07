@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::credit::{Credit, FundedVec, try_push};
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_observe::CatalogMetric;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -12,19 +13,27 @@ impl Unit {
     fn from_catalog(unit: Option<rtdb_observe::CatalogMetricUnit>) -> Self { match unit { None => Self::None, Some(rtdb_observe::CatalogMetricUnit::Bytes) => Self::Bytes, Some(rtdb_observe::CatalogMetricUnit::Seconds) => Self::Seconds } }
 }
 pub(super) struct Point { pub name: String, pub tags: BTreeMap<String, String>, pub value: f64, pub unit: Unit, pub aggregate: Option<(i32, f64)> }
-pub(super) struct Points { pub values: Vec<Point>, pub _reservation: Arc<MemoryReservation> }
+pub(super) struct Points { pub values: FundedVec<Point>, pub _credit: Credit }
 
 impl Points {
     pub fn new(metrics: &[CatalogMetric], destination: Destination, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bound = metrics.iter().try_fold(4096usize, |sum, metric| {
-            let fields = metric.tags().iter().try_fold(metric.name().len() + 1024, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|bytes| bytes.checked_add(value.len())).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error))?;
-            sum.checked_add(fields.checked_mul(128).ok_or_else(size_error)?).ok_or_else(size_error)
-        })?;
-        let reservation = memory.reserve(bound)?;
-        let mut values = Vec::with_capacity(metrics.len().checked_mul(10).ok_or_else(size_error)?);
+        let credit = Credit::new(memory);
+        let mut values: FundedVec<Point> = FundedVec::new_in(credit.allocator());
         for metric in metrics {
-            let mut add = |suffix: &str, value: f64, unit: Unit, aggregate: Option<(i32, f64)>, phi: Option<&str>| {
-                if !value.is_finite() && (destination == Destination::Azure || value.is_nan()) { return; }
+            let mut add = |suffix: &str, value: f64, unit: Unit, aggregate: Option<(i32, f64)>, phi: Option<&str>| -> Result<()> {
+                if !value.is_finite() && (destination == Destination::Azure || value.is_nan()) { return Ok(()); }
+                let mut estimated = metric.name().len().checked_add(suffix.len()).ok_or_else(size_error)?;
+                for (key, val) in metric.tags() {
+                    estimated = estimated
+                        .checked_add(key.len())
+                        .and_then(|bytes| bytes.checked_add(val.len()))
+                        .and_then(|bytes| bytes.checked_add(64))
+                        .ok_or_else(size_error)?;
+                }
+                if let Some(phi) = phi {
+                    estimated = estimated.checked_add("phi".len() + phi.len() + 64).ok_or_else(size_error)?;
+                }
+                credit.charge(estimated)?;
                 let name = format!("{}{suffix}", metric.name());
                 let mut tags = metric.tags().clone();
                 if let Some(phi) = phi { tags.insert("phi".into(), phi.into()); }
@@ -32,37 +41,37 @@ impl Points {
                     Destination::CloudWatch => (name, tags.into_iter().filter(|(_, value)| !value.chars().all(java_whitespace)).take(30).map(|(key, value)| (truncate_utf16(&key, 255), truncate_utf16(&value, 1024))).collect(), cloudwatch_value(value)),
                     Destination::Azure => (truncate_utf16(&azure_name(&name), 1024), tags.into_iter().fold(BTreeMap::new(), |mut tags, (key, value)| { tags.entry(truncate_utf16(&azure_name(&key), 150)).or_insert_with(|| truncate_utf16(&value, 8192)); tags }), value),
                 };
-                values.push(Point { name, tags, value, unit, aggregate });
+                try_push(&mut values, Point { name, tags, value, unit, aggregate })
             };
             let scalar_suffix = if destination == Destination::CloudWatch { ".value" } else { "" };
             match metric {
-                CatalogMetric::Gauge { value, unit, .. } => add(scalar_suffix, *value, Unit::from_catalog(*unit), None, None),
-                CatalogMetric::Counter { count, .. } => add(if destination == Destination::CloudWatch { ".count" } else { "" }, *count, Unit::Count, None, None),
+                CatalogMetric::Gauge { value, unit, .. } => add(scalar_suffix, *value, Unit::from_catalog(*unit), None, None)?,
+                CatalogMetric::Counter { count, .. } => add(if destination == Destination::CloudWatch { ".count" } else { "" }, *count, Unit::Count, None, None)?,
                 CatalogMetric::Timer { count, total_ns, max_ns, percentiles_ns, .. } => {
                     let total = *total_ns / 1_000_000.0;
                     let maximum = max_ns.unwrap_or(0) as f64 / 1_000_000.0;
                     if destination == Destination::CloudWatch {
-                        add(".sum", total, Unit::Milliseconds, None, None);
-                        add(".count", *count as f64, Unit::Count, None, None);
-                        if *count > 0 { add(".avg", total / *count as f64, Unit::Milliseconds, None, None); add(".max", maximum, Unit::Milliseconds, None, None); }
-                    } else if *count != 0 { add("", total, Unit::Milliseconds, Some(((*count).min(i64::from(i32::MAX)) as i32, maximum)), None); }
+                        add(".sum", total, Unit::Milliseconds, None, None)?;
+                        add(".count", *count as f64, Unit::Count, None, None)?;
+                        if *count > 0 { add(".avg", total / *count as f64, Unit::Milliseconds, None, None)?; add(".max", maximum, Unit::Milliseconds, None, None)?; }
+                    } else if *count != 0 { add("", total, Unit::Milliseconds, Some(((*count).min(i64::from(i32::MAX)) as i32, maximum)), None)?; }
                     for (phi, value) in ["0.75", "0.85", "0.95", "0.98", "0.99", "0.999"].into_iter().zip(percentiles_ns) {
-                        add(if destination == Destination::CloudWatch { ".percentile.value" } else { ".percentile" }, *value / 1_000_000.0, Unit::Milliseconds, None, Some(phi));
+                        add(if destination == Destination::CloudWatch { ".percentile.value" } else { ".percentile" }, *value / 1_000_000.0, Unit::Milliseconds, None, Some(phi))?;
                     }
                 }
                 CatalogMetric::DistributionSummary { count, total, maximum, percentiles, unit, .. } => {
                     let unit = Unit::from_catalog(*unit);
                     if destination == Destination::CloudWatch {
-                        add(".sum", *total, unit, None, None); add(".count", *count as f64, Unit::Count, None, None);
-                        if *count > 0 { add(".avg", *total / *count as f64, unit, None, None); add(".max", *maximum, unit, None, None); }
-                    } else if *count != 0 { add("", *total, unit, Some(((*count).min(i64::from(i32::MAX)) as i32, *maximum)), None); }
+                        add(".sum", *total, unit, None, None)?; add(".count", *count as f64, Unit::Count, None, None)?;
+                        if *count > 0 { add(".avg", *total / *count as f64, unit, None, None)?; add(".max", *maximum, unit, None, None)?; }
+                    } else if *count != 0 { add("", *total, unit, Some(((*count).min(i64::from(i32::MAX)) as i32, *maximum)), None)?; }
                     for (phi, value) in ["0.5", "0.95", "0.99"].into_iter().zip(percentiles) {
-                        add(if destination == Destination::CloudWatch { ".percentile.value" } else { ".percentile" }, *value, unit, None, Some(phi));
+                        add(if destination == Destination::CloudWatch { ".percentile.value" } else { ".percentile" }, *value, unit, None, Some(phi))?;
                     }
                 }
             }
         }
-        Ok(Self { values, _reservation: reservation })
+        Ok(Self { values, _credit: credit })
     }
 }
 
@@ -114,5 +123,13 @@ mod tests {
         let rows = Points::new(&[CatalogMetric::Gauge { name: "x".into(), tags, unit: None, value: f64::INFINITY }, CatalogMetric::Gauge { name: "nan".into(), tags: BTreeMap::new(), unit: None, value: f64::NAN }], Destination::CloudWatch, &memory).unwrap();
         assert_eq!(rows.values.len(), 1); assert_eq!(rows.values[0].value, 1.174271e108); assert_eq!(rows.values[0].tags.len(), 30);
         assert_eq!(truncate_utf16("a😀b", 3), "a😀");
+    }
+
+    #[test]
+    fn metric_points_refuse_when_budget_is_too_small_and_release_on_drop() {
+        let tiny = MemoryBudget::new(8);
+        let error = Points::new(&[timer(2)], Destination::CloudWatch, &tiny).unwrap_err();
+        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(tiny.used_bytes(), 0);
     }
 }

@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
 use rtdb_columnar::{BatchBuilder, OwnedBatch, copy_event_cells, estimate_event_copy_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
+use rtdb_budget::credit::{Credit, FundedVec, try_funded_vec_with_capacity, try_push};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EventRef, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_format::trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
@@ -330,6 +331,16 @@ impl LiveTable {
             let source = self.row(row)?;
             Ok(EventRow { header: source.header()?, source })
         }).collect()
+    }
+    pub fn ordered_events_in(&self, credit: &Credit) -> Result<FundedVec<EventRow<RowSource>>> {
+        credit.charge((self.row_count as usize).saturating_mul(std::mem::size_of::<u32>()))?;
+        let rows = self.trie.sorted_rows(self)?;
+        let mut events = try_funded_vec_with_capacity(rows.len(), credit.allocator())?;
+        for row in rows {
+            let source = self.row(row)?;
+            try_push(&mut events, EventRow { header: source.header()?, source })?;
+        }
+        Ok(events)
     }
     pub fn block_pages(&self, memory: &Arc<MemoryBudget>) -> Result<BlockPages<'_>> {
         let _reservation = memory.reserve(self.relation.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("Invalid block page inventory size"))?)?;

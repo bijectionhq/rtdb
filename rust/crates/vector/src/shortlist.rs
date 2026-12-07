@@ -6,6 +6,7 @@ use std::sync::Arc;
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::StreamExt;
+use rtdb_budget::credit::Credit;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EncodedEvent, EventBatch}, ipc::{ArrowFile, inspect_file_reserved}};
 use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
@@ -425,10 +426,9 @@ fn open_frontier_file(bytes: Bytes, memory: &Arc<MemoryBudget>) -> Result<(Arrow
 
 struct Scores {
     by_iid: BTreeMap<Iid, f64>,
-    admitted: usize,
     limit: usize,
     overflowed: bool,
-    allocation: Arc<MemoryReservation>,
+    credit: Credit,
 }
 
 struct ScoredIid {
@@ -447,10 +447,11 @@ impl Eq for ScoredIid {}
 
 impl Scores {
     fn new(memory: &Arc<MemoryBudget>, limit: usize) -> Result<Self> {
-        Ok(Self { by_iid: BTreeMap::new(), admitted: 0, limit, overflowed: false, allocation: memory.reserve(0)? })
+        Ok(Self { by_iid: BTreeMap::new(), limit, overflowed: false, credit: Credit::new(memory) })
     }
 
     fn add(&mut self, iid: Iid, distance: f64) -> Result<()> {
+        const SCORE_ENTRY_BYTES: usize = size_of::<(Iid, f64)>() + 64;
         if let Some(best) = self.by_iid.get_mut(&iid) {
             if distance.total_cmp(best).is_lt() { *best = distance; }
             return Ok(());
@@ -459,12 +460,7 @@ impl Scores {
             self.overflowed = true;
             return Ok(());
         }
-        if self.by_iid.len() == self.admitted {
-            let admitted = self.admitted.saturating_add(256).min(self.limit);
-            Arc::get_mut(&mut self.allocation).expect("Scores own their allocation")
-                .grow_to(admitted.saturating_mul(128))?;
-            self.admitted = admitted;
-        }
+        self.credit.charge(SCORE_ENTRY_BYTES)?;
         self.by_iid.insert(iid, distance);
         Ok(())
     }
@@ -741,5 +737,16 @@ mod tests {
         assert_eq!(scores.by_iid.len(), 1);
         assert!(nearest_iids(&scores, 1).is_none());
         Ok(())
+    }
+
+    #[test]
+    fn score_credit_refuses_when_budget_is_exhausted_and_releases_on_drop() {
+        let tiny = MemoryBudget::new(16);
+        let mut scores = Scores::new(&tiny, 8).unwrap();
+        let error = scores.add(Iid([1; 16]), 1.0).unwrap_err();
+        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert!(scores.by_iid.is_empty());
+        drop(scores);
+        assert_eq!(tiny.used_bytes(), 0);
     }
 }
