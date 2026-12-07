@@ -28,6 +28,7 @@ import RTDB.Writer.Outcome
 import RTDB.Writer.Kafka
 import RTDB.Writer.Window
 import RTDB.Multi.Activation
+import RTDB.Multi.ShardRestore
 import RTDB.Serve.DropDeadline
 import RTDB.Serve.InheritedRestore
 import RTDB.Serve.Lease

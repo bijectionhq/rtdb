@@ -608,6 +608,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_an_idle_shard_records_home_s_restore(self):
+        shell = "shard-restore"
+        replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"
+        push = "lineage.restores.push(Restore { position, cap, at, through, root, kept: child, scope_change, previous_marker });"
+        for law, original, replacement in (
+            (replica, push, "let _ = child;"),
+            (replica, push, push.replace("Restore { position,", "Restore { position: position.min(self.head.cut.basis.position()),")),
+            (replica, "        if lineage.restores.len() > MAX_RESTORES {", "        if false {"),
+            (replica, "        restored.read_masks = super::ReadMaskMemo::default();\n",
+             "        restored.lineage.fork_caps.push(ForkCap { at, position, system_time: cap });\n        restored.read_masks = super::ReadMaskMemo::default();\n"),
+            ("home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork",
+             "        if restores.len() > MAX_RESTORES {", "        if false {"),
+            ("a version strictly inside a kept or evicted restore's undone interval is undone, newest first, and the last marker chains",
+             ".find(|mark| mark.position < position && position < mark.at)\n    }\n\n    /// The marker position",
+             ".find(|mark| mark.position <= position && position < mark.at)\n    }\n\n    /// The marker position"),
+            ("a shard at or below the cap restores its replica, one past it restores in place at home's position",
+             "let position = restore.position.min(cut.basis.position());", "let position = cut.basis.position();"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
         writer = "pub fn by_writer_key(&self, writer_key: [u8; 32], now_millis: i64) -> MemberStatus {\n        let Some(snap) = self.fresh_snapshot(now_millis) else {\n            return MemberStatus::Unknown;"
