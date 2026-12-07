@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_plan::{OwnedRow, PageBuilder, Relation};
+use rtdb_plan::Relation;
 use crate::EmittedRelation;
 use std::collections::VecDeque;
 use rtdb_budget::memory::MemoryBudget;
@@ -19,9 +19,7 @@ impl BatchCursor for Input {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let Some(rows) = self.pages.pop_front() else { return Ok(None); };
         if rows.is_empty() { return ColumnBatch::empty_with_width(2, &self.memory).map(Some); }
-        let mut page = PageBuilder::new(rows.len(),&self.memory)?;
-        for row in rows { page.push(OwnedRow::new(row,&self.memory)?)?; }
-        ColumnBatch::from_page(&page.finish(), &self.memory).map(Some)
+        ColumnBatch::from_rows(&rows, &self.memory).map(Some)
     }
 }
 fn execution(batch_rows: usize) -> Arc<TestExecution> {

@@ -6,6 +6,21 @@ use crate::{
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EmissionMode {
+    ArrowFields,
+    Execution,
+}
+
+impl EmissionMode {
+    pub fn field_type(self, ty: &rtdb_value::logical::LogicalType) -> rtdb_value::logical::LogicalType {
+        match self {
+            Self::ArrowFields => ty.clone(),
+            Self::Execution => rtdb_columnar::execution_type(ty),
+        }
+    }
+}
+
 /// A lowered operator tree with operator arguments and schemas backed by the bound relation.
 #[derive(Debug)]
 pub struct PhysicalNode {

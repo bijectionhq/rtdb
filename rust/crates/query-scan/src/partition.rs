@@ -12,7 +12,7 @@ use rtdb_format::{data::PutText, metadata::{LeafStatistics, MetadataNode, iid_pa
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use rtdb_plan::{Expr, Field, OwnedPage, PageBuilder, QualifiedTable, Scan, Schema, TemporalFilter};
+use rtdb_plan::{Expr, Field, QualifiedTable, Scan, Schema, TemporalFilter};
 use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
 use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_columnar::object_keys::TrieKey;
@@ -822,7 +822,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     async fn resolve_task(&mut self, task: ScanTask, filter: Option<&Schema>) -> Result<ResolvedScanTask> {
-        let bound = task.pages.len().checked_mul(std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<PageBuilder>() + std::mem::size_of::<OwnedPage>() + 256).and_then(|bytes|bytes.checked_add(4096)).ok_or_else(||invalid("scan-task-size","Scan task scratch exceeds addressable memory"))?;
+        let bound = task.pages.len().checked_mul(std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<rtdb_query_columnar::ColumnBatch>() + 256).and_then(|bytes|bytes.checked_add(4096)).ok_or_else(||invalid("scan-task-size","Scan task scratch exceeds addressable memory"))?;
         let reservation = self.read.evaluator.memory().reserve(bound)?;
         let entries = &self.pages.entries;
         let summaries = task.pages.iter().map(|&index| &entries[index].summary);

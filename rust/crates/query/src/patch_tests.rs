@@ -1,5 +1,4 @@
 use super::*;
-use rtdb_plan::{OwnedRow, PageBuilder};
 use std::{collections::{BTreeMap,VecDeque},sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering}}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Field;
@@ -23,13 +22,12 @@ impl BatchCursor for Input {
         self.polls.fetch_add(1,Ordering::SeqCst);
         let Some(rows) = self.pages.pop_front() else { return Ok(None); };
         if rows.is_empty() { return ColumnBatch::empty_with_width(4 + usize::from(self.extra), &self.memory).map(Some); }
-        let mut page = PageBuilder::new(rows.len(),&self.memory)?;
-        for (iid,from,to) in rows {
+        let rows: Vec<Vec<Value>> = rows.into_iter().map(|(iid,from,to)| {
             let mut values = vec![Value::FixedSizeBinary(vec![iid;16]),timestamp(Timestamp(from),false),timestamp(Timestamp(to),true),Value::I64(7)];
             if self.extra { values.push(Value::Utf8("unwritten".into())); }
-            page.push(OwnedRow::new(values,&self.memory)?)?;
-        }
-        ColumnBatch::from_page(&page.finish(), &self.memory).map(Some)
+            values
+        }).collect();
+        ColumnBatch::from_rows(&rows, &self.memory).map(Some)
     }
 }
 impl Drop for Input { fn drop(&mut self) { self.dropped.store(true,Ordering::SeqCst); } }

@@ -8,7 +8,6 @@ use rtdb_plan::{BinaryOp, CatalogInspection, ColumnId, Expr, Field, InspectionRe
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 
 use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::{context::Execution, invalid}};
-use rtdb_plan::{OwnedRow, PageBuilder};
 
 #[derive(Clone, Default)]
 pub(crate) struct Constraints { bounds: BTreeMap<ColumnId, Vec<(BinaryOp, Expr)>> }
@@ -39,7 +38,7 @@ pub(crate) struct InspectionCursor {
     execution: Execution,
     request: Option<InspectionRequest>,
     input: Option<Box<dyn CatalogInspection>>,
-    rows: VecDeque<OwnedRow>,
+    rows: VecDeque<(Vec<Value>, Arc<rtdb_budget::memory::MemoryReservation>)>,
     done: bool,
     _request_reservation: Arc<rtdb_budget::memory::MemoryReservation>,
 }
@@ -59,7 +58,7 @@ impl InspectionCursor {
 }
 
 impl InspectionCursor {
-    async fn next_row(&mut self) -> Result<Option<OwnedRow>> {
+    async fn next_row(&mut self) -> Result<Option<(Vec<Value>, Arc<rtdb_budget::memory::MemoryReservation>)>> {
         loop {
             self.execution.context.check_cancelled()?;
             if let Some(row) = self.rows.pop_front() { return Ok(Some(row)); }
@@ -72,7 +71,9 @@ impl InspectionCursor {
                 })
             })?;
             let reservation = self.execution.context.memory.reserve(bound)?;
-            self.rows = page.rows().iter().map(|row| OwnedRow::with_reservation(self.scan.columns.iter().map(|field| row.get(&field.name).cloned().unwrap_or(Value::Null)).collect(), Arc::clone(&reservation))).collect::<Result<_>>()?;
+            self.rows = page.rows().iter().map(|row| {
+                (self.scan.columns.iter().map(|field| row.get(&field.name).cloned().unwrap_or(Value::Null)).collect(), Arc::clone(&reservation))
+            }).collect();
         }
     }
 }
@@ -93,13 +94,15 @@ impl BatchCursor for InspectionCursor {
             return arrow_batch(&batch, &self.scan.columns, &self.execution.context.memory).map(Some);
         }
 
-        let mut page = PageBuilder::new(limit, &self.execution.context.memory)?;
-        while page.len() < limit {
-            let Some(row) = self.next_row().await? else { break; };
-            page.push(row)?;
+        let mut rows = Vec::new();
+        let mut _leases = Vec::new();
+        while rows.len() < limit {
+            let Some((row, lease)) = self.next_row().await? else { break; };
+            rows.push(row);
+            _leases.push(lease);
         }
-        if page.len() == 0 { return Ok(None); }
-        ColumnBatch::from_page(&page.finish(), &self.execution.context.memory).map(Some)
+        if rows.is_empty() { return Ok(None); }
+        ColumnBatch::from_rows(&rows, &self.execution.context.memory).map(Some)
     }
 }
 

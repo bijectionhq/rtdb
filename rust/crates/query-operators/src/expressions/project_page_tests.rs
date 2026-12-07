@@ -4,21 +4,19 @@ use rtdb_plan::{Expr, Schema};
 use rtdb_value::{error::Result, value::Value};
 use super::{BatchExpressions, BatchFilter, fixture_context, typed_predicate_mask};
 use rtdb_query_columnar::{BatchCursor, ColumnBatch, BatchProject};
-use rtdb_plan::{OwnedPage, OwnedRow, PageBuilder, PageCursor};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
 use rtdb_query_functions::parameters::BoundParameters;
 use crate::expression_execution::{ExpressionExecution, OuterRows};
 
-struct Input { rows: Option<Vec<i64>>,memory: Arc<MemoryBudget> }
+struct Input { rows: Option<Vec<i64>>, memory: Arc<MemoryBudget> }
 #[async_trait]
-impl PageCursor for Input {
-    async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
+impl BatchCursor for Input {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let Some(rows) = self.rows.take() else { return Ok(None); };
-        let mut page = PageBuilder::new(rows.len(),&self.memory)?;
-        for row in rows { page.push(OwnedRow::new(vec![Value::I64(row)],&self.memory)?)?; }
-        Ok(Some(page.finish()))
+        let rows: Vec<Vec<Value>> = rows.into_iter().map(|row| vec![Value::I64(row)]).collect();
+        ColumnBatch::from_rows(&rows, &self.memory).map(Some)
     }
 }
 fn execution() -> ExpressionExecution {
@@ -33,17 +31,9 @@ fn field(id: u32,data_type: LogicalType) -> Field { Field { id: ColumnId(id),nam
 fn cursor(rows: Option<Vec<i64>>, expressions: Vec<Expr>, execution: &ExpressionExecution) -> BatchExpressions {
     let schema = Schema::new(vec![field(0,LogicalType::Scalar(ScalarType::I64))]).unwrap();
     BatchExpressions::new(
-        Box::new(BatchInput(Input { rows, memory: Arc::clone(execution.context.memory()) })),
+        Box::new(Input { rows, memory: Arc::clone(execution.context.memory()) }),
         schema, expressions, execution.clone(),
     )
-}
-
-struct BatchInput(Input);
-#[async_trait]
-impl BatchCursor for BatchInput {
-    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        self.0.next_page().await?.map(|page| ColumnBatch::from_page(&page, &self.0.memory)).transpose()
-    }
 }
 
 fn int(value: i64) -> Expr { Expr::Literal(Value::I64(value)) }

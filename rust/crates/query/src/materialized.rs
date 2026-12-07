@@ -188,7 +188,6 @@ mod tests {
     use tokio::sync::oneshot;
     use tokio_util::sync::CancellationToken;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_plan::{OwnedRow, PageBuilder};
 
     struct GateInput { emitted: bool, started: Option<oneshot::Sender<()>>, release: oneshot::Receiver<()>, closed: Arc<AtomicBool>, memory: Arc<MemoryBudget> }
     #[async_trait]
@@ -196,9 +195,7 @@ mod tests {
         async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
             if !self.emitted {
                 self.emitted = true;
-                let mut page = PageBuilder::new(1,&self.memory)?;
-                page.push(OwnedRow::new(vec![Value::I64(1)],&self.memory)?)?;
-                return ColumnBatch::from_page(&page.finish(), &self.memory).map(Some);
+                return ColumnBatch::from_rows(&[vec![Value::I64(1)]], &self.memory).map(Some);
             }
             if let Some(started) = self.started.take() { let _ = started.send(()); }
             let _ = (&mut self.release).await;
@@ -214,9 +211,8 @@ mod tests {
             self.polls.fetch_add(1,Ordering::SeqCst);
             let Some(values) = self.pages.pop_front() else { return Ok(None); };
             if values.is_empty() { return ColumnBatch::empty_with_width(1, &self.memory).map(Some); }
-            let mut page = PageBuilder::new(values.len(),&self.memory)?;
-            for value in values { page.push(OwnedRow::new(vec![Value::I64(value)],&self.memory)?)?; }
-            ColumnBatch::from_page(&page.finish(), &self.memory).map(Some)
+            let rows: Vec<Vec<Value>> = values.into_iter().map(|value| vec![Value::I64(value)]).collect();
+            ColumnBatch::from_rows(&rows, &self.memory).map(Some)
         }
     }
     fn context(batch_rows: usize) -> Arc<QueryContext> {

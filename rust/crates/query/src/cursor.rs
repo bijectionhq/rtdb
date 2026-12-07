@@ -10,7 +10,6 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::ExecutionSample;
 use rtdb_plan::{Catalog, Expr, PhysicalNode, Relation, RelationNode, Schema};
 use rtdb_observe::{ExecutionError, ExecutionTimer};
-use rtdb_plan::{BoxCursor, OwnedRow, row_bytes};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
 use rtdb_keys::claims::ClaimFootprint;
 
@@ -815,6 +814,16 @@ impl ColumnOutput {
 
 #[derive(Clone, Copy)]
 enum Batching { Rows, Pages, Columns, ColumnRows }
+
+fn row_bytes(values: &[Value], capacity: usize) -> Result<usize> {
+    let spare = capacity.saturating_sub(values.len())
+        .checked_mul(std::mem::size_of::<Value>())
+        .and_then(|bytes| bytes.checked_add(256))
+        .ok_or_else(|| invalid("row-size", "Retained row capacity overflow"))?;
+    values.iter().try_fold(spare, |bytes, value| {
+        bytes.checked_add(value.retained_bytes()?).ok_or_else(|| invalid("row-size", "Retained row size overflow"))
+    })
+}
 
 pub struct QueryCursor { schema: Arc<RuntimeSchema>, runtime_schema: Arc<RuntimeSchema>, result_arrow: Option<ResultArrowSchema>, input: Option<QueryInput>, context: Arc<QueryContext>, sample: Option<ExecutionSample>, trace: Option<crate::trace::CursorTrace>, query_span: Option<crate::trace::QueryTrace>, plan_reservation: Option<Arc<MemoryReservation>> }
 impl QueryCursor {

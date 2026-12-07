@@ -29,7 +29,6 @@ mod trace;
 mod point_trace;
 mod settings;
 pub use settings::{SnapshotAdmission, SnapshotTokenIssuer, SqlSnapshotView};
-mod pages;
 mod analysis;
 mod join_statistics;
 mod materialized;

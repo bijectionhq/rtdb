@@ -7,7 +7,6 @@ use arrow_array::{
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{OwnedPage, OwnedRow, PageBuilder};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 
 use crate::{
@@ -929,25 +928,25 @@ impl ColumnBatch {
         Ok(Self { columns, len: self.len, reservation, appended })
     }
 
-    /// A page of rows as columns of values, charged as each column is built.
-    pub fn from_page(page: &OwnedPage, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let width = page.rows().first().map_or(0, |row| row.values.len());
+    /// Builds a batch from rows of values, charged as each column is constructed.
+    pub fn from_rows(rows: &[Vec<Value>], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let width = rows.first().map_or(0, Vec::len);
         let bound = width.checked_mul(std::mem::size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
         let mut reservation = memory.reserve(bound)?;
         let mut columns = Vec::with_capacity(width);
         for position in 0..width {
-            let cells = page.len().checked_mul(std::mem::size_of::<Value>()).ok_or_else(size_error)?;
-            let bytes = page.rows().iter().try_fold(cells, |bytes, row| {
-                let value = row.values.get(position).ok_or_else(|| invalid("column-row", "A row is narrower than its page"))?;
+            let cells = rows.len().checked_mul(std::mem::size_of::<Value>()).ok_or_else(size_error)?;
+            let bytes = rows.iter().try_fold(cells, |bytes, row| {
+                let value = row.get(position).ok_or_else(|| invalid("column-row", "A row is narrower than its page"))?;
                 bytes.checked_add(value.retained_bytes()?).ok_or_else(size_error)
             })?;
             let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
             lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
-            let mut values = Vec::with_capacity(page.len());
-            values.extend(page.rows().iter().map(|row| row.values[position].clone()));
+            let mut values = Vec::with_capacity(rows.len());
+            values.extend(rows.iter().map(|row| row[position].clone()));
             columns.push(Column::Values(values));
         }
-        let output = Self { columns, len: page.len(), reservation, appended: Vec::new() };
+        let output = Self { columns, len: rows.len(), reservation, appended: Vec::new() };
         output.pack_evaluated(memory)
     }
 
@@ -957,24 +956,25 @@ impl ColumnBatch {
         Self::settled((0..width).map(|_| Column::Values(Vec::new())).collect(), 0, reservation)
     }
 
-    /// Materialises every row, admitting the page's rows together before any is built.
-    /// Rows share the page's charge, which ends when the last of them drops.
-    pub fn rows(&self, memory: &Arc<MemoryBudget>) -> Result<OwnedPage> {
-        let mut page = PageBuilder::new(self.len, memory)?;
-        let mut bound = 0usize;
+    /// Materialises every row into `Vec<Vec<Value>>`, charging the scratch allocation to `memory`.
+    pub fn to_rows(&self, memory: &Arc<MemoryBudget>) -> Result<Vec<Vec<Value>>> {
+        let mut bound = self.len.checked_mul(std::mem::size_of::<Vec<Value>>())
+            .and_then(|bytes| bytes.checked_add(256))
+            .ok_or_else(size_error)?;
         for row in 0..self.len {
             let row_bound = self.columns.iter().try_fold(256usize, |bound, column| bound.checked_add(column.bound(row)?).ok_or_else(size_error))?;
             bound = bound.checked_add(row_bound).ok_or_else(size_error)?;
         }
-        let reservation = memory.reserve(bound)?;
+        let _reservation = memory.reserve(bound)?;
+        let mut out = Vec::with_capacity(self.len);
         for row in 0..self.len {
             let mut values = Vec::with_capacity(self.columns.len());
             for column in &self.columns {
                 values.push(column.value(row)?);
             }
-            page.push(OwnedRow::with_reservation(values, Arc::clone(&reservation))?)?;
+            out.push(values);
         }
-        Ok(page.finish())
+        Ok(out)
     }
 }
 
@@ -2359,4 +2359,23 @@ pub fn observed_scalar_column(values: impl Array + 'static) -> Result<Column> {
     let field = Arc::new(ArrowField::new("value", array.data_type().clone(), nullable));
     let logical = rtdb_columnar::from_field(&field)?;
     Ok(Column::Arrow { array, field, logical: Some(logical) })
+}
+
+#[cfg(test)]
+mod row_roundtrip_tests {
+    use super::*;
+
+    #[test]
+    fn from_rows_and_to_rows_round_trip_without_owned_page() {
+        let memory = MemoryBudget::new(1 << 20);
+        let rows = vec![
+            vec![Value::I64(1), Value::Utf8("a".into())],
+            vec![Value::I64(2), Value::Null],
+        ];
+        let batch = ColumnBatch::from_rows(&rows, &memory).unwrap();
+        assert_eq!(batch.len, 2);
+        assert_eq!(batch.to_rows(&memory).unwrap(), rows);
+        drop(batch);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 }

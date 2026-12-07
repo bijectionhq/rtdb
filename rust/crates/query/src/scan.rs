@@ -63,7 +63,6 @@ use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rt
 use rtdb_query_scan::{ScanFragment, ScanPart, ScanParts};
 use rtdb_query_operators::{Admission, Predicates};
 use crate::{DatabaseSnapshot, QueryContext, accelerate::{ExecutionConstants, SearchQueries, access_path::AccessPathSelection, point_read::{PointOutcome, PointRead}, verifier::ScanVerifier}, context::Execution, invalid};
-use rtdb_plan::{OwnedPage, PageBuilder};
 
 #[cfg(test)]
 use rtdb_query_scan::ConstantEvaluator;
@@ -232,9 +231,31 @@ impl ScanCursor {
 }
 
 #[cfg(test)]
+struct TestRow {
+    values: Vec<Value>,
+}
+
+#[cfg(test)]
+struct TestPage {
+    rows: Vec<TestRow>,
+}
+
+#[cfg(test)]
+impl TestPage {
+    fn from_batch(batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let rows = batch.to_rows(memory)?.into_iter().map(|values| TestRow { values }).collect();
+        Ok(Self { rows })
+    }
+
+    fn rows(&self) -> &[TestRow] {
+        &self.rows
+    }
+}
+
+#[cfg(test)]
 impl ScanCursor {
-    async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
-        self.next_batch().await?.map(|batch| batch.rows(self.parts.memory())).transpose()
+    async fn next_page(&mut self) -> Result<Option<TestPage>> {
+        self.next_batch().await?.map(|batch| TestPage::from_batch(&batch, self.parts.memory())).transpose()
     }
 
     fn front_partition(&self) -> Option<&PartitionScan<Execution>> {
@@ -663,8 +684,8 @@ mod tests {
     }
 
     impl SemanticPages {
-        async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
-            self.batches.next_batch().await?.map(|batch| batch.rows(&self.memory)).transpose()
+        async fn next_page(&mut self) -> Result<Option<TestPage>> {
+            self.batches.next_batch().await?.map(|batch| TestPage::from_batch(&batch, &self.memory)).transpose()
         }
     }
 
@@ -3737,8 +3758,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
             outer: OuterRows::empty(&memory).unwrap(), context, bindings: None, analysis: None,
         };
         let baseline = root.used_bytes();
-        let scratch = std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<PageBuilder>()
-            + std::mem::size_of::<OwnedPage>() + 256 + 4096 + 256;
+        let scratch = std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>()
+            + std::mem::size_of::<ColumnBatch>() + 256 + 4096 + 256;
         let timestamp_bytes = std::mem::size_of::<Timestamp>();
         let previous_ceiling = (2 * 3 + 1) * timestamp_bytes + 256;
         let replacement_ceiling = (2 * 6 + 1) * timestamp_bytes + 256;

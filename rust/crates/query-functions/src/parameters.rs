@@ -4,7 +4,28 @@ use rtdb_columnar::OwnedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_budget::allocation::AllocationScope, rtdb_value::{logical::LogicalType, error::Result, value::Value}};
 
-use rtdb_plan::OwnedRow;
+struct ChargedValues {
+    values: Vec<Value>,
+    _reservation: Arc<MemoryReservation>,
+    bytes: usize,
+}
+
+impl ChargedValues {
+    fn new(values: Vec<Value>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let spare = values.capacity().saturating_sub(values.len())
+            .checked_mul(std::mem::size_of::<Value>())
+            .and_then(|bytes| bytes.checked_add(256))
+            .ok_or_else(size_error)?;
+        let bytes = values.iter().try_fold(spare, |bytes, value| {
+            bytes.checked_add(value.retained_bytes()?).ok_or_else(size_error)
+        })?;
+        let reservation = memory.reserve(bytes)?;
+        Ok(Self { values, _reservation: reservation, bytes })
+    }
+
+    #[cfg(test)]
+    fn bytes(&self) -> usize { self.bytes }
+}
 
 pub struct BoundParameters {
     input: Input,
@@ -31,7 +52,7 @@ impl ParameterTypes {
 }
 
 enum Input {
-    Row(OwnedRow),
+    Row(ChargedValues),
     Arrow(ArrowRow),
     Overlay {
         outer: Arc<BoundParameters>,
@@ -233,7 +254,7 @@ impl BoundParameters {
 
     #[cfg(test)]
     pub fn infer(values: Vec<Value>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let values = OwnedRow::new(values, memory)?;
+        let values = ChargedValues::new(values, memory)?;
         let bound = values.values.iter().try_fold(4096usize, |bytes, value| {
             bytes.checked_add(value.retained_bytes()?.checked_mul(16).ok_or_else(size_error)?).ok_or_else(size_error)
         })?;
@@ -245,7 +266,7 @@ impl BoundParameters {
 
     pub fn new(values: Vec<Value>, types: Vec<LogicalType>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         if values.len() != types.len() { return Err(invalid("parameter-width", "Parameter values and declared types have different widths")); }
-        let values = OwnedRow::new(values, memory)?;
+        let values = ChargedValues::new(values, memory)?;
         let types = ParameterTypes::new(types, memory)?;
         Ok(Self { input: Input::Row(values), types })
     }

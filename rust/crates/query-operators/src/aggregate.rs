@@ -14,7 +14,6 @@ use crate::{
 };
 use crate::grouped::{GroupMapping, GroupStates, Rows, ScalarGroups, count_is_present};
 use rtdb_query_columnar::PredicateSelection;
-use rtdb_plan::OwnedRow;
 #[cfg(test)]
 use crate::{decimal128_value, vector_float};
 #[cfg(test)]
@@ -248,7 +247,7 @@ struct AggregateColumn { accumulation: Accumulation, distinct: Option<DistinctSe
 /// The distinct arguments each group has taken so far, by the group and the hash of the argument.
 enum DistinctSeen {
     FirstBatch,
-    Rows { index: HashMap<(usize, u32), Vec<usize>>, values: Vec<OwnedRow> },
+    Rows { index: HashMap<(usize, u32), Vec<usize>>, values: Vec<(Value, Arc<rtdb_budget::memory::MemoryReservation>)> },
     Columns(Box<BatchKeyIndex>),
 }
 
@@ -295,14 +294,18 @@ impl DistinctSeen {
                     let candidates = index.entry((group, hash)).or_default();
                     for &candidate in candidates.iter() {
                         let allocation = execution.scope()?;
-                        if sql_eq_in_timezone(value, &values[candidate].values[0], execution.timezone(), &allocation)? == Some(true) {
+                        if sql_eq_in_timezone(value, &values[candidate].0, execution.timezone(), &allocation)? == Some(true) {
                             *selected = false;
                             break;
                         }
                     }
                     if *selected {
                         candidates.push(values.len());
-                        values.push(OwnedRow::copy_parts(&[std::slice::from_ref(value)], 0, 0, execution.memory())?);
+                        let charge = value.retained_bytes()?
+                            .checked_add(std::mem::size_of::<Value>() + 256)
+                            .ok_or_else(|| invalid("aggregate-size", "Distinct aggregate value exceeds addressable memory"))?;
+                        let reservation = execution.memory().reserve(charge)?;
+                        values.push((value.clone(), reservation));
                     }
                 }
                 Self::FirstBatch => unreachable!(),

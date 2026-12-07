@@ -2,7 +2,6 @@ use super::*;
 use super::fixtures::{EmittedRelation, TestExecution, TestOptions};
 use crate::{ScalarAccumulator, ScalarState, SumFactory};
 use crate::grouped::square_column;
-use rtdb_plan::PageBuilder;
 use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Expr,Field,Relation,RelationNode,SortExpr};
@@ -16,9 +15,7 @@ impl BatchCursor for Input {
         if self.fail_after == Some(poll) { return Err(Anomaly::fault("test/later-page","Later input page failed")); }
         let Some(rows) = self.pages.pop_front() else { return Ok(None); };
         if rows.is_empty() { return ColumnBatch::empty_with_width(self.width, &self.memory).map(Some); }
-        let mut page = PageBuilder::new(rows.len(),&self.memory)?;
-        for row in rows { page.push(OwnedRow::new(row,&self.memory)?)?; }
-        ColumnBatch::from_page(&page.finish(), &self.memory).map(Some)
+        ColumnBatch::from_rows(&rows, &self.memory).map(Some)
     }
 }
 fn execution(batch_rows: usize) -> TestExecution {
@@ -1524,7 +1521,7 @@ fn byte_extremum_result_owns_the_winners_and_keeps_empty_groups_null() {
         let (column, charge) = {
             let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
             states.ensure(2).unwrap();
-            states.values[1].accumulator = ScalarState::Retained(OwnedRow::new(vec![winner.clone()], &context.memory).unwrap());
+            states.values[1].accumulator = ScalarState::retain(winner.clone(), &context.memory).unwrap();
             byte_scalar_results(&states.values, &AggregateFunction::Max, &field, &context.memory, &|row| context.check_cancelled_at(row)).unwrap().unwrap()
         };
         let batch = ColumnBatch::settled(vec![], 2, context.memory.reserve(256).unwrap()).unwrap();
@@ -2273,9 +2270,8 @@ fn failing_duration_average_sum_does_not_start_the_count_pass() {
     let argument = field(0,input.clone()).expression();
     let aggregate = AggregateExpr { field: field(1,input.clone()),function: AggregateFunction::Average,argument: Some(argument),distinct: false,filter: None,order_by: vec![] };
     let types = AggregateTypes::derive(&aggregate,input,true,EmissionMode::Execution).unwrap();
-    let mut page = PageBuilder::new(2,&execution.context.memory).unwrap();
-    for value in [Value::Duration { value: 10,unit: TimeUnit::Millisecond },Value::Null] { page.push(OwnedRow::new(vec![value],&execution.context.memory).unwrap()).unwrap(); }
-    let page = ColumnBatch::from_page(&page.finish(), &execution.context.memory).unwrap();let scope = execution.scope().unwrap();
+    let rows = vec![vec![Value::Duration { value: 10,unit: TimeUnit::Millisecond }], vec![Value::Null]];
+    let page = ColumnBatch::from_rows(&rows, &execution.context.memory).unwrap();let scope = execution.scope().unwrap();
     let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     assert_eq!(states.aggregate(Rows { batch: &page, projected: false, memory: &execution.context.memory },GroupMapping::Global(2),|_| true,1,Some(0),&aggregate,&types,&scope,&execution.context, &execution.context.timezone).unwrap_err().code,"xtdb.error/unknown");
     assert_eq!(states.values[0].count,0);
@@ -2309,11 +2305,10 @@ async fn variance_preserves_full_column_square_values_and_nullable_group_counts(
         for (function,expected) in [(AggregateFunction::VariancePopulation,Value::F64(2.0 / 3.0)),(AggregateFunction::VarianceSample,Value::F64(1.0)),(AggregateFunction::StddevSample,Value::F64(1.0))] {
             assert_eq!(primitive_result(primitive_cursor(&execution,function,ty.clone(),ty.clone(),vec![vec![Value::I64(1),Value::Null],vec![],vec![Value::I64(2),Value::I64(3)]],None)).await,expected);
         }
-        let page = {
-            let mut page = PageBuilder::new(3,&execution.context.memory).unwrap();
-            for value in [Value::I64(3),Value::Null,Value::I64(4)] { page.push(OwnedRow::new(vec![value],&execution.context.memory).unwrap()).unwrap(); }
-            ColumnBatch::from_page(&page.finish(), &execution.context.memory).unwrap()
-        };
+        let page = ColumnBatch::from_rows(
+            &[vec![Value::I64(3)], vec![Value::Null], vec![Value::I64(4)]],
+            &execution.context.memory,
+        ).unwrap();
         let scope = execution.scope().unwrap();
         assert_eq!(square_column(Rows { batch: &page, projected: false, memory: &execution.context.memory },Some(0),&ty,&scope,&execution.context).unwrap(),[Some(9.0),None,Some(16.0)]);
         drop(scope);drop(page);

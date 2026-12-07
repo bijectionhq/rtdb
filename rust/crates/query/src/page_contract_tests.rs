@@ -1,6 +1,5 @@
 use super::*;
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
-use rtdb_plan::{OwnedRow, PageBuilder};
 use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{ColumnId,Field};
@@ -19,9 +18,8 @@ impl BatchCursor for Input {
         let poll = self.polls.fetch_add(1,Ordering::SeqCst);
         if self.failure == Some(poll) { return Err(rtdb_value::error::Anomaly::fault("test/page","Source page failed")); }
         let Some(rows) = self.pages.pop_front() else { return Ok(None); };
-        let mut page = PageBuilder::new(rows.len(),&self.memory)?;
-        for value in rows { page.push(OwnedRow::new(vec![Value::I64(value)],&self.memory)?)?; }
-        ColumnBatch::from_page(&page.finish(), &self.memory).map(Some)
+        let rows: Vec<Vec<Value>> = rows.into_iter().map(|value| vec![Value::I64(value)]).collect();
+        ColumnBatch::from_rows(&rows, &self.memory).map(Some)
     }
 }
 fn execution(batch_rows: usize) -> Execution {

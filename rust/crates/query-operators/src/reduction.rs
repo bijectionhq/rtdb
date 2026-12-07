@@ -4,7 +4,7 @@ use arrow_array::{cast::AsArray, types::*};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{AggregateExpr, AggregateFunction, PercentileKind};
-use rtdb_plan::{EmissionMode, OwnedRow};
+use rtdb_plan::EmissionMode;
 use rtdb_value::{
     decimal_float::decimal_bytes_to_f64,
     decimal_text::decimal_text,
@@ -151,13 +151,21 @@ pub enum ScalarState {
     Decimal128([u8; 16]),
     TemporalExtremum(i64),
     Boolean(bool),
-    Retained(OwnedRow),
+    Retained(Value, Arc<rtdb_budget::memory::MemoryReservation>),
 }
 
 impl ScalarState {
+    pub fn retain(value: Value, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Self> {
+        let charge = value.retained_bytes()?
+            .checked_add(size_of::<Value>() + 256)
+            .ok_or_else(|| invalid("aggregate-size", "Aggregate state exceeds addressable memory"))?;
+        let reservation = memory.reserve(charge)?;
+        Ok(Self::Retained(value, reservation))
+    }
+
     pub fn retained(&self) -> Option<&Value> {
         match self {
-            Self::Retained(row) => Some(&row.values[0]),
+            Self::Retained(value, _) => Some(value),
             _ => None,
         }
     }
@@ -207,7 +215,7 @@ impl ScalarAccumulator {
         let charge = bytes.len().checked_add(size_of::<Value>() + 256)
             .ok_or_else(|| invalid("aggregate-size", "Byte aggregate state exceeds addressable memory"))?;
         let reservation = memory.reserve(charge)?;
-        self.accumulator = ScalarState::Retained(OwnedRow::with_reservation(vec![winner()], reservation)?);
+        self.accumulator = ScalarState::Retained(winner(), reservation);
         Ok(())
     }
 
@@ -344,7 +352,7 @@ impl ScalarAccumulator {
             Value::Date(date) => {
                 let millis = date.unit() == rtdb_value::calendar::DateUnit::Millisecond;
                 if self.date_wins(date.date().epoch_day(), millis, minimum) {
-                    self.accumulator = ScalarState::Retained(OwnedRow::new(vec![value], state)?);
+                    self.accumulator = ScalarState::retain(value, state)?;
                 }
                 return Ok(());
             }
@@ -383,7 +391,7 @@ impl ScalarAccumulator {
             };
             if order != if minimum { Ordering::Less } else { Ordering::Greater } { return Ok(()); }
         }
-        self.accumulator = ScalarState::Retained(OwnedRow::new(vec![value], state)?);
+        self.accumulator = ScalarState::retain(value, state)?;
         Ok(())
     }
     pub fn average_double(&self) -> Option<f64> {
@@ -553,8 +561,8 @@ impl<'a> SumFactory<'a> {
             _ => return Err(sum_state()),
         };
         match &mut state.accumulator {
-            ScalarState::Retained(row) if row.values[0].retained_bytes()? == next.retained_bytes()? => row.values[0] = next,
-            accumulator => *accumulator = ScalarState::Retained(OwnedRow::new(vec![next], memory)?),
+            ScalarState::Retained(value, _) if value.retained_bytes()? == next.retained_bytes()? => *value = next,
+            accumulator => *accumulator = ScalarState::retain(next, memory)?,
         }
         Ok(())
     }

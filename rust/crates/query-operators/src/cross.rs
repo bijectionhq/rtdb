@@ -96,7 +96,6 @@ fn size_error() -> rtdb_value::error::Anomaly { invalid("cross-join-size","Cross
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_plan::{OwnedRow, PageBuilder};
     use std::{collections::VecDeque, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
     use rtdb_value::{error::Anomaly, value::Value};
 
@@ -108,9 +107,8 @@ mod tests {
             if self.fail_at == Some(poll) { return Err(Anomaly::fault("test/input","Input failed")); }
             let Some(values) = self.pages.pop_front() else { return Ok(None); };
             if values.is_empty() { return ColumnBatch::empty_with_width(1, &self.memory).map(Some); }
-            let mut page = PageBuilder::new(values.len(),&self.memory)?;
-            for value in values { page.push(OwnedRow::new(vec![Value::I64(value)],&self.memory)?)?; }
-            ColumnBatch::from_page(&page.finish(), &self.memory).map(Some)
+            let rows: Vec<Vec<Value>> = values.into_iter().map(|value| vec![Value::I64(value)]).collect();
+            ColumnBatch::from_rows(&rows, &self.memory).map(Some)
         }
     }
     impl Drop for Input { fn drop(&mut self) { self.closed.store(true,Ordering::SeqCst); } }
