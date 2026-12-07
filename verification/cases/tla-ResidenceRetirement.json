@@ -1,0 +1,79 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "order": 841,
+      "name": "tlc-residence-retirement",
+      "config": "verification/tla/RTDBReclaim-residence-retirement.cfg"
+    },
+    {
+      "order": 842,
+      "name": "tlc-residence-early-reply",
+      "violation": "ReceiptCoversInstalled",
+      "config": "verification/tla/RTDBReclaim-retirement-early-reply.cfg"
+    },
+    {
+      "order": 843,
+      "name": "tlc-residence-forget-intent",
+      "violation": "CoveredIntent",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-intent.cfg"
+    },
+    {
+      "order": 844,
+      "name": "tlc-residence-forget-installed-intent",
+      "violation": "CoveredIntent",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-installed-intent.cfg"
+    },
+    {
+      "order": 845,
+      "name": "tlc-residence-ignore-admission-floor",
+      "violation": "RetainedRootsReadable",
+      "config": "verification/tla/RTDBReclaim-retirement-ignore-admission-floor.cfg"
+    },
+    {
+      "order": 846,
+      "name": "tlc-residence-forget-provider-io",
+      "violation": "RetainedRootsReadable",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-io.cfg"
+    },
+    {
+      "order": 847,
+      "name": "tlc-residence-forget-recovery",
+      "violation": "RetainedRootsReadable",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-recovery.cfg"
+    },
+    {
+      "order": 848,
+      "name": "tlc-residence-forget-checkpoint",
+      "violation": "RetainedRootsReadable",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-checkpoint.cfg"
+    },
+    {
+      "order": 849,
+      "name": "tlc-residence-forget-fork",
+      "violation": "RetainedRootsReadable",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-fork.cfg"
+    },
+    {
+      "order": 850,
+      "name": "tlc-residence-erase-by-key",
+      "violation": "HeadReadable",
+      "config": "verification/tla/RTDBReclaim-retirement-erase-by-key.cfg"
+    },
+    {
+      "order": 851,
+      "name": "tlc-residence-early-shared-retirement",
+      "violation": "HeadReadable",
+      "config": "verification/tla/RTDBReclaim-retirement-early-shared-removal.cfg"
+    },
+    {
+      "order": 852,
+      "name": "tlc-residence-retirement-witness",
+      "violation": "RetirementWitness",
+      "config": "verification/tla/RTDBReclaim-retirement-witness.cfg"
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "defaults": {
+    "config": "verification/tla/SourceRetirementSettlement.cfg",
+    "source": "verification/tla/SourceRetirementSettlement.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 565,
+      "name": "tlc-source-retirement-exact-version"
+    },
+    {
+      "tool": "tlc",
+      "order": 571,
+      "name": "tlc-source-retirement-serialized-path",
+      "mutation": {
+        "find": "Design = \"exact\"\n    Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Design = \"serialized\"\n    Mutation = \"none\"\nINVARIANTS Safe NeverCompletesAfterStopWithReplacementHeld"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 572,
+      "name": "tlc-source-retirement-delete-by-current-path",
+      "violation": "ReplacementSurvives",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"delete_by_current_path\"\nINVARIANT ReplacementSurvives"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 573,
+      "name": "tlc-source-retirement-task-stop-is-not-settlement",
+      "violation": "SettlementMeansOldVersionAbsent",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"task_stop_settles_io\"\nINVARIANT SettlementMeansOldVersionAbsent"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 574,
+      "name": "tlc-source-retirement-late-completion-witness",
+      "violation": "NeverCompletesAfterStopWithReplacementHeld",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverCompletesAfterStopWithReplacementHeld"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 575,
+      "name": "tlc-source-retirement-replacement-witness",
+      "violation": "NeverSettlesThenAdmitsReplacement",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverSettlesThenAdmitsReplacement"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 997,
+      "name": "apalache-source-retirement-exact-version",
+      "invariant": "Safe",
+      "length": 9
+    },
+    {
+      "tool": "apalache",
+      "order": 998,
+      "name": "apalache-source-retirement-delete-by-current-path",
+      "invariant": "ReplacementSurvives",
+      "length": 9,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"delete_by_current_path\""
+      },
+      "counterexample": "a delayed delete resolves the newly published version by its path"
+    }
+  ]
+}

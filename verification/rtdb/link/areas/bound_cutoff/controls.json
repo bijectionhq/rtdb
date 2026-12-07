@@ -1,0 +1,37 @@
+[
+  {
+    "name": "unknown_bound_iid_is_earlier",
+    "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+    "find": "None => false,\n                    Some(bound) => iid_before(descending, row, bound),",
+    "replace": "None => true,\n                    Some(bound) => iid_before(descending, row, bound),",
+    "theorem": "link_row_before"
+  },
+  {
+    "name": "allows_key_ties",
+    "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+    "find": "Comparison::Equal => match row_iid {\n                None => false,",
+    "replace": "Comparison::Equal => match row_iid {\n                None => true,",
+    "theorem": "link_row_before"
+  },
+  {
+    "name": "equal_iid_is_earlier",
+    "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+    "find": "if descending { bound < row } else { row < bound }",
+    "replace": "if descending { bound <= row } else { row <= bound }",
+    "theorem": "link_iid_before"
+  },
+  {
+    "name": "ignores_short_runs",
+    "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+    "find": "directions_agree && comparable && 1 <= limit && limit <= ordered",
+    "replace": "directions_agree && comparable && 1 <= limit",
+    "theorem": "link_may_consult"
+  },
+  {
+    "name": "ignores_tie_direction",
+    "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+    "find": "key_descending == tie_descending && iid_column",
+    "replace": "iid_column",
+    "theorem": "link_breaks_ties_by_iid"
+  }
+]

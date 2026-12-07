@@ -1,0 +1,55 @@
+{
+  "defaults": {
+    "config": "verification/tla/RTDBCompactionPublicationVersion.cfg",
+    "source": "verification/tla/RTDBCompaction.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 772,
+      "name": "tlc-publication-version"
+    },
+    {
+      "tool": "tlc",
+      "order": 773,
+      "name": "tlc-publication-version-head-after-write",
+      "violation": "BindsCheckedVersion",
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_head_write.cfg"
+    },
+    {
+      "tool": "tlc",
+      "order": 774,
+      "name": "tlc-publication-version-head-after-read",
+      "violation": "BindsCheckedVersion",
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_head_read.cfg"
+    },
+    {
+      "tool": "tlc",
+      "order": 775,
+      "name": "tlc-publication-version-ignore-attempt",
+      "violation": "BindsCheckedVersion",
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_attempt.cfg"
+    },
+    {
+      "tool": "tlc",
+      "order": 776,
+      "name": "tlc-publication-version-ignore-publication",
+      "violation": "RetirementMatchesBinding",
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_retirement.cfg"
+    },
+    {
+      "tool": "tlc",
+      "order": 777,
+      "name": "tlc-publication-version-lost-reply",
+      "violation": "LostReplyWitness",
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_lost_reply.cfg"
+    },
+    {
+      "tool": "tlc",
+      "order": 778,
+      "name": "tlc-publication-version-verified-retry",
+      "violation": "VerifiedRetryWitness",
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_verified_retry.cfg"
+    }
+  ]
+}

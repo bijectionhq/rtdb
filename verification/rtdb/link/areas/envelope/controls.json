@@ -1,0 +1,9 @@
+[
+  {
+    "name": "omit-the-envelope-context-domain",
+    "file": "verification/verus/envelope/proof.rs",
+    "find": "    seq![domain] + suffix\n}",
+    "replace": "    suffix\n}",
+    "theorem": "link_context_suffix"
+  }
+]

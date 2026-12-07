@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/HostedPathRelease.cfg",
+    "source": "verification/tla/HostedPathRelease.tla"
+  },
+  "cases": [
+    {
+      "order": 597,
+      "name": "tlc-hosted-path-release"
+    },
+    {
+      "order": 598,
+      "name": "tlc-hosted-path-delete-owned",
+      "violation": "OwnedRemovalHasAuthority",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"delete_owned_by_name\""
+      }
+    },
+    {
+      "order": 599,
+      "name": "tlc-hosted-path-drop-release-marker",
+      "violation": "ReopenHidesReleasedBytes",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"drop_release_marker\""
+      }
+    },
+    {
+      "order": 600,
+      "name": "tlc-hosted-path-prune-manifest",
+      "violation": "ManifestSlotsNeverReused",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"prune_hosted_slot\""
+      }
+    },
+    {
+      "order": 601,
+      "name": "tlc-hosted-path-withdraw-inherited-witness",
+      "violation": "NeverWithdrawsInherited",
+      "mutation": {
+        "find": "INVARIANTS OwnedRemovalHasAuthority ReopenHidesReleasedBytes ManifestSlotsNeverReused",
+        "replace": "INVARIANT NeverWithdrawsInherited"
+      }
+    },
+    {
+      "order": 602,
+      "name": "tlc-hosted-path-exact-settlement-witness",
+      "violation": "NeverSettlesExact",
+      "mutation": {
+        "find": "INVARIANTS OwnedRemovalHasAuthority ReopenHidesReleasedBytes ManifestSlotsNeverReused",
+        "replace": "INVARIANT NeverSettlesExact"
+      }
+    }
+  ]
+}

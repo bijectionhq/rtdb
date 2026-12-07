@@ -1,0 +1,43 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "order": 750,
+      "name": "tlc-fragment-residence-rebind",
+      "violation": "SameHistory",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-rebind.cfg"
+    },
+    {
+      "order": 751,
+      "name": "tlc-fragment-residence-trust-plan",
+      "violation": "SameHistory",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-trust-plan.cfg"
+    },
+    {
+      "order": 752,
+      "name": "tlc-fragment-residence-ignore-epoch",
+      "violation": "SameHistory",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-ignore-epoch.cfg"
+    },
+    {
+      "order": 753,
+      "name": "tlc-fragment-residence",
+      "config": "verification/tla/RTDBReclaim-fragment-residence.cfg"
+    },
+    {
+      "order": 754,
+      "name": "tlc-fragment-residence-matching-witness",
+      "violation": "NoMatchingResponse",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-matching-witness.cfg"
+    },
+    {
+      "order": 755,
+      "name": "tlc-fragment-residence-receiver-refusal-witness",
+      "violation": "NoReceiverFallback",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-receiver-refusal-witness.cfg"
+    }
+  ]
+}

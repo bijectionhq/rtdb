@@ -1,0 +1,31 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ReadBack.cfg",
+    "source": "verification/tla/ReadBack.tla"
+  },
+  "cases": [
+    {
+      "order": 450,
+      "name": "tlc-readback"
+    },
+    {
+      "order": 451,
+      "name": "tlc-apply-before-readback",
+      "violation": "AppliedAfterReadBack",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_readback\""
+      }
+    },
+    {
+      "order": 452,
+      "name": "tlc-ack-after-append",
+      "violation": "AckAfterApply",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ack_on_append\""
+      }
+    }
+  ]
+}

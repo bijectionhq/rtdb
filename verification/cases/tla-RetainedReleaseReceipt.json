@@ -1,0 +1,43 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "order": 635,
+      "name": "tlc-retained-release-receipt",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt.cfg"
+    },
+    {
+      "order": 636,
+      "name": "tlc-retained-release-discard-hidden-marker",
+      "violation": "KeepsEvidence",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-discard-hidden-marker.cfg"
+    },
+    {
+      "order": 637,
+      "name": "tlc-retained-release-ignore-marker-reader",
+      "violation": "KeepsReaders",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-ignore-marker-reader.cfg"
+    },
+    {
+      "order": 638,
+      "name": "tlc-retained-release-ignore-cut",
+      "violation": "KeepsReplacement",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-ignore-cut.cfg"
+    },
+    {
+      "order": 639,
+      "name": "tlc-retained-release-ignore-authentication",
+      "violation": "KeepsReplacement",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-ignore-authentication.cfg"
+    },
+    {
+      "order": 640,
+      "name": "tlc-retained-release-resume-without-receipt-witness",
+      "violation": "NeverResumesWithoutReceipt",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-resume-without-receipt-witness.cfg"
+    }
+  ]
+}

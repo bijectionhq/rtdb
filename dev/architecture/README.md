@@ -12,11 +12,11 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | Subsystem | Spec | Lean namespace | Record | Owning crates |
 | --- | --- | --- | --- | --- |
 | `rtdb` | [rtdb.allium](../../spec/rtdb.allium) | `RTDB.Env`, `RTDB.System` | [README.md](README.md) | workspace-wide guarantees and premises |
-| `history` | [history.allium](../../spec/history.allium) | `RTDB.History` | [history.md](history.md) | `rtdb-history`, `rtdb-format`, `rtdb-fold-core`, `rtdb-fold-persisted` |
+| `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-format`, `rtdb-fold-core`, `rtdb-fold-persisted` |
 | `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-tx`, `rtdb-resolve` |
 | `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-fold-persisted`, `rtdb-format` |
-| `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
+| `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure` |
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-edge` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-tls` |

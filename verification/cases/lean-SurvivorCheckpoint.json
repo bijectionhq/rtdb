@@ -1,0 +1,87 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/multi/compose/SurvivorCheckpoint.lean"
+    ],
+    "files": [
+      "verification/multi/compose/SurvivorCheckpoint.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 0,
+      "name": "lean-survivor-checkpoint-baseline",
+      "expect": {
+        "axiom_reports": 6
+      }
+    },
+    {
+      "order": 1,
+      "name": "lean-survivor-checkpoint-include-another-head",
+      "expect": {
+        "failed_theorems": [
+          "a_selected_head_can_keep_one_event_and_omit_another",
+          "selects_exactly_the_surviving_events"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/compose/SurvivorCheckpoint.lean",
+          "find": "fun event => events exactHead event ∧",
+          "replace": "fun event => (events exactHead event ∨ ∃ head, events head event) ∧"
+        }
+      ]
+    },
+    {
+      "order": 2,
+      "name": "lean-survivor-checkpoint-keep-erased-origin",
+      "expect": {
+        "failed_theorems": [
+          "a_selected_head_can_keep_one_event_and_omit_another",
+          "selects_exactly_the_surviving_events"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/compose/SurvivorCheckpoint.lean",
+          "find": "keepInheritedEvent (selectedOrigin event) ∧ keepLocalEvent",
+          "replace": "keepInheritedEvent (selectedOrigin event && false) ∧ keepLocalEvent"
+        }
+      ]
+    },
+    {
+      "order": 3,
+      "name": "lean-survivor-checkpoint-drop-marker",
+      "expect": {
+        "failed_theorems": [
+          "keeps_the_marker_and_later_events",
+          "selects_exactly_the_surviving_events"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/compose/SurvivorCheckpoint.lean",
+          "find": "| some before => ¬ beforeMarker position before",
+          "replace": "| some before => position ≠ before ∧ ¬ beforeMarker position before"
+        }
+      ]
+    },
+    {
+      "order": 4,
+      "name": "lean-survivor-checkpoint-accept-old-member",
+      "expect": {
+        "failed_theorems": [
+          "rejects_a_same_extent_old_member"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/compose/SurvivorCheckpoint.lean",
+          "find": "observed = expected ∧ observedBytes = expectedBytes",
+          "replace": "(observed = expected ∨ observed ≠ expected) ∧ observedBytes = expectedBytes"
+        }
+      ]
+    }
+  ]
+}

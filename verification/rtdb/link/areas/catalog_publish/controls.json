@@ -1,0 +1,44 @@
+[
+  {
+    "name": "refuses_same_position_erase",
+    "file": "rust/crates/fold-core/src/publish_step.rs",
+    "find": "        catalog <= applying && applying == erase",
+    "replace": "        catalog < applying && applying == erase",
+    "theorem": "link_erase_position_matches"
+  },
+  {
+    "name": "split_form_accepts_an_earlier_erase_record",
+    "file": "rust/crates/fold-core/src/publish_step.rs",
+    "find": "        catalog_folded <= applying && applying == erase_lsn",
+    "replace": "        catalog_folded <= applying && applying >= erase_lsn",
+    "theorem": "link_erase_position_matches_split"
+  },
+  {
+    "name": "accepts_an_earlier_erase_mask",
+    "file": "rust/crates/fold-core/src/publish_step.rs",
+    "find": "        erase <= admitted || witness == Some(erase)",
+    "replace": "        erase <= admitted || witness != None",
+    "theorem": "link_erase_covers_input"
+  },
+  {
+    "name": "admits_out_of_order_tail",
+    "file": "rust/crates/fold-core/src/publish_step.rs",
+    "find": "        lower == flushed && lower < upper && upper < at",
+    "replace": "        lower >= flushed && lower < upper && upper < at",
+    "theorem": "link_tail_is_adjacent"
+  },
+  {
+    "name": "accepts_input_at_only_one_cut",
+    "file": "rust/crates/fold-core/src/publish_step.rs",
+    "find": "        live && covers_base",
+    "replace": "        live || covers_base",
+    "theorem": "link_held_input"
+  },
+  {
+    "name": "lifetime_includes_removal_cut",
+    "file": "rust/crates/fold-core/src/publish_step.rs",
+    "find": "Some(at) => cut < at,",
+    "replace": "Some(at) => cut <= at,",
+    "theorem": "link_life_contains"
+  }
+]

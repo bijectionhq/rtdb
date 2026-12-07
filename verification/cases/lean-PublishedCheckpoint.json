@@ -1,0 +1,100 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/PublishedCheckpoint.lean"
+    ],
+    "files": [
+      "verification/lean/PublishedCheckpoint.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 243,
+      "name": "lean-published-checkpoint-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 244,
+      "name": "lean-published-checkpoint-ignore-journal",
+      "expect": {
+        "failed_theorems": [
+          "an_accepted_checkpoint_keeps_its_journal"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PublishedCheckpoint.lean",
+          "find": "  candidate.journal = anchor.journal ∧",
+          "replace": "  True ∧"
+        }
+      ]
+    },
+    {
+      "order": 245,
+      "name": "lean-published-checkpoint-reuse-boundary",
+      "expect": {
+        "failed_theorems": [
+          "advancing_the_block_advances_its_boundary"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PublishedCheckpoint.lean",
+          "find": "(anchor.block < candidate.block ∧ anchor.boundary < candidate.boundary)",
+          "replace": "(anchor.block < candidate.block ∧ anchor.boundary ≤ candidate.boundary)"
+        }
+      ]
+    },
+    {
+      "order": 246,
+      "name": "lean-published-checkpoint-change-boundary-at-same-block",
+      "expect": {
+        "failed_theorems": [
+          "keeping_the_block_keeps_its_boundary"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PublishedCheckpoint.lean",
+          "find": "(candidate.block = anchor.block ∧ candidate.boundary = anchor.boundary)",
+          "replace": "(candidate.block = anchor.block ∧ candidate.boundary ≥ anchor.boundary)"
+        }
+      ]
+    },
+    {
+      "order": 247,
+      "name": "lean-published-checkpoint-unit-successors-only",
+      "expect": {
+        "failed_theorems": [
+          "accepts_transitively"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PublishedCheckpoint.lean",
+          "find": "(anchor.block < candidate.block ∧ anchor.boundary < candidate.boundary)",
+          "replace": "(anchor.block < candidate.block ∧ anchor.boundary + 1 = candidate.boundary)"
+        }
+      ]
+    },
+    {
+      "order": 248,
+      "name": "lean-published-checkpoint-retry-without-guard",
+      "expect": {
+        "failed_theorems": [
+          "every_retry_respects_the_original_checkpoint"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PublishedCheckpoint.lean",
+          "find": "(advance : agreesOrAdvances current next)",
+          "replace": "(advance : True)"
+        }
+      ]
+    }
+  ]
+}

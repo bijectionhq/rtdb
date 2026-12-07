@@ -1,0 +1,118 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/PrivateReplay.lean"
+    ],
+    "files": [
+      "verification/lean/PrivateReplay.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 125,
+      "name": "lean-private-replay-baseline",
+      "expect": {
+        "axiom_reports": 9
+      }
+    },
+    {
+      "order": 126,
+      "name": "lean-private-replay-inclusive-cutoff",
+      "expect": {
+        "failed_theorems": [
+          "admits_overlap_every_retained_marker",
+          "exact_cutoff_refuses"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PrivateReplay.lean",
+          "find": "decide (sample < cutoff)",
+          "replace": "decide (sample ≤ cutoff)"
+        }
+      ]
+    },
+    {
+      "order": 127,
+      "name": "lean-private-replay-shorten-marker",
+      "expect": {
+        "failed_theorems": [
+          "installed_marker_covers_cutoff"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PrivateReplay.lean",
+          "find": "max (sample + 3600000000) cutoff",
+          "replace": "sample + 3600000000"
+        }
+      ]
+    },
+    {
+      "order": 128,
+      "name": "lean-private-replay-point-lookup",
+      "expect": {
+        "failed_theorems": [
+          "admits_overlap_every_retained_marker",
+          "overlap_realizes_valid_time_range"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PrivateReplay.lean",
+          "find": "decide (sample < marker.expiresAt)",
+          "replace": "decide (marker.startsAt ≤ sample ∧ sample < marker.expiresAt)"
+        }
+      ]
+    },
+    {
+      "order": 129,
+      "name": "lean-private-replay-duplicate-side-effect",
+      "expect": {
+        "failed_theorems": [
+          "duplicates_preserve_the_original_for_any_admitted_sample"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PrivateReplay.lean",
+          "find": "if overlaps marker attempt.submittedAt then\n            (state, .committed marker.original)",
+          "replace": "if overlaps marker attempt.submittedAt then\n            ({ state with effects := state.effects + 1 }, .committed marker.original)"
+        }
+      ]
+    },
+    {
+      "order": 130,
+      "name": "lean-private-replay-execute-after-lookup-failure",
+      "expect": {
+        "failed_theorems": [
+          "lookup_failure_preserves_marker_and_effects"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PrivateReplay.lean",
+          "find": "if attempt.lookupFailed then (state, .aborted)",
+          "replace": "if attempt.lookupFailed then perform cutoff state attempt"
+        }
+      ]
+    },
+    {
+      "order": 131,
+      "name": "lean-private-replay-install-aborted-marker",
+      "expect": {
+        "failed_theorems": [
+          "step_preserves_atomic_effect"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PrivateReplay.lean",
+          "find": "else (state, .aborted)",
+          "replace": "else ({ state with marker := some ⟨attempt.submittedAt, markerEnd cutoff attempt.submittedAt, attempt.outcome⟩ }, .aborted)"
+        }
+      ]
+    }
+  ]
+}

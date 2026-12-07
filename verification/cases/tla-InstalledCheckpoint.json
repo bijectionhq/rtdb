@@ -1,0 +1,31 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "order": 763,
+      "name": "tlc-installed-checkpoint",
+      "config": "verification/tla/RTDBReclaim-residence-retirement.cfg"
+    },
+    {
+      "order": 764,
+      "name": "tlc-installed-checkpoint-follows-current",
+      "violation": "RetainedRootsReadable",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-checkpoint.cfg"
+    },
+    {
+      "order": 765,
+      "name": "tlc-installed-checkpoint-ignores-nascent",
+      "violation": "AdvertisedRootsReadable",
+      "config": "verification/tla/RTDBReclaim-recovery-omits-shared-edge.cfg"
+    },
+    {
+      "order": 766,
+      "name": "tlc-installed-checkpoint-collection-witness",
+      "violation": "RetirementWitness",
+      "config": "verification/tla/RTDBReclaim-retirement-witness.cfg"
+    }
+  ]
+}

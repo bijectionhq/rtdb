@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ReplayedReset.cfg",
+    "source": "verification/tla/ReplayedReset.tla"
+  },
+  "cases": [
+    {
+      "order": 798,
+      "name": "tlc-replayed-reset"
+    },
+    {
+      "order": 799,
+      "name": "tlc-replayed-reset-unsynced",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_sync\""
+      }
+    },
+    {
+      "order": 800,
+      "name": "tlc-replayed-reset-stale-target",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"allow_stale\""
+      }
+    },
+    {
+      "order": 801,
+      "name": "tlc-replayed-reset-early-reclaim",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"early_reclaim\""
+      }
+    },
+    {
+      "order": 802,
+      "name": "tlc-replayed-reset-completes-witness",
+      "violation": "NeverCompletes",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverCompletes"
+      }
+    }
+  ]
+}

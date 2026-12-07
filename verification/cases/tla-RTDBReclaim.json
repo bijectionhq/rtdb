@@ -1,0 +1,1400 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-rtdb-reclaim-turnover",
+      "config": "verification/tla/RTDBReclaim-turnover.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader",
+      "config": "verification/tla/RTDBReclaim-reader.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority",
+      "config": "verification/tla/RTDBReclaim-authority.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-composition",
+      "config": "verification/tla/RTDBReclaim-composition.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-append-before-install",
+      "config": "verification/tla/RTDBReclaim-append-before-install.cfg",
+      "violation": "NoGrantInReach"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-append-without-installed",
+      "config": "verification/tla/RTDBReclaim-append-without-installed.cfg",
+      "violation": "AppendAfterInstall"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-no-epoch-fence",
+      "config": "verification/tla/RTDBReclaim-no-epoch-fence.cfg",
+      "violation": "EpochFencesGrants"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-stale-snapshot",
+      "config": "verification/tla/RTDBReclaim-stale-snapshot.cfg",
+      "violation": "NoGrantInReach"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-release-during-io",
+      "config": "verification/tla/RTDBReclaim-release-during-io.cfg",
+      "violation": "NoGrantInReach"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-grant-reachable",
+      "config": "verification/tla/RTDBReclaim-grant-reachable.cfg",
+      "violation": "NoGrantInReach"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-trim-past-recovery",
+      "config": "verification/tla/RTDBReclaim-trim-past-recovery.cfg",
+      "violation": "RecoveryKept"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-release-last-recovery",
+      "config": "verification/tla/RTDBReclaim-release-last-recovery.cfg",
+      "violation": "RecoveryKept"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-withhold-settlement",
+      "config": "verification/tla/RTDBReclaim-withhold-settlement.cfg",
+      "violation": "SettlementEnabled"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-successor-settlement-witness",
+      "config": "verification/tla/RTDBReclaim-successor-settlement-witness.cfg",
+      "violation": "action:SuccessorCannotFinish"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ignore-fork",
+      "config": "verification/tla/RTDBReclaim-ignore-fork.cfg",
+      "violation": "NoGrantInReach"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-install-loses-hold",
+      "config": "verification/tla/RTDBReclaim-reader-install-loses-hold.cfg",
+      "violation": "RetainsAdmittedIO"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-close-loses-hold",
+      "config": "verification/tla/RTDBReclaim-reader-close-loses-hold.cfg",
+      "violation": "RetainsAdmittedIO"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-ignores-second-reader",
+      "config": "verification/tla/RTDBReclaim-authority-ignores-second-reader.cfg",
+      "violation": "ReaderDependenciesAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-admits-stale",
+      "config": "verification/tla/RTDBReclaim-authority-admits-stale.cfg",
+      "violation": "ReaderDependenciesAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-reuses-generation-path",
+      "config": "verification/tla/RTDBReclaim-authority-reuses-generation-path.cfg",
+      "violation": "CurrentGenerationAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-old-deletion-witness",
+      "config": "verification/tla/RTDBReclaim-authority-old-deletion-witness.cfg",
+      "violation": "OldGenerationRetainedAfterDrain"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-certified-prefix",
+      "config": "verification/tla/RTDBReclaim-certified-prefix.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-dependencies-grant-held",
+      "config": "verification/tla/RTDBReclaim-dependencies-grant-held.cfg",
+      "violation": "BodyGrantExcludesRecovery"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-dependencies-progress",
+      "config": "verification/tla/RTDBReclaim-dependencies-progress.cfg",
+      "violation": "NeverSettlesBodyAcrossHoldAndMissingJournal"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-dependencies-reopen",
+      "config": "verification/tla/RTDBReclaim-dependencies-reopen.cfg",
+      "violation": "ClosedBodyDependencies"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-dependencies-unverified-fork",
+      "config": "verification/tla/RTDBReclaim-dependencies-unverified-fork.cfg",
+      "violation": "PublishedForkHasInventory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-dependencies-unverified-repair",
+      "config": "verification/tla/RTDBReclaim-dependencies-unverified-repair.cfg",
+      "violation": "RepairUsedVerifiedInventory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-dependencies-unverified-replacement",
+      "config": "verification/tla/RTDBReclaim-dependencies-unverified-replacement.cfg",
+      "violation": "WithdrawnForkHasCopies"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-dependencies",
+      "config": "verification/tla/RTDBReclaim-dependencies.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-erasure-arm-before-successor",
+      "config": "verification/tla/RTDBReclaim-erasure-arm-before-successor.cfg",
+      "violation": "ErasureHasSuccessor"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-erasure-ignore-transport",
+      "config": "verification/tla/RTDBReclaim-erasure-ignore-transport.cfg",
+      "violation": "ClosedAfterDrain"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-erasure-skip-transport-deadline",
+      "config": "verification/tla/RTDBReclaim-erasure-skip-transport-deadline.cfg",
+      "violation": "OnlyLiveTransportWrites"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-erasure-transport",
+      "config": "verification/tla/RTDBReclaim-erasure-transport.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-erasure-use-revoked-cache",
+      "config": "verification/tla/RTDBReclaim-erasure-use-revoked-cache.cfg",
+      "violation": "RevokedCacheClosed"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-prefix-ack-before-closure",
+      "config": "verification/tla/RTDBReclaim-prefix-ack-before-closure.cfg",
+      "violation": "AcknowledgedClosure"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-prefix-ack-payload-quorum",
+      "config": "verification/tla/RTDBReclaim-prefix-ack-payload-quorum.cfg",
+      "violation": "AcknowledgedDecision"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-prefix-grant-without-fence",
+      "config": "verification/tla/RTDBReclaim-prefix-grant-without-fence.cfg",
+      "violation": "RecoveryFenceProtectsDeletion"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-prefix-lose-decision",
+      "config": "verification/tla/RTDBReclaim-prefix-lose-decision.cfg",
+      "violation": "DecisionSurvivesActivation"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-prefix-read-unpublished",
+      "config": "verification/tla/RTDBReclaim-prefix-read-unpublished.cfg",
+      "violation": "FreshIndexHasPublication"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-prefix-reuse-names",
+      "config": "verification/tla/RTDBReclaim-prefix-reuse-names.cfg",
+      "violation": "DistinctNamingEpoch"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-prefix-stale-index",
+      "config": "verification/tla/RTDBReclaim-prefix-stale-index.cfg",
+      "violation": "FreshCapture"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-prefix-trim-without-fence",
+      "config": "verification/tla/RTDBReclaim-prefix-trim-without-fence.cfg",
+      "violation": "RecoveryFenceProtectsDeletion"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-receipt-clock",
+      "config": "verification/tla/RTDBReclaim-receipt-clock.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-receipt-collect-live",
+      "config": "verification/tla/RTDBReclaim-receipt-collect-live.cfg",
+      "violation": "ReceiptExpiry"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-receipt-future-time",
+      "config": "verification/tla/RTDBReclaim-receipt-future-time.cfg",
+      "violation": "BoundedAppend"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-receipt-regression",
+      "config": "verification/tla/RTDBReclaim-receipt-regression.cfg",
+      "violation": "ReceiptExpiry"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-receipt-replace-outcome",
+      "config": "verification/tla/RTDBReclaim-receipt-replace-outcome.cfg",
+      "violation": "ReceiptReplay"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-receipt-unclamped-external",
+      "config": "verification/tla/RTDBReclaim-receipt-unclamped-external.cfg",
+      "violation": "ExternalClamp"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-admit-below-floor",
+      "config": "verification/tla/RTDBReclaim-residence-admit-below-floor.cfg",
+      "violation": "RetainedCutsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-copy-wrong-identity",
+      "config": "verification/tla/RTDBReclaim-residence-copy-wrong-identity.cfg",
+      "violation": "ForkCopyMatches"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-current-query-witness",
+      "config": "verification/tla/RTDBReclaim-residence-current-query-witness.cfg",
+      "violation": "NeverReclaimsWhileCurrentQueryOpen"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-detached-fork-witness",
+      "config": "verification/tla/RTDBReclaim-residence-detached-fork-witness.cfg",
+      "violation": "NeverDisposesAfterTrimAndForkCopy"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-dispose-before-drain",
+      "config": "verification/tla/RTDBReclaim-residence-dispose-before-drain.cfg",
+      "violation": "ClosedAfterDrain"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-erase-before-copy",
+      "config": "verification/tla/RTDBReclaim-residence-erase-before-copy.cfg",
+      "violation": "ForkReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-grant-held-body",
+      "config": "verification/tla/RTDBReclaim-residence-grant-held-body.cfg",
+      "violation": "BodyGrantExcludesRecovery"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-ignore-held-cut",
+      "config": "verification/tla/RTDBReclaim-residence-ignore-held-cut.cfg",
+      "violation": "FloorKeepsHeldCatalogs"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-ignore-recovery",
+      "config": "verification/tla/RTDBReclaim-residence-ignore-recovery.cfg",
+      "violation": "RetainedCutsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-publish-after-close",
+      "config": "verification/tla/RTDBReclaim-residence-publish-after-close.cfg",
+      "violation": "PublicationRespectsClose"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-publish-unverified-fork",
+      "config": "verification/tla/RTDBReclaim-residence-publish-unverified-fork.cfg",
+      "violation": "PublishedForkHasInventory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-remove-by-path",
+      "config": "verification/tla/RTDBReclaim-residence-remove-by-path.cfg",
+      "violation": "RetainedCutsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-reopen-body",
+      "config": "verification/tla/RTDBReclaim-residence-reopen-body.cfg",
+      "violation": "ClosedBodyDependencies"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-settle-before-absence",
+      "config": "verification/tla/RTDBReclaim-residence-settle-before-absence.cfg",
+      "violation": "ReceiptConfirmsAbsence"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-trim-ignores-recovery",
+      "config": "verification/tla/RTDBReclaim-residence-trim-ignores-recovery.cfg",
+      "violation": "ReplaySurvivesTrim"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence",
+      "config": "verification/tla/RTDBReclaim-residence.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-cache",
+      "config": "verification/tla/RTDBReclaim-cache.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-cache-late-loader",
+      "config": "verification/tla/RTDBReclaim-cache-late-loader.cfg",
+      "violation": "FreshLeaseReachable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader-drop-delivery-hold",
+      "config": "verification/tla/RTDBReclaim-ordered-reader-drop-delivery-hold.cfg",
+      "violation": "ProtectedDelivery"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader-ignore-cutoff",
+      "config": "verification/tla/RTDBReclaim-ordered-reader-ignore-cutoff.cfg",
+      "violation": "TimelyDelivery"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader-route-only",
+      "config": "verification/tla/RTDBReclaim-ordered-reader-route-only.cfg",
+      "violation": "EnrollmentOwnsLease"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader-same-offset",
+      "config": "verification/tla/RTDBReclaim-ordered-reader-same-offset.cfg",
+      "violation": "OriginalEvidence"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader-vacant-witness",
+      "config": "verification/tla/RTDBReclaim-ordered-reader-vacant-witness.cfg",
+      "violation": "VacantReleaseUnsupported"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader",
+      "config": "verification/tla/RTDBReclaim-ordered-reader.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-dispose-while-recovering",
+      "config": "verification/tla/RTDBReclaim-residence-dispose-while-recovering.cfg",
+      "violation": "ClosedAfterDrain"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-trim-active-recovery",
+      "config": "verification/tla/RTDBReclaim-residence-trim-active-recovery.cfg",
+      "violation": "ReplaySurvivesTrim"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-grant-active-recovery-body",
+      "config": "verification/tla/RTDBReclaim-residence-grant-active-recovery-body.cfg",
+      "violation": "BodyGrantExcludesRecovery"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-admitted-body-read-witness",
+      "config": "verification/tla/RTDBReclaim-residence-admitted-body-read-witness.cfg",
+      "violation": "action:NoReadAfterCheckpointTurnover"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retry",
+      "config": "verification/tla/RTDBReclaim-retry.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retry-omits-hold",
+      "config": "verification/tla/RTDBReclaim-retry-omits-hold.cfg",
+      "violation": "RetainsWhileHeld"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retry-only-block-signals",
+      "config": "verification/tla/RTDBReclaim-retry-only-block-signals.cfg",
+      "violation": "temporal:EventuallyReapsWhenDrained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retry-witness",
+      "config": "verification/tla/RTDBReclaim-retry-witness.cfg",
+      "violation": "NeverReapsInSuccessor"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replica-archive-handoff-witness",
+      "config": "verification/tla/RTDBReclaim-replica-archive-handoff-witness.cfg",
+      "violation": "JournalReleasedDuringCapture"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replica-archive-ignore-copy",
+      "config": "verification/tla/RTDBReclaim-replica-archive-ignore-copy.cfg",
+      "violation": "ActiveCopyRetainsJournal"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replica-archive-ignore-pending",
+      "config": "verification/tla/RTDBReclaim-replica-archive-ignore-pending.cfg",
+      "violation": "PendingPinRetainsJournal"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replica-archive-unverified",
+      "config": "verification/tla/RTDBReclaim-replica-archive-unverified.cfg",
+      "violation": "PublishedArchiveVerified"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replica-archive",
+      "config": "verification/tla/RTDBReclaim-replica-archive.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replica-reader-cancel",
+      "config": "verification/tla/RTDBReclaim-replica-reader-cancel.cfg",
+      "violation": "action:ReleaseAfterDrainOrStop"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replica-reader-skip-empty-close",
+      "config": "verification/tla/RTDBReclaim-replica-reader-skip-empty-close.cfg",
+      "violation": "ClosedNeverRegainsHold"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replica-reader-timeout",
+      "config": "verification/tla/RTDBReclaim-replica-reader-timeout.cfg",
+      "violation": "action:ReleaseAfterDrainOrStop"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replica-reader-trim-witness",
+      "config": "verification/tla/RTDBReclaim-replica-reader-trim-witness.cfg",
+      "violation": "NeverTrimsAfterConfirmedDeath"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replica-reader",
+      "config": "verification/tla/RTDBReclaim-replica-reader.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reference-manifest-backfill-witness",
+      "config": "verification/tla/RTDBReclaim-reference-manifest-backfill-witness.cfg",
+      "violation": "NeverConfirmsAfterBackfill"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reference-manifest-backfilled-slot",
+      "config": "verification/tla/RTDBReclaim-reference-manifest-backfilled-slot.cfg",
+      "violation": "ReadUsesThePublishedHead"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reference-manifest-put-reply",
+      "config": "verification/tla/RTDBReclaim-reference-manifest-put-reply.cfg",
+      "violation": "ConfirmedWithdrawalIsCurrent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reference-manifest-remove-before-unlink",
+      "config": "verification/tla/RTDBReclaim-reference-manifest-remove-before-unlink.cfg",
+      "violation": "NoFallbackExposed"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reference-manifest-stale-overwrite",
+      "config": "verification/tla/RTDBReclaim-reference-manifest-stale-overwrite.cfg",
+      "violation": "NoWithdrawnReferenceReturns"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reference-manifest-withdrawal-witness",
+      "config": "verification/tla/RTDBReclaim-reference-manifest-withdrawal-witness.cfg",
+      "violation": "NeverRemovesAfterUnlink"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reference-manifest",
+      "config": "verification/tla/RTDBReclaim-reference-manifest.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-shared-reference-count-independent",
+      "config": "verification/tla/RTDBReclaim-shared-reference-count-independent.cfg",
+      "violation": "RevisionCountsSharedPublications"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-shared-reference-count-refused",
+      "config": "verification/tla/RTDBReclaim-shared-reference-count-refused.cfg",
+      "violation": "RevisionCountsSharedPublications"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-shared-reference-grandchild-witness",
+      "config": "verification/tla/RTDBReclaim-shared-reference-grandchild-witness.cfg",
+      "violation": "NeverAcceptsGrandchildInventory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-shared-reference-obsolete-inventory-witness",
+      "config": "verification/tla/RTDBReclaim-shared-reference-obsolete-inventory-witness.cfg",
+      "violation": "NeverSeesObsoleteInventory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-shared-reference-parent-only",
+      "config": "verification/tla/RTDBReclaim-shared-reference-parent-only.cfg",
+      "violation": "RevisionCountsSharedPublications"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-shared-reference-revision",
+      "config": "verification/tla/RTDBReclaim-shared-reference-revision.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-shared-reference-skip-revision",
+      "config": "verification/tla/RTDBReclaim-shared-reference-skip-revision.cfg",
+      "violation": "AuthorizationUsesCompleteInventory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-absent-journal",
+      "config": "verification/tla/RTDBReclaim-offloaded-absent-journal.cfg",
+      "violation": "temporal:ReclaimsExcludedPublication"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-delete-before-key",
+      "config": "verification/tla/RTDBReclaim-offloaded-delete-before-key.cfg",
+      "violation": "DeletionHasExactGrant"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-delete-by-path",
+      "config": "verification/tla/RTDBReclaim-offloaded-delete-by-path.cfg",
+      "violation": "OtherVersionsSurvive"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-incomplete-successor",
+      "config": "verification/tla/RTDBReclaim-offloaded-incomplete-successor.cfg",
+      "violation": "FenceHasCompleteSuccessor"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-live-read",
+      "config": "verification/tla/RTDBReclaim-offloaded-live-read.cfg",
+      "violation": "AdmittedReaderCanResolve"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-lose-grant-on-crash",
+      "config": "verification/tla/RTDBReclaim-offloaded-lose-grant-on-crash.cfg",
+      "violation": "SettlementHasExactPlan"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-lost-delete-witness",
+      "config": "verification/tla/RTDBReclaim-offloaded-lost-delete-witness.cfg",
+      "violation": "NeverSettlesAfterDeleteCrash"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-lost-reply-witness",
+      "config": "verification/tla/RTDBReclaim-offloaded-lost-reply-witness.cfg",
+      "violation": "NeverSettlesLostReplyAfterCrash"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-pending-append",
+      "config": "verification/tla/RTDBReclaim-offloaded-pending-append.cfg",
+      "violation": "BindingNamesCommittedRecord"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-reopen-fenced-route",
+      "config": "verification/tla/RTDBReclaim-offloaded-reopen-fenced-route.cfg",
+      "violation": "ExcludedRouteStaysClosed"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-replica",
+      "config": "verification/tla/RTDBReclaim-offloaded-replica.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-offloaded-unrelated-hold",
+      "config": "verification/tla/RTDBReclaim-offloaded-unrelated-hold.cfg",
+      "violation": "temporal:ReclaimsExcludedPublication"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-ignore-admitted-recovery",
+      "config": "verification/tla/RTDBReclaim-residence-ignore-admitted-recovery.cfg",
+      "violation": "RetainedCutsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery",
+      "config": "verification/tla/RTDBReclaim-recovery.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-incomplete-checkpoint",
+      "config": "verification/tla/RTDBReclaim-recovery-incomplete-checkpoint.cfg",
+      "violation": "AdvertisedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-ignores-selection",
+      "config": "verification/tla/RTDBReclaim-recovery-ignores-selection.cfg",
+      "violation": "RecoveryReadSetAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-omits-shared-edge",
+      "config": "verification/tla/RTDBReclaim-recovery-omits-shared-edge.cfg",
+      "violation": "AdvertisedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-trim-for-head",
+      "config": "verification/tla/RTDBReclaim-recovery-trim-for-head.cfg",
+      "violation": "RecoverySuffixAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-select-below-floor",
+      "config": "verification/tla/RTDBReclaim-recovery-select-below-floor.cfg",
+      "violation": "RecoverySuffixAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-opens-replacement-witness",
+      "config": "verification/tla/RTDBReclaim-recovery-opens-replacement-witness.cfg",
+      "violation": "NoReplacementOpenAfterCollection"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-exact",
+      "config": "verification/tla/RTDBReclaim-handoff-exact.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-residence",
+      "config": "verification/tla/RTDBReclaim-handoff-residence.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-wrong-cut",
+      "config": "verification/tla/RTDBReclaim-handoff-wrong-cut.cfg",
+      "violation": "AdmissionIsBound"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-authorizes-current",
+      "config": "verification/tla/RTDBReclaim-handoff-authorizes-current.cfg",
+      "violation": "CurrentIsRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-admits-granted-source",
+      "config": "verification/tla/RTDBReclaim-handoff-admits-granted-source.cfg",
+      "violation": "SourceIsRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-ignores-inherited",
+      "config": "verification/tla/RTDBReclaim-handoff-ignores-inherited.cfg",
+      "violation": "SourceIsRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-releases-before-drain",
+      "config": "verification/tla/RTDBReclaim-handoff-releases-before-drain.cfg",
+      "violation": "ProviderRetainsClaim"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-publishes-staged",
+      "config": "verification/tla/RTDBReclaim-handoff-publishes-staged.cfg",
+      "violation": "PublicationIsDurable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-omits-publication",
+      "config": "verification/tla/RTDBReclaim-handoff-omits-publication.cfg",
+      "violation": "HandoffPublicationEnabled"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-publish-witness",
+      "config": "verification/tla/RTDBReclaim-handoff-publish-witness.cfg",
+      "violation": "NeverPublishes"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-reclaim-witness",
+      "config": "verification/tla/RTDBReclaim-handoff-reclaim-witness.cfg",
+      "violation": "NeverReclaimsWhileHeld"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-drain-witness",
+      "config": "verification/tla/RTDBReclaim-handoff-drain-witness.cfg",
+      "violation": "NeverDrainsCancelledRead"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-stuck-copy",
+      "config": "verification/tla/RTDBReclaim-handoff-stuck-copy.cfg",
+      "violation": "temporal:CopyEventuallyFinishes"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut",
+      "config": "verification/tla/RTDBReclaim-catalog-cut.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut-read-status",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-read-status.cfg",
+      "violation": "CatalogReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut-sample-late",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-sample-late.cfg",
+      "violation": "CatalogReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut-transaction-basis",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-transaction-basis.cfg",
+      "violation": "CatalogReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut-stale-refusal-witness",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-stale-refusal-witness.cfg",
+      "violation": "NoRefusedStale"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut-post-collection-witness",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-post-collection-witness.cfg",
+      "violation": "NoNewReaderAfterDeletion"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-floor",
+      "config": "verification/tla/RTDBReclaim-catalog-floor.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-floor-admit-older",
+      "config": "verification/tla/RTDBReclaim-catalog-floor-admit-older.cfg",
+      "violation": "HeldViewAdmissible"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-floor-ignore-opaque",
+      "config": "verification/tla/RTDBReclaim-catalog-floor-ignore-opaque.cfg",
+      "violation": "HeldViewAdmissible"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-read-without-cas",
+      "config": "verification/tla/RTDBReclaim-catalog-read-without-cas.cfg",
+      "violation": "HeldViewAdmissible"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-floor-without-cas",
+      "config": "verification/tla/RTDBReclaim-catalog-floor-without-cas.cfg",
+      "violation": "HeldViewAdmissible"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-floor-failover-witness",
+      "config": "verification/tla/RTDBReclaim-catalog-floor-failover-witness.cfg",
+      "violation": "FreshReadAfterFailoverWitness"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata-stale-admission",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-stale-admission.cfg",
+      "violation": "AdmittedMetadataPresent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata-ignores-holds",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-ignores-holds.cfg",
+      "violation": "AdmittedMetadataPresent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata-publishes-backwards",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-publishes-backwards.cfg",
+      "violation": "PublishedMetadataPresent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata-collection-witness",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-collection-witness.cfg",
+      "violation": "NeverCollectsSupersededMetadata"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata-truncated-hold",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-truncated-hold.cfg",
+      "violation": "AdmittedMetadataPresent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-reopen-witness",
+      "config": "verification/tla/RTDBReclaim-recovery-reopen-witness.cfg",
+      "violation": "action:NeverOpensAfterEarlierRecovery"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-after-prior-settlement-witness",
+      "config": "verification/tla/RTDBReclaim-handoff-after-prior-settlement-witness.cfg",
+      "violation": "action:NeverCopiesAfterOrphanSettlement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-composition-dispose-held-read",
+      "config": "verification/tla/RTDBReclaim-authority-composition-dispose-held-read.cfg",
+      "violation": "ClosedAfterDrain"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-composition-drop-io-root",
+      "config": "verification/tla/RTDBReclaim-authority-composition-drop-io-root.cfg",
+      "violation": "CertifiedIoRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-composition-floor-ignores-transport",
+      "config": "verification/tla/RTDBReclaim-authority-composition-floor-ignores-transport.cfg",
+      "violation": "FloorKeepsHeldCatalogs"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-composition",
+      "config": "verification/tla/RTDBReclaim-authority-composition.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners",
+      "config": "verification/tla/RTDBReclaim-physical-owners.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-atomic",
+      "config": "verification/tla/RTDBReclaim-physical-owners-atomic.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-accept-one",
+      "config": "verification/tla/RTDBReclaim-physical-owners-accept-one.cfg",
+      "violation": "ReadsRequireEveryOwner"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-ignore-grant",
+      "config": "verification/tla/RTDBReclaim-physical-owners-ignore-grant.cfg",
+      "violation": "HeldVersionsAreRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-release-before-drain",
+      "config": "verification/tla/RTDBReclaim-physical-owners-release-before-drain.cfg",
+      "violation": "ReadsRequireEveryOwner"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-partial-witness",
+      "config": "verification/tla/RTDBReclaim-physical-owners-partial-witness.cfg",
+      "violation": "NeverHasPartialAcquisition"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-cancel-witness",
+      "config": "verification/tla/RTDBReclaim-physical-owners-cancel-witness.cfg",
+      "violation": "NeverCancelsAfterRefusal"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-publish-witness",
+      "config": "verification/tla/RTDBReclaim-physical-owners-publish-witness.cfg",
+      "violation": "NeverPublishesOwnerCopy"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-replay-copy",
+      "config": "verification/tla/RTDBReclaim-checkpoint-replay-copy.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-trust-root-path",
+      "config": "verification/tla/RTDBReclaim-replay-copy-trust-root-path.cfg",
+      "violation": "DiscoveryIsBound"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-trust-copy-path",
+      "config": "verification/tla/RTDBReclaim-replay-copy-trust-copy-path.cfg",
+      "violation": "CopyIsBound"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-omits-retained-source",
+      "config": "verification/tla/RTDBReclaim-replay-copy-omits-retained-source.cfg",
+      "violation": "PublicationIsComplete"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-omits-artefact",
+      "config": "verification/tla/RTDBReclaim-replay-copy-omits-artefact.cfg",
+      "violation": "PublicationIsComplete"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-publishes-early",
+      "config": "verification/tla/RTDBReclaim-replay-copy-publishes-early.cfg",
+      "violation": "PublicationIsComplete"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-source-loss-witness",
+      "config": "verification/tla/RTDBReclaim-replay-copy-source-loss-witness.cfg",
+      "violation": "NeverPublishesAfterSourceLoss"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reset-retirement",
+      "config": "verification/tla/RTDBReclaim-reset-retirement.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reset-retirement-early-receipt",
+      "config": "verification/tla/RTDBReclaim-reset-retirement-early-receipt.cfg",
+      "violation": "ResetRetirementSafe"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reset-retirement-held-reader",
+      "config": "verification/tla/RTDBReclaim-reset-retirement-held-reader.cfg",
+      "violation": "ResetRetirementSafe"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reset-retirement-unpersisted-floor",
+      "config": "verification/tla/RTDBReclaim-reset-retirement-unpersisted-floor.cfg",
+      "violation": "ResetRetirementSafe"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reset-retirement-resumed-release-witness",
+      "config": "verification/tla/RTDBReclaim-reset-retirement-resumed-release-witness.cfg",
+      "violation": "NeverSettlesAfterRestart"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt-discard-hidden-marker",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-discard-hidden-marker.cfg",
+      "violation": "KeepsEvidence"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt-ignore-marker-reader",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-ignore-marker-reader.cfg",
+      "violation": "KeepsReaders"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt-ignore-cut",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-ignore-cut.cfg",
+      "violation": "KeepsReplacement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt-ignore-authentication",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-ignore-authentication.cfg",
+      "violation": "KeepsReplacement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt-resume-without-receipt-witness",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-resume-without-receipt-witness.cfg",
+      "violation": "NeverResumesWithoutReceipt"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence",
+      "config": "verification/tla/RTDBReclaim-fragment-residence.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence-rebind",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-rebind.cfg",
+      "violation": "SameHistory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence-trust-plan",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-trust-plan.cfg",
+      "violation": "SameHistory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence-ignore-epoch",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-ignore-epoch.cfg",
+      "violation": "SameHistory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence-matching-witness",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-matching-witness.cfg",
+      "violation": "NoMatchingResponse"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence-receiver-refusal-witness",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-receiver-refusal-witness.cfg",
+      "violation": "NoReceiverFallback"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-unfenced-read",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-unfenced-read.cfg",
+      "violation": "DrainBeforeEffect"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-blind-replace",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-blind-replace.cfg",
+      "violation": "action:KeepsUnversionedReplacement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-settle-on-missing",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-settle-on-missing.cfg",
+      "violation": "OneWayKey"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-allow-versioning",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-allow-versioning.cfg",
+      "violation": "NoHiddenPayload"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-leave-owner-closed",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-leave-owner-closed.cfg",
+      "violation": "AtomicReopen"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-purge-before-disposal",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-purge-before-disposal.cfg",
+      "violation": "OneWayKey"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-late-create-witness",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-late-create-witness.cfg",
+      "violation": "NeverSettlesWithLateCreate"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-late-retirement-witness",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-late-retirement-witness.cfg",
+      "violation": "NeverSettlesWithLateRetirement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-trust-only-version-token",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-trust-only-version-token.cfg",
+      "violation": "PlanMatchesBody"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-accept-lost-evidence",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-accept-lost-evidence.cfg",
+      "violation": "PlanMatchesBody"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-infer-body-receipt",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-infer-body-receipt.cfg",
+      "violation": "ReceiptNamesBody"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-ignore-metadata-digest",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-ignore-metadata-digest.cfg",
+      "violation": "AuthenticatedMetadata"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-inherited-witness",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-inherited-witness.cfg",
+      "violation": "NeverPublishesInherited"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-archive-witness",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-archive-witness.cfg",
+      "violation": "NeverPublishesArchived"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-unversioned-witness",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-unversioned-witness.cfg",
+      "violation": "NeverPublishesUnversioned"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-stale-admission",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-stale-admission.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-ignore-holds",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-ignore-holds.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-late-release",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-late-release.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-ignore-drain",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-ignore-drain.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-collection-witness",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-collection-witness.cfg",
+      "violation": "ReleasedWhileLatestReaderNeverObserved"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-conservative",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-conservative.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-stale-admission",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-stale-admission.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-ignore-holds",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-ignore-holds.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-late-release",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-late-release.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-ignore-drain",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-ignore-drain.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-collection-witness",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-collection-witness.cfg",
+      "violation": "ReleasedWhileLatestReaderNeverObserved"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-selective-progress",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-selective-progress.cfg",
+      "violation": "LaterObjectRetainedWithEarlierReader"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-logical-floor",
+      "config": "verification/tla/RTDBReclaim-residence-logical-floor.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-logical-floor-held-witness",
+      "config": "verification/tla/RTDBReclaim-residence-logical-floor-held-witness.cfg",
+      "violation": "action:NeverAdvancesFloorWithHeldReader"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-retirement",
+      "config": "verification/tla/RTDBReclaim-residence-retirement.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-early-reply",
+      "config": "verification/tla/RTDBReclaim-retirement-early-reply.cfg",
+      "violation": "ReceiptCoversInstalled"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-early-shared-removal",
+      "config": "verification/tla/RTDBReclaim-retirement-early-shared-removal.cfg",
+      "violation": "HeadReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-erase-by-key",
+      "config": "verification/tla/RTDBReclaim-retirement-erase-by-key.cfg",
+      "violation": "HeadReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-checkpoint",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-checkpoint.cfg",
+      "violation": "RetainedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-fork",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-fork.cfg",
+      "violation": "RetainedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-installed-intent",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-installed-intent.cfg",
+      "violation": "CoveredIntent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-intent",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-intent.cfg",
+      "violation": "CoveredIntent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-io",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-io.cfg",
+      "violation": "RetainedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-recovery",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-recovery.cfg",
+      "violation": "RetainedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-ignore-admission-floor",
+      "config": "verification/tla/RTDBReclaim-retirement-ignore-admission-floor.cfg",
+      "violation": "RetainedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-witness",
+      "config": "verification/tla/RTDBReclaim-retirement-witness.cfg",
+      "violation": "RetirementWitness"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-publication",
+      "config": "verification/tla/RTDBReclaim-retirement-publication.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-publication-premature-certificate",
+      "config": "verification/tla/RTDBReclaim-retirement-publication-premature-certificate.cfg",
+      "violation": "PublicationCertificateFollowsInstall"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-publication-missing-admission-floor",
+      "config": "verification/tla/RTDBReclaim-retirement-publication-missing-admission-floor.cfg",
+      "violation": "PublicationAdmittedReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-publication-erase-by-key",
+      "config": "verification/tla/RTDBReclaim-retirement-publication-erase-by-key.cfg",
+      "violation": "PublicationCurrentCatalogReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-publication-collection-and-reuse",
+      "config": "verification/tla/RTDBReclaim-retirement-publication-collection-and-reuse.cfg",
+      "violation": "NeverCollectsAndReuses"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention-stale-pin",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-stale-pin.cfg",
+      "violation": "RepairSuffixReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention-ignored",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-ignored.cfg",
+      "violation": "RepairSuffixReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention-forgotten",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-forgotten.cfg",
+      "violation": "RepairDurableAnchor"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention-unsynced",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-unsynced.cfg",
+      "violation": "RepairSuffixReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention-reclaim-witness",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-reclaim-witness.cfg",
+      "violation": "NeverReclaimsAfterAdvance"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-granted-at-restart-witness",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-granted-at-restart-witness.cfg",
+      "violation": "action:NeverDeletesRepairAfterRestart"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry-delete-by-path",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-delete-by-path.cfg",
+      "violation": "ReplacementSurvivesRemoval"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry-trust-reply",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-trust-reply.cfg",
+      "violation": "SettlementRequiresExactAbsence"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry-trust-partial-inventory",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-trust-partial-inventory.cfg",
+      "violation": "SettlementRequiresExactAbsence"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry-expose-older-data",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-expose-older-data.cfg",
+      "violation": "OlderDataStaysHidden"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry-late-retry-witness",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-late-retry-witness.cfg",
+      "violation": "NeverCompletesAfterSettlement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack",
+      "config": "verification/tla/RTDBReclaim-terminal-pack.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-ignore-read-fence",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-ignore-read-fence.cfg",
+      "violation": "CoveredBeforeEffect"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-ignore-prefix",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-ignore-prefix.cfg",
+      "violation": "CoveredBeforeEffect"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-unconditioned-member",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-unconditioned-member.cfg",
+      "violation": "CoveredBeforeEffect"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-ignore-member",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-ignore-member.cfg",
+      "violation": "CoveredBeforeEffect"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-release-archive",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-release-archive.cfg",
+      "violation": "ArchivePinned"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-overwrite-tombstone",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-overwrite-tombstone.cfg",
+      "violation": "SettlementKeepsTombstone"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-unconditional-tombstone",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-unconditional-tombstone.cfg",
+      "violation": "action:ReplacementPreserved"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-absence-is-receipt",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-absence-is-receipt.cfg",
+      "violation": "SettlementKeepsTombstone"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-forget-upload",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-forget-upload.cfg",
+      "violation": "SettlementKeepsTombstone"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-settlement-witness",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-settlement-witness.cfg",
+      "violation": "NeverSettles"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack",
+      "config": "verification/tla/RTDBReclaim-hosted-pack.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-skip-version-match",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-skip-version-match.cfg",
+      "violation": "CoveredPack"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-skip-member",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-skip-member.cfg",
+      "violation": "CoveredPack"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-skip-prefix",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-skip-prefix.cfg",
+      "violation": "CoveredPack"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-ignore-read-fence",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-ignore-read-fence.cfg",
+      "violation": "DependenciesIntact"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-release-pinned-archive",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-release-pinned-archive.cfg",
+      "violation": "CustodyRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-abandon-authorized",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-abandon-authorized.cfg",
+      "violation": "AuthorizedUntilAbsent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-settle-before-absence",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-settle-before-absence.cfg",
+      "violation": "AuthorizedUntilAbsent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-erase-current",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-erase-current.cfg",
+      "violation": "action:ReplacementSurvives"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-erase-successor",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-erase-successor.cfg",
+      "violation": "SuccessorSurvives"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-reopen-witness",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-reopen-witness.cfg",
+      "violation": "NeverReopens"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack",
+      "config": "verification/tla/RTDBReclaim-local-pack.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-primary-restore",
+      "config": "verification/tla/RTDBReclaim-local-pack-primary-restore.cfg",
+      "violation": "ServingCovered"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-reader",
+      "config": "verification/tla/RTDBReclaim-local-pack-reader.cfg",
+      "violation": "ServingCovered"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-copy",
+      "config": "verification/tla/RTDBReclaim-local-pack-copy.cfg",
+      "violation": "ReferencesCovered"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-descendant",
+      "config": "verification/tla/RTDBReclaim-local-pack-descendant.cfg",
+      "violation": "ReferencesCovered"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-journal",
+      "config": "verification/tla/RTDBReclaim-local-pack-journal.cfg",
+      "violation": "BoundaryCovered"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-reopens-witness",
+      "config": "verification/tla/RTDBReclaim-local-pack-reopens-witness.cfg",
+      "violation": "NeverOpensAfterErasure"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-drain-reopen-witness",
+      "config": "verification/tla/RTDBReclaim-local-pack-drain-reopen-witness.cfg",
+      "violation": "action:NeverReopensAfterDrainedLocalReader"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-composition-ignore-held-readers",
+      "config": "verification/tla/RTDBReclaim-authority-composition-ignore-held-readers.cfg",
+      "violation": "FloorKeepsHeldCatalogs"
+    }
+  ]
+}

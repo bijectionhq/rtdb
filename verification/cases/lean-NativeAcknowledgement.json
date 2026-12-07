@@ -1,0 +1,38 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/multi/compose/NativeAcknowledgement.lean"
+    ],
+    "files": [
+      "verification/multi/compose/NativeAcknowledgement.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 10,
+      "name": "lean-native-acknowledgement-baseline",
+      "expect": {
+        "axiom_reports": 3
+      }
+    },
+    {
+      "order": 11,
+      "name": "lean-native-acknowledgement-acknowledge-enqueue",
+      "expect": {
+        "failed_theorems": [
+          "enqueue_only_acknowledgement_is_invalid",
+          "enqueued_does_not_acknowledge",
+          "enqueued_does_not_acknowledge"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/compose/NativeAcknowledgement.lean",
+          "find": "| .enqueued _ => none",
+          "replace": "| .enqueued staged => some (.ok staged)"
+        }
+      ]
+    }
+  ]
+}

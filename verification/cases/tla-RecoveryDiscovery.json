@@ -1,0 +1,92 @@
+{
+  "defaults": {
+    "config": "verification/tla/RecoveryDiscovery.cfg",
+    "source": "verification/tla/RecoveryDiscovery.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 495,
+      "name": "tlc-checkpoint-discovery"
+    },
+    {
+      "tool": "tlc",
+      "order": 738,
+      "name": "tlc-checkpoint-discovery-fail-fast",
+      "violation": "MissingFailureHasRefreshed",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"fail_fast\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 739,
+      "name": "tlc-checkpoint-discovery-allow-same",
+      "violation": "AttemptsAdvance",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"allow_same\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 740,
+      "name": "tlc-checkpoint-discovery-ignore-newer",
+      "violation": "UsesNewerListing",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_newer\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 741,
+      "name": "tlc-checkpoint-discovery-empty-after-missing",
+      "violation": "NoEmptyAfterMissing",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"empty_after_missing\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 742,
+      "name": "tlc-checkpoint-discovery-retry-corrupt",
+      "violation": "CorruptionIsTerminal",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"retry_corrupt\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 743,
+      "name": "tlc-checkpoint-discovery-reachable",
+      "violation": "NeverRecoveredAfterRefresh",
+      "mutation": {
+        "find": "INVARIANTS TypeOK AttemptsAdvance NoEmptyAfterMissing UsesNewerListing CorruptionIsTerminal MissingFailureHasRefreshed",
+        "replace": "INVARIANT NeverRecoveredAfterRefresh"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 986,
+      "name": "apalache-checkpoint-discovery",
+      "invariant": "DiscoverySafe",
+      "length": 10
+    },
+    {
+      "tool": "apalache",
+      "order": 1024,
+      "name": "apalache-checkpoint-discovery-fail-fast",
+      "invariant": "MissingFailureHasRefreshed",
+      "length": 10,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"fail_fast\""
+      },
+      "counterexample": "missing checkpoint without refreshed discovery"
+    }
+  ]
+}

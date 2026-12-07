@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ArchiveEnvelopeReads.cfg",
+    "source": "verification/tla/ArchiveEnvelopeReads.tla"
+  },
+  "cases": [
+    {
+      "order": 549,
+      "name": "tlc-archive-envelope-reads"
+    },
+    {
+      "order": 550,
+      "name": "tlc-archive-envelope-legacy-ranges",
+      "violation": "AllowsOnlyAuthenticatedRanges",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"range_for_legacy\""
+      }
+    },
+    {
+      "order": 551,
+      "name": "tlc-archive-envelope-cache-fill-budget",
+      "violation": "AdmissionCoversAllocation",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"budget_fill_as_range\""
+      }
+    },
+    {
+      "order": 552,
+      "name": "tlc-archive-envelope-substitute-object",
+      "violation": "ExactAcceptedBytes",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"accept_substitution\""
+      }
+    },
+    {
+      "order": 553,
+      "name": "tlc-archive-envelope-stale-cache",
+      "violation": "ExactAcceptedBytes",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"reuse_legacy_cache\""
+      }
+    },
+    {
+      "order": 554,
+      "name": "tlc-archive-envelope-legacy-read-witness",
+      "violation": "NeverReadsLegacy",
+      "mutation": {
+        "find": "INVARIANTS AllowsOnlyAuthenticatedRanges AdmissionCoversAllocation ExactAcceptedBytes",
+        "replace": "INVARIANT NeverReadsLegacy"
+      }
+    }
+  ]
+}

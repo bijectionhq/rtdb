@@ -1,0 +1,76 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/RenewedResidenceHold.cfg",
+    "source": "verification/tla/RenewedResidenceHold.tla"
+  },
+  "cases": [
+    {
+      "order": 863,
+      "name": "tlc-renewed-residence-hold"
+    },
+    {
+      "order": 864,
+      "name": "tlc-renewed-residence-hold-stale-observation",
+      "violation": "EntitlementPreservesBytes",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"reuse_observation\""
+      }
+    },
+    {
+      "order": 865,
+      "name": "tlc-renewed-residence-hold-early-expiry",
+      "violation": "EntitlementPreservesBytes",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"expire_on_first_observation\""
+      }
+    },
+    {
+      "order": 866,
+      "name": "tlc-renewed-residence-hold-reply-clock",
+      "violation": "EntitlementPreservesBytes",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"deadline_at_reply\""
+      }
+    },
+    {
+      "order": 867,
+      "name": "tlc-renewed-residence-hold-no-io-fence",
+      "violation": "EntitlementPreservesBytes",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"omit_io_fence\""
+      }
+    },
+    {
+      "order": 868,
+      "name": "tlc-renewed-residence-hold-unbounded-io",
+      "violation": "EntitlementPreservesBytes",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_io_bound\""
+      }
+    },
+    {
+      "order": 869,
+      "name": "tlc-renewed-residence-hold-unfair-expiry",
+      "violation": "temporal:AbandonEventuallyCollects",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"unfair_expiry\""
+      }
+    },
+    {
+      "order": 870,
+      "name": "tlc-renewed-residence-hold-collection-witness",
+      "violation": "NeverCollectsAfterRenewal",
+      "mutation": {
+        "find": "INVARIANT EntitlementPreservesBytes",
+        "replace": "INVARIANT NeverCollectsAfterRenewal"
+      }
+    }
+  ]
+}

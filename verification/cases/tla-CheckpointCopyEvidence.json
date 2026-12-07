@@ -1,0 +1,55 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "order": 679,
+      "name": "tlc-checkpoint-copy-evidence",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence.cfg"
+    },
+    {
+      "order": 680,
+      "name": "tlc-checkpoint-copy-trust-only-version-token",
+      "violation": "PlanMatchesBody",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-trust-only-version-token.cfg"
+    },
+    {
+      "order": 681,
+      "name": "tlc-checkpoint-copy-accept-lost-evidence",
+      "violation": "PlanMatchesBody",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-accept-lost-evidence.cfg"
+    },
+    {
+      "order": 682,
+      "name": "tlc-checkpoint-copy-infer-body-receipt",
+      "violation": "ReceiptNamesBody",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-infer-body-receipt.cfg"
+    },
+    {
+      "order": 683,
+      "name": "tlc-checkpoint-copy-ignore-metadata-digest",
+      "violation": "AuthenticatedMetadata",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-ignore-metadata-digest.cfg"
+    },
+    {
+      "order": 684,
+      "name": "tlc-checkpoint-copy-inherited-witness",
+      "violation": "NeverPublishesInherited",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-inherited-witness.cfg"
+    },
+    {
+      "order": 685,
+      "name": "tlc-checkpoint-copy-archive-witness",
+      "violation": "NeverPublishesArchived",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-archive-witness.cfg"
+    },
+    {
+      "order": 686,
+      "name": "tlc-checkpoint-copy-unversioned-witness",
+      "violation": "NeverPublishesUnversioned",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-unversioned-witness.cfg"
+    }
+  ]
+}

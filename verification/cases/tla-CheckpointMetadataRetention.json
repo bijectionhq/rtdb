@@ -1,0 +1,37 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "order": 885,
+      "name": "tlc-checkpoint-metadata-retention",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata.cfg"
+    },
+    {
+      "order": 886,
+      "name": "tlc-checkpoint-metadata-stale-admission",
+      "violation": "AdmittedMetadataPresent",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-stale-admission.cfg"
+    },
+    {
+      "order": 887,
+      "name": "tlc-checkpoint-metadata-ignore-existing-holds",
+      "violation": "AdmittedMetadataPresent",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-ignores-holds.cfg"
+    },
+    {
+      "order": 888,
+      "name": "tlc-checkpoint-metadata-publish-backwards",
+      "violation": "PublishedMetadataPresent",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-publishes-backwards.cfg"
+    },
+    {
+      "order": 889,
+      "name": "tlc-checkpoint-metadata-collection-witness",
+      "violation": "NeverCollectsSupersededMetadata",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-collection-witness.cfg"
+    }
+  ]
+}

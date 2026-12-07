@@ -1,0 +1,53 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/multi/lean/InstalledJournalGuards.lean"
+    ],
+    "files": [
+      "verification/multi/lean/InstalledJournalGuards.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 12,
+      "name": "lean-installed-journal-guards-baseline",
+      "expect": {
+        "axiom_reports": 22
+      }
+    },
+    {
+      "order": 13,
+      "name": "lean-installed-journal-guards-drop-append-references",
+      "expect": {
+        "failed_theorems": [
+          "a_reference_list_stays_explicit_across_append_construction",
+          "append_preserves_reference_list"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/InstalledJournalGuards.lean",
+          "find": ": Option (List Nat) := supplied",
+          "replace": ": Option (List Nat) := match supplied with | none => none | some _ => none"
+        }
+      ]
+    },
+    {
+      "order": 14,
+      "name": "lean-installed-journal-guards-ignore-reader-serial",
+      "expect": {
+        "failed_theorems": [
+          "barrier_refuses_a_superseded_enrollment"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/InstalledJournalGuards.lean",
+          "find": "| .worker reader => roster = some reader",
+          "replace": "| .worker reader => roster.map Enrollment.worker = some reader.worker"
+        }
+      ]
+    }
+  ]
+}

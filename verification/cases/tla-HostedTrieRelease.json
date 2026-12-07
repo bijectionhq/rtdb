@@ -1,0 +1,82 @@
+{
+  "defaults": {
+    "config": "verification/tla/HostedTrieRelease.cfg",
+    "source": "verification/tla/HostedTrieRelease.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 779,
+      "name": "tlc-hosted-trie-release"
+    },
+    {
+      "tool": "tlc",
+      "order": 780,
+      "name": "tlc-hosted-trie-release-before-receipt",
+      "violation": "ReleaseHasReceipt",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"release_before_receipt\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 781,
+      "name": "tlc-hosted-trie-release-before-floor",
+      "violation": "ReleaseHasFloor",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"release_before_floor\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 782,
+      "name": "tlc-hosted-trie-release-admit-below-floor",
+      "violation": "ReleaseExcludesOldReader",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"admit_below_floor\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 783,
+      "name": "tlc-hosted-trie-release-forget-partial",
+      "violation": "PlanCoversUnreleased",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_after_one\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 784,
+      "name": "tlc-hosted-trie-release-recovery-witness",
+      "violation": "NeverRecoversPartialRelease",
+      "mutation": {
+        "find": "INVARIANTS ReleaseHasReceipt ReleaseHasFloor ReleaseExcludesOldReader PlanCoversUnreleased",
+        "replace": "INVARIANT NeverRecoversPartialRelease"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 977,
+      "name": "apalache-hosted-trie-release",
+      "invariant": "Safety",
+      "length": 9
+    },
+    {
+      "tool": "apalache",
+      "order": 978,
+      "name": "apalache-hosted-trie-release-forget-partial",
+      "invariant": "PlanCoversUnreleased",
+      "length": 9,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_after_one\""
+      },
+      "counterexample": "a partial release lost its durable plan"
+    }
+  ]
+}

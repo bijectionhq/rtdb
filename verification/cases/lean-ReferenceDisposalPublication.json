@@ -1,0 +1,68 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReferenceDisposalPublication.lean"
+    ],
+    "files": [
+      "verification/lean/ReferenceDisposalPublication.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 239,
+      "name": "lean-reference-disposal-publication-baseline",
+      "expect": {
+        "axiom_reports": 3
+      }
+    },
+    {
+      "order": 240,
+      "name": "lean-reference-disposal-publication-do-not-advance-generation",
+      "expect": {
+        "failed_theorems": [
+          "a_preparation_cannot_cross_retirement"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReferenceDisposalPublication.lean",
+          "find": "⟨s.generation + 1, some residence⟩",
+          "replace": "⟨s.generation, some residence⟩"
+        }
+      ]
+    },
+    {
+      "order": 241,
+      "name": "lean-reference-disposal-publication-ignore-preparation-generation",
+      "expect": {
+        "failed_theorems": [
+          "a_preparation_cannot_cross_retirement"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReferenceDisposalPublication.lean",
+          "find": "s.owner = none ∧ preparedAt = s.generation",
+          "replace": "s.owner = none ∧ True"
+        }
+      ]
+    },
+    {
+      "order": 242,
+      "name": "lean-reference-disposal-publication-ignore-receipt-owner",
+      "expect": {
+        "failed_theorems": [
+          "settlement_names_the_current_residence"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReferenceDisposalPublication.lean",
+          "find": "s.generation = generation ∧ s.owner = some residence",
+          "replace": "s.generation = generation ∧ True"
+        }
+      ]
+    }
+  ]
+}

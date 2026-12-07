@@ -1,0 +1,37 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-reclamation-authority",
+      "config": "verification/tla/RTDBReclaim-authority.cfg",
+      "order": 477
+    },
+    {
+      "name": "tlc-reclamation-one-reader",
+      "config": "verification/tla/RTDBReclaim-authority-ignores-second-reader.cfg",
+      "violation": "ReaderDependenciesAvailable",
+      "order": 478
+    },
+    {
+      "name": "tlc-reclamation-stale-after-authorization",
+      "config": "verification/tla/RTDBReclaim-authority-admits-stale.cfg",
+      "violation": "ReaderDependenciesAvailable",
+      "order": 479
+    },
+    {
+      "name": "tlc-reclamation-reuse-path",
+      "config": "verification/tla/RTDBReclaim-authority-reuses-generation-path.cfg",
+      "violation": "CurrentGenerationAvailable",
+      "order": 480
+    },
+    {
+      "name": "tlc-reclamation-reachable",
+      "config": "verification/tla/RTDBReclaim-authority-old-deletion-witness.cfg",
+      "violation": "OldGenerationRetainedAfterDrain",
+      "order": 481
+    }
+  ]
+}

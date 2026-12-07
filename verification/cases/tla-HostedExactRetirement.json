@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/HostedExactRetirement.cfg",
+    "source": "verification/tla/HostedExactRetirement.tla"
+  },
+  "cases": [
+    {
+      "order": 596,
+      "name": "tlc-hosted-exact-retirement"
+    },
+    {
+      "order": 641,
+      "name": "tlc-hosted-exact-retirement-ignore-reference",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_reference\""
+      }
+    },
+    {
+      "order": 642,
+      "name": "tlc-hosted-exact-retirement-ignore-fence",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_fence\""
+      }
+    },
+    {
+      "order": 643,
+      "name": "tlc-hosted-exact-retirement-abandon-authorized",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"abandon_authorized\""
+      }
+    },
+    {
+      "order": 644,
+      "name": "tlc-hosted-exact-retirement-erase-path",
+      "violation": "action:ReplacementSurvives",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"delete_current_name\""
+      }
+    },
+    {
+      "order": 645,
+      "name": "tlc-hosted-exact-retirement-late-retry-witness",
+      "violation": "NeverRetriesAfterSettlement",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverRetriesAfterSettlement"
+      }
+    }
+  ]
+}

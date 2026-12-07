@@ -1,0 +1,85 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ArchiveCustodyTransitions.cfg",
+    "source": "verification/tla/ArchiveCustodyTransitions.tla"
+  },
+  "cases": [
+    {
+      "order": 695,
+      "name": "tlc-archive-custody-transitions"
+    },
+    {
+      "order": 696,
+      "name": "tlc-archive-custody-skip-exact-binding",
+      "violation": "SourceRetained",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"skip_exact_binding\"\nINVARIANT SourceRetained"
+      }
+    },
+    {
+      "order": 697,
+      "name": "tlc-archive-custody-release-before-drain",
+      "violation": "SourceRetained",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"release_before_drain\"\nINVARIANT SourceRetained"
+      }
+    },
+    {
+      "order": 698,
+      "name": "tlc-archive-custody-withdraw-before-drain",
+      "violation": "ArchiveReadRetained",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"withdraw_before_drain\"\nINVARIANT ArchiveReadRetained"
+      }
+    },
+    {
+      "order": 699,
+      "name": "tlc-archive-custody-settle-before-withdrawal",
+      "violation": "SettlementHasWithdrawal",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"settle_before_withdrawal\"\nINVARIANT SettlementHasWithdrawal"
+      }
+    },
+    {
+      "order": 700,
+      "name": "tlc-archive-custody-withdraw-independent-key",
+      "violation": "IndependentCustody",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"withdraw_independent_key\"\nINVARIANT IndependentCustody"
+      }
+    },
+    {
+      "order": 701,
+      "name": "tlc-archive-custody-unqualified-deadline",
+      "violation": "QualifiedDeadlinesOnly",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"unqualified_deadline\"\nINVARIANT QualifiedDeadlinesOnly"
+      }
+    },
+    {
+      "order": 702,
+      "name": "tlc-archive-custody-unrelated-retirement-witness",
+      "violation": "NeverRetiresUnrelated",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverRetiresUnrelated"
+      }
+    },
+    {
+      "order": 703,
+      "name": "tlc-archive-custody-settlement-witness",
+      "violation": "NeverSettles",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverSettles"
+      }
+    }
+  ]
+}

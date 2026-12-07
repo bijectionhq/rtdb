@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/TerminalNamespaceEnrollment.cfg",
+    "source": "verification/tla/TerminalNamespaceEnrollment.tla"
+  },
+  "cases": [
+    {
+      "order": 608,
+      "name": "tlc-terminal-namespace-enrollment"
+    },
+    {
+      "order": 609,
+      "name": "tlc-terminal-namespace-status-only",
+      "violation": "ActivatedWithExactEvidence",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"status_only\""
+      }
+    },
+    {
+      "order": 610,
+      "name": "tlc-terminal-namespace-trust-partial",
+      "violation": "ActivatedWithPristineInventory",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_partial\""
+      }
+    },
+    {
+      "order": 611,
+      "name": "tlc-terminal-namespace-early-write",
+      "violation": "ActivatedWithPristineInventory",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"allow_early_write\""
+      }
+    },
+    {
+      "order": 612,
+      "name": "tlc-terminal-namespace-legacy-alias",
+      "violation": "OnlyEnrolledOpens",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"legacy_alias\""
+      }
+    },
+    {
+      "order": 613,
+      "name": "tlc-terminal-namespace-populated-reopen-witness",
+      "violation": "NeverOpensPopulatedAllocation",
+      "mutation": {
+        "find": "INVARIANTS ActivatedWithExactEvidence ActivatedWithPristineInventory OnlyEnrolledOpens",
+        "replace": "INVARIANT NeverOpensPopulatedAllocation"
+      }
+    }
+  ]
+}

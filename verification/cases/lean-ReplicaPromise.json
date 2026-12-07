@@ -1,0 +1,60 @@
+{
+  "defaults": {
+    "tool": "lean"
+  },
+  "cases": [
+    {
+      "order": 167,
+      "name": "lean-logkeeper-quorum",
+      "args": [
+        "-DwarningAsError=true",
+        "-o",
+        "Quorum.olean",
+        "verification/multi/lean/Quorum.lean"
+      ],
+      "files": [
+        "verification/multi/lean/Quorum.lean"
+      ],
+      "expect": {
+        "exit": 0
+      }
+    },
+    {
+      "order": 168,
+      "name": "lean-logkeeper-promise-baseline",
+      "args": [
+        "verification/multi/lean/ReplicaPromise.lean"
+      ],
+      "files": [
+        "verification/multi/lean/ReplicaPromise.lean"
+      ],
+      "expect": {
+        "axiom_reports": 3
+      },
+      "lean_path": "lean-logkeeper-quorum"
+    },
+    {
+      "order": 169,
+      "name": "lean-logkeeper-promise-ignore-promised-epoch",
+      "args": [
+        "verification/multi/lean/ReplicaPromise.lean"
+      ],
+      "files": [
+        "verification/multi/lean/ReplicaPromise.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "a_stale_writer_cannot_append_after_a_seal"
+        ]
+      },
+      "lean_path": "lean-logkeeper-quorum",
+      "mutations": [
+        {
+          "file": "verification/multi/lean/ReplicaPromise.lean",
+          "find": "dropped = false ∧ promised = writer ∧ synced = some writer",
+          "replace": "dropped = false ∧ synced = some writer"
+        }
+      ]
+    }
+  ]
+}

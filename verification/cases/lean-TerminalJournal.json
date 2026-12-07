@@ -1,0 +1,53 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/multi/lean/TerminalJournal.lean"
+    ],
+    "files": [
+      "verification/multi/lean/TerminalJournal.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 175,
+      "name": "lean-logkeeper-retirement-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 176,
+      "name": "lean-logkeeper-retirement-erase-tombstone-on-snapshot",
+      "expect": {
+        "failed_theorems": [
+          "compacting_and_replaying_preserves_the_control_state"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/TerminalJournal.lean",
+          "find": "⟨state.promised, state.retired⟩",
+          "replace": "⟨state.promised, false⟩"
+        }
+      ]
+    },
+    {
+      "order": 177,
+      "name": "lean-logkeeper-retirement-retire-on-any-reply",
+      "expect": {
+        "failed_theorems": [
+          "a_majority_does_not_establish_retirement_of_all_replicas",
+          "retirement_completion_covers_every_addressed_replica"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/TerminalJournal.lean",
+          "find": "addressed.all settled",
+          "replace": "addressed.any settled"
+        }
+      ]
+    }
+  ]
+}

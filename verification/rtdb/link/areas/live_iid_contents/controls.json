@@ -1,0 +1,9 @@
+[
+  {
+    "name": "accepts_the_end_of_a_chunk",
+    "file": "verification/verus/live_iid_contents/contents.rs",
+    "find": "0 <= offset < count && start as int + offset == row as int",
+    "replace": "0 <= offset <= count && start as int + offset == row as int",
+    "theorem": "link_addresses_cell"
+  }
+]

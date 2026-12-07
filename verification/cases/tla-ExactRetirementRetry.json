@@ -1,0 +1,43 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "order": 576,
+      "name": "tlc-exact-retirement-retry",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry.cfg"
+    },
+    {
+      "order": 646,
+      "name": "tlc-exact-retirement-delete-by-path",
+      "violation": "ReplacementSurvivesRemoval",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-delete-by-path.cfg"
+    },
+    {
+      "order": 647,
+      "name": "tlc-exact-retirement-trust-reply",
+      "violation": "SettlementRequiresExactAbsence",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-trust-reply.cfg"
+    },
+    {
+      "order": 648,
+      "name": "tlc-exact-retirement-trust-partial-inventory",
+      "violation": "SettlementRequiresExactAbsence",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-trust-partial-inventory.cfg"
+    },
+    {
+      "order": 649,
+      "name": "tlc-exact-retirement-expose-older-data",
+      "violation": "OlderDataStaysHidden",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-expose-older-data.cfg"
+    },
+    {
+      "order": 650,
+      "name": "tlc-exact-retirement-late-retry-witness",
+      "violation": "NeverCompletesAfterSettlement",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-late-retry-witness.cfg"
+    }
+  ]
+}

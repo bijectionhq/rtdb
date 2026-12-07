@@ -1,6 +1,6 @@
 # History subsystem
 
-Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.History` · Crates: `rtdb-history`, `rtdb-format`, `rtdb-fold-core`, `rtdb-fold-persisted`.
+Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-format`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
 ## Scope and invariants
 

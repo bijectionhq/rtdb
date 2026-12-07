@@ -1,0 +1,43 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "order": 808,
+      "name": "tlc-repair-anchor-retention",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention.cfg"
+    },
+    {
+      "order": 809,
+      "name": "tlc-repair-anchor-stale-pin",
+      "violation": "RepairSuffixReadable",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-stale-pin.cfg"
+    },
+    {
+      "order": 810,
+      "name": "tlc-repair-anchor-ignored",
+      "violation": "RepairSuffixReadable",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-ignored.cfg"
+    },
+    {
+      "order": 811,
+      "name": "tlc-repair-anchor-forgotten",
+      "violation": "RepairDurableAnchor",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-forgotten.cfg"
+    },
+    {
+      "order": 812,
+      "name": "tlc-repair-anchor-unsynced",
+      "violation": "RepairSuffixReadable",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-unsynced.cfg"
+    },
+    {
+      "order": 813,
+      "name": "tlc-repair-anchor-reclaim-witness",
+      "violation": "NeverReclaimsAfterAdvance",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-reclaim-witness.cfg"
+    }
+  ]
+}

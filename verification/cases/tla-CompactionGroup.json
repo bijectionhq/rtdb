@@ -1,0 +1,72 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/RTDBCompaction.cfg",
+    "source": "verification/tla/RTDBCompaction.tla"
+  },
+  "cases": [
+    {
+      "order": 469,
+      "name": "tlc-complete-compaction-group"
+    },
+    {
+      "order": 470,
+      "name": "tlc-compaction-group-early-child",
+      "violation": "ExactCoverage",
+      "config": "verification/tla/RTDBCompaction_control_early_child.cfg"
+    },
+    {
+      "order": 471,
+      "name": "tlc-compaction-group-early-parent",
+      "violation": "ExactCoverage",
+      "config": "verification/tla/RTDBCompaction_control_early_parent.cfg"
+    },
+    {
+      "order": 472,
+      "name": "tlc-compaction-group-pending-write",
+      "violation": "PublishedOutputReadable",
+      "config": "verification/tla/RTDBCompaction_control_metadata.cfg"
+    },
+    {
+      "order": 473,
+      "name": "tlc-compaction-group-reachable",
+      "violation": "OnlyParentsCaptured",
+      "check_only": "OnlyParentsCaptured"
+    },
+    {
+      "order": 1098,
+      "name": "tlc-compaction-retirement",
+      "config": "verification/tla/RTDBCompactionRetirement.cfg"
+    },
+    {
+      "order": 1099,
+      "name": "tlc-compaction-retirement-archive",
+      "violation": "NoRetiredStorage",
+      "config": "verification/tla/RTDBCompactionRetirement_control_archive.cfg"
+    },
+    {
+      "order": 1100,
+      "name": "tlc-compaction-retirement-uploads",
+      "violation": "NoRetiredStorage",
+      "config": "verification/tla/RTDBCompactionRetirement_control_uploads.cfg"
+    },
+    {
+      "order": 1101,
+      "name": "tlc-compaction-retirement-readers",
+      "violation": "NoRetiredReaderCopy",
+      "config": "verification/tla/RTDBCompactionRetirement_control_readers.cfg"
+    },
+    {
+      "order": 1102,
+      "name": "tlc-compaction-retirement-fence",
+      "violation": "NoReopenedDefinition",
+      "config": "verification/tla/RTDBCompactionRetirement_control_fence.cfg"
+    },
+    {
+      "order": 1103,
+      "name": "tlc-compaction-retirement-scrub",
+      "violation": "NoRestoredErasedPayload",
+      "config": "verification/tla/RTDBCompactionRetirement_control_scrub.cfg"
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/PreparedReplay.cfg",
+    "source": "verification/tla/PreparedReplay.tla"
+  },
+  "cases": [
+    {
+      "order": 918,
+      "name": "tlc-prepared-replay"
+    },
+    {
+      "order": 919,
+      "name": "tlc-prepared-replay-skip-admission",
+      "violation": "InstallHasAdmission",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"install_without_admission\""
+      }
+    },
+    {
+      "order": 920,
+      "name": "tlc-prepared-replay-reopen",
+      "violation": "DriverUsesPrepared",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"reopen\""
+      }
+    },
+    {
+      "order": 921,
+      "name": "tlc-prepared-replay-early-refusal",
+      "violation": "RefreshBeforeRefusing",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"refuse_without_refresh\""
+      }
+    },
+    {
+      "order": 922,
+      "name": "tlc-prepared-replay-replacement-witness",
+      "violation": "NeverReplaysReplacement",
+      "mutation": {
+        "find": "INVARIANTS InstallHasAdmission DriverUsesPrepared OnlyNewerCheckpointsRetried RefreshBeforeRefusing",
+        "replace": "INVARIANT NeverReplaysReplacement"
+      }
+    },
+    {
+      "order": 923,
+      "name": "tlc-prepared-replay-later-trim-witness",
+      "violation": "NeverTrimmedAfterAdmission",
+      "mutation": {
+        "find": "INVARIANTS InstallHasAdmission DriverUsesPrepared OnlyNewerCheckpointsRetried RefreshBeforeRefusing",
+        "replace": "INVARIANT NeverTrimmedAfterAdmission"
+      }
+    }
+  ]
+}

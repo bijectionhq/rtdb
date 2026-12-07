@@ -1,0 +1,218 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ActiveLogletReadIndex.cfg",
+    "source": "verification/tla/ActiveLogletReadIndex.tla"
+  },
+  "cases": [
+    {
+      "order": 340,
+      "name": "tlc-active-loglet-read-index"
+    },
+    {
+      "order": 341,
+      "name": "tlc-read-index-surviving-quorum-progress",
+      "mutation": {
+        "find": "SPECIFICATION Spec",
+        "replace": "SPECIFICATION ProgressSpec\nPROPERTY SurvivingQuorumProgress"
+      }
+    },
+    {
+      "order": 342,
+      "name": "tlc-read-index-ack-payload",
+      "violation": "StableCutCovered",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ack_payload\""
+      },
+      "check_only": "StableCutCovered"
+    },
+    {
+      "order": 343,
+      "name": "tlc-read-index-single-install",
+      "violation": "ReadStabilized",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"single_install\""
+      },
+      "check_only": "ReadStabilized"
+    },
+    {
+      "order": 344,
+      "name": "tlc-read-index-successive-read-inversion",
+      "violation": "ReadReadMonotone",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"single_install\""
+      },
+      "check_only": "ReadReadMonotone"
+    },
+    {
+      "order": 345,
+      "name": "tlc-read-index-unbound-digest",
+      "violation": "ExactDecision",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"wrong_digest\""
+      },
+      "check_only": "ExactDecision"
+    },
+    {
+      "order": 346,
+      "name": "tlc-read-index-skips-apply",
+      "violation": "ProtectedAppliedCapture",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_apply\""
+      },
+      "check_only": "ProtectedAppliedCapture"
+    },
+    {
+      "order": 347,
+      "name": "tlc-read-index-skips-hold",
+      "violation": "HoldAtExposure",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_hold\""
+      },
+      "check_only": "HoldAtExposure"
+    },
+    {
+      "order": 348,
+      "name": "tlc-read-index-prepared-vote",
+      "violation": "ActiveAuthority",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"prepared_vote\""
+      },
+      "check_only": "ActiveAuthority"
+    },
+    {
+      "order": 349,
+      "name": "tlc-read-index-probe-replay",
+      "violation": "StableCutCovered",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"replay_probe\""
+      },
+      "check_only": "StableCutCovered"
+    },
+    {
+      "order": 350,
+      "name": "tlc-read-index-activation-loses-floor",
+      "violation": "ActivationContinuity",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"lose_floor\""
+      },
+      "check_only": "ActivationContinuity"
+    },
+    {
+      "order": 351,
+      "name": "tlc-read-index-activation-wrong-destination",
+      "violation": "PortableActivation",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"swap_activation_roster\""
+      },
+      "check_only": "PortableActivation"
+    },
+    {
+      "order": 352,
+      "name": "tlc-read-index-activation-wrong-checkpoint",
+      "violation": "PortableActivation",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"swap_handoff_checkpoint\""
+      },
+      "check_only": "PortableActivation"
+    },
+    {
+      "order": 353,
+      "name": "tlc-read-index-activation-one-predecessor",
+      "violation": "PortableActivation",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"one_handoff_vote\""
+      },
+      "check_only": "PortableActivation"
+    },
+    {
+      "order": 354,
+      "name": "tlc-read-index-trim-loses-witness",
+      "violation": "StableWitnessRetained",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_witness\""
+      },
+      "check_only": "StableWitnessRetained"
+    },
+    {
+      "order": 355,
+      "name": "tlc-read-index-copy-votes",
+      "violation": "StrictOriginalAcceptance",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"copy_votes\""
+      },
+      "check_only": "StrictOriginalAcceptance"
+    },
+    {
+      "order": 356,
+      "name": "tlc-read-index-cutoff-equal-votes",
+      "violation": "StrictOriginalAcceptance",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"equal_cutoff_votes\""
+      },
+      "check_only": "StrictOriginalAcceptance"
+    },
+    {
+      "order": 357,
+      "name": "tlc-read-index-silence-excludes",
+      "violation": "PermanentExclusion",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"silence_excludes\""
+      },
+      "check_only": "PermanentExclusion"
+    },
+    {
+      "order": 358,
+      "name": "tlc-read-index-activate-unknown",
+      "violation": "ClosedWhileUnknown",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"activate_unknown\""
+      },
+      "check_only": "ClosedWhileUnknown"
+    },
+    {
+      "order": 359,
+      "name": "tlc-read-index-stalled-tail-witness",
+      "violation": "NoStalledTailRead",
+      "mutation": {
+        "find": "CHECK_DEADLOCK FALSE",
+        "replace": "INVARIANT NoStalledTailRead\nCHECK_DEADLOCK FALSE"
+      }
+    },
+    {
+      "order": 360,
+      "name": "tlc-read-index-reader-stabilization-witness",
+      "violation": "NoReaderStabilization",
+      "mutation": {
+        "find": "CHECK_DEADLOCK FALSE",
+        "replace": "INVARIANT NoReaderStabilization\nCHECK_DEADLOCK FALSE"
+      }
+    },
+    {
+      "order": 361,
+      "name": "tlc-read-index-expired-unknown-witness",
+      "violation": "NoExpiredUnknown",
+      "mutation": {
+        "find": "CHECK_DEADLOCK FALSE",
+        "replace": "INVARIANT NoExpiredUnknown\nCHECK_DEADLOCK FALSE"
+      }
+    }
+  ]
+}

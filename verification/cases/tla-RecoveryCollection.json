@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "order": 488,
+      "name": "tlc-recovery-collection",
+      "config": "verification/tla/RTDBReclaim-recovery.cfg"
+    },
+    {
+      "order": 489,
+      "name": "tlc-recovery-collection-incomplete-root",
+      "violation": "AdvertisedRootsReadable",
+      "config": "verification/tla/RTDBReclaim-recovery-incomplete-checkpoint.cfg"
+    },
+    {
+      "order": 490,
+      "name": "tlc-recovery-collection-ignores-selection",
+      "violation": "RecoveryReadSetAvailable",
+      "config": "verification/tla/RTDBReclaim-recovery-ignores-selection.cfg"
+    },
+    {
+      "order": 491,
+      "name": "tlc-recovery-collection-shared-data",
+      "violation": "AdvertisedRootsReadable",
+      "config": "verification/tla/RTDBReclaim-recovery-omits-shared-edge.cfg"
+    },
+    {
+      "order": 492,
+      "name": "tlc-recovery-collection-trim-for-head",
+      "violation": "RecoverySuffixAvailable",
+      "config": "verification/tla/RTDBReclaim-recovery-trim-for-head.cfg"
+    },
+    {
+      "order": 493,
+      "name": "tlc-recovery-collection-select-below-floor",
+      "violation": "RecoverySuffixAvailable",
+      "config": "verification/tla/RTDBReclaim-recovery-select-below-floor.cfg"
+    },
+    {
+      "order": 494,
+      "name": "tlc-recovery-collection-reachable",
+      "violation": "NoReplacementOpenAfterCollection",
+      "config": "verification/tla/RTDBReclaim-recovery-opens-replacement-witness.cfg"
+    }
+  ]
+}

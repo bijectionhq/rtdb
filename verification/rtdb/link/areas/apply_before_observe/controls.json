@@ -1,0 +1,9 @@
+[
+  {
+    "name": "expose_failed_apply",
+    "theorem": "link_may_observe",
+    "file": "verification/verus/apply_before_observe/link_projection.rs",
+    "find": "Err(_) => false,",
+    "replace": "Err(_) => true,"
+  }
+]

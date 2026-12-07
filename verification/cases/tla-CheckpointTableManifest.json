@@ -1,0 +1,50 @@
+{
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 502,
+      "name": "tlc-checkpoint-table-manifest",
+      "source": "verification/tla/RTDBReclaim.tla",
+      "config": "verification/tla/RTDBReclaim-recovery.cfg"
+    },
+    {
+      "tool": "tlc",
+      "order": 503,
+      "name": "tlc-checkpoint-table-manifest-partial",
+      "source": "verification/tla/RTDBReclaim.tla",
+      "config": "verification/tla/RTDBReclaim-recovery-incomplete-checkpoint.cfg",
+      "violation": "AdvertisedRootsReadable"
+    },
+    {
+      "tool": "lean",
+      "order": 504,
+      "name": "tlc-checkpoint-table-manifest-trust-path",
+      "args": [
+        "verification/rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "acceptance_preserves_each_bound_table"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean",
+          "find": "manifest table = some (digest (observed table))",
+          "replace": "(manifest table).isSome"
+        }
+      ]
+    },
+    {
+      "tool": "tlc",
+      "order": 505,
+      "name": "tlc-checkpoint-table-manifest-open-witness",
+      "source": "verification/tla/RTDBReclaim.tla",
+      "config": "verification/tla/RTDBReclaim-recovery-opens-replacement-witness.cfg",
+      "violation": "NoReplacementOpenAfterCollection"
+    }
+  ]
+}

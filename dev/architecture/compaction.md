@@ -1,6 +1,6 @@
 # Compaction subsystem
 
-Spec: [compaction.allium](../../spec/compaction.allium) · Lean namespace: `RTDB.Compaction` · Crates: `rtdb-maintenance`.
+Spec: [compaction.allium](../../spec/compaction.allium) · Lean namespace: `RTDB.Reclaim.Compaction` · Crates: `rtdb-maintenance`.
 
 ## Scope and invariants
 

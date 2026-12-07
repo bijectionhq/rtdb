@@ -1,0 +1,104 @@
+{
+  "defaults": {
+    "config": "verification/tla/ReceiptedCheckpointStartup.cfg",
+    "source": "verification/tla/ReceiptedCheckpointStartup.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 725,
+      "name": "tlc-receipted-checkpoint-startup"
+    },
+    {
+      "tool": "tlc",
+      "order": 726,
+      "name": "tlc-receipted-checkpoint-unchecked-root",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_digest\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 727,
+      "name": "tlc-receipted-checkpoint-root-unheld",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_root_hold\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 728,
+      "name": "tlc-receipted-checkpoint-no-startup-suffix",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"omit_suffix_hold\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 729,
+      "name": "tlc-receipted-checkpoint-handoff-gap",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"release_before_cursor\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 730,
+      "name": "tlc-receipted-checkpoint-stale-trim-plan",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_stale_trim\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 731,
+      "name": "tlc-receipted-checkpoint-retirement-witness",
+      "violation": "NeverRetiresAfterRecovery",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverRetiresAfterRecovery"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 1018,
+      "name": "apalache-receipted-checkpoint-startup",
+      "invariant": "Safe",
+      "length": 10
+    },
+    {
+      "tool": "apalache",
+      "order": 1019,
+      "name": "apalache-receipted-checkpoint-no-startup-suffix",
+      "invariant": "SuffixProtected",
+      "length": 10,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"omit_suffix_hold\""
+      },
+      "counterexample": "startup loses its replay suffix"
+    },
+    {
+      "tool": "apalache",
+      "order": 1020,
+      "name": "apalache-receipted-checkpoint-handoff-gap",
+      "invariant": "SuffixProtected",
+      "length": 10,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"release_before_cursor\""
+      },
+      "counterexample": "the startup hold ends before the cursor takes over"
+    }
+  ]
+}

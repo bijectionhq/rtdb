@@ -1,0 +1,9 @@
+{
+  "precedence": {
+    "verification/rtdb/link/selftest/spec.rs": {
+      "before": null,
+      "at_or_before": "RTDB.Link.Reference.atOrBefore",
+      "has_room": "RTDB.Link.Reference.hasRoom"
+    }
+  }
+}

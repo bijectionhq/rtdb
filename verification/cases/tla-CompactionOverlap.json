@@ -1,0 +1,25 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/RTDBCompactionOverlap.cfg",
+    "source": "verification/tla/RTDBCompaction.tla"
+  },
+  "cases": [
+    {
+      "order": 474,
+      "name": "tlc-compaction-overlap-complete"
+    },
+    {
+      "order": 475,
+      "name": "tlc-compaction-overlap-watermarks",
+      "violation": "ExactCoverage",
+      "config": "verification/tla/RTDBCompactionOverlap_control_watermark.cfg"
+    },
+    {
+      "order": 476,
+      "name": "tlc-compaction-overlap-reachable",
+      "violation": "NoReplacementActivated",
+      "check_only": "NoReplacementActivated"
+    }
+  ]
+}

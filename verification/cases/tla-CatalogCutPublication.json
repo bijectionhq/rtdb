@@ -1,0 +1,43 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "order": 744,
+      "name": "tlc-catalog-cut-read-status",
+      "violation": "CatalogReadable",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-read-status.cfg"
+    },
+    {
+      "order": 745,
+      "name": "tlc-catalog-cut-sample-late",
+      "violation": "CatalogReadable",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-sample-late.cfg"
+    },
+    {
+      "order": 746,
+      "name": "tlc-catalog-cut-transaction-basis",
+      "violation": "CatalogReadable",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-transaction-basis.cfg"
+    },
+    {
+      "order": 747,
+      "name": "tlc-catalog-cut",
+      "config": "verification/tla/RTDBReclaim-catalog-cut.cfg"
+    },
+    {
+      "order": 748,
+      "name": "tlc-catalog-cut-refusal-witness",
+      "violation": "NoRefusedStale",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-stale-refusal-witness.cfg"
+    },
+    {
+      "order": 749,
+      "name": "tlc-catalog-cut-post-collection-witness",
+      "violation": "NoNewReaderAfterDeletion",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-post-collection-witness.cfg"
+    }
+  ]
+}

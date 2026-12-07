@@ -1,0 +1,88 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/rtdb/RTDB/Repr/Layout/TrieSiblingOrder.lean"
+    ],
+    "files": [
+      "verification/rtdb/RTDB/Repr/Layout/TrieSiblingOrder.lean"
+    ],
+    "lean_path": "lean-leaf-runs-rank/verification/rtdb"
+  },
+  "cases": [
+    {
+      "order": 87,
+      "name": "lean-trie-sibling-order-leaf-runs",
+      "args": [
+        "--root=verification/rtdb",
+        "-DwarningAsError=true",
+        "-o",
+        "verification/rtdb/RTDB/Core/Values.olean",
+        "verification/rtdb/RTDB/Core/Values.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Core/Values.lean"
+      ],
+      "directory": "lean-leaf-runs-rank",
+      "lean_path": "lean-leaf-runs-rank/verification/rtdb",
+      "expect": {
+        "exit": 0
+      }
+    },
+    {
+      "order": 94,
+      "name": "lean-trie-sibling-order-baseline",
+      "expect": {
+        "axiom_reports": 7
+      }
+    },
+    {
+      "order": 95,
+      "name": "lean-trie-sibling-order-wrong-byte-at-depth",
+      "expect": {
+        "failed_theorems": [
+          "bucket_at_depth_uses_the_corresponding_byte_lane"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Repr/Layout/TrieSiblingOrder.lean",
+          "find": "(bytes[depth / 4]?).bind",
+          "replace": "(bytes[depth / 2]?).bind"
+        }
+      ]
+    },
+    {
+      "order": 96,
+      "name": "lean-trie-sibling-order-reverse-siblings",
+      "expect": {
+        "failed_theorems": [
+          "sibling_order_recovers_the_source_run"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Repr/Layout/TrieSiblingOrder.lean",
+          "find": "(bucketOrder : buckets.Pairwise fun first second => first.val < second.val)",
+          "replace": "(bucketOrder : buckets.Pairwise fun first second => second.val < first.val)"
+        }
+      ]
+    },
+    {
+      "order": 97,
+      "name": "lean-trie-sibling-order-drop-first-visited-row",
+      "expect": {
+        "failed_theorems": [
+          "sibling_order_recovers_the_source_run"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Repr/Layout/TrieSiblingOrder.lean",
+          "find": "    buckets.flatMap rows = source := by",
+          "replace": "    (buckets.flatMap rows).tail = source := by"
+        }
+      ]
+    }
+  ]
+}

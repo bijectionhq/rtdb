@@ -1,0 +1,68 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/rtdb/RTDB/Query/DelegatedScan.lean"
+    ],
+    "files": [
+      "verification/rtdb/RTDB/Query/DelegatedScan.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 271,
+      "name": "lean-delegated-scan-baseline",
+      "expect": {
+        "axiom_reports": 3
+      }
+    },
+    {
+      "order": 272,
+      "name": "lean-delegated-scan-allow-later-head",
+      "expect": {
+        "failed_theorems": [
+          "successful_fragment_agrees_with_capture"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Query/DelegatedScan.lean",
+          "find": "if worker = coordinator ∧ privateEvents = [] then",
+          "replace": "if coordinator ≤ worker ∧ privateEvents = [] then"
+        }
+      ]
+    },
+    {
+      "order": 273,
+      "name": "lean-delegated-scan-accept-private-overlay",
+      "expect": {
+        "failed_theorems": [
+          "successful_fragment_agrees_with_capture"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Query/DelegatedScan.lean",
+          "find": "if worker = coordinator ∧ privateEvents = [] then",
+          "replace": "if worker = coordinator then"
+        }
+      ]
+    },
+    {
+      "order": 274,
+      "name": "lean-delegated-scan-erase-witness-without-advance",
+      "expect": {
+        "failed_theorems": [
+          "advancing_only_worker_can_change_a_historical_answer"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Query/DelegatedScan.lean",
+          "find": "some (historicalAnswerAt 2)",
+          "replace": "some (historicalAnswerAt 1)"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReadCurrencyAnchor.lean"
+    ],
+    "files": [
+      "verification/lean/ReadCurrencyAnchor.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 211,
+      "name": "lean-read-currency-anchor-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 212,
+      "name": "lean-read-currency-anchor-observe-without-frontier",
+      "expect": {
+        "failed_theorems": [
+          "currency_step_preserves_coverage"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadCurrencyAnchor.lean",
+          "find": "      obs.required ≤ obs.tip →",
+          "replace": "      True →"
+        }
+      ]
+    },
+    {
+      "order": 213,
+      "name": "lean-read-currency-anchor-confirm-early",
+      "expect": {
+        "failed_theorems": [
+          "currency_step_preserves_coverage"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadCurrencyAnchor.lean",
+          "find": "state.pending = some obs → obs.tip ≤ state.installed →",
+          "replace": "state.pending = some obs → True →"
+        }
+      ]
+    },
+    {
+      "order": 214,
+      "name": "lean-read-currency-anchor-prefer-older-anchor",
+      "expect": {
+        "failed_theorems": [
+          "step_does_not_rewind_the_anchor"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadCurrencyAnchor.lean",
+          "find": "if new.sampledAt < old.sampledAt then some old else some new",
+          "replace": "if new.sampledAt < old.sampledAt then some new else some old"
+        }
+      ]
+    }
+  ]
+}

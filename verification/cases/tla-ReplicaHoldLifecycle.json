@@ -1,0 +1,37 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "order": 858,
+      "name": "tlc-replica-hold-lifecycle",
+      "config": "verification/tla/RTDBReclaim-replica-reader.cfg"
+    },
+    {
+      "order": 859,
+      "name": "tlc-replica-hold-release-on-cancel",
+      "violation": "action:ReleaseAfterDrainOrStop",
+      "config": "verification/tla/RTDBReclaim-replica-reader-cancel.cfg"
+    },
+    {
+      "order": 860,
+      "name": "tlc-replica-hold-timeout-as-stop",
+      "violation": "action:ReleaseAfterDrainOrStop",
+      "config": "verification/tla/RTDBReclaim-replica-reader-timeout.cfg"
+    },
+    {
+      "order": 861,
+      "name": "tlc-replica-hold-skip-empty-close-cas",
+      "violation": "ClosedNeverRegainsHold",
+      "config": "verification/tla/RTDBReclaim-replica-reader-skip-empty-close.cfg"
+    },
+    {
+      "order": 862,
+      "name": "tlc-replica-hold-trim-after-stop-witness",
+      "violation": "NeverTrimsAfterConfirmedDeath",
+      "config": "verification/tla/RTDBReclaim-replica-reader-trim-witness.cfg"
+    }
+  ]
+}

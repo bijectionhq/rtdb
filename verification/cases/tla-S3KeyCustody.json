@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/S3KeyCustody.cfg",
+    "source": "verification/tla/S3KeyCustody.tla"
+  },
+  "cases": [
+    {
+      "order": 853,
+      "name": "tlc-s3-acknowledge-conflict",
+      "violation": "WithdrawalIsTerminal",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ack_conflict\""
+      }
+    },
+    {
+      "order": 854,
+      "name": "tlc-s3-reinstall-key",
+      "violation": "WithdrawalIsTerminal",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"reinstall\""
+      }
+    },
+    {
+      "order": 855,
+      "name": "tlc-s3-ignore-versioning",
+      "violation": "NoProviderKeyAfterWithdrawal",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_versioning\""
+      }
+    },
+    {
+      "order": 856,
+      "name": "tlc-s3-key-custody"
+    },
+    {
+      "order": 857,
+      "name": "tlc-s3-withdraw-installed-key",
+      "violation": "NeverWithdrawsAnInstalledKey",
+      "mutation": {
+        "find": "INVARIANTS WithdrawalIsTerminal NoProviderKeyAfterWithdrawal",
+        "replace": "INVARIANT NeverWithdrawsAnInstalledKey"
+      }
+    }
+  ]
+}

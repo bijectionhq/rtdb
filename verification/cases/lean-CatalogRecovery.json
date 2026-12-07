@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/rtdb/RTDB/Repr/Catalog.lean"
+    ],
+    "files": [
+      "verification/rtdb/RTDB/Repr/Catalog.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 306,
+      "name": "lean-catalog-recovery-baseline",
+      "expect": {
+        "axiom_reports": 29
+      }
+    },
+    {
+      "order": 307,
+      "name": "lean-catalog-recovery-forget-pending",
+      "expect": {
+        "failed_theorems": [
+          "checkpoint_roundtrip"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Repr/Catalog.lean",
+          "find": "⟨image.live, image.life, image.flushed, image.erased, image.floor, image.retired, image.applied⟩",
+          "replace": "⟨image.live, [], image.flushed, image.erased, image.floor, image.retired, image.applied⟩"
+        }
+      ]
+    },
+    {
+      "order": 308,
+      "name": "lean-catalog-recovery-query-next-block",
+      "expect": {
+        "failed_theorems": [
+          "catalog_fold_det"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Repr/Catalog.lean",
+          "find": "foldCatalog (restore image) suffix",
+          "replace": "foldCatalog (restore image) (suffix.drop 1)"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/RTDBCompactionTagIdentity.cfg",
+    "source": "verification/tla/RTDBCompaction.tla"
+  },
+  "cases": [
+    {
+      "order": 603,
+      "name": "tlc-publication-tag-terminal-key"
+    },
+    {
+      "order": 604,
+      "name": "tlc-publication-tag-atomic-identity",
+      "config": "verification/tla/RTDBCompactionTagIdentityAtomic.cfg"
+    },
+    {
+      "order": 605,
+      "name": "tlc-publication-tag-reused-tag",
+      "violation": "action:TagReplacementSafe",
+      "config": "verification/tla/RTDBCompactionTagIdentity_control_tag_only.cfg"
+    },
+    {
+      "order": 606,
+      "name": "tlc-publication-tag-new-key-witness",
+      "violation": "NeverRetiresAndPublishes",
+      "config": "verification/tla/RTDBCompactionTagIdentity_control_fresh_name.cfg"
+    },
+    {
+      "order": 607,
+      "name": "tlc-publication-tag-exact-replacement-witness",
+      "violation": "NeverFinishesAfterSameTagReplacement",
+      "config": "verification/tla/RTDBCompactionTagIdentity_control_exact_replacement.cfg"
+    }
+  ]
+}
