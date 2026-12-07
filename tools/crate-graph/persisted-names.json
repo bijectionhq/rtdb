@@ -1,5 +1,5 @@
 {
- "format_version": 239,
+ "format_version": 240,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1492,9 +1492,6 @@
    "CensusRegister#5=message,repeated",
    "CloseResult#1=int32",
    "CopiedTail#1=bytes=\"vec\",repeated",
-   "Created#1=bytes=\"vec\"",
-   "Created#2=bytes=\"vec\"",
-   "Created#3=uint64",
    "DroppedSketches#1=uint32",
    "DroppedSketches#2=int64",
    "EraseRecorded#1=uint64",
@@ -1551,7 +1548,6 @@
    "Kind#4=message",
    "Kind#50=message",
    "Kind#51=message",
-   "Kind#52=message",
    "Kind#53=message",
    "Kind#54=message",
    "Kind#55=message",
@@ -1644,7 +1640,6 @@
    "Record#4=oneof=\"Kind\"",
    "Record#50=oneof=\"Kind\"",
    "Record#51=oneof=\"Kind\"",
-   "Record#52=oneof=\"Kind\"",
    "Record#53=oneof=\"Kind\"",
    "Record#54=oneof=\"Kind\"",
    "Record#55=oneof=\"Kind\"",

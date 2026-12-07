@@ -1319,21 +1319,6 @@ impl Committed {
             Record::CensusRegister { .. } => {
                 if !self.rooted(frame_version) { self.install_edited_census(frame_version)?; }
             }
-            Record::Created { database, history, writer_epoch } => {
-                if (!self.rooted(frame_version) && self.root.is_some())
-                    || frame_version != Version(1)
-                    || lsn != Lsn(1)
-                    || self.head != Lsn(0)
-                    || self.transactions.head().meta.birth_edge().is_some()
-                    || self.transactions.head().meta.succeeds_loss().is_some()
-                    || *database.as_bytes() != self.transactions.head().cut().basis.database_id()
-                    || database.is_nil()
-                    || history.is_nil()
-                    || *writer_epoch == 0
-                {
-                    return Err(invalid("A created database's birth is its first record"));
-                }
-            }
             Record::Tx { payload, .. } => {
                 let record = TransactionRecord::decode(payload)?;
                 if !matches!(&record, TransactionRecord::Tx(_)) {

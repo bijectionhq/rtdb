@@ -15,9 +15,9 @@ impl LogRecordProtection {
         &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
     ) -> Result<Option<(RecordPayload, Record, Option<RestoredRecordOpening>)>> {
         let Some(payload) = self.keys.open(opening.header.address(at)?, &opening.header, commit, sealed).await? else { return Ok(None); };
-        let record = rtdb_tx::log_entry::payload_record(payload.plaintext())?;
+        let (epoch, record) = rtdb_tx::log_entry::payload_record(payload.plaintext(), &opening.header)?;
         if !rtdb_tx::log_entry::agrees_with_header(
-            self.keys.database(), at.0, &record, &opening.header,
+            self.keys.database(), at.0, epoch, &record, &opening.header,
             |filter| payload.fork_filter_digest(filter),
             |fields| payload.restore_digest(fields),
         )? {

@@ -289,6 +289,11 @@ pub struct MultiDatabase {
     sharded: Option<Box<shard::Sharded>>,
 }
 
+enum FirstFrame {
+    Created,
+    Forked(Record),
+}
+
 impl MultiDatabase {
     /// A database over `db_log`, through `DomainStorage`. It only reads until [`crate::SeatLifecycle::open_writer`] seats it.
     pub(crate) fn open(
@@ -462,14 +467,16 @@ impl MultiDatabase {
     /// as its first record, then raises the format floor, finishes a pending erasure and destroys revoked custody keys.
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
-    async fn start_writer(&mut self, writer_epoch: AppendAuthority, first: Option<Record>, birth_at: Option<Lsn>) -> Result<()> {
+    async fn start_writer(&mut self, writer_epoch: AppendAuthority, first: Option<FirstFrame>, birth_at: Option<Lsn>) -> Result<()> {
         self.options.domain_storage.placed_reclaim(self.options.database)?.install_writer(writer_epoch.epoch.0).await?;
         self.recover_reclaim_history(writer_epoch).await?;
         self.writes().refuse_pending(writer_epoch).await?;
         self.writes().install_writer(writer_epoch)?;
         let started = async {
-            if let Some(first) = first {
-                self.writes().append_control(writer_epoch, first).await?;
+            match first {
+                Some(FirstFrame::Created) => self.writes().append_created(writer_epoch).await?,
+                Some(FirstFrame::Forked(record)) => self.writes().append_control(writer_epoch, record).await?,
+                None => {}
             }
             if let Some(at) = birth_at {
                 let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;

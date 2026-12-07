@@ -441,24 +441,16 @@ impl SeatLifecycle<'_> {
         let is_fork = matches!(cold, ColdRoot::Fork(_));
         let is_created = matches!(cold, ColdRoot::Empty { lost: None, .. });
         let first = match cold {
-            ColdRoot::Empty { history, lost: None, .. } if unwritten => {
-                let database = self.database.options.database;
-                let history = history.unwrap_or(database);
-                Some(rtdb_format::log_record::Record::Created {
-                    database,
-                    history,
-                    writer_epoch: writer_epoch.epoch.0,
-                })
-            }
+            ColdRoot::Empty { lost: None, .. } if unwritten => Some(super::FirstFrame::Created),
             ColdRoot::Fork(fork) if unwritten => {
                 let child = self.database.options.database;
                 let filter = self.database.options.domain_storage.open_staged_fork_filter(child, &fork).await?;
                 if filter.is_none() && fork.filtered_child(fork.parent, child).is_some() {
                     return Err(rtdb_log::seal_pack::malformed());
                 }
-                Some(rtdb_format::log_record::Record::Forked {
+                Some(super::FirstFrame::Forked(rtdb_format::log_record::Record::Forked {
                     parent: fork.parent, at: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter,
-                })
+                }))
             }
             _ => None,
         };

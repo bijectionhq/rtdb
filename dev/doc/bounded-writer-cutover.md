@@ -709,6 +709,7 @@ The register of formats:
 | 237 | Legacy `source-watch/` registers (`SourceWatchIndex`, `SourceWait`, `SourceStream`), `DueKind::Source`, `cell::source_watch`, and `seam::{SourceWatch,ParkedSource}` are removed in favour of `rtdb-cell::due_runner` and `ControlFamily::SourceWatch` projections. Readers refuse format 236 stores. |
 | 238 | Frame header v8 carries the canonical history Birth protobuf in Genesis. Create and Attach expose the signed database birth and reserve the former history id fields. Readers refuse format 237 stores, v7 frame headers and acknowledgements carrying those headers. Upgrade Adapter clients and servers together. |
 | 239 | The retired Commissioned record and fresh-restore predicate are removed. Restore uses signed genesis evidence. Readers refuse format 238 and the retired record tag 14. |
+| 240 | Created genesis writes an empty history entry and takes its database and writer epoch from the signed header. Readers refuse format 239, remainder bytes in a created genesis entry, and the retired Created body tag 52. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

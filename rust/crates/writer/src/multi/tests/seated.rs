@@ -842,6 +842,11 @@ async fn a_created_database_seals_and_archives_its_singleton_birth_with_epoch_an
     let birth = SealedBirth::from_batch(batch).unwrap();
     assert_eq!(birth.created(), Some((DATABASE.into(), WriterEpoch(2))));
     assert_eq!(birth.witness.genesis.predecessor, logkeeper_contract::Predecessor::Empty);
+    let page = handle.segments.read(&segment, Lsn(1), 1).await.unwrap();
+    let batch = handle.segments.plain_batch(&segment, Lsn(1)).await.unwrap();
+    let opened = writer.db_log.open_frame(Lsn(1), &page.records[0].1, &segment, &batch).await.unwrap().unwrap();
+    let body = rtdb_log::segment_log::unframe(&opened).unwrap();
+    assert!(body.record.is_empty());
 
     writer.apply_transaction(&put(1, 1, "after birth")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();

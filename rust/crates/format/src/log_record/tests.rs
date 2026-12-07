@@ -28,7 +28,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Unpin { id: pin.id },
         Record::Settle { tx: rtdb_value::coord::Version(1) },
         Record::Refuse { tx: rtdb_value::coord::Version(u64::MAX) },
-        Record::Created { database: Uuid::from_u128(12), history: Uuid::from_u128(13), writer_epoch: 2 },
         Record::StorePurgeFloor {
             since: Basis::new([0xab; 16], u64::MAX),
             keep_from: rtdb_value::coord::Version(u64::MAX - 1),
@@ -348,7 +347,7 @@ fn malformed_record_envelopes_are_refused() {
 
 #[test]
 fn a_record_of_a_retired_tag_is_refused_without_a_kind() {
-    for field in [2u32, 3, 6, 9, 10, 11, 12, 13, 14, 20, 27, 30] {
+    for field in [2u32, 3, 6, 9, 10, 11, 12, 13, 14, 20, 27, 30, 52] {
         let mut retired = RECORD_HEADER.to_vec();
         prost::encoding::encode_key(field, prost::encoding::WireType::LengthDelimited, &mut retired);
         retired.push(0);
@@ -489,7 +488,6 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::HistoryPin { name: "n".into(), time: 1, expires: 2, after: None, original_at: None }, Global),
         (Record::HistoryPinReleased { name: "n".into() }, Global),
         (Record::HistoryWindow { micros: 1 }, Global),
-        (Record::Created { database: Uuid::from_u128(2), history: Uuid::from_u128(3), writer_epoch: 2 }, Global),
         (Record::Fork { child: Uuid::from_u128(2), at: Lsn(1), root: [0; 32] }, Global),
         (Record::ForkReleased { child: Uuid::from_u128(2) }, Global),
         (Record::Forked { parent: Uuid::from_u128(2), at: Lsn(1), root: [0; 32], cap: None, filter: None }, Global),

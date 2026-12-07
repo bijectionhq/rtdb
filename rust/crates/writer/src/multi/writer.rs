@@ -630,6 +630,7 @@ struct Staged {
 }
 
 pub(super) struct Append {
+    created_genesis: bool,
     /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
     pub(super) version: Version,
     /// The log position the frame is appended at: today the stream's position of `version`, checked again at append.
@@ -684,6 +685,7 @@ impl Authority {
         let mut restore_opening = None;
         let mut tail = [0; 32];
         let mut writes = writes;
+        let singleton = writes.len() == 1;
         for (offset, write) in writes.iter_mut().enumerate() {
             if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.writer_epoch.epoch.0, write.entry.epoch.0) {
                 return Err(AttemptError::Local(order_error(
@@ -693,8 +695,14 @@ impl Authority {
             if !places_version(self.stream, write) {
                 return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
-            let frame = self.db_log.encode(write.at, self.stream, &mut write.entry, write.settled.as_deref())
-                .await.map_err(AttemptError::Local)?;
+            let frame = if write.created_genesis {
+                if !singleton {
+                    return Err(AttemptError::Local(order_error("A created genesis occupies a singleton batch")));
+                }
+                self.db_log.encode_created(write.at, self.stream, &mut write.entry).await
+            } else {
+                self.db_log.encode(write.at, self.stream, &mut write.entry, write.settled.as_deref()).await
+            }.map_err(AttemptError::Local)?;
             if let Some(opening) = frame.restore_opening {
                 restore_opening = Some(opening);
             }
@@ -2036,6 +2044,7 @@ impl Writes<'_> {
         }
         Ok((
             Append {
+                created_genesis: false,
                 version: Version(position),
                 at,
                 admit_before: None,
@@ -2688,6 +2697,12 @@ impl Writes<'_> {
         self.append_control(writer_epoch, Record::Beacon).await
     }
 
+    pub(super) async fn append_created(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
+        write.created_genesis = true;
+        self.commit_one(writer_epoch, write).await.map(drop)
+    }
+
     pub(super) async fn append_control(&mut self, writer_epoch: AppendAuthority, record: Record) -> Result<()> {
         Box::pin(async move {
         let write = self.reserve_control(writer_epoch, record)?;
@@ -2726,6 +2741,7 @@ impl Writes<'_> {
         }
         let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;
         Ok(Append {
+            created_genesis: false,
             version: self.database.state().stream.version(at)?,
             at,
             admit_before: None,
@@ -2823,6 +2839,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: Fr
         Decision::Answer(receipt) => Planned::Answer(receipt),
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
         Decision::Append { position, record } => Planned::Append(Append {
+            created_genesis: false,
             version: Version(position),
             at: stream.own_lsn(Version(position))?,
             admit_before: None,

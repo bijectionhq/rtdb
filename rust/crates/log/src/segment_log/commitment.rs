@@ -120,6 +120,8 @@ pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &Pl
         || opening.header.birth().is_some_and(|birth| {
             birth.database().0 != segment.genesis.db.db.0.to_be_bytes() || path.index != 0
                 || batch.seal.last != at || segment.genesis.base != at
+                || (birth.created().is_some()
+                    && !matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty))
         })
     {
         return Err(invalid());
