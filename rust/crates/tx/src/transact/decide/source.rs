@@ -71,6 +71,7 @@ pub(crate) fn decide_source(
         erasure: None,
         decision_clock: None,
         adapter: None,
+        not_after: None,
     };
     let admission = SourceAdmission {
         key: retry.key.key.clone(),
@@ -102,7 +103,7 @@ pub(in crate::transact) fn retry_receipt(view: &View<'_>, retry: &SourceRetry) -
     };
     stored.require_comparable_body()?;
     if stored.fingerprint != retry.fingerprint {
-        return Err(conflicting_key());
+        return Err(crate::ledger::conflicting_key_with(&stored.receipt));
     }
     Ok(Some(replay(&stored.receipt)))
 }

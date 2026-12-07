@@ -404,7 +404,7 @@ async fn home_forwards_each_shard_its_own_frames_and_the_global_records_only() {
 }
 
 fn timed(key: &[u8], anchor: Place, before: i64) -> Transact {
-    Transact { window: Window { not_before: None, before: Some(Timestamp(before)) }, ..delete(key, anchor) }
+    Transact { window: Window { not_before: None, before: Some(Timestamp(before)), not_after: None }, ..delete(key, anchor) }
 }
 
 #[tokio::test]
@@ -1009,7 +1009,7 @@ fn timed_declaration(before: i64) -> Transact {
     Transact {
         key: b"declare orders placement".to_vec(),
         require: Vec::new(),
-        window: Window { not_before: None, before: Some(Timestamp(before)) },
+        window: Window { not_before: None, before: Some(Timestamp(before)), not_after: None },
         guards: Vec::new(),
         ops: vec![Op::Declare {
             table: TableRef::new("public", "orders"),

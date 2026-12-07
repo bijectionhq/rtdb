@@ -4312,3 +4312,81 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
     assert!(confirmed.cut().basis.position() >= receipt.basis.position());
     let _mirror = handle.exact_mirror();
 }
+
+#[tokio::test]
+async fn retry_not_after_refuses_key_window_too_long_without_clamping_and_key_expired_unreceipted() {
+    use rtdb_tx::ledger::{KEY_EXPIRED, KEY_WINDOW_TOO_LONG};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    cell.at(1_000_000);
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_secs(60)).await.unwrap();
+    let head_before = writer.db_log.head().await.unwrap();
+
+    let mut too_long = put(1, 1, "too-long");
+    too_long.window = Window {
+        not_before: None,
+        before: None,
+        not_after: Some(Timestamp(1_000_000 + 60_000_001)),
+    };
+    let err = writer.apply_transaction(&too_long).await.unwrap_err();
+    assert_eq!(err.code, KEY_WINDOW_TOO_LONG);
+    assert_eq!(writer.db_log.head().await.unwrap(), head_before);
+    assert!(writer.writes().tx_status(&too_long.key).await.is_err());
+
+    let mut expired = put(2, 2, "expired");
+    expired.window = Window {
+        not_before: None,
+        before: None,
+        not_after: Some(Timestamp(1_000_000)),
+    };
+    let err = writer.apply_transaction(&expired).await.unwrap_err();
+    assert_eq!(err.code, KEY_EXPIRED);
+    assert_eq!(writer.db_log.head().await.unwrap(), head_before);
+    assert!(writer.writes().tx_status(&expired.key).await.is_err());
+
+    let mut valid = put(3, 3, "valid");
+    valid.window = Window {
+        not_before: None,
+        before: None,
+        not_after: Some(Timestamp(1_000_000 + 30_000_000)),
+    };
+    let receipt = writer.apply_transaction(&valid).await.unwrap();
+    assert_eq!(receipt.not_after, Some(Timestamp(1_000_000 + 30_000_000)));
+}
+
+#[tokio::test]
+async fn retry_ledger_checks_receipt_before_not_after_and_key_conflict_carries_durable_receipt() {
+    use rtdb_tx::ledger::KEY_CONFLICT;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    cell.at(1_000_000);
+    let mut writer = cell.writer(DATABASE, 1).await;
+
+    let mut first = put(1, 1, "original");
+    first.window = Window {
+        not_before: None,
+        before: None,
+        not_after: Some(Timestamp(2_000_000)),
+    };
+    let decided = writer.apply_transaction(&first).await.unwrap();
+    assert_eq!(decided.not_after, Some(Timestamp(2_000_000)));
+
+    cell.at(3_000_000);
+    let replayed = writer.apply_transaction(&first).await.unwrap();
+    assert_eq!(replayed, Receipt { replayed: true, ..decided.clone() });
+
+    let mut different = put(1, 1, "different-body");
+    different.window = first.window;
+    let conflict = writer.apply_transaction(&different).await.unwrap_err();
+    assert_eq!(conflict.code, KEY_CONFLICT);
+    assert_eq!(conflict.context.get("receipt-position").and_then(|v| v.as_u64()), Some(decided.basis.position()));
+    assert_eq!(
+        conflict.context.get("receipt-system-time-micros").and_then(|v| v.as_i64()),
+        Some(decided.system_time.0)
+    );
+    assert_eq!(conflict.context.get("receipt-outcome").and_then(|v| v.as_str()), Some("then"));
+    assert_eq!(conflict.context.get("receipt-not-after-micros").and_then(|v| v.as_i64()), Some(2_000_000));
+}

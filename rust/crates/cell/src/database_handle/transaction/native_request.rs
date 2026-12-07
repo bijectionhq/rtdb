@@ -9,7 +9,7 @@ pub fn native_transaction(request: wire::Transact, memory: Arc<MemoryReservation
     tx::Transact {
         key: request.key,
         require: request.require,
-        window: tx::Window { not_before: request.window.not_before, before: request.window.before },
+        window: tx::Window { not_before: request.window.not_before, before: request.window.before, not_after: request.window.not_after },
         requires: request.requires.into_iter().map(guard).collect(),
         guards: request.guards.into_iter().map(guard).collect(),
         ops: request.ops.into_iter().map(operation).collect(),

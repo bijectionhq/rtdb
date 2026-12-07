@@ -121,6 +121,7 @@ pub(super) mod record_receipt {
         bool,
         Option<Erasure>,
         Option<FundedReceipt>,
+        Option<Timestamp>,
     );
 
     pub(in crate::transact) fn serialize<S: Serializer>(
@@ -135,6 +136,7 @@ pub(super) mod record_receipt {
             receipt.replayed,
             receipt.erasure,
             receipt.decision_clock,
+            receipt.not_after,
         )
             .serialize(serializer)
     }
@@ -142,7 +144,7 @@ pub(super) mod record_receipt {
     pub(in crate::transact) fn deserialize<'de, D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> std::result::Result<Receipt, D::Error> {
-        let (key, basis, system_time, outcome, replayed, erasure, decision_clock) =
+        let (key, basis, system_time, outcome, replayed, erasure, decision_clock, not_after) =
             Fields::deserialize(deserializer)?;
         Ok(Receipt {
             key,
@@ -153,6 +155,7 @@ pub(super) mod record_receipt {
             erasure,
             decision_clock,
             adapter: None,
+            not_after,
         })
     }
 }

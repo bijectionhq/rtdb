@@ -1,5 +1,5 @@
 {
- "format_version": 266,
+ "format_version": 267,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1085,8 +1085,10 @@
    "rtdb/invalid-valid-time",
    "rtdb/invalid-window",
    "rtdb/jvm-half-float",
+   "rtdb/key-expired",
    "rtdb/key-home",
    "rtdb/key-service-unqualified",
+   "rtdb/key-window-too-long",
    "rtdb/labelled-time",
    "rtdb/lineage-cycle",
    "rtdb/lineage-deleted",
@@ -5273,6 +5275,8 @@
    "RestoreCutProof::Exact",
    "RestoreCutProof::ForkBirth",
    "RestoreCutProof::Genesis",
+   "RetryKey::Client",
+   "RetryKey::Session",
    "RootOwner::fork",
    "RootOwner::hold",
    "RootOwner::recovery",

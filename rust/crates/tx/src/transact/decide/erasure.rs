@@ -59,7 +59,7 @@ pub(crate) fn retry_receipt(
         || stored.receipt.decision_clock.is_some()
         || stored.fingerprint != fingerprint
     {
-        return Err(conflicting_key());
+        return Err(crate::ledger::conflicting_key_with(&stored.receipt));
     }
     let mut receipt = stored.receipt;
     let meta = view.meta();
@@ -135,6 +135,7 @@ pub(crate) fn decide_erasure(
         erasure: effects.iter().any(Effect::is_erase).then_some(Erasure::Pending),
         decision_clock: None,
         adapter: None,
+        not_after: None,
     };
     let admission = ErasureAdmission {
         key: request.key.clone(),

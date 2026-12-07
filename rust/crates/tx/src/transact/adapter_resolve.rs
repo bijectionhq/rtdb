@@ -158,7 +158,7 @@ fn retained(stored: &StoredReceipt, db_log: rtdb_budget::kernel::DatabaseId) -> 
     let position = Version(receipt.basis.position());
     let Some(fingerprint) = stored.fingerprint.digest() else { return Ok(RetainedReceipt::Redacted { position }); };
     let head = Head { cut: KernelCut { database_id: db_log, through: position }, time: Some(receipt.system_time) };
-    let recorded = receipt.adapter.as_ref().and_then(|evidence| evidence.recorded(head)).ok_or_else(conflicting_key)?;
+    let recorded = receipt.adapter.as_ref().and_then(|evidence| evidence.recorded(head)).ok_or_else(|| crate::ledger::conflicting_key_with(receipt))?;
     Ok(RetainedReceipt::Comparable { fingerprint, recorded })
 }
 
@@ -241,7 +241,7 @@ fn written_position(cells: &StructFields<Value>) -> Option<Version> {
 fn answer(request: &Transact, cut: Cut, evidence: Evidence) -> Receipt {
     Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome: Outcome::Then, replayed: false,
-        erasure: None, decision_clock: None, adapter: Some(evidence),
+        erasure: None, decision_clock: None, adapter: Some(evidence), not_after: None,
     }
 }
 
@@ -308,7 +308,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     };
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: None, decision_clock: None, adapter: Some(evidence),
+        erasure: None, decision_clock: None, adapter: Some(evidence), not_after: None,
     };
     let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     Ok(Decision::Append {
@@ -481,7 +481,7 @@ mod tests {
             fingerprint: *batch.fingerprint(),
             receipt: Receipt {
                 key: request.key.clone(), basis: Basis::new(DATABASE, 1), system_time: batch.time(), outcome: Outcome::Then,
-                replayed: false, erasure: None, decision_clock: None, adapter: Some(evidence),
+                replayed: false, erasure: None, decision_clock: None, adapter: Some(evidence), not_after: None,
             },
             effects: vec![put_effect(b"k")], before: None, receipt_namespace: None, admitted_at: Timestamp(120), commit_ts: batch.time(),
             workload: None, workload_digest: None, request: Some(request.canonical_request().unwrap()),

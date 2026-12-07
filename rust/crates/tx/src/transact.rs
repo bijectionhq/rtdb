@@ -35,7 +35,7 @@ use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 pub mod peer;
 mod frame;
 mod publication;
-mod receipts;
+pub(crate) mod receipts;
 use receipts::{StoredReceipt, conflicting_key, replay, unknown_receipt, validate_key};
 pub use receipts::{InstalledReceipt, Lookup, read_until};
 pub(crate) mod state;
@@ -57,6 +57,7 @@ use funding::appointment::{AppointmentDecision, AppointmentResolve, check_appoin
 pub struct Window {
     pub not_before: Option<Timestamp>,
     pub before: Option<Timestamp>,
+    pub not_after: Option<Timestamp>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -419,6 +420,8 @@ pub struct Receipt {
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adapter: Option<crate::adapter_request::Evidence>,
+    /// The retry-ledger retention horizon (`not_after`) under which this receipt is retained.
+    pub not_after: Option<Timestamp>,
 }
 
 pub const LINEARIZABLE: &str = "linearizable";

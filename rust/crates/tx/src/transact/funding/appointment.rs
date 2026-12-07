@@ -145,7 +145,7 @@ impl Transact {
         validate_key(&key)?;
         if ReceiptPoint::decode(&absent).is_none() || before.0 <= 0 { return Err(appointment_invalid()); }
         Ok(Self {
-            key, require: vec![FUNDED_APPOINTMENT.into()], window: Window { not_before: None, before: Some(before) },
+            key, require: vec![FUNDED_APPOINTMENT.into()], window: Window { not_before: None, before: Some(before), not_after: None },
             guards: Vec::new(), ops: Vec::new(), otherwise: Vec::new(), requires: vec![absent],
             request_digest: None, request_memory: None, anchor: Default::default(),
         })
@@ -473,6 +473,7 @@ impl FundedReceipt {
             outcome: Outcome::Then, replayed: true, erasure: None,
             decision_clock: Some(Self { phase: Phase::Appointment(Appointment { stage, ..state }), ..self }),
             adapter: None,
+            not_after: None,
         }
     }
 

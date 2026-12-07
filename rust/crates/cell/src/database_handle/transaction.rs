@@ -25,19 +25,20 @@ pub struct OrderedReceipt {
     pub erasure: Option<Erasure>,
     pub adapter: Option<Evidence>,
     decision_clock: Option<FundedReceipt>,
+    pub not_after: Option<Timestamp>,
 }
 
 impl From<Receipt> for OrderedReceipt {
     fn from(receipt: Receipt) -> Self {
-        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock } = receipt;
-        Self { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock }
+        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock, not_after } = receipt;
+        Self { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock, not_after }
     }
 }
 
 impl OrderedReceipt {
     pub fn into_kernel_receipt(self) -> Receipt {
-        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock } = self;
-        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock }
+        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock, not_after } = self;
+        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, decision_clock, not_after }
     }
 }
 
@@ -216,6 +217,7 @@ fn native_receipt_keeps_an_armed_erase_deadline_and_the_applied_basis() {
         erasure: Some(Erasure::Armed { unreadable_by: rtdb_value::timestamp::Timestamp(60) }),
         decision_clock: None,
         adapter: None,
+        not_after: None,
     }.into());
     assert_eq!(receipt.basis, basis);
     assert_eq!(receipt.system_time, time);

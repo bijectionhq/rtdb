@@ -1735,8 +1735,8 @@ impl WriteView<'_> {
             return Ok(None);
         }
         let physical_erase = request.erasure_only();
-        if !(request.is_row_or_catalog_write() || physical_erase || request.window.not_before.is_some())
-            || (request.window.before.is_some() && request.window.not_before.is_none())
+        if !(request.is_row_or_catalog_write() || physical_erase || request.window.not_before.is_some() || request.window.not_after.is_some())
+            || (request.window.before.is_some() && request.window.not_before.is_none() && request.window.not_after.is_none())
         {
             return Ok(None);
         }
@@ -1928,7 +1928,7 @@ impl Writes<'_> {
         let witnessed = self.database.write_view().write_witness(request).await?;
         let now = match witnessed {
             Some(time) => time.lower(),
-            None if request.window.not_before.is_some() => self.database.keeper_time().await?.lower,
+            None if request.window.not_before.is_some() || request.window.not_after.is_some() => self.database.keeper_time().await?.lower,
             None => (self.database.clock)(),
         };
         let features = self.database.write_view().write_features();
@@ -2018,7 +2018,7 @@ impl Writes<'_> {
                 };
                 let now = match witnessed {
                     Some(time) => time.lower(),
-                    None if request.window.not_before.is_some() => self.database.keeper_time().await?.lower,
+                    None if request.window.not_before.is_some() || request.window.not_after.is_some() => self.database.keeper_time().await?.lower,
                     None => (self.database.clock)(),
                 };
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }

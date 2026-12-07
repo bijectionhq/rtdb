@@ -38,7 +38,7 @@ impl PartialEq<[u8; 32]> for ReceiptFingerprint {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StoredReceipt {
-    pub(super) receipt: Receipt,
+    pub(crate) receipt: Receipt,
     pub(super) fingerprint: ReceiptFingerprint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) receipt_namespace: Option<[u8; 32]>,
@@ -70,7 +70,7 @@ impl StoredReceipt {
         Ok(bytes)
     }
 
-    pub(super) fn decode(bytes: &[u8]) -> Result<Self> {
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self> {
         ciborium::from_reader(bytes).map_err(|error| Anomaly::fault("rtdb/receipt-decoding", error.to_string()))
     }
 
@@ -321,7 +321,7 @@ impl Receipt {
     pub fn replay_for(&self, original: &Transact, retry: &Transact) -> Result<Self> {
         let requested = retry.retry_fingerprint(&retry.canonical_request()?);
         let decided = original.retry_fingerprint(&original.canonical_request()?);
-        if requested != decided { return Err(conflicting_key()); }
+        if requested != decided { return Err(crate::ledger::conflicting_key_with(self)); }
         Ok(replay(self))
     }
 }

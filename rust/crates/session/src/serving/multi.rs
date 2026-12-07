@@ -1031,6 +1031,7 @@ mod tests {
             window: Window {
                 not_before: None,
                 before,
+                not_after: None,
             },
             guards: vec![],
             requires: vec![],

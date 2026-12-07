@@ -75,10 +75,12 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             None => stored.fingerprint == fingerprint,
         };
         if !same_request || stored.workload != family {
-            return Err(conflicting_key());
+            return Err(crate::ledger::conflicting_key_with(&stored.receipt));
         }
         if funding.is_none() {
-            if stored.receipt.decision_clock.is_some() { return Err(conflicting_key()); }
+            if stored.receipt.decision_clock.is_some() {
+                return Err(crate::ledger::conflicting_key_with(&stored.receipt));
+            }
             return Ok(Decision::Answer(replay(&stored.receipt)));
         }
     }
@@ -90,7 +92,20 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         }
     } else { None };
     if !funded_request {
-        let Window { not_before, before: window_before } = request.window;
+        let Window { not_before, before: window_before, not_after } = request.window;
+        if let Some(not_after) = not_after {
+            if window_before.is_some_and(|before| before > not_after) {
+                return Err(Anomaly::incorrect(
+                    "rtdb/invalid-window",
+                    "The transaction deadline exceeds its retry not_after bound",
+                ));
+            }
+            let max_window = crate::ledger::effective_max_window(
+                crate::ledger::DEFAULT_MAX_RETRY_WINDOW,
+                view.meta().history_window(),
+            );
+            crate::ledger::check_not_after(now, not_after, max_window).map_err(Anomaly::from)?;
+        }
         if not_before.zip(window_before).is_none_or(|(start, end)| start < end)
             && let Some(retry_after) = crate::decide::check_not_before(not_before, now)
         {
@@ -221,7 +236,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::is_erase).then_some(Erasure::Pending),
-        decision_clock, adapter: None,
+        decision_clock, adapter: None, not_after: request.window.not_after,
     };
     if validation {
         return Ok(Decision::Answer(receipt));
@@ -266,7 +281,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     {
         return Err(feature_required(ranked_index));
     }
-    let Window { not_before, before } = request.window;
+    let Window { not_before, before, .. } = request.window;
     if not_before.zip(before).is_some_and(|(start, end)| start >= end) {
         return Err(Anomaly::incorrect("rtdb/invalid-window", "The transaction window is empty"));
     }

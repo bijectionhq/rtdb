@@ -6,7 +6,7 @@ use super::*;
 fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: key.to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
-        replayed: false, erasure: Some(Erasure::Pending), decision_clock: None, adapter: None,
+        replayed: false, erasure: Some(Erasure::Pending), decision_clock: None, adapter: None, not_after: None,
     }
 }
 

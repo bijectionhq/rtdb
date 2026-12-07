@@ -2,6 +2,7 @@
 
 pub mod decision_clock;
 pub mod decide;
+pub mod ledger;
 pub mod scheduled_operation;
 pub mod resolution;
 pub mod transact;

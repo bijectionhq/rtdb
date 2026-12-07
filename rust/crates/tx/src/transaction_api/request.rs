@@ -39,6 +39,7 @@ impl Anchor {
 pub struct Window {
     pub not_before: Option<Timestamp>,
     pub before: Option<Timestamp>,
+    pub not_after: Option<Timestamp>,
 }
 
 pub enum Guard {

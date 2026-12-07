@@ -377,6 +377,7 @@ mod tests {
             erasure: None,
             decision_clock: None,
             adapter: None,
+            not_after: None,
         };
         let committed = Ingested::committed(receipt, cur.clone());
         assert_eq!(committed.through().cursor(), &cur);

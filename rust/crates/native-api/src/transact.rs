@@ -28,6 +28,7 @@ pub fn request(
             .map_or_else(Window::default, |window| Window {
                 not_before: window.not_before_micros.map(Timestamp),
                 before: window.before_micros.map(Timestamp),
+                not_after: None,
             }),
         requires: request
             .requires

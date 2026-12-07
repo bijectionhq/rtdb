@@ -269,6 +269,7 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
             }],
             row_deadlines: vec![],
         }),
+        not_after: None,
     };
     let Ok(SubmitResult::Applied(applied)) = receipt_submit(DATABASE, &receipt.clone().into()) else {
         panic!("expected the applied receipt");

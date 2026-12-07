@@ -102,7 +102,7 @@ fn single_op(key: u8, op: Op) -> Transact {
         anchor: Default::default(),
         key: vec![key; 16],
         require: vec![],
-        window: Window { not_before: None, before: None },
+        window: Window { not_before: None, before: None, not_after: None },
         guards: vec![],
         requires: vec![],
         ops: vec![op],

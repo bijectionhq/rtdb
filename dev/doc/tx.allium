@@ -379,7 +379,9 @@
 -- An automatic assignment uses the observed time or the successor of the preceding time, whichever is later.
 -- A placed ordinary row or catalog write without a deadline assigns the later of the keeper-witnessed upper bound and the preceding system time's successor.
 -- Every write carrying not_before returns non-terminal NotYet (rtdb/window-pending, category Busy, retry_after = not_before - lo) without staging a record or writing a receipt until the keeper-witnessed lower bound reaches not_before, and commits only with system time at least hi >= lo >= not_before.
--- Ledger lookup runs before the not_before window check so a durable receipt always replays and a conflicting body under a durable key refuses conflict.
+-- Ledger lookup runs before the not_after and not_before window checks on every request family so a durable receipt always replays and a conflicting body under a durable key refuses KeyConflict carrying the durable receipt's diagnostics.
+-- A retry key carries a not_after horizon bounded by min(configured_max_window, history_window), judged on keeper-witnessed lower time: lo >= not_after refuses KeyExpired (unreceipted), and not_after - lo > max_window refuses KeyWindowTooLong without clamping.
+-- Receipt retention in rtdb$receipts shares the same witnessed_lower < not_after bound as admission, and Client versus Session retry keys are domain-tagged under PrincipalKey.
 -- This includes writes resolved by a session whose retry fingerprint identifies the intent before resolution.
 -- A retry of such a write is matched to its durable receipt before parking or write pressure can refuse admission.
 -- A physical erase retry also consults its durable receipt before admission, and an armed erase returns its original deadline.
