@@ -169,12 +169,13 @@ impl PackedVisibility {
         let file = rtdb_query::HistoryObject::open(request, key, record.file_size()).await?;
         let bytes = file.read(root.range()).await?;
         let _directory = request.memory.reserve(bytes.as_slice().len().saturating_mul(2).saturating_add(4096))?;
-        let _selection = request.memory.reserve(rows.len().saturating_mul(128).saturating_add(4096))?;
+        let credit = rtdb_budget::credit::Credit::new(request.memory);
+        let _iids_charge = request.memory.reserve(rows.len().saturating_mul(std::mem::size_of::<Iid>().saturating_mul(2)))?;
         let iids = rows.iter().map(|row| row.version.iid).collect();
-        let mut selected = Vec::with_capacity(rows.len());
+        let mut selected = rtdb_budget::credit::try_funded_vec_with_capacity(rows.len(), credit.allocator())?;
         for (ordinal, row) in rows.iter().enumerate() {
             if let SearchRowLocation::Persisted { page, row, .. } = row.location {
-                selected.push((page, row, ordinal));
+                rtdb_budget::credit::try_push(&mut selected, (page, row, ordinal))?;
             }
         }
         selected.sort_unstable();

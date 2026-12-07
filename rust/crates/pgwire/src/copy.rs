@@ -180,9 +180,9 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     loop {
         let encode = |batch: &OwnedBatch| -> Result<_> {
             let batch = schema.conform(batch.clone(), memory)?;
-            let (dictionary, _dictionary_charge);
+            let dictionary;
             let batch = if let Some(labels) = &labels {
-                (dictionary, _dictionary_charge) = labels.encode(batch.batch(), memory)?;
+                dictionary = labels.encode(batch.batch(), memory)?;
                 &dictionary
             } else {
                 batch.batch()

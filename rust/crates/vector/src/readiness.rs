@@ -58,12 +58,18 @@ pub(crate) async fn visit_native_generations(
         return Ok(false);
     }
     let Some(table_entry) = snapshot.table_entry(table) else { return Ok(false); };
-    let count = snapshot.trie_catalog().iter_tries(table).count();
-    let _inventory = context.memory.reserve(4096usize.saturating_add(count.saturating_mul(128)))?;
+    let credit = rtdb_budget::credit::Credit::new(&context.memory);
+    let mut tries = rtdb_budget::credit::FundedVec::new_in(credit.allocator());
+    for trie in snapshot.trie_catalog().iter_tries(table) {
+        if trie.state == TrieState::Live {
+            rtdb_budget::credit::try_push(&mut tries, trie)?;
+        }
+    }
+    tries.sort_by(|left, right| left.key.scan_precedence().cmp(&right.key.scan_precedence()));
     let artefact = definition.artefact();
     let mut found = false;
     let mut bytes_read = 0u64;
-    for trie in snapshot.trie_entries(table).into_iter().filter(|trie| trie.state == TrieState::Live) {
+    for trie in tries {
         context.check_cancelled()?;
         if trie.key.recency().is_some() {
             if bounds.is_some_and(|bounds| crate::shortlist::visible(trie, bounds)) { return Ok(false); }

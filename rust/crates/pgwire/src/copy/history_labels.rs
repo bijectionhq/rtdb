@@ -1,12 +1,13 @@
 use std::{collections::HashMap, sync::Arc};
 
-use arrow_array::{
-    Array, DictionaryArray, RecordBatch, StringArray, StructArray,
-    builder::{FixedSizeBinaryBuilder, Int32Builder, StringBuilder},
-    types::Int32Type,
-};
+use arrow_array::{Array, DictionaryArray, RecordBatch, StringArray, types::Int32Type};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::credit::{Credit, FundedVec, try_push};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::{
+    FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedInt32Builder,
+    FundedStringBuilder,
+};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
@@ -51,25 +52,36 @@ impl HistoryLabels {
         &self,
         batch: &RecordBatch,
         memory: &Arc<MemoryBudget>,
-    ) -> Result<(RecordBatch, Arc<MemoryReservation>)> {
+    ) -> Result<RecordBatch> {
         let labels = batch
             .column(self.column)
             .as_any()
             .downcast_ref::<StringArray>()
             .filter(|labels| labels.null_count() == 0)
             .ok_or_else(|| protocol("History label dictionary requires non-null Utf8 spellings"))?;
-        let distinct = labels.len().min(MAX_ENTRIES);
-        let key_bytes = labels.len().checked_mul(4).ok_or_else(dictionary_bound)?;
-        let _scratch = memory.reserve(4096 + distinct * 128)?;
-        let mut keys = memory.reserve(
-            4096usize
-                .checked_add(key_bytes)
-                .ok_or_else(dictionary_bound)?,
-        )?;
-        let mut indexes = Int32Builder::with_capacity(labels.len());
-        let mut by_spelling = HashMap::with_capacity(distinct);
-        let mut spellings = Vec::with_capacity(distinct);
-        let mut text_bytes = 0;
+
+        struct MapCharge {
+            credit: Credit,
+            bytes: usize,
+        }
+        impl Drop for MapCharge {
+            fn drop(&mut self) {
+                if self.bytes != 0 {
+                    self.credit.release(self.bytes);
+                }
+            }
+        }
+
+        let credit = Credit::with_chunk(memory, 0);
+        let mut indexes = FundedInt32Builder::with_capacity(&credit, labels.len())?;
+        let mut by_spelling: HashMap<&str, i32> = HashMap::new();
+        let mut map_charge = MapCharge {
+            credit: credit.clone(),
+            bytes: 0,
+        };
+        let mut spellings: FundedVec<&str> = FundedVec::new_in(credit.allocator());
+        let mut text_bytes = 0usize;
+        let entry_bytes = std::mem::size_of::<(&str, i32)>().saturating_mul(2);
         for spelling in labels.iter().flatten() {
             let index = if let Some(&index) = by_spelling.get(spelling) {
                 index
@@ -82,40 +94,38 @@ impl HistoryLabels {
                     return Err(dictionary_bound());
                 }
                 let index = spellings.len() as i32;
+                map_charge.credit.charge(entry_bytes)?;
+                map_charge.bytes += entry_bytes;
                 by_spelling.insert(spelling, index);
-                spellings.push(spelling);
+                try_push(&mut spellings, spelling)?;
                 index
             };
-            indexes.append_value(index);
+            indexes.append_value(index)?;
         }
-        let values_bytes = text_bytes + 32 * spellings.len() + 4096;
-        let charge = Arc::get_mut(&mut keys).expect("dictionary construction owns its reservation");
-        charge.grow_to(
-            charge
-                .bytes()
-                .checked_add(values_bytes)
-                .ok_or_else(dictionary_bound)?,
-        )?;
-        let mut ids = FixedSizeBinaryBuilder::with_capacity(spellings.len(), 16);
-        let mut text = StringBuilder::with_capacity(spellings.len(), text_bytes);
-        for spelling in spellings {
-            ids.append_value(label_id(spelling))
-                .map_err(arrow_output_error)?;
-            text.append_value(spelling);
+        drop(by_spelling);
+        drop(map_charge);
+
+        let mut ids = FundedFixedSizeBinaryBuilder::with_capacity(&credit, spellings.len(), 16)?;
+        let mut text = FundedStringBuilder::with_capacity(&credit, spellings.len(), text_bytes)?;
+        for &spelling in &spellings {
+            ids.append_value(&label_id(spelling))?;
+            text.append_value(spelling)?;
         }
-        let values = StructArray::try_new(
+        let distinct_count = spellings.len();
+        drop(spellings);
+
+        let values = FundedColumn::from_struct(
             self.fields.clone(),
-            vec![Arc::new(ids.finish()), Arc::new(text.finish())],
+            vec![ids.finish()?, text.finish()?],
             None,
-        )
-        .map_err(arrow_output_error)?;
-        let labels = DictionaryArray::<Int32Type>::try_new(indexes.finish(), Arc::new(values))
+            distinct_count,
+        )?;
+        let (keys_array, _key_owners) = indexes.finish_primitive()?;
+        let labels = DictionaryArray::<Int32Type>::try_new(keys_array, Arc::clone(values.array()))
             .map_err(arrow_output_error)?;
         let mut columns = batch.columns().to_vec();
         columns[self.column] = Arc::new(labels);
-        let batch =
-            RecordBatch::try_new(Arc::clone(&self.schema), columns).map_err(arrow_output_error)?;
-        Ok((batch, keys))
+        RecordBatch::try_new(Arc::clone(&self.schema), columns).map_err(arrow_output_error)
     }
 }
 
@@ -123,7 +133,8 @@ fn dictionary_bound() -> Anomaly {
     Anomaly::incorrect(
         "rtdb.pgwire/history-label-bound",
         "History label dictionary exceeds its bound",
-    ).with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
+    )
+    .with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
 }
 
 fn label_id(spelling: &str) -> [u8; 16] {
@@ -174,7 +185,7 @@ mod tests {
                     reference = StreamWriter::try_new(Vec::new(), &labels.schema).unwrap();
                     assert_eq!(std::mem::take(reference.get_mut()), expected_header);
                 }
-                let (batch, _charge) = labels.encode(&input, &memory).unwrap();
+                let batch = labels.encode(&input, &memory).unwrap();
                 reference.write(&batch).unwrap();
                 let page = encoder.write(&batch, replace, memory.reserve(64 * 1024).unwrap()).unwrap();
                 let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
@@ -194,10 +205,9 @@ mod tests {
         assert_eq!(denied.used_bytes(), 0);
 
         let memory = MemoryBudget::new(4 << 20);
-        let (output, charge) = encoder.encode(&batch, &memory).unwrap();
-        assert_eq!(memory.used_bytes(), charge.bytes());
+        let output = encoder.encode(&batch, &memory).unwrap();
+        assert!(memory.used_bytes() > 0);
         drop(output);
-        drop(charge);
         assert_eq!(memory.used_bytes(), 0);
 
         let long = "x".repeat(MAX_SPELLING_BYTES + 1);
