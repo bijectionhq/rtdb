@@ -11,7 +11,7 @@ use logkeeper_contract::{
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{LogLimits, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, HeadObservation, PARK_CUT, RecordedCut, ScopedHeadRegisters}};
+use crate::{LogLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, HeadObservation, PARK_CUT, RESTORE_ROW_DEADLINES, RecordedCut, ScopedHeadRegisters}};
 use crate::applied_cut::DeclaredLossBasis;
 use crate::log_address;
 
@@ -156,6 +156,15 @@ impl DatabaseLog {
     pub async fn seal_parked(&self, version: HeadVersion, next: Next, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
         if !matches!(next, Next::Park { .. }) { return Err(Refusal::InvalidBasis.into()); }
         self.seal_with_cut(version, next, Some(cut)).await.map(Sealed::into_head)
+    }
+
+    pub async fn scope_restored_row_deadlines<T, F: std::future::Future<Output = T>>(
+        &self, row_deadlines: Option<RowDeadlineRoots>, future: F,
+    ) -> T {
+        match row_deadlines {
+            Some(roots) => RESTORE_ROW_DEADLINES.scope((self.db.clone(), roots), future).await,
+            None => future.await,
+        }
     }
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {

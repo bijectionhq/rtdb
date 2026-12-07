@@ -12,6 +12,33 @@ pub(super) async fn arm(registers: &Registers, pool: &Pool, db: Db, row: &RowDea
     registers.timers().arm_named(&DueMarker::of_row_deadline(pool.clone(), db, row), armed_by, Some(&payload)).await
 }
 
+pub(super) async fn reconcile_timers(
+    registers: &Registers, pool: &Pool, db: Db, armed: &[RowDeadlineTimer], armed_by: &str,
+) -> Result<()> {
+    let mut desired = std::collections::BTreeSet::new();
+    for row in armed {
+        desired.insert(DueMarker::of_row_deadline(pool.clone(), db, row));
+        arm(registers, pool, db, row, armed_by).await?;
+    }
+    let timers = registers.timers();
+    for existing in timers.row_deadline_markers_of(pool, db).await? {
+        if !desired.contains(&existing) {
+            timers.clear(&existing).await?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn reconcile_restored(
+    registers: &Registers, pool: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str,
+) -> Result<()> {
+    let memory = MemoryBudget::new(1 << 20);
+    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, db);
+    let slots = index.all_slots(roots).await?;
+    let armed = rtdb_fold_persisted::row_deadlines::armed_timers(&slots);
+    reconcile_timers(registers, pool, db, &armed, armed_by).await
+}
+
 pub(crate) async fn stage_move(
     registers: &Registers, from: &Pool, to: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str,
 ) -> Result<()> {
@@ -609,5 +636,203 @@ mod tests {
             .map(|entry| RowDueNotice::decode(&entry.detail).unwrap().event_id)
             .collect();
         assert_eq!(due_events, vec![earlier_fired.event_id, due_during.event_id]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_discontinuity() {
+        use std::sync::atomic::AtomicI64;
+        use rtdb_fold_persisted::{
+            meta::DEFAULT_HISTORY_WINDOW,
+            placed_roots::{ColdImage, put_birth_root},
+            row_deadlines::restored_deadline_event_id,
+        };
+        use rtdb_log::{deadline::row::{Armed, Slot}, feed_key::FeedInterval, head_feed::ChangeKind};
+        use rtdb_testkit::{cell::FakeStorage, placed::{FixedWitnesses, TestCell}};
+        use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Op, Submit};
+        use rtdb_value::timestamp::Timestamp;
+
+        use crate::{
+            PoolLogs,
+            head_access::{HeadAccess, PendingRowDuesError, PendingRowSelection, SealedChangesReader},
+            lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing},
+            seam::RestoreMark,
+            timers::TimerSink,
+        };
+
+        struct SinglePool(PoolLog);
+        impl PoolLogs for SinglePool {
+            fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
+        }
+
+        let now = Arc::new(AtomicI64::new(10_000));
+        let clock = {
+            let now = Arc::clone(&now);
+            Arc::new(move || Timestamp(now.load(Ordering::SeqCst)))
+        };
+        let objects = Arc::new(MemoryStore::default());
+        let cell = TestCell::over(
+            objects.clone(),
+            clock,
+            Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
+        );
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let pool = Pool::new("pool");
+        let cell_id = CellId::new("cell").unwrap();
+        let scope = Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
+        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), &TestHostClock));
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+        let tier = LogTier::new(
+            keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
+            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+        ).unwrap().with_head_feed(feed.clone(), || 1_000);
+        let writer_log = tier.log(&scope.pool).unwrap();
+        let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), None, scope.clone())
+            .with_scoped_heads(tier.scoped_heads());
+        let logs = Arc::new(SinglePool(pool_log.clone()));
+        let ports = Arc::new(FakeStorage::default());
+        let lifecycle = CellLifecycle::new(
+            registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
+            ports.lifecycle_ports(), Options {
+                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
+                me: [1; 32], timing: Timing::default(),
+            }, &TestHostClock,
+        ).unwrap();
+        let runner = lifecycle.due_timers(8);
+        let db = Db(Uuid::from_u128(41));
+        let log = pool_log.database(db.0);
+
+        let storage = cell.storage().clone()
+            .with_obligation_sink(TimerSink::new(registers.clone(), pool.clone(), "test"))
+            .with_directory_registers(registers.shared().clone());
+        let writer_logs = cell.logs().with_storage(storage.clone());
+
+        let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
+        put_birth_root(objects.as_ref(), db.0, &birth).await.unwrap();
+        log.create(birth.root).await.unwrap();
+        let mut writer = writer_logs.writer_on(db.0, 1, writer_log).await.unwrap();
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let table = TableRef::new("public", "bytes");
+        let key = Key { table: table.clone(), bytes: Bytes::from_static(b"seat") };
+        let row = RowAddress { table, row_key: b"seat".to_vec() };
+        let edit_op = |role: &str, edit: Edit| Op::RowDeadline(adapter::RowDeadlineEdit {
+            address: adapter::RowDeadlineAddress { key: key.clone(), role: role.into() },
+            edit,
+        });
+
+        // Batch 1 at cap (10 ms): arm keep (900 ms) and fire_above (20 ms).
+        tokio::time::advance(Duration::from_millis(10)).await;
+        let r1 = writer.writes().adapter_submit(epoch, [4; 32], Submit {
+            database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
+            anchor: None, retry_key: vec![1; 16], requested: Timestamp(10_000), guards: vec![], alternative: None,
+            ops: vec![
+                Op::Put { key: key.clone(), value: Bytes::from_static(b"standing") },
+                edit_op("keep", Edit::Set { at_micros: 900_000 }),
+                edit_op("fire_above", Edit::Set { at_micros: 20_000 }),
+            ],
+        }).await.unwrap();
+        let Some(Evidence::Applied { row_deadlines: cap_receipts, .. }) = &r1.adapter else { panic!("expected applied receipt"); };
+        let keep_id = cap_receipts[0].armed.unwrap().event_id;
+        let fire_above_id = cap_receipts[1].armed.unwrap().event_id;
+
+        // Batch 2 above cap (50 ms): cancel keep, arm armed_above (30 ms) and stale_above (800 ms), then park.
+        now.store(50_000, Ordering::SeqCst);
+        tokio::time::advance(Duration::from_millis(40)).await;
+        let r2 = writer.writes().adapter_submit(epoch, [4; 32], Submit {
+            database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
+            anchor: None, retry_key: vec![2; 16], requested: Timestamp(50_000), guards: vec![], alternative: None,
+            ops: vec![
+                edit_op("keep", Edit::Cancel { event_id: keep_id }),
+                edit_op("armed_above", Edit::Set { at_micros: 30_000 }),
+                edit_op("stale_above", Edit::Set { at_micros: 800_000 }),
+            ],
+        }).await.unwrap();
+        let Some(Evidence::Applied { row_deadlines: above_receipts, .. }) = &r2.adapter else { panic!("expected applied receipt"); };
+        let armed_above_id = above_receipts[1].armed.unwrap().event_id;
+        let cold = writer.seat_lifecycle().park_cold().await.unwrap();
+        writer.seat_lifecycle().seal_parked(cold).await.unwrap();
+        drop(writer);
+
+        // Fire both fire_above and armed_above while parked at 50 ms (> cap 10 ms).
+        let timer = |role: &str, at_micros, event_id| RowDeadlineTimer {
+            table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id,
+        };
+        runner.fire(&DueMarker::of_row_deadline(pool.clone(), db, &timer("fire_above", 20_000, fire_above_id)), 50).await.unwrap();
+        runner.fire(&DueMarker::of_row_deadline(pool.clone(), db, &timer("armed_above", 30_000, armed_above_id)), 50).await.unwrap();
+
+        let heads = HeadAccess::new(registers.clone(), logs, None, None, Cell::new(cell_id.as_str()));
+        let reader = SealedChangesReader::new(pool.clone(), storage.clone());
+        let selection = || PendingRowSelection { table: None, start: b"", end: None };
+        let pre_restore_page = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), None, 1)
+            .await.ok().expect("pre-restore pending_row_dues page 1");
+        assert!(pre_restore_page.last_restore.is_none());
+        let pre_restore_cursor = pre_restore_page.resume.expect("page 1 leaves a continuation cursor");
+
+        // Cold in-place restore back to Batch 1 at 60 ms, then reconcile external due registers (d).
+        now.store(60_000, Ordering::SeqCst);
+        tokio::time::advance(Duration::from_millis(10)).await;
+        let parked_before_restore = log.head().await.unwrap();
+        let mut restorer = storage.reader_database(db.0).await.unwrap();
+        let (restored_head, _) = restorer.forks().restore_cold(&log, r1.system_time, parked_before_restore.version).await.unwrap();
+        let restore_at = restored_head.value.recorded().0;
+        let RowDeadlineHead::Open(restored_roots) = log.read_row_deadline_head(&restored_head).await.unwrap()
+            else { panic!("expected open head after cold restore"); };
+        reconcile_restored(&registers, &pool, db, restored_roots, "test").await.unwrap();
+
+        let expected_rekeyed = restored_deadline_event_id(fire_above_id, restore_at, r1.basis.position());
+        assert_ne!(expected_rekeyed, fire_above_id);
+        let index = RowDeadlineIndex::new(registers.shared().objects(), &cell.memory, &pool, db);
+        let restored_slots = index.slots(restored_roots, &row).await.unwrap();
+        assert_eq!(restored_roots.fired, None);
+        assert_eq!(restored_slots.get("armed_above"), None);
+        assert_eq!(restored_slots.get("stale_above"), None);
+        assert_eq!(restored_slots.get("keep"), Some(Slot::Armed(Armed { at_micros: 900_000, event_id: keep_id })));
+        assert_eq!(restored_slots.get("fire_above"), Some(Slot::Armed(Armed { at_micros: 20_000, event_id: expected_rekeyed })));
+
+        // (d) Cell due registers outside the fold contain ONLY the restored armed timers (no stale_above, no old fire_above_id).
+        let mut due_ids = Vec::new();
+        for marker in registers.timers().row_deadline_markers_of(&pool, db).await.unwrap() {
+            assert_eq!(marker.kind, crate::registers::due::DueKind::RowDeadline);
+            let payload = registers.timers().marker_name(&marker).await.unwrap().expect("row deadline payload");
+            let row_timer: RowDeadlineTimer = serde_json::from_str(&payload).unwrap();
+            due_ids.push((row_timer.role, row_timer.at_micros, row_timer.event_id));
+        }
+        due_ids.sort();
+        assert_eq!(due_ids, vec![
+            ("fire_above".to_owned(), 20_000, expected_rekeyed),
+            ("keep".to_owned(), 900_000, keep_id),
+        ]);
+
+        // (c) Pre-restore pending_row_dues continuation receives Restored discontinuity.
+        let expected_mark = RestoreMark {
+            cap: r1.basis.position(), at: restore_at, cap_time_micros: Some(r1.system_time.0),
+        };
+        assert!(matches!(
+            heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(pre_restore_cursor), 4).await,
+            Err(PendingRowDuesError::Restored(mark)) if mark == expected_mark
+        ));
+
+        // Fire the restored fire_above deadline -> publishes NEW event_id and no stale FiredPending survives.
+        runner.fire(&DueMarker::of_row_deadline(pool.clone(), db, &timer("fire_above", 20_000, expected_rekeyed)), 60).await.unwrap();
+        let post_restore = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), None, 4)
+            .await.ok().expect("post-restore pending_row_dues succeeds");
+        assert_eq!(post_restore.last_restore, Some(expected_mark));
+        assert_eq!(post_restore.rows.len(), 1);
+        assert_eq!(post_restore.rows[0].role, "fire_above");
+        assert_eq!(post_restore.rows[0].slot.armed.event_id, expected_rekeyed);
+        assert_ne!(post_restore.rows[0].slot.armed.event_id, fire_above_id);
+
+        // HeadFeed (pool_watch) reports ChangeKind::Restored before the re-fired ChangeKind::RowDue.
+        let range = FeedInterval::root(db.0.as_bytes()[0]);
+        let events = feed.pages(&scope, &[range], &BTreeMap::new(), 64).await.unwrap();
+        let entries: Vec<_> = events.iter().flat_map(|page| &page.entries).collect();
+        let restored_pos = entries.iter().position(|entry| entry.kind == ChangeKind::Restored)
+            .expect("head feed records Restored discontinuity");
+        let refired_pos = entries.iter().position(|entry| {
+            entry.kind == ChangeKind::RowDue
+                && RowDueNotice::decode(&entry.detail).is_ok_and(|notice| notice.event_id == expected_rekeyed)
+        }).expect("head feed records re-fired RowDue with new event_id");
+        assert!(restored_pos < refired_pos, "Restored discontinuity precedes re-fired RowDue");
     }
 }

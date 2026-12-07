@@ -3260,3 +3260,68 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
     let reply: proto::SealedChangesReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(proto::Refusal::new(expired, RefusalEffect::NotApplied))));
 }
+
+#[tokio::test]
+async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker() {
+    struct PendingDueBackend(std::sync::Mutex<Option<Outcome<PendingRowDuesResponse>>>);
+
+    #[async_trait::async_trait]
+    impl HeadsBackend for PendingDueBackend {
+        async fn heads(&self, _: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { unreachable!() }
+        async fn serving_scope(&self, _: Bytes) -> Outcome<proto::ServingScope> { unreachable!() }
+        async fn pool_watch(&self, _: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { unreachable!() }
+        async fn pool_head_replay(&self, _: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage> { unreachable!() }
+        async fn feed_position(&self, _: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { unreachable!() }
+        async fn seals_after(&self, _: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { unreachable!() }
+        async fn pending_row_dues(&self, _: proto::PendingRowDuesRequest) -> Outcome<PendingRowDuesResponse> {
+            self.0.lock().unwrap().take().unwrap()
+        }
+    }
+
+    let request = proto::PendingRowDuesRequest {
+        database_id: database().to_wire(),
+        range: None,
+        continuation: Some(Bytes::from_static(b"opaque")),
+        limit: 4,
+    };
+    let restored_backend = PendingDueBackend(std::sync::Mutex::new(Some(Ok(PendingRowDuesResponse::Restored {
+        cap: 3,
+        at: 7,
+        cap_time_micros: Some(10_000),
+    }))));
+    let mut output = heads_exchange(
+        restored_backend,
+        schema("rtdb.adapter.v1.pending_row_dues"),
+        stream::iter([frame(request.clone(), Rows::empty())]),
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::PendingRowDuesReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.database_id, request.database_id);
+    assert_eq!(reply.outcome, Some(proto::pending_row_dues_reply::Outcome::Restored(proto::ChangesRestored {
+        cap: Some(3),
+        at: Some(7),
+        cap_time_micros: Some(10_000),
+    })));
+
+    let marker = proto::ChangesRestored { cap: Some(3), at: Some(7), cap_time_micros: Some(10_000) };
+    let page = proto::PendingRowDuesPage {
+        through: Some(proto::Cut { database_id: request.database_id.clone(), position: 7, time_micros: Some(10_000) }),
+        sealed: None,
+        terminal: false,
+        dues: Vec::new(),
+        remainder: Some(proto::pending_row_dues_page::Remainder::Complete(proto::Empty {})),
+        last_restore: Some(marker.clone()),
+    };
+    let page_backend = PendingDueBackend(std::sync::Mutex::new(Some(Ok(PendingRowDuesResponse::Page(page)))));
+    let mut output = heads_exchange(
+        page_backend,
+        schema("rtdb.adapter.v1.pending_row_dues"),
+        stream::iter([frame(proto::PendingRowDuesRequest { continuation: None, ..request }, Rows::empty())]),
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::PendingRowDuesReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    let Some(proto::pending_row_dues_reply::Outcome::Page(returned)) = reply.outcome else {
+        panic!("expected pending row dues page");
+    };
+    assert_eq!(returned.last_restore, Some(marker));
+}

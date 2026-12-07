@@ -90,6 +90,7 @@ tokio::task_local! {
     pub(crate) static PARK_CUT: (DbRef, HeadVersion, Lsn, RecordedCut);
     pub(crate) static ADOPT: AdoptedHead;
     pub(crate) static ROW_DUE: (DbRef, HeadVersion, RowDueNotice);
+    pub(crate) static RESTORE_ROW_DEADLINES: (DbRef, RowDeadlineRoots);
     static SEAL_READ_HEAD: ObservedRegister;
 }
 
@@ -1012,6 +1013,17 @@ impl RegisterStore for ScopedHeadRegisters {
                 if let Some(pending) = PendingRestore::decode(prior) {
                     let base = pending.base(&next.db).ok_or_else(malformed)?;
                     let epoch = base.version.0.checked_add(1).ok_or_else(malformed)?;
+                    let bytes = if let Some(roots) = RESTORE_ROW_DEADLINES.try_with(|(db, roots)| {
+                        (*db == next.db && matches!(next.head, Head::Cold(..))).then_some(*roots)
+                    }).ok().flatten() {
+                        let mut annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
+                        annex.row_deadlines = roots;
+                        annex.row_deadline_append = None;
+                        next.annex = annex.encode();
+                        Bytes::from(next.bytes())
+                    } else {
+                        bytes
+                    };
                     let working = encode_with_birth(epoch, cut, &bytes, birth, next.version);
                     let staged = PendingRestore { working: &working, ..pending }.encode()?;
                     return self.write_head(&next, key, staged, condition, Some(prior), None).await;

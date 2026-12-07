@@ -736,6 +736,30 @@ impl DueRegisters<'_> {
         index.value.keys().map(|item| DueMarker::from_index(pool, id, item).ok_or_else(|| invalid_key(item))).collect()
     }
 
+    /// Every `RowDeadline` marker currently armed for `db` in `pool` (each lives under `due/{pool}/by-db/{db}-{event}`).
+    pub async fn row_deadline_markers_of(&self, pool: &Pool, db: Db) -> Result<Vec<DueMarker>> {
+        component("pool", pool.as_str())?;
+        let root_prefix = format!("due/{pool}/by-db/");
+        let prefix = format!("{root_prefix}{db}-");
+        const PAGE: usize = 256;
+        let mut after = None;
+        let mut markers = Vec::new();
+        loop {
+            let keys = self.store.list(&prefix, after.as_deref(), PAGE).await?;
+            let complete = keys.len() < PAGE;
+            for key in &keys {
+                let Some(subject) = key.strip_prefix(&root_prefix) else { continue; };
+                for marker in self.markers_of(pool, subject).await? {
+                    if marker.kind == DueKind::RowDeadline {
+                        markers.push(marker);
+                    }
+                }
+            }
+            if complete { return Ok(markers); }
+            after = keys.into_iter().last();
+        }
+    }
+
     pub async fn copy_to(&self, marker: &DueMarker, pool: &Pool) -> Result<()> {
         if let Some(entry) = self.entry(marker).await? {
             self.arm_body(&DueMarker { pool: pool.clone(), ..marker.clone() }, entry.body).await?;

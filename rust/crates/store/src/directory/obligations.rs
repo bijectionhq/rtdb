@@ -76,4 +76,10 @@ pub trait ObligationSink: Send + Sync {
     {
         Box::pin(async { Err(Anomaly::unsupported("rtdb.cell/row-deadline-timer", "The pool has no row-deadline timer sink")) })
     }
+
+    fn reconcile_row_deadlines<'a>(&'a self, _database: Uuid, _armed: &'a [RowDeadlineTimer])
+        -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>
+    {
+        Box::pin(async { Ok(()) })
+    }
 }

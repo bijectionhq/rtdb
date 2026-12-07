@@ -1159,6 +1159,124 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
 }
 
 #[tokio::test]
+async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
+    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, restored_deadline_event_id};
+    use rtdb_log::deadline::{RowDeadlineHead, row::{Armed, Edit, Slot}};
+    use rtdb_store::directory::{Db, Pool, Registers, obligations::{ObligationSet, ObligationSink, RowDeadlineTimer}};
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct RecordingSink {
+        armed: Mutex<Vec<RowDeadlineTimer>>,
+        reconciled: Mutex<Vec<Vec<RowDeadlineTimer>>>,
+    }
+
+    impl ObligationSink for RecordingSink {
+        fn arm(&self, _: Uuid, _: &ObligationSet) -> futures::future::BoxFuture<'_, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, timer: &'a RowDeadlineTimer) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async move {
+                self.armed.lock().unwrap().push(timer.clone());
+                Ok(())
+            })
+        }
+
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, armed: &'a [RowDeadlineTimer]) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async move {
+                self.reconciled.lock().unwrap().push(armed.to_vec());
+                Ok(())
+            })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let registers = Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()));
+    writer.options.domain_storage = writer.options.domain_storage.clone().with_directory_registers(registers.clone());
+    let sink = Arc::new(RecordingSink::default());
+    writer.options.obligation_sink = Some(sink.clone());
+
+    let row_key = key(b"seat");
+    let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
+    let edit_op = |role: &str, edit: Edit| adapter::Op::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress { key: row_key.clone(), role: role.into() },
+        edit,
+    });
+
+    // Batch 1 (at restore cap): arm cancel_above, move_above, and fire_above.
+    cell.time.store(10_000, Ordering::SeqCst);
+    cell.logs.log().lock().unwrap().set_time(10_000);
+    let cap_submit = submission(&cell, &writer, 1, vec![], vec![
+        put_value(b"seat", b"standing"),
+        edit_op("cancel_above", Edit::Set { at_micros: 900_000 }),
+        edit_op("move_above", Edit::Set { at_micros: 800_000 }),
+        edit_op("fire_above", Edit::Set { at_micros: 20_000 }),
+    ]);
+    let r1 = submit(&mut writer, epoch, cap_submit).await;
+    let Some(Evidence::Applied { row_deadlines: cap_receipts, .. }) = &r1.adapter else { panic!("expected applied receipt"); };
+    let cancel_id = cap_receipts[0].armed.unwrap().event_id;
+    let move_id = cap_receipts[1].armed.unwrap().event_id;
+    let fire_id = cap_receipts[2].armed.unwrap().event_id;
+
+    // Batch 2 (above cap): arm armed_above, cancel cancel_above, move move_above.
+    cell.time.store(50_000, Ordering::SeqCst);
+    cell.logs.log().lock().unwrap().set_time(50_000);
+    let above_submit = submission(&cell, &writer, 2, vec![], vec![
+        edit_op("armed_above", Edit::Set { at_micros: 700_000 }),
+        edit_op("cancel_above", Edit::Cancel { event_id: cancel_id }),
+        edit_op("move_above", Edit::Move { event_id: move_id, at_micros: 950_000 }),
+    ]);
+    submit(&mut writer, epoch, above_submit).await;
+
+    // Fire fire_above above the cap (fired_at_micros = 40_000 > r1.system_time = 10_000).
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.as_str());
+    let memory = Arc::clone(&writer.options.memory);
+    let index = RowDeadlineIndex::new(registers.objects(), &memory, &pool, Db(DATABASE));
+    let before_fire = log.head().await.unwrap();
+    let RowDeadlineHead::Open(pre_fire_roots) = RowDeadlineHead::from_head(&before_fire).unwrap() else { panic!("expected open head"); };
+    let (fired_roots, _) = index.stage_fire(pre_fire_roots, row.clone(), "fire_above", fire_id, 40_000).await.unwrap().unwrap();
+    log.compare_row_deadline_roots(before_fire, fired_roots).await.unwrap();
+
+    // Restore back to Batch 1 at keeper time 60_000.
+    cell.time.store(60_000, Ordering::SeqCst);
+    cell.logs.log().lock().unwrap().set_time(60_000);
+    writer.forks().restore_to(r1.system_time, None).await.unwrap();
+
+    let restore = writer.head().meta.restores().last().unwrap().clone();
+    assert_eq!(restore.position, r1.basis.position());
+    let expected_rekeyed = restored_deadline_event_id(fire_id, restore.at, restore.position);
+    assert_ne!(expected_rekeyed, fire_id);
+
+    let RowDeadlineHead::Open(restored_roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
+        else { panic!("expected open head after restore"); };
+    // (d) No stale FiredPending survives in the fired index.
+    assert_eq!(restored_roots.fired, None);
+    let restored_slots = index.slots(restored_roots, &row).await.unwrap();
+    // (a) Armed above cap is gone.
+    assert_eq!(restored_slots.get("armed_above"), None);
+    // (b) Cancelled or moved above cap is back as it was at cap.
+    assert_eq!(restored_slots.get("cancel_above"), Some(Slot::Armed(Armed { at_micros: 900_000, event_id: cancel_id })));
+    assert_eq!(restored_slots.get("move_above"), Some(Slot::Armed(Armed { at_micros: 800_000, event_id: move_id })));
+    // (c) Fired above cap comes back armed with a NEW event id derived from the restore marker.
+    assert_eq!(restored_slots.get("fire_above"), Some(Slot::Armed(Armed { at_micros: 20_000, event_id: expected_rekeyed })));
+
+    // ObligationSink::reconcile_row_deadlines received the exact restored timers (no armed_above, no stale fire_id).
+    let reconciled = sink.reconciled.lock().unwrap();
+    assert_eq!(reconciled.len(), 1);
+    let mut timers: Vec<_> = reconciled[0].iter().map(|t| (t.role.as_str(), t.at_micros, t.event_id)).collect();
+    timers.sort();
+    assert_eq!(timers, vec![
+        ("cancel_above", 900_000, cancel_id),
+        ("fire_above", 20_000, expected_rekeyed),
+        ("move_above", 800_000, move_id),
+    ]);
+}
+
+#[tokio::test]
 async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_resets_to_zero() {
     use rtdb_fold_persisted::{
         census::Aggregate,

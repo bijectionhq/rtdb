@@ -157,7 +157,7 @@ impl HeadsBackend for BoundHeads {
         self.seal_history(request).await
     }
 
-    async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Reply<proto::PendingRowDuesPage> {
+    async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Reply<crate::protocol::PendingRowDuesResponse> {
         self.read_pending_row_dues(request).await
     }
 

@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
+use rtdb_fold_persisted::meta::{FoldMetaView as _, RestoreCoverage};
 use rtdb_fold_persisted::row_deadlines::{FiredPosition, FiredRow, RowAddress, RowDeadlineIndex};
 use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots, row::{Armed, FiredPending}}, scoped_head::HeadObservation};
 use rtdb_store::directory::registers::suspension::WriterAdmission;
-use rtdb_value::error::{Anomaly, AnomalyCategory};
+use rtdb_value::{error::{Anomaly, AnomalyCategory}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use crate::pool_watch::row_feed::row_is_visible;
+use crate::seam::RestoreMark;
 
 use super::*;
 
@@ -24,6 +26,7 @@ pub struct PendingRowDues {
     pub time_micros: Option<i64>,
     pub terminal: bool,
     pub seal: Option<WriterSeal>,
+    pub last_restore: Option<RestoreMark>,
     pub rows: Vec<FiredRow>,
     pub resume: Option<PendingRowPosition>,
 }
@@ -34,9 +37,12 @@ pub struct PendingRowSelection<'a> {
     pub end: Option<&'a [u8]>,
 }
 
+#[derive(Debug)]
 pub enum PendingRowDuesError {
     Read(SealedChangesError),
-    CursorExpired,
+    CursorExpired { last_restore: Option<RestoreMark> },
+    /// A continuation cursor predated an in-place restore recorded at `mark.at`.
+    Restored(RestoreMark),
 }
 
 impl From<Anomaly> for PendingRowDuesError {
@@ -138,6 +144,14 @@ impl HeadAccess {
         let files = read.handle.files();
         let cut = head.cut().basis.position();
         let writer_epoch = read.observed.writer_epoch;
+        let last_restore = match head.fold().meta.restore_coverage(cut) {
+            RestoreCoverage::Last(mark) => Some(RestoreMark {
+                cap: mark.position,
+                at: mark.at,
+                cap_time_micros: (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap.0),
+            }),
+            RestoreCoverage::None => None,
+        };
         let is_suspended = || async {
             Ok::<_, Anomaly>(!read.terminal && matches!(
                 self.registers.shared().suspensions().admission(&self.cell, Db(database)).await?,
@@ -146,10 +160,13 @@ impl HeadAccess {
         };
         let suspended = is_suspended().await?;
         let cursor_root = pending_cursor_root(read.roots, suspended);
-        if let Some(resume) = resume
-            && (Some(resume.root) != cursor_root || resume.cut != cut || resume.writer_epoch != writer_epoch || resume.terminal != read.terminal)
-        {
-            return Err(PendingRowDuesError::CursorExpired);
+        if let Some(resume) = resume {
+            if let Some(mark) = last_restore && mark.at > resume.cut {
+                return Err(PendingRowDuesError::Restored(mark));
+            }
+            if Some(resume.root) != cursor_root || resume.cut != cut || resume.writer_epoch != writer_epoch || resume.terminal != read.terminal {
+                return Err(PendingRowDuesError::CursorExpired { last_restore });
+            }
         }
         let memory = &reader.storage.options().memory;
         let index = RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, Db(database));
@@ -219,7 +236,7 @@ impl HeadAccess {
         if read.terminal { self.confirm_sealed_hold(reader, pool, database).await?; }
         Ok(PendingRowDues {
             writer_epoch, cut, time_micros: (cut > 0).then_some(head.cut().system_time.0),
-            terminal: read.terminal, seal, rows, resume,
+            terminal: read.terminal, seal, last_restore, rows, resume,
         })
     }
 }

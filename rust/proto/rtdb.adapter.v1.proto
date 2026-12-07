@@ -183,6 +183,17 @@ message RowDeadlineEdit {
   }
 }
 
+// A due event published for a row deadline slot.
+//
+// In-place restore semantics (rtdb-8c): row-deadline slots live in the folded
+// state and rewind with their rows. A deadline armed above the restore cap is
+// gone; one disarmed or moved above the cap returns as it was at the cap; one
+// that fired above the cap (whose RowDueEvent was already published) returns
+// armed and fires again with a NEW event_id derived from the restore marker,
+// because the earlier firing was undone with its history. Both pool_watch
+// (PoolWatchLifecycle RESTORED or PoolWatchPage.snapshot_reset) and
+// pending_row_dues (PendingRowDuesReply.restored / PendingRowDuesPage.last_restore)
+// report the discontinuity before that re-fired event so consumers can tell.
 message RowDueEvent {
   reserved 3, 7;
   reserved "at_millis", "fired_at_millis";
@@ -212,6 +223,9 @@ message PendingRowDuesReply {
   oneof outcome {
     PendingRowDuesPage page = 2;
     Refusal refusal = 3;
+    // Returned when a continuation cursor predates an in-place restore, before
+    // any re-fired dues past the restore marker.
+    ChangesRestored restored = 4;
   }
 }
 
@@ -224,6 +238,10 @@ message PendingRowDuesPage {
     bytes continuation = 5;
     Empty complete = 6;
   }
+  // Newest in-place restore folded at or below through, when the database has
+  // ever been restored. Reported on every page so consumers can detect a
+  // restore discontinuity before processing re-fired dues.
+  ChangesRestored last_restore = 7;
 }
 
 message PendingRowDuesCursor {

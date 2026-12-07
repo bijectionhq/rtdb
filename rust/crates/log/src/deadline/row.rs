@@ -54,7 +54,11 @@ pub enum Refusal {
 pub struct Slots(BTreeMap<String, Slot>);
 
 impl Slots {
+    pub fn from_entries(entries: BTreeMap<String, Slot>) -> Self { Self(entries) }
+
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    pub fn get(&self, role: &str) -> Option<Slot> { self.0.get(role).copied() }
 
     pub fn armed(&self) -> impl Iterator<Item = (&str, Armed)> {
         self.0.iter().filter_map(|(role, slot)| match slot {

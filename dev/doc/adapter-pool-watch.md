@@ -292,3 +292,10 @@ It applies erase and custody masking and supports an optional half-open key rang
 A continuation resumes after the last event on its page at the same fired index root and cut.
 A changed live cut or index root expires that continuation so the consumer can restart from the current pending view.
 A sealed database serves the frozen fired index at the terminal cut and marks the page terminal during its retention hold.
+
+Row-deadline slots live in the folded state and rewind with their rows on an in-place restore (rtdb-8c):
+a deadline armed above the restore cap is gone;
+a deadline disarmed or moved above the cap returns as it was at the cap;
+a deadline that fired above the cap (whose `RowDueEvent` was already published) returns armed and fires again with a new `event_id` derived from the restore marker, because the earlier firing was undone with its history;
+the cell's due timer registers outside the fold are reconciled to the restored fold and no stale `FiredPending` entry survives.
+Both `pool_watch` (`PoolWatchLifecycle` `RESTORED`, or `PoolWatchPage.snapshot_reset` on row-prefix streams) and `pending_row_dues` (`PendingRowDuesReply.restored` for a continuation predating the restore, and `PendingRowDuesPage.last_restore` on every post-restore page) report the restore discontinuity before any re-fired due so consumers can distinguish a re-fired deadline from an original firing.

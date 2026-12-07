@@ -260,6 +260,17 @@ pub enum ChangeResponse {
     },
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum PendingRowDuesResponse {
+    Page(proto::PendingRowDuesPage),
+    /// A continuation cursor predated an in-place restore recorded at `at` back to `cap`.
+    Restored {
+        cap: u64,
+        at: u64,
+        cap_time_micros: Option<i64>,
+    },
+}
+
 pub enum SubmitResult {
     Applied(proto::Applied),
     Validated(proto::Validated),
@@ -409,7 +420,7 @@ pub trait HeadsBackend: Send + Sync + 'static {
     }
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition>;
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage>;
-    async fn pending_row_dues(&self, _request: proto::PendingRowDuesRequest) -> Outcome<proto::PendingRowDuesPage> {
+    async fn pending_row_dues(&self, _request: proto::PendingRowDuesRequest) -> Outcome<PendingRowDuesResponse> {
         Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
     async fn sealed_changes(&self, _request: proto::SealedChangesRequest) -> Outcome<ChangeResponse> {
@@ -445,7 +456,7 @@ impl HeadsBackend for Box<dyn HeadsBackend> {
     }
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { (**self).feed_position(request).await }
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { (**self).seals_after(request).await }
-    async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Outcome<proto::PendingRowDuesPage> {
+    async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Outcome<PendingRowDuesResponse> {
         (**self).pending_row_dues(request).await
     }
     async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Outcome<ChangeResponse> { (**self).sealed_changes(request).await }
@@ -1467,7 +1478,10 @@ async fn pending_row_dues(
     validate::pending_row_dues(&request)?;
     let database_id = request.database_id.clone();
     let outcome = match backend.pending_row_dues(request).await {
-        Ok(page) => Outcome::Page(page),
+        Ok(PendingRowDuesResponse::Page(page)) => Outcome::Page(page),
+        Ok(PendingRowDuesResponse::Restored { cap, at, cap_time_micros }) => {
+            Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros })
+        }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PendingRowDues, reason, true)),
     };
     encode_frame(proto::PendingRowDuesReply { database_id, outcome: Some(outcome) }, Rows::empty(), options)

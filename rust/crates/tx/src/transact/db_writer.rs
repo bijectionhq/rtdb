@@ -401,7 +401,7 @@ pub(crate) struct Staged {
 /// takes its oid from the whole staged write, the system tables staging adds included, so such a record is staged
 /// over an estimate first and again over the oids its write gives when the estimate missed.
 pub(crate) fn stage(
-    base: &HeadState, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_batch: bool,
+    base: &HeadState, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
 ) -> Result<Staged> {
     let catalog = base.snapshot.table_catalog();
     let addressed: BTreeSet<&TableRef> = effects.iter().filter_map(|effect| match effect {
@@ -410,15 +410,15 @@ pub(crate) fn stage(
     }).collect();
     let renewed = renewed_tables(&base.meta, effects);
     if renewed.is_empty() && addressed.iter().all(|table| catalog.entry(table).is_some()) {
-        return stage_over(base, catalog, cut, commit_ts, effects, receipt, memory, adapter_batch);
+        return stage_over(base, catalog, cut, commit_ts, effects, receipt, memory, adapter_frame);
     }
     let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
     let estimate = catalog.with_renewed_oids(&renewed)?
         .with_entries_for(effects.iter().filter_map(Effect::written_table).chain(addressed.iter().copied()).cloned())?;
-    let staged = stage_over(base, &estimate, cut, commit_ts, effects, receipt.clone(), memory, adapter_batch)?;
+    let staged = stage_over(base, &estimate, cut, commit_ts, effects, receipt.clone(), memory, adapter_frame)?;
     let written = staged.write.register_tables(catalog)?;
     if oids(&estimate) == oids(&written) { return Ok(staged); }
-    let restaged = stage_over(base, &written, cut, commit_ts, effects, receipt, memory, adapter_batch)?;
+    let restaged = stage_over(base, &written, cut, commit_ts, effects, receipt, memory, adapter_frame)?;
     if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
         return Err(Anomaly::fault("rtdb.tx/unstable-oids", "Restaging a record changed the tables its write registers"));
     }
@@ -427,8 +427,9 @@ pub(crate) fn stage(
 
 #[allow(clippy::too_many_arguments)]
 fn stage_over(
-    base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_batch: bool,
+    base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
 ) -> Result<Staged> {
+    let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::meta::Addresses::new(catalog, base.snapshot.lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot.clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &*base.meta;
@@ -499,6 +500,50 @@ fn stage_over(
         }
     }
     system.write(before, &meta, cut, &mut buffer)?;
+    if let Some(frame_bytes) = adapter_frame {
+        let frame = crate::adapter::SubmitFrame::decode(frame_bytes)?;
+        if let crate::adapter::BatchOutcome::Writes { writes, row_deadlines, .. } = frame.outcome() {
+            let mut last_write = BTreeMap::new();
+            for (index, write) in writes.iter().enumerate() {
+                last_write.insert(&write.key, index);
+            }
+            let deleted: Vec<_> = writes.iter().enumerate()
+                .filter(|(index, write)| last_write.get(&write.key) == Some(index) && write.value.is_none())
+                .map(|(_, write)| &write.key)
+                .collect();
+            let table = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
+            let has_table = base.catalog.tables().any(|existing| *existing == table)
+                || base.snapshot.contains_table(&table);
+            if !row_deadlines.is_empty() || (has_table && !deleted.is_empty()) {
+                buffer.declare_table(table.clone(), rtdb_fold_persisted::row_deadlines::ROW_DEADLINE_COLUMNS.map(str::to_owned))?;
+                let valid = Interval::new(cut.system_time, Timestamp::MAX)?;
+                for edit in row_deadlines {
+                    let row = rtdb_fold_persisted::row_deadlines::RowAddress {
+                        table: edit.address.key.table.clone(),
+                        row_key: edit.address.key.bytes.to_vec(),
+                    };
+                    match edit.armed {
+                        Some(armed) => {
+                            let cells = rtdb_fold_persisted::row_deadlines::row_deadline_armed_cells(&row, &edit.address.role, armed)?;
+                            buffer.put_byte_key(table.clone(), cells, valid)?;
+                        }
+                        None => {
+                            let id = rtdb_fold_persisted::row_deadlines::row_deadline_slot_id(&row, &edit.address.role)?;
+                            buffer.delete(table.clone(), &id, valid)?;
+                        }
+                    }
+                }
+                for key in deleted {
+                    let row = rtdb_fold_persisted::row_deadlines::RowAddress {
+                        table: key.table.clone(),
+                        row_key: key.bytes.to_vec(),
+                    };
+                    let cells = rtdb_fold_persisted::row_deadlines::row_deadline_cleared_cells(&row)?;
+                    buffer.put_byte_key(table.clone(), cells, valid)?;
+                }
+            }
+        }
+    }
     if let Some(row) = receipt { row.append(cut, &mut buffer)?; }
     let renewed = renewed_tables(before, effects);
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());

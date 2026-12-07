@@ -1942,6 +1942,17 @@ rule MoveRowDeadlineIndexes {
     ensures: RowDeadlineIndexesAdopted(database, to) and RowDeadlineInvitationsTransferred(database, from, to)
 }
 
+rule RestoreRowDeadlineSlots {
+    -- Row-deadline slots live in the folded state and rewind with their rows on an in-place restore.
+    -- A deadline armed above the restore cap is gone.
+    -- A deadline disarmed or moved above the cap returns as it was at the cap.
+    -- A deadline that fired above the cap returns armed with a new event identity derived from the restore marker, because the earlier firing was undone with its history, and no stale fired entry survives.
+    -- External timer invitations outside the fold are reconciled to the restored armed slots before firing resumes.
+    -- Pool watch and pending row-due reads report the restore discontinuity before delivering any re-fired due so consumers can distinguish it from the undone firing.
+    when: DatabaseRestoredInPlace(database, cap, at)
+    ensures: RowDeadlineSlotsRewoundToCap(database, cap, at) and RowDeadlineTimersReconciled(database)
+}
+
 rule UpstreamAdvanceWakesParkedSource {
     -- Before parking, the writer registers the folded cursor against the new head version.
     -- Each shard of the versioned stream index has a ring-ranked owner that observes its upstreams while they have waiters.

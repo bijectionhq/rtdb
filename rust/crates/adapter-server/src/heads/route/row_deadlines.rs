@@ -2,11 +2,13 @@ use prost::Message;
 use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, PendingRowSelection, SealedChangesError};
 use rtdb_fold_persisted::row_deadlines::{FiredPosition, FiredRow};
 use rtdb_identity::capability::RowDueClaims;
-use rtdb_value::id::TableRef;
+use rtdb_session::feeds::ExpiredRestore;
+use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::adapter::{cursor_expired, sealed_exactly};
+use crate::protocol::PendingRowDuesResponse;
 
 use super::*;
 
@@ -41,7 +43,7 @@ impl pool_watch::PoolWatch {
 }
 
 impl BoundHeads {
-    pub(super) async fn read_pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Reply<proto::PendingRowDuesPage> {
+    pub(super) async fn read_pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Reply<PendingRowDuesResponse> {
         let database = Uuid::from_slice(&request.database_id).map_err(|_| invalid_cursor())?;
         let pool = self.sealed_changes_pool(database).await?;
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
@@ -55,15 +57,27 @@ impl BoundHeads {
         let binding = selection_binding(&request, &pool, self.heads.access.cell());
         let resume = request.continuation.as_deref().map(|bytes| decode_cursor(bytes, &binding)).transpose()?;
         let limit = if request.limit == 0 { 64 } else { request.limit as usize };
-        let page = self.heads.access.pending_row_dues(reader, &pool, database, selection, resume, limit)
-            .await.map_err(|error| match error {
-                PendingRowDuesError::CursorExpired => cursor_expired(proto::Cut {
+        let page = match self.heads.access.pending_row_dues(reader, &pool, database, selection, resume, limit).await {
+            Ok(page) => page,
+            Err(PendingRowDuesError::Restored(mark)) => {
+                if self.sealed_changes_pool(database).await? != pool { return Err(Reason::Unavailable(Empty {})); }
+                return Ok(PendingRowDuesResponse::Restored {
+                    cap: mark.cap, at: mark.at, cap_time_micros: mark.cap_time_micros,
+                });
+            }
+            Err(PendingRowDuesError::CursorExpired { last_restore }) => return Err(cursor_expired(
+                proto::Cut {
                     database_id: request.database_id.clone(), position: resume.map_or(0, |resume| resume.cut), time_micros: None,
-                }, None),
-                PendingRowDuesError::Read(SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed) =>
-                    gone(GoneCause::Ended),
-                PendingRowDuesError::Read(error) => sealed_changes::sealed_error(error),
-            })?;
+                },
+                last_restore.map(|mark| ExpiredRestore {
+                    cap: mark.cap, at: mark.at, cap_time: mark.cap_time_micros.map(Timestamp),
+                }),
+            )),
+            Err(PendingRowDuesError::Read(SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed)) => {
+                return Err(gone(GoneCause::Ended));
+            }
+            Err(PendingRowDuesError::Read(error)) => return Err(sealed_changes::sealed_error(error)),
+        };
         let through = proto::Cut { database_id: request.database_id, position: page.cut, time_micros: page.time_micros };
         let sealed = if page.cut == 0 { None } else { Some(sealed_exactly(page.seal, &through)?) };
         let mut dues = Vec::with_capacity(page.rows.len());
@@ -81,7 +95,12 @@ impl BoundHeads {
             Some(resume) => proto::pending_row_dues_page::Remainder::Continuation(encode_cursor(resume, binding)),
             None => proto::pending_row_dues_page::Remainder::Complete(Empty {}),
         };
-        Ok(proto::PendingRowDuesPage { through: Some(through), sealed, terminal: page.terminal, dues, remainder: Some(remainder) })
+        let last_restore = page.last_restore.map(|mark| proto::ChangesRestored {
+            cap: Some(mark.cap), at: Some(mark.at), cap_time_micros: mark.cap_time_micros,
+        });
+        Ok(PendingRowDuesResponse::Page(proto::PendingRowDuesPage {
+            through: Some(through), sealed, terminal: page.terminal, dues, remainder: Some(remainder), last_restore,
+        }))
     }
 }
 

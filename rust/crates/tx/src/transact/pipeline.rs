@@ -367,7 +367,7 @@ impl TransactPipeline {
         let Some((tx, cut)) = staged? else { return Ok(None); };
         let key = TxKey { namespace: tx.receipt_namespace, key: tx.receipt.key.clone() };
         let row = StoredReceipt::of(tx.receipt.clone(), &tx).row(tx.receipt_namespace)?;
-        let Staged { write, meta } = stage(&head, cut, tx.commit_ts, &tx.effects, Some(row), self.durable.memory(), tx.adapter_frame.is_some())?;
+        let Staged { write, meta } = stage(&head, cut, tx.commit_ts, &tx.effects, Some(row), self.durable.memory(), tx.adapter_frame.as_deref())?;
         let record = TransactionRecord::Tx(tx.clone()).encode()?;
         self.push_staged(position, write.clone(), meta.clone(), cut);
         self.deciding.insert(key.clone(), position);
@@ -650,7 +650,7 @@ impl TransactPipeline {
             let receipt = refused_terminal(&original.receipt, position);
             let row = StoredReceipt::of(receipt.clone(), &original).row(original.receipt_namespace)?;
             let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-            let Staged { write, meta } = stage(self.durable.head(), cut, original.commit_ts, &[], Some(row), self.durable.memory(), false)?;
+            let Staged { write, meta } = stage(self.durable.head(), cut, original.commit_ts, &[], Some(row), self.durable.memory(), None)?;
             self.staged.clear();
             self.push_staged(position, write, meta, cut);
             Vec::new()

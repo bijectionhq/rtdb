@@ -456,7 +456,7 @@ impl TransactState {
         let stored = StoredReceipt::of(receipt.clone(), tx);
         // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
         let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_namespace)?) };
-        let Staged { write, meta } = stage(&self.head, cut, tx.commit_ts, &with_store_reading(&receipt, &effects), row, &self.memory, tx.adapter_frame.is_some())?;
+        let Staged { write, meta } = stage(&self.head, cut, tx.commit_ts, &with_store_reading(&receipt, &effects), row, &self.memory, tx.adapter_frame.as_deref())?;
         let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
         self.head = HeadState {
             snapshot: self.head.snapshot.with_applied(&write)?,
@@ -694,7 +694,7 @@ pub(super) fn resolve(
         super::decide::Decision::Append { position, tx, cut } => {
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
             let row = stored.row(tx.receipt_namespace)?;
-            let Staged { write, meta } = stage(head, cut, tx.commit_ts, &with_store_reading(&tx.receipt, &tx.effects), Some(row), memory, tx.adapter_frame.is_some())?;
+            let Staged { write, meta } = stage(head, cut, tx.commit_ts, &with_store_reading(&tx.receipt, &tx.effects), Some(row), memory, tx.adapter_frame.as_deref())?;
             let record = TransactionRecord::Tx(tx);
             Ok(Resolved::Decided(PreparedAppend { position, record, meta, cut }, write))
         }

@@ -165,6 +165,10 @@ impl rtdb_store::directory::obligations::ObligationSink for TimerSink {
     fn arm_row_deadline<'a>(&'a self, database: Uuid, row: &'a rtdb_store::directory::obligations::RowDeadlineTimer) -> Fut<'a, ()> {
         Box::pin(row_deadlines::arm(&self.registers, &self.pool, Db(database), row, &self.armed_by))
     }
+
+    fn reconcile_row_deadlines<'a>(&'a self, database: Uuid, armed: &'a [rtdb_store::directory::obligations::RowDeadlineTimer]) -> Fut<'a, ()> {
+        Box::pin(row_deadlines::reconcile_timers(&self.registers, &self.pool, Db(database), armed, &self.armed_by))
+    }
 }
 
 /// The acts a fired timer sends into its pool. A node of the pool does each under the seal rules; the timer itself

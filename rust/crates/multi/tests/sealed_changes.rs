@@ -572,8 +572,11 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         database_id: Bytes::copy_from_slice(db.0.as_bytes()), range: None, continuation: None, limit: 1,
     };
     let principal = reader(&["orders"]).await;
-    let open = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap();
+    let rtdb_adapter_server::protocol::PendingRowDuesResponse::Page(open) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
+        panic!("expected pending row dues page");
+    };
     assert!(!open.terminal);
+    assert!(open.last_restore.is_none());
     assert_eq!(open.dues.len(), 1);
     let pending = &open.dues[0];
     assert_eq!(pending.event_id.as_ref(), fired_event.as_bytes());
@@ -596,7 +599,9 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Sealed(decision), retain_until: Some(retain_until),
     }).await.unwrap();
     cell.logs().log().lock().unwrap().set_time(500_000_000);
-    let frozen = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap();
+    let rtdb_adapter_server::protocol::PendingRowDuesResponse::Page(frozen) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
+        panic!("expected frozen pending row dues page");
+    };
     assert!(frozen.terminal);
     assert_eq!(frozen.through.unwrap().position, through.0);
     assert_eq!(frozen.sealed.unwrap().kind, i32::from(proto::SealKind::Exact));

@@ -116,6 +116,8 @@ impl Forks<'_> {
                 };
                 registers.publish_last_restore(&seat.log.db, &last_restore).await.map_err(log_anomaly)?;
             }
+            let seat_log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
+            self.reconcile_awake_row_deadlines(&seat_log, restore.position, restore.cap, restore.at, time).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
             if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
@@ -386,11 +388,102 @@ impl Forks<'_> {
         if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {
             return Err(invalid_restore());
         }
-        let time = self.database.fork_history().restore_cap_time(at.0).await?;
-        let cut = RecordedCut::parked(time.map(|time| time.0), recorded.marker.frame_digest);
-        let sealed = log.seal_parked(hot.version, root.park(keeper_chain)?, cut).await.map_err(write_anomaly)?;
-        self.expose_restore(log, &sealed, &recorded).await?;
+        let restored_deadlines = self.stage_restored_row_deadlines(
+            log, &base, recorded.restore.position, recorded.restore.cap, recorded.restore.at,
+        ).await?;
+        let sealed = log.scope_restored_row_deadlines(restored_deadlines, async {
+            let time = self.database.fork_history().restore_cap_time(at.0).await?;
+            let cut = RecordedCut::parked(time.map(|time| time.0), recorded.marker.frame_digest);
+            let sealed = log.seal_parked(hot.version, root.park(keeper_chain)?, cut).await.map_err(write_anomaly)?;
+            self.expose_restore(log, &sealed, &recorded).await?;
+            Ok::<_, Anomaly>(sealed)
+        }).await?;
+        let sealed = if log.scoped_heads.is_none()
+            && let Some(roots) = restored_deadlines
+        {
+            log.compare_row_deadline_roots(sealed, roots).await.map_err(write_anomaly)?
+        } else {
+            sealed
+        };
         Ok((sealed, Some(recorded)))
+    }
+
+    async fn stage_restored_row_deadlines(
+        &self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
+    ) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
+        use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, reconcile_restored_slots};
+        use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
+        use rtdb_store::directory::Pool;
+
+        let Some(registers) = self.database.options.domain_storage.directory_registers() else { return Ok(None); };
+        let RowDeadlineHead::Open(pre_roots) = log.read_row_deadline_head(base).await.map_err(log_anomaly)? else {
+            return Ok(None);
+        };
+        let head = self.database.state().transactions.head();
+        let restored_cut = rtdb_log::applied_cut::Cut {
+            basis: rtdb_value::position::WireBasis::new(self.database.options.database.into_bytes(), position),
+            system_time: cap,
+        };
+        let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
+            head, &self.database.buffers, &self.database.options.memory, restored_cut,
+        ).await?;
+        if pre_roots == RowDeadlineRoots::default() && folded.is_empty() {
+            return Ok(None);
+        }
+        let pool = Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(registers.objects(), &self.database.options.memory, &pool, Db(log.database()));
+        let pre_restore = index.all_slots(pre_roots).await?;
+        let witnessed_upper = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(log)).await?.upper;
+        let reconciled = reconcile_restored_slots(folded, &pre_restore, cap, restore_at, position, witnessed_upper);
+        let next = index.stage_rows(RowDeadlineRoots::default(), reconciled).await?;
+        Ok(Some(next))
+    }
+
+    async fn reconcile_awake_row_deadlines(
+        &self, log: &DatabaseLog, position: u64, cap: Timestamp, restore_at: u64, witnessed_upper: Timestamp,
+    ) -> Result<()> {
+        use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, armed_timers, reconcile_restored_slots};
+        use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
+        use rtdb_store::directory::Pool;
+
+        let Some(registers) = self.database.options.domain_storage.directory_registers() else { return Ok(()); };
+        let head = self.database.state().transactions.head();
+        let restored_cut = rtdb_log::applied_cut::Cut {
+            basis: rtdb_value::position::WireBasis::new(self.database.options.database.into_bytes(), position),
+            system_time: cap,
+        };
+        let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
+            head, &self.database.buffers, &self.database.options.memory, restored_cut,
+        ).await?;
+        let pool = Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(registers.objects(), &self.database.options.memory, &pool, Db(log.database()));
+        let mut observed = log.head().await.map_err(log_anomaly)?;
+        let mut reconciled_timers = Vec::new();
+        for _ in 0..8 {
+            let pre_roots = match log.read_row_deadline_head(&observed).await.map_err(log_anomaly)? {
+                RowDeadlineHead::Open(roots) => roots,
+                _ => return Ok(()),
+            };
+            if pre_roots == RowDeadlineRoots::default() && folded.is_empty() {
+                return Ok(());
+            }
+            let pre_restore = index.all_slots(pre_roots).await?;
+            let reconciled = reconcile_restored_slots(folded.clone(), &pre_restore, cap, restore_at, position, witnessed_upper);
+            reconciled_timers = armed_timers(&reconciled);
+            let next = index.stage_rows(RowDeadlineRoots::default(), reconciled).await?;
+            if next == pre_roots {
+                break;
+            }
+            match log.compare_row_deadline_roots(observed, next).await {
+                Ok(_) => break,
+                Err(logkeeper_contract::WriteError::Definite(Refusal::HeadMoved { current })) => observed = *current,
+                Err(error) => return Err(write_anomaly(error)),
+            }
+        }
+        if let Some(sink) = &self.database.options.obligation_sink {
+            sink.reconcile_row_deadlines(self.database.options.database, &reconciled_timers).await?;
+        }
+        Ok(())
     }
 
     async fn open_restore_base(&mut self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_fold_persisted::placed_roots::RootRef>> {

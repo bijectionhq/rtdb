@@ -3,15 +3,148 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::cow_page::{PageAddress, PageDigest, RootRef, Row, digest};
-use rtdb_log::deadline::{RowDeadlineRoots, row::{FiredPending, Slots}};
+use rtdb_log::deadline::{RowDeadlineRoots, row::{Armed, FiredPending, Slot, Slots}};
 use rtdb_store::{Condition, directory::{Db, Pool, RegisterObjects, obligations::RowDeadlineTimer, registers::{decode_at, encode_at}}};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::cow_tree::{self, DigestPageStore, Edit, NoSummary, PageReader};
 
 const ROW_DEADLINE_INDEX_FORMAT: u32 = 2;
+
+/// The folded system table storing per-row deadline edits and row-delete clear markers so
+/// row-deadline slots rewind with their rows on an in-place restore.
+pub fn row_deadlines_table() -> TableRef {
+    TableRef::new(rtdb_fold_core::temporal::time_map::SCHEMA, "row_deadlines")
+}
+
+pub const ROW_DEADLINE_COLUMNS: [&str; 2] = ["_id", "v"];
+pub const ROW_DEADLINE_VALUE_COLUMN: &str = "v";
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+struct FoldedSlotKey {
+    row: RowAddress,
+    role: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum FoldedRowDeadline {
+    Armed { row: RowAddress, role: String, armed: Armed },
+    Cleared(RowAddress),
+}
+
+pub fn row_deadline_slot_id(row: &RowAddress, role: &str) -> Result<EntityId> {
+    let key = encode_at(ROW_DEADLINE_INDEX_FORMAT, &FoldedSlotKey { row: row.clone(), role: role.to_owned() })?;
+    Ok(EntityId::Binary(key))
+}
+
+pub fn row_deadline_armed_cells(row: &RowAddress, role: &str, armed: Armed) -> Result<StructFields<Value>> {
+    let id = row_deadline_slot_id(row, role)?;
+    let value = encode_at(ROW_DEADLINE_INDEX_FORMAT, &FoldedRowDeadline::Armed {
+        row: row.clone(), role: role.to_owned(), armed,
+    })?;
+    Ok(StructFields::from([
+        ("_id".to_owned(), id.as_value()),
+        (ROW_DEADLINE_VALUE_COLUMN.to_owned(), Value::Binary(value)),
+    ]))
+}
+
+pub fn row_deadline_cleared_cells(row: &RowAddress) -> Result<StructFields<Value>> {
+    let id = row_deadline_slot_id(row, "")?;
+    let value = encode_at(ROW_DEADLINE_INDEX_FORMAT, &FoldedRowDeadline::Cleared(row.clone()))?;
+    Ok(StructFields::from([
+        ("_id".to_owned(), id.as_value()),
+        (ROW_DEADLINE_VALUE_COLUMN.to_owned(), Value::Binary(value)),
+    ]))
+}
+
+pub fn decode_folded_row_deadline(bytes: &[u8]) -> Result<FoldedRowDeadline> {
+    decode_at(ROW_DEADLINE_INDEX_FORMAT, bytes)
+}
+
+/// Deterministic replacement event identity derived from an in-place restore marker `(restore_at, cap_position)`.
+/// Used when a row deadline that fired above the restore cap comes back armed after the restore (rtdb-8c).
+pub fn restored_deadline_event_id(previous: Uuid, restore_at: u64, cap_position: u64) -> Uuid {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.adapter.v1/row-deadline-restored\0");
+    digest.update(previous.as_bytes());
+    digest.update(restore_at.to_be_bytes());
+    digest.update(cap_position.to_be_bytes());
+    let bytes: [u8; 32] = digest.finalize().into();
+    let mut id: [u8; 16] = bytes[..16].try_into().expect("a SHA-256 digest has sixteen bytes");
+    if id == [0; 16] || id == *previous.as_bytes() {
+        id[0] ^= 1;
+    }
+    uuid::Builder::from_custom_bytes(id).into_uuid()
+}
+
+/// Reconciles the folded row-deadline slots at `cap` against the pre-restore slot index.
+///
+/// Restore rules (rtdb-8c):
+/// - (a) A deadline armed above the cap is absent from `folded` and is dropped.
+/// - (b) A deadline disarmed or moved above the cap returns as it was at the cap.
+/// - (c) A deadline that fired above the cap (`fired_at_micros > cap`, or an elapsed deadline that may have fired
+///   before being disarmed or moved above the cap) comes back armed with a new event id derived from the restore
+///   marker `(restore_at, cap_position)`, and its stale `FiredPending` is dropped.
+/// - (d) A deadline that fired at or before the cap (`fired_at_micros <= cap`) keeps its `FiredPending`; no stale
+///   `FiredPending` from above the cap survives.
+pub fn reconcile_restored_slots(
+    folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
+    pre_restore: &BTreeMap<RowAddress, Slots>,
+    cap: Timestamp,
+    restore_at: u64,
+    cap_position: u64,
+    witnessed_upper: Timestamp,
+) -> BTreeMap<RowAddress, Slots> {
+    let mut restored = BTreeMap::new();
+    for (row, roles) in folded {
+        let pre = pre_restore.get(&row);
+        let mut next = BTreeMap::new();
+        for (role, folded_armed) in roles {
+            let slot = match pre.and_then(|slots| slots.get(&role)) {
+                Some(Slot::FiredPending(fired))
+                    if fired.armed.event_id == folded_armed.event_id && fired.fired_at_micros <= cap.0 =>
+                {
+                    Slot::FiredPending(fired)
+                }
+                Some(Slot::FiredPending(_)) => {
+                    let event_id = restored_deadline_event_id(folded_armed.event_id, restore_at, cap_position);
+                    Slot::Armed(Armed { at_micros: folded_armed.at_micros, event_id })
+                }
+                Some(Slot::Armed(current))
+                    if current.event_id == folded_armed.event_id && current.at_micros == folded_armed.at_micros =>
+                {
+                    Slot::Armed(current)
+                }
+                _ if folded_armed.at_micros <= witnessed_upper.0 => {
+                    let event_id = restored_deadline_event_id(folded_armed.event_id, restore_at, cap_position);
+                    Slot::Armed(Armed { at_micros: folded_armed.at_micros, event_id })
+                }
+                _ => Slot::Armed(folded_armed),
+            };
+            next.insert(role, slot);
+        }
+        if !next.is_empty() {
+            restored.insert(row, Slots::from_entries(next));
+        }
+    }
+    restored
+}
+
+pub fn armed_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer> {
+    let mut timers = Vec::new();
+    for (row, entry) in slots {
+        for (role, armed) in entry.armed() {
+            timers.push(RowDeadlineTimer {
+                table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(),
+                at_micros: armed.at_micros, event_id: armed.event_id,
+            });
+        }
+    }
+    timers
+}
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct RowAddress {
@@ -160,6 +293,30 @@ impl<'a> RowDeadlineIndex<'a> {
                 }
             }
             if complete { return Ok(()); }
+        }
+    }
+
+    pub async fn all_slots(&self, roots: RowDeadlineRoots) -> Result<BTreeMap<RowAddress, Slots>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeMap::new()) };
+        let mut out = BTreeMap::new();
+        let mut start = Vec::new();
+        loop {
+            const PAGE: usize = 32;
+            let mut rows = Vec::new();
+            cow_tree::visit(&self.pages, &root, start..vec![u8::MAX], &|_| true, self.memory, |row| {
+                rows.push(row);
+                Ok(rows.len() < PAGE)
+            }).await?;
+            let complete = rows.len() < PAGE;
+            start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
+            for row in rows {
+                let address: RowAddress = decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.key)?;
+                let slots: Slots = decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+                if !slots.is_empty() {
+                    out.insert(address, slots);
+                }
+            }
+            if complete { return Ok(out); }
         }
     }
 
@@ -324,5 +481,69 @@ mod tests {
         assert_eq!(decode_at::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &previous).unwrap_err().code, "rtdb.directory/format-unsupported");
         let encoded = encode_at(ROW_DEADLINE_INDEX_FORMAT + 1, &Slots::default()).unwrap();
         assert_eq!(decode_at::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &encoded).unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
+    fn reconcile_restored_slots_rewinds_armed_moved_cancelled_and_rekeys_fired_above_cap() {
+        let row_a = row(b"armed_above_cap");
+        let row_b = row(b"moved_or_cancelled");
+        let row_c = row(b"fired_above_cap");
+        let row_d = row(b"fired_before_cap");
+
+        let ev_a = Uuid::from_u128(10);
+        let ev_b_cap = Uuid::from_u128(11);
+        let ev_b_moved = Uuid::from_u128(12);
+        let ev_c = Uuid::from_u128(13);
+        let ev_d = Uuid::from_u128(14);
+
+        let mut pre_a = Slots::default();
+        pre_a.edit("late", Edit::Set { at_micros: 500_000 }, || ev_a).unwrap();
+        pre_a.fire("late", ev_a, 600_000).unwrap();
+
+        let mut pre_b = Slots::default();
+        pre_b.edit("moved", Edit::Set { at_micros: 900_000 }, || ev_b_moved).unwrap();
+
+        let mut pre_c = Slots::default();
+        pre_c.edit("expire", Edit::Set { at_micros: 20_000 }, || ev_c).unwrap();
+        pre_c.fire("expire", ev_c, 25_000).unwrap();
+
+        let mut pre_d = Slots::default();
+        pre_d.edit("early", Edit::Set { at_micros: 5_000 }, || ev_d).unwrap();
+        let fired_d = pre_d.fire("early", ev_d, 8_000).unwrap();
+
+        let pre_restore = BTreeMap::from([
+            (row_a.clone(), pre_a),
+            (row_b.clone(), pre_b),
+            (row_c.clone(), pre_c),
+            (row_d.clone(), pre_d),
+        ]);
+
+        // Folded state at cap (t = 10_000): row_a is absent; row_b has its cap slot; row_c & row_d have their cap slots.
+        let folded = BTreeMap::from([
+            (row_b.clone(), BTreeMap::from([
+                ("moved".to_owned(), Armed { at_micros: 500_000, event_id: ev_b_cap }),
+                ("cancelled".to_owned(), Armed { at_micros: 600_000, event_id: Uuid::from_u128(15) }),
+            ])),
+            (row_c.clone(), BTreeMap::from([
+                ("expire".to_owned(), Armed { at_micros: 20_000, event_id: ev_c }),
+            ])),
+            (row_d.clone(), BTreeMap::from([
+                ("early".to_owned(), Armed { at_micros: 5_000, event_id: ev_d }),
+            ])),
+        ]);
+
+        let reconciled = reconcile_restored_slots(folded, &pre_restore, Timestamp(10_000), 9, 1, Timestamp(40_000));
+        // (a) armed (and fired) above the cap is gone.
+        assert!(!reconciled.contains_key(&row_a));
+        // (b) moved or cancelled above the cap is back as it was at the cap.
+        assert_eq!(reconciled[&row_b].get("moved"), Some(Slot::Armed(Armed { at_micros: 500_000, event_id: ev_b_cap })));
+        assert_eq!(reconciled[&row_b].get("cancelled"), Some(Slot::Armed(Armed { at_micros: 600_000, event_id: Uuid::from_u128(15) })));
+        // (c) fired above the cap comes back armed with a NEW event id derived from the restore marker; no stale FiredPending.
+        let expected_c = restored_deadline_event_id(ev_c, 9, 1);
+        assert_ne!(expected_c, ev_c);
+        assert_eq!(reconciled[&row_c].get("expire"), Some(Slot::Armed(Armed { at_micros: 20_000, event_id: expected_c })));
+        assert_eq!(reconciled[&row_c].pending().count(), 0);
+        // (d) fired at or before the cap keeps its FiredPending; no stale FiredPending from above cap survives.
+        assert_eq!(reconciled[&row_d].get("early"), Some(Slot::FiredPending(fired_d)));
     }
 }

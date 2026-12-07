@@ -80,15 +80,17 @@ impl CellLifecycle {
             };
             return self.finish_restore(db, log, to, base.version, predecessor, kept, retry).await;
         }
-        if let Some(saved) = saved {
-            return recorded_receipt(saved);
+        if saved.is_some() {
+            self.reconcile_restored_row_deadlines(db).await?;
         }
+        if let Some(saved) = saved { return recorded_receipt(saved); }
         let version = loop {
             let (current, epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
             checked(&log, &current.value)?;
             if epoch > scope.writer_epoch
                 && let Some(saved) = self.storage.restore.recorded_restore(db, retry).await?
             {
+                self.reconcile_restored_row_deadlines(db).await?;
                 return recorded_receipt(saved);
             }
             let place = decide::place(&current, self.options.me);
@@ -143,9 +145,23 @@ impl CellLifecycle {
         };
         let restored = self.storage.restore.cold_restore(db, log, to, version, scope_change).await?;
         match restored {
-            Some(restored) => recorded_receipt(restored),
+            Some(restored) => {
+                self.reconcile_restored_row_deadlines(db).await?;
+                recorded_receipt(restored)
+            }
             None => Ok((Outcome::Done, kept, Some(unchanged(predecessor)))),
         }
+    }
+
+    async fn reconcile_restored_row_deadlines(&self, db: Db) -> Result<()> {
+        let log = self.db_log(db);
+        let Ok(head) = log.head().await else { return Ok(()); };
+        if let Ok(rtdb_log::deadline::RowDeadlineHead::Open(roots)) = log.read_row_deadline_head(&head).await {
+            crate::timers::row_deadlines::reconcile_restored(
+                &self.registers, self.pool(), db, roots, self.options.node.as_str(),
+            ).await?;
+        }
+        Ok(())
     }
 }
 

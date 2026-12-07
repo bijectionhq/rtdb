@@ -616,6 +616,81 @@ pub async fn rebuild_census(
     Ok(census)
 }
 
+/// Reads the folded row-deadline slots live at `cut`, applying every restore cap and lineage erasure.
+pub async fn folded_row_deadlines(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
+) -> Result<BTreeMap<crate::row_deadlines::RowAddress, BTreeMap<String, rtdb_log::deadline::row::Armed>>> {
+    use crate::meta::FoldMetaView;
+    use crate::row_deadlines::{FoldedRowDeadline, ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, row_deadlines_table};
+
+    let table = row_deadlines_table();
+    if !head.catalog.tables().any(|existing| *existing == table) && !head.snapshot.contains_table(&table) {
+        return Ok(BTreeMap::new());
+    }
+    let masks = crate::read::masks(head);
+    let head = head.with_lineage_erasures(Arc::clone(&masks));
+    let resident = head.make_resident(std::slice::from_ref(&table)).await?;
+    let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+    let mut armed: BTreeMap<(crate::row_deadlines::RowAddress, String), (Timestamp, rtdb_log::deadline::row::Armed)> = BTreeMap::new();
+    let mut cleared: BTreeMap<crate::row_deadlines::RowAddress, Timestamp> = BTreeMap::new();
+    let mut spans = vec![(0u128, u128::MAX)];
+    while let Some((lower, upper)) = spans.pop() {
+        let mut events = Vec::new();
+        let mut held = 4096_usize;
+        let mut scratch = memory.reserve(held)?;
+        let range = (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()));
+        let visited = reader.visit(&table, range, &mut |event| {
+            if !matches!(event.operation, StoredOperation::Erase) && (event.system_from > cut.system_time
+                || event.position.is_some_and(|position| u64::try_from(position.transaction.0).is_ok_and(|at| at > cut.basis.position())))
+            {
+                return Ok(());
+            }
+            held = held.saturating_add(event_bytes(&event)?);
+            grow(&mut scratch, held)?;
+            events.push(event);
+            Ok(())
+        }).await;
+        if visited.as_ref().is_err_and(|error| error.is(AnomalyKind::ResourceExhausted)) && lower < upper {
+            let middle = lower + (upper - lower) / 2;
+            spans.extend([(middle + 1, upper), (lower, middle)]);
+            continue;
+        }
+        visited?;
+        events.sort_unstable_by_key(|event| (event.iid, event.header().precedence()));
+        let mut latest_by_iid: BTreeMap<Iid, StoredEvent> = BTreeMap::new();
+        for event in events {
+            latest_by_iid.insert(event.iid, event);
+        }
+        for event in latest_by_iid.into_values() {
+            if !event.valid_time.contains(cut.system_time) { continue; }
+            let StoredOperation::Put(cells) = &event.operation else { continue; };
+            let Some(Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue; };
+            match decode_folded_row_deadline(bytes)? {
+                FoldedRowDeadline::Armed { row, role, armed: slot } => {
+                    armed.insert((row, role), (event.system_from, slot));
+                }
+                FoldedRowDeadline::Cleared(row) => {
+                    cleared.entry(row)
+                        .and_modify(|existing| *existing = (*existing).max(event.system_from))
+                        .or_insert(event.system_from);
+                }
+            }
+        }
+    }
+    let mut rows: BTreeMap<crate::row_deadlines::RowAddress, BTreeMap<String, rtdb_log::deadline::row::Armed>> = BTreeMap::new();
+    for ((row, role), (armed_at, slot)) in armed {
+        if cleared.get(&row).is_some_and(|deleted_at| *deleted_at >= armed_at) { continue; }
+        if head.catalog.retirement(&row.table).is_some() { continue; }
+        if head.meta.definition_at(&row.table, cut.system_time).is_some_and(|def| def.dropped) { continue; }
+        let row_iid = head.snapshot.iids(&row.table).of(&EntityId::Binary(row.row_key.clone()));
+        if masks.table(&row.table).and_then(|erased| erased.t_e(row_iid)).is_some_and(|t_e| t_e >= armed_at) {
+            continue;
+        }
+        rows.entry(row).or_default().insert(role, slot);
+    }
+    Ok(rows)
+}
+
 /// Rebuilds one table's inherited events at the exact cut.
 pub async fn filtered_fork_rows(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
