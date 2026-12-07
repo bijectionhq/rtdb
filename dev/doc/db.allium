@@ -12,6 +12,9 @@
 -- An RTDB history entry carries an ordered list of sections with at most one section per family.
 -- Each section carries the owner schema name, schema identity and encoded record.
 -- A register claims its families and supplies its own snapshot and restore.
+-- In the section history, a schema admission names the write schema of each family it advances.
+-- Replay and snapshot restore require the build to read each admitted schema.
+-- A build reads its write schema and the ancestors it can upgrade into its current type.
 -- Compaction job selection and the merge algorithm are compaction.allium's; the compaction message flow is here.
 --
 -- Scope: one database (e.g. "xtdb" or a secondary).

@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package rtdb.history;
+
+message SchemaAdmitted {
+  repeated Admission admissions = 1;
+}
+
+message Admission {
+  optional string family = 1;
+  optional bytes schema = 2;
+}

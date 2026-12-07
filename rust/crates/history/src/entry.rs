@@ -6,7 +6,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::proto;
 
-include!(concat!(env!("OUT_DIR"), "/schemas.rs"));
+use crate::schemas::{ENTRY_ID, ENTRY_NAME};
 
 pub type Section = Framed;
 

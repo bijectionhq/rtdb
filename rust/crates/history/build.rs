@@ -1,26 +1,50 @@
-use std::{env, fs, path::PathBuf};
+use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
 
 use prost::Message;
+use prost_types::{FileDescriptorProto, FileDescriptorSet};
 use sha2::{Digest, Sha256};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut config = prost_build::Config::new();
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     println!("cargo:rerun-if-changed=proto");
-    let descriptors = config.load_fds(&["proto/entry.proto"], &["proto"])?;
-    let file = descriptors.file.iter().find(|file| file.name() == "entry.proto").ok_or("entry.proto is absent")?;
-    let entry = file.message_type.iter().find(|message| message.name() == "Entry").ok_or("Entry is absent")?;
-    let name = format!("{}.{}", file.package(), entry.name());
-    let mut canonical = descriptors.clone();
-    for file in &mut canonical.file {
-        file.source_code_info = None;
+    let families = [
+        ("ENTRY", "entry.proto", "Entry"),
+        ("ADMISSION", "admission.proto", "SchemaAdmitted"),
+    ];
+    let paths = families.map(|(_, file, _)| PathBuf::from("proto").join(file));
+    let descriptors = config.load_fds(&paths, &["proto"])?;
+    let mut schemas = String::new();
+    for (symbol, path, message) in families {
+        let mut files = BTreeMap::new();
+        include_dependencies(&descriptors, path, &mut files)?;
+        let file = &files[path];
+        let message = file.message_type.iter().find(|ty| ty.name() == message).ok_or("family message is absent")?;
+        let name = format!("{}.{}", file.package(), message.name());
+        let canonical = FileDescriptorSet { file: files.into_values().collect() };
+        let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
+        writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
+        writeln!(schemas, "pub const {symbol}_ID: rtdb_format::schema::SchemaId = rtdb_format::schema::SchemaId({id:?});")?;
     }
-    canonical.file.sort_by(|left, right| left.name.cmp(&right.name));
-    let id = Sha256::digest(canonical.encode_to_vec());
-    fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?).join("schemas.rs"),
-        format!("const ENTRY_NAME: &str = {name:?};\nconst ENTRY_ID: rtdb_format::schema::SchemaId = rtdb_format::schema::SchemaId({id:?});\n", id = id.as_slice()),
-    )?;
+    fs::write(PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?).join("schemas.rs"), schemas)?;
     config.compile_fds(descriptors)?;
+    Ok(())
+}
+
+fn include_dependencies<'a>(
+    descriptors: &'a FileDescriptorSet,
+    path: &'a str,
+    files: &mut BTreeMap<&'a str, FileDescriptorProto>,
+) -> Result<(), &'static str> {
+    if files.contains_key(path) {
+        return Ok(());
+    }
+    let file = descriptors.file.iter().find(|file| file.name() == path).ok_or("family descriptor is absent")?;
+    let mut canonical = file.clone();
+    canonical.source_code_info = None;
+    files.insert(path, canonical);
+    for dependency in &file.dependency {
+        include_dependencies(descriptors, dependency, files)?;
+    }
     Ok(())
 }

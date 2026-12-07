@@ -1,0 +1,212 @@
+use std::collections::{BTreeMap, HashSet, btree_map::Entry as MapEntry};
+
+use prost::Message;
+use rtdb_format::schema::{Framed, Schema, SchemaId, behind_schema};
+use rtdb_value::error::{Anomaly, Result};
+
+use crate::{Register, Section, proto};
+
+use crate::schemas::{ADMISSION_ID, ADMISSION_NAME};
+
+#[derive(Clone, Debug, Default)]
+pub struct SchemaInventory {
+    families: BTreeMap<&'static str, FamilySchemas>,
+}
+
+#[derive(Clone, Debug)]
+struct FamilySchemas {
+    write: SchemaId,
+    ancestors: HashSet<SchemaId>,
+}
+
+impl SchemaInventory {
+    pub fn add<S: Schema>(&mut self) -> Result<()> {
+        let MapEntry::Vacant(slot) = self.families.entry(S::NAME) else {
+            return Err(Anomaly::incorrect("rtdb.history/duplicate-claim", format!("Two schemas claim {}", S::NAME)));
+        };
+        let ancestors = S::ANCESTORS.iter().map(|ancestor| ancestor.id).collect::<HashSet<_>>();
+        if ancestors.len() != S::ANCESTORS.len() || ancestors.contains(&S::ID) {
+            return Err(invalid(format!("Duplicate schema identity in the lineage of {}", S::NAME)));
+        }
+        slot.insert(FamilySchemas { write: S::ID, ancestors });
+        Ok(())
+    }
+
+    pub fn reads(&self, family: &str, id: SchemaId) -> bool {
+        self.families.get(family).is_some_and(|schemas| schemas.write == id || schemas.ancestors.contains(&id))
+    }
+
+    pub fn write_schemas(&self) -> impl Iterator<Item = (&'static str, SchemaId)> + '_ {
+        self.families.iter().map(|(&family, schemas)| (family, schemas.write))
+    }
+
+    fn require_reads(&self, admission: &SchemaAdmitted) -> Result<()> {
+        for (family, schema) in admission.schemas() {
+            if !self.reads(family, schema) {
+                return Err(behind_schema(family, schema));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SchemaAdmitted(BTreeMap<String, SchemaId>);
+
+impl SchemaAdmitted {
+    pub fn schemas(&self) -> impl Iterator<Item = (&str, SchemaId)> {
+        self.0.iter().map(|(family, &id)| (family.as_str(), id))
+    }
+}
+
+impl Schema for SchemaAdmitted {
+    const NAME: &'static str = ADMISSION_NAME;
+    const ID: SchemaId = ADMISSION_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::SchemaAdmitted {
+            admissions: self.schemas().map(|(family, id)| proto::Admission {
+                family: Some(family.into()),
+                schema: Some(id.0.to_vec()),
+            }).collect(),
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::SchemaAdmitted::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::SchemaAdmitted> for SchemaAdmitted {
+    type Error = Anomaly;
+
+    fn try_from(record: proto::SchemaAdmitted) -> Result<Self> {
+        let mut admissions = BTreeMap::new();
+        for admission in record.admissions {
+            let family = admission.family.filter(|family| !family.is_empty()).ok_or_else(|| invalid("Admission family is absent"))?;
+            let schema = admission.schema.and_then(|schema| schema.try_into().ok()).map(SchemaId)
+                .ok_or_else(|| invalid("Admitted schema must contain 32 bytes"))?;
+            let MapEntry::Vacant(slot) = admissions.entry(family) else {
+                return Err(invalid("The same family is admitted twice"));
+            };
+            slot.insert(schema);
+        }
+        Ok(Self(admissions))
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AdmittedSchemas(SchemaAdmitted);
+
+impl AdmittedSchemas {
+    pub fn schemas(&self) -> impl Iterator<Item = (&str, SchemaId)> {
+        self.0.schemas()
+    }
+
+    pub fn admissions(&self, candidate: &SchemaInventory) -> Result<Option<SchemaAdmitted>> {
+        candidate.require_reads(&self.0)?;
+        let schemas: BTreeMap<_, _> = candidate.write_schemas().filter(|(family, schema)| {
+            self.0.0.get(*family) != Some(schema)
+        }).map(|(family, schema)| (family.into(), schema)).collect();
+        Ok((!schemas.is_empty()).then_some(SchemaAdmitted(schemas)))
+    }
+
+    pub fn apply(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self> {
+        inventory.require_reads(&admission)?;
+        let mut admitted = self.clone();
+        admitted.0.0.extend(admission.0);
+        Ok(admitted)
+    }
+}
+
+impl Register<SchemaInventory> for AdmittedSchemas {
+    const FAMILIES: &'static [&'static str] = &[SchemaAdmitted::NAME];
+    const SNAPSHOT: &'static str = SchemaAdmitted::NAME;
+
+    fn fold(&self, section: &Section, inventory: &SchemaInventory) -> Result<Self> {
+        self.apply(section.decode()?, inventory)
+    }
+
+    fn snapshot(&self) -> Result<Section> {
+        Ok(Framed::encode(&self.0)?.into_untyped())
+    }
+
+    fn restore(snapshot: &Section, inventory: &SchemaInventory) -> Result<Self> {
+        let admitted = snapshot.decode()?;
+        inventory.require_reads(&admitted)?;
+        Ok(Self(admitted))
+    }
+}
+
+fn invalid(message: impl Into<String>) -> Anomaly {
+    Anomaly::incorrect("rtdb.history/invalid-admission", message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_format::schema::Ancestor;
+    use crate::{Entry, RegisterSet};
+
+    struct Current;
+    struct Earlier;
+
+    impl Schema for Current {
+        const NAME: &'static str = Earlier::NAME;
+        const ID: SchemaId = SchemaId([2; 32]);
+        const ANCESTORS: &'static [Ancestor<Self>] = &[
+            Ancestor { id: Earlier::ID, decode_and_upgrade: |bytes| Earlier::try_decode(bytes).map(|_| Current) },
+        ];
+
+        fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
+        fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
+    }
+
+    impl Schema for Earlier {
+        const NAME: &'static str = "rtdb.test.Record";
+        const ID: SchemaId = SchemaId([1; 32]);
+
+        fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
+        fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
+    }
+
+    #[test]
+    fn candidate_admits_its_write_schema_and_older_member_cannot_fold_or_restore_it() {
+        let mut old = SchemaInventory::default();
+        old.add::<Earlier>().unwrap();
+        let mut new = SchemaInventory::default();
+        new.add::<Current>().unwrap();
+        let empty = AdmittedSchemas::default();
+        let first = empty.admissions(&old).unwrap().unwrap();
+        let previous = empty.apply(first, &new).unwrap();
+        let next = previous.admissions(&new).unwrap().unwrap();
+        let frame = Framed::encode(&next).unwrap().into_untyped();
+        assert_eq!(previous.fold(&frame, &old).unwrap_err().code, "rtdb.history/behind-schema");
+        let advanced = previous.fold(&frame, &new).unwrap();
+        assert_eq!(advanced.schemas().collect::<Vec<_>>(), vec![(Current::NAME, Current::ID)]);
+        assert!(advanced.admissions(&new).unwrap().is_none());
+        assert_eq!(advanced.admissions(&old).unwrap_err().code, "rtdb.history/behind-schema");
+        let snapshot = advanced.snapshot().unwrap();
+        assert_eq!(AdmittedSchemas::restore(&snapshot, &new).unwrap(), advanced);
+        assert_eq!(AdmittedSchemas::restore(&snapshot, &old).unwrap_err().code, "rtdb.history/behind-schema");
+    }
+
+    #[test]
+    fn the_host_tuple_routes_admissions_and_refuses_duplicate_claims() {
+        let mut inventory = SchemaInventory::default();
+        inventory.add::<Current>().unwrap();
+        let initial = AdmittedSchemas::default();
+        let record = initial.admissions(&inventory).unwrap().unwrap();
+        let section = Framed::encode(&record).unwrap().into_untyped();
+        let folded = (initial,).fold(&section, &inventory).unwrap().unwrap();
+        let snapshots = Entry::new(folded.snapshots().unwrap()).unwrap();
+        assert_eq!(<(AdmittedSchemas,)>::restore(&snapshots, &inventory).unwrap(), folded);
+        assert_eq!(<(AdmittedSchemas, AdmittedSchemas)>::families().unwrap_err().code, "rtdb.history/duplicate-claim");
+    }
+
+    #[test]
+    fn admission_decoder_refuses_a_missing_identity() {
+        let invalid = proto::SchemaAdmitted { admissions: vec![proto::Admission { family: Some("rtdb.test.Record".into()), schema: None }] };
+        assert_eq!(SchemaAdmitted::try_decode(&invalid.encode_to_vec()).unwrap_err().code, "rtdb.history/invalid-admission");
+    }
+}
