@@ -21,7 +21,7 @@ use rtdb_cell::records::SurvivingCut;
 use rtdb_cell::records::NameRecord;
 #[cfg(test)]
 use rtdb_cell::records::HistoryPolicy;
-use rtdb_store::directory::registers::suspension::WriterAdmission;
+use rtdb_cell::records::WriterAdmission;
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, DurablePoint, FenceCertificate,
     FetchedRoot, Fresh, Head, HeadVersion, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Member, Next, NodeId as LogNode,

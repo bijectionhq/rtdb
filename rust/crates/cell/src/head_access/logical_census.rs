@@ -1,7 +1,7 @@
 use rtdb_fold_persisted::{census::Aggregate, placed_roots::{ColdImage, ColdRoot}};
 use rtdb_format::census::CensusRegister;
 use rtdb_log::scoped_head::HeadObservation;
-pub use rtdb_store::directory::registers::suspension::HeldSuspension;
+pub use crate::records::HeldSuspension;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_value::timestamp::Timestamp;
 
@@ -47,7 +47,7 @@ impl HeadAccess {
         let version = observed.head.version.0;
         if version != expected { return self.changed_census_head(&pool, db, observed, inventory).await; }
         if let Some(error) = ended_or_moved(&observed.head.value) { return Err(error); }
-        let suspensions = self.registers.shared().suspensions();
+        let suspensions = self.registers.control_records();
         let retired = || async {
             Ok::<_, Anomaly>(suspensions.suspension(&self.cell, db).await?
                 .is_some_and(|record| version <= record.value.retired_through()))
@@ -95,7 +95,7 @@ impl HeadAccess {
     async fn changed_census_head(
         &self, pool: &rtdb_log::PoolLog, db: Db, mut observed: HeadObservation, inventory: Option<&FootprintInventory>,
     ) -> Result<Census> {
-        let suspensions = self.registers.shared().suspensions();
+        let suspensions = self.registers.control_records();
         for _ in 0..3 {
             if let Some(error) = ended_or_moved(&observed.head.value) { return Err(error); }
             let version = observed.head.version.0;

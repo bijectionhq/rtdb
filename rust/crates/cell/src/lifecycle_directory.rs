@@ -6,12 +6,11 @@ pub mod serve;
 pub use rtdb_store::directory::{Cell, Db, Pool};
 use crate::records::{DropOrigin, DropRecord, ForkDisposition, ForkName, ForkSource, NamedRecord, Provisioned, TenantAccess};
 use crate::lifecycle_retries::{ForkReceipt, LifecycleRetries, RetryId, RetryRecord};
-pub use rtdb_store::directory::registers::suspension::ScopeRef;
+pub use crate::records::ScopeRef;
 pub use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource};
 
 use crate::registers::Registers;
-use crate::records::{HistoryPolicy, NameRecord};
-use rtdb_store::directory::registers::suspension::{Suspension, SuspensionRecord};
+use crate::records::{HistoryPolicy, NameRecord, Suspension, SuspensionRecord};
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_effects::WallClock};
 
 use crate::control::{Acts, RETRY_FOR, name_database};
@@ -250,7 +249,7 @@ impl CellLifecycle {
     }
 
     async fn read_suspension(&self, db: Db, writer_epoch: u64) -> Result<SuspensionState> {
-        let record = self.registers.shared().suspensions().suspension(&self.cell, db).await?.map(|record| record.value);
+        let record = self.registers.control_records().suspension(&self.cell, db).await?.map(|record| record.value);
         let reference = ScopeRef { database_id: db, writer_epoch };
         Ok(match record {
             Some(SuspensionRecord::Suspended { suspension, .. }) if suspension.scope == reference => SuspensionState::Suspended(suspension),

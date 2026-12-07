@@ -1,5 +1,5 @@
 use rtdb_store::directory::Db;
-use rtdb_store::directory::registers::suspension::{ScopeRef, WriterAdmission};
+use crate::{ScopeRef, WriterAdmission};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_value::error::{GONE, SUSPENDED, WRITER_EPOCH_STALE};
 
@@ -84,7 +84,7 @@ fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_u
         assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
 
         writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
-            scope: rtdb_store::directory::registers::suspension::ScopeRef {
+            scope: ScopeRef {
                 database_id: rtdb_store::directory::Db(DATABASE),
                 writer_epoch: epoch.0,
             },

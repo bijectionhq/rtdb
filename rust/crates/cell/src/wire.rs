@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use rtdb_store::directory::registers::suspension::{HeldSuspension, Resume, ScopeRef, Suspension};
+use crate::records::{HeldSuspension, Resume, ScopeRef, Suspension};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
 use rtdb_store::directory::{Cell, Db, Millis, Pool};
 use crate::records::{DropOrigin, ForkDiscard, SurvivingCut};

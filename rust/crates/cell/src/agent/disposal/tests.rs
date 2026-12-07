@@ -4,7 +4,7 @@ use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegister
 use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_store::{Condition, ObjectStore};
 use crate::records::{ForkDisposition, ForkName, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
-use rtdb_store::directory::registers::{suspension::SuspensionRegisters, terminal::TerminalRegisters};
+use rtdb_store::directory::registers::terminal::TerminalRegisters;
 use rtdb_testkit::{log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DomainStorage, WriterHandle};
@@ -66,8 +66,12 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     registers.control_records().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
     registers.control_records().record_quarantine(&cell, db, &quarantine).await.unwrap();
     registers.control_records().record_quarantine(&cell, neighbour, &quarantine).await.unwrap();
-    for key in [SuspensionRegisters::suspension_key(&cell, db), TerminalRegisters::terminal_seal_key(&cell, db), TerminalRegisters::terminal_key(&cell, db)] {
-        objects.put_if(&key.unwrap(), vec![1_u8], Condition::Absent).await.unwrap();
+    for key in [
+        registers.control_records().suspension_key(&cell, db).unwrap().into_string(),
+        TerminalRegisters::terminal_seal_key(&cell, db).unwrap(),
+        TerminalRegisters::terminal_key(&cell, db).unwrap(),
+    ] {
+        objects.put_if(&key, vec![1_u8], Condition::Absent).await.unwrap();
     }
     for location in [&former, &pool] {
         registers.index_name(&cell, db, location, name).await.unwrap();

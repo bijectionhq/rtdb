@@ -3,7 +3,7 @@ use rtdb_format::log_record::restore::RestoreScopeChange;
 use rtdb_writer::RecordedRestore;
 use sha2::{Digest, Sha256};
 use rtdb_store::directory::{Cell, Db, Pool};
-use rtdb_store::directory::registers::suspension::ScopeRef;
+use crate::records::ScopeRef;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_value::error::{Anomaly, Result};
 

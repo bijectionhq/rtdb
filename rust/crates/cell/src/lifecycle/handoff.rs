@@ -1,5 +1,5 @@
 use rtdb_store::directory::Db;
-use rtdb_store::directory::registers::suspension::WriterAdmission;
+use crate::records::WriterAdmission;
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Versioned};
 use rtdb_log::{log_error, write_error};
 use rtdb_value::error::Result;

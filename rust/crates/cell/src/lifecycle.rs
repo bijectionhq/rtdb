@@ -25,7 +25,7 @@ use crate::registers::Registers;
 use rtdb_store::PutOutcome;
 use crate::registers::due::{DueKind, DueMarker};
 use crate::records::{ParkedSeal, SurvivingCut};
-use rtdb_store::directory::registers::suspension::{ScopeRef, SuspensionRecord, WriterAdmission};
+use crate::records::{ScopeRef, SuspensionRecord, WriterAdmission};
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_log::writer_seal::WriterSeal;
@@ -500,7 +500,7 @@ impl CellLifecycle {
     /// What a writer of `db` sealed now admits: read before every seal to `Hot{me}`, so a database suspended before the
     /// seal is installed with a writer that commits nothing but an erase, however its writer changed since.
     async fn admission(&self, db: Db) -> Result<WriterAdmission> {
-        self.registers.shared().suspensions().admission(&self.options.cell, db).await
+        self.registers.control_records().suspension_admission(&self.options.cell, db).await
     }
 
     /// Re-arms every obligation `writer`'s fold holds, then records it as this node's writer of `db` at `version`. A
@@ -652,7 +652,7 @@ impl CellLifecycle {
     async fn record_reading(&self, db: Db, reading: &SegmentReading) -> Result<Reading> {
         let moved = || Anomaly::new(AnomalyCategory::Unavailable, SUSPENSION_UNREAD,
             format!("{db}: its suspension register moved under a reading; retry"));
-        let suspensions = self.registers.shared().suspensions();
+        let suspensions = self.registers.control_records();
         let current = suspensions.suspension(&self.options.cell, db).await?.ok_or_else(moved)?;
         let SuspensionRecord::Suspended { verified_through, non_erase_at, .. } = &current.value else {
             return Err(moved());

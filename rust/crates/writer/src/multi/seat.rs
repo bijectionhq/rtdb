@@ -256,11 +256,11 @@ impl SeatLifecycle<'_> {
         self.database.seat.grant = grant;
         self.database.seat.admission.suspension = match grant {
             super::SeatGrant::Serving { retired_through, .. } => {
-                rtdb_store::directory::registers::suspension::WriterAdmission::Serving { retired_through }
+                super::grant::WriterAdmission::Serving { retired_through }
             }
             super::SeatGrant::ErasureOnly { retired_through, .. } => {
-                rtdb_store::directory::registers::suspension::WriterAdmission::Suspended {
-                    scope: rtdb_store::directory::registers::suspension::ScopeRef {
+                super::grant::WriterAdmission::Suspended {
+                    scope: super::grant::ScopeRef {
                         database_id: rtdb_store::directory::Db(self.database.options.database),
                         writer_epoch: head_version,
                     },
@@ -299,8 +299,8 @@ impl SeatLifecycle<'_> {
         let next = self.database.seat.grant.narrow(narrowing);
         self.database.seat.grant = next;
         let epoch = self.database.seat.epoch.map_or(0, |a| a.epoch.0);
-        self.database.seat.admission.suspension = rtdb_store::directory::registers::suspension::WriterAdmission::Suspended {
-            scope: rtdb_store::directory::registers::suspension::ScopeRef {
+        self.database.seat.admission.suspension = super::grant::WriterAdmission::Suspended {
+            scope: super::grant::ScopeRef {
                 database_id: rtdb_store::directory::Db(self.database.options.database),
                 writer_epoch: epoch,
             },

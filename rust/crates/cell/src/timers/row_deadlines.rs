@@ -78,7 +78,7 @@ pub(super) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
             Head::End { .. } => return Ok(true),
             Head::Cold(_) | Head::Hot { .. } => {}
         }
-        registers.shared().suspensions().admission(&Cell::new(log.db.cell.as_str()), db).await?
+        registers.control_records().suspension_admission(&Cell::new(log.db.cell.as_str()), db).await?
             .require_unsuspended(&log.db)?;
         let roots = match RowDeadlineHead::from_head(&observed) {
             Ok(RowDeadlineHead::Open(roots)) => roots,
@@ -411,7 +411,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
-        use rtdb_store::directory::registers::suspension::{ScopeRef, Suspension, SuspensionRecord};
+        use crate::records::{ScopeRef, Suspension, SuspensionRecord};
         use rtdb_store::directory::registers::terminal::TerminalCut;
 
         let objects = Arc::new(MemoryStore::default());
@@ -457,7 +457,7 @@ mod tests {
             non_erase_at: None,
             retired_through: 0,
         };
-        registers.shared().suspensions().put_suspension(&cell, db, None, &suspended).await.unwrap();
+        registers.control_records().put_suspension(&cell, db, None, &suspended).await.unwrap();
 
         let refused = fire(&registers, &logs, &marker).await.unwrap_err();
         assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
@@ -571,7 +571,7 @@ mod tests {
         let suspended = SuspensionRecord::Suspending {
             scope: suspension.scope, retry_key: suspension.retry_key.clone(), retired_through: 0,
         }.suspended(suspension.clone()).unwrap();
-        registers.shared().suspensions().put_suspension(&cell_name, db, None, &suspended).await.unwrap();
+        registers.control_records().put_suspension(&cell_name, db, None, &suspended).await.unwrap();
 
         let due_marker = DueMarker::of_row_deadline(pool.clone(), db, &due_during);
         monotonic.sleep(Duration::from_millis(50)).await;
@@ -609,11 +609,11 @@ mod tests {
         assert!(page_two.resume.is_none());
         assert_eq!(log.head().await.unwrap(), suspended_head);
 
-        let current = registers.shared().suspensions().suspension(&cell_name, db).await.unwrap().unwrap();
+        let current = registers.control_records().suspension(&cell_name, db).await.unwrap().unwrap();
         let resumed = current.value.resuming(Resume {
             suspension, retry_key: vec![8; 16], resumed: TerminalCut { position: suspended_head.value.recorded().0, time_micros: Some(100) }, sealed: None,
         }, suspended_head.version.0).unwrap().resumed(suspended_head.version.0 + 1).unwrap();
-        registers.shared().suspensions().put_suspension(&cell_name, db, Some(&current.tag), &resumed).await.unwrap();
+        registers.control_records().put_suspension(&cell_name, db, Some(&current.tag), &resumed).await.unwrap();
 
         let fire_at = rescheduled.at + 50;
         monotonic.sleep(Duration::from_millis(fire_at as u64)).await;

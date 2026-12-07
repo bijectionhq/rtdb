@@ -771,7 +771,8 @@ mod writer_scope {
     use rtdb_session::serving::Attachment;
     use rtdb_store::PutOutcome;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_store::directory::{Cell, Db, registers::{suspension::{Resume, ScopeRef, Suspension, SuspensionRecord}, terminal::TerminalCut}};
+    use rtdb_cell::records::{Resume, ScopeRef, Suspension, SuspensionRecord};
+    use rtdb_store::directory::{Cell, Db, registers::terminal::TerminalCut};
     use rtdb_cell::registers::{Registers};
     use rtdb_testkit::placed::TestCell;
     use rtdb_value::timestamp::Timestamp;
@@ -947,7 +948,7 @@ mod writer_scope {
             resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },
             successor_epoch, retired_through: epoch,
         };
-        assert!(matches!(registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
+        assert!(matches!(registers.control_records().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
         writer.maintenance().admit_writes(SuspensionRecord::admission(Some(&resumed))).await.unwrap();
         delay.release.notify_one();
         let reply = read_outcome(pending.await.unwrap());
@@ -989,7 +990,7 @@ mod writer_scope {
                 resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },
                 successor_epoch, retired_through: epoch,
             };
-            assert!(matches!(registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
+            assert!(matches!(registers.control_records().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
             writer.maintenance().admit_writes(SuspensionRecord::admission(Some(&resumed))).await.unwrap();
             delay.release.notify_one();
             let reply = read_outcome(pending.await.unwrap());
@@ -1046,7 +1047,7 @@ mod writer_scope {
         let suspending = SuspensionRecord::Suspending {
             scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16], retired_through: 0,
         };
-        assert!(matches!(registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &suspending).await.unwrap(), PutOutcome::Applied(_)));
+        assert!(matches!(registers.control_records().put_suspension(&Cell::new("cell"), db, None, &suspending).await.unwrap(), PutOutcome::Applied(_)));
         writer.maintenance().admit_writes(SuspensionRecord::admission(Some(&suspending))).await.unwrap();
         delay.release.notify_one();
         let reply = read_outcome(pending.await.unwrap());
@@ -1233,7 +1234,7 @@ mod erase {
     #[tokio::test]
     async fn while_suspended_a_call_naming_the_writer_epoch_is_suspended_and_an_erase_under_the_erase_authority_is_recorded() {
         use rtdb_store::directory::Db;
-        use rtdb_store::directory::registers::suspension::{ScopeRef, WriterAdmission};
+        use rtdb_writer::{ScopeRef, WriterAdmission};
         use rtdb_store::directory::registers::terminal::TerminalCut;
 
         let running = Running::start_with_options(

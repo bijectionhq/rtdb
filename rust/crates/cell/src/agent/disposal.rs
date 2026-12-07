@@ -96,7 +96,7 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     registers.control_records().forget_parked_seal(cell, db).await?;
     registers.control_records().forget_census_fence(cell, db).await?;
     rtdb_fold_persisted::ledger::masking_mark::MaskingMarkRegisters::new(shared.objects()).forget(domain.as_str(), db).await?;
-    shared.suspensions().forget(cell, db).await?;
+    registers.control_records().forget_suspension(cell, db).await?;
     registers.control_records().forget_quarantine(cell, db).await?;
     shared.terminals().forget_seal(cell, db).await?;
     let timers = registers.timers();
@@ -184,7 +184,7 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     use crate::registers::due::DueMarker;
     use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
     use crate::records::{ParkedSeal, QuarantineRecord, QuarantineStatus};
-    use rtdb_store::directory::registers::{suspension::SuspensionRegisters, terminal::TerminalRegisters};
+    use rtdb_store::directory::registers::terminal::TerminalRegisters;
     use rtdb_testkit::memory_store::MemoryStore;
 
     let registers = Registers::new(Arc::new(MemoryStore::default()));
@@ -196,13 +196,12 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     let token = uuid::Uuid::from_u128(3);
     let parks = registers.control_records();
     let marks = MaskingMarkRegisters::new(registers.shared().objects());
-    let suspensions = registers.shared().suspensions();
     let objects = registers.shared().objects();
     for db in [db, other] {
         parks.keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] })
             .await.unwrap().applied().unwrap();
         marks.advance_masking_mark(domain.as_str(), db, MaskingMark { erase: Some(1) }).await.unwrap();
-        objects.put_if(&SuspensionRegisters::suspension_key(&cell, db).unwrap(), Vec::new(), rtdb_store::Condition::Absent).await.unwrap();
+        objects.put_if(parks.suspension_key(&cell, db).unwrap().as_str(), Vec::new(), rtdb_store::Condition::Absent).await.unwrap();
         objects.put_if(&TerminalRegisters::terminal_seal_key(&cell, db).unwrap(), Vec::new(), rtdb_store::Condition::Absent).await.unwrap();
         parks.record_quarantine(&cell, db, &QuarantineRecord {
             genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending,
@@ -221,12 +220,12 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     assert!(parks.parked_seal(&cell, other).await.unwrap().is_some());
     assert!(marks.masking_mark(domain.as_str(), db).await.unwrap().is_none());
     assert!(marks.masking_mark(domain.as_str(), other).await.unwrap().is_some());
-    assert!(suspensions.suspension(&cell, db).await.unwrap().is_none());
+    assert!(parks.suspension(&cell, db).await.unwrap().is_none());
     assert!(parks.quarantine(&cell, db).await.unwrap().is_none());
     assert!(parks.quarantine(&cell, other).await.unwrap().is_some());
     for (db, retained) in [(db, false), (other, true)] {
-        for key in [SuspensionRegisters::suspension_key(&cell, db), TerminalRegisters::terminal_seal_key(&cell, db)] {
-            assert_eq!(objects.get_tagged(&key.unwrap()).await.unwrap().is_some(), retained);
+        for key in [parks.suspension_key(&cell, db).unwrap().into_string(), TerminalRegisters::terminal_seal_key(&cell, db).unwrap()] {
+            assert_eq!(objects.get_tagged(&key).await.unwrap().is_some(), retained);
         }
     }
     let timers = registers.timers();

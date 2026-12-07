@@ -118,7 +118,7 @@ pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {
 pub async fn require_scope(
     registers: &Registers, cell: &Cell, pool: &PoolLog, db: Db, observed: &HeadObservation, asked_epoch: u64,
 ) -> Result<()> {
-    let admission = registers.shared().suspensions().admission(cell, db).await?;
+    let admission = registers.control_records().suspension_admission(cell, db).await?;
     admission.require_scope(&pool.database(db.0).db, observed.writer_epoch, asked_epoch)
 }
 

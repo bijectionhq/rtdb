@@ -25,6 +25,12 @@ use crate::due::{DueKey, DuePurpose, DueSet, ReportApplied, ReportPosition};
 use crate::name::DatabaseName;
 use crate::standing::{SuspensionCut, SuspensionId};
 
+pub mod suspension;
+pub use suspension::{
+    HeldSuspension, Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord,
+    WriterAdmission,
+};
+
 const OWNER: Owner = rtdb_store::register_owner!();
 
 /// Scope for control-plane register families whose grant class is structurally create-only for
@@ -82,10 +88,12 @@ pub enum ControlFamily {
     NameIndex,
     /// Cell-scoped mutable writer equivocation quarantine record (`Pending | Verified | Accepted`).
     Quarantine,
+    /// Cell-scoped mutable suspension state (`Suspending | Suspended | Resuming | Resumed`).
+    Suspension,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Route,
         Self::Name,
         Self::NameBinding,
@@ -108,6 +116,7 @@ impl ControlFamily {
         Self::ParkedSeal,
         Self::NameIndex,
         Self::Quarantine,
+        Self::Suspension,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -151,6 +160,7 @@ impl ControlFamily {
             Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
             Self::Quarantine => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
+            Self::Suspension => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "suspension", 2),
         }
     }
 

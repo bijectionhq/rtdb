@@ -56,9 +56,9 @@ impl CellLifecycle {
     }
 
     async fn require_suspension_verified(&self, db: Db, recorded: u64) -> Result<()> {
-        use rtdb_store::directory::registers::suspension::SuspensionRecord;
+        use crate::records::SuspensionRecord;
         if let Some(SuspensionRecord::Suspended { verified_through, non_erase_at: None, .. }) =
-            self.registers.shared().suspensions().suspension(&self.options.cell, db).await?.map(|record| record.value)
+            self.registers.control_records().suspension(&self.options.cell, db).await?.map(|record| record.value)
             && verified_through < recorded
         {
             return Err(Anomaly::new(

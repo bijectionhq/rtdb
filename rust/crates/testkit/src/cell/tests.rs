@@ -1762,7 +1762,7 @@ async fn a_terminal_seal_of_an_awake_database_parks_it_and_checks_the_exact_head
 // Hard suspension
 
 mod suspension {
-    use rtdb_store::directory::registers::suspension::{ScopeRef, SuspensionRecord, WriterAdmission};
+    use rtdb_cell::records::{ScopeRef, SuspensionRecord, WriterAdmission};
 
     use super::*;
     use rtdb_cell::lifecycle::SUSPENSION_UNREAD;
@@ -1960,7 +1960,7 @@ mod suspension {
         let epoch = x.lifecycle.version(db).expect("x writes it").0;
         let (_, fenced) = x.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: epoch + 1 }, vec![9; 16]).await.expect("suspend");
         assert_eq!(fenced, Some(SuspensionAnswer::Refused { refusal: SuspensionRefusal::Fenced { epoch: Some(epoch) } }));
-        assert_eq!(registers.shared().suspensions().suspension(x.lifecycle.cell(), db).await.unwrap(), None, "nothing was recorded");
+        assert_eq!(registers.control_records().suspension(x.lifecycle.cell(), db).await.unwrap(), None, "nothing was recorded");
         assert_eq!(x.lifecycle.writing(), vec![db], "nor parked");
     }
 
@@ -1976,7 +1976,7 @@ mod suspension {
                 db,
                 cut: suspension.fence,
                 head_version: parked.version.0,
-                held: Some(rtdb_store::directory::registers::suspension::HeldSuspension {
+                held: Some(rtdb_cell::records::HeldSuspension {
                     scope: suspension.scope,
                     retry_key: suspension.retry_key.clone(),
                 }),
@@ -2080,7 +2080,7 @@ mod suspension {
 
     fn verified(registers: &Registers, x: &Node, db: Db) -> impl std::future::Future<Output = SuspensionRecord> {
         let (registers, cell) = (registers.clone(), x.lifecycle.cell().clone());
-        async move { registers.shared().suspensions().suspension(&cell, db).await.unwrap().expect("recorded").value }
+        async move { registers.control_records().suspension(&cell, db).await.unwrap().expect("recorded").value }
     }
 
     fn read_through(storage: &FakeStorage, db: Db) -> u64 { storage.suspended.read_through.lock().get(&db).copied().unwrap_or(0) }

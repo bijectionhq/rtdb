@@ -14,8 +14,9 @@ use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, write
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_store::directory::{
     obligations::{ObligationSet, Owing},
-    registers::{fork_staging::WritingForkStaging, suspension::WriterAdmission, terminal::TerminalCut},
+    registers::{fork_staging::WritingForkStaging, terminal::TerminalCut},
 };
+use super::super::grant::WriterAdmission;
 use {
     rtdb_history::lineage::ForkFilter,
     rtdb_tx::adapter_request::{AdapterHandoff, AdapterWriter},

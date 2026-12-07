@@ -1,9 +1,9 @@
-//! What a writer admits under its database's suspension register (`rtdb_store::directory::registers::suspension`), read
+//! What a writer admits under its seated [`WriterAdmission`] grant, handed in by the acting cell
 //! before the seal that won its seat: while the database is suspended it commits nothing but an erase, and admits no
 //! call bound to a writer epoch; a call naming an epoch a resume retired is `Gone`.
 
 use logkeeper_contract::Lsn;
-use rtdb_store::directory::registers::suspension::WriterAdmission;
+use super::grant::WriterAdmission;
 use rtdb_format::log_record::Record;
 use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, next, segment_log_error}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};

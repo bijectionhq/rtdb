@@ -20,7 +20,7 @@ use super::{
 #[cfg(test)]
 use super::{BoundLifecycle, placed_ref};
 #[cfg(test)]
-use rtdb_store::directory::registers::suspension::{Resume, Suspension};
+use rtdb_cell::records::{Resume, Suspension};
 
 pub(super) struct LifecycleApi {
     cell: Arc<CellLifecycle>,
@@ -629,7 +629,7 @@ mod tests {
             db: scope.database_id,
             cut: TerminalCut { position: 9, time_micros: Some(900) },
             head_version: 12,
-            held: Some(rtdb_store::directory::registers::suspension::HeldSuspension { scope, retry_key: vec![3; 16] }),
+            held: Some(rtdb_cell::records::HeldSuspension { scope, retry_key: vec![3; 16] }),
         });
         assert_eq!(moved, Reason::HeadMoved(proto::refusal::HeadMoved {
             head: Some(suspended_cut(scope.database_id, &TerminalCut { position: 9, time_micros: Some(900) })),

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/store/src/directory/registers/suspension.rs"
+        "rust/crates/cell/src/records/suspension.rs"
       ],
       "require": {
         "only suspending and suspended block commits": "pub\\s+fn\\s+admission\\(current[\\s\\S]*?Some\\(Self::Suspending\\s+\\{\\s+scope,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+WriterAdmission::Suspended[\\s\\S]*?Some\\(Self::Suspended\\s+\\{\\s+suspension,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s+WriterAdmission::Suspended[\\s\\S]*?None\\s+\\|\\s+Some\\(Self::Resuming\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Self::Resumed\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+WriterAdmission::Serving\\s+\\{\\s+retired_through\\s+\\}",
@@ -13,7 +13,14 @@
         "the resumed epoch must exceed every retired epoch": "Self::Resuming\\s+\\{\\s+resume,\\s+retired_through\\s+\\}\\s+if\\s+successor_epoch\\s+>\\s+\\*retired_through\\s+=>[\\s\\S]*?Some\\(Self::Resumed\\s+\\{\\s+resume:\\s+resume\\.clone\\(\\),\\s+successor_epoch,\\s+retired_through:\\s+\\*retired_through\\s+\\}\\)",
         "a matching suspend retry reuses its suspended receipt": "if\\s+suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+suspension\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{[\\s\\S]*?SuspendStep::Answer\\(suspension\\.clone\\(\\)\\)",
         "a matching resume retry reuses its register decision": "if\\s+resume\\.suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+resume\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{\\s+if\\s+resume\\.resumed\\s+==\\s+expected_head\\s+\\{\\s+ResumeStep::Install\\(resume\\.clone\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+ResumeStep::KeyConflict\\s+\\}\\s+\\}[\\s\\S]*?if\\s+resume\\.suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+resume\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{\\s+if\\s+resume\\.resumed\\s+==\\s+expected_head\\s+\\{\\s+ResumeStep::Answer\\s+\\{\\s+resume:\\s+resume\\.clone\\(\\),\\s+successor_epoch:\\s+\\*successor_epoch\\s+\\}\\s+\\}\\s+else\\s+\\{\\s+ResumeStep::KeyConflict\\s+\\}\\s+\\}",
-        "a non erasure keeps the earliest recorded position and freezes the verified head": "if\\s+position\\s+>\\s+suspension\\.fence\\.position\\s+=>[\\s\\S]*?verified_through:\\s+\\*verified_through,[\\s\\S]*?non_erase_at:\\s+Some\\(non_erase_at\\.map_or\\(position,\\s+\\|at\\|\\s+at\\.min\\(position\\)\\)\\),",
+        "a non erasure keeps the earliest recorded position and freezes the verified head": "if\\s+position\\s+>\\s+suspension\\.fence\\.position\\s+=>[\\s\\S]*?verified_through:\\s+\\*verified_through,[\\s\\S]*?non_erase_at:\\s+Some\\(non_erase_at\\.map_or\\(position,\\s+\\|at\\|\\s+at\\.min\\(position\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/grant.rs"
+      ],
+      "require": {
         "the retired floor and exact epoch are checked before suspended admission": "self\\.require_epoch\\(db,\\s*current_epoch,\\s*writer_epoch\\)\\?;\\s*self\\.require_unsuspended\\(db\\)[\\s\\S]*?fn\\s+require_epoch[^{]+\\{[\\s\\S]*?if\\s+self\\.retired_through\\(\\)\\s*!=\\s*0\\s*&&\\s*writer_epoch\\s*<=\\s*self\\.retired_through\\(\\)\\s*\\{\\s*Anomaly::gone[\\s\\S]*?else\\s+if\\s+writer_epoch\\s*!=\\s*current_epoch\\s*\\|\\|\\s*current_epoch\\s*==\\s*0\\s*\\{\\s*Anomaly::new\\(AnomalyCategory::Conflict,\\s*WRITER_EPOCH_STALE[\\s\\S]*?else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);",
         "a suspended drop uses the original epoch through the same admission": "pub fn require_drop_scope[^{]+\\{\\s*let drop_epoch = match self \\{\\s*Self::Suspended \\{ scope, \\.\\. \\} => scope\\.writer_epoch,\\s*Self::Serving \\{ \\.\\. \\} => current_epoch,\\s*\\};\\s*self\\.require_epoch\\(db, drop_epoch, writer_epoch\\)"
       }
@@ -215,7 +222,7 @@
         "rust/crates/cell/src/lifecycle/terminal/order.rs"
       ],
       "require": {
-        "terminal order checks suspension after each candidate head and before its seal": "async\\s+fn\\s+seal\\([\\s\\S]*?let\\s+\\(head, epoch\\)\\s+=\\s+log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?registers\\.shared\\(\\)\\.suspensions\\(\\)\\.admission\\(cell,\\s+Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;[\\s\\S]*?log\\.seal\\(head\\.version,\\s+next\\)"
+        "terminal order checks suspension after each candidate head and before its seal": "async\\s+fn\\s+seal\\([\\s\\S]*?let\\s+\\(head, epoch\\)\\s+=\\s+log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?registers\\.control_records\\(\\)\\.suspension_admission\\(cell,\\s+Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;[\\s\\S]*?log\\.seal\\(head\\.version,\\s+next\\)"
       }
     },
     {
@@ -231,7 +238,7 @@
         "rust/crates/cell/src/lifecycle/terminal/order.rs"
       ],
       "require": {
-        "a terminal seal checks admission after rereading the head": "let\\s+\\(head, epoch\\)\\s*=\\s*log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*replayed\\(decision,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.shared\\(\\)\\.suspensions\\(\\)\\.admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;\\s*if\\s+fence_only\\(\\&head\\.value,\\s+expected_end\\)\\.is_some\\(\\)\\s+\\{\\s+super::super::keep_parked_fence\\(registers,\\s+cell,\\s+log,\\s+\\&head,\\s+epoch\\)\\.await\\?;\\s+\\}\\s*let\\s+ending\\s*=\\s*ending\\(registers,\\s*cell,\\s*log,\\s*decision\\)\\.await\\?;\\s*let\\s+next\\s*=\\s*Next::End\\(ending\\.clone\\(\\)\\);\\s*match\\s+log\\.seal\\(head\\.version,\\s*next\\)\\.await"
+        "a terminal seal checks admission after rereading the head": "let\\s+\\(head, epoch\\)\\s*=\\s*log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*replayed\\(decision,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.control_records\\(\\)\\.suspension_admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;\\s*if\\s+fence_only\\(\\&head\\.value,\\s+expected_end\\)\\.is_some\\(\\)\\s+\\{\\s+super::super::keep_parked_fence\\(registers,\\s+cell,\\s+log,\\s+\\&head,\\s+epoch\\)\\.await\\?;\\s+\\}\\s*let\\s+ending\\s*=\\s*ending\\(registers,\\s*cell,\\s*log,\\s*decision\\)\\.await\\?;\\s*let\\s+next\\s*=\\s*Next::End\\(ending\\.clone\\(\\)\\);\\s*match\\s+log\\.seal\\(head\\.version,\\s*next\\)\\.await"
       }
     }
   ]

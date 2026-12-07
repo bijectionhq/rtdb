@@ -3,8 +3,7 @@ use std::collections::BTreeMap;
 use logkeeper_contract::{Ending, HeadVersion, Lsn, Next, Versioned};
 use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
-use crate::records::{QuarantineRecord, QuarantineStatus};
-use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension, SuspensionRecord};
+use crate::records::{QuarantineRecord, QuarantineStatus, Resume, ScopeRef, Suspension, SuspensionRecord};
 use rtdb_testkit::{memory_store::MemoryStore, placed::TestCell};
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Transact, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
@@ -223,7 +222,7 @@ async fn logical_census_reads_the_recorded_cut_while_a_suspend_is_sealing() {
     writer.transact(put(2, 2, "after the recorded cut")).await.unwrap();
     let hot = fixture.log.head().await.unwrap();
     let scope = ScopeRef { database_id: Db(database), writer_epoch: hot.version.0 };
-    let suspensions = fixture.access.registers.shared().suspensions();
+    let suspensions = fixture.access.registers.control_records();
     let opening = SuspensionRecord::Suspending { scope, retry_key: vec![5; 16], retired_through: 0 };
     suspensions.put_suspension(&fixture.access.cell, Db(database), None, &opening).await.unwrap();
     let prepared = writer.park_cold().await.unwrap();
@@ -269,7 +268,7 @@ async fn logical_census_replaces_a_floor_raise_and_erase_during_sealing_under_th
     let fence = recorded_cut(&observed);
     let scope = ScopeRef { database_id: Db(database), writer_epoch: before.version.0 };
     let key = vec![5; 16];
-    let suspensions = fixture.access.registers.shared().suspensions();
+    let suspensions = fixture.access.registers.control_records();
     let suspended = SuspensionRecord::Suspending { scope, retry_key: key.clone(), retired_through: 0 }
         .suspended(Suspension {
             scope, retry_key: key.clone(), fence, fence_head_version: before.version.0,
@@ -316,7 +315,7 @@ async fn logical_census_never_answers_a_retired_version_and_reports_absence_or_a
         scope: first_scope, retry_key: first_key.clone(), fence, fence_head_version: before.version.0,
         frame_digest: observed.cut.frame_digest, sealed: None,
     };
-    let suspensions = fixture.access.registers.shared().suspensions();
+    let suspensions = fixture.access.registers.control_records();
     let suspended = SuspensionRecord::Suspending { scope: first_scope, retry_key: first_key, retired_through: 0 }
         .suspended(suspension.clone()).unwrap();
     suspensions.put_suspension(&fixture.access.cell, Db(database), None, &suspended).await.unwrap();
@@ -373,7 +372,7 @@ async fn logical_census_refuses_an_ended_head_even_while_a_suspension_record_rem
             scope, retry_key: vec![5; 16], fence, fence_head_version: before.version.0,
             frame_digest: observed.cut.frame_digest, sealed: None,
         }).unwrap();
-    fixture.access.registers.shared().suspensions()
+    fixture.access.registers.control_records()
         .put_suspension(&fixture.access.cell, Db(database), None, &suspended).await.unwrap();
     fixture.log.seal(before.version, Next::End(Ending::Terminal {
         expected_end: Lsn(before.value.recorded().0), memo: bytes::Bytes::new(),
@@ -493,7 +492,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             scope, retry_key: retry_key.clone(), fence, fence_head_version: parked.version.0,
             frame_digest: observed.cut.frame_digest, sealed: None,
         }).unwrap();
-    registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &suspended).await.unwrap();
+    registers.control_records().put_suspension(&Cell::new("cell"), db, None, &suspended).await.unwrap();
 
     let before = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap();
     let Census::At(CensusAt { as_of: before_as_of, contents: CensusContents::Exact(ref before_aggregate), .. }) = before
@@ -542,7 +541,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             scope: empty_scope, retry_key: vec![6; 16], fence: TerminalCut { position: 0, time_micros: None },
             fence_head_version: empty_parked.version.0, frame_digest: None, sealed: None,
         }).unwrap();
-    registers.shared().suspensions().put_suspension(&Cell::new("cell"), empty_db, None, &empty_suspended).await.unwrap();
+    registers.control_records().put_suspension(&Cell::new("cell"), empty_db, None, &empty_suspended).await.unwrap();
     assert_eq!(source.move_db_out(empty_db, &to).await.unwrap(), Outcome::Elsewhere { pool: to.clone() });
     assert_eq!(destination.adopt_moved("empty", &from, empty_db).await.unwrap(), Outcome::Done);
     let empty_adopted = empty_to_db.head().await.unwrap();
@@ -561,7 +560,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 #[tokio::test]
 async fn parent_erase_masking_a_suspended_child_advances_version_and_census_gives_head_changed_with_same_identity() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ForkCut};
-    use rtdb_store::directory::registers::suspension::WriterAdmission;
+    use crate::records::WriterAdmission;
 
     let fixture = Fixture::new().await;
     let parent = fixture.log.database();
@@ -588,7 +587,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
             scope, retry_key: retry_key.clone(), fence, fence_head_version: before.version.0,
             frame_digest: observed_before.cut.frame_digest, sealed: None,
         }).unwrap();
-    let tag = match fixture.access.registers.shared().suspensions()
+    let tag = match fixture.access.registers.control_records()
         .put_suspension(&Cell::new("cell"), Db(child), None, &suspended).await.unwrap()
     {
         rtdb_store::PutOutcome::Applied(tag) => tag,
@@ -637,7 +636,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     assert_eq!(end, after_cut.position);
     let verified = suspended.verified(from, after_cut.position).unwrap();
     assert!(matches!(
-        fixture.access.registers.shared().suspensions()
+        fixture.access.registers.control_records()
             .put_suspension(&Cell::new("cell"), Db(child), Some(&tag), &verified).await.unwrap(),
         rtdb_store::PutOutcome::Applied(_)
     ));
@@ -694,7 +693,7 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     let observed = fixture.log.observe_head().await.unwrap();
     let fence = recorded_cut(&observed);
     let scope = ScopeRef { database_id: Db(database), writer_epoch: before_suspend.version.0 };
-    let suspensions = fixture.access.registers.shared().suspensions();
+    let suspensions = fixture.access.registers.control_records();
     let suspended = SuspensionRecord::Suspending { scope, retry_key: vec![5; 16], retired_through: 0 }
         .suspended(Suspension {
             scope, retry_key: vec![5; 16], fence, fence_head_version: before_suspend.version.0,

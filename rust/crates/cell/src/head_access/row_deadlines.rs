@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use rtdb_fold_persisted::meta::{RestoreCoverage};
 use rtdb_fold_persisted::row_deadlines::{FiredPosition, FiredRow, RowAddress, RowDeadlineIndex};
 use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots, row::{Armed, FiredPending}}, scoped_head::HeadObservation};
-use rtdb_store::directory::registers::suspension::WriterAdmission;
+use crate::records::WriterAdmission;
 use rtdb_value::{error::{Anomaly, AnomalyCategory}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
@@ -153,7 +153,7 @@ impl HeadAccess {
         };
         let is_suspended = || async {
             Ok::<_, Anomaly>(!read.terminal && matches!(
-                self.registers.shared().suspensions().admission(&self.cell, Db(database)).await?,
+                self.registers.control_records().suspension_admission(&self.cell, Db(database)).await?,
                 WriterAdmission::Suspended { .. }
             ))
         };

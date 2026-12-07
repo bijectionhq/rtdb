@@ -1,35 +1,14 @@
-//! `suspension/<cell>/<db>`: the hard suspension of one database's serving scope, and its resume.
-//!
-//! A CAS register every node of the database's pool reads before it seals the database `Hot`, written by the node that
-//! suspends or resumes it:
-//! - `Suspending` is written before the suspend parks the database, so a writer opened from then on admits no commit;
-//! - `Suspending → Suspended` once the park fixed the fence cut and its exact seal;
-//! - `Suspended → Suspended` as each park of a writer opened under the suspension reads its records and finds nothing
-//!   committed but erases, moving `verified_through` to the parked head;
-//! - `Suspended → Resuming` once the resume parked the database at a head every record below which was so read,
-//!   retiring every writer epoch the database ran under;
-//! - `Resuming → Resumed` once a writer epoch above the retired ones holds the database;
-//! - `Resumed → Suspending` for the next suspension, which keeps the retired epochs.
+//! Cell-scoped suspension record (`ControlFamily::Suspension`) and its CAS state machine.
 
-use logkeeper_contract::DbRef;
+use rtdb_store::directory::{Cell, Db, registers::terminal::TerminalCut};
+use rtdb_store::register::{Register, RegisterKey, Tagged};
+use rtdb_store::{PutOutcome, Tag};
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
-use super::{Db, Tagged, cas_at, component, read_at};
-use super::terminal::TerminalCut;
-use crate::directory::Cell;
-use crate::directory::RegisterObjects;
-use crate::{PutOutcome, Tag};
+pub use rtdb_writer::{ScopeRef, WriterAdmission};
 
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result, WRITER_EPOCH_STALE};
-
-const SUSPENSION_FORMAT: u32 = 2;
-
-/// One database served under one writer epoch: the head version the writer's seal installed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ScopeRef {
-    pub database_id: Db,
-    pub writer_epoch: u64,
-}
+use super::{ControlFamily, ControlRecords};
 
 /// The identity of a held suspension, shared by logical census `HeadChanged` and CAS `HeadMoved`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,8 +27,8 @@ pub struct Suspension {
     pub fence_head_version: u64,
     /// The digest of the frame at the fence, `None` at position zero.
     pub frame_digest: Option<[u8; 32]>,
-    /// The exact seal of the batch holding the fence, with its segment genesis (`rtdb_log::writer_seal::WriterSeal::bytes`); `None` at
-    /// position zero.
+    /// The exact seal of the batch holding the fence, with its segment genesis
+    /// (`rtdb_log::writer_seal::WriterSeal::bytes`); `None` at position zero.
     pub sealed: Option<Vec<u8>>,
 }
 
@@ -64,8 +43,8 @@ pub struct Resume {
     pub sealed: Option<Vec<u8>>,
 }
 
-/// The value of `suspension/<cell>/<db>`. Each variant carries `retired_through`: every writer epoch at or below it was
-/// retired by a resume, and a call naming one is `Gone`.
+/// The value of `ControlFamily::Suspension`. Each variant carries `retired_through`: every writer
+/// epoch at or below it was retired by a resume, and a call naming one is `Gone`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SuspensionRecord {
     Suspending { scope: ScopeRef, retry_key: Vec<u8>, retired_through: u64 },
@@ -79,62 +58,6 @@ pub enum SuspensionRecord {
     },
     Resuming { resume: Resume, retired_through: u64 },
     Resumed { resume: Resume, successor_epoch: u64, retired_through: u64 },
-}
-
-/// What a writer opened under the register as it stands admits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WriterAdmission {
-    /// Writes and calls naming the current, unretired writer epoch.
-    Serving { retired_through: u64 },
-    /// No commit but an erase, and no call naming a writer epoch. `fence` is absent while the suspension is decided.
-    Suspended { scope: ScopeRef, fence: Option<TerminalCut>, retired_through: u64 },
-}
-
-impl WriterAdmission {
-    pub fn require_scope(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
-        self.require_epoch(db, current_epoch, writer_epoch)?;
-        self.require_unsuspended(db)
-    }
-
-    pub fn require_drop_scope(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
-        let drop_epoch = match self {
-            Self::Suspended { scope, .. } => scope.writer_epoch,
-            Self::Serving { .. } => current_epoch,
-        };
-        self.require_epoch(db, drop_epoch, writer_epoch)
-    }
-
-    fn require_epoch(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
-        let error = if self.retired_through() != 0 && writer_epoch <= self.retired_through() {
-            Anomaly::gone(format!("A resume retired the writer epoch {writer_epoch}"))
-        } else if writer_epoch != current_epoch || current_epoch == 0 {
-            Anomaly::new(AnomalyCategory::Conflict, WRITER_EPOCH_STALE,
-                format!("Writer epoch {writer_epoch} is outside the current serving scope"))
-        } else {
-            return Ok(());
-        };
-        Err(error
-            .with_context("database", rtdb_log::log_address::database(db).simple().to_string().into())
-            .with_context("writer-epoch", current_epoch.into())
-            .with_context("pool", db.pool.as_str().into())
-            .with_context("cell", db.cell.as_str().into()))
-    }
-
-    /// Refuses writer actions and commits that require an unsuspended database.
-    pub fn require_unsuspended(self, db: &DbRef) -> Result<()> {
-        match self {
-            Self::Suspended { scope, fence, .. } => Err(Anomaly::suspended(
-                *scope.database_id.0.as_bytes(), scope.writer_epoch, fence.map(|fence| (fence.position, fence.time_micros)),
-            ).with_context("pool", db.pool.as_str().into()).with_context("cell", db.cell.as_str().into())),
-            Self::Serving { .. } => Ok(()),
-        }
-    }
-
-    pub fn retired_through(&self) -> u64 {
-        match self {
-            Self::Serving { retired_through } | Self::Suspended { retired_through, .. } => *retired_through,
-        }
-    }
 }
 
 /// What a suspend may do against the register as it stands.
@@ -180,7 +103,9 @@ pub enum ResumeStep {
 impl SuspensionRecord {
     pub fn retired_through(&self) -> u64 {
         match self {
-            Self::Suspending { retired_through, .. } | Self::Suspended { retired_through, .. } | Self::Resuming { retired_through, .. }
+            Self::Suspending { retired_through, .. }
+            | Self::Suspended { retired_through, .. }
+            | Self::Resuming { retired_through, .. }
             | Self::Resumed { retired_through, .. } => *retired_through,
         }
     }
@@ -278,10 +203,7 @@ impl SuspensionRecord {
         }
     }
 
-    /// `Suspended → Suspended` with every record through `through` read and found to commit nothing but erases, by a
-    /// reading from `from`, at or below the head the last one verified, so the two leave no gap: a writer that holds a
-    /// parked segment as its tail reads it from that segment's start. `None` from any other state, a reading from above
-    /// the verified head, or past a record found not to be erasure.
+    /// `Suspended → Suspended` with every record through `through` read and found to commit nothing but erases.
     pub fn verified(&self, from: u64, through: u64) -> Option<SuspensionRecord> {
         match self {
             Self::Suspended { suspension, verified_through, non_erase_at: None, retired_through }
@@ -293,8 +215,7 @@ impl SuspensionRecord {
         }
     }
 
-    /// `Suspended → Suspended` recording the record at `position`, past the fence, which a reading found not to be
-    /// erasure: the earliest such stands, and `verified_through` never moves past it.
+    /// `Suspended → Suspended` recording the earliest record past the fence found not to be erasure.
     pub fn non_erase(&self, position: u64) -> Option<SuspensionRecord> {
         match self {
             Self::Suspended { suspension, verified_through, non_erase_at, retired_through } if position > suspension.fence.position => {
@@ -307,9 +228,8 @@ impl SuspensionRecord {
         }
     }
 
-    /// `Suspended → Resuming`, at a parked head `resume.resumed` every record up to which was verified, retiring every
-    /// epoch through `retired_through`; `None` from any other state, at another head, or retiring fewer epochs than the
-    /// suspended one.
+    /// `Suspended → Resuming`, at a parked head `resume.resumed` every record up to which was verified,
+    /// retiring every epoch through `retired_through`.
     pub fn resuming(&self, resume: Resume, retired_through: u64) -> Option<SuspensionRecord> {
         match self {
             Self::Suspended { suspension, verified_through, non_erase_at: None, retired_through: before }
@@ -322,7 +242,7 @@ impl SuspensionRecord {
         }
     }
 
-    /// `Resuming → Resumed` under `successor_epoch`, which lies above every retired epoch; `None` otherwise.
+    /// `Resuming → Resumed` under `successor_epoch`, which lies above every retired epoch.
     pub fn resumed(&self, successor_epoch: u64) -> Option<SuspensionRecord> {
         match self {
             Self::Resuming { resume, retired_through } if successor_epoch > *retired_through => {
@@ -333,58 +253,45 @@ impl SuspensionRecord {
     }
 }
 
-pub struct SuspensionRegisters<'a> {
-    pub(super) store: &'a RegisterObjects,
-}
+impl ControlRecords {
+    pub fn suspensions(&self) -> Register<SuspensionRecord> {
+        self.store.family(ControlFamily::Suspension.declaration())
+    }
 
-impl SuspensionRegisters<'_> {
-    pub fn suspension_key(cell: &Cell, db: Db) -> Result<String> {
-        component("cell", cell.as_str())?;
-        Ok(format!("suspension/{cell}/{db}"))
+    pub fn suspension_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
+        ControlFamily::Suspension.key(cell.as_str(), &[&db.to_string()])
     }
 
     pub async fn suspension(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<SuspensionRecord>>> {
-        read_at(self.store, &Self::suspension_key(cell, db)?, SUSPENSION_FORMAT).await
+        self.suspensions().read(&self.suspension_key(cell, db)?).await
     }
 
     /// What a writer of `db` opened now admits.
-    pub async fn admission(&self, cell: &Cell, db: Db) -> Result<WriterAdmission> {
+    pub async fn suspension_admission(&self, cell: &Cell, db: Db) -> Result<WriterAdmission> {
         Ok(SuspensionRecord::admission(self.suspension(cell, db).await?.as_ref().map(|record| &record.value)))
     }
 
-    pub fn encode_feed_change(record: &SuspensionRecord) -> Result<Vec<u8>> {
-        super::encode_at(SUSPENSION_FORMAT, record)
+    /// Conditional CAS on `ControlFamily::Suspension` (absent `observed`: create-only).
+    pub async fn put_suspension(
+        &self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &SuspensionRecord,
+    ) -> Result<PutOutcome> {
+        let key = self.suspension_key(cell, db)?;
+        match observed {
+            None => self.suspensions().create(&key, record).await,
+            Some(tag) => self.suspensions().replace(&key, tag, record).await,
+        }
     }
 
-    pub fn decode_feed_change(bytes: &[u8]) -> Result<SuspensionRecord> {
-        super::decode_at(SUSPENSION_FORMAT, bytes)
-    }
-
-    /// The CAS on `suspension/<cell>/<db>` (absent `observed`: create-only).
-    pub async fn put_suspension(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &SuspensionRecord) -> Result<PutOutcome> {
-        cas_at(self.store, &Self::suspension_key(cell, db)?, observed, record, SUSPENSION_FORMAT).await
-    }
-
-    pub async fn forget(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(&Self::suspension_key(cell, db)?).await
+    pub async fn forget_suspension(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.store.delete(&self.suspension_key(cell, db)?).await
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use rtdb_testkit::memory_store::MemoryStore;
     use super::*;
-
-    #[test]
-    fn suspension_register_refuses_the_format_without_a_fence_head_version() {
-        let prior = br#"{"format":1,"value":{"Suspending":{"scope":{"database_id":"00000000-0000-0000-0000-000000000001","writer_epoch":4},"retry_key":[],"retired_through":0}}}"#;
-        assert_eq!(SuspensionRegisters::decode_feed_change(prior).unwrap_err().code, "rtdb.directory/format-unsupported");
-    }
-
-    #[test]
-    fn a_suspension_scope_from_the_previous_format_is_refused() {
-        let old_scope = r#"{"db":"00000000-0000-0000-0000-000000000001","writer_epoch":4}"#;
-        assert!(serde_json::from_str::<ScopeRef>(old_scope).is_err());
-    }
 
     fn scope(writer_epoch: u64) -> ScopeRef { ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch } }
 
@@ -399,37 +306,67 @@ mod tests {
         Resume { suspension: of, retry_key: vec![8; 16], resumed: TerminalCut { position: at, time_micros: Some(at as i64) }, sealed: Some(vec![5; 8]) }
     }
 
+    #[tokio::test]
+    async fn suspension_register_refuses_format_1_and_round_trips_format_2() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let cell = Cell::new("c");
+        let db = Db(uuid::Uuid::from_u128(1));
+        let key = records.suspension_key(&cell, db).unwrap();
+        let prior = br#"{"format":1,"value":{"Suspending":{"scope":{"database_id":"00000000-0000-0000-0000-000000000001","writer_epoch":4},"retry_key":[],"retired_through":0}}}"#;
+        records.store().put_if(key.as_str(), prior.as_slice(), rtdb_store::Condition::Absent).await.unwrap();
+        assert_eq!(records.suspension(&cell, db).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+
+        let db2 = Db(uuid::Uuid::from_u128(2));
+        let suspended = SuspensionRecord::Suspended {
+            suspension: suspension(4, 9, 7), verified_through: 7, non_erase_at: Some(9), retired_through: 2,
+        };
+        let tag = records.put_suspension(&cell, db2, None, &suspended).await.unwrap().applied().unwrap();
+        assert_eq!(records.suspension(&cell, db2).await.unwrap().unwrap().value, suspended);
+        let resumed = SuspensionRecord::Resumed {
+            resume: resume(suspension(4, 9, 7), 7), successor_epoch: 7, retired_through: 6,
+        };
+        records.put_suspension(&cell, db2, Some(&tag), &resumed).await.unwrap().applied().unwrap();
+        assert_eq!(records.suspension(&cell, db2).await.unwrap().unwrap().value, resumed);
+        records.forget_suspension(&cell, db2).await.unwrap();
+        assert!(records.suspension(&cell, db2).await.unwrap().is_none());
+    }
+
+    #[test]
+    fn a_suspension_scope_from_the_previous_format_is_refused() {
+        let old_scope = r#"{"db":"00000000-0000-0000-0000-000000000001","writer_epoch":4}"#;
+        assert!(serde_json::from_str::<ScopeRef>(old_scope).is_err());
+    }
+
     #[test]
     fn a_suspension_admits_no_commit_from_its_first_write_until_the_resume_clears_it() {
         assert_eq!(SuspensionRecord::admission(None), WriterAdmission::Serving { retired_through: 0 });
         let suspending = SuspensionRecord::Suspending { scope: scope(4), retry_key: vec![9; 16], retired_through: 0 };
         assert_eq!(SuspensionRecord::admission(Some(&suspending)),
-            WriterAdmission::Suspended { scope: scope(4), fence: None, retired_through: 0 }, "a writer opened mid-suspend admits no commit");
+            WriterAdmission::Suspended { scope: scope(4), fence: None, retired_through: 0 });
         let suspended = suspending.suspended(suspension(4, 9, 7)).unwrap();
         assert!(matches!(SuspensionRecord::admission(Some(&suspended)), WriterAdmission::Suspended { fence: Some(_), .. }));
         let verified = suspended.verified(7, 9).unwrap();
-        assert_eq!(suspended.verified(8, 9), None, "a park that opened above the verified head leaves a gap");
-        assert!(matches!(suspended.verified(5, 9), Some(SuspensionRecord::Suspended { verified_through: 9, .. })),
-            "a reading of a parked segment from its start overlaps the verified head and leaves no gap");
-        assert_eq!(suspended.verified(5, 6), None, "a reading that ends below the verified head moves nothing");
-        assert_eq!(verified.resuming(resume(suspension(4, 9, 7), 7), 6), None, "the resume parks at the verified head");
+        assert_eq!(suspended.verified(8, 9), None);
+        assert!(matches!(suspended.verified(5, 9), Some(SuspensionRecord::Suspended { verified_through: 9, .. })));
+        assert_eq!(suspended.verified(5, 6), None);
+        assert_eq!(verified.resuming(resume(suspension(4, 9, 7), 7), 6), None);
         let resuming = verified.resuming(resume(suspension(4, 9, 7), 9), 6).unwrap();
         assert_eq!(SuspensionRecord::admission(Some(&resuming)), WriterAdmission::Serving { retired_through: 6 });
-        assert_eq!(resuming.resumed(6), None, "the successor epoch is above every retired one");
+        assert_eq!(resuming.resumed(6), None);
         let resumed = resuming.resumed(7).unwrap();
         assert_eq!(SuspensionRecord::admission(Some(&resumed)), WriterAdmission::Serving { retired_through: 6 });
-        assert_eq!(verified.resuming(resume(suspension(4, 9, 7), 9), 3), None, "the suspended epoch itself is retired");
+        assert_eq!(verified.resuming(resume(suspension(4, 9, 7), 9), 3), None);
     }
 
     #[test]
     fn a_record_past_the_fence_found_not_to_be_erasure_holds_the_verified_head_and_refuses_every_resume() {
         let suspending = SuspensionRecord::Suspending { scope: scope(4), retry_key: vec![9; 16], retired_through: 0 };
         let suspended = suspending.suspended(suspension(4, 9, 7)).unwrap().verified(7, 12).unwrap();
-        assert_eq!(suspended.non_erase(7), None, "the fence itself precedes the suspension");
+        assert_eq!(suspended.non_erase(7), None);
         let found = suspended.non_erase(15).unwrap();
         let found = found.non_erase(20).unwrap();
-        assert!(matches!(found, SuspensionRecord::Suspended { verified_through: 12, non_erase_at: Some(15), .. }), "the earliest stands");
-        assert_eq!(found.verified(12, 30), None, "no reading moves the verified head past it");
+        assert!(matches!(found, SuspensionRecord::Suspended { verified_through: 12, non_erase_at: Some(15), .. }));
+        assert_eq!(found.verified(12, 30), None);
         assert_eq!(SuspensionRecord::resume_step(Some(&found), scope(4), &[8; 16], TerminalCut { position: 12, time_micros: Some(12) }), ResumeStep::NonErase { position: 15 });
         assert_eq!(found.resuming(resume(suspension(4, 9, 7), 12), 6), None);
     }
@@ -458,25 +395,8 @@ mod tests {
             ResumeStep::Answer { resume: resume(suspension(4, 9, 7), 7), successor_epoch: 7 });
         assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(4), &[8; 16], cut(8)), ResumeStep::KeyConflict);
         assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(4), &[1; 16], cut(7)), ResumeStep::Retired);
-        assert_eq!(SuspensionRecord::suspend_step(Some(&resumed), scope(4), &[9; 16]), SuspendStep::Retired, "the old epoch is retired");
+        assert_eq!(SuspensionRecord::suspend_step(Some(&resumed), scope(4), &[9; 16]), SuspendStep::Retired);
         assert_eq!(SuspensionRecord::suspend_step(Some(&resumed), scope(7), &[2; 16]), SuspendStep::Decide { retired_through: 6 });
         assert_eq!(SuspensionRecord::resume_step(Some(&resumed), scope(7), &[2; 16], cut(7)), ResumeStep::Nothing);
-    }
-
-    #[test]
-    fn a_suspension_record_round_trips_and_another_register_format_is_refused() {
-        let suspended = SuspensionRecord::Suspended { suspension: suspension(4, 9, 7), verified_through: 7, non_erase_at: Some(9), retired_through: 2 };
-        for record in [
-            SuspensionRecord::Suspending { scope: scope(4), retry_key: vec![9; 16], retired_through: 2 },
-            suspended.clone(),
-            SuspensionRecord::Resuming { resume: resume(suspension(4, 9, 7), 7), retired_through: 6 },
-            SuspensionRecord::Resumed { resume: resume(suspension(4, 9, 7), 7), successor_epoch: 7, retired_through: 6 },
-        ] {
-            assert_eq!(super::super::decode::<SuspensionRecord>(&super::super::encode(&record).unwrap()).unwrap(), record);
-        }
-        let mut envelope: serde_json::Value = serde_json::from_slice(&super::super::encode(&suspended).unwrap()).unwrap();
-        envelope["format"] = (super::super::FORMAT + 1).into();
-        let refused = super::super::decode::<SuspensionRecord>(&serde_json::to_vec(&envelope).unwrap()).unwrap_err();
-        assert_eq!(refused.code, "rtdb.directory/format-unsupported");
     }
 }

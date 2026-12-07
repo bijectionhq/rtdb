@@ -1,8 +1,8 @@
 use std::{borrow::Cow, time::Duration};
 
 use rtdb_store::PutOutcome;
-use crate::records::{DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource};
-use rtdb_store::directory::registers::{suspension::{Resume, Suspension}, terminal::TerminalRecord};
+use crate::records::{DropRecord, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, Resume, Suspension};
+use rtdb_store::directory::registers::terminal::TerminalRecord;
 use {
     rtdb_history::lineage::ForkFilter,
     rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result},

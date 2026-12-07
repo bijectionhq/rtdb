@@ -3244,7 +3244,7 @@ class ShellTests(unittest.TestCase):
 
     def test_suspension_routes_retries_and_retires_the_observed_head(self):
         guard = "self.retries.begin(&id, &fingerprint, None, None).await?;"
-        terminal = "registers.shared().suspensions().admission(cell, Db(log.database())).await?.require_unsuspended(&log.db)?;"
+        terminal = "registers.control_records().suspension_admission(cell, Db(log.database())).await?.require_unsuspended(&log.db)?;"
         observed = "let retired_through = self.head(db).await?.ok_or_else(busy)?.version.0;"
         evidence = "return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;"
         for law, original, replacement in (

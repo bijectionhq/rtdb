@@ -311,7 +311,7 @@ async fn seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decision: &
             return Ok(answer);
         }
         log.check_head(&head.value).map_err(|_| rtdb_log::fence_refused())?;
-        registers.shared().suspensions().admission(cell, Db(log.database())).await?.require_unsuspended(&log.db)?;
+        registers.control_records().suspension_admission(cell, Db(log.database())).await?.require_unsuspended(&log.db)?;
         if fence_only(&head.value, expected_end).is_some() {
             super::super::keep_parked_fence(registers, cell, log, &head, epoch).await?;
         }

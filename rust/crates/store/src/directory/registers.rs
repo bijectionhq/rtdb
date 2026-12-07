@@ -12,7 +12,6 @@ use crate::{Condition, PutOutcome, Tag};
 
 pub mod fork_staging;
 pub mod terminal;
-pub mod suspension;
 
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
@@ -118,10 +117,6 @@ impl Registers {
 
     pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {
         terminal::TerminalRegisters { store: &self.store }
-    }
-
-    pub fn suspensions(&self) -> suspension::SuspensionRegisters<'_> {
-        suspension::SuspensionRegisters { store: &self.store }
     }
 }
 

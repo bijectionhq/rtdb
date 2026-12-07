@@ -8,7 +8,7 @@ use rtdb_log::segment_log::{FindTxError, ScanError, segment_log_error};
 use rtdb_fold_core::erasure::EraseInflight;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::ObjectStore;
-use rtdb_store::directory::registers::suspension::WriterAdmission;
+use super::grant::WriterAdmission;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 

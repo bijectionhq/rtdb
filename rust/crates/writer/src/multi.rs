@@ -29,7 +29,7 @@ use rtdb_tx::replay::Committed;
 mod admission;
 pub(crate) mod flush;
 mod grant;
-pub use grant::{Drained, EquivocationReport, Narrowing, SeatGrant};
+pub use grant::{Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission};
 mod custody;
 mod erase_ledger;
 pub(crate) mod erasure;

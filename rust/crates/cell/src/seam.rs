@@ -15,7 +15,7 @@ use rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, MapperSpec, Re
 use rtdb_store::directory::{Db, Millis};
 use crate::registers::due::DueKind;
 use crate::records::SurvivingCut;
-use rtdb_store::directory::registers::suspension::WriterAdmission;
+use crate::records::WriterAdmission;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, RootBasis, Versioned, Writer as LogWriter};
 use rtdb_log::DatabaseLog;

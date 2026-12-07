@@ -52,7 +52,7 @@ impl CellLifecycle {
             return Err(Anomaly::gone("The database has ended"));
         }
         self.registers().control_records().require_clear_quarantine(self.cell(), db).await?;
-        self.registers().shared().suspensions().admission(self.cell(), db).await?.require_scope(&log.db, epoch, writer_epoch)
+        self.registers().control_records().suspension_admission(self.cell(), db).await?.require_scope(&log.db, epoch, writer_epoch)
     }
 }
 

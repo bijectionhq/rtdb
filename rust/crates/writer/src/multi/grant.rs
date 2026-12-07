@@ -9,7 +9,73 @@
 //! - Equivocation is returned to the acting side as [`EquivocationReport`] so the cell records
 //!   quarantine in `Standing` and writes the create-only evidence record.
 
+use logkeeper_contract::DbRef;
+use rtdb_store::directory::{Db, registers::terminal::TerminalCut};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result, SUSPENDED, WRITER_EPOCH_STALE};
+use serde::{Deserialize, Serialize};
+
+/// One database served under one writer epoch: the head version the writer's seal installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScopeRef {
+    pub database_id: Db,
+    pub writer_epoch: u64,
+}
+
+/// What a seated writer admits under its standing grant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriterAdmission {
+    /// Writes and calls naming the current, unretired writer epoch.
+    Serving { retired_through: u64 },
+    /// No commit but an erase, and no call naming a writer epoch. `fence` is absent while the suspension is decided.
+    Suspended { scope: ScopeRef, fence: Option<TerminalCut>, retired_through: u64 },
+}
+
+impl WriterAdmission {
+    pub fn require_scope(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
+        self.require_epoch(db, current_epoch, writer_epoch)?;
+        self.require_unsuspended(db)
+    }
+
+    pub fn require_drop_scope(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
+        let drop_epoch = match self {
+            Self::Suspended { scope, .. } => scope.writer_epoch,
+            Self::Serving { .. } => current_epoch,
+        };
+        self.require_epoch(db, drop_epoch, writer_epoch)
+    }
+
+    fn require_epoch(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
+        let error = if self.retired_through() != 0 && writer_epoch <= self.retired_through() {
+            Anomaly::gone(format!("A resume retired the writer epoch {writer_epoch}"))
+        } else if writer_epoch != current_epoch || current_epoch == 0 {
+            Anomaly::new(AnomalyCategory::Conflict, WRITER_EPOCH_STALE,
+                format!("Writer epoch {writer_epoch} is outside the current serving scope"))
+        } else {
+            return Ok(());
+        };
+        Err(error
+            .with_context("database", rtdb_log::log_address::database(db).simple().to_string().into())
+            .with_context("writer-epoch", current_epoch.into())
+            .with_context("pool", db.pool.as_str().into())
+            .with_context("cell", db.cell.as_str().into()))
+    }
+
+    /// Refuses writer actions and commits that require an unsuspended database.
+    pub fn require_unsuspended(self, db: &DbRef) -> Result<()> {
+        match self {
+            Self::Suspended { scope, fence, .. } => Err(Anomaly::suspended(
+                *scope.database_id.0.as_bytes(), scope.writer_epoch, fence.map(|fence| (fence.position, fence.time_micros)),
+            ).with_context("pool", db.pool.as_str().into()).with_context("cell", db.cell.as_str().into())),
+            Self::Serving { .. } => Ok(()),
+        }
+    }
+
+    pub fn retired_through(&self) -> u64 {
+        match self {
+            Self::Serving { retired_through } | Self::Suspended { retired_through, .. } => *retired_through,
+        }
+    }
+}
 
 /// Admission grant held by a seated writer for the lifetime of its seat (Pass C §3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
