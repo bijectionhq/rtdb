@@ -4,11 +4,11 @@ use super::read_capture::CapturedHead;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_format::protected_row::written_basis;
+use rtdb_format::event::written_basis;
 use rtdb_fold_persisted::persisted::ReadKey;
 use super::{read_capture, read_files::DatabaseFiles};
 use rtdb_fold_core::temporal::time_map;

@@ -3,7 +3,8 @@ use std::sync::{Arc, OnceLock, Weak};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use rtdb_columnar::{ArrowCell, OwnedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, owned_event_batch};
+use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::batch::{EventBatch, owned_event_batch};
 use {
     rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp}, logical::LogicalType, ordered::{OrderedSet, StructFields}, timestamp::Timestamp, value::Value},
     rtdb_keys::lineage::TableIids,

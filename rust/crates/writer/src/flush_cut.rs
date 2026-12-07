@@ -10,7 +10,7 @@ use rtdb_format::{PublishRecord, ipc::ArrowFileWriter, log::proto::{TemporalMeta
 use rtdb_columnar::object_keys::{PhysicalObjectName, TrieKey, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_fold_persisted::pages::BoundedCatalog;
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_blob::key::ObjectKey;

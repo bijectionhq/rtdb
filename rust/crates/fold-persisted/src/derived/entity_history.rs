@@ -3,7 +3,7 @@ use std::{io::Write, sync::Arc};
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::OwnedBatch;
-use rtdb_format::{data::EventBatch, derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern}, entity_history::{HistoryRoot, HistoryWriter}};
+use rtdb_format::{batch::EventBatch, derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern}, entity_history::{HistoryRoot, HistoryWriter}};
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 

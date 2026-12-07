@@ -6,7 +6,7 @@ use rtdb_read_tiers::cache::Cached;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_columnar::{IidView, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::data::EventBatch;
+use rtdb_format::batch::EventBatch;
 use rtdb_fold_persisted::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages, view_page};
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;

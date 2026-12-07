@@ -1,4 +1,4 @@
-use rtdb_format::data::{EncodedEvent, PageEvent};
+use rtdb_format::event::{EncodedEvent, PageEvent};
 use rtdb_value::{time::EventHeader, id::Iid, timestamp::Timestamp};
 
 use super::super::row_heap;

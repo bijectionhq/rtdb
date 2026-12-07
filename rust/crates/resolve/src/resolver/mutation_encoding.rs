@@ -5,7 +5,7 @@ use arrow_schema::{DataType, Schema};
 use rtdb_columnar::OwnedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::{live::TransactionBuffer, snapshot::Snapshot};
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_tx::{ArrowDocuments, overflow, values::{IngestMode, plain_scalar_field}};
 use rtdb_keys::lineage::RowIids;
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value};
@@ -105,7 +105,7 @@ fn stage_put_with_iids(
             let header = read_header(row)?;
             let (document, index) = mutation_document(documents.as_ref(), row).expect("A document run has a struct at every position");
             let content = document.slice(index, 1);
-            let batch = rtdb_format::data::funded_put_batch(Arc::new(content), &[header], memory)?;
+            let batch = rtdb_format::batch::funded_put_batch(Arc::new(content), &[header], memory)?;
             buffer.append_batch(table, batch)?;
         }
         start = end;
@@ -179,11 +179,11 @@ fn assemble_mutation_put_batch(
     if !scalar {
         let content = RecordBatch::from(content.clone());
         let Some(documents) = ArrowDocuments::from_canonical_ingest(&content, IngestMode::Mutation, memory)? else { return Ok(None); };
-        return rtdb_format::data::owned_put_batch(Arc::new(documents.array().clone()), &headers, None, memory).map(Some);
+        return rtdb_format::batch::owned_put_batch(Arc::new(documents.array().clone()), &headers, None, memory).map(Some);
     }
     if matches!(pages, PutPages::Funded(_)) {
         let Some(documents) = ArrowDocuments::from_scalar_mutation_page(content, memory)? else { return Ok(None); };
-        return rtdb_format::data::funded_put_batch(Arc::new(documents.array().clone()), &headers, memory).map(Some);
+        return rtdb_format::batch::funded_put_batch(Arc::new(documents.array().clone()), &headers, memory).map(Some);
     }
     let documents = || {
         std::iter::once(content).chain(rest.iter().map(move |page| page.batch().column(index).as_struct()))
@@ -211,7 +211,7 @@ fn assemble_mutation_put_batch(
     let schema = Arc::new(Schema::new(content.fields().clone()));
     let content = RecordBatch::try_new(schema, columns).map_err(|error| Anomaly::fault("rtdb.tx/mutation-schema", error.to_string()))?;
     let Some(documents) = ArrowDocuments::from_record_batch(&content, memory)? else { return Ok(None); };
-    rtdb_format::data::owned_put_batch(Arc::new(documents.array().clone()), &headers, None, memory).map(Some)
+    rtdb_format::batch::owned_put_batch(Arc::new(documents.array().clone()), &headers, None, memory).map(Some)
 }
 
 fn mutation_document(array: &dyn Array, row: usize) -> Option<(&arrow_array::StructArray, usize)> {
@@ -242,7 +242,7 @@ struct MutationPut<'a> {
     header: EventHeader,
 }
 
-impl rtdb_format::data::EncodedEvent for MutationPut<'_> {
+impl rtdb_format::event::EncodedEvent for MutationPut<'_> {
     fn header(&self) -> EventHeader { self.header }
     fn recency(&self) -> Option<Timestamp> { None }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
@@ -259,8 +259,8 @@ impl rtdb_format::data::EncodedEvent for MutationPut<'_> {
         };
         Ok(std::borrow::Cow::Owned(value))
     }
-    fn put_column(&self, name: &str) -> Option<rtdb_format::data::PutColumn<'_>> {
-        use rtdb_format::data::PutColumn;
+    fn put_column(&self, name: &str) -> Option<rtdb_format::event::PutColumn<'_>> {
+        use rtdb_format::event::PutColumn;
         Some(match self.document.fields().iter().position(|field| field.name() == name) {
             Some(index) => PutColumn::Stored(&self.document.fields()[index], self.document.column(index).as_ref(), self.row),
             None => PutColumn::Absent,
@@ -305,7 +305,7 @@ fn mutation_layout_batch(
         }
         puts.push(MutationPut { document, row, header });
     }
-    let batch = rtdb_format::data::owned_event_batch(&puts, observed, true, memory)?;
+    let batch = rtdb_format::batch::owned_event_batch(&puts, observed, true, memory)?;
     Ok(Some((batch, declared)))
 }
 
@@ -327,7 +327,7 @@ fn mutation_run_batch(
         let (source, offset) = locate(row);
         std::ptr::eq(source, document) && offset == first + position
     }) {
-        return rtdb_format::data::funded_put_batch(
+        return rtdb_format::batch::funded_put_batch(
             Arc::new(document.slice(first, rows.len())), &headers, memory,
         ).map(Some);
     }
@@ -340,7 +340,7 @@ fn mutation_run_batch(
         let _copy = memory.reserve(bound)?;
         let picks = rows.map(|row| Some((0, locate(row).1))).collect::<Vec<_>>();
         let content = rtdb_columnar::copy_event_cells(&[document], &picks)?;
-        return rtdb_format::data::owned_put_batch(content, &headers, None, memory).map(Some);
+        return rtdb_format::batch::owned_put_batch(content, &headers, None, memory).map(Some);
     }
     use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity, try_push};
     let credit = Credit::with_chunk(memory, 0);
@@ -373,7 +373,7 @@ fn mutation_run_batch(
             || error.category == rtdb_value::error::AnomalyCategory::Fault => return Err(error),
         Err(_) => return Ok(None),
     };
-    rtdb_format::data::owned_put_batch(Arc::clone(content.array()), &headers, None, memory).map(Some)
+    rtdb_format::batch::owned_put_batch(Arc::clone(content.array()), &headers, None, memory).map(Some)
 }
 
 /// A put's output with the `_iid` its rows' document `_id`s have in their table, at the place of their locality value
@@ -458,7 +458,7 @@ fn tombstone_batch(
     let intervals = times.map(|(from, to)| {
         (0..batch.num_rows()).map(move |row| interval(from.time(row, system_time)?, to.time(row, Timestamp::MAX)?))
     });
-    rtdb_format::data::owned_tombstone_batch(iids, system_time, intervals, memory).map(Some)
+    rtdb_format::batch::owned_tombstone_batch(iids, system_time, intervals, memory).map(Some)
 }
 
 fn tombstone_times(batch: &RecordBatch, kind: Tombstone) -> Result<Option<(OutputColumn<'_>, OutputColumn<'_>)>> {

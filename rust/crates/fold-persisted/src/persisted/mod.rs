@@ -3,7 +3,7 @@ pub mod history;
 mod page_reader;
 mod read_set;
 
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 
 pub use batch_times::{batch_at, batch_time, batch_written_at, first_batch_time_from, recorded_time, records_transaction};
 mod read_demand;

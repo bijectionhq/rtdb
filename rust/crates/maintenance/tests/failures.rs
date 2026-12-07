@@ -5,7 +5,7 @@ use std::{path::Path, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, log::proto::publication, metadata::MetadataBuilder};
+use rtdb_format::{PublishRecord, event::{StoredEvent, StoredOperation}, batch::build_event_batch, ipc::write_file, log::proto::publication, metadata::MetadataBuilder};
 use rtdb_columnar::object_keys::{PhysicalObjectName, TrieKey, published_object_key};
 use rtdb_fold_persisted::{PartitionState, PartitionValue};
 use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, PageCache};

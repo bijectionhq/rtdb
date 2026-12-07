@@ -3,7 +3,8 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, RecordBatch, StructArray};
 use arrow_schema::{DataType, Field};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::data::{StoredEvent, StoredOperation, owned_event_batch};
+use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::batch::owned_event_batch;
 use crate::live::{IndexBatch, TransactionBuffer};
 use crate::snapshot::Snapshot;
 use rtdb_format::trie::TrieConfig;
@@ -271,7 +272,7 @@ fn batches_staged_with_their_written_headers_match_a_fresh_decode_and_the_batch_
     let mut decoded = TransactionBuffer::new(partition.value().snapshot(), key, Arc::clone(&memory)).unwrap();
     for ids in [0..3, 3..4] {
         written.append_put_documents(&table, documents(ids.clone()), headers(ids.clone()), None).unwrap();
-        let batch = rtdb_format::data::owned_put_batch(documents(ids.clone()), &headers(ids), None, &memory).unwrap();
+        let batch = rtdb_format::batch::owned_put_batch(documents(ids.clone()), &headers(ids), None, &memory).unwrap();
         decoded.append_batch(&table, batch).unwrap();
     }
     let (written, decoded) = (written.stage().unwrap(), decoded.stage().unwrap());

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{data::EventBatch, log::proto::ArtefactRecord};
+use rtdb_format::{batch::EventBatch, log::proto::ArtefactRecord};
 use rtdb_columnar::object_keys::ArtefactOwner;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;

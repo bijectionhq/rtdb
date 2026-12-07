@@ -750,7 +750,7 @@ impl<'a, 'b> Layout<'a, 'b> {
 #[cfg(test)]
 #[test]
 fn fts_arrow_projection_keeps_event_headers_and_only_selected_put_fields() {
-    use crate::{data::{EventBatch, PutText, StoredEvent, StoredOperation, build_event_batch}, ipc::{PageDecoder, write_file}};
+    use crate::{event::{PutText, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{PageDecoder, write_file}};
     use rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     let event = |id, operation| StoredEvent {

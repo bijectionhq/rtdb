@@ -213,7 +213,7 @@ impl ShardWriter {
     /// its locality value. The prefetch charges `memory`.
     pub async fn read_point(
         &self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<Vec<rtdb_format::data::StoredEvent>> {
+    ) -> Result<Vec<rtdb_format::event::StoredEvent>> {
         let head = self.head();
         let rows = rtdb_keys::lineage::RowIids::new(head.snapshot.lineage_keys().table(table), head.snapshot.placement(table).clone());
         let iid = rows.of(id, locality).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,

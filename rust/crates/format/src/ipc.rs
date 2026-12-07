@@ -515,7 +515,7 @@ impl PageDecoder {
     }
 
     pub fn decode_iid_page(&self, page: usize, bytes: Buffer) -> Result<RecordBatch> {
-        let iid = self.source_schema.index_of("_iid").map_err(crate::data::event_arrow_error)?;
+        let iid = self.source_schema.index_of("_iid").map_err(crate::batch::event_arrow_error)?;
         match self.decode_projected_page(page, &bytes, PageProjection::Iid)? {
             Some(batch) => Ok(batch),
             None => self.decode_page(page, bytes)?.project(&[iid]).map_err(invalid),
@@ -644,7 +644,7 @@ impl PageDecoder {
 
     fn projection_indices(&self, selection: PageProjection<'_>) -> Result<Option<[usize; 1]>> {
         if !matches!(selection, PageProjection::Iid) { return Ok(None); }
-        let iid = self.source_schema.index_of("_iid").map_err(crate::data::event_arrow_error)?;
+        let iid = self.source_schema.index_of("_iid").map_err(crate::batch::event_arrow_error)?;
         Ok(Some([iid]))
     }
 
@@ -2828,7 +2828,8 @@ fn projected_ranges_omit_unselected_buffers() {
 
 #[test]
 fn narrow_event_run_preserves_page_and_event_ordinals() {
-    use crate::data::{EventBatch, StoredEvent, StoredOperation, build_event_batch};
+    use crate::event::{StoredEvent, StoredOperation};
+    use crate::batch::{EventBatch, build_event_batch};
     use {
         rtdb_value::{id::Iid, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
         crate::SystemColumn,
@@ -2940,7 +2941,8 @@ fn projected_page_declines_dictionaries_and_mismatched_schemas_before_decode() {
 
 #[test]
 fn seekable_event_projection_funds_only_selected_decode_and_wire_with_unknown_null_counts() {
-    use crate::data::{EventBatch, StoredEvent, StoredOperation, build_event_batch};
+    use crate::event::{StoredEvent, StoredOperation};
+    use crate::batch::{EventBatch, build_event_batch};
     use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     let event = StoredEvent {

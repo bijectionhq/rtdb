@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use arrow_array::Array;
 use prost::Message;
-use rtdb_format::{basis, columns, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, envelope::SourceMessage, ipc};
+use rtdb_format::{basis, columns, event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, envelope::SourceMessage, ipc};
 use rtdb_columnar::object_keys::*;
 use rtdb_format::generated::xtdb::log::proto as pb;
 use rtdb_value::{coord::Version, position::{TxBasis, TxId}, time::{EventOp, Interval}, id::Iid, logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, ordered_hex::lex_hex, timestamp::Timestamp, value::Value};
@@ -263,13 +263,13 @@ fn operation_legs(batch: &arrow_array::RecordBatch) -> Vec<String> {
 fn live_pages_carry_the_put_leg_last_and_only_once_a_document_is_written() {
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
     let fields = || Some(StructFields::from([("price".into(), LogicalType::Scalar(ScalarType::I64))]));
-    let live = rtdb_format::data::owned_event_batch(&events(), fields(), false, &memory).unwrap();
+    let live = rtdb_format::batch::owned_event_batch(&events(), fields(), false, &memory).unwrap();
     assert_eq!(operation_legs(live.batch()), ["delete", "erase", "put"]);
     let decoded = EventBatch::new(live.batch().clone()).unwrap();
     for (row, event) in events().iter().enumerate() { assert_eq!(&decoded.read_event(row).unwrap(), event); }
 
     let deletes: Vec<_> = events().into_iter().filter(|event| !matches!(event.operation, StoredOperation::Put(_))).collect();
-    let without_puts = rtdb_format::data::owned_event_batch(&deletes, Some(StructFields::new()), false, &memory).unwrap();
+    let without_puts = rtdb_format::batch::owned_event_batch(&deletes, Some(StructFields::new()), false, &memory).unwrap();
     assert_eq!(operation_legs(without_puts.batch()), ["delete", "erase"]);
 
     assert_eq!(operation_legs(&build_event_batch(&events(), fields(), None).unwrap()), ["put", "delete", "erase"], "compacted pages declare put first");

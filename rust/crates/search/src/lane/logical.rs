@@ -259,7 +259,7 @@ pub(super) fn posting_position(header: EventHeader, origin: Option<rtdb_value::t
     }
 }
 
-fn record_source(batch: &rtdb_format::data::EventBatch, columns: &[String], analyzer: rtdb_text::Analyzer, include_documents: bool,
+fn record_source(batch: &rtdb_format::batch::EventBatch, columns: &[String], analyzer: rtdb_text::Analyzer, include_documents: bool,
     contents: &mut RunContents, charge: &mut Arc<rtdb_budget::memory::MemoryReservation>, cancellation: &CancellationToken) -> Result<()> {
     for row in 0..batch.len() {
         record_history_row(HistoryRow::Stored { batch, row }, columns, analyzer, include_documents, contents, charge, cancellation)?;
@@ -289,7 +289,7 @@ fn record_history_row(source: HistoryRow<'_>, columns: &[String], analyzer: rtdb
         let event = batch.borrow_event(row)?;
         let sql_id = super::integer_sql_id(&event);
         for (field, column) in columns.iter().enumerate() {
-            if let rtdb_format::data::PutText::Utf8(text) = event.put_text(column)? {
+            if let rtdb_format::event::PutText::Utf8(text) = event.put_text(column)? {
                 let reservation = Arc::get_mut(charge).expect("Search repair owns its scratch");
                 let _scratch = reservation.budget().reserve(256usize.saturating_add(text.len().saturating_mul(32)))?;
                 let tokens = analyzer.analyze(text);
@@ -749,7 +749,7 @@ impl SearchBuilder {
                 let (mut reader, _opening) = open_search_input(input, if documents { &columns } else { &[] }, &memory)?;
                 for page in 0..reader.page_count() {
                     let batch = rtdb_fold_persisted::io::read_page(&mut reader, page, &memory)?;
-                    let batch = rtdb_format::data::EventBatch::new(batch.batch().clone())?;
+                    let batch = rtdb_format::batch::EventBatch::new(batch.batch().clone())?;
                     count = count.checked_add(batch.len() as i64).ok_or_else(|| fault("Search repair row count overflow"))?;
                     record_source(&batch, &columns, analyzer, documents, &mut contents, &mut charge, &token)?;
                 }
@@ -1079,7 +1079,7 @@ fn normalized_revisions_preserve_order_and_frequency() {
 mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
-    use rtdb_format::{PublishRecord, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, log::proto::publication};
+    use rtdb_format::{PublishRecord, event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, log::proto::publication};
     use rtdb_columnar::object_keys::PhysicalObjectName;
     use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
     use rtdb_fold_persisted::PartitionState;
@@ -1574,7 +1574,7 @@ mod tests {
 
     #[test]
     fn arrow_build_forward_witnesses_keep_the_standalone_bytes() -> Result<()> {
-        use rtdb_format::{data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, entity_history::HistoryWriter};
+        use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, entity_history::HistoryWriter};
         use rtdb_value::{time::EventOrigin, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value};
 
         let memory = rtdb_budget::memory::MemoryBudget::new(8 << 20);
@@ -1600,7 +1600,7 @@ mod tests {
 
         let mut previous = HistoryWriter::new(Vec::new(), owner, &memory)?;
         previous.append_forward(3, &events, &columns, |text| Ok(match text {
-            rtdb_format::data::PutText::Utf8(text) => Some(revision_of(rtdb_text::Analyzer::Simple, &rtdb_text::Analyzer::Simple.analyze(text))),
+            rtdb_format::event::PutText::Utf8(text) => Some(revision_of(rtdb_text::Analyzer::Simple, &rtdb_text::Analyzer::Simple.analyze(text))),
             _ => None,
         }))?;
         let (previous, root) = previous.finish()?;

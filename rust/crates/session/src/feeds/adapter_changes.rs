@@ -13,7 +13,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::retained_batches::FeedHistory;
 use rtdb_cell::database_handle::ordered_reads::{RangeErasures, SeenRangeErase};

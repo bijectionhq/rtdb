@@ -117,7 +117,7 @@ fn first_slot(log: &MemoryHomeLog) -> u64 {
 async fn written(writer: &ShardWriter, id: i64) -> bool {
     let memory = MemoryBudget::new(1 << 20);
     let events = writer.read_point(&orders(), &EntityId::Integer(id), None, &memory).await.unwrap();
-    events.iter().any(|event| matches!(event.operation, rtdb_format::data::StoredOperation::Put(_)))
+    events.iter().any(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Put(_)))
 }
 
 /// Commits a put of one row on each of `shards` shards, coordinated by `coordinator`, and checks each participant

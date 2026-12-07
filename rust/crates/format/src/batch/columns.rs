@@ -7,7 +7,7 @@ use rtdb_columnar::{BatchBuilder, ColumnBuildOutcome, EXTENSION_NAME_KEY, copy_e
     estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
 use rtdb_value::{logical::LogicalType, error::Result, uri::UriParts};
 
-use super::{EncodedEvent, PutColumn, event_size};
+use crate::event::{EncodedEvent, PutColumn, event_size};
 
 struct Source<'a> {
     field: &'a Field,

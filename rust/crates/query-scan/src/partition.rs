@@ -8,7 +8,7 @@ use rtdb_columnar::{BufferIdentity, arrow_flow};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::{inventory::{CatalogTrie, TrieState}, live::{IndexBatch, LiveTable, LocatedRows, RowSource}};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
-use rtdb_format::{data::PutText, metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}}};
+use rtdb_format::{event::PutText, metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};

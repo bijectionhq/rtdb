@@ -126,7 +126,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/data.rs"
+        "rust/crates/format/src/batch.rs"
       ],
       "require": {
         "the arrow event schema uses event fields": "let\\s+mut\\s+fields\\s+=\\s+vec!\\[\\s+Field::new\\(\"_iid\",\\s+iid,\\s+false\\),\\s+Field::new\\(\"_system_from\",\\s+time_type\\.clone\\(\\),\\s+false\\),\\s+Field::new\\(\"_valid_from\",\\s+time_type\\.clone\\(\\),\\s+false\\),\\s+Field::new\\(\"_valid_to\",\\s+time_type,\\s+false\\),\\s+Field::new\\(\"op\",\\s+op,\\s+false\\),\\s+\\];\\s+if\\s+recency\\s+\\{\\s+fields\\.push\\(recency_field\\(\\)\\);\\s+\\}\\s+fields"

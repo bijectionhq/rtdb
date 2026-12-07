@@ -2,7 +2,7 @@ use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 use rtdb_fold_persisted::{HeadState, persisted::{KeySeek, range_work}};
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef, TypedRange}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,

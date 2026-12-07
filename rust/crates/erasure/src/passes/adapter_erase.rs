@@ -35,7 +35,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::meta::FoldMetaView;
 use std::collections::BTreeSet;
 
-use rtdb_format::data::StoredOperation;
+use rtdb_format::event::StoredOperation;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_reclaim::erase::receipt::{armed_deadline, open_deadline};
 use rtdb_fold_persisted::persisted::ReadKey;
@@ -629,7 +629,7 @@ fn placed_rows(table: &TableRef, located: Located) -> Result<Vec<PlacedEraseRow>
 }
 
 /// The entity an entity's `events` put, with its value of the column `placed` where one is asked for.
-fn located_entity(events: &[rtdb_format::data::StoredEvent], placed: Option<&str>) -> Result<(EntityId, Option<EntityId>)> {
+fn located_entity(events: &[rtdb_format::event::StoredEvent], placed: Option<&str>) -> Result<(EntityId, Option<EntityId>)> {
     let id = entity_id(events)?;
     let locality = placed.and_then(|column| events.iter().find_map(|event| match &event.operation {
         StoredOperation::Put(cells) => cells.get(column)?.owned_entity_id().ok(),
@@ -640,7 +640,7 @@ fn located_entity(events: &[rtdb_format::data::StoredEvent], placed: Option<&str
 
 /// The id an entity's `events` put it under, of whatever type: the keyed iid an erase derives is of that id, so a
 /// string id read back as bytes would erase another entity.
-fn entity_id(events: &[rtdb_format::data::StoredEvent]) -> Result<EntityId> {
+fn entity_id(events: &[rtdb_format::event::StoredEvent]) -> Result<EntityId> {
     events.iter().find_map(|event| match &event.operation {
         StoredOperation::Put(cells) => cells.get("_id").map(rtdb_value::value::Value::owned_entity_id),
         _ => None,

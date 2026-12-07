@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use rtdb_columnar::OwnedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{data::{EventBatch, PageEvent}, ipc::ArrowFileWriter, metadata::MetadataBuilder};
+use rtdb_format::{event::PageEvent, batch::EventBatch, ipc::ArrowFileWriter, metadata::MetadataBuilder};
 use rtdb_value::{error::{AnomalyKind, Result}, id::{Iid, StatsSeed}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, row_bytes};
@@ -50,7 +50,7 @@ struct FinalWriter<'a> {
 }
 
 impl FinalWriter<'_> {
-    fn leaf<E: rtdb_format::data::EncodedEvent>(&mut self, events: &[E]) -> Result<usize> {
+    fn leaf<E: rtdb_format::event::EncodedEvent>(&mut self, events: &[E]) -> Result<usize> {
         if self.cancellation.is_cancelled() { return Err(crate::closed()); }
         let batch = self.schema.batch(events, self.memory)?;
         self.page(batch.batch())
@@ -66,7 +66,7 @@ impl FinalWriter<'_> {
 
     fn write_ranges(&mut self, sources: &[(&EventBatch, Range<usize>)]) -> Result<usize> {
         if sources.iter().all(|(page, _)| page.arrow().schema_ref() == &self.arrow_schema) {
-            match rtdb_format::data::copy_spill_event_ranges(sources, self.memory) {
+            match rtdb_format::batch::copy_spill_event_ranges(sources, self.memory) {
                 Ok(Some(batch)) => return self.page(batch.batch()),
                 Ok(None) => {}
                 Err(error) if error.is(AnomalyKind::ResourceExhausted) => {}

@@ -1,7 +1,7 @@
 use rtdb_cell::database_handle::retained_batches::FeedHistory;
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::scoped_hold::ScopedHold;

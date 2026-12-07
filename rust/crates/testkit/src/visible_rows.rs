@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_format::data::StoredOperation;
+use rtdb_format::event::StoredOperation;
 use rtdb_fold_persisted::read::Read;
 use rtdb_fold_persisted::persisted::{CountRange, ReadKey, prefetch};
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};

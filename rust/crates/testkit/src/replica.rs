@@ -10,7 +10,7 @@ use bytes::Bytes;
 use rtdb_columnar::{EntityIdRef, OwnedBatch};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::catalog::{DECLARED_COLUMNS, schema_declarations};
-use rtdb_format::{data::{EncodedEvent, StoredOperation}, envelope::decode_replica_outcome_attempt, generated::xtdb::log::proto::ResolvedTx};
+use rtdb_format::{event::{EncodedEvent, StoredOperation}, envelope::decode_replica_outcome_attempt, generated::xtdb::log::proto::ResolvedTx};
 use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
 use {
@@ -241,7 +241,8 @@ fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::fault("rtdb.tx/inva
 mod tests {
     use super::*;
     use rtdb_format::ipc::funded as ipc;
-    use rtdb_format::data::{StoredEvent, owned_event_batch};
+    use rtdb_format::event::StoredEvent;
+    use rtdb_format::batch::owned_event_batch;
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_value::id::{EntityId, Iid};

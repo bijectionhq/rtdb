@@ -2342,7 +2342,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
             for event in events {
                 if event.system_from <= cut.system_time && event.valid_time.contains(cut.system_time) {
                     active = match &event.operation {
-                        rtdb_format::data::StoredOperation::Put(cells) => Some(cells.clone()),
+                        rtdb_format::event::StoredOperation::Put(cells) => Some(cells.clone()),
                         _ => None,
                     };
                     break;

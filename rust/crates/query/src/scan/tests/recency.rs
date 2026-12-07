@@ -6,7 +6,7 @@ use rtdb_columnar::BatchCursor;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::{data::{StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
+use rtdb_format::{event::StoredOperation, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::live::TransactionBuffer;
@@ -31,7 +31,7 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
     let mut historical = events.pop().unwrap();
     let superseded = Timestamp(86_400_000_000);
     historical.valid_time = Interval::from_micros(0, superseded.0 + 300)?;
-    let current = rtdb_format::data::StoredEvent {
+    let current = rtdb_format::event::StoredEvent {
         system_from: superseded,
         operation: StoredOperation::Put(StructFields::from([
             ("_id".into(), Value::I64(1)),

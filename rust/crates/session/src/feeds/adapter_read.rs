@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
 use crate::{feeds::{AdapterChanges, AdapterChangesRequest}};
-use rtdb_format::data::StoredOperation;
+use rtdb_format::event::StoredOperation;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek, adapter_read_cut};

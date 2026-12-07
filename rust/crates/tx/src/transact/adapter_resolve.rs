@@ -6,7 +6,7 @@
 //! record carries its submit frame, which a follower checks the record against instead of resolving it again.
 
 use rtdb_fold_persisted::meta::FoldMetaView;
-use rtdb_format::{census::COUNTER_FIELD, data::{StoredEvent, StoredOperation}};
+use rtdb_format::{census::COUNTER_FIELD, event::{StoredEvent, StoredOperation}};
 use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::coord::Version};
 
 use super::candidate::Candidate;

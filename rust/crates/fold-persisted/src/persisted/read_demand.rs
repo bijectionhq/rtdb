@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use crate::table_catalog::{Admission, Limits, UnpublishedBudget};
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::coord::TimedCut as Cut;
 use crate::meta::{Visibility};
 use crate::snapshot::ReadBasis;

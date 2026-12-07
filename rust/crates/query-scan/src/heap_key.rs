@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use rtdb_format::data::PieceKey;
+use rtdb_format::event::PieceKey;
 use rtdb_value::time::EventHeader;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

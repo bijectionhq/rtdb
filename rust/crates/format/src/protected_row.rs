@@ -1,7 +1,7 @@
-use rtdb_value::{ordered::StructFields, value::Value, coord::Cut as Basis};
+use rtdb_value::{ordered::StructFields, value::Value};
 use serde::{Deserialize, Serialize};
 
-use crate::data::{StoredEvent, StoredOperation};
+use crate::event::{StoredEvent, StoredOperation};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CustodyPayload {
@@ -26,10 +26,6 @@ fn binary<'a>(cells: &'a StructFields<Value>, column: &str) -> Option<&'a [u8]> 
         Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => Some(bytes),
         _ => None,
     }
-}
-
-pub fn written_basis(event: &StoredEvent) -> Option<Basis> {
-    Basis::from_bytes(binary(cells(event)?, crate::SystemColumn::WrittenBasis.name())?).ok()
 }
 
 pub fn custody_payload(event: &StoredEvent) -> Option<CustodyPayload> {

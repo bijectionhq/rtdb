@@ -10,7 +10,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::census;
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 pub(crate) use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
 use rtdb_fold_persisted::meta::{FoldMetaView, CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
 pub use rtdb_fold_persisted::head::HeadState;

@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;

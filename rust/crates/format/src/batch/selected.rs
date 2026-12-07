@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::{BatchBuilder, ColumnBuildOutcome, ColumnPresence, EXTENSION_NAME_KEY, copy_event_cells, copy_nullable_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
-use super::{EncodedEvent, PutColumn, event_size};
+use crate::event::{EncodedEvent, PutColumn, event_size};
 
 #[derive(Clone, Copy)]
 enum Cell<'a> {
@@ -834,8 +834,7 @@ mod tests {
     use rtdb_columnar::{copy_array, to_field};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_value::{time::{EventHeader, EventOp, Interval}, id::Iid, logical::{ListKind, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
-    use crate::{data::{StoredEvent, StoredOperation, copy_encoded_batch_with_recency,
-        copy_compaction_batch, copy_event_batch_with_recency}, ipc::write_stream};
+    use crate::{event::{StoredEvent, StoredOperation}, batch::{copy_encoded_batch_with_recency, copy_compaction_batch, copy_event_batch_with_recency}, ipc::write_stream};
 
     struct ArrowOnly<'a>(PutColumn<'a>);
 
@@ -963,8 +962,8 @@ mod tests {
             .add_buffer(ScalarBuffer::from(vec![0_i32, 2]).into_inner()).add_child_data(numbers.to_data()).build().unwrap());
         let docs = rtdb_columnar::build_struct_array(vec![field].into(), &[values], 1, None).unwrap();
         let memory = MemoryBudget::new(8 << 20);
-        let input = crate::data::owned_put_batch(docs, &[ArrowOnly(PutColumn::Absent).header()], None, &memory).unwrap();
-        let input = crate::data::EventBatch::new(input.batch().clone()).unwrap();
+        let input = crate::batch::owned_put_batch(docs, &[ArrowOnly(PutColumn::Absent).header()], None, &memory).unwrap();
+        let input = crate::batch::EventBatch::new(input.batch().clone()).unwrap();
         let fields = Some(StructFields::from([("v".into(), ty)]));
         let row = input.borrow_event(0).unwrap();
         let events = [ArrowOnly(row.put_column("v").unwrap()), ArrowOnly(row.put_column("v").unwrap())];

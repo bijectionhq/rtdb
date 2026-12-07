@@ -38,7 +38,7 @@ fn buffered_argument_put_derives_iids_in_page_order_and_releases_input_pages() -
         .expect("scalar argument pages can be buffered");
     assert_eq!(input.used_bytes(), 0);
 
-    let events = rtdb_format::data::EventBatch::new(put.batch().clone())?;
+    let events = rtdb_format::batch::EventBatch::new(put.batch().clone())?;
     for (row, (id, from)) in [(2, 20), (1, 30)].into_iter().enumerate() {
         let header = events.header(row)?;
         assert_eq!(header.iid, iids.of(&EntityId::Integer(id)));
@@ -276,7 +276,7 @@ fn alternating_mutation_run_admits_distinct_sources_and_selected_payload() {
     let gathered = mutation_run_batch(&input, source, 0..rows, read_header, &memory).unwrap().unwrap();
     let put = gathered.batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
     let strings = put.column(0).as_string::<i32>();
-    let events = rtdb_format::data::EventBatch::new(gathered.batch().clone()).unwrap();
+    let events = rtdb_format::batch::EventBatch::new(gathered.batch().clone()).unwrap();
     for row in 0..rows {
         assert_eq!(strings.value(row), if row % 2 == 0 { "b" } else { "a" });
         assert_eq!(events.header(row).unwrap().iid, read_header(row).unwrap().iid);
@@ -403,7 +403,7 @@ fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual
     let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
     for row in 0..input.len() {
         let (document, offset) = mutation_document(&input, row).unwrap();
-        let batch = rtdb_format::data::owned_put_batch(Arc::new(document.slice(offset, 1)), &[header(row).unwrap()], None, &memory).unwrap();
+        let batch = rtdb_format::batch::owned_put_batch(Arc::new(document.slice(offset, 1)), &[header(row).unwrap()], None, &memory).unwrap();
         old.append_batch(&target, batch).unwrap();
     }
     let mut combined = TransactionBuffer::new(base, key, Arc::clone(&memory)).unwrap();
@@ -414,7 +414,7 @@ fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual
     let tag = put.fields().iter().position(|field| field.name() == "tag").unwrap();
     columns[tag] = Arc::new(Float64Array::new(vec![123.0].into(), Some(NullBuffer::from(vec![false]))));
     let extra = StructArray::new(put.fields().clone(), columns, None);
-    let extra = rtdb_format::data::owned_put_batch(Arc::new(extra), &[header(4).unwrap()], None, &memory).unwrap();
+    let extra = rtdb_format::batch::owned_put_batch(Arc::new(extra), &[header(4).unwrap()], None, &memory).unwrap();
     combined.append_assembled_put_batch(&target, batch, &declarations).unwrap();
     old.append_batch(&target, extra.clone()).unwrap();
     combined.append_batch(&target, extra).unwrap();
@@ -434,7 +434,7 @@ fn heterogeneous_mutation_layout_reads_any_cell_and_reports_its_own_errors() {
     use arrow_array::{Int64Array, StringArray, StructArray, UnionArray};
     use arrow_buffer::ScalarBuffer;
     use arrow_schema::{Field, UnionFields};
-    use rtdb_format::data::EncodedEvent;
+    use rtdb_format::event::EncodedEvent;
 
     let memory = MemoryBudget::new(1 << 24);
     let a = StructArray::new(vec![Field::new("_id", DataType::Int64, false), Field::new("label", DataType::Utf8, true)].into(),
@@ -545,7 +545,7 @@ fn tombstone_pages_keep_ordinals_and_replica_bytes_across_mixed_writes() -> Resu
         let put = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
             iid: buffer.iids(&table).of(&EntityId::Integer(1)), system_from: key.system_time, valid_time: Interval::ALL,
             operation: StoredOperation::Put(document), recency: None };
-        buffer.append_batch(&table, rtdb_format::data::owned_event_batch(&[put], Some(fields), false, &memory)?)?;
+        buffer.append_batch(&table, rtdb_format::batch::owned_event_batch(&[put], Some(fields), false, &memory)?)?;
         tombstones(&mut buffer, &table, Tombstone::Erase)?;
         tombstones(&mut buffer, &other, Tombstone::Delete)?;
         drop(selection);

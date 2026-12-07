@@ -2461,10 +2461,10 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     // Masking rewrites each erased version as an erase of the row (`LiveState::masking_erased`, as today's cut does): the
     // file holds no version of it but the erase, which a point read returns as it lies.
     let masked = runtime.home_writer.read_point(&docs, &erased_id, None, &memory).await.unwrap();
-    assert!(!masked.is_empty() && masked.iter().all(|event| matches!(event.operation, rtdb_format::data::StoredOperation::Erase)),
+    assert!(!masked.is_empty() && masked.iter().all(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Erase)),
         "the erased row is masked out of the file: {masked:?}");
     let kept = runtime.home_writer.read_point(&docs, &kept_id, None, &memory).await.unwrap();
-    assert!(matches!(kept.first().map(|event| &event.operation), Some(rtdb_format::data::StoredOperation::Delete)),
+    assert!(matches!(kept.first().map(|event| &event.operation), Some(rtdb_format::event::StoredOperation::Delete)),
         "a row no erase names stays: {kept:?}");
 
     assert!(!flush.drops_sketches(&runtime.home_writer.head().catalog), "the root's catalog dropped the erased table's sketches");

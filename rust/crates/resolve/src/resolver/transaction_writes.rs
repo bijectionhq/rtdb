@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::ArrayRef;
 use rtdb_columnar::{EntityIdRef, OwnedBatch};
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval}, id::{EntityId, Iid, PLACEMENT_LOCALITY, TableRef}, ordered::StructFields, timestamp::Timestamp, position::TransactionKey, value::Value};
@@ -43,7 +43,7 @@ impl<'a> TransactionWrites<'a> {
     ) -> Result<()> {
         self.context.check_cancelled()?;
         check_writer_table(table)?;
-        let batch = rtdb_format::data::owned_put_batch(documents, headers, None, &self.context.memory)?;
+        let batch = rtdb_format::batch::owned_put_batch(documents, headers, None, &self.context.memory)?;
         self.buffer.append_batch(table, batch)
     }
 
@@ -68,7 +68,7 @@ impl<'a> TransactionWrites<'a> {
                 checked_rows += 1;
                 Ok(iid)
             });
-            let batch = rtdb_format::data::owned_delete_batch(iids, system_from, valid_time, &self.context.memory);
+            let batch = rtdb_format::batch::owned_delete_batch(iids, system_from, valid_time, &self.context.memory);
             if batch.and_then(|batch| self.buffer.append_batch(table, batch)).is_ok() {
                 return Ok(());
             }
@@ -96,7 +96,7 @@ impl<'a> TransactionWrites<'a> {
         let header = EventHeader {
             position: None, commit_position: 0, iid, system_from: self.tx_key().system_time, valid_time, op: EventOp::Put,
         };
-        rtdb_format::data::funded_put_batch(document, &[header], &self.context.memory)
+        rtdb_format::batch::funded_put_batch(document, &[header], &self.context.memory)
             .and_then(|batch| self.buffer.append_assembled_put_batch(table, batch, &StructFields::new()))
             .is_ok()
     }

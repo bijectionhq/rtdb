@@ -944,7 +944,7 @@ async fn a_shard_writer_reads_a_row_at_its_iid_and_refuses_a_row_another_shard_o
     let id = EntityId::Binary(b"a".to_vec());
     let memory = MemoryBudget::new(1 << 20);
     let events = home.read_point(&docs, &id, None, &memory).await.unwrap();
-    assert!(matches!(events.first().map(|event| &event.operation), Some(rtdb_format::data::StoredOperation::Delete)), "{events:?}");
+    assert!(matches!(events.first().map(|event| &event.operation), Some(rtdb_format::event::StoredOperation::Delete)), "{events:?}");
     let one = database.writer(ShardId(1), 1).await;
     assert_eq!(one.read_point(&docs, &id, None, &memory).await.unwrap_err().code, SHARD_MOVED,
         "a home table's row lies at Home, which home owns");

@@ -11,7 +11,8 @@ use rtdb_columnar::{
     BatchBuilder, EntityIdRef, OwnedBatch, copy_event_cells,
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, owned_event_batch};
+use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::batch::{EventBatch, owned_event_batch};
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, PlacementClass, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
@@ -360,7 +361,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     pub fn append_put_documents(
         &mut self, table: &TableRef, documents: arrow_array::ArrayRef, headers: Vec<EventHeader>, source_bytes: Option<usize>,
     ) -> Result<()> {
-        self.append_written_puts(table, headers, |headers, budget| rtdb_format::data::owned_put_batch(documents, headers, source_bytes, budget))
+        self.append_written_puts(table, headers, |headers, budget| rtdb_format::batch::owned_put_batch(documents, headers, source_bytes, budget))
     }
 
     fn append_unpositioned_batch(
@@ -368,14 +369,14 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     ) -> Result<()> {
         let rows = batch.batch().num_rows();
         if rows == 0 { return Ok(()); }
-        if batch.batch().schema().index_of(rtdb_format::data::EVENT_POSITION_FIELD).is_ok() {
+        if batch.batch().schema().index_of(rtdb_format::event::EVENT_POSITION_FIELD).is_ok() {
             return Err(invalid("The transaction buffer assigns Arrow event positions"));
         }
         let ordinals = self.next_ordinals(rows)?;
         let end = ordinals.end;
         let transaction = self.tx_key.tx_id;
         let positions = ordinals.map(|ordinal| EventPosition { transaction, ordinal });
-        let positioned = rtdb_format::data::append_event_positions(&batch, positions, &self.budget)?;
+        let positioned = rtdb_format::batch::append_event_positions(&batch, positions, &self.budget)?;
         self.push_batch(table, IndexBatch::from_owned(positioned)?, assembled_declarations, end)
     }
 
@@ -867,7 +868,7 @@ fn foreign_id_aliases_cannot_attest_canonical_iids() {
         position: None,
         commit_position: 0, iid: iids.of(&id), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put,
     });
-    let batch = rtdb_format::data::owned_put_batch(docs, &headers, None, &memory).unwrap();
+    let batch = rtdb_format::batch::owned_put_batch(docs, &headers, None, &memory).unwrap();
     let batch = IndexBatch::from_owned(batch).unwrap();
     assert_eq!(batch.has_canonical_iids(&iids), None);
 }
@@ -957,7 +958,7 @@ fn pending_runs_preserve_nested_intervals_with_arrow_alignment() {
             position: None, commit_position: 0, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from: Timestamp(1),
             valid_time: Interval::ALL, op: EventOp::Put,
         };
-        let batch = rtdb_format::data::owned_put_batch(Arc::new(docs), &[header], None, &memory).unwrap();
+        let batch = rtdb_format::batch::owned_put_batch(Arc::new(docs), &[header], None, &memory).unwrap();
         PendingBatch { preceding_events: 0, batch: IndexBatch::from_owned(batch).unwrap(), can_concat: true }
     });
     let [first, second] = runs.each_ref().map(|run| run.batch.as_ref());
@@ -1312,7 +1313,7 @@ fn a_live_table_holding_an_erase_says_so_and_one_without_does_not() {
             origin: None, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(1), commit_position: 0,
             valid_time: Interval::ALL, operation, recency: None,
         }).collect();
-        let batch = IndexBatch::new(rtdb_format::data::copy_event_batch(&events, Some(fields.clone()), None).unwrap(), &memory).unwrap();
+        let batch = IndexBatch::new(rtdb_format::batch::copy_event_batch(&events, Some(fields.clone()), None).unwrap(), &memory).unwrap();
         LiveTable::new(table.clone(), TrieConfig::default()).append(&TableWrite::new(fields.clone(), Some(batch)), Timestamp(1)).unwrap()
     };
     let put = || StoredOperation::Put(StructFields::from([("v".into(), Value::I64(7))]));

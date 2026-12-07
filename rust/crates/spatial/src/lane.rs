@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_geometry::GeometryWork;
-use rtdb_format::{data::EventBatch, ipc::ArrowFileWriter, log::proto::ArtefactRecord};
+use rtdb_format::{batch::EventBatch, ipc::ArrowFileWriter, log::proto::ArtefactRecord};
 use rtdb_columnar::object_keys::ArtefactOwner;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;

@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::{EntityIdRef, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, log::proto::ArtefactRecord};
+use rtdb_format::{event::{EncodedEvent, EventRef, PutText}, batch::EventBatch, ipc::ArrowFile, log::proto::ArtefactRecord};
 use rtdb_columnar::object_keys::{ArtefactId, ArtefactOwner};
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;
@@ -433,7 +433,8 @@ pub(crate) fn search_pages_from_buffer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_format::batch::build_event_batch;
     use rtdb_value::{id::{EntityId, Iid}, time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     #[test]
@@ -508,7 +509,7 @@ mod tests {
             iid: Iid([0; 16]), system_from: Timestamp(10), commit_position: 0, valid_time: Interval::ALL, op: EventOp::Put,
         };
         let memory = MemoryBudget::new(1 << 20);
-        let owned = rtdb_format::data::owned_put_batch(Arc::new(document), &[header], None, &memory).unwrap();
+        let owned = rtdb_format::batch::owned_put_batch(Arc::new(document), &[header], None, &memory).unwrap();
         let batch = EventBatch::new(owned.batch().clone()).unwrap();
         assert!(batch.read_event(0).is_err());
         let rows = search_batch(&batch, &["body".into()]).unwrap();

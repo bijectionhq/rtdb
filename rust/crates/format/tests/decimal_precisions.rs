@@ -97,7 +97,8 @@ fn narrow_precision_schema_and_stream_bytes_match_arrow_writer() {
 
 #[test]
 fn stored_event_copy_keeps_decimal_metadata_and_rejects_relabeling() {
-    use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, build_event_batch, copy_event_batch, copy_event_batch_with_recency};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_format::batch::{EventBatch, build_event_batch, copy_event_batch, copy_event_batch_with_recency};
     use rtdb_value::{id::Iid, time::Interval, timestamp::Timestamp};
     for precision in [i32::MIN, 0, 1, 256, i32::MAX] {
         let (logical, value) = decimal(precision, i32::MIN, 128);

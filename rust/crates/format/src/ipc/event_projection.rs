@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Schema, SchemaRef, UnionFields, UnionMode};
 use rtdb_value::error::Result;
 
 use super::{invalid, projection::{self, ConfiguredField, Descriptors, Preparation}};
-use crate::data::{COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD};
+use crate::event::{COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD};
 
 pub(super) struct EventProjection {
     pub(super) schema: SchemaRef,
@@ -137,7 +137,7 @@ mod tests {
     use arrow_buffer::Buffer;
     use rtdb_value::{time::{EventPosition, Interval}, id::Iid, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, position::TxId, value::Value};
 
-    use crate::{data::{EventBatch, PutText, StoredEvent, StoredOperation, build_event_batch}, ipc::{ArrowFile, inspect_file, read_block}};
+    use crate::{event::{PutText, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, inspect_file, read_block}};
 
     #[test]
     fn search_arrow_projection_decodes_only_selected_children_and_borrows_the_ipc_body() {

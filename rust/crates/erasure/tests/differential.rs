@@ -9,7 +9,7 @@ use rtdb_testkit::local_key_service::LocalKeyService;
 use rtdb_testkit::log_cell::LogCell;
 use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 use rtdb_erasure::ByReachability;
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::HeadState;
 use rtdb_fold_persisted::persisted::visit_full_trie_events;
 use rtdb_testkit::memory_store::MemoryStore;

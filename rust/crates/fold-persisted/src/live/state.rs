@@ -8,7 +8,8 @@ use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
 use rtdb_columnar::{BatchBuilder, OwnedBatch, copy_event_cells, estimate_event_copy_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
 use rtdb_budget::credit::{Credit, FundedVec, try_funded_vec_with_capacity, try_push};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::data::{EventRef, StoredEvent, StoredOperation, owned_event_batch};
+use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
+use rtdb_format::batch::owned_event_batch;
 use rtdb_format::trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
 use {
     rtdb_value::{coord::Version, position::TransactionKey, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
@@ -346,7 +347,7 @@ impl LiveTable {
         let _reservation = memory.reserve(self.relation.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("Invalid block page inventory size"))?)?;
         let include_origins = self.relation.iter().any(|(_, batch)| batch.view().has_origin_column());
         let recency = !self.relation.is_empty() && self.relation.iter().all(|(_, batch)| batch.arrow().column_by_name("_recency").is_some());
-        let (schema, schema_reservation) = rtdb_format::data::owned_live_event_schema(&self.column_types, recency, memory)?;
+        let (schema, schema_reservation) = rtdb_format::batch::owned_live_event_schema(&self.column_types, recency, memory)?;
         // Run ends inside a PUT still go through the live index's plain union admission.
         if let Ok(op) = schema.field_with_name("op") && has_run_end(op.data_type()) {
             from_field(op)?;
@@ -355,9 +356,9 @@ impl LiveTable {
         let schema = if include_origins || include_positions {
             let mut fields = schema.fields().to_vec();
             if include_origins {
-                fields.push(Arc::new(rtdb_format::data::event_origin_field()));
+                fields.push(Arc::new(rtdb_format::event::event_origin_field()));
             }
-            if include_positions { fields.push(Arc::new(rtdb_format::data::event_position_field())); }
+            if include_positions { fields.push(Arc::new(rtdb_format::event::event_position_field())); }
             arrow_schema::Schema::new(fields)
         } else { schema };
         let sources: Option<Vec<_>> = (!recency && self.relation.iter().all(|(_, batch)| batch.arrow().schema_ref().as_ref() == &schema))
@@ -473,8 +474,8 @@ impl BlockPages<'_> {
             batch.view().event_ref(offset as usize, batch.put_field_types())
         }).collect::<Result<Vec<_>>>()?;
         let batch = owned_event_batch(&events, Some(self.table.column_types.as_ref().clone()), true, &self.memory)?;
-        if self.include_origins && batch.batch().column_by_name(rtdb_format::data::EVENT_ORIGIN_FIELD).is_none() {
-            return rtdb_format::data::append_origins(&batch, std::iter::repeat_n(None, events.len()), &self.memory);
+        if self.include_origins && batch.batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
+            return rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), &self.memory);
         }
         Ok(batch)
     }
@@ -564,7 +565,7 @@ impl BlockPages<'_> {
                     let Some(array) = self.align_operations(source, input.column(index), field, selected, scratch)? else { return Ok(None); };
                     array
                 }
-                None if field.name() == rtdb_format::data::EVENT_ORIGIN_FIELD => {
+                None if field.name() == rtdb_format::event::EVENT_ORIGIN_FIELD => {
                     let bytes = input.num_rows().checked_mul(64).and_then(|bytes| bytes.checked_add(1024))
                         .ok_or_else(|| invalid("Page row allocation overflow"))?;
                     scratch.push(self.memory.reserve(bytes)?);
@@ -601,7 +602,7 @@ impl BlockPages<'_> {
             if target.name() == "put" {
                 if (remap && source != target) || has_run_end(target.data_type()) || source_array.null_count() != 0
                     || selected.iter().any(|&row| ops.type_id(row) == source_tag
-                        && !rtdb_format::data::can_copy_put_cell(source, source_array.as_ref(), ops.value_offset(row))) {
+                        && !rtdb_format::batch::can_copy_put_cell(source, source_array.as_ref(), ops.value_offset(row))) {
                     return Ok(None);
                 }
             }
@@ -847,7 +848,7 @@ impl StagedWrite {
                     .ok_or_else(|| invalid("Prepared event has another original order or exhausted its ordinal"))?;
                 Ok(EventPosition { transaction: rtdb_value::position::TxId(transaction), ordinal })
             }).collect::<Result<Vec<_>>>()?;
-            let rebound = rtdb_format::data::append_event_positions(batch.owned(), positions, memory)?;
+            let rebound = rtdb_format::batch::append_event_positions(batch.owned(), positions, memory)?;
             write.batch = Some(IndexBatch::from_owned(rebound)?);
         }
         Ok(())
@@ -865,7 +866,7 @@ impl StagedWrite {
             let last = first.checked_add(batch.len() as u64).ok_or_else(|| invalid("Event ordinal overflow"))?;
             if !batch.view().has_origin_column() {
                 let origins = (first..last).map(|ordinal| Some(rtdb_value::time::EventOrigin::at(commit, ordinal, block)));
-                let resolved = rtdb_format::data::append_origins(batch.owned(), origins, memory)?;
+                let resolved = rtdb_format::batch::append_origins(batch.owned(), origins, memory)?;
                 let resolved = IndexBatch::from_owned_rows_of(resolved, std::iter::once(batch.as_ref()))?;
                 table.batch = Some(resolved);
             }
@@ -1207,7 +1208,7 @@ mod tests {
             operation,
             recency: None,
         }).collect();
-        let legacy = rtdb_format::data::copy_event_batch(&events, Some(fields.clone()), None).unwrap();
+        let legacy = rtdb_format::batch::copy_event_batch(&events, Some(fields.clone()), None).unwrap();
         let batch = IndexBatch::new(legacy, &memory).unwrap();
         let table = LiveTable::new(table, TrieConfig::default())
             .append(&TableWrite::new(fields, Some(batch)), Timestamp(1)).unwrap();

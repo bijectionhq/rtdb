@@ -209,7 +209,7 @@ fn owned_stream_admits_wide_arrow_batches_without_row_value_materialization() {
 #[test]
 fn file_and_stream_decoding_admit_logical_nulls_in_nested_dense_unions() {
     use std::collections::BTreeMap;
-    use rtdb_format::{data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, ipc::{ArrowFile, ArrowStream}};
+    use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, ArrowStream}};
     use rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
     let events = [Value::Null, Value::I64(7), Value::Utf8("mixed".into())].into_iter().enumerate()
@@ -527,7 +527,7 @@ fn empty_dense_union_stream_keeps_offset_buffers_aligned() {
 #[test]
 fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
     use arrow_buffer::Buffer;
-    use rtdb_format::{data::{EncodedEvent, EventBatch, PutColumn, StoredEvent, StoredOperation, build_event_batch}, ipc::{ArrowFile, PageDecoder}};
+    use rtdb_format::{event::{EncodedEvent, PutColumn, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, PageDecoder}};
     use rtdb_value::{id::Iid, time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp, value::Value};
 
     let events = [

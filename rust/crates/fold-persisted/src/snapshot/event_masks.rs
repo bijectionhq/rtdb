@@ -1,4 +1,4 @@
-use rtdb_format::{custody_group, data::{StoredEvent, StoredOperation}};
+use rtdb_format::{custody_group, event::{StoredEvent, StoredOperation}};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_value::id::TableRef;
 

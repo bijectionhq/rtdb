@@ -1,371 +1,44 @@
+//! Arrow event batch construction, projection, copy, spill, and compaction layouts.
+
 mod columns;
 mod selected;
 
-use rtdb_value::ordered::StructFields;
-use std::{cmp::Reverse, sync::Arc};
+use std::sync::Arc;
 
-use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, NullArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt32Array, UInt64Array, UnionArray,
-    builder::{BinaryBuilder, FixedSizeBinaryBuilder}};
+use arrow_array::{
+    Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, NullArray, RecordBatch, StringArray, StructArray,
+    TimestampMicrosecondArray, UInt32Array, UInt64Array, UnionArray,
+    builder::{BinaryBuilder, FixedSizeBinaryBuilder},
+    cast::AsArray,
+};
 use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
-use rtdb_columnar::{BatchBuilder, IidView, OwnedBatch, build_array_refs, build_iids, build_struct_array, copy_array_refs, estimate_builder_bytes_refs, iid_data_type, retain_array, retain_buffer, struct_field_cell, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp, value::Value};
-use rtdb_budget::kernel::Coord;
+use rtdb_columnar::{
+    BatchBuilder, IidView, OwnedBatch, build_array_refs, build_iids, build_struct_array, copy_array_refs,
+    estimate_builder_bytes_refs, iid_data_type, retain_array, retain_buffer, struct_field_cell, to_field,
+};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    id::Iid,
+    logical::{LogicalType, RunEndWidth, ScalarType},
+    ordered::StructFields,
+    time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval},
+    timestamp::Timestamp,
+    value::Value,
+};
 
-use arrow_array::cast::AsArray;
-
-/// Orders physical pieces by IID, descending event precedence and valid start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct PieceKey(Iid, Reverse<Coord>, Timestamp);
-
-impl PieceKey {
-    pub const fn new(iid: Iid, precedence: Coord, valid_from: Timestamp) -> Self {
-        Self(iid, Reverse(precedence), valid_from)
-    }
-}
-
-pub const EVENT_ORDINAL_FIELD: &str = "_event_ordinal";
-
-pub fn event_ordinal_field() -> Field {
-    Field::new(EVENT_ORDINAL_FIELD, DataType::UInt64, false)
-}
-
-/// A coordinate view of an event page whose bytes the caller authenticates.
-/// The constructor checks the required coordinate columns and rejects retired position fields.
-pub struct EventCoordinates<'a> {
-    system_from: &'a TimestampMicrosecondArray,
-    ordinals: &'a UInt64Array,
-}
-
-impl<'a> EventCoordinates<'a> {
-    pub fn new(batch: &'a RecordBatch) -> Result<Self> {
-        let schema = batch.schema_ref();
-        if schema.index_of(EVENT_POSITION_FIELD).is_ok()
-            || schema.index_of(COMMIT_POSITION_FIELD).is_ok()
-        {
-            return Err(invalid("Event page uses a retired coordinate column"));
-        }
-        let column = |name: &str| {
-            let mut matching = schema
-                .fields()
-                .iter()
-                .enumerate()
-                .filter(|(_, field)| field.name().as_str() == name);
-            match (matching.next(), matching.next()) {
-                (Some((index, field)), None)
-                    if !field.is_nullable() && batch.column(index).null_count() == 0 =>
-                {
-                    Ok(batch.column(index).as_ref())
-                }
-                _ => Err(invalid(format!(
-                    "Event coordinates require one non-null {name} column"
-                ))),
-            }
-        };
-        let system_from = column("_system_from")?
-            .as_any()
-            .downcast_ref()
-            .ok_or_else(|| invalid("Event system time requires microsecond timestamps"))?;
-        let ordinals = column(EVENT_ORDINAL_FIELD)?
-            .as_any()
-            .downcast_ref()
-            .ok_or_else(|| invalid("Event ordinals require a UInt64 column"))?;
-        Ok(Self {
-            system_from,
-            ordinals,
-        })
-    }
-
-    pub fn at(&self, row: usize) -> Result<Coord> {
-        if row >= self.ordinals.len() {
-            return Err(invalid("Event coordinate row exceeds batch length"));
-        }
-        Ok(Coord {
-            t: Timestamp(self.system_from.value(row)),
-            ord: self.ordinals.value(row),
-        })
-    }
-
-    pub fn piece_key(&self, row: usize, iid: Iid, valid_from: Timestamp) -> Result<PieceKey> {
-        Ok(PieceKey::new(iid, self.at(row)?, valid_from))
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum StoredOperation {
-    Put(StructFields<Value>),
-    Delete,
-    Erase,
-    Redacted,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct StoredEvent {
-    pub position: Option<EventPosition>,
-    pub origin: Option<EventOrigin>,
-    /// Canonical complete identity for governed data. IID stays a physical route.
-    pub entity_key: Option<Arc<[u8]>>,
-    pub iid: Iid,
-    pub system_from: Timestamp,
-    /// Zero for writes outside an ordered Proposal landing.
-    pub commit_position: u32,
-    pub valid_time: Interval,
-    pub operation: StoredOperation,
-    pub recency: Option<Timestamp>,
-}
-
-impl StoredEvent {
-    pub fn header(&self) -> EventHeader {
-        EventHeader { position: self.position, commit_position: self.commit_position, iid: self.iid, system_from: self.system_from, valid_time: self.valid_time, op: match &self.operation {
-            StoredOperation::Put(_) => EventOp::Put, StoredOperation::Delete => EventOp::Delete, StoredOperation::Erase => EventOp::Erase,
-            StoredOperation::Redacted => EventOp::Redacted,
-        } }
-    }
-
-    /// Commits the original fact and its coordinates independently of Arrow
-    /// field order and compaction's physical recency annotation.
-    pub fn history_fingerprint(mut self) -> Result<[u8; 32]> {
-        let header = self.header();
-        let document = match &mut self.operation {
-            StoredOperation::Put(document) => {
-                order_document(document);
-                Some(document)
-            }
-            StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
-        };
-        history_fingerprint(header, self.origin, self.entity_key.as_deref(), document)
-    }
-
-    pub fn retained_history_fingerprint(&self) -> Result<[u8; 32]> {
-        let document = match &self.operation {
-            StoredOperation::Put(document) => Some(FingerprintDocument(document)),
-            StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
-        };
-        history_fingerprint(self.header(), self.origin, self.entity_key.as_deref(), document)
-    }
-}
-
-struct FingerprintDocument<'a>(&'a StructFields<Value>);
-
-impl serde::Serialize for FingerprintDocument<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
-
-        let mut map = serializer.serialize_map(None)?;
-        for (name, value) in self.0.sorted() {
-            match value {
-                Value::Undefined => (),
-                Value::Struct(_) | Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) | Value::Map { .. } => {
-                    let mut value = value.clone();
-                    order_document_fields(&mut value);
-                    map.serialize_entry(name, &value)?;
-                }
-                _ => map.serialize_entry(name, value)?,
-            }
-        }
-        map.end()
-    }
-}
-
-fn history_fingerprint(
-    header: EventHeader, origin: Option<EventOrigin>, entity_key: Option<&[u8]>, document: Option<impl serde::Serialize>,
-) -> Result<[u8; 32]> {
-    use sha2::{Digest, Sha256};
-
-    struct HashWriter(Sha256);
-    impl std::io::Write for HashWriter {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.update(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
-    }
-
-    let mut writer = HashWriter(Sha256::new());
-    writer.0.update(b"rtdb/positioned-fact-event/v1\0");
-    serde_json::to_writer(&mut writer, &(header, origin.map(|origin| origin.0), entity_key, document))
-        .map_err(invalid)?;
-    Ok(writer.0.finalize().into())
-}
-
-fn order_document(document: &mut StructFields<Value>) {
-    document.retain(|_, value| !matches!(value, Value::Undefined));
-    document.sort_keys();
-    document.values_mut().for_each(order_document_fields);
-}
-
-fn order_document_fields(value: &mut Value) {
-    match value {
-        Value::Struct(document) => order_document(document),
-        Value::List(items) | Value::FixedSizeList(items) => {
-            if let Some(items) = items.values_mut() { items.iter_mut().for_each(order_document_fields); }
-        }
-        Value::Set(items) => items.iter_mut().for_each(order_document_fields),
-        Value::Map { entries, .. } => {
-            for (key, value) in entries {
-                order_document_fields(key);
-                order_document_fields(value);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// An event an event batch encodes: its header and recency, and the cells of its put document.
-pub trait EncodedEvent {
-    fn header(&self) -> EventHeader;
-    fn recency(&self) -> Option<Timestamp>;
-    fn entity_key(&self) -> Option<&[u8]> { None }
-    fn origin(&self) -> Option<EventOrigin> { None }
-    /// Whether every column the event's put document holds is among `fields`.
-    fn put_within(&self, fields: &StructFields<LogicalType>) -> bool;
-    /// The put document's `name` cell under the column type `ty`, as `struct_field_cell` takes it of the decoded document.
-    fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>>;
-    /// Where the put document's `name` column is stored, for an event read in place from an encoded page.
-    fn put_column(&self, _name: &str) -> Option<PutColumn<'_>> { None }
-}
-
-/// A put document's column as its page stores it.
-pub enum PutColumn<'a> {
-    /// The column's field and array in the page's put leg, and the document's row in it.
-    Stored(&'a Field, &'a dyn Array, usize),
-    /// The page's put leg has no such column.
-    Absent,
-}
-
-impl EncodedEvent for StoredEvent {
-    fn header(&self) -> EventHeader { StoredEvent::header(self) }
-    fn recency(&self) -> Option<Timestamp> { self.recency }
-    fn entity_key(&self) -> Option<&[u8]> { self.entity_key.as_deref() }
-    fn origin(&self) -> Option<EventOrigin> { self.origin }
-    fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
-        match &self.operation { StoredOperation::Put(document) => document.keys().all(|name| fields.contains_key(name)), _ => true }
-    }
-    fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
-        match &self.operation {
-            StoredOperation::Put(document) => Ok(std::borrow::Cow::Borrowed(struct_field_cell(document, name, ty))),
-            _ => Err(invalid("Only a put event has document cells")),
-        }
-    }
-}
-
-/// An event read in place from its page: its header and recency, and the offset of its document in the page's put leg,
-/// whose cells it reads only as an event batch encodes them.
-#[derive(Clone, Debug)]
-pub struct PageEvent {
-    page: Arc<EventPage>,
-    offset: usize,
-    row: usize,
-    pub iid: Iid,
-    pub system_from: Timestamp,
-    pub position: Option<EventPosition>,
-    pub commit_position: u32,
-    pub valid_time: Interval,
-    pub op: EventOp,
-    pub recency: Option<Timestamp>,
-    origin: Option<EventOrigin>,
-    /// `document_bytes`, once asked for, since compaction charges an event's document at each stage it passes.
-    bytes: std::sync::OnceLock<usize>,
-}
-
-/// A page event paired with its required persisted coordinate.
-#[derive(Clone, Debug)]
-pub struct CanonicalPageEvent {
-    event: PageEvent,
-    coordinate: Coord,
-}
-
-impl CanonicalPageEvent {
-    pub fn coordinate(&self) -> Coord {
-        self.coordinate
-    }
-
-    pub fn piece_key(&self) -> PieceKey {
-        PieceKey::new(self.event.iid, self.coordinate, self.event.valid_time.lower())
-    }
-
-    pub fn header(&self) -> EventHeader {
-        self.event.header()
-    }
-}
-
-struct CompactionEventRef<'a>(&'a PageEvent);
-
-impl EncodedEvent for CompactionEventRef<'_> {
-    fn header(&self) -> EventHeader { self.0.header() }
-    fn recency(&self) -> Option<Timestamp> { self.0.recency() }
-    fn entity_key(&self) -> Option<&[u8]> { self.0.entity_key() }
-    fn origin(&self) -> Option<EventOrigin> { self.0.origin() }
-    fn put_within(&self, fields: &StructFields<LogicalType>) -> bool { self.0.put_within(fields) }
-    fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> { self.0.put_cell(name, ty) }
-    fn put_column(&self, name: &str) -> Option<PutColumn<'_>> { self.0.put_column(name) }
-}
-
-#[derive(Debug)]
-struct EventPage {
-    put: Option<(StructArray, Vec<LogicalType>)>,
-    keys: Option<BinaryArray>,
-}
-
-#[derive(Clone, Copy)]
-struct PutRef<'a> {
-    array: &'a StructArray,
-    types: PutFieldTypes<'a>,
-    offset: usize,
-}
-
-#[derive(Clone, Copy)]
-enum PutFieldTypes<'a> {
-    Ordered(&'a [LogicalType]),
-    Named(&'a StructFields<LogicalType>),
-}
-
-impl<'a> PutRef<'a> {
-    fn field_type(self, index: usize) -> Result<&'a LogicalType> {
-        let ty = match self.types {
-            PutFieldTypes::Ordered(types) => types.get(index),
-            PutFieldTypes::Named(types) => types.get(self.array.fields()[index].name()),
-        };
-        ty.ok_or_else(|| invalid("Put column has no logical type"))
-    }
-
-    fn column(self, name: &str) -> PutColumn<'a> {
-        match self.position(name) {
-            Some(index) => PutColumn::Stored(&self.array.fields()[index], self.array.column(index).as_ref(), self.offset),
-            None => PutColumn::Absent,
-        }
-    }
-    fn value(self, name: &str, ty: &LogicalType) -> Result<Value> {
-        match self.position(name) {
-            Some(index) => match self.field_type(index)? {
-                LogicalType::Nothing => Ok(Value::Undefined),
-                stored => rtdb_columnar::read_value_as(stored, &self.array.fields()[index], self.array.column(index).as_ref(), self.offset),
-            },
-            None => Ok(match ty { LogicalType::Nothing => Value::Undefined, _ => Value::Null }),
-        }
-    }
-    fn position(self, name: &str) -> Option<usize> { self.array.fields().iter().position(|field| field.name() == name) }
-    fn within(self, fields: &StructFields<LogicalType>) -> bool {
-        self.array.fields().iter().all(|column| fields.contains_key(column.name()))
-    }
-}
+use crate::event::{
+    COMMIT_POSITION_FIELD, CanonicalPageEvent, CompactionEventRef, ENTITY_KEY_FIELD, EVENT_ORDINAL_FIELD,
+    EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, EncodedEvent, EventCoordinates, EventPage, EventRef, PageEvent,
+    PutColumn, PutFieldTypes, PutRef, PutText, StoredEvent, StoredOperation, commit_position_field, entity_key_field,
+    event_ordinal_field, event_origin_field, event_position_field, event_size, invalid,
+};
 
 /// Whether selected puts can be copied directly under a compatible persisted layout.
 pub fn can_copy_put_cell(field: &Field, array: &dyn Array, row: usize) -> bool {
     columns::valid_cell(field, array, row, true)
 }
-
-/// A borrowed event with its document addressed within an Arrow batch.
-pub struct EventRef<'a> {
-    header: EventHeader,
-    recency: Option<Timestamp>,
-    put: Option<PutRef<'a>>,
-    entity_key: Option<&'a [u8]>,
-    origin: Option<EventOrigin>,
-}
-
-pub use rtdb_columnar::TextCell as PutText;
 
 pub struct PutTextColumn<'a> {
     batch: &'a EventBatch,
@@ -400,112 +73,6 @@ impl<'a> PutTextColumn<'a> {
         let field = &put.array.fields()[position];
         let array = put.array.column(position).as_ref();
         rtdb_columnar::text_cell(logical, field, array, put.offset)
-    }
-}
-
-impl<'a> EventRef<'a> {
-    /// Clears any physical recency annotation before rebuilding the event.
-    pub fn without_recency(mut self) -> Self {
-        self.recency = None;
-        self
-    }
-
-    pub fn validate_document(&self, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let Some(put) = self.put else { return Ok(()); };
-        for (index, field) in put.array.fields().iter().enumerate() {
-            let logical = put.field_type(index)?;
-            if *logical != LogicalType::Nothing {
-                rtdb_columnar::validate_readable_cell(field, put.array.column(index).as_ref(), logical, put.offset, memory)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Borrows ordinary UTF-8 cells from a validated put document.
-    pub fn put_text(&self, name: &str) -> Result<PutText<'a>> {
-
-        let Some(put) = self.put else { return Ok(PutText::Missing); };
-        let Some(position) = put.position(name) else { return Ok(PutText::Missing); };
-        let logical = put.field_type(position)?;
-        let field = &put.array.fields()[position];
-        let array = put.array.column(position).as_ref();
-        rtdb_columnar::text_cell(logical, field, array, put.offset)
-    }
-
-    pub fn document_allocation_bound(&self) -> Result<usize> {
-        let Some(put) = self.put else { return Ok(0); };
-        put.array.fields().iter().enumerate().try_fold(4096usize, |bytes, (index, field)| {
-            let cell = rtdb_columnar::estimate_read_cell_bytes(field, put.array.column(index).as_ref(), put.offset)?;
-            cell.checked_mul(4).and_then(|cell| cell.checked_add(field.name().len()))
-                .and_then(|cell| cell.checked_add(512)).and_then(|cell| bytes.checked_add(cell)).ok_or_else(event_size)
-        })
-    }
-
-    pub fn physical_entity_key(&self) -> Option<&'a [u8]> { self.entity_key }
-
-    pub fn history_fingerprint_without_document(&self) -> Option<Result<[u8; 32]>> {
-        self.put.is_none().then(|| history_fingerprint(self.header, self.origin, self.entity_key, None::<&StructFields<Value>>))
-    }
-
-    pub fn put_identity(&self) -> Result<Option<rtdb_columnar::EntityIdRef<'a>>> {
-        match self.put.map(|put| put.column("_id")) {
-            Some(PutColumn::Stored(field, array, row)) if self.entity_key().is_some() =>
-                rtdb_columnar::read_owned_entity_id(field, array, row).map(Some),
-            Some(PutColumn::Stored(field, array, row)) => rtdb_columnar::read_entity_id(field, array, row).map(Some),
-            _ => Ok(None),
-        }
-    }
-}
-
-impl EncodedEvent for EventRef<'_> {
-    fn header(&self) -> EventHeader { self.header }
-    fn recency(&self) -> Option<Timestamp> { self.recency }
-    fn entity_key(&self) -> Option<&[u8]> { self.entity_key }
-    fn origin(&self) -> Option<EventOrigin> { self.origin }
-    fn put_within(&self, fields: &StructFields<LogicalType>) -> bool { self.put.is_none_or(|put| put.within(fields)) }
-    fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
-        let put = self.put.ok_or_else(|| invalid("Only a put event has document cells"))?;
-        put.value(name, ty).map(std::borrow::Cow::Owned)
-    }
-    fn put_column(&self, name: &str) -> Option<PutColumn<'_>> { self.put.map(|put| put.column(name)) }
-}
-
-impl PageEvent {
-    pub fn page_ordinal(&self) -> usize { self.row }
-
-    pub fn put_offset(&self) -> Option<usize> { self.put_ref().map(|put| put.offset) }
-
-    /// The bytes the event's document decodes to at most, which encoding its cells may hold at once.
-    pub fn document_bytes(&self) -> Result<usize> {
-        if let Some(bytes) = self.bytes.get() { return Ok(*bytes); }
-        let bytes = match (&self.page.put, self.op) {
-            (Some((array, _)), EventOp::Put) => array.fields().iter().enumerate().try_fold(0usize, |bytes, (index, field)| {
-                bytes.checked_add(rtdb_columnar::estimate_read_cell_bytes(field, array.column(index).as_ref(), self.offset)?).ok_or_else(event_size)
-            })?,
-            _ => 0,
-        };
-        Ok(*self.bytes.get_or_init(|| bytes))
-    }
-    fn put_ref(&self) -> Option<PutRef<'_>> {
-        let (Some((array, types)), EventOp::Put) = (&self.page.put, self.op) else { return None; };
-        Some(PutRef { array, types: PutFieldTypes::Ordered(types), offset: self.offset })
-    }
-}
-
-impl EncodedEvent for PageEvent {
-    fn header(&self) -> EventHeader { EventHeader { position: self.position, commit_position: self.commit_position, iid: self.iid, system_from: self.system_from, valid_time: self.valid_time, op: self.op } }
-    fn recency(&self) -> Option<Timestamp> { self.recency }
-    fn entity_key(&self) -> Option<&[u8]> { self.page.keys.as_ref().map(|keys| keys.value(self.row)) }
-    fn origin(&self) -> Option<EventOrigin> { self.origin }
-    fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
-        self.put_ref().is_none_or(|put| put.within(fields))
-    }
-    fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
-        let put = self.put_ref().ok_or_else(|| invalid("Only a put event has document cells"))?;
-        put.value(name, ty).map(std::borrow::Cow::Owned)
-    }
-    fn put_column(&self, name: &str) -> Option<PutColumn<'_>> {
-        self.put_ref().map(|put| put.column(name))
     }
 }
 
@@ -1385,12 +952,6 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     }
 }
 
-pub const ENTITY_KEY_FIELD: &str = "_entity_key";
-pub(crate) const COMMIT_POSITION_FIELD: &str = "_commit_position";
-pub const EVENT_ORIGIN_FIELD: &str = "_event_origin";
-
-pub fn event_origin_field() -> Field { Field::new(EVENT_ORIGIN_FIELD, DataType::FixedSizeBinary(EventOrigin::WIDTH), true) }
-
 pub fn origin_array(origins: impl IntoIterator<Item = Option<EventOrigin>>) -> Result<FixedSizeBinaryArray> {
     let origins = origins.into_iter();
     let mut writer = FixedSizeBinaryBuilder::with_capacity(origins.size_hint().0, EventOrigin::WIDTH);
@@ -1445,12 +1006,6 @@ fn append_ordinals(batch: &OwnedBatch, ordinals: impl ExactSizeIterator<Item = u
     Ok(output)
 }
 
-pub const EVENT_POSITION_FIELD: &str = "_event_position";
-
-pub fn event_position_field() -> Field {
-    Field::new(EVENT_POSITION_FIELD, DataType::FixedSizeBinary(EventPosition::WIDTH), false)
-}
-
 fn positions_array(positions: impl IntoIterator<Item = EventPosition>) -> Result<FixedSizeBinaryArray> {
     let positions = positions.into_iter();
     let mut column = FixedSizeBinaryBuilder::with_capacity(positions.size_hint().0, EventPosition::WIDTH);
@@ -1488,15 +1043,6 @@ pub fn append_event_positions(
         Ok(index) => batch.with_replaced_column(index, Arc::new(column), lease),
         Err(_) => batch.with_appended_column(field, Arc::new(column), lease),
     }
-}
-
-pub fn entity_key_field() -> Field {
-    Field::new(ENTITY_KEY_FIELD, DataType::Binary, false)
-}
-
-
-pub fn commit_position_field() -> Field {
-    Field::new(COMMIT_POSITION_FIELD, DataType::UInt32, false)
 }
 
 fn operation_fields(put: Option<DataType>, put_leg: PutLeg, redacted: bool) -> UnionFields {
@@ -1739,15 +1285,12 @@ fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<St
     Ok(batch)
 }
 
-fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-event-data", error.to_string())
-}
-
-fn event_size() -> Anomaly { invalid("Event batch allocation exceeds addressable memory") }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::event::PieceKey;
+    use rtdb_budget::kernel::Coord;
 
     #[test]
     fn piece_key_orders_by_iid_then_descending_coordinate_then_span_start() {

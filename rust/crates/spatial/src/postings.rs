@@ -16,7 +16,7 @@ use rtdb_geometry::{GeometryWork, KeyRange};
 use rtdb_columnar::{binary_cell, builders::{FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedInt64Builder}};
 use rtdb_budget::credit::Credit;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{data::{EncodedEvent, EventRef, PutColumn}, ipc::{ArrowFileWriter, PageDecoder}, log::proto::ArtefactRecord};
+use rtdb_format::{event::{EncodedEvent, EventRef, PutColumn}, ipc::{ArrowFileWriter, PageDecoder}, log::proto::ArtefactRecord};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::EventOp, id::Iid};
 use sha2::{Digest, Sha256};
 

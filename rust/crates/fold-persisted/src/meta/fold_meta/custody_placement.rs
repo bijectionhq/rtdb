@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_format::data::StoredEvent;
+use rtdb_format::event::StoredEvent;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, timestamp::Timestamp, coord::Cut as Basis},
     crate::valid_time::{ValidTime, ValidTimeBound},
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{Addresses, CustodyGroupId, Cut, FoldMeta, custody::Custody};
-use rtdb_format::{protected_row::custody_payload, protected_row::written_basis};
+use rtdb_format::{protected_row::custody_payload, event::written_basis};
 use rtdb_format::custody_group;
 
 pub type CustodyPlacementId = [u8; 16];
@@ -403,7 +403,7 @@ pub(super) fn placement_conflict() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::data::StoredOperation;
+    use rtdb_format::event::StoredOperation;
     use rtdb_value::{ordered::StructFields, timestamp::Timestamp, value::Value};
 
     use super::*;

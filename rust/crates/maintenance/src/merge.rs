@@ -16,7 +16,7 @@ use bytes::Bytes;
 use rtdb_value::calendar::CivilDate;
 use rtdb_columnar::{OwnedBatch, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, metadata::MetadataFile};
+use rtdb_format::{event::{EncodedEvent, PageEvent}, batch::{EventBatch, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, metadata::MetadataFile};
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_store::ExpectedObject;
@@ -145,16 +145,16 @@ impl OutputSchema {
 
     fn batch<E: EncodedEvent>(&self, events: &[E], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
         let batch = copy_compaction_batch(events, self.put.as_deref().cloned(), self.iid_encoding, self.recency, false, memory)?;
-        if self.include_origins && batch.batch().column_by_name(rtdb_format::data::EVENT_ORIGIN_FIELD).is_none() {
-            return rtdb_format::data::append_origins(&batch, std::iter::repeat_n(None, events.len()), memory);
+        if self.include_origins && batch.batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
+            return rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), memory);
         }
         Ok(batch)
     }
     fn schema(&self) -> Result<SchemaRef> {
         let schema = compacted_event_schema(self.put.as_deref().cloned(), self.iid_encoding, self.recency, false)?;
         let mut fields = schema.fields().to_vec();
-        if self.include_origins { fields.push(Arc::new(rtdb_format::data::event_origin_field())); }
-        if self.include_positions { fields.push(Arc::new(rtdb_format::data::event_position_field())); }
+        if self.include_origins { fields.push(Arc::new(rtdb_format::event::event_origin_field())); }
+        if self.include_positions { fields.push(Arc::new(rtdb_format::event::event_position_field())); }
         Ok(Arc::new(arrow_schema::Schema::new(fields)))
     }
 }
@@ -586,12 +586,12 @@ impl SegmentCompactor {
             let data = data.read(&self.memory, cancellation, Ok)?;
             inputs.push(InputSegment { key, data, cap: input.cap() });
         }
-        let include_origins = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::data::EVENT_ORIGIN_FIELD).is_ok());
-        if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::data::ENTITY_KEY_FIELD).is_ok()) {
+        let include_origins = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::EVENT_ORIGIN_FIELD).is_ok());
+        if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::ENTITY_KEY_FIELD).is_ok()) {
             return Err(crate::invalid("Compaction input carries the retired owned event layout"));
         }
-        let include_positions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::data::EVENT_POSITION_FIELD).is_ok());
-        if include_positions && inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::data::EVENT_POSITION_FIELD).is_err()) {
+        let include_positions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::EVENT_POSITION_FIELD).is_ok());
+        if include_positions && inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::EVENT_POSITION_FIELD).is_err()) {
             return Err(crate::invalid("Positioned history cannot mix with unpositioned primary pages"));
         }
         let put = merged_put_schema(&inputs)?.map(Arc::new);
@@ -838,8 +838,9 @@ mod tests {
     use super::*;
     use rtdb_unit_store::ReservedReads;
     use rtdb_unit_store::artefact_io::create_file;
-    use rtdb_format::data::StoredOperation;
-    use rtdb_format::data::{StoredEvent, build_event_batch};
+    use rtdb_format::event::StoredOperation;
+    use rtdb_format::event::StoredEvent;
+    use rtdb_format::batch::build_event_batch;
     use rtdb_value::{id::Iid, time::Interval, value::Value};
 
     fn spill_region(limit: u64) -> Arc<SpillRegion> {
@@ -1882,7 +1883,7 @@ mod tests {
         spill.write(&input.page_events().unwrap(), vec![], &config, &memory, &cancellation).unwrap();
         let spill = spill.finish(&memory, &cancellation).unwrap();
 
-        let expected = rtdb_format::data::copy_event_batch_with_recency(&events, fields.clone(), None, false).unwrap();
+        let expected = rtdb_format::batch::copy_event_batch_with_recency(&events, fields.clone(), None, false).unwrap();
         let (mut reader, _reservation) = open_input(spilled_pages(&spill).open().unwrap(), &memory).unwrap();
         let decoded = read_page(&mut reader, 0, &memory).unwrap();
         assert_ne!(decoded.batch().schema(), expected.schema());
@@ -1959,14 +1960,14 @@ mod tests {
                 EventBatch::new(decoded.batch().clone()).unwrap()
             }).collect::<Vec<_>>();
             let ranges = if name == "split" { vec![(&pages[0], 2..4)] } else { vec![(&pages[0], 0..2), (&pages[1], 0..2)] };
-            assert!(rtdb_format::data::copy_spill_event_ranges(&ranges, &memory).unwrap().is_some());
+            assert!(rtdb_format::batch::copy_spill_event_ranges(&ranges, &memory).unwrap().is_some());
 
             let reference = directory.join("rebuilt.arrow");
             let mut writer = ArrowFileWriter::new(create_file(&reference).unwrap(), &schema).unwrap();
             let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed()).sketching();
             let mut leaves = Vec::new();
             for events in events.chunks(page_size) {
-                let batch = rtdb_format::data::copy_event_batch_with_recency(events, fields.clone(), None, false).unwrap();
+                let batch = rtdb_format::batch::copy_event_batch_with_recency(events, fields.clone(), None, false).unwrap();
                 leaves.push(metadata.write_leaf(&batch).unwrap());
                 writer.write_event_page(&batch, &memory).unwrap();
             }
@@ -2099,7 +2100,7 @@ mod tests {
     #[test]
     fn compaction_heap_keeps_put_after_same_transaction_erase() {
         use rtdb_fold_persisted::PartitionState;
-        use rtdb_format::data::StoredOperation;
+        use rtdb_format::event::StoredOperation;
         use rtdb_fold_persisted::live::TransactionBuffer;
         use rtdb_fold_core::temporal::HistoryResolver;
         use rtdb_value::{id::EntityId, time::TemporalBounds, position::{TransactionKey, TxId}, value::Value};

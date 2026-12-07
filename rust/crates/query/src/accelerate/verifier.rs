@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_fold_persisted::{inventory::TrieState, live::RowSource, snapshot::Snapshot};
 use rtdb_fold_core::{temporal::ResolvedRow};
-use rtdb_format::data::PutText;
+use rtdb_format::event::PutText;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{Expr, Scan, Schema};
 use rtdb_columnar::{BatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}};

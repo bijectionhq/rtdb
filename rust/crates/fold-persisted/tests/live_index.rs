@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::PartitionState;
-use rtdb_format::data::StoredOperation;
+use rtdb_format::event::StoredOperation;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::StagedWrite;
@@ -30,7 +30,7 @@ fn stage(state: &PartitionState, budget: &Arc<MemoryBudget>, id: i64) -> StagedW
 
 #[test]
 fn stored_event_copy_preserves_raw_decimal_and_retains_charge_after_index_release() {
-    use rtdb_format::data::StoredEvent;
+    use rtdb_format::event::StoredEvent;
     use rtdb_fold_persisted::live::IndexBatch;
     use rtdb_value::{decimal_text::DecimalValue, id::Iid};
     let memory = MemoryBudget::new(16 << 20);
@@ -140,7 +140,7 @@ fn rejected_event_releases_its_reservation_and_does_not_create_a_table() {
 
 #[test]
 fn events_appended_by_reference_and_by_value_stage_as_one_tables_rows() {
-    use rtdb_format::data::StoredEvent;
+    use rtdb_format::event::StoredEvent;
     let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();

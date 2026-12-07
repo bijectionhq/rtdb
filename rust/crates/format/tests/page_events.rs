@@ -1,5 +1,6 @@
 use rtdb_value::{id::EntityId, time::{EventHeader, Interval}, logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
-use rtdb_format::data::{EncodedEvent, EventBatch, PageEvent, PutColumn, StoredEvent, StoredOperation, build_event_batch_with_recency, copy_encoded_batch_with_recency, copy_event_batch_with_recency, copy_compaction_batch};
+use rtdb_format::event::{EncodedEvent, PageEvent, PutColumn, StoredEvent, StoredOperation};
+use rtdb_format::batch::{EventBatch, build_event_batch_with_recency, copy_encoded_batch_with_recency, copy_event_batch_with_recency, copy_compaction_batch};
 use rtdb_format::ipc::write_file;
 
 #[test]

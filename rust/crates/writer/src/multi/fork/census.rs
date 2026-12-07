@@ -6,7 +6,7 @@ use rtdb_fold_persisted::{
     live::LiveTable,
     meta::{FoldMeta, FoldMetaView},
 };
-use rtdb_format::protected_row::written_basis;
+use rtdb_format::event::written_basis;
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_value::{error::Result, time::EventOp, timestamp::Timestamp};

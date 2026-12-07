@@ -13,7 +13,8 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use crate::data::{EncodedEvent, EventBatch};
+use crate::event::EncodedEvent;
+use crate::batch::EventBatch;
 use rtdb_columnar::object_keys::{TableSlug, TrieKey};
 
 const ROOT_MAGIC: &[u8; 8] = b"RTDBHST2";
@@ -463,12 +464,12 @@ impl<W: Write> HistoryWriter<W> {
     }
 
     pub fn append_forward(&mut self, page: u32, events: &EventBatch, columns: &[String],
-        mut revision: impl FnMut(crate::data::PutText<'_>) -> Result<Option<[u8; 32]>>) -> Result<()> {
+        mut revision: impl FnMut(crate::event::PutText<'_>) -> Result<Option<[u8; 32]>>) -> Result<()> {
         self.append_forward_revisions(page, events, columns.len(), |_, event, column| revision(event.put_text(&columns[column])?))
     }
 
     pub fn append_forward_revisions(&mut self, page: u32, events: &EventBatch, columns: usize,
-        mut revision: impl FnMut(usize, &crate::data::EventRef<'_>, usize) -> Result<Option<[u8; 32]>>) -> Result<()> {
+        mut revision: impl FnMut(usize, &crate::event::EventRef<'_>, usize) -> Result<Option<[u8; 32]>>) -> Result<()> {
         let schema = forward_schema(columns);
         for first in (0..events.len()).step_by(ROWS_PER_RANGE) {
             let end = (first + ROWS_PER_RANGE).min(events.len());
@@ -605,12 +606,12 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("rtdb.form
 #[test]
 fn history_range_reuses_authenticated_arrow_buffers() {
     let iid = Iid([3; 16]);
-    let event = crate::data::StoredEvent {
+    let event = crate::event::StoredEvent {
         position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
         iid, system_from: Timestamp(4), valid_time: Interval::ALL,
-        operation: crate::data::StoredOperation::Delete,
+        operation: crate::event::StoredOperation::Delete,
     };
-    let source = EventBatch::new(crate::data::build_event_batch(&[event], None, None).unwrap()).unwrap();
+    let source = EventBatch::new(crate::batch::build_event_batch(&[event], None, None).unwrap()).unwrap();
     let owner = [42; 32];
     let mut writer = HistoryWriter::new(Vec::new(), owner, &MemoryBudget::new(1 << 20)).unwrap();
     writer.append(0, &source).unwrap();
@@ -636,15 +637,15 @@ fn history_range_reuses_authenticated_arrow_buffers() {
 #[test]
 fn forward_ranges_preserve_bytes_for_plain_and_run_end_iids() {
     let iid = Iid([3; 16]);
-    let mut events = vec![crate::data::StoredEvent {
+    let mut events = vec![crate::event::StoredEvent {
         position: None, origin: Some(EventOrigin([7; EventOrigin::WIDTH as usize])),
         commit_position: 0, entity_key: None, recency: None, iid, system_from: Timestamp(4),
-        valid_time: Interval::ALL, operation: crate::data::StoredOperation::Delete,
+        valid_time: Interval::ALL, operation: crate::event::StoredOperation::Delete,
     }; 2];
     events[1].origin = None;
     let memory = MemoryBudget::new(1 << 20);
     let encode = |encoding| {
-        let events = EventBatch::new(crate::data::build_event_batch(&events, None, encoding).unwrap()).unwrap();
+        let events = EventBatch::new(crate::batch::build_event_batch(&events, None, encoding).unwrap()).unwrap();
         let mut writer = HistoryWriter::new(Vec::new(), [42; 32], &memory).unwrap();
         writer.append_forward_revisions(0, &events, 1, |row, _, _| Ok((row == 0).then_some([5; 32]))).unwrap();
         writer.finish().unwrap().0
@@ -676,7 +677,7 @@ fn a_partially_written_history_range_cannot_be_finalized() {
 #[test]
 fn history_writer_append_charges_funded_columns_and_releases_on_drop() {
     let iid = Iid([5; 16]);
-    let events = vec![crate::data::StoredEvent {
+    let events = vec![crate::event::StoredEvent {
         position: None,
         origin: Some(EventOrigin([9; EventOrigin::WIDTH as usize])),
         commit_position: 2,
@@ -685,9 +686,9 @@ fn history_writer_append_charges_funded_columns_and_releases_on_drop() {
         iid,
         system_from: Timestamp(10),
         valid_time: Interval::ALL,
-        operation: crate::data::StoredOperation::Delete,
+        operation: crate::event::StoredOperation::Delete,
     }];
-    let batch = EventBatch::new(crate::data::build_event_batch(&events, None, None).unwrap()).unwrap();
+    let batch = EventBatch::new(crate::batch::build_event_batch(&events, None, None).unwrap()).unwrap();
     let memory = MemoryBudget::new(1 << 20);
     let mut writer = HistoryWriter::new(Vec::new(), [11; 32], &memory).unwrap();
     writer.append(0, &batch).unwrap();

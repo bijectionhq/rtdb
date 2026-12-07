@@ -228,7 +228,7 @@ fn revoked_masks(erased: &LineageErasures, meta: &FoldMeta, catalog: &TableCatal
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::data::{StoredEvent, StoredOperation};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
     use crate::snapshot::hides_stored_event;
     use rtdb_value::error::HISTORY_WINDOW;
     use std::collections::BTreeMap;

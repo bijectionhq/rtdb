@@ -2,7 +2,7 @@
 
 use rtdb_fold_persisted::meta::FoldMetaView;
 use super::candidate::Candidate;
-use rtdb_format::data::StoredEvent;
+use rtdb_format::event::StoredEvent;
 
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{Effect, FoldMetaEffect};

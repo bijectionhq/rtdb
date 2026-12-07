@@ -118,7 +118,7 @@ async fn recount_parked_docs(
     use rtdb_fold_persisted::{
         census::Totals, persisted::{ReadKey, prefetch}, table_catalog::Admission,
     };
-    use rtdb_format::data::StoredOperation;
+    use rtdb_format::event::StoredOperation;
 
     let reader = fixture.inventory.0.recorded_reader_at_head(fixture.log.clone(), head.clone()).await.unwrap();
     let snapshot = reader.applied_head().await.unwrap();

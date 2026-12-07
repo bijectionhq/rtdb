@@ -13,8 +13,8 @@ use crate::log::proto::publication;
 pub const CUSTODY_GROUP_COLUMN: &str = "_rtdb_custody_group";
 
 /// The custody group recorded by a protected row version.
-pub fn custody_group(event: &crate::data::StoredEvent) -> Option<[u8; 16]> {
-    use crate::data::StoredOperation;
+pub fn custody_group(event: &crate::event::StoredEvent) -> Option<[u8; 16]> {
+    use crate::event::StoredOperation;
     use rtdb_value::value::Value;
 
     let StoredOperation::Put(cells) = &event.operation else { return None };
@@ -140,7 +140,7 @@ impl CustodyIndex {
     /// This index joined with every group a put cell of `batch` names; a page of protected rows whose group cell has
     /// a layout no reader takes a group from adds none, as a reader names no group for such a row.
     pub fn with_page(self, batch: &RecordBatch) -> Result<Self> {
-        let events = crate::data::EventBatch::new(batch.clone())?;
+        let events = crate::batch::EventBatch::new(batch.clone())?;
         let Some(put) = events.put_document()? else { return Ok(self) };
         let Some(index) = put.fields().iter().position(|field| field.name() == CUSTODY_GROUP_COLUMN) else { return Ok(self) };
         let (field, column) = (&put.fields()[index], put.column(index).as_ref());
@@ -292,7 +292,7 @@ mod tests {
     /// cell no reader takes for a group, written through a file's metadata.
     fn random_file(seed: u64, groups: u8, pages: usize) -> (Vec<RecordBatch>, BTreeSet<CustodyGroup>) {
         use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
-        use crate::data::{StoredEvent, StoredOperation};
+        use crate::event::{StoredEvent, StoredOperation};
         let mut state = seed | 1;
         let mut next = move |bound: u64| {
             state ^= state << 13;
@@ -321,7 +321,7 @@ mod tests {
                     system_from: Timestamp(10), valid_time: Interval::ALL, operation, recency: None,
                 }
             }).collect();
-            crate::data::build_event_batch(&events, None, None).unwrap()
+            crate::batch::build_event_batch(&events, None, None).unwrap()
         }).collect();
         (batches, held)
     }

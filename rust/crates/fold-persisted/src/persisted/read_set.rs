@@ -619,7 +619,7 @@ pub async fn rebuild_census(
                     return Ok(());
                 }
                 if matches!(event.operation, StoredOperation::Put(_)) && generation > 0
-                    && rtdb_format::protected_row::written_basis(&event).is_none_or(|basis| basis.position() < generation)
+                    && rtdb_format::event::written_basis(&event).is_none_or(|basis| basis.position() < generation)
                 {
                     return Ok(());
                 }

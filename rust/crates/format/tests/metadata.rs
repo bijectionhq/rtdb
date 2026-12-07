@@ -109,7 +109,8 @@ fn iid_metadata_builds_bloom_when_other_columns_do_not() {
 #[test]
 fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_format::batch::build_event_batch;
     use rtdb_format::metadata::MetadataBuilder;
     use rtdb_value::{id::EntityId, time::Interval};
 
@@ -139,7 +140,8 @@ fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
 
 #[test]
 fn metadata_builder_rebases_nested_column_indices_across_data_pages() {
-    use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_format::batch::build_event_batch;
     use rtdb_format::metadata::MetadataBuilder;
     use rtdb_value::{id::Iid, time::Interval};
 
@@ -167,7 +169,8 @@ fn metadata_builder_rebases_nested_column_indices_across_data_pages() {
 
 #[test]
 fn a_sliced_pages_temporal_bounds_are_those_of_its_own_rows() {
-    use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_format::batch::build_event_batch;
     use rtdb_format::metadata::MetadataBuilder;
     use rtdb_value::{id::Iid, time::Interval};
 
@@ -184,7 +187,8 @@ fn a_sliced_pages_temporal_bounds_are_those_of_its_own_rows() {
 
 #[test]
 fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_statistics() {
-    use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_format::batch::build_event_batch;
     use rtdb_format::ipc::inspect_file_reserved;
     use rtdb_format::metadata::MetadataBuilder;
     use rtdb_value::{id::EntityId, time::Interval};
@@ -231,7 +235,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
     use std::io::Cursor;
 
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, ipc::write_file, metadata::MetadataBuilder, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
+    use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, ipc::write_file, metadata::MetadataBuilder, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
     use rtdb_value::{error::AnomalyKind, id::Iid, time::Interval};
 
     let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
@@ -273,7 +277,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
 #[test]
 fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, ipc::write_file, metadata::MetadataBuilder, page_directory::PageDirectory};
+    use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, ipc::write_file, metadata::MetadataBuilder, page_directory::PageDirectory};
     use rtdb_value::{id::{Iid, StatsSeed}, time::Interval};
 
     let published = |value: i64| {
@@ -301,7 +305,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     use std::io::Cursor;
 
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, hll, ipc::write_file, metadata::{MetadataBuilder, PreparedLeafMetadata}, page_directory::PageDirectory};
+    use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, hll, ipc::write_file, metadata::{MetadataBuilder, PreparedLeafMetadata}, page_directory::PageDirectory};
     use rtdb_value::{id::{Iid, StatsSeed}, time::Interval};
 
     let put = |iid: u8, value: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,

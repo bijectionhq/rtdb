@@ -423,7 +423,7 @@ impl MetadataBuilder {
         memory: &Arc<MemoryBudget>,
     ) -> Result<(usize, Arc<MemoryReservation>, Option<crate::trie::Summary>)> {
         let reservation = memory.reserve(page_metadata_reservation(batch, self.is_sketching())?)?;
-        let summary = crate::data::EventBatch::new(batch.clone())?.summary(|header| {
+        let summary = crate::batch::EventBatch::new(batch.clone())?.summary(|header| {
             u64::try_from(header.position?.transaction.0).ok().map(rtdb_value::coord::Version)
         })?;
         let (index, reservation) = self.write_charged_leaf(batch, reservation)?;
@@ -488,7 +488,7 @@ impl MetadataBuilder {
 impl LeafMetadata {
     fn measure(batch: &RecordBatch, recency: bool, blooms: Blooms, base: i32) -> Result<Self> {
         if batch.schema().index_of("_recency").is_ok() != recency { return Err(invalid("Data recency column does not match metadata schema")); }
-        let events = crate::data::EventBatch::new(batch.clone())?;
+        let events = crate::batch::EventBatch::new(batch.clone())?;
         let iids = events.iids()?;
         let mut range: Option<(Iid, Iid)> = None;
         for row in 0..events.len() {
@@ -1303,7 +1303,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod metadata_wave_tests {
     use super::*;
-    use crate::data::{StoredEvent, StoredOperation};
+    use crate::event::{StoredEvent, StoredOperation};
     use rtdb_value::id::Iid;
 
     #[test]
@@ -1313,7 +1313,7 @@ mod metadata_wave_tests {
                 position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid(*iid),
                 system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
             }).collect();
-            crate::data::build_event_batch(&events, None, None).unwrap()
+            crate::batch::build_event_batch(&events, None, None).unwrap()
         };
         let mut builder = MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed());
         assert_eq!(builder.iid_prefixes(), None);
@@ -1340,7 +1340,7 @@ mod metadata_wave_tests {
         };
         let memory = MemoryBudget::new(1 << 20);
         let mut builder = MetadataBuilder::new(false, false, rtdb_testkit::keys::stats_seed());
-        let positioned = crate::data::build_event_batch(&[
+        let positioned = crate::batch::build_event_batch(&[
             event(1, Some(4), StoredOperation::Delete),
             event(2, Some(7), StoredOperation::Erase),
         ], None, None).unwrap();
@@ -1351,7 +1351,7 @@ mod metadata_wave_tests {
         assert_eq!(known.position_range(), Some((Version(4), Version(7))));
         assert!(known.may_hold_erase());
 
-        let incomplete = crate::data::build_event_batch(&[
+        let incomplete = crate::batch::build_event_batch(&[
             event(3, None, StoredOperation::Delete),
             event(4, None, StoredOperation::Delete),
         ], None, None).unwrap();
@@ -1432,7 +1432,7 @@ mod metadata_wave_tests {
                         system_from: Timestamp(10), valid_time: Interval::ALL,
                         operation: StoredOperation::Put(row), recency: recency.then_some(Timestamp(100)),
                     }];
-                    let page = crate::data::build_event_batch_with_recency(&events, Some(fields), None, recency).unwrap();
+                    let page = crate::batch::build_event_batch_with_recency(&events, Some(fields), None, recency).unwrap();
                     let leaf = file.write_leaf(&page).unwrap();
                     let MetadataNode::Leaf { columns, .. } = &file.nodes[leaf] else { panic!("expected leaf") };
                     assert!(matches!(columns.0.as_ref(), LeafSource::Page(_)));

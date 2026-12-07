@@ -1,5 +1,5 @@
 use imbl::{OrdMap, OrdSet};
-use rtdb_format::{census::CensusRegister, data::{StoredEvent, StoredOperation}};
+use rtdb_format::{census::CensusRegister, event::{StoredEvent, StoredOperation}};
 use rtdb_value::{error::Result, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 

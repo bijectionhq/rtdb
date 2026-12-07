@@ -1,4 +1,4 @@
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis};
 use serde::{Deserialize, Serialize};
@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use rtdb_value::id::{EntityId, TableRef};
 
 use super::{Addresses, FoldMeta, Visibility, retention::Retention};
-use rtdb_format::protected_row::written_basis;
+use rtdb_format::event::written_basis;
 use rtdb_format::custody_group;
 
 const MAX_DATABASE_HOLDS: usize = 256;

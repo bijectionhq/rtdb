@@ -15,7 +15,7 @@ use {
     rtdb_columnar::frame_digest::frame_digest,
 };
 
-use rtdb_format::{data::{ENTITY_KEY_FIELD, EventBatch}, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, run_index::RunIndexRef};
+use rtdb_format::{event::ENTITY_KEY_FIELD, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, run_index::RunIndexRef};
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect("rtdb.format/page-patch", message.to_string())
@@ -207,7 +207,8 @@ mod tests {
     use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
 
     use super::*;
-    use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_format::batch::build_event_batch;
 
     const ERASED: Iid = Iid([7; 16]);
 

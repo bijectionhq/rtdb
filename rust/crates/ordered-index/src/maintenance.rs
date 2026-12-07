@@ -12,7 +12,7 @@ use std::{
 use arrow_buffer::Buffer;
 use rtdb_columnar::{EntityIdRef, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder};
+use rtdb_format::{Retirement, batch::EventBatch, ipc::PageDecoder};
 use rtdb_columnar::object_keys::TrieKey;
 use crate::plugin::ORDERED_KIND;
 use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog, TrieState};
@@ -916,7 +916,8 @@ mod tests {
     use super::*;
     use rtdb_store::{ObjectRead, ObservedRead};
     use rtdb_unit_store::ReservedReads;
-    use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_format::batch::build_event_batch;
     use rtdb_value::time::Interval;
 
     #[test]
@@ -973,7 +974,8 @@ mod tests {
 
     #[tokio::test]
     async fn replay_projects_keys_and_keeps_the_original_event_headers() -> Result<()> {
-        use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
+        use rtdb_format::event::{StoredEvent, StoredOperation};
+        use rtdb_format::batch::build_event_batch;
         use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value};
 
         let memory = MemoryBudget::new(32 << 20);

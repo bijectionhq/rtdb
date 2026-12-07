@@ -639,7 +639,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, log::proto::publication};
+    use rtdb_format::{PublishRecord, event::{StoredEvent, StoredOperation}, log::proto::publication};
     use rtdb_columnar::object_keys::TrieKey;
     use rtdb_testkit::memory_store::MemoryStore;
     use {
@@ -870,7 +870,7 @@ mod tests {
 
         let events: Vec<_> = ids.iter().map(|id| event(&docs(), *id)).collect();
         let put = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64))]);
-        let page = rtdb_format::data::copy_event_batch_with_recency(&events, Some(put), None, false).unwrap();
+        let page = rtdb_format::batch::copy_event_batch_with_recency(&events, Some(put), None, false).unwrap();
         let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::lineage_keys().stats_seed()).sketching();
         metadata.write_leaf(&page).unwrap();
         let bytes = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap().0.write().unwrap();

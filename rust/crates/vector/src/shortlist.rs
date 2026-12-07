@@ -8,7 +8,7 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_budget::credit::Credit;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{data::{EncodedEvent, EventBatch}, ipc::{ArrowFile, inspect_file_reserved}};
+use rtdb_format::{event::EncodedEvent, batch::EventBatch, ipc::{ArrowFile, inspect_file_reserved}};
 use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::meta::RankedIndexDeclaration;
@@ -510,7 +510,8 @@ pub fn declined(error: &Anomaly) -> bool {
 mod tests {
     use std::collections::BTreeSet;
 
-    use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_format::batch::build_event_batch;
     use rtdb_value::{time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
 
     use super::*;

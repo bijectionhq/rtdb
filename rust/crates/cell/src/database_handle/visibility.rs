@@ -1,5 +1,5 @@
 use rtdb_fold_persisted::{meta::{FoldMetaView, Visibility, scoped_publication_version}, persisted::visible_to_labels};
-use rtdb_format::data::StoredEvent;
+use rtdb_format::event::StoredEvent;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,
@@ -69,7 +69,7 @@ async fn scoped_hold_publication(
 mod tests {
     use std::collections::BTreeSet;
 
-    use rtdb_format::data::StoredOperation;
+    use rtdb_format::event::StoredOperation;
     use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, value::Value};
 
     use super::*;

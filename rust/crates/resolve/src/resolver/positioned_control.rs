@@ -74,7 +74,7 @@ pub(super) fn assert_control_bytes(
     let header = EventHeader {
         position: None, iid: typed.iids(table).of(&id), system_from: key.system_time, commit_position: 0, valid_time, op: EventOp::Put,
     };
-    let batch = rtdb_format::data::funded_put_batch(positioned, &[header], memory)?;
+    let batch = rtdb_format::batch::funded_put_batch(positioned, &[header], memory)?;
     typed.append_assembled_put_batch(table, batch, &StructFields::new())?;
 
     let legacy = legacy.stage()?;

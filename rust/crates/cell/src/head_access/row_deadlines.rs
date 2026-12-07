@@ -286,7 +286,7 @@ async fn row_is_visible(
     row: &RowAddress,
 ) -> Result<bool> {
     use crate::database_handle::{ordered_reads::SeenRangeErase, read_capture};
-    use rtdb_format::{census::COUNTER_FIELD, data::StoredOperation};
+    use rtdb_format::{census::COUNTER_FIELD, event::StoredOperation};
     use rtdb_tx::adapter_request::VALUE_CELL;
     use rtdb_value::value::Value;
 

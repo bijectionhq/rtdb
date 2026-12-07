@@ -685,7 +685,7 @@ mod tests {
     use rtdb_eval::parameters::BoundParameters;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_query_operators::expression_execution::OuterRows;
-    use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
+    use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
     use rtdb_columnar::object_keys::TrieKey;
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;
@@ -2051,7 +2051,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[tokio::test]
     async fn buffered_primary_points_surface_a_page_fault_only_when_the_visitor_reaches_it() {
-        use rtdb_format::{data::build_event_batch_with_recency, metadata::MetadataBuilder};
+        use rtdb_format::{batch::build_event_batch_with_recency, metadata::MetadataBuilder};
 
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let value = state.value();

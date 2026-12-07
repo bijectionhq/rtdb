@@ -33,7 +33,7 @@ impl SearchWitness {
 #[cfg(test)]
 #[test]
 fn arrow_search_live_witness_distinguishes_primary_rows_with_the_same_version() {
-    use rtdb_format::data::{StoredEvent, StoredOperation};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_value::{time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);

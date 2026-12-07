@@ -15,7 +15,8 @@ use rtdb_columnar::{
     FundedColumn, FundedColumnBuilder, FundedFloat64Builder, FundedInt64Builder,
     FundedLargeListBuilder, FundedStringBuilder, FundedUInt32Builder,
 };
-use rtdb_format::data::{PutText, PutTextColumn};
+use rtdb_format::event::PutText;
+use rtdb_format::batch::PutTextColumn;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_blob::key::ObjectKey;
@@ -1018,7 +1019,7 @@ mod tests {
 #[cfg(test)]
 mod live_coverage_tests {
     use super::*;
-    use rtdb_format::data::{StoredEvent, StoredOperation};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_fold_persisted::live::{LiveTable, TableWrite};
     use rtdb_fold_persisted::live::IndexBatch;
     use rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};

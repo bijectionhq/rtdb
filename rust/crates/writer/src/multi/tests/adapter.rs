@@ -14,7 +14,7 @@ crate::multi::test_support::cases::byte_submission_fixture!();
 async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
     use rtdb_fold_persisted::persisted::ReadKey;
     use rtdb_fold_persisted::table_catalog::UnpublishedBudget;
-    use rtdb_format::data::StoredOperation;
+    use rtdb_format::event::StoredOperation;
     let table = bytes_table();
     let head = database.head();
     let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
