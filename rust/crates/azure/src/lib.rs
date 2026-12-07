@@ -1,7 +1,6 @@
 mod connection;
 mod copy;
 mod credential;
-mod desktop;
 mod fork_upload;
 mod managed;
 mod managed_error;

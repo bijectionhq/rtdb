@@ -10,7 +10,6 @@ publish.workspace = true
 rtdb-store.workspace = true
 rtdb-budget.workspace = true
 rtdb-value.workspace = true
-rtdb-java-date.workspace = true
 rtdb-unit-store = { workspace = true, features = ["remote"] }
 object_store = { workspace = true, features = ["azure"] }
 serde.workspace = true
@@ -32,9 +31,6 @@ quick-xml = { version = "=0.39.4", features = ["serialize"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[target.'cfg(target_os = "linux")'.dependencies]
-libloading = "0.8"
 
 [dev-dependencies]
 tempfile.workspace = true

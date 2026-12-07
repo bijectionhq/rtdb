@@ -30,8 +30,8 @@ impl CredentialBridge {
 
     fn from_environment(environment: &BTreeMap<&str, String>, managed_identity_client_id: Option<&str>, io: Arc<rtdb_unit_store::IoRegion>) -> Result<Self> {
         let selection = environment.get("AZURE_TOKEN_CREDENTIALS").map(|value| value.trim().to_ascii_lowercase()).unwrap_or_default();
-        if !matches!(selection.as_str(), "" | "prod" | "dev" | "environmentcredential" | "workloadidentitycredential" | "managedidentitycredential" | "intellijcredential" | "visualstudiocodecredential" | "azureclicredential" | "azurepowershellcredential" | "azuredeveloperclicredential") {
-            return Err(Anomaly::unsupported("xtdb.azure/credential-selector", "Selected Azure credential has no native adapter"));
+        if !matches!(selection.as_str(), "" | "prod" | "dev" | "environmentcredential" | "workloadidentitycredential" | "managedidentitycredential" | "azureclicredential" | "azurepowershellcredential" | "azuredeveloperclicredential") {
+            return Err(Anomaly::unsupported("rtdb.azure/credential-selector", "Selected Azure credential has no native adapter"));
         }
         let mut sources = Vec::new();
         if let (Some(tenant), Some(client)) = (environment.get("AZURE_TENANT_ID"), environment.get("AZURE_CLIENT_ID")) {
@@ -43,11 +43,6 @@ impl CredentialBridge {
                 sources.push(Candidate { credential: ClientCertificateCredential::new(tenant.clone(), client.clone(), certificate, Some(options)).map_err(invalid)?, failure: FailurePolicy::Stop });
             }
             if !sources.is_empty() { return Ok(Self { sources, selected: Mutex::new(None) }); }
-        }
-        if ["AZURE_CLIENT_ID", "AZURE_USERNAME", "AZURE_PASSWORD"].iter().all(|name| environment.contains_key(name))
-            && matches!(selection.as_str(), "" | "prod" | "environmentcredential") {
-            sources.push(Candidate { credential: crate::desktop::PasswordCredential::new(environment).map_err(invalid)?, failure: FailurePolicy::Stop });
-            return Ok(Self { sources, selected: Mutex::new(None) });
         }
         if ["AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_FEDERATED_TOKEN_FILE"].iter().all(|name| environment.contains_key(name))
             && matches!(selection.as_str(), "" | "prod" | "workloadidentitycredential") {
@@ -62,12 +57,6 @@ impl CredentialBridge {
             } else { crate::managed::ManagedCredential::new(environment, managed_id, Arc::clone(&io)).map_err(invalid)? };
             sources.push(Candidate { credential: managed, failure: FailurePolicy::ManagedUnavailable });
         }
-        if matches!(selection.as_str(), "" | "dev" | "intellijcredential") {
-            sources.push(Candidate { credential: crate::desktop::IntelliJCredential::new(environment, io).map_err(invalid)?, failure: FailurePolicy::Continue });
-        }
-        if matches!(selection.as_str(), "" | "dev" | "visualstudiocodecredential") {
-            sources.push(Candidate { credential: Arc::new(crate::desktop::MissingBroker), failure: FailurePolicy::Continue });
-        }
         let executor: Arc<dyn azure_identity::Executor> = Arc::new(crate::process::JoinedExecutor);
         if matches!(selection.as_str(), "" | "dev" | "azureclicredential") {
             sources.push(Candidate { credential: AzureCliCredential::new(Some(AzureCliCredentialOptions { executor: Some(Arc::clone(&executor)), tenant_id: environment.get("AZURE_TENANT_ID").cloned(), ..Default::default() })).map_err(invalid)?, failure: if selection != "azureclicredential" { FailurePolicy::Continue } else { FailurePolicy::Stop } });
@@ -77,9 +66,6 @@ impl CredentialBridge {
         }
         if matches!(selection.as_str(), "" | "dev" | "azuredeveloperclicredential") {
             sources.push(Candidate { credential: AzureDeveloperCliCredential::new(Some(AzureDeveloperCliCredentialOptions { executor: Some(executor), tenant_id: environment.get("AZURE_TENANT_ID").cloned(), ..Default::default() })).map_err(invalid)?, failure: if selection != "azuredeveloperclicredential" { FailurePolicy::Continue } else { FailurePolicy::Stop } });
-        }
-        if matches!(selection.as_str(), "" | "dev") {
-            sources.push(Candidate { credential: Arc::new(crate::desktop::MissingBroker), failure: FailurePolicy::Continue });
         }
         Ok(Self { sources, selected: Mutex::new(None) })
     }
@@ -108,7 +94,7 @@ impl CredentialProvider for CredentialBridge {
     }
 }
 
-fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("xtdb.azure/credentials", error.to_string()) }
+fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.azure/credentials", error.to_string()) }
 fn provider_error(error: azure_core::Error) -> object_store::Error { object_store::Error::Generic { store: "Azure", source: Box::new(error) } }
 
 fn certificate(bytes: &[u8], password: Option<&Secret>) -> Result<SecretBytes> {
@@ -165,80 +151,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn desktop_selectors_use_the_reference_default_chain_without_shared_cache_selection() {
+    async fn desktop_selectors_are_refused_outside_explicit_chain() {
         let io = rtdb_unit_store::IoRegion::new();
-        for name in [" IntelliJCredential ", "VISUALSTUDIOCODECREDENTIAL"] {
+        for name in [
+            "IntelliJCredential",
+            "VisualStudioCodeCredential",
+            "SharedTokenCacheCredential",
+            "BrokerCredential",
+            "UsernamePasswordCredential",
+        ] {
             let environment = BTreeMap::from([("AZURE_TOKEN_CREDENTIALS", name.into())]);
-            let bridge = CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).unwrap();
-            assert_eq!(bridge.sources.len(), 1);
+            assert!(CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).is_err(), "{name}");
         }
         let environment = BTreeMap::from([("AZURE_TOKEN_CREDENTIALS", "dev".into())]);
         let bridge = CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).unwrap();
-        assert_eq!(bridge.sources.len(), 6);
-        assert!(format!("{:?}", bridge.sources[0].credential).starts_with("IntelliJCredential"));
-        assert_eq!(format!("{:?}", bridge.sources[1].credential), "MissingBroker");
-        assert_eq!(format!("{:?}", bridge.sources[5].credential), "MissingBroker");
-        for name in ["SharedTokenCacheCredential", "BrokerCredential"] {
-            let environment = BTreeMap::from([("AZURE_TOKEN_CREDENTIALS", name.into())]);
-            assert!(CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).is_err());
-        }
-        io.close_and_wait().await;
-    }
-
-    #[tokio::test]
-    async fn broker_free_reference_credentials_allow_developer_fallback() {
-        let available = Arc::new(AtomicUsize::new(0));
-        let bridge = CredentialBridge { sources: vec![
-            Candidate { credential: Arc::new(crate::desktop::MissingBroker), failure: FailurePolicy::Continue },
-            Candidate { credential: Arc::new(Source { calls: Arc::clone(&available), available: true }), failure: FailurePolicy::Stop },
-        ], selected: Mutex::new(None) };
-        assert!(matches!(bridge.get_credential().await.unwrap().as_ref(), AzureCredential::BearerToken(token) if token == "token-0"));
-        assert_eq!(available.load(Ordering::SeqCst), 1);
-    }
-
-    #[tokio::test]
-    async fn environment_password_precedes_workload_and_does_not_require_a_tenant() {
-        let io = rtdb_unit_store::IoRegion::new();
-        for selection in ["", "prod", "EnvironmentCredential"] {
-            let mut environment = BTreeMap::from([("AZURE_TOKEN_CREDENTIALS", selection.into()), ("AZURE_CLIENT_ID", "application".into()), ("AZURE_USERNAME", "user".into()), ("AZURE_PASSWORD", "password".into())]);
-            for tenant in [None, Some("tenant")] {
-                if let Some(tenant) = tenant { environment.insert("AZURE_TENANT_ID", tenant.into()); environment.insert("AZURE_FEDERATED_TOKEN_FILE", "unused-file".into()); }
-                let bridge = CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).unwrap();
-                assert_eq!(bridge.sources.len(), 1);
-                assert_eq!(format!("{:?}", bridge.sources[0].credential), "PasswordCredential([redacted])");
-                assert!(matches!(bridge.sources[0].failure, FailurePolicy::Stop));
-            }
-        }
-        io.close_and_wait().await;
-    }
-
-    #[tokio::test]
-    async fn environment_application_secret_and_certificate_precede_password() {
-        let io = rtdb_unit_store::IoRegion::new();
-        let mut environment = BTreeMap::from([("AZURE_TOKEN_CREDENTIALS", "EnvironmentCredential".into()), ("AZURE_CLIENT_ID", "application".into()), ("AZURE_TENANT_ID", "tenant".into()), ("AZURE_CLIENT_SECRET", "application-secret".into()), ("AZURE_USERNAME", "user".into()), ("AZURE_PASSWORD", "password".into())]);
-        let bridge = CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).unwrap();
-        assert_eq!(bridge.sources.len(), 1);
-        assert!(!format!("{:?}", bridge.sources[0].credential).starts_with("PasswordCredential"));
-        environment.remove("AZURE_CLIENT_SECRET");
-        environment.insert("AZURE_CLIENT_CERTIFICATE_PATH", tempfile::tempdir().unwrap().path().join("absent.pem").to_string_lossy().into_owned());
-        assert!(CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).is_err());
-        environment.remove("AZURE_TENANT_ID");
-        let bridge = CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).unwrap();
-        assert_eq!(format!("{:?}", bridge.sources[0].credential), "PasswordCredential([redacted])");
-        io.close_and_wait().await;
-    }
-
-    #[tokio::test]
-    async fn present_empty_password_stops_the_configured_environment_provider() {
-        let io = rtdb_unit_store::IoRegion::new();
-        let mut environment = BTreeMap::from([("AZURE_TOKEN_CREDENTIALS", "EnvironmentCredential".into()), ("AZURE_CLIENT_ID", "application".into()), ("AZURE_USERNAME", "user".into()), ("AZURE_PASSWORD", String::new())]);
-        let bridge = CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).unwrap();
-        assert_eq!(bridge.sources.len(), 1);
-        assert!(bridge.get_credential().await.is_err());
-        environment.remove("AZURE_PASSWORD");
-        assert!(CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).is_err());
-        environment.insert("AZURE_TOKEN_CREDENTIALS", "UsernamePasswordCredential".into());
-        assert!(CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).is_err());
+        assert_eq!(bridge.sources.len(), 3);
         io.close_and_wait().await;
     }
 
