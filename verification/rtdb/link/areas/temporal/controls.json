@@ -31,8 +31,8 @@
     "name": "ignore_the_read_cut_in_the_query_clock",
     "theorem": "link_query_clock",
     "file": "verification/verus/temporal/link_projection.rs",
-    "find": "if cut <= candidate { candidate } else { cut }",
-    "replace": "candidate"
+    "find": "if cut <= observed { observed } else { cut }",
+    "replace": "observed"
   },
   {
     "name": "skip_the_stop_at_equal_valid_bound",

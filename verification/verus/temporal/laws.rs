@@ -48,7 +48,7 @@ pub fn a_future_selector_projects_to_the_captured_chronon() {
 }
 
 pub fn a_slow_clock_still_reaches_the_cut() {
-    let time = basis::query_clock(19, Some(18), 20);
+    let time = basis::query_clock(19, 20);
     assert(time == 20);
 }
 

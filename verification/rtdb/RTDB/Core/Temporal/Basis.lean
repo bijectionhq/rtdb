@@ -18,10 +18,12 @@ inductive Sel where
   | between (lo hi : Int)
   deriving DecidableEq, Repr
 
-def query_clock (observed : Int) (explicit : Option Int) (cut : Int) : Int :=
-  max (explicit.getD observed) cut
+/-- X1f': the observed statement instant floored at the read cut. A pinned `SET CLOCK_TIME` instant never reaches
+this floor: `StatementInstant::pinned` bypasses it. -/
+def query_clock (observed : Int) (cut : Int) : Int :=
+  max observed cut
 
-theorem query_clock_ge_cut : cut ≤ query_clock observed explicit cut :=
+theorem query_clock_ge_cut : cut ≤ query_clock observed cut :=
   Int.le_max_right ..
 
 def point (t : Int) : Span :=

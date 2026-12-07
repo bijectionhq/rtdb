@@ -459,17 +459,17 @@ theorem read_your_writes [Std.LawfulEqOrd Key]
     (events : List (Event Key Value)) (basis : Basis) (write : Event Key Value)
     (atHead : write.time ≤ basis.cut) (defaultCap : basis.cap = basis.cut + 1)
     (written : write.op = .put value ⟨write.time, tMax⟩) (member : write ∈ events)
-    (clockAddressable : query_clock observed explicit basis.cut < tMax)
+    (clockAddressable : query_clock observed basis.cut < tMax)
     (noErase : ∀ candidate ∈ events, candidate.time ≤ basis.cut → erases candidate write = false)
     (noOverwrite : ∀ candidate ∈ events, candidate.time ≤ basis.cut →
-      candidate.iid = write.iid → candidate.covers (query_clock observed explicit basis.cut) = true →
+      candidate.iid = write.iid → candidate.covers (query_clock observed basis.cut) = true →
       write.earlier candidate = false)
     (ordered : ∀ a b c : Event Key Value, newestFirst a b → newestFirst b c → newestFirst a c)
     (total : ∀ a b : Event Key Value, newestFirst a b || newestFirst b a)
     (unique : ∀ a b : Event Key Value, a ∈ events → b ∈ events →
       newestFirst a b → newestFirst b a → a = b) :
-    visibleValue events basis write.iid basis.cut (query_clock observed explicit basis.cut) = some value := by
-  let readClock := query_clock observed explicit basis.cut
+    visibleValue events basis write.iid basis.cut (query_clock observed basis.cut) = some value := by
+  let readClock := query_clock observed basis.cut
   let admitted := (liveEvents events basis).filter
     (fun candidate => candidate.iid == write.iid && candidate.time ≤ basis.cut && candidate.covers readClock)
   have afterStart : write.time ≤ readClock := Int.le_trans atHead (query_clock_ge_cut ..)

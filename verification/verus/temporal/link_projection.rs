@@ -14,9 +14,8 @@ pub open spec fn admission(time: int, erase: bool, cut: int, seen: int, cap: int
     else { 1 }
 }
 
-pub open spec fn query_clock(observed: int, explicit: int, has_explicit: bool, cut: int) -> int {
-    let candidate = if has_explicit { explicit } else { observed };
-    if cut <= candidate { candidate } else { cut }
+pub open spec fn query_clock(observed: int, cut: int) -> int {
+    if cut <= observed { observed } else { cut }
 }
 
 pub open spec fn recency_bound_step(previous: int, valid_from: int, valid_to: int, system_to: int) -> (int, bool) {
@@ -45,9 +44,9 @@ pub fn admission_projects_to_the_link(
     }
 }
 
-pub fn query_clock_projects_to_the_link(observed: i64, explicit: i64, has_explicit: bool, cut: i64) {
-    let clock = basis::query_clock(observed, if has_explicit { Some(explicit) } else { None }, cut);
-    assert(clock as int == query_clock(observed as int, explicit as int, has_explicit, cut as int));
+pub fn query_clock_projects_to_the_link(observed: i64, cut: i64) {
+    let clock = basis::query_clock(observed, cut);
+    assert(clock as int == query_clock(observed as int, cut as int));
 }
 
 pub fn recency_bound_step_projects_to_the_link(previous: i64, valid_from: i64, valid_to: i64, system_to: i64) {
