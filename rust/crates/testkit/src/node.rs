@@ -61,7 +61,6 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
             tracer: input.tracer,
         })),
         initialize: |clock| {
-            rtdb_session::install_host_expression_environment(clock);
             rtdb_session::install_expression_effects();
             rtdb_metrics::arrow_flow::install(clock);
         },

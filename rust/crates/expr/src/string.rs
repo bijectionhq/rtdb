@@ -9,18 +9,8 @@ mod format;
 pub(crate) mod pattern;
 pub(crate) mod render;
 
-static LANGUAGE: std::sync::OnceLock<rtdb_java_date::CaseLanguage> = std::sync::OnceLock::new();
-
 pub(crate) fn case_language() -> Result<rtdb_java_date::CaseLanguage> {
-    Ok(LANGUAGE.get().copied().unwrap_or(rtdb_java_date::CaseLanguage::Root))
-}
-
-pub(crate) fn set_case_language(language: Result<String>) {
-    let _ = LANGUAGE.set(language_or_root(language));
-}
-
-fn language_or_root(language: Result<String>) -> rtdb_java_date::CaseLanguage {
-    language.map_or(rtdb_java_date::CaseLanguage::Root, |language| rtdb_java_date::CaseLanguage::of(&language))
+    Ok(rtdb_java_date::CaseLanguage::Root)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

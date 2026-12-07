@@ -30,7 +30,7 @@ pub use factory::{KafkaConnectSourceFactory, KafkaCredential, KafkaIndexerFactor
 pub use config::{ConnectConfig, PluginSpec, SourceConfig, TransformSpec, DOCS_TYPE, SOURCE_TYPE, proto};
 pub use data::{ConnectData, ConnectField, ConnectSchema, SchemaKind, SinkRecord};
 pub use schema_graph::SchemaReference;
-pub use rtdb_java_date::{DateClock,DateEnvironment,DateEnvironmentInput,LOCALE_DATA_SHA256};
+pub use rtdb_java_date::{DateEnvironment, DateEnvironmentInput, LOCALE_DATA_SHA256};
 #[cfg(feature = "connect-ingest")]
 pub use docs::{DocsIndexer, RecordIndexer};
 #[cfg(feature = "connect-ingest")]

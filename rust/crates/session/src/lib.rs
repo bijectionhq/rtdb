@@ -7,7 +7,6 @@ pub mod connection;
 pub mod custody;
 pub mod cut;
 pub mod feeds;
-pub mod host_date;
 pub mod serving;
 pub mod node_runtime;
 
@@ -63,4 +62,4 @@ pub use capture::{CaptureResidency, HeldQueryRead, LogQueryCapture, QueryCapture
 pub mod restart;
 
 mod expression_effects;
-pub use expression_effects::{install_expression_effects, install_host_expression_environment};
+pub use expression_effects::install_expression_effects;

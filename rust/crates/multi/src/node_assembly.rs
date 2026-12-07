@@ -99,7 +99,6 @@ pub async fn open_with_memory(
             tracer: input.tracer,
         })),
         initialize: |clock: &'static dyn HostClock| {
-            rtdb_session::install_host_expression_environment(clock);
             rtdb_session::install_expression_effects();
             rtdb_metrics::arrow_flow::install(clock);
         },

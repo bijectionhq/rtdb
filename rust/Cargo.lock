@@ -6528,7 +6528,6 @@ dependencies = [
  "chrono",
  "futures",
  "hmac 0.12.1",
- "libc",
  "parking_lot",
  "rand_core 0.6.4",
  "rtdb-auth",

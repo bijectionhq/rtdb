@@ -19,7 +19,6 @@ rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-tx.workspace = true
 rtdb-keys.workspace = true
 rtdb-auth.workspace = true
-libc = "0.2"
 rtdb-query-columnar.workspace = true
 futures.workspace = true
 rtdb-cell.workspace = true

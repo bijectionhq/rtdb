@@ -3,7 +3,6 @@ mod remotes;
 mod node;
 mod edn;
 mod bounded;
-mod host_zone;
 mod hosted;
 #[cfg(feature = "multi")]
 mod domain_storage;
@@ -17,7 +16,6 @@ pub use remotes::RemoteConfig;
 mod custody_provider;
 use custody_provider::Settings as CustodyProviderSettings;
 pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument};
-pub use host_zone::host_timezone_from;
 #[cfg(feature = "multi")]
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 #[cfg(feature = "multi")]
@@ -116,10 +114,8 @@ pub struct NodeConfiguration {
     pub memory_cache: MemoryCacheSettings,
     pub disk_cache: Option<DiskCacheSettings>,
     pub peer_cache: PeerCacheSettings,
-    /// The configured node time zone; PostgreSQL sessions do not start in it.
+    /// The configured node time zone; defaults to `UTC`.
     pub default_timezone: Option<String>,
-    /// The host's zone, from the startup environment's `TZ` or `/etc/localtime`; PostgreSQL sessions start in it.
-    pub host_timezone: String,
     pub indexer: IndexerSettings,
     pub compactor: CompactorSettings,
     pub garbage: GarbageSettings,
@@ -216,7 +212,7 @@ impl NodeConfiguration {
         resolve_env_vars(&mut value, environment)?;
         Self::from_value(value, environment, ingest, wall)
     }
-    fn from_value(value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool, wall: std::time::SystemTime) -> Result<Self> {
+    fn from_value(value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool, _wall: std::time::SystemTime) -> Result<Self> {
         let mut fields = YamlFields::new(value, "node")?;
         let mut primary = default_database_config();
         let mut local_log_uses_clock = false;
@@ -245,7 +241,6 @@ impl NodeConfiguration {
         // As XTDB's `parse-long`, a value that is not a signed 64-bit integer keeps the default.
         let join_build_rows = environment("XTDB_JOIN_SPILL_THRESHOLD").and_then(|text| join_threshold(&text)).unwrap_or(100_000);
         let query_spill_limit_bytes = query_spill_limit(fields.take("query"), environment)?;
-        let host_timezone = host_zone::host_timezone(environment, wall)?;
         let key_vaults = KeyVaultSettings::decode(environment);
         let generate_series_end_exclusive = environment("XTDB_GENERATE_SERIES_END_EXCLUSIVE").is_some_and(|value|value.eq_ignore_ascii_case("true"));
         let default_erasure = DefaultErasureSettings {
@@ -272,7 +267,7 @@ impl NodeConfiguration {
                 #[cfg(feature = "multi")]
                 workload_scope: None,
                 health, remotes, primary, fixed_databases: Some(fixed_databases), memory_cache, disk_cache, peer_cache,
-                default_timezone: None, host_timezone, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
+                default_timezone: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
                 tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, apple_sync,
                 #[cfg(feature = "multi")]
                 domain_storage }
@@ -311,7 +306,7 @@ impl NodeConfiguration {
                 adapter_heads: None,
                 #[cfg(feature = "multi")]
                 workload_scope: None,
-                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, peer_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, apple_sync,
+                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, peer_cache, default_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, apple_sync,
                 #[cfg(feature = "multi")]
                 domain_storage }
         };

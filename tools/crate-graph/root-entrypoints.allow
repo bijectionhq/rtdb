@@ -221,7 +221,6 @@ rtdb-host	rust/crates/multi/src/config/domain_storage.rs	struct DomainStorageSet
 rtdb-host	rust/crates/multi/src/config/domain_storage.rs	struct KmsKeyArn	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/domain_storage.rs	struct PlaintextCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/edn.rs	impl NodeConfiguration > fn from_edn_with_environment	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/multi/src/config/host_zone.rs	fn host_timezone_from	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/hosted.rs	const HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/mod.rs	const APPLE_SYNC_SETTING	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/mod.rs	const QUERY_SPILL_LIMIT_SETTING	Parses or carries typed host startup configuration.
@@ -264,7 +263,6 @@ rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::DomainStorageS
 rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::KeyServiceSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::KmsKeyArn	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/mod.rs	use domain_storage::PlaintextCacheSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/multi/src/config/mod.rs	use host_zone::host_timezone_from	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/mod.rs	use hosted::HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/mod.rs	use remotes::RemoteConfig	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/multi/src/config/node.rs	impl NodeConfiguration > fn node_options	Parses or carries typed host startup configuration.

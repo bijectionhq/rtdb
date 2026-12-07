@@ -34,7 +34,6 @@ pub mod kernels;
 pub use env::{DeclaredLocale, DerivedDateFormats, ImmutableExpr, ServerIdentity, SessionEnv, StatementEnv, StatementInstant};
 pub use pg_catalog::{PgCatalogLookup, format_relation_name, requires_pg_catalog};
 pub use string::render::arrow_text;
-pub use transit_object::legacy_date_text::install_date_platform;
 
 pub use cast::{cast, cast_bound_timestamp, cast_target, query_clock_instant, rescale_units, timestamp_micros};
 pub use compare::{compare, compare_in_timezone, equality_allocation_bound, null_eq, null_eq_in_timezone, sql_eq, sql_eq_in_timezone, sql_not_eq_in_timezone, strict_eq};

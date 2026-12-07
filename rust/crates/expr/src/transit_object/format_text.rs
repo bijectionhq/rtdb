@@ -10,8 +10,7 @@ pub(crate) fn format_argument(value: T,admission: Admission<'_>) -> Result<Forma
         if matches!(object, Object::Null) { return Ok(FormatArgument::Wire(T::Null)); }
         return render::string(&object, admission).map(FormatArgument::Semantic);
     }
-    if legacy_date_text::HOST_CAPTURE
-        && let T::Tagged { tag, representation } = &value
+    if let T::Tagged { tag, representation } = &value
         && matches!(tag.as_str(), "m" | "t")
     {
         let millis = legacy_date_text::wire_millis(tag, representation)?;

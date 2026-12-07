@@ -48,22 +48,26 @@ pub fn source_factories(credentials: &Arc<dyn rtdb_unit_store::crypt::source_cre
             parse_jaas: rtdb_kafka::config::parse_jaas,
             registry_http: connect_transport::registry_http,
         };
+        let now_millis = rtdb_auth::Clock::now(&clock).0.div_euclid(1000);
+        let environment = rtdb_kafka_connect::DateEnvironmentInput {
+            language: "en".into(),
+            script: String::new(),
+            region: "US".into(),
+            variant: String::new(),
+            unicode: std::collections::BTreeMap::new(),
+            timezone: "UTC".into(),
+            initialized_at: now_millis,
+            observed_at: now_millis,
+            constructed_at: now_millis,
+        };
         let factory = rtdb_kafka_connect::KafkaConnectSourceFactory::new(
-            Arc::clone(credentials), Arc::clone(memory), Arc::new(ConnectDateClock(clock)), &rtdb_session::host_date::HostDatePlatform, broker,
+            Arc::clone(credentials), Arc::clone(memory), environment, broker,
         );
         sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(factory));
     }
     #[cfg(not(any(feature = "pg-source", feature = "kafka-connect")))]
     let _ = (credentials, memory);
     sources
-}
-
-#[cfg(feature = "kafka-connect")]
-struct ConnectDateClock(&'static dyn rtdb_budget::runtime::HostClock);
-
-#[cfg(feature = "kafka-connect")]
-impl rtdb_java_date::DateClock for ConnectDateClock {
-    fn now_millis(&self) -> i64 { rtdb_auth::Clock::now(&self.0).0.div_euclid(1000) }
 }
 
 /// The source credentials kept in the key home of `settings`' storage domain.

@@ -17,14 +17,6 @@ pub struct DateDisplay {
 }
 
 impl DateDisplay {
-    /// Captures the host default timezone, using raw epoch milliseconds for the fallback observation.
-    /// The caller owns this blocking operation and the finite memory budget for locale resources.
-    pub fn capture(platform: &dyn super::DatePlatform, observed_at: i64, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let _scratch = memory.reserve(4 << 20)?;
-        let default_zone = platform.timezone(observed_at)?;
-        Self::from_zone(LegacyTimeZone::parse(&default_zone)?, observed_at, memory)
-    }
-
     /// Prepares short US-English display names for the selected legacy timezone.
     /// `observed_at` is the epoch millisecond observation used for CLDR fallback names.
     pub fn from_zone(zone: LegacyTimeZone, observed_at: i64, memory: &Arc<MemoryBudget>) -> Result<Self> {

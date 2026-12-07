@@ -34,7 +34,7 @@ mod locale_data;
 use crate::java_date as legacy_calendar;
 
 #[cfg(feature = "legacy-date")]
-pub use date_environment::{DateClock, DateEnvironment, DateEnvironmentInput, DatePlatform};
+pub use date_environment::{DateEnvironment, DateEnvironmentInput};
 #[cfg(feature = "legacy-date")]
 pub use date_display::DateDisplay;
 #[cfg(feature = "legacy-date")]
