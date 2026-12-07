@@ -1735,6 +1735,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   5. `PoolFeed` LKVIEW-v1 opaque `FeedPosition` per-range cursor advancement, closed-range retention drain, successor expansion, and lossless `keeper_floor` repair.
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: allow an event after `Standing::Ended`; let a cover outrank `Sealed` at the same version; let `Release::AtEnd` beat `Superseded` in join or fire on a live head; drop a row deadline while `Suspended`; collapse stale `PoolMembership` into `Absent` instead of `Unknown`.
+- question: (RT-B 2026-12-07) the target format is undefined here. "Pass P-format models" is not described anywhere in the repo (`git grep 'Pass P'` finds only this line), and the cited `passes/C-control-plane/RECONCILED.md` and `DEVIATIONS.md` Amendments 6, 7, 8, 11 are not in the repo either. Without them it is unclear whether the replacements are TLA+ (and which cfgs and invariants), Lean under `verification/rtdb`, or Verus contracts in place, and what counts as retiring `RTDB.tla`'s `RTDBTakeover` composition. The task also bundles five independent models with a retirement. Please name the format and the location of RECONCILED.md, and ideally split it into one task per numbered item.
 
 ## Pass E — keeper-witnessed row write admission
 
