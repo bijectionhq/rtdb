@@ -1,45 +1,30 @@
 use rtdb_plan::EmissionMode;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Expr, PhysicalNode, Relation, Schema};
-use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, logical::LogicalType as L};
+use rtdb_value::{error::Result, logical::LogicalType as L};
 
 use crate::runtime_schema::{EmittedRelation, declared_parameter_types};
-use crate::invalid;
 
-/// A prepared query compiled once for each parameter-type signature it runs with, beside what its relation alone decides.
-/// The catalog contributes nothing a compilation reads but the plan's own table bindings and the fixed system schemas,
-/// so every snapshot runs a signature's compiled plan the same way.
-/// Everything kept is charged to `keeper`.
-/// At most `KEPT` signatures of each kind are kept, and a new one past that, or one the keeper refuses, evicts the least
-/// recently used.
-/// Without a keeper, each execution compiles for itself and nothing is kept.
+/// Per-plan cached facts and allocation bound for a prepared query.
+///
+/// The session plan cache owns retention of compiled plans; `CompiledQuery` holds no
+/// inner LRU cache of its own.
+#[derive(Default)]
 pub struct CompiledQuery {
-    keeper: Option<Arc<MemoryBudget>>,
-    plans: Kept<CompiledPlan>,
-    declarations: Kept<Declarations>,
     allocation_bound: OnceLock<usize>,
     facts: [OnceLock<bool>; 4],
 }
-
-/// One signature's emitted relation, each of whose nodes keeps its operator's template.
-struct CompiledPlan { mode: EmissionMode, parameters: Vec<L>, emitted: Arc<EmittedRelation> }
-
-struct Declarations { mode: EmissionMode, width: usize, types: Arc<[Option<L>]>, _reservation: Arc<MemoryReservation> }
 
 /// A yes-or-no answer the relation alone decides.
 #[derive(Clone, Copy)]
 pub enum Fact { RequestsToken, FillsRowBatches, UsesRowBatchLimit, ProjectionHasComputation }
 
 impl CompiledQuery {
-    /// Signatures kept of each kind: a statement runs with very few parameter-type signatures, and one that sees more
-    /// keeps the ones it uses most recently.
-    const KEPT: usize = 4;
-
-    pub fn kept_by(keeper: Option<Arc<MemoryBudget>>) -> Self {
-        Self { keeper, plans: Kept::new(Self::KEPT), declarations: Kept::new(Self::KEPT), allocation_bound: OnceLock::new(), facts: Default::default() }
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn fact(&self, fact: Fact, decide: impl FnOnce() -> bool) -> bool { *self.facts[fact as usize].get_or_init(decide) }
@@ -52,111 +37,25 @@ impl CompiledQuery {
 
     /// The parameter types `relation` declares for `width` parameters.
     pub fn declared(&self, relation: &Relation, width: usize, mode: EmissionMode) -> Result<Arc<[Option<L>]>> {
-        let found = |kept: &Declarations| (kept.mode == mode && kept.width == width).then(|| Arc::clone(&kept.types));
-        if let Some(types) = self.declarations.find(&found) { return Ok(types); }
-        let types: Arc<[Option<L>]> = declared_parameter_types(relation, width, mode).into();
-        let Some(keeper) = &self.keeper else { return Ok(types); };
-        let inline = width.checked_mul(std::mem::size_of::<Option<L>>()).ok_or_else(size_error)?;
-        let bytes = types.iter().flatten().try_fold(inline, |bytes, ty| bytes.checked_add(ty.retained_bytes()?).ok_or_else(size_error))?;
-        let bytes = bytes.checked_add(256).ok_or_else(size_error)?;
-        let Some(reservation) = self.declarations.admit(|| Ok(keeper.try_reserve(bytes)))? else { return Ok(types); };
-        Ok(self.declarations.insert(Declarations { mode, width, types, _reservation: reservation }, &found))
+        Ok(declared_parameter_types(relation, width, mode).into())
     }
 
-    /// The plan compiled for `parameters` in `mode`, kept where there is a keeper, or compiled in `memory` for this use
-    /// alone where there is none or it cannot hold the plan even with nothing else kept.
+    /// Emits `physical` for `parameters` in `mode`, charged to `memory`.
     pub fn emit(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
         mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
-        let found = |plan: &CompiledPlan| (plan.mode == mode && plan.parameters.as_slice() == parameters).then(|| Arc::clone(&plan.emitted));
-        if let Some(emitted) = self.plans.find(&found) { return Ok(emitted); }
-        let unkept = || EmittedRelation::emit(Arc::clone(physical), parameters, memory, mode);
-        let Some(keeper) = &self.keeper else { return unkept(); };
-        let Some(emitted) = self.plans.admit(|| match EmittedRelation::emit(Arc::clone(physical), parameters, keeper, mode) {
-            Ok(emitted) => Ok(Some(emitted)),
-            // Emission charges only the keeper, so running out of memory here is the keeper refusing the plan: a cache
-            // admission, which, as in XTDB's plan cache, never fails the query that compiles the plan.
-            Err(error) if error.is(AnomalyKind::ResourceExhausted) => Ok(None),
-            Err(error) => Err(error),
-        })? else {
-            return unkept();
-        };
-        emitted.keep_operators(keeper);
-        Ok(self.plans.insert(CompiledPlan { mode, parameters: parameters.to_vec(), emitted }, &found))
+        EmittedRelation::emit(Arc::clone(physical), parameters, memory, mode)
     }
 }
-
-/// At most `capacity` entries, each stamped with its last use.
-struct Kept<T> { entries: RwLock<Vec<KeptEntry<T>>>, clock: AtomicU64, capacity: usize }
-
-struct KeptEntry<T> { value: T, used: AtomicU64 }
-
-impl<T> Kept<T> {
-    fn new(capacity: usize) -> Self { Self { entries: RwLock::new(Vec::new()), clock: AtomicU64::new(0), capacity } }
-    fn read(&self) -> RwLockReadGuard<'_, Vec<KeptEntry<T>>> { self.entries.read().unwrap_or_else(PoisonError::into_inner) }
-    fn write(&self) -> RwLockWriteGuard<'_, Vec<KeptEntry<T>>> { self.entries.write().unwrap_or_else(PoisonError::into_inner) }
-    fn tick(&self) -> u64 { self.clock.fetch_add(1, Ordering::Relaxed) }
-
-    /// What `found` answers for the first entry it matches, which counts as a use of that entry.
-    fn find<R>(&self, found: &impl Fn(&T) -> Option<R>) -> Option<R> {
-        self.read().iter().find_map(|entry| {
-            let answer = found(&entry.value)?;
-            entry.used.store(self.tick(), Ordering::Relaxed);
-            Some(answer)
-        })
-    }
-
-    /// Runs `admit`, evicting the least recently used entry after each refusal by the keeper, which `admit` answers
-    /// with `None`.
-    /// `None` once a refusal leaves nothing to evict; an error is returned as it is.
-    fn admit<A>(&self, mut admit: impl FnMut() -> Result<Option<A>>) -> Result<Option<A>> {
-        loop {
-            if let Some(admitted) = admit()? { return Ok(Some(admitted)); }
-            if !self.evict() { return Ok(None); }
-        }
-    }
-
-    fn evict(&self) -> bool { Self::evict_from(&mut self.write()) }
-
-    fn evict_from(entries: &mut Vec<KeptEntry<T>>) -> bool {
-        let Some(oldest) = entries.iter().enumerate().min_by_key(|(_, entry)| entry.used.load(Ordering::Relaxed)).map(|(index, _)| index) else {
-            return false;
-        };
-        entries.swap_remove(oldest);
-        true
-    }
-
-    /// Keeps `value` unless another caller kept a matching entry first, and answers `found` for whichever is kept.
-    fn insert<R>(&self, value: T, found: &impl Fn(&T) -> Option<R>) -> R {
-        let mut entries = self.write();
-        if let Some(raced) = entries.iter().find_map(|entry| found(&entry.value)) { return raced; }
-        let answer = found(&value).expect("a kept entry matches its own signature");
-        while entries.len() >= self.capacity && Self::evict_from(&mut entries) {}
-        entries.push(KeptEntry { value, used: AtomicU64::new(self.tick()) });
-        answer
-    }
-
-    #[cfg(test)]
-    fn len(&self) -> usize { self.read().len() }
-}
-
-fn size_error() -> Anomaly { invalid("compiled-plan-size", "Compiled plan exceeds addressable memory") }
 
 /// What building one emitted node's operator decides from the plan and its types alone, decided once per node.
-/// Only a node of a kept compiled plan keeps its template, charged to that plan's keeper.
 #[derive(Default)]
 pub struct Operators {
-    keeper: OnceLock<Arc<MemoryBudget>>,
     shape: OnceLock<Result<Option<bool>>>,
     state_bound: OnceLock<Result<usize>>,
-    template: OnceLock<KeptTemplate>,
+    template: OnceLock<Arc<OperatorTemplate>>,
 }
 
-struct KeptTemplate { template: Arc<OperatorTemplate>, _reservation: Arc<MemoryReservation> }
-
 impl Operators {
-    /// Whether this call gave the node its keeper.
-    pub(super) fn keep(&self, keeper: &Arc<MemoryBudget>) -> bool { self.keeper.set(Arc::clone(keeper)).is_ok() }
-
     pub fn shape(&self, derive: impl FnOnce() -> Result<Option<bool>>) -> Result<Option<bool>> {
         if let Some(shape) = self.shape.get() { return shape.clone(); }
         let shape = derive();
@@ -169,17 +68,12 @@ impl Operators {
         self.state_bound.get_or_init(|| bound).clone()
     }
 
-    /// The node's template, built by `build` unless kept; one the keeper refuses serves this execution alone.
+    /// The node's template, built once per emitted relation.
     pub fn template(&self, build: impl FnOnce() -> Result<OperatorTemplate>) -> Result<Arc<OperatorTemplate>> {
-        if let Some(kept) = self.template.get() { return Ok(Arc::clone(&kept.template)); }
+        if let Some(template) = self.template.get() { return Ok(Arc::clone(template)); }
         let template = Arc::new(build()?);
-        let Some(keeper) = self.keeper.get() else { return Ok(template); };
-        let Some(reservation) = keeper.try_reserve(template.retained_bytes()?) else { return Ok(template); };
-        Ok(Arc::clone(&self.template.get_or_init(|| KeptTemplate { template, _reservation: reservation }).template))
+        Ok(Arc::clone(self.template.get_or_init(|| template)))
     }
-
-    #[cfg(test)]
-    pub fn kept_template(&self) -> Option<&Arc<OperatorTemplate>> { self.template.get().map(|kept| &kept.template) }
 }
 
 /// The parts of an operator that its node's relation and emitted types alone decide.
@@ -248,14 +142,6 @@ impl Predicates {
         let kept = bound.iter().zip(staged.compiled.iter()).all(|(bound, compiled)| !bound || compiled.is_some());
         Some(if kept { staged } else { single })
     }
-    fn retained_bytes(&self) -> Result<usize> {
-        let bytes = rtdb_plan::schema_allocation_bound(&self.schema)?;
-        let bytes = self.stages.iter().try_fold(bytes, |bytes, stage| bytes.checked_add(rtdb_plan::expression_allocation_bound(stage)?).ok_or_else(size_error))?;
-        let slots = self.compiled.len().checked_mul(std::mem::size_of::<Option<rtdb_eval::Program>>()).ok_or_else(size_error)?;
-        let bytes = bytes.checked_add(slots).ok_or_else(size_error)?;
-        let bytes = self.compiled.iter().flatten().try_fold(bytes, |bytes, predicate| bytes.checked_add(predicate.retained_bytes()?).ok_or_else(size_error))?;
-        self.admissions.len().checked_mul(std::mem::size_of::<Admission>()).and_then(|admissions| bytes.checked_add(admissions)).ok_or_else(size_error)
-    }
 }
 
 /// The filters directly beneath a filter, in the order they apply, each with its local allocation bound in the order they nest.
@@ -283,35 +169,6 @@ impl Projections {
         let programs = expressions.iter().map(|expression| rtdb_eval::Program::bind_builtin(expression, &schema).ok()).collect();
         let admissions = expressions.iter().map(Admission::of).collect();
         Self { schema, expressions, scalar_fallback, programs, admissions }
-    }
-    fn retained_bytes(&self) -> Result<usize> {
-        let bytes = rtdb_plan::schema_allocation_bound(&self.schema)?;
-        let bytes = self.expressions.iter().try_fold(bytes, |bytes, expression| bytes.checked_add(rtdb_plan::expression_allocation_bound(expression)?).ok_or_else(size_error))?;
-        let slots = self.programs.len().checked_mul(std::mem::size_of::<Option<rtdb_eval::Program>>()).ok_or_else(size_error)?;
-        let bytes = bytes.checked_add(slots).ok_or_else(size_error)?;
-        let bytes = self.programs.iter().flatten().try_fold(bytes, |bytes, program| bytes.checked_add(program.retained_bytes()?).ok_or_else(size_error))?;
-        self.admissions.len().checked_mul(std::mem::size_of::<Admission>()).and_then(|admissions| bytes.checked_add(admissions)).ok_or_else(size_error)
-    }
-}
-
-impl OperatorTemplate {
-    fn retained_bytes(&self) -> Result<usize> {
-        let bytes = match self {
-            Self::Scan { filter: None } | Self::Other => 0,
-            Self::Scan { filter: Some(predicates) } => predicates.retained_bytes()?,
-            Self::Filter { single, stacked } => {
-                let stacked = stacked.as_ref().map_or(Ok(0), |stacked| {
-                    stacked.predicates.retained_bytes()?.checked_add(stacked.bounds.len().checked_mul(size_of::<usize>()).ok_or_else(size_error)?).ok_or_else(size_error)
-                })?;
-                single.retained_bytes()?.checked_add(stacked).ok_or_else(size_error)?
-            }
-            Self::Project { positions, expressions } => {
-                let positions = positions.as_ref().map_or(0, |positions| positions.len().saturating_mul(size_of::<usize>()));
-                expressions.retained_bytes()?.checked_add(positions).ok_or_else(size_error)?
-            }
-            Self::Extend { expressions } => expressions.retained_bytes()?,
-        };
-        bytes.checked_add(size_of::<Self>() + 256).ok_or_else(size_error)
     }
 }
 
@@ -362,142 +219,41 @@ mod tests {
     }
 
     #[test]
-    fn a_query_keeps_one_compiled_plan_per_mode_and_parameter_types_charged_to_its_keeper() {
+    fn a_query_emits_each_signature_against_its_execution_memory() {
         let physical = PhysicalNode::lower(parameter_values(L::Scalar(ScalarType::I64)));
-        let (keeper, query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
-        let compiled = CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
+        let query = MemoryBudget::new(1 << 24);
+        let compiled = CompiledQuery::new();
         let integers = [L::Scalar(ScalarType::I64)];
         let texts = [L::Scalar(ScalarType::Utf8)];
         let first = compiled.emit(&physical, &integers, &query, EmissionMode::Execution).unwrap();
-        let again = compiled.emit(&physical, &integers, &query, EmissionMode::Execution).unwrap();
-        assert!(Arc::ptr_eq(&first, &again));
         assert!(Arc::ptr_eq(first.physical(), &physical));
-        for (types, mode) in [(&texts, EmissionMode::Execution), (&integers, EmissionMode::ArrowFields)] {
-            let kept = compiled.emit(&physical, types, &query, mode).unwrap();
-            let fresh = EmittedRelation::emit(Arc::clone(&physical), types, &query, mode).unwrap();
-            assert!(!Arc::ptr_eq(&kept, &first));
-            assert_eq!(kept.schema(), fresh.schema());
-        }
-        assert_eq!(query.used_bytes(), 0);
-        assert!(keeper.used_bytes() > 0);
-        first.operators().template(|| Ok(OperatorTemplate::Other)).unwrap();
-        assert!(first.operators().kept_template().is_some());
-        let unkept = CompiledQuery::kept_by(None).emit(&physical, &integers, &query, EmissionMode::Execution).unwrap();
         assert!(query.used_bytes() > 0);
-        unkept.operators().template(|| Ok(OperatorTemplate::Other)).unwrap();
-        assert!(unkept.operators().kept_template().is_none());
-        drop(unkept);
+        for (types, mode) in [(&texts, EmissionMode::Execution), (&integers, EmissionMode::ArrowFields)] {
+            let emitted = compiled.emit(&physical, types, &query, mode).unwrap();
+            let fresh = EmittedRelation::emit(Arc::clone(&physical), types, &query, mode).unwrap();
+            assert_eq!(emitted.schema(), fresh.schema());
+        }
+        let template = first.operators().template(|| Ok(OperatorTemplate::Other)).unwrap();
+        let again = first.operators().template(|| panic!("template is built once per emission")).unwrap();
+        assert!(Arc::ptr_eq(&template, &again));
+        drop((template, again, first));
         assert_eq!(query.used_bytes(), 0);
     }
 
     #[test]
-    fn a_query_keeps_its_declared_parameter_types_charged_to_its_keeper() {
+    fn a_query_computes_its_declared_parameter_types() {
         let relation = parameter_values(L::Scalar(ScalarType::U32));
-        let keeper = MemoryBudget::new(1 << 24);
-        let compiled = CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
-        let first = compiled.declared(&relation, 1, EmissionMode::Execution).unwrap();
-        assert!(Arc::ptr_eq(&first, &compiled.declared(&relation, 1, EmissionMode::Execution).unwrap()));
-        assert!(keeper.used_bytes() > 0);
+        let compiled = CompiledQuery::new();
         for (width, mode) in [(1, EmissionMode::Execution), (3, EmissionMode::Execution), (1, EmissionMode::ArrowFields), (0, EmissionMode::Execution),
             (2, EmissionMode::Execution), (2, EmissionMode::ArrowFields)] {
             assert_eq!(&*compiled.declared(&relation, width, mode).unwrap(), declared_parameter_types(&relation, width, mode).as_slice());
         }
-        let unkept = CompiledQuery::kept_by(None);
-        assert!(!Arc::ptr_eq(&unkept.declared(&relation, 1, EmissionMode::Execution).unwrap(), &unkept.declared(&relation, 1, EmissionMode::Execution).unwrap()));
-    }
-
-    fn scalars() -> [L; 5] {
-        [ScalarType::I64, ScalarType::F64, ScalarType::Utf8, ScalarType::Bool, ScalarType::I32].map(L::Scalar)
-    }
-
-    #[test]
-    fn a_signature_past_the_kept_ones_evicts_the_least_recently_used_and_is_kept() {
-        let relation = parameter_values(L::Scalar(ScalarType::I64));
-        let (keeper, query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
-        let compiled = CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
-        let [first, second, third, fourth, fifth] = scalars();
-        let emit = |ty: &L| compiled.emit(&PhysicalNode::lower(Arc::clone(&relation)), std::slice::from_ref(ty), &query, EmissionMode::Execution).unwrap();
-        let kept_first = emit(&first);
-        let kept_second = emit(&second);
-        for ty in [&third, &fourth] { emit(ty); }
-        assert!(Arc::ptr_eq(&kept_first, &emit(&first)), "a use refreshes the first signature");
-        let kept_fifth = emit(&fifth);
-        assert_eq!(compiled.plans.len(), CompiledQuery::KEPT);
-        assert!(Arc::ptr_eq(&kept_fifth, &emit(&fifth)), "the fifth signature is kept rather than compiled again");
-        assert!(Arc::ptr_eq(&kept_first, &emit(&first)));
-        assert!(!Arc::ptr_eq(&kept_second, &emit(&second)), "the least recently used signature was evicted");
-        assert_eq!(compiled.plans.len(), CompiledQuery::KEPT);
-        assert_eq!(query.used_bytes(), 0, "every signature compiled into the keeper");
-    }
-
-    #[test]
-    fn a_signature_the_keeper_refuses_evicts_a_kept_one_instead_of_compiling_unkept() {
-        let relation = parameter_values(L::Scalar(ScalarType::I64));
-        let query = MemoryBudget::new(1 << 24);
-        let [integers, doubles, ..] = scalars();
-        let measured = MemoryBudget::new(1 << 24);
-        drop(CompiledQuery::kept_by(Some(Arc::clone(&measured))).emit(&PhysicalNode::lower(Arc::clone(&relation)), std::slice::from_ref(&integers), &query, EmissionMode::Execution).unwrap());
-        let keeper = MemoryBudget::new(measured.peak_bytes());
-        let compiled = CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
-        drop(compiled.emit(&PhysicalNode::lower(Arc::clone(&relation)), std::slice::from_ref(&integers), &query, EmissionMode::Execution).unwrap());
-        assert_eq!(compiled.plans.len(), 1);
-        let kept = compiled.emit(&PhysicalNode::lower(Arc::clone(&relation)), std::slice::from_ref(&doubles), &query, EmissionMode::Execution).unwrap();
-        assert_eq!(compiled.plans.len(), 1);
-        assert!(Arc::ptr_eq(&kept, &compiled.emit(&PhysicalNode::lower(Arc::clone(&relation)), std::slice::from_ref(&doubles), &query, EmissionMode::Execution).unwrap()));
-        assert_eq!(query.used_bytes(), 0);
-    }
-
-    #[test]
-    fn a_plan_the_keeper_cannot_hold_alone_compiles_for_its_execution() {
-        let relation = parameter_values(L::Scalar(ScalarType::I64));
-        let (keeper, query) = (MemoryBudget::new(0), MemoryBudget::new(1 << 24));
-        let compiled = CompiledQuery::kept_by(Some(keeper));
-        let unkept = compiled.emit(&PhysicalNode::lower(Arc::clone(&relation)), &[L::Scalar(ScalarType::I64)], &query, EmissionMode::Execution).unwrap();
-        assert_eq!(compiled.plans.len(), 0);
-        assert!(query.used_bytes() > 0);
-        drop(unkept);
-        assert_eq!(query.used_bytes(), 0);
-        assert_eq!(&*compiled.declared(&relation, 1, EmissionMode::Execution).unwrap(), declared_parameter_types(&relation, 1, EmissionMode::Execution).as_slice());
-        assert_eq!(compiled.declarations.len(), 0);
-    }
-
-    #[test]
-    fn a_kept_node_keeps_its_template_charged_to_the_keeper_and_an_unkept_node_builds_it_each_time() {
-        let schema = Arc::new(parameter_values(L::Scalar(ScalarType::I64)).schema().clone());
-        let build = || Ok(OperatorTemplate::Scan { filter: Some(Predicates::new(Arc::clone(&schema), vec![Expr::Literal(rtdb_value::value::Value::Bool(true))].into())) });
-        let keeper = MemoryBudget::new(1 << 24);
-        let kept = Operators::default();
-        assert!(kept.keep(&keeper));
-        assert!(!kept.keep(&keeper));
-        let first = kept.template(build).unwrap();
-        let charged = keeper.used_bytes();
-        assert!(charged > 0);
-        assert!(Arc::ptr_eq(&first, &kept.template(|| panic!("a kept template is built once")).unwrap()));
-        assert_eq!(*first, build().unwrap());
-        assert_eq!(keeper.used_bytes(), charged);
-        let unkept = Operators::default();
-        assert!(!Arc::ptr_eq(&unkept.template(build).unwrap(), &unkept.template(build).unwrap()));
-        assert!(unkept.kept_template().is_none());
-        drop((first, kept));
-        assert_eq!(keeper.used_bytes(), 0);
-    }
-
-    #[test]
-    fn a_template_the_keeper_cannot_hold_serves_one_execution() {
-        let schema = Arc::new(parameter_values(L::Scalar(ScalarType::I64)).schema().clone());
-        let keeper = MemoryBudget::new(64);
-        let operators = Operators::default();
-        operators.keep(&keeper);
-        let template = operators.template(|| Ok(OperatorTemplate::Scan { filter: Some(Predicates::new(schema, vec![Expr::Literal(rtdb_value::value::Value::Bool(true))].into())) })).unwrap();
-        assert!(matches!(*template, OperatorTemplate::Scan { filter: Some(_) }));
-        assert!(operators.kept_template().is_none());
-        assert_eq!(keeper.used_bytes(), 0);
     }
 
     #[test]
     fn decided_shapes_and_bounds_replay_their_errors() {
         let operators = Operators::default();
-        let error = invalid("runtime-plan", "Runtime relation child is absent");
+        let error = crate::invalid("runtime-plan", "Runtime relation child is absent");
         assert_eq!(operators.shape(|| Err(error.clone())).unwrap_err(), error);
         assert_eq!(operators.shape(|| Ok(Some(true))).unwrap_err(), error);
         assert_eq!(operators.state_bound(|| Ok(7)).unwrap(), 7);

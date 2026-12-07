@@ -62,7 +62,6 @@ impl PreparedQuery {
     pub fn new_in(relation: Arc<Relation>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut query = Self::new(relation)?;
         let reservation = reserve_plan(query.relation(), &query.settings, memory)?;
-        query.compiled = Arc::new(CompiledQuery::kept_by(Some(Arc::clone(reservation.budget()))));
         query._plan_reservation = Some(reservation);
         Ok(query)
     }
@@ -71,7 +70,7 @@ impl PreparedQuery {
         relation.validate()?;
         let relation = rtdb_plan::prepare(relation, decorrelates())?;
         let required_parameter_count = relation.parameter_count().max(settings.parameter_count());
-        Ok(Self { physical: PhysicalNode::lower(relation), settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count, _plan_reservation: None, compiled: Arc::new(CompiledQuery::kept_by(None)), join_statistics: None })
+        Ok(Self { physical: PhysicalNode::lower(relation), settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count, _plan_reservation: None, compiled: Arc::new(CompiledQuery::new()), join_statistics: None })
     }
     /// Retains query metadata as well as the relation; SQL callers should use this constructor.
     pub fn from_prepared(prepared: rtdb_plan::PreparedStatement, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -112,7 +111,7 @@ impl PreparedQuery {
         };
         relation.validate()?;
         let required_parameter_count = lexical_parameters.max(relation.parameter_count()).max(prepared.settings.parameter_count());
-        let compiled = Arc::new(CompiledQuery::kept_by(Some(Arc::clone(plan_reservation.budget()))));
+        let compiled = Arc::new(CompiledQuery::new());
         Ok(Self { physical, settings: Arc::new(prepared.settings), output, required_parameter_count, _plan_reservation: Some(plan_reservation), compiled,
             join_statistics: join_statistics.into_recorded() })
     }
@@ -120,8 +119,8 @@ impl PreparedQuery {
     pub fn relation(&self) -> &Arc<Relation> { self.physical.logical() }
 
     /// Checks the table estimates used for join ordering against a candidate bind snapshot.
-    pub fn join_statistics_match(&self, catalog: &crate::CatalogSnapshot) -> bool {
-        self.join_statistics.as_ref().is_none_or(|stats| stats.matches(catalog))
+    pub fn join_statistics_match(&self, catalog: &crate::CatalogSnapshot) -> Result<bool> {
+        self.join_statistics.as_ref().map_or(Ok(true), |stats| stats.matches(catalog))
     }
 
     pub fn claim_footprint(&self, context: &QueryContext, arguments: rtdb_eval::Parameters<'_>) -> ClaimFootprint {

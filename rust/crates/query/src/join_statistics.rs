@@ -3,14 +3,36 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::QualifiedTable;
 use rtdb_plan::TableStatistics;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::CatalogSnapshot;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UnknownEstimate {
+    MissingDatabase,
+    MissingTable,
+    NoSketches,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Estimate {
+    Known(u64),
+    Unknown(UnknownEstimate),
+}
+
+impl Estimate {
+    fn into_option(self) -> Option<u64> {
+        match self {
+            Self::Known(value) => Some(value),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct JoinStatistics {
-    counts: BTreeMap<QualifiedTable, Option<u64>>,
-    distinct: BTreeMap<(QualifiedTable, String), Option<u64>>,
+    counts: BTreeMap<QualifiedTable, Estimate>,
+    distinct: BTreeMap<(QualifiedTable, String), Estimate>,
 }
 
 impl JoinStatistics {
@@ -18,9 +40,18 @@ impl JoinStatistics {
         (!self.counts.is_empty() || !self.distinct.is_empty()).then(|| Arc::new(self))
     }
 
-    pub(crate) fn matches(&self, catalog: &CatalogSnapshot) -> bool {
-        self.counts.iter().all(|(table, count)| table_rows(catalog, table) == *count)
-            && self.distinct.iter().all(|((table, column), values)| table_distinct(catalog, table, column) == *values)
+    pub(crate) fn matches(&self, catalog: &CatalogSnapshot) -> Result<bool> {
+        for (table, count) in &self.counts {
+            if table_rows_estimate(catalog, table)? != *count {
+                return Ok(false);
+            }
+        }
+        for ((table, column), values) in &self.distinct {
+            if table_distinct_estimate(catalog, table, column)? != *values {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }
 
@@ -33,23 +64,23 @@ pub(crate) struct RecordStatistics<'a> {
 impl TableStatistics for RecordStatistics<'_> {
     fn row_count(&mut self, table: &QualifiedTable) -> Result<Option<u64>> {
         if let Some(count) = self.counts.counts.get(table) {
-            return Ok(*count);
+            return Ok(count.into_option());
         }
         self.reserve(table, "")?;
-        let count = table_rows(self.catalog, table);
+        let count = table_rows_estimate(self.catalog, table)?;
         self.counts.counts.insert(table.clone(), count);
-        Ok(count)
+        Ok(count.into_option())
     }
 
     fn distinct_values(&mut self, table: &QualifiedTable, column: &str) -> Result<Option<u64>> {
         let key = (table.clone(), column.to_owned());
         if let Some(values) = self.counts.distinct.get(&key) {
-            return Ok(*values);
+            return Ok(values.into_option());
         }
         self.reserve(table, column)?;
-        let values = table_distinct(self.catalog, table, column);
+        let values = table_distinct_estimate(self.catalog, table, column)?;
         self.counts.distinct.insert(key, values);
-        Ok(values)
+        Ok(values.into_option())
     }
 }
 
@@ -65,30 +96,42 @@ impl RecordStatistics<'_> {
     }
 }
 
-/// The distinct values of `column` across the partitions' column sketches, at most the table's rows. `None` where a
-/// partition holding flushed rows of the table has no sketch of the column, as after an erase, which drops them, or
-/// reads none, as under an erase another database of its lineage issued.
-/// Live rows are not sketched, so this counts the flushed rows' values.
-fn table_distinct(catalog: &CatalogSnapshot, table: &QualifiedTable, column: &str) -> Option<u64> {
+/// The distinct values of `column` across the partitions' column sketches, at most the table's rows.
+/// Returns `Estimate::Unknown` where the database/table is absent or a partition holding flushed rows has no sketch;
+/// propagates decode or count corruption errors instead of swallowing them.
+fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, column: &str) -> Result<Estimate> {
+    let Some(database) = catalog.databases.get(&table.database) else {
+        return Ok(Estimate::Unknown(UnknownEstimate::MissingDatabase));
+    };
     let mut combined: Option<Vec<u8>> = None;
-    for partition in catalog.database(&table.database).ok()?.partitions() {
+    for partition in database.partitions() {
         let Some(meta) = partition.table_catalog().metadata(&table.table) else { continue };
         if meta.row_count == 0 { continue; }
-        let sketch = partition.column_sketches(&table.table)?.get(column)?;
+        let Some(sketch) = partition.column_sketches(&table.table).and_then(|sketches| sketches.get(column)) else {
+            return Ok(Estimate::Unknown(UnknownEstimate::NoSketches));
+        };
         combined = Some(match combined {
-            Some(held) => rtdb_format::catalog::entry::combine_hll_registers(&held, sketch).ok()?,
+            Some(held) => rtdb_format::catalog::entry::combine_hll_registers(&held, sketch)?,
             None => sketch.clone(),
         });
     }
-    let estimate = rtdb_format::hll::Hll::from_bytes(combined?).ok()?.estimate();
-    let rows = table_rows(catalog, table)?;
-    Some((estimate.round() as u64).clamp(1, rows.max(1)))
+    let Some(combined) = combined else {
+        return Ok(Estimate::Unknown(UnknownEstimate::NoSketches));
+    };
+    let estimate = rtdb_format::hll::Hll::from_bytes(combined)?.estimate();
+    let Estimate::Known(rows) = table_rows_estimate(catalog, table)? else {
+        return Ok(Estimate::Unknown(UnknownEstimate::MissingTable));
+    };
+    Ok(Estimate::Known((estimate.round() as u64).clamp(1, rows.max(1))))
 }
 
 /// Each partition's flushed rows, from its table catalog, and its live rows; a partition that holds none of the table's
 /// rows counts as none, and only a table no partition knows is unknown.
-pub(crate) fn table_rows(catalog: &CatalogSnapshot, table: &QualifiedTable) -> Option<u64> {
-    let partitions = catalog.database(&table.database).ok()?.partitions().iter().map(|partition| {
+pub(crate) fn table_rows_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable) -> Result<Estimate> {
+    let Some(database) = catalog.databases.get(&table.database) else {
+        return Ok(Estimate::Unknown(UnknownEstimate::MissingDatabase));
+    };
+    let partitions = database.partitions().iter().map(|partition| {
         let flushed = partition.table_catalog().metadata(&table.table).map(|meta| meta.row_count);
         let live = partition.iter_segments(&table.table).map(|segment| i64::from(segment.row_count())).sum::<i64>();
         (flushed, live)
@@ -96,24 +139,36 @@ pub(crate) fn table_rows(catalog: &CatalogSnapshot, table: &QualifiedTable) -> O
     partition_rows(partitions)
 }
 
+pub(crate) fn table_rows(catalog: &CatalogSnapshot, table: &QualifiedTable) -> Option<u64> {
+    table_rows_estimate(catalog, table).ok().and_then(Estimate::into_option)
+}
+
 /// The rows of a table from each partition's flushed rows, if its catalog knows the table, and its live rows.
-fn partition_rows(partitions: impl IntoIterator<Item = (Option<i64>, i64)>) -> Option<u64> {
+fn partition_rows(partitions: impl IntoIterator<Item = (Option<i64>, i64)>) -> Result<Estimate> {
     let mut known = false;
     let mut rows = 0u64;
     for (flushed, live) in partitions {
         known |= flushed.is_some() || live != 0;
-        rows = rows.checked_add(u64::try_from(flushed.unwrap_or(0)).ok()?)?.checked_add(u64::try_from(live).ok()?)?;
+        let flushed_u64 = u64::try_from(flushed.unwrap_or(0))
+            .map_err(|_| Anomaly::fault("rtdb.query/corrupt-statistics", "Partition flushed row count is negative"))?;
+        let live_u64 = u64::try_from(live)
+            .map_err(|_| Anomaly::fault("rtdb.query/corrupt-statistics", "Partition live row count is negative"))?;
+        rows = rows
+            .checked_add(flushed_u64)
+            .and_then(|total| total.checked_add(live_u64))
+            .ok_or_else(|| Anomaly::fault("rtdb.query/corrupt-statistics", "Partition row count overflow"))?;
     }
-    known.then_some(rows)
+    Ok(if known { Estimate::Known(rows) } else { Estimate::Unknown(UnknownEstimate::MissingTable) })
 }
 
 #[test]
 fn an_empty_partition_adds_no_rows_rather_than_hiding_the_others() {
-    assert_eq!(partition_rows([(Some(40), 2), (None, 0)]), Some(42));
-    assert_eq!(partition_rows([(None, 0), (None, 5)]), Some(5));
-    assert_eq!(partition_rows([(None, 0), (None, 0)]), None, "no partition knows the table");
-    assert_eq!(partition_rows([]), None);
-    assert_eq!(partition_rows([(None, 0), (Some(0), 0)]), Some(0));
+    assert_eq!(partition_rows([(Some(40), 2), (None, 0)]).unwrap(), Estimate::Known(42));
+    assert_eq!(partition_rows([(None, 0), (None, 5)]).unwrap(), Estimate::Known(5));
+    assert_eq!(partition_rows([(None, 0), (None, 0)]).unwrap(), Estimate::Unknown(UnknownEstimate::MissingTable));
+    assert_eq!(partition_rows([]).unwrap(), Estimate::Unknown(UnknownEstimate::MissingTable));
+    assert_eq!(partition_rows([(None, 0), (Some(0), 0)]).unwrap(), Estimate::Known(0));
+    assert!(partition_rows([(Some(-1), 0)]).is_err(), "corrupt negative row counts propagate instead of returning Unknown");
 }
 
 impl rtdb_query_operators::join_filters::JoinProbe for crate::QueryContext {

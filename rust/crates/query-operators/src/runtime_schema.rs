@@ -95,17 +95,6 @@ impl EmittedRelation {
         match &self.node { EmittedNode::Aggregate { types, .. } => Ok(types), _ => Err(invalid("runtime-plan", "Runtime relation is not an aggregate")) }
     }
     pub fn operators(&self) -> &crate::compiled::Operators { &self.operators }
-    /// Lets every node of this emission keep its operator's template, charged to `keeper`.
-    pub fn keep_operators(&self, keeper: &Arc<MemoryBudget>) {
-        stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
-            if !self.operators.keep(keeper) { return; }
-            match &self.node {
-                EmittedNode::Leaf => {}
-                EmittedNode::Unary(input) | EmittedNode::Aggregate { input, .. } => input.keep_operators(keeper),
-                EmittedNode::Binary(left, right) => { left.keep_operators(keeper); right.keep_operators(keeper); }
-            }
-        })
-    }
 }
 
 impl EmittedRelation {

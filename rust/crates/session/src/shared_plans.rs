@@ -155,7 +155,7 @@ impl SharedPlans {
             };
             Arc::clone(&entries[index].1)
         };
-        if !plan.lookups.replay(catalog)? || !plan.query.join_statistics_match(catalog) {
+        if !plan.lookups.replay(catalog)? || !plan.query.join_statistics_match(catalog)? {
             self.plan_misses.fetch_add(1, Ordering::Relaxed);
             return Ok(None);
         }

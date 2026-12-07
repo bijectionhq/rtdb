@@ -43,6 +43,12 @@ pub(super) struct TableSlot {
     pub(super) body: Option<Arc<TableBody>>,
 }
 
+enum ResidentTable {
+    Absent,
+    Hit(Arc<TableBody>),
+    Miss,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct TopTables(OrdMap<TableRef, TableSlot>);
 
@@ -103,10 +109,21 @@ impl TopTables {
         Ok(())
     }
 
+    fn lookup_resident(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> ResidentTable {
+        let Some(slot) = self.0.get(table) else { return ResidentTable::Absent; };
+        if let Some(body) = &slot.body { return ResidentTable::Hit(Arc::clone(body)); }
+        match cache.table(&store.cache_key(slot.page)) {
+            Some(body) => ResidentTable::Hit(body),
+            None => ResidentTable::Miss,
+        }
+    }
+
     fn resident(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> std::result::Result<Option<Arc<TableBody>>, CatalogRefusal> {
-        let Some(slot) = self.0.get(table) else { return Ok(None); };
-        if let Some(body) = &slot.body { return Ok(Some(Arc::clone(body))); }
-        cache.table(&store.cache_key(slot.page)).map(Some).ok_or_else(|| CatalogRefusal(Decision::NotResident(table.clone())))
+        match self.lookup_resident(table, store, cache) {
+            ResidentTable::Absent => Ok(None),
+            ResidentTable::Hit(body) => Ok(Some(body)),
+            ResidentTable::Miss => Err(CatalogRefusal(Decision::NotResident(table.clone()))),
+        }
     }
 
     /// The table's fold state: its resident leaves under its current scalars.
@@ -131,7 +148,10 @@ impl TopTables {
     /// Installs a table's new fold state, naming a fresh page for every leaf that changed and for the table page.
     pub(super) fn put_table(&mut self, table: &TableRef, cat: TableCat, root: &mut RootImage, store: &PageStore, cache: &PageCache) {
         self.ensure_table(table, root);
-        let previous = self.resident(table, store, cache).ok().flatten();
+        let previous = match self.lookup_resident(table, store, cache) {
+            ResidentTable::Hit(body) => Some(body),
+            ResidentTable::Absent | ResidentTable::Miss => None,
+        };
         let mut leaves = OrdMap::new();
         for (prefix, leaf) in cat.leaves.iter() {
             let unchanged = previous.as_ref().and_then(|body| {
@@ -191,25 +211,27 @@ impl BoundedCatalog {
     }
 
     pub(super) async fn load_resident(&self, table: &TableRef) -> Result<Option<Arc<TableBody>>> {
-        match self.tables.resident(table, &self.store, &self.cache) {
-            Ok(body) => Ok(body),
-            Err(_) => self.store.load_table(&self.tables.0[table], &self.cache).await.map(Some),
+        match self.tables.lookup_resident(table, &self.store, &self.cache) {
+            ResidentTable::Absent => Ok(None),
+            ResidentTable::Hit(body) => Ok(Some(body)),
+            ResidentTable::Miss => self.store.load_table(&self.tables.0[table], &self.cache).await.map(Some),
         }
     }
 
     /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
     pub async fn tries(&self, table: &TableRef) -> Result<Arc<TableTries>> {
         let Some(slot) = self.tables.get(table) else { return Ok(Arc::new(TableTries::of(table, None, (None, &[]), self.root.database_id))); };
-        let body = match self.tables.resident(table, &self.store, &self.cache) {
-            Ok(Some(body)) => body,
-            _ => self.store.load_table(slot, &self.cache).await?,
+        let body = match self.tables.lookup_resident(table, &self.store, &self.cache) {
+            ResidentTable::Hit(body) => body,
+            ResidentTable::Miss => self.store.load_table(slot, &self.cache).await?,
+            ResidentTable::Absent => unreachable!("table slot was just found"),
         };
         Ok(Arc::new(TableTries::of(table, Some(body.as_ref()), (slot.scalars.last_erase, &slot.revocations), self.root.database_id).follow(self.successors.as_ref()).await?))
     }
 
     /// Whether `decide` and `step` can fold an event of `table` without loading its leaves first.
     pub fn is_resident(&self, table: &TableRef) -> bool {
-        !self.tables.0.contains_key(table) || matches!(self.tables.resident(table, &self.store, &self.cache), Ok(Some(_)))
+        matches!(self.tables.lookup_resident(table, &self.store, &self.cache), ResidentTable::Absent | ResidentTable::Hit(_))
     }
 
     /// The table's file view if its leaves are resident now, without loading them; a table the catalog does not hold
@@ -220,7 +242,7 @@ impl BoundedCatalog {
     pub fn resident_tries(&self, table: &TableRef) -> Option<Arc<TableTries>> {
         let Some(slot) = self.tables.get(table) else { return Some(Arc::new(TableTries::of(table, None, (None, &[]), self.root.database_id))); };
         if !self.successors.none_apply() { return None; }
-        let body = self.tables.resident(table, &self.store, &self.cache).ok().flatten()?;
+        let ResidentTable::Hit(body) = self.tables.lookup_resident(table, &self.store, &self.cache) else { return None; };
         Some(Arc::new(TableTries::of(table, Some(body.as_ref()), (slot.scalars.last_erase, &slot.revocations), self.root.database_id)))
     }
 }

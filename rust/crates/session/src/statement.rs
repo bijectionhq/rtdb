@@ -663,7 +663,7 @@ impl KeptPlan<Arc<SharedPlan>> {
             Self::Own { lookups, query } => (lookups, query),
             Self::Shared(plan) => (&plan.lookups, &plan.query),
         };
-        if !lookups.replay(&context.catalog)? || !query.join_statistics_match(&context.catalog) { return Ok(None); }
+        if !lookups.replay(&context.catalog)? || !query.join_statistics_match(&context.catalog)? { return Ok(None); }
         query.recharged(&context.memory).map(Some)
     }
 }

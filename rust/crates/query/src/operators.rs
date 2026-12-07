@@ -1301,32 +1301,27 @@ mod template_tests {
     }
 
     #[test]
-    fn a_kept_compiled_plan_keeps_what_a_fresh_build_decides() {
+    fn a_compiled_plan_decides_operator_templates_consistently() {
         let relation = plan();
-        let (keeper, query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
-        let compiled = rtdb_query_operators::CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
+        let query = MemoryBudget::new(1 << 24);
+        let compiled = rtdb_query_operators::CompiledQuery::new();
         let integers = [LogicalType::Scalar(ScalarType::I64)];
         let mode = rtdb_plan::EmissionMode::Execution;
-        let kept = nodes(&compiled.emit(&rtdb_plan::PhysicalNode::lower(Arc::clone(&relation)), &integers, &query, mode).unwrap());
+        let emitted = nodes(&compiled.emit(&rtdb_plan::PhysicalNode::lower(Arc::clone(&relation)), &integers, &query, mode).unwrap());
         let fresh = nodes(&EmittedRelation::emit(rtdb_plan::PhysicalNode::lower(Arc::clone(&relation)), &integers, &query, mode).unwrap());
-        assert_eq!(kept.len(), fresh.len());
+        assert_eq!(emitted.len(), fresh.len());
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(),
             OperatorTemplate::Filter { stacked: Some(ref stacked), .. } if stacked.bounds.len() == 1)));
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(), OperatorTemplate::Project { positions: Some(_), .. })));
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(), OperatorTemplate::Extend { .. })));
-        let before = keeper.used_bytes();
-        for (kept, fresh) in kept.iter().zip(&fresh) {
-            let template = kept.operators().template(|| operator_template(kept)).unwrap();
+        for (node, fresh) in emitted.iter().zip(&fresh) {
+            let template = node.operators().template(|| operator_template(node)).unwrap();
             assert_eq!(*template, operator_template(fresh).unwrap());
-            let again = kept.operators().template(|| panic!("a kept template is built once")).unwrap();
+            let again = node.operators().template(|| panic!("a node template is built once")).unwrap();
             assert!(Arc::ptr_eq(&template, &again));
-            assert_eq!(batch_shape(kept).unwrap(), batch_shape_at(fresh).unwrap());
-            assert_eq!(batch_shape(kept).unwrap(), batch_shape_at(fresh).unwrap());
+            assert_eq!(batch_shape(node).unwrap(), batch_shape_at(fresh).unwrap());
         }
-        assert!(keeper.used_bytes() > before);
-        drop(fresh);
+        drop((emitted, fresh, compiled));
         assert_eq!(query.used_bytes(), 0);
-        drop((kept, compiled));
-        assert_eq!(keeper.used_bytes(), 0);
     }
 }
