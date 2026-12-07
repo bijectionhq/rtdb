@@ -1085,3 +1085,38 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_slot_and_nothing_else_o
     let terminal = Record::Settle { tx: Version(4) };
     assert_eq!(writer::stream_record(Version(9), &terminal, home.head(), ShardId::HOME).unwrap().map(|(at, _)| at), Some(Version(9)));
 }
+
+/// A database whose keepers witness every append at `upper` and whose newest witnessed lower bound reads `lower`.
+fn windowed(lower: &Arc<std::sync::atomic::AtomicI64>, upper: i64) -> Database {
+    use std::sync::atomic::Ordering;
+    let seen = Arc::clone(lower);
+    let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(upper)))
+        .with_lower(Arc::new(move || Timestamp(seen.load(Ordering::SeqCst)))));
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+        FoldMeta::new([1; 16]));
+    Database { home, log, store: Arc::new(MemoryStore::default()) }
+}
+
+/// Pass E-window at N = 2: a shard writer judges a write's `not_before` on the keepers' witnessed lower bound its grant
+/// carries, not on its own clock (1_000 here, past `not_before`), so no write commits while the bound is before it.
+#[tokio::test]
+async fn a_shard_s_write_with_a_not_before_waits_for_the_keepers_witnessed_lower_bound() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    let lower = Arc::new(AtomicI64::new(500));
+    let database = windowed(&lower, 5_000);
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    let window = Window { not_before: Some(Timestamp(800)), ..Window::default() };
+    let write = || Transact { window, ..delete(b"windowed", ONE) };
+
+    let appended = database.log.frames().len();
+    let early = one.transact(&[write()]).await;
+    let refused = early[0].as_ref().expect_err("a write whose witnessed lower bound is before its not_before commits no receipt");
+    assert_eq!(refused.code, "rtdb/window-pending");
+    assert_eq!(database.log.frames().len(), appended, "nothing of it was appended");
+
+    lower.store(900, Ordering::SeqCst);
+    let admitted = one.transact(&[write()]).await;
+    assert!(admitted[0].is_ok(), "once the witnessed lower bound reaches not_before it commits: {:?}", admitted[0]);
+    assert_eq!(one.head().meta.witnessed_lo(), None, "a shard writer other than home folds no witness into its fold metadata");
+}

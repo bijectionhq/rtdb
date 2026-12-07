@@ -1920,3 +1920,10 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: in stage 2 each own-log shard's writer folds the keeper witnesses of its own log into its fold metadata and its replay folds the same; home folds only its own log's. Not built: an own-log shard writer folds none, and its replay (`FoldScope::Shard`) folds none, which agree. No rule binds it yet; a rule is written when it is built.
 - maps-to: SHARD-v1 §0, §9 (stage 2)
 - mutation-controls: (none until built)
+
+- SHARD-v1: a shard's write judges not_before on the keepers' witnessed lower bound (Pass E-window at N > 1)
+- status: todo
+- files: `rust/crates/writer/src/multi/shard/{writer,writer/cross,home,home_log,port}.rs`
+- obligation: a write with a `not_before` decided by a shard writer commits only when the keeper-witnessed lower bound of its grant's round is at or above `not_before`, never on the shard's own clock; below it the decision is `NotYet` with no frame and no receipt, as `decide_request` does on a single writer; a shard writer other than home folds no witness into its fold metadata.
+- maps-to: Pass E-window (RECONCILED.md E:243), SHARD-v1 §5
+- mutation-controls: decide `not_before` at the shard's clock; carry the grant's `commit_ts` as the bound; take the bound from a non-fresh round.

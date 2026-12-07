@@ -89,6 +89,11 @@ pub struct ShardGrant {
     pub time: GrantedTime,
     /// The keeper-witnessed commit time recorded for the batch.
     pub commit_ts: Timestamp,
+    /// The lower bound of the keepers' witness of the round that gave `commit_ts`, never below any an earlier append
+    /// witnessed. A decision judges a request's `not_before` on it, as today's writer judges it on the witnessed lower
+    /// bound (Pass E-window): a write never commits while it is below `not_before`. Only the decision reads it: a shard
+    /// writer other than home folds no witness into its fold metadata.
+    pub witnessed_lo: Timestamp,
     pub shard: ShardId,
     pub epoch: u64,
     pub home_epoch: WriterEpoch,

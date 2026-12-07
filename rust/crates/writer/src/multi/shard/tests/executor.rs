@@ -728,3 +728,42 @@ async fn a_claim_basis_a_restore_undid_is_refused_on_another_shard() {
         .unwrap_or_else(|error| panic!("a basis the restore did not undo holds: {error:?}"));
     assert_eq!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then, "{receipt:?}");
 }
+
+/// Pass E-window for a cross-shard write: the coordinator judges `not_before` on the witnessed lower bound its slot's
+/// grant carries, not on its own clock (1_000, past it), so a write whose bound is before it is not yet and has no
+/// receipt; once the bound reaches it, the write commits on both shards.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_lower_bound() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    let lower = Arc::new(AtomicI64::new(500));
+    let database = windowed(&lower, 50_000);
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let registry = Arc::new(Registry::default());
+    let mut writers = Vec::new();
+    for (shard, epoch) in [(ShardId::HOME, HOME_EPOCH.0), (ShardId(1), 1)] {
+        let mut writer = database.writer_claiming(shard, epoch, home_port(&database, shard), Arc::new(NoClaims)).await;
+        registry.join(&mut writer);
+        writers.push(writer);
+    }
+    let declare = Transact {
+        ops: vec![Op::Declare { table: orders(), change: rtdb_tx::transact::Declaration::Place(PlacementClass::PlaceBy { column: "_id".into() }) }],
+        ..delete(b"declare", Place::Home)
+    };
+    writers[0].transact(&[declare]).await.remove(0).unwrap();
+    writers[1].catch_up().await.unwrap();
+
+    let ids = [id_on(&writers[0], ShardId::HOME), id_on(&writers[0], ShardId(1))];
+    let window = Window { not_before: Some(Timestamp(800)), ..Window::default() };
+    let write = || Transact { window, ..put(b"windowed", Place::Home, &ids) };
+
+    let early = writers[0].transact(&[write()]).await.remove(0);
+    assert_eq!(early.expect_err("not yet: no receipt").code, "rtdb/window-pending");
+    assert!(cross_frames(&database.log).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Apply { .. })),
+        "no share of it was applied on either shard");
+
+    lower.store(900, Ordering::SeqCst);
+    let admitted = writers[0].transact(&[write()]).await.remove(0);
+    assert!(admitted.is_ok(), "once the witnessed lower bound reaches not_before it commits: {admitted:?}");
+    assert_eq!(writers[1].head().meta.witnessed_lo(), None, "a shard writer other than home folds no witness");
+}

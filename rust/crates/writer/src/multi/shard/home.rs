@@ -1290,7 +1290,7 @@ impl Home {
             floor: ask.floor, time: ask.time, lead: ask.lead, slots: Slots::of(ask.framed),
         }).collect::<Vec<_>>();
         let fallback = ask.asks.iter().map(|ask| ask.floor).max().unwrap_or(Timestamp::MIN);
-        let witnessed = self.log.commit_time(fallback).await?;
+        let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;
         let mut committed = self.globals_committed.subscribe();
         loop {
             let kick = 'step: {
@@ -1341,7 +1341,7 @@ impl Home {
                     state.commit_ts = commit_ts;
                     let grants = grants.into_iter().map(|grant| ShardGrant {
                         version: grant.version, terminal: grant.terminal, time: grant.time,
-                        commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,
+                        commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,
                     }).collect();
                     let stream = pushed_frames(&state, ask.shard, ask.applied_through);
                     return Ok(Some(Granted { grants, globals, stream }));
@@ -1368,7 +1368,7 @@ impl Home {
     /// [`Home::grant_for`].
     pub(crate) async fn grant_slot_for(&self, ask: SlotAsk, own: bool) -> Result<Option<Granted>> {
         let request = [GrantRequest { floor: ask.ask.floor, time: ask.ask.time, lead: ask.ask.lead, slots: Slots::Framed }];
-        let witnessed = self.log.commit_time(ask.ask.floor).await?;
+        let (witnessed_lo, witnessed) = self.log.commit_window(ask.ask.floor).await?;
         let mut committed = self.globals_committed.subscribe();
         loop {
             let (granted, kick) = 'step: {
@@ -1449,7 +1449,7 @@ impl Home {
                     let granted = Granted {
                         grants: vec![ShardGrant {
                             version: grant.version, terminal: grant.terminal, time: grant.time,
-                            commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch,
+                            commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,
                         }],
                         globals, stream,
                     };

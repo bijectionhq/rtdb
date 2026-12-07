@@ -732,6 +732,10 @@ impl ShardWriter {
             self.check_grant(&grant)?;
             let ready = &requests[index];
             let request: &Transact = &ready.transact;
+            // A write with a `not_before` is judged on the keepers' witnessed lower bound, as today's writer judges it
+            // (Pass E-window): the shard's own clock may be past `not_before` while the witnessed bound is not, and the
+            // write is then not yet, with no receipt.
+            let window_now = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };
             // The globals the grant shipped may have moved the place away.
             if let Err(error) = self.route(request) {
                 released.push(grant.version);
@@ -766,7 +770,7 @@ impl ShardWriter {
                         let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
                         let context = rtdb_tx::decide::DecisionContext::for_write(
                             grant.frame(),
-                            floor,
+                            window_now,
                             rtdb_tx::decide::WriteContext::new(FEATURES, claims, None),
                         );
                         super::super::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)
@@ -777,7 +781,7 @@ impl ShardWriter {
                         record_limit: entry.record_limit,
                     }, reads, claims),
                     Kind::Workload { admission: workload_admission, .. } => pipeline.decide_workload(grant.frame(), request,
-                        reads, floor, FEATURES, claims, workload_admission),
+                        reads, window_now, FEATURES, claims, workload_admission),
                 }).await;
             planned[index] = Some(match decided {
                 Ok(Decision::Append { position, record }) => {

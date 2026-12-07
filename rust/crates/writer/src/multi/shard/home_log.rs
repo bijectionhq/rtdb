@@ -68,6 +68,14 @@ pub trait HomeLog: Send + Sync {
     /// The newest lower bound among the witnesses no frame carries yet, which the next frame appended carries.
     fn pending_witness(&self) -> Option<Timestamp> { None }
 
+    /// The keepers' witness of one fresh round, `(lower, upper)`: the lower bound of the round and the commit timestamp
+    /// [`Self::commit_time`] gives. A grant carries the lower bound to the shard writer, which judges a write's
+    /// `not_before` on it (Pass E-window). A log without a keeper round gives its newest witnessed lower bound.
+    async fn commit_window(&self, fallback: Timestamp) -> Result<(Timestamp, Timestamp)> {
+        let upper = self.commit_time(fallback).await?;
+        Ok((self.witnessed_lower().min(upper), upper))
+    }
+
     /// Reads the database's durable census read fence, if configured.
     async fn census_fence(&self) -> Result<Option<Timestamp>> {
         Ok(None)
@@ -130,12 +138,17 @@ impl HomeLog for SegmentHomeLog {
         self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
     }
 
-    async fn commit_time(&self, _fallback: Timestamp) -> Result<Timestamp> {
+    async fn commit_time(&self, fallback: Timestamp) -> Result<Timestamp> {
+        Ok(self.commit_window(fallback).await?.1)
+    }
+
+    async fn commit_window(&self, _fallback: Timestamp) -> Result<(Timestamp, Timestamp)> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let keepers = rtdb_log::KeeperWitness::new(&seat.log);
-        let witnessed = rtdb_log::signed_time::fresh(&keepers).await?.upper;
+        let fresh = rtdb_log::signed_time::fresh(&keepers).await?;
         let fence = self.census_fence().await?.unwrap_or(Timestamp::MIN);
-        Ok(witnessed.max(fence))
+        // The lower bound only rises: never below what an earlier append witnessed.
+        Ok((fresh.lower.max(self.witnessed_lower()), fresh.upper.max(fence)))
     }
 
     fn carried_witness(&self) -> Option<Timestamp> { *self.carried.lock().unwrap_or_else(|error| error.into_inner()) }

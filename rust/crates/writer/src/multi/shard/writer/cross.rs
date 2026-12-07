@@ -441,6 +441,8 @@ impl ShardWriter {
         let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
         // The slot's `v + 1` is the `Settle`'s, not a terminal record's: an untimed decision reserves none (§6.3).
         let frame = rtdb_tx::transact::Frame { terminal: None, ..grant.frame() };
+        // As a single shard's decision: `not_before` is judged on the keepers' witnessed lower bound (Pass E-window).
+        let floor = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };
         let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
         let context = rtdb_tx::decide::DecisionContext::for_write(
             frame,
