@@ -21,7 +21,7 @@ use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::upload_tags::UploadTag;
 use rtdb_unit_store::unit_store::LineageStore;

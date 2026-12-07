@@ -93,7 +93,7 @@ mod tests {
 
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_store::key::ObjectKey;
+    use rtdb_blob::key::ObjectKey;
     use rtdb_unit_store::{ObjectStore, ledger::Ledger};
     use rtdb_unit_store::cipher::Cipher;
     use rtdb_fold_persisted::cow_tree::{self, DigestPageStore, Edit, NoSummary};

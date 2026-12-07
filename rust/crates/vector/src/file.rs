@@ -582,7 +582,7 @@ mod tests {
     use super::*;
     use futures::{StreamExt, channel::oneshot};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_store::key::ObjectKey;
+    use rtdb_blob::key::ObjectKey;
     use rtdb_unit_store::ObjectStore;
     use rtdb_unit_store::cache::{BufferPool, CacheLease};
     use rtdb_value::{time::{EventHeader, EventOp, Interval}, timestamp::Timestamp};

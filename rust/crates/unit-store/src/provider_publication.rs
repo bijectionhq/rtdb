@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use rtdb_value::position::{PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace};
 
-use rtdb_store::{key::ObjectKey, error::Result};
+use rtdb_blob::{key::ObjectKey, error::Result};
 
 #[async_trait]
 pub trait ProviderPublication: Send + Sync {

@@ -24,7 +24,7 @@ mod tests {
         use rtdb_fold_persisted::meta::FoldMeta;
         use rtdb_fold_persisted::table_catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_store::key::ObjectKey;
+        use rtdb_blob::key::ObjectKey;
         use rtdb_unit_store::ObjectStore;
         use rtdb_format::trie::TrieConfig;
         use {rtdb_value::{time::Interval, ordered::StructFields, position::{TransactionKey, TxId}}, rtdb_budget::kernel::DatabaseId};

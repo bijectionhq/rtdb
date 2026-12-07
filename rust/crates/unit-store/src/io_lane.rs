@@ -3,7 +3,7 @@ use std::{collections::{HashMap, VecDeque}, sync::Arc};
 use parking_lot::Mutex;
 use tokio::sync::oneshot;
 
-use rtdb_store::error::{Error, Result};
+use rtdb_blob::error::{Error, Result};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum IoClass {

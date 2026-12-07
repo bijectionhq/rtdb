@@ -10,7 +10,7 @@ macro_rules! memory_store_fixture {
         use parking_lot::RwLock;
         use rtdb_columnar::page_layout::ObjectForm;
         use rtdb_store::{DeleteOutcome, ObjectRead, Condition, PutOutcome, Tag, StoredObject, digest_mismatch, sha256, wrong_size};
-        use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+        use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
         use rtdb_unit_store::{ObjectStore, ReservedReads, StoredUnit, ledger::Ledger, object_store::checked_range};
         use rtdb_unit_store::unit_name::UnitName;
 

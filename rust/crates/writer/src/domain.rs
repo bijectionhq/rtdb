@@ -12,7 +12,7 @@ use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_unit_store::{read_tiers::ReadTiers, cache::BufferPool};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::keyrings::{LeaseClock, UnitKeyrings};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio::net::TcpListener;

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_store::{error::Error, key::ObjectKey};
+use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::{cache::BufferPool, disk_cache::DiskCache};
 use serde_json::{Value, json};

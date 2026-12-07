@@ -230,7 +230,8 @@ pub fn staging_pending() -> Anomaly {
 mod tests {
     use super::*;
     use super::super::tests::{db, registers};
-    use crate::{fork_upload::UploadFence, key::ObjectKey};
+    use rtdb_blob::{key::ObjectKey};
+use crate::{fork_upload::UploadFence};
 
     #[tokio::test]
     async fn a_collector_that_wins_before_admission_prevents_writes() {

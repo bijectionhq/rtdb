@@ -5,7 +5,7 @@ use aws_sdk_s3::{error::ProvideErrorMetadata, primitives::ByteStream};
 use bytes::Bytes;
 use object_store::path::Path;
 use rtdb_store::strong_entity_tag;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::remote::PublicationResult;
 use crate::versioning::S3_RETIREMENT_ATTRIBUTE;
 use {

@@ -13,7 +13,7 @@ use rtdb_fold_persisted::pages::BoundedCatalog;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{ObjectStore, StoredUnit};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_columnar::object_keys::legacy_database_id;

@@ -2,7 +2,7 @@ use std::{future::Future, sync::Arc, time::{Duration, Instant}};
 
 use rtdb_budget::runtime::HostClock;
 
-use rtdb_store::error::{Error, LeaseCutoff, Result};
+use rtdb_blob::error::{Error, LeaseCutoff, Result};
 
 /// A request may begin only strictly before the deadline.
 pub(crate) fn lease_admits(now: i64, deadline: i64) -> bool {

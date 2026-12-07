@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use rtdb_format::log::proto::publication;
 use rtdb_columnar::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, published_object_key};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 
 use rtdb_fold_persisted::sketch::SketchCatalog;

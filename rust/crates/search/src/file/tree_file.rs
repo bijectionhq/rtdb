@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, StructArray, UInt32Array, cast::AsArray, types::{Int32Type, Int64Type, UInt32Type}};
 use arrow_buffer::{Buffer, MutableBuffer};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_value::{time::{EventHeader, Interval}, id::Iid, error::Result, timestamp::Timestamp}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use sha2::{Digest, Sha256};

@@ -14,7 +14,7 @@ use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::pages::{BoundedCatalog, NoSuccessors};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_store::directory::log_ended::{EndKind, Ended};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;

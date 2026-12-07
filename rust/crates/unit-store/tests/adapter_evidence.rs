@@ -6,7 +6,7 @@ use rtdb_unit_store::{unit_name::UnitName, keyrings::PublicationKeys};
 use rtdb_unit_store::{ObjectStore as _, receipt_seals, unit_store::UnitStore, upload_tags::{self, TagWriter, WriterUploadTag}};
 use rtdb_store::{ObjectRead, ObjectStore as _};
 use rtdb_testkit::{keyrings::{ManualClock, memory_keyrings}, memory_store::MemoryStore};
-use {rtdb_budget::kernel::LineageId, rtdb_store::{error::Error, key::ObjectKey}};
+use {rtdb_budget::kernel::LineageId, rtdb_blob::{error::Error, key::ObjectKey}};
 use uuid::Uuid;
 
 #[tokio::test]

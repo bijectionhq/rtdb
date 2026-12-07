@@ -13,7 +13,7 @@ use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactPublisher, SnapshotSource};
 use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_unit_store::{HeldView, IoRegion, ObjectStore};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef}, rtdb_budget::position::{StorageEpoch, StorageVersion}};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;

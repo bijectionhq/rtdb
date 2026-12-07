@@ -8,7 +8,7 @@ use rtdb_log::frame_header::{FrameAddress, FrameHeader, RestoredControlFields, R
 use rtdb_budget::kernel::UnitSeal;
 use rtdb_value::lineage::ForkFilter;
 use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
-use rtdb_store::{error::Error, key::ObjectKey};
+use rtdb_blob::{error::Error, key::ObjectKey};
 use zeroize::Zeroizing;
 
 use ring::rand::{SecureRandom, SystemRandom};

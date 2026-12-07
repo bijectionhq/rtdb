@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
-use rtdb_store::{error::{Error, Result}, key::ObjectKey};
+use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 
 /// The path segment that separates a view key's base unit from its encoded overlay.
 const VIEW: &str = "~view";

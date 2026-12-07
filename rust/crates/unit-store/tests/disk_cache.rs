@@ -6,7 +6,7 @@ use futures::StreamExt;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{FrameRange, ObjectRead, ObservedRead, StoredObject};
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_unit_store::{ObjectStore, ReadReservation};
 use rtdb_unit_store::{cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use rtdb_unit_store::ReservedReads;
@@ -97,8 +97,8 @@ impl rtdb_store::ObjectStore for ObservedStore {
 
 #[async_trait]
 impl ObjectStore for ObservedStore {
-    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait::async_trait]

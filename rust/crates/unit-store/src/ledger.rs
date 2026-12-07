@@ -14,7 +14,7 @@ use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{AppleSync, IoRegion, durability::sync_publication_parents};
-use rtdb_store::{error::Error, key::ObjectKey};
+use rtdb_blob::{error::Error, key::ObjectKey};
 
 
 
@@ -66,7 +66,7 @@ impl StoreLedgerRevision {
 
 #[async_trait]
 pub trait LedgerRevisionSource: Send + Sync {
-    async fn latest_ledger_revision(&self, base: &ObjectKey) -> rtdb_store::error::Result<Option<u64>>;
+    async fn latest_ledger_revision(&self, base: &ObjectKey) -> rtdb_blob::error::Result<Option<u64>>;
 }
 
 pub enum RevisionListing {

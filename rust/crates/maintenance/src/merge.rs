@@ -20,7 +20,7 @@ use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_sc
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_store::ExpectedObject;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{HeldView, IoRegion, LocalFile, ObjectStore, ReadReservation, RetainedBytes};
 use rtdb_value::{error::{AnomalyKind, Result}, time::EventOp, id::{Iid, StatsSeed, TableRef}, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -1143,37 +1143,37 @@ mod tests {
     #[async_trait]
     impl rtdb_store::ObjectStore for WholeInput {
 
-        async fn head(&self, key: &ObjectKey) -> rtdb_store::error::Result<rtdb_store::StoredObject> {
+        async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> {
             Ok(rtdb_store::StoredObject { key: key.clone(), size: self.0.len() as u64 })
         }
 
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::error::Result<bytes::Bytes> {
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> {
             let ObjectRead::FreshExact(length) = read else { unreachable!() };
             rtdb_store::read_fresh_exact(self, key, length).await
         }
-        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
             let _ = key;
             unreachable!()
         }
-        async fn put_if(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> { unreachable!() }
-        async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_store::error::Result<()> { unreachable!() }
-        async fn list(&self, _: Option<&ObjectKey>) -> rtdb_store::error::Result<Vec<rtdb_store::StoredObject>> { unreachable!() }
-        async fn delete(&self, _: &ObjectKey) -> rtdb_store::error::Result<()> { unreachable!() }
+        async fn put_if(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_store::Condition) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> { unreachable!() }
+        async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_blob::error::Result<()> { unreachable!() }
+        async fn list(&self, _: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> { unreachable!() }
+        async fn delete(&self, _: &ObjectKey) -> rtdb_blob::error::Result<()> { unreachable!() }
     }
 
     #[async_trait]
     impl ObjectStore for WholeInput {
-        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     #[async_trait::async_trait]
     impl ReservedReads for WholeInput {
         fn supports_scan_ranges(&self, _: &ObjectKey) -> bool { false }
-        fn whole_object_allocation(&self, _: &ObjectKey, length: usize) -> rtdb_store::error::Result<rtdb_unit_store::ObjectReadAllocation> {
+        fn whole_object_allocation(&self, _: &ObjectKey, length: usize) -> rtdb_blob::error::Result<rtdb_unit_store::ObjectReadAllocation> {
             Ok(rtdb_unit_store::ObjectReadAllocation { retained_bytes: length, scratch_bytes: length })
         }
-        async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> rtdb_store::error::Result<rtdb_unit_store::RetainedBytes> {
+        async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> rtdb_blob::error::Result<rtdb_unit_store::RetainedBytes> {
             assert!(reservation.covers(&self.whole_object_allocation(key, self.0.len())?));
             reservation.finish(self.0.clone())
         }

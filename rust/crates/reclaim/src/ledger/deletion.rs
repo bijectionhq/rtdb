@@ -3,7 +3,8 @@ use std::sync::Arc;
 use {crate::{Grant, erase::clip::CondemnedKey}, rtdb_budget::kernel::DatabaseId};
 use {rtdb_value::error::Anomaly, rtdb_budget::kernel::KeyName};
 
-use rtdb_store::{DeleteOutcome, error::{Error, Result}};
+use rtdb_blob::{error::{Error, Result}};
+use rtdb_store::{DeleteOutcome};
 use rtdb_unit_store::retirement::Retirement;
 
 use super::{CommittedGrant, ReclamationLedger, authenticated::refused as refusal, trace::observe_delete};

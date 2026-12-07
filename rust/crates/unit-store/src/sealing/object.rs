@@ -9,7 +9,7 @@ use std::{
     path::PathBuf,
 };
 
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use ring::digest::{Context, SHA256, digest};
@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn shared_history_and_allocated_search_runs_admit_framed_ranges() {
         use super::framed;
-        use rtdb_store::key::ObjectKey;
+        use rtdb_blob::key::ObjectKey;
 
         let key = |name: &str| ObjectKey::new(format!("tables/public$docs/{name}")).unwrap();
         assert!(framed(&key(

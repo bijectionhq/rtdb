@@ -305,7 +305,7 @@ mod tests {
     use arrow_array::StringArray;
     use bytes::Bytes;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_store::key::ObjectKey;
+    use rtdb_blob::key::ObjectKey;
     use rtdb_unit_store::ObjectStore;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{id::Iid, time::Interval, timestamp::Timestamp};

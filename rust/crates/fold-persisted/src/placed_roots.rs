@@ -27,7 +27,7 @@ use rtdb_format::log_record::Record;
 use rtdb_format::census::CensusRegister;
 use crate::meta::MAX_HISTORY_WINDOW;
 use rtdb_unit_store::sealing::Passthrough;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use logkeeper_contract::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, SegmentId, chain_fold_leaves, root_digest,
@@ -644,7 +644,7 @@ pub async fn object_at(store: &dyn ObjectStore, db: Uuid, through: Lsn) -> Resul
 pub async fn birth_object(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdImage>> {
     match store.read_object(&root_key(db, Lsn(0))?, ObjectRead::Whole).await {
         Ok(bytes) => RootObject::decode(&bytes)?.image().map(Some),
-        Err(rtdb_store::error::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
@@ -684,7 +684,7 @@ pub async fn oldest_root_position(store: &dyn ObjectStore, db: Uuid) -> Result<O
     let Some(oldest) = store.list_page(&roots_prefix_key(db)?, None, 1).await?.pop() else { return Ok(None) };
     let bytes = match store.read_object(&oldest.key, ObjectRead::Fresh).await {
         Ok(bytes) => bytes,
-        Err(rtdb_store::error::Error::MissingObject(_)) => return Ok(Some(0)),
+        Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(Some(0)),
         Err(error) => return Err(error.into()),
     };
     Ok(Some(match RootObject::decode(&bytes)?.image()?.decode()? {

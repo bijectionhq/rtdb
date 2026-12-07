@@ -4,7 +4,7 @@ use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
 use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob};
 use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_columnar::object_keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_value::id::TableRef;
 
 /// Whether a definition wants an artefact on a trie: above level 0, other than a level-1 current trie below the file size target, which is rewritten within a block or two, and historical only for a historical definition.

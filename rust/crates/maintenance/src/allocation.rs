@@ -1,7 +1,7 @@
 use rtdb_format::log::proto::publication;
 use rtdb_columnar::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_scratch::ScratchFile;
 use rtdb_columnar::object_keys::legacy_database_id;

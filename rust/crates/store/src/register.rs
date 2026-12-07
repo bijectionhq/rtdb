@@ -19,7 +19,8 @@ use bytes::Bytes;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{Condition, ObjectStore, PutOutcome, Tag, TaggedRead, error::Error, key::ObjectKey};
+use rtdb_blob::{error::Error, key::ObjectKey};
+use crate::{Condition, ObjectStore, PutOutcome, Tag, TaggedRead};
 
 /// Default upper bound on CAS retry attempts before returning [`UpdateOutcome::Contended`].
 pub const DEFAULT_CAS_BUDGET: usize = 16;

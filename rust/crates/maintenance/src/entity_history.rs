@@ -10,7 +10,7 @@ use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::derived::DerivedPublisher;
 use rtdb_fold_persisted::derived::StagedDerived;
 use rtdb_fold_persisted::derived::entity_history::{DESCRIPTOR, EntityHistoryBuilder};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_scratch::ScratchRegion;
 use rtdb_value::{error::Result, id::TableRef, coord::Version};

@@ -1,7 +1,7 @@
 use std::{fs::File, io::{self, Read}, path::Path, sync::atomic::{AtomicU64, Ordering}};
 
 use bytes::Bytes;
-use rtdb_store::error::Error;
+use rtdb_blob::error::Error;
 
 use rtdb_columnar::object_keys::PhysicalObjectName;
 use rtdb_value::error::{Anomaly, Result};

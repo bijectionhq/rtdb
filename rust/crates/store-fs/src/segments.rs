@@ -20,7 +20,7 @@ use bytes::Bytes;
 
 use rtdb_unit_store::pack::{PackEntry, PackIndex, PackWriter};
 use rtdb_unit_store::AppleSync;
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
 pub(crate) const SEGMENT_DIRECTORY: &str = "~segments";
 const SEGMENT_SUFFIX: &str = ".seg";

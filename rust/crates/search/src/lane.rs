@@ -16,7 +16,7 @@ use rtdb_unit_store::artefact_io::{ArtefactStager, StagingDirectory, stage_block
 use rtdb_fold_persisted::derived::ArtefactBuilder;
 use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_value::{error::{Anomaly, Result}, time::EventOp, coord::Version}, rtdb_budget::kernel::Digest};

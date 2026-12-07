@@ -17,7 +17,7 @@ macro_rules! writer_case_helpers {
             let units = rtdb_unit_store::unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
             let mut opened = Vec::new();
             for name in unit_names(cell).await.difference(before) {
-                let key = rtdb_store::key::ObjectKey::new(name.clone()).unwrap();
+                let key = rtdb_blob::key::ObjectKey::new(name.clone()).unwrap();
                 opened.push((name.clone(), units.read_object(&key, ObjectRead::Whole).await.unwrap()));
             }
             opened

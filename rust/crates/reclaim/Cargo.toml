@@ -10,6 +10,7 @@ publish.workspace = true
 remote = ["rtdb-unit-store/remote"]
 
 [dependencies]
+rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-format.workspace = true
 rtdb-columnar.workspace = true

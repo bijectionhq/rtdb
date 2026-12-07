@@ -1,7 +1,7 @@
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
-use rtdb_store::{error::Error, key::ObjectKey};
+use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_unit_store::retirement::Retirement;
 use rtdb_unit_store::remote::RemoteStore;
 use std::sync::Arc;

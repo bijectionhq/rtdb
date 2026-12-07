@@ -7,9 +7,9 @@ use std::{future::Future, pin::Pin, sync::{Arc, Mutex}};
 
 use crate::versioned::{framed, unframed};
 use keyhome::LineageSecrets as KeyHomeSecrets;
-use rtdb_store::error::Error as StorageError;
+use rtdb_blob::error::Error as StorageError;
 use crate::sealing::Passthrough;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use crate::ObjectStore;
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
 use uuid::Uuid;

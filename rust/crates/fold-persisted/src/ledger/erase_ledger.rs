@@ -19,7 +19,7 @@ use crate::meta::erase_inflight::EraseInflight;
 use rtdb_format::source::SourceCursor;
 use rtdb_fold_core::erase_mask::{LineageErasures, ErasedSubjects};
 use rtdb_fold_core::erase_mask::LedgerMark;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, coord::Version}, crate::erase_predicate::ErasePredicate};
 use serde::{Deserialize, Serialize};
@@ -281,7 +281,7 @@ pub async fn write_revocation(sealing: &dyn ObjectStore, domain: &str, issuer: U
     let mut bytes = Vec::new();
     ciborium::into_writer(&Revocation { groups }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, revocation_key(domain, issuer, position)?, Bytes::from(bytes)).await {
-        Ok(()) | Err(rtdb_store::error::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -332,13 +332,13 @@ pub async fn unlogged_punctures(store: &dyn ObjectStore, domain: &str, issuer: U
 
 pub async fn put_once(sealing: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
     match put_unit(sealing, key.clone(), Bytes::new()).await {
-        Ok(()) | Err(rtdb_store::error::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
 
 /// Seals `bytes` through `sealing` as the unit at `key`; a retry of the same bytes is a completed write.
-pub async fn put_unit(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes) -> rtdb_store::error::Result<()> {
+pub async fn put_unit(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes) -> rtdb_blob::error::Result<()> {
     sealing.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await.map(drop)
 }
 
@@ -356,7 +356,7 @@ fn predicate_key(domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<Object
 /// create-only, so a retry's sealing of the same predicate leaves the first standing.
 pub async fn record_predicate(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32], sealed: Bytes) -> Result<()> {
     match put_unit(sealing, predicate_key(domain, issuer, request)?, sealed).await {
-        Ok(()) | Err(rtdb_store::error::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -365,7 +365,7 @@ pub async fn record_predicate(sealing: &dyn ObjectStore, domain: &str, issuer: U
 pub async fn sealed_predicate(store: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<Option<Bytes>> {
     match store.read_object(&predicate_key(domain, issuer, request)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(rtdb_store::error::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
@@ -403,7 +403,7 @@ pub async fn record_resolution(
     let mut bytes = Vec::new();
     ciborium::into_writer(&Resolution { iids: iids.iter().map(|iid| iid.0).collect(), cut }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, resolution_key(domain, issuer, position, database, resolver)?, Bytes::from(bytes)).await {
-        Ok(()) | Err(rtdb_store::error::Error::ConflictingObject(_)) => Ok(()),
+        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -479,7 +479,7 @@ pub async fn publish_entry_keys(
 pub async fn written_entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
     match store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await {
         Ok(bytes) => ciborium::from_reader(bytes.as_ref()).map(Some).map_err(corrupt),
-        Err(rtdb_store::error::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }

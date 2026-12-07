@@ -55,7 +55,7 @@ macro_rules! writer_cell_fixture {
 
         #[async_trait::async_trait]
         impl rtdb_store::ObjectStore for Marks {
-            async fn get_tagged(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+            async fn get_tagged(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
                 if key.as_str().starts_with("masking-mark/") {
                     self.reads.fetch_add(1, Ordering::SeqCst);
                 }
@@ -64,17 +64,17 @@ macro_rules! writer_cell_fixture {
                 }
                 self.inner.get_tagged(key).await
             }
-            async fn put_if(&self, key: &rtdb_store::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> {
+            async fn put_if(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
                 if self.failing.load(Ordering::SeqCst) {
-                    return Err(rtdb_store::error::Error::Remote { key: key.to_string(), message: "The directory is unavailable".into() });
+                    return Err(rtdb_blob::error::Error::Remote { key: key.to_string(), message: "The directory is unavailable".into() });
                 }
                 self.inner.put_if(key, bytes, condition).await
             }
-            async fn delete(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<()> { self.inner.delete(key).await }
-            async fn list(&self, prefix: Option<&rtdb_store::key::ObjectKey>) -> rtdb_store::error::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
-            async fn head(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
-            async fn read_object(&self, key: &rtdb_store::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_store::error::Result<bytes::Bytes> { self.inner.read_object(key, read).await }
-            async fn put_file(&self, key: &rtdb_store::key::ObjectKey, file: &std::path::Path) -> rtdb_store::error::Result<()> { self.inner.put_file(key, file).await }
+            async fn delete(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> { self.inner.delete(key).await }
+            async fn list(&self, prefix: Option<&rtdb_blob::key::ObjectKey>) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
+            async fn head(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
+            async fn read_object(&self, key: &rtdb_blob::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> { self.inner.read_object(key, read).await }
+            async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, file: &std::path::Path) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, file).await }
         }
 
         /// One cell: a head register, a domain store and key service, and a clock the test moves.

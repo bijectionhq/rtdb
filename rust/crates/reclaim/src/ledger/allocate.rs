@@ -7,7 +7,7 @@ use {rtdb_budget::kernel::{Digest, DatabaseId}, crate::{Edges, Position}};
 use rtdb_budget::kernel::Edge;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::PhysicalObjectPublication};
 
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{ObjectStore, allocation::{ObjectAllocator, snapshot_file}, ledger::CasOutcome};
 
 use super::ReclamationLedger;

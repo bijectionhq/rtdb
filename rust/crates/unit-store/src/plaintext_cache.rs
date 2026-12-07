@@ -21,7 +21,7 @@ use rtdb_budget::{memory::MemoryBudget, memory::MemoryReservation, kernel::Linea
 use rtdb_scratch::{ScratchFile, ScratchRegion};
 
 use rtdb_store::sha256;
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
 /// What an entry's plaintext was opened under, which decides when it must go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

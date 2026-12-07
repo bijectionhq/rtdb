@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, future::Future};
 
-use {rtdb_value::error::Result, rtdb_store::key::ObjectKey};
+use {rtdb_value::error::Result, rtdb_blob::key::ObjectKey};
 use uuid::Uuid;
 
 pub mod disposal;

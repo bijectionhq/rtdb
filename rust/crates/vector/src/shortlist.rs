@@ -14,7 +14,7 @@ use rtdb_fold_persisted::meta::RankedIndexDeclaration;
 use rtdb_query::{QueryContext};
 use rtdb_query_scan::{CandidateIids, IidScope, OrderedIidBuffer};
 use rtdb_fold_persisted::persisted::visit_projected_data_events;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, time::TemporalBounds};
 use rtdb_value::error::AnomalyKind;

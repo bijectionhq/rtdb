@@ -418,7 +418,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     Collector::over(cell.passes.storage()).dispose(cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     for file in parent_files {
-        assert!(matches!(cell.store.read_object(&file, ObjectRead::Whole).await, Err(rtdb_store::error::Error::MissingObject(_))));
+        assert!(matches!(cell.store.read_object(&file, ObjectRead::Whole).await, Err(rtdb_blob::error::Error::MissingObject(_))));
     }
     assert!(present(&cell, &child_files).await);
     let writer = cell.writer(CHILD, 1).await;

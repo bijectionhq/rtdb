@@ -17,7 +17,7 @@ use rtdb_fold_persisted::inventory::TrieState;
 use rtdb_plan::{BinaryOp, Catalog, Expr};
 use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing as IndexNarrowing, RankedNarrowing, RowNarrowing, ScanRequest};
 use rtdb_query_scan::{IidScope, MatchAnswers, PreparedSearchQuery};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_text::Query;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::{EventOp, TemporalBounds}, id::{Iid, TableRef}, timestamp::Timestamp};
 use rtdb_value::error::AnomalyKind;
@@ -1066,18 +1066,18 @@ mod tests {
 
     #[test]
     fn ranked_file_errors_decline_only_for_budget_missing_or_corrupt_files() {
-        let budget = Anomaly::from(rtdb_store::error::Error::MemoryLimit { requested: 16, limit: 8, retained: 8 });
+        let budget = Anomaly::from(rtdb_blob::error::Error::MemoryLimit { requested: 16, limit: 8, retained: 8 });
         assert!(matches!(classify_ranked_file_error(budget), RankedFileAction::ReleaseCacheAndDecline));
 
-        let missing = Anomaly::from(rtdb_store::error::Error::MissingObject("search/missing".into()));
+        let missing = Anomaly::from(rtdb_blob::error::Error::MissingObject("search/missing".into()));
         assert!(matches!(classify_ranked_file_error(missing), RankedFileAction::RepairAndDecline));
 
         let corrupt = crate::runtime::corrupt_file("bad footer");
         assert!(matches!(classify_ranked_file_error(corrupt), RankedFileAction::RepairAndDecline));
 
         for propagated in [
-            Anomaly::from(rtdb_store::error::Error::PermissionDenied { key: "k".into(), message: "denied".into() }),
-            Anomaly::from(rtdb_store::error::Error::ErasedUnderView),
+            Anomaly::from(rtdb_blob::error::Error::PermissionDenied { key: "k".into(), message: "denied".into() }),
+            Anomaly::from(rtdb_blob::error::Error::ErasedUnderView),
             Anomaly::fault("rtdb.search/corrupt-file", "untyped error"),
             search_cancelled(),
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.storage/io", "transient io"),

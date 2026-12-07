@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 
 use rtdb_value::position::PhysicalObjectPublication;
-use crate::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
 /// What a write requires of the object its key holds.
 #[derive(Clone, Debug, PartialEq, Eq)]

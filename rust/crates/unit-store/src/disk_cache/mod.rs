@@ -26,7 +26,7 @@ use rtdb_budget::{runtime::HostClock, memory::MemoryBudget, memory::MemoryReserv
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use crate::{IoRegion, ObjectStore, ReadPriority, ReadReservation, RetainedBytes};
 use index::{Index, Piece, ReadSource, Stored};
 use crate::peer_cache::PeerFetch;

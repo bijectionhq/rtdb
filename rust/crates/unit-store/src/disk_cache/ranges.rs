@@ -12,7 +12,7 @@ use super::fetch::{Completion, Fetch};
 use super::index::{Index, ReadSource};
 use super::writer::Command;
 use rtdb_store::FrameRange;
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use crate::{IoClass, IoRegion, ReadPriority, ReadReservation, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
 
 #[derive(Default)]

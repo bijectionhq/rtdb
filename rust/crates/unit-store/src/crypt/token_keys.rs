@@ -7,7 +7,7 @@ use crate::crypt::{database_keys::DatabaseKeys, tokens::TokenKey};
 use rtdb_keys::tokens::TokenKeyRing;
 use bytes::Bytes;
 use rtdb_store::{ObjectObservation, ObjectVersionHold};
-use rtdb_store::{error::Error, key::ObjectKey};
+use rtdb_blob::{error::Error, key::ObjectKey};
 use crate::{ObjectStore, sealing::Passthrough};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::PhysicalObjectVersion}, rtdb_budget::kernel::{DatabaseId, KeyName}};
 

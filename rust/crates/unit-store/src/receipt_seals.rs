@@ -2,7 +2,7 @@
 
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use crate::ObjectStore;
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -46,7 +46,7 @@ pub async fn record_restore_opening(
 pub(super) async fn keep(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes) -> Result<()> {
     let name = crate::unit_name::UnitName::new(key)?;
     match sealing.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await {
-        Ok(_) | Err(rtdb_store::error::Error::ConflictingObject(_)) => Ok(()),
+        Ok(_) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -54,7 +54,7 @@ pub(super) async fn keep(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes
 async fn read(store: &dyn ObjectStore, key: &ObjectKey) -> Result<Option<Bytes>> {
     match store.read_object(key, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(rtdb_store::error::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }

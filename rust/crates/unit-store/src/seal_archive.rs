@@ -9,7 +9,7 @@ use {
     rtdb_value::error::Result,
     rtdb_log::{frame_header::FrameOpening, seal_pack, sealed_frame::{FrameProof, SealedFrames}, writer_seal::WriterSeal},
     rtdb_budget::kernel::UnitSeal,
-    rtdb_store::key::ObjectKey,
+    rtdb_blob::key::ObjectKey,
 };
 use uuid::Uuid;
 

@@ -717,6 +717,7 @@ The register of formats:
 | 245 | Remaining ordered-Store engine records and metadata (`Record::StorePurgeFloor`, `Record::StorePurgeReclaim`, `FoldMetaWire.{store_history_floor,last_store_reading,store_writer_fences}`, `Outcome::{StoreDenied,StoreWriterClosed}`, `Receipt.store_reading`, `STORE_RECORD_VERSION`) are removed with the Store v1 engine and `vendor/bijection*` exit. Readers refuse format 244 stores. |
 | 246 | Resolved replica transactions reserve field 1002 after the search delta cutover. Search readers derive live postings lazily from the captured rows. Readers refuse format 245 stores and resolved replica records carrying the retired field. |
 | 247 | `Anomaly` carries closed hierarchical `typed_kind: Kind` and typed `diagnostics: Diagnostics { retry_after, limit, effect }` in its binary encoding, deleting `AnomalyKind::from_wire_code` and `retry_after_micros` free-context keys. Readers refuse format 246. |
+| 248 | Byte-storage `ObjectKey` and `Error` unify in `rtdb-blob`, deleting `rtdb-store::{error, key}` and the ten retired local-log error variants (`rtdb.storage/corrupt-log`, `rtdb.storage/deposed`, etc.). Readers refuse format 247 stores. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

@@ -2,7 +2,7 @@ use crate::object_store::reserve_read;
 use rtdb_store::ObservedRead;
 use rtdb_store::ObjectRead;
 use rtdb_store::FrameRange;
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use crate::{ObjectStore, ReadPriority, object_store::{ReadReservation, RetainedBytes, ObjectReadAllocation, ScanRange, ScanRead}};
 use futures::{StreamExt, stream::BoxStream};
 use parking_lot::Mutex;

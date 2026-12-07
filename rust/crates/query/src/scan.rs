@@ -50,7 +50,7 @@ use rtdb_fold_persisted::persisted::{PageReader, arrow_footer_length, read_point
 use rtdb_query_scan::visit_buffered_pages;
 use rtdb_plan::{BinaryOp, Catalog, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 #[cfg(test)]
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool};
 #[cfg(test)]
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow};
@@ -713,7 +713,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::{ObjectRead, StoredObject};
-    use rtdb_store::error::Result as StorageResult;
+    use rtdb_blob::error::Result as StorageResult;
     use rtdb_unit_store::ObjectStore;
     use rtdb_format::trie::TrieConfig;
     use rtdb_value::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, coord::Version, position::{TransactionKey, TxId}};
@@ -1842,8 +1842,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[async_trait]
     impl ObjectStore for ScanStore {
-        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for ScanStore {

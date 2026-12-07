@@ -7,7 +7,7 @@ use rtdb_format::log::proto::publication;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::pages::NoSuccessors;
 use crate::footprint::{PageKind, Reach, Site, footprint};
-use rtdb_store::{key::ObjectKey, error::SUCCESSOR_MOVED};
+use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::PageView;
@@ -287,7 +287,7 @@ impl<'a> EraseSwap<'a> {
             if outside.contains(&object) || !rtdb_unit_store::unit_name::is_unit(&object) { continue; }
             match self.storage.store().read_object(&object, ObjectRead::Whole).await {
                 Ok(_) => {}
-                Err(rtdb_store::error::Error::KeyPunctured { .. }) => continue,
+                Err(rtdb_blob::error::Error::KeyPunctured { .. }) => continue,
                 Err(error) => return Err(error.into()),
             }
             let seal = self.storage.units().seal_of(&object).await?;

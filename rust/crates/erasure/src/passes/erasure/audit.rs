@@ -7,7 +7,7 @@ use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::pages::NoSuccessors;
 use rtdb_fold_persisted::io::SearchAudit;
 use rtdb_fold_core::erase_mask::ErasedSubjects;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_budget::{memory::MemoryBudget, kernel::UnitSeal}, rtdb_value::{error::Result, id::TableRef}};
@@ -298,7 +298,7 @@ impl<'a> ErasureAudit<'a> {
                     if outside.contains(&page) || !sketches.insert(page.clone()) { continue; }
                     match self.storage.store().read_object(&page, ObjectRead::Whole).await {
                         Ok(_) => audit.sketch_pages += 1,
-                        Err(rtdb_store::error::Error::KeyPunctured { .. }) => {}
+                        Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
                         Err(error) => return Err(error.into()),
                     }
                 }
@@ -376,7 +376,7 @@ impl<'a> ErasureAudit<'a> {
     async fn opens(&self, object: &ObjectKey) -> Result<bool> {
         match self.storage.store().read_object(object, ObjectRead::Range(0..1)).await {
             Ok(_) => Ok(true),
-            Err(rtdb_store::error::Error::KeyPunctured { .. }) => Ok(false),
+            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => Ok(false),
             Err(error) => Err(error.into()),
         }
     }

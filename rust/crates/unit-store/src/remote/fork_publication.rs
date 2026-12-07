@@ -2,14 +2,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::TryStreamExt;
 use object_store::{Attribute, ObjectStoreExt as _, GetOptions, path::Path};
-use rtdb_store::{
-    digest_mismatch,
-    directory::registers::fork_staging::WritingForkStaging,
-    error::{Error, Result},
-    fork_upload::{ForkUpload, UploadFence, UploadOutcome},
-    key::ObjectKey,
-    sha256,
-};
+use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
+use rtdb_store::{digest_mismatch, directory::registers::fork_staging::WritingForkStaging, fork_upload::{ForkUpload, UploadFence, UploadOutcome}, sha256};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use uuid::Uuid;

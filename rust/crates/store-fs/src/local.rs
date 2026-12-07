@@ -13,7 +13,7 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::{AppleSync, IoRegion, LocalFile, ObjectStore, ReadReservation, ReservedReads, RetainedBytes, StoredUnit, durability::{sync_parents, sync_publication_parents}, ledger::Ledger, object_store::checked_range};
 use rtdb_store::{DeleteOutcome, ObjectRead, Condition, PutOutcome, Tag, StoredObject, read_expecting, wrong_size};
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_store::{
     directory::registers::fork_staging::WritingForkStaging,
     fork_upload::{ForkUpload, UploadFence, UploadOutcome},

@@ -16,7 +16,7 @@ use rtdb_maintenance::ArtefactDriver;
 use rtdb_fold_persisted::derived::{ArtefactBuilder, SnapshotSource};
 use rtdb_maintenance::{available_artefact_jobs, retired_artefacts, stray_artefacts};
 use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_format::trie::TrieConfig;
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::{position::{StorageEpoch, StorageVersion}, kernel::DatabaseId}};

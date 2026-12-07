@@ -7,7 +7,8 @@ use object_store::{
     client::{HttpClient, HttpConnector, HttpRequest, HttpRequestBody, HttpResponse},
     path::Path,
 };
-use rtdb_store::{error::{Error, Result}, fork_upload::UploadFence};
+use rtdb_blob::{error::{Error, Result}};
+use rtdb_store::{fork_upload::UploadFence};
 use rtdb_unit_store::remote::{ForkAttachment, ForkPayload, ForkUploads, PublicationResult};
 use serde::Deserialize;
 use url::Url;

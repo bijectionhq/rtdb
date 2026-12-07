@@ -18,7 +18,7 @@ use rtdb_budget::runtime::HostClock;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, time::Instant};
 
 use super::{ObjectCipher, UnitOperation};
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use crate::{HeldView, IoRegion, ReadLease};
 
 /// Sample before consulting the key owner. An issuer cannot extend this window

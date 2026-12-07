@@ -4,7 +4,7 @@ use std::sync::Arc;
 use futures::{FutureExt, TryStreamExt};
 use rtdb_format::entity_history::{self, HistoryRoot};
 use rtdb_columnar::object_keys::TrieKey;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_fold_persisted::inventory::TrieState;
 use rtdb_fold_persisted::live::RowSource;
 use rtdb_query::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};

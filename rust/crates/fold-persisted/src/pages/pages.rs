@@ -39,7 +39,7 @@ use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_fold_core::intake::Watermarks;
 use rtdb_format::{PublishRecord, log::proto::publication};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_store::ObjectStore;
 use rtdb_budget::kernel::{Edge, Name};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
@@ -2415,37 +2415,37 @@ mod tests {
 
     #[async_trait::async_trait]
     impl rtdb_store::ObjectStore for Sealing {
-        async fn head(&self, key: &ObjectKey) -> rtdb_store::error::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::error::Result<Bytes> {
+        async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
             match read {
                 ObjectRead::Whole | ObjectRead::Fresh => {
-                    if self.punctured.lock().contains(key) { return Err(rtdb_store::error::Error::KeyPunctured { key: key.to_string() }); }
+                    if self.punctured.lock().contains(key) { return Err(rtdb_blob::error::Error::KeyPunctured { key: key.to_string() }); }
                     let stored = self.inner.read_object(key, ObjectRead::Whole).await?;
                     Ok(if self.sealed.lock().contains_key(key) { stored.slice(32..) } else { stored })
                 }
                 ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
                 ObjectRead::Sealed(expected) => {
-                    if self.punctured.lock().contains(key) { return Err(rtdb_store::error::Error::KeyPunctured { key: key.to_string() }); }
+                    if self.punctured.lock().contains(key) { return Err(rtdb_blob::error::Error::KeyPunctured { key: key.to_string() }); }
                     let stored = self.inner.read_object(key, ObjectRead::Whole).await?;
-                    if sha256(&stored) != expected.sha256 { return Err(rtdb_store::error::Error::CorruptUnit { key: key.to_string(), reason: "digest".into() }); }
+                    if sha256(&stored) != expected.sha256 { return Err(rtdb_blob::error::Error::CorruptUnit { key: key.to_string(), reason: "digest".into() }); }
                     Ok(stored.slice(32..))
                 }
                 ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
                 ObjectRead::Range(range) => self.inner.read_object(key, ObjectRead::Range(range)).await,
             }
         }
-        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
             self.inner.get_tagged(key).await
         }
-        async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition).await }
-        async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_store::error::Result<()> { self.inner.put_file(key, file).await }
-        async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_store::error::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
-        async fn delete(&self, key: &ObjectKey) -> rtdb_store::error::Result<()> { self.inner.delete(key).await }
+        async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition).await }
+        async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_blob::error::Result<()> { self.inner.put_file(key, file).await }
+        async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
+        async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> { self.inner.delete(key).await }
     }
 
     #[async_trait::async_trait]
     impl ObjectStore for Sealing {
-        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> {
+        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
             let key = name.key();
             let secret = sha256(&[key.to_string().as_bytes(), b"secret"].concat());
             self.sealed.lock().insert(key.clone(), secret);
@@ -2454,7 +2454,7 @@ mod tests {
             self.inner.put(key, stored).await?;
             Ok(rtdb_unit_store::StoredUnit { sha256, length: bytes.len() as u64, sealed: None })
         }
-        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for Sealing {}

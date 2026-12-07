@@ -10,6 +10,7 @@ publish.workspace = true
 versioning = ["dep:rtdb-budget", "dep:rtdb-columnar", "dep:base64", "dep:bytes", "dep:ring"]
 
 [dependencies]
+rtdb-blob.workspace = true
 rtdb-budget = { workspace = true, optional = true }
 rtdb-effects.workspace = true
 rtdb-value.workspace = true

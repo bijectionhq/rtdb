@@ -5,7 +5,7 @@ use rtdb_query_scan::IidScope;
 use rtdb_format::entity_history::{self, HistoryRoot};
 use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
 use rtdb_format::metadata::iid_path::path_contains;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use {rtdb_value::{coord::Version, error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, time::{EventHeader, EventOp}, id::Iid}, rtdb_budget::memory::MemoryBudget};
 

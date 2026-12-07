@@ -63,12 +63,12 @@ USES = {
     'log': 'identity',
     'outbound': 'tls',
     'trust': 'log',
-    'store': 'log',
-    'unit-store': 'keys log scratch store trust',
-    'azure': 'keys store unit-store',
-    'gcs': 'keys store unit-store',
-    's3': 'keys store unit-store',
-    'store-fs': 'keys store unit-store',
+    'store': 'blob log',
+    'unit-store': 'blob keys log scratch store trust',
+    'azure': 'blob keys store unit-store',
+    'gcs': 'blob keys store unit-store',
+    's3': 'blob keys store unit-store',
+    'store-fs': 'blob keys store unit-store',
     'kafka': 'tls',
     'kafka-connect': 'tx',
     'pg-source': 'tx',
@@ -82,14 +82,14 @@ USES = {
     'expr': 'plan',
     'query-columnar': 'plan',
     'query-functions': 'expr plan query-columnar',
-    'query-operators': 'expr keys scratch plan query-columnar query-functions store',
-    'query-scan': 'expr unit-store plan query-columnar query-functions store',
+    'query-operators': 'blob expr keys scratch plan query-columnar query-functions store',
+    'query-scan': 'blob expr unit-store plan query-columnar query-functions store',
     'resolve': 'sql tx',
     'edge': 'cell identity',
     'auth': 'fold-persisted trust log plan store tx',
-    'session': 'auth cell fold-persisted keys log store tx',
-    'adapter-server': 'fold-persisted trust log store tx',
-    'flight-sql': 'fold-persisted trust keys log store tx',
+    'session': 'auth blob cell fold-persisted keys log store tx',
+    'adapter-server': 'blob fold-persisted trust log store tx',
+    'flight-sql': 'blob fold-persisted trust keys log store tx',
     'native-api': 'fold-persisted trust keys plan tx',
     'conformance': 'host',
     'ffi': 'host',
@@ -130,7 +130,7 @@ def permits(src_crate, dst_crate, kind):
         return target in {'Foundation', 'Storage and log'}
     if source == 'Query engine':
         if src in PLUGINS | {'query', 'resolve'}:
-            return dst in QUERY_CORE | {'keys', 'scratch', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
+            return dst in QUERY_CORE | {'blob', 'keys', 'scratch', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
         if src in {'query-scan', 'query-operators'}:
             return target in LOWER_LAYERS[source]
         return target == 'Foundation'

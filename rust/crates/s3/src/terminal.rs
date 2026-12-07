@@ -4,7 +4,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use object_store::path::Path;
 use ring::signature::{ED25519, UnparsedPublicKey};
-use rtdb_store::{error::Error, key::ObjectKey};
+use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_unit_store::{IoRegion, ObjectStore};
 use rtdb_unit_store::remote::RemoteStore;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::S3ObjectNamespace};

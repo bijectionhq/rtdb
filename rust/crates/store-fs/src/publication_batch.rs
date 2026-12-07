@@ -9,7 +9,7 @@ use std::{
 
 use bytes::Bytes;
 
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use crate::LocalStore;
 
 #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]

@@ -2202,7 +2202,7 @@ mod tests {
         writer.maintenance().retained_root(None).await.unwrap();
         writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
         let objects = || async {
-            raw.list(Some(&rtdb_store::key::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
+            raw.list(Some(&rtdb_blob::key::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
                 .collect::<BTreeSet<_>>()
         };
         let mut stale = Some(writer.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap());

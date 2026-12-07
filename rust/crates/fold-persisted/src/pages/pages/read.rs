@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};
 use bytes::Bytes;
 use imbl::OrdMap;
 use parking_lot::Mutex;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_store::ObjectStore;
 use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, kernel::ObjectRef, lru::Lru}, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
 

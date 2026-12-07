@@ -5,7 +5,7 @@ use crate::object_store::{ScanFetch, ScanSink};
 use crate::ReservedReads;
 use crate::ledger::{LEDGER_KEY, Ledger, StoreLedgerRevision};
 use rtdb_store::{DeleteOutcome, ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject};
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_store::{directory::registers::fork_staging::WritingForkStaging, fork_upload::{ForkUpload, UploadOutcome}};
 use crate::{IoRegion, ObjectStore, ReadReservation, RetainedBytes};
 use async_trait::async_trait;
@@ -530,8 +530,8 @@ impl rtdb_store::ObjectStore for RemoteStore {
 #[async_trait]
 impl ObjectStore for RemoteStore {
 
-    async fn put_unit(&self, name: &crate::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &crate::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &crate::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &crate::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait]

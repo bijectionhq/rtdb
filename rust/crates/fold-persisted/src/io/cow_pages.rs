@@ -5,7 +5,7 @@ use rtdb_format::cow_page::{PageDigest, RootRef, page_key};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_store::ObjectRead;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::cow_tree::{DigestPageStore, PageReader};
@@ -47,7 +47,7 @@ impl DigestPageStore for ObjectPageStore {
         let key = ObjectKey::new(page_key(&self.prefix, digest))?;
         // A store that frames objects compares encodings, and two encodings of one content-addressed page differ.
         match self.store.put(&key, bytes.clone()).await {
-            Err(rtdb_store::error::Error::ConflictingObject(_)) if self.store.read_object(&key, ObjectRead::Whole).await? == bytes => {
+            Err(rtdb_blob::error::Error::ConflictingObject(_)) if self.store.read_object(&key, ObjectRead::Whole).await? == bytes => {
                 Ok(())
             }
             result => Ok(result?),

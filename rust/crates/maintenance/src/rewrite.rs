@@ -9,7 +9,7 @@ use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_columnar::object_keys::{PhysicalObjectName, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_fold_persisted::pages::BoundedCatalog;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_columnar::object_keys::legacy_database_id;

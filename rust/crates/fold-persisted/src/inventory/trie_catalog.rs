@@ -4,7 +4,7 @@ use rtdb_value::calendar::CivilDate;
 use rtdb_format::{IidPrefixRange, log::proto as log_pb, run_index::RunIndexRef};
 use rtdb_columnar::object_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key};
 use rtdb_store::ExpectedObject;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_budget::kernel::ObjectName;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 

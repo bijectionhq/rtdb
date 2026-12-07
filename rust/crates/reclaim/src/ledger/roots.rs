@@ -8,7 +8,7 @@ use {crate::{Age, Cuts, Dropped, Edges, IoPermit, LocalId, Position, Proposal, R
 use {rtdb_value::{error::Anomaly, coord::Version}, rtdb_budget::kernel::Cut, rtdb_columnar::object_keys::legacy_database_id};
 use uuid::Uuid;
 
-use rtdb_store::error::{Error, Result};
+use rtdb_blob::error::{Error, Result};
 use rtdb_unit_store::{IoRegion, ObjectStore, allocation::ObjectAllocator, io_region::RootReadAuthority, ledger::CasOutcome};
 
 use super::{

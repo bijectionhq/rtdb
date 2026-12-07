@@ -907,7 +907,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         if current.remaining == 0 { batch = None; }
                         Some(wire)
                     }
-                    Some(Err(rtdb_store::error::Error::MemoryLimit { .. })) => {
+                    Some(Err(rtdb_blob::error::Error::MemoryLimit { .. })) => {
                         batch = None;
                         None
                     }

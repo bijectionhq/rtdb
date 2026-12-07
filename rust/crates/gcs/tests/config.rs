@@ -1,5 +1,5 @@
 use rtdb_gcs::GcsConfig;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 
 #[test]
 fn object_prefix_preserves_the_partition_root() {

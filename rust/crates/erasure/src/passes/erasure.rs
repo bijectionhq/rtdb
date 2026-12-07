@@ -23,7 +23,7 @@ use rtdb_format::log::proto::publication;
 use rtdb_columnar::object_keys::{TableSlug, published_object_key};
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::pages::Successors;
-use rtdb_store::{key::ObjectKey, error::SUCCESSOR_MOVED};
+use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::{PageView, PatchPage};
@@ -141,10 +141,10 @@ impl LineageSuccessors {
 
     /// `found`, a leased read of `object`'s keyring. Collection punctures what it deletes, so a reader still on a
     /// collected root meets the puncture first; the object's absence is what lets that read restart.
-    async fn leased<T>(&self, object: &ObjectKey, found: rtdb_store::error::Result<T>) -> Result<T> {
+    async fn leased<T>(&self, object: &ObjectKey, found: rtdb_blob::error::Result<T>) -> Result<T> {
         match found {
-            Err(punctured @ rtdb_store::error::Error::KeyPunctured { .. }) => match self.store.head(object).await {
-                Err(missing @ rtdb_store::error::Error::MissingObject(_)) => Err(missing.into()),
+            Err(punctured @ rtdb_blob::error::Error::KeyPunctured { .. }) => match self.store.head(object).await {
+                Err(missing @ rtdb_blob::error::Error::MissingObject(_)) => Err(missing.into()),
                 _ => Err(punctured.into()),
             },
             found => Ok(found?),
@@ -282,11 +282,11 @@ async fn follow_successors(store: &dyn ObjectStore, units: &UnitStore, keys: Vec
         if !rtdb_unit_store::unit_name::is_unit(&key) { continue; }
         let header = match units.header_of(&key).await {
             Ok(header) => header,
-            Err(rtdb_store::error::Error::MissingObject(_)) => continue,
+            Err(rtdb_blob::error::Error::MissingObject(_)) => continue,
             Err(error) => return Err(error.into()),
         };
         let successors = match units.keys().fresh_object_successors(&key, header.seal, header.page_count()).await {
-            Err(rtdb_store::error::Error::UnitKeyMissing { .. }) if historical => continue,
+            Err(rtdb_blob::error::Error::UnitKeyMissing { .. }) if historical => continue,
             result => result?,
         };
         for (_, successor) in successors {

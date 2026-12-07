@@ -26,6 +26,7 @@ cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object-holds"]
 
 [dependencies]
+rtdb-blob.workspace = true
 rtdb-trust.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true

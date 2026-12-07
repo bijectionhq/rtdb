@@ -839,7 +839,7 @@ mod tests {
     use crate::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::{ObjectRead, ObjectStore, StoredObject, Tag};
-    use rtdb_store::{key::ObjectKey, error::Result as StoreResult};
+    use rtdb_blob::{key::ObjectKey, error::Result as StoreResult};
     use bytes::Bytes;
 
     #[test]

@@ -9,11 +9,11 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_unit_store::read_tiers::ReadTiers;
 use rtdb_unit_store::ObjectStore;
-use rtdb_store::{key::ObjectKey, error::Result};
+use rtdb_blob::{key::ObjectKey, error::Result};
 use rtdb_unit_store::ReservedReads;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{ObjectRead, StoredObject, ExpectedObject, sha256};
-use rtdb_store::error::Error;
+use rtdb_blob::error::Error;
 use rtdb_unit_store::{disk_cache::Geometry, peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection}};
 use rtdb_testkit::keyrings::ManualClock;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -56,8 +56,8 @@ impl rtdb_store::ObjectStore for Provider {
 
 #[async_trait]
 impl ObjectStore for Provider {
-    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait::async_trait]

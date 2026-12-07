@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_budget::kernel::{ObjectName, ObjectRef}};
 use serde::{Deserialize, Serialize};
 
@@ -238,7 +238,7 @@ async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchIma
             if hlls.is_empty() { return Err(corrupt("A sketch page holds no sketch")); }
             Ok((SketchImage::Held { page, bytes }, hlls))
         }
-        Err(rtdb_store::error::Error::KeyPunctured { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
+        Err(rtdb_blob::error::Error::KeyPunctured { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
         Err(error) => Err(error.into()),
     }
 }

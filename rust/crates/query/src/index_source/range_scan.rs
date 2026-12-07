@@ -6,7 +6,7 @@ use rtdb_format::ipc::PageProjection;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{DecodedRangePage, MAX_SCAN_BATCH_BYTES, RangeFile, RangePageRead, RangeReadBatch};
 use rtdb_store::FrameRange;
-use {rtdb_value::error::Result, rtdb_store::{self as store, key::ObjectKey}};
+use {rtdb_value::error::Result, rtdb_blob::{key::ObjectKey}, rtdb_store::{self as store}};
 
 use rtdb_fold_persisted::persisted::PageReader;
 
@@ -52,7 +52,7 @@ impl RangeFile for PrimaryRangeFile {
         };
         match pages {
             Ok(pages) => Ok(Some(RangeReadBatch { remaining, pages })),
-            Err(store::error::Error::MemoryLimit { .. }) => Ok(None),
+            Err(rtdb_blob::error::Error::MemoryLimit { .. }) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
@@ -85,7 +85,7 @@ impl RangeFile for PrimaryRangeFile {
         if remaining < 2 { return Ok(None); }
         match self.0.storage().scan_frames(self.0.key(), layout.file_size, self.0.version(), frames, memory) {
             Ok(pages) => Ok(Some(RangeReadBatch { remaining, pages })),
-            Err(store::error::Error::MemoryLimit { .. }) => Ok(None),
+            Err(rtdb_blob::error::Error::MemoryLimit { .. }) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }

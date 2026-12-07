@@ -3,7 +3,7 @@
 
 use rtdb_format::{Retirement, derived_retirement, log::proto::{ArtefactRecord, publication}};
 use rtdb_columnar::object_keys::{TrieKey, published_object_key};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{ObjectStore, allocation::ObjectAllocator};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_format::catalog::entry::TableEntry;

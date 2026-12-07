@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_columnar::page_layout::ObjectForm;
 use crate::unit_name::UnitName;
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
 use crate::ReservedReads;
 

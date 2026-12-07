@@ -34,9 +34,9 @@ use bytes::Bytes;
 use logkeeper_contract::{Head, Versioned};
 use futures::StreamExt;
 use rtdb_fold_persisted::pages::{BoundedCatalog, Successors, reachable_index_pages, reachable_pages};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
-use rtdb_store::error::Error as StorageError;
+use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::sealing::Passthrough;
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{KeyringId, ObjectRef, UnitSeal}};
@@ -977,7 +977,7 @@ impl Reclamation<'_> {
         }
         let bytes = match self.storage.store().read_object(key, ObjectRead::Fresh).await {
             Ok(bytes) => bytes,
-            Err(rtdb_store::error::Error::MissingObject(_)) => return Ok(false),
+            Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
         Ok(match rtdb_fold_persisted::placed_roots::RootObject::decode(&bytes)?.image()?.decode()? {
@@ -1110,8 +1110,8 @@ impl Reclamation<'_> {
             let expanded = super::erasure::with_successors(store, self.storage.units(), recorded).await?;
             for key in expanded {
                 match store.head_fresh(&key).await {
-                    Ok(_) | Err(rtdb_store::error::Error::InvalidRange { .. } | rtdb_store::error::Error::CorruptUnit { .. }) => kept.push(key),
-                    Err(rtdb_store::error::Error::MissingObject(_)) => {}
+                    Ok(_) | Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => kept.push(key),
+                    Err(rtdb_blob::error::Error::MissingObject(_)) => {}
                     Err(error) => return Err(error.into()),
                 }
             }
@@ -1507,8 +1507,8 @@ impl Reclamation<'_> {
         for key in candidates {
             match store.head_fresh(&key).await {
                 // A sealed family's head reads the unit header, so an object that is no unit is present but corrupt.
-                Ok(_) | Err(rtdb_store::error::Error::InvalidRange { .. } | rtdb_store::error::Error::CorruptUnit { .. }) => strays.push(key),
-                Err(rtdb_store::error::Error::MissingObject(_)) => {}
+                Ok(_) | Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => strays.push(key),
+                Err(rtdb_blob::error::Error::MissingObject(_)) => {}
                 Err(error) => return Err(error.into()),
             }
         }

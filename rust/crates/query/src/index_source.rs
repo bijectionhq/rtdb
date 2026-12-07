@@ -14,7 +14,7 @@ use rtdb_unit_store::ReadPriority;
 use rtdb_observe::storage_trace::{self, QueryStage};
 
 use crate::point_trace::PointSample;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::EventOp, id::Iid}, rtdb_columnar::object_keys::{TableSlug, TrieKey}};
 
 struct CachedPage(Arc<ScanPage>);

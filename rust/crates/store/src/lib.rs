@@ -16,7 +16,3 @@ pub use object::{
     reader_sha256, sha256, strong_entity_tag, wrong_size,
 };
 
-pub mod error;
-
-pub mod key;
-

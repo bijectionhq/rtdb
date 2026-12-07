@@ -22,7 +22,7 @@ use rtdb_fold_persisted::derived::DerivedPublisher;
 use rtdb_fold_persisted::derived::StagedDerived;
 use rtdb_fold_persisted::io::read_page;
 use rtdb_query::DatabaseSnapshot;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{ObjectStore, ReadReservation};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::artefact_io::{ArtefactStager, staged_reader_sha256};
@@ -466,8 +466,8 @@ async fn read_replay_ranges(
     Ok(Some(rows))
 }
 
-fn source_read_error(error: rtdb_store::error::Error) -> Anomaly {
-    if matches!(error, rtdb_store::error::Error::MissingObject(_)) {
+fn source_read_error(error: rtdb_blob::error::Error) -> Anomaly {
+    if matches!(error, rtdb_blob::error::Error::MissingObject(_)) {
         return Anomaly::new(AnomalyCategory::NotFound, "rtdb.ordered-index/missing-source", error.to_string());
     }
     error.into()
@@ -1072,11 +1072,11 @@ mod tests {
     #[async_trait::async_trait]
     impl rtdb_store::ObjectStore for ReplayStore {
 
-        async fn head(&self, key: &ObjectKey) -> rtdb_store::error::Result<rtdb_store::StoredObject> {
+        async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> {
             self.inner.head(key).await
         }
 
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::error::Result<bytes::Bytes> {
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> {
             match read {
                 ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => {
                     if key == &self.source {
@@ -1095,40 +1095,40 @@ mod tests {
             }
         }
 
-        async fn observe_head(&self, key: &ObjectKey) -> rtdb_store::error::Result<rtdb_store::ObjectObservation<rtdb_store::StoredObject>> {
+        async fn observe_head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<rtdb_store::ObjectObservation<rtdb_store::StoredObject>> {
             Ok(rtdb_store::ObjectObservation { value: self.head(key).await?, version: Some(replay_version(key, "original")) })
         }
 
-        async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> rtdb_store::error::Result<rtdb_store::ObjectObservation<bytes::Bytes>> {
+        async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> rtdb_blob::error::Result<rtdb_store::ObjectObservation<bytes::Bytes>> {
             let ObservedRead::Range(range) = read else { return rtdb_store::unobserved(self, key, read).await };
             let version = if self.changed_at == Some(range.start) { "replacement" } else { "original" };
             Ok(rtdb_store::ObjectObservation { value: self.read_object(key, ObjectRead::Range(range)).await?, version: Some(replay_version(key, version)) })
         }
 
-        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
             self.inner.get_tagged(key).await
         }
-        async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> {
+        async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
             self.inner.put_if(key, bytes, precondition).await
         }
 
-        async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_store::error::Result<()> {
+        async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_blob::error::Result<()> {
             self.inner.put_file(key, source).await
         }
 
-        async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_store::error::Result<Vec<rtdb_store::StoredObject>> {
+        async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> {
             self.inner.list(prefix).await
         }
 
-        async fn delete(&self, key: &ObjectKey) -> rtdb_store::error::Result<()> {
+        async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
             self.inner.delete(key).await
         }
     }
 
     #[async_trait::async_trait]
     impl ObjectStore for ReplayStore {
-        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for ReplayStore {

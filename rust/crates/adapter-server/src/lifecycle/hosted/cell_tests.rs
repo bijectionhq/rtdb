@@ -127,9 +127,9 @@ fn local(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>) {
 struct NodeRegisters(Arc<MemoryStore>);
 
 impl NodeRegisters {
-    fn protect(key: &str) -> rtdb_store::error::Result<()> {
+    fn protect(key: &str) -> rtdb_blob::error::Result<()> {
         if key.starts_with("route/") || key.starts_with("named/") {
-            return Err(rtdb_store::error::Error::PermissionDenied {
+            return Err(rtdb_blob::error::Error::PermissionDenied {
                 key: key.to_owned(), message: "The pool role can only create route and birth records".into(),
             });
         }
@@ -139,29 +139,29 @@ impl NodeRegisters {
 
 #[async_trait::async_trait]
 impl ObjectStore for NodeRegisters {
-    async fn get_tagged(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.0.get_tagged(key).await }
+    async fn get_tagged(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.0.get_tagged(key).await }
 
-    async fn put_if(&self, key: &rtdb_store::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> {
+    async fn put_if(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
         if condition != rtdb_store::Condition::Absent { Self::protect(key.as_str())?; }
         self.0.put_if(key, bytes, condition).await
     }
 
-    async fn delete(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<()> {
+    async fn delete(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> {
         Self::protect(key.as_str())?;
         self.0.delete(key).await
     }
 
-    async fn delete_tagged(&self, key: &rtdb_store::key::ObjectKey, tag: &rtdb_store::Tag) -> rtdb_store::error::Result<bool> {
+    async fn delete_tagged(&self, key: &rtdb_blob::key::ObjectKey, tag: &rtdb_store::Tag) -> rtdb_blob::error::Result<bool> {
         Self::protect(key.as_str())?;
         self.0.delete_tagged(key, tag).await
     }
 
-    async fn list(&self, prefix: Option<&rtdb_store::key::ObjectKey>) -> rtdb_store::error::Result<Vec<rtdb_store::StoredObject>> {
+    async fn list(&self, prefix: Option<&rtdb_blob::key::ObjectKey>) -> rtdb_blob::error::Result<Vec<rtdb_store::StoredObject>> {
         self.0.list(prefix).await
     }
-    async fn head(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<rtdb_store::StoredObject> { self.0.head(key).await }
-    async fn read_object(&self, key: &rtdb_store::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_store::error::Result<bytes::Bytes> { self.0.read_object(key, read).await }
-    async fn put_file(&self, key: &rtdb_store::key::ObjectKey, file: &std::path::Path) -> rtdb_store::error::Result<()> { self.0.put_file(key, file).await }
+    async fn head(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<rtdb_store::StoredObject> { self.0.head(key).await }
+    async fn read_object(&self, key: &rtdb_blob::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_blob::error::Result<bytes::Bytes> { self.0.read_object(key, read).await }
+    async fn put_file(&self, key: &rtdb_blob::key::ObjectKey, file: &std::path::Path) -> rtdb_blob::error::Result<()> { self.0.put_file(key, file).await }
 }
 
 /// [`local`], with the storage double its node writes through.

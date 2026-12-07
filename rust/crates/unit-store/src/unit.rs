@@ -28,7 +28,7 @@ use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_budget::kernel::{LineageId, UnitSeal};
 
 use super::keyrings::key_error;
-use rtdb_store::{error::Error, key::ObjectKey};
+use rtdb_blob::{error::Error, key::ObjectKey};
 
 const MAGIC: &[u8; 5] = b"RTDBU";
 /// The unit envelope's format; changing it raises `rtdb_format::FORMAT_VERSION`, since an older build refuses the envelope.
@@ -82,7 +82,7 @@ fn code_of(code: u16) -> ChunkOf {
 }
 
 /// The fixed header's page and chunk counts and plaintext length, where `prefix` holds it.
-fn counts(object: &ObjectKey, prefix: &[u8]) -> rtdb_store::error::Result<(u64, u32, u64)> {
+fn counts(object: &ObjectKey, prefix: &[u8]) -> rtdb_blob::error::Result<(u64, u32, u64)> {
     let malformed = || corrupt(object, "The unit header is malformed");
     let fixed = prefix.get(..FIXED_BYTES).ok_or_else(malformed)?;
     if &fixed[..MAGIC.len()] != MAGIC || fixed[MAGIC.len()] != FORMAT {
@@ -100,19 +100,19 @@ fn counts(object: &ObjectKey, prefix: &[u8]) -> rtdb_store::error::Result<(u64, 
 }
 
 /// The bytes of a unit's header and chunk table, read from `prefix`, at least its fixed header.
-pub fn header_bytes(object: &ObjectKey, prefix: &[u8]) -> rtdb_store::error::Result<usize> {
+pub fn header_bytes(object: &ObjectKey, prefix: &[u8]) -> rtdb_blob::error::Result<usize> {
     let (_, _, chunks) = counts(object, prefix)?;
     Ok(FIXED_BYTES + chunks as usize * ENTRY_BYTES)
 }
 
 /// The stored length of the unit whose fixed header `prefix` holds.
-pub fn stored_length(object: &ObjectKey, prefix: &[u8]) -> rtdb_store::error::Result<u64> {
+pub fn stored_length(object: &ObjectKey, prefix: &[u8]) -> rtdb_blob::error::Result<u64> {
     let (length, _, chunks) = counts(object, prefix)?;
     Ok(header_bytes(object, prefix)? as u64 + length + chunks * TAG_BYTES)
 }
 
 impl UnitHeader {
-    fn fresh(object: &ObjectKey, seal: UnitSeal, layout: &PageLayout) -> rtdb_store::error::Result<Self> {
+    fn fresh(object: &ObjectKey, seal: UnitSeal, layout: &PageLayout) -> rtdb_blob::error::Result<Self> {
         let mut salt = [0; 16];
         SystemRandom::new().fill(&mut salt).map_err(|_| Error::Task("No randomness for a unit salt".into()))?;
         let too_large = || Error::Task(format!("Unit {object} exceeds its keyring's {MAX_PAGES} pages"));
@@ -134,7 +134,7 @@ impl UnitHeader {
     }
 
     /// The header `bytes` begins with, which holds at least its chunk table ([`header_bytes`]).
-    pub fn parse(object: &ObjectKey, bytes: &[u8]) -> rtdb_store::error::Result<Self> {
+    pub fn parse(object: &ObjectKey, bytes: &[u8]) -> rtdb_blob::error::Result<Self> {
         let malformed = || corrupt(object, "The unit header is malformed");
         let (length, pages, chunks) = counts(object, bytes)?;
         let end = header_bytes(object, bytes)?;
@@ -210,7 +210,7 @@ impl UnitHeader {
     }
 
     /// The chunks holding the plaintext `range`.
-    pub fn covering(&self, object: &ObjectKey, range: &Range<u64>) -> rtdb_store::error::Result<Range<usize>> {
+    pub fn covering(&self, object: &ObjectKey, range: &Range<u64>) -> rtdb_blob::error::Result<Range<usize>> {
         if range.start > range.end || range.end > self.length {
             return Err(Error::InvalidRange { key: object.to_string(), start: range.start, end: range.end, length: self.length });
         }
@@ -221,7 +221,7 @@ impl UnitHeader {
     }
 
     /// The pages holding any byte of the plaintext `ranges`.
-    pub fn pages_covering(&self, object: &ObjectKey, ranges: &[Range<u64>]) -> rtdb_store::error::Result<BTreeSet<u32>> {
+    pub fn pages_covering(&self, object: &ObjectKey, ranges: &[Range<u64>]) -> rtdb_blob::error::Result<BTreeSet<u32>> {
         let mut pages = BTreeSet::new();
         for range in ranges {
             pages.extend(self.entries[self.covering(object, range)?].iter().map(|entry| entry.page));
@@ -255,7 +255,7 @@ impl<'a> Frames<'a> {
     }
 
     /// Chunk `chunk`'s key: its page key's key for this sealing, or its column's chunk key's.
-    fn key(&self, chunk: usize) -> rtdb_store::error::Result<Aes256Gcm> {
+    fn key(&self, chunk: usize) -> rtdb_blob::error::Result<Aes256Gcm> {
         let entry = &self.header.entries[chunk];
         let page_key = self.keyring.page_key(Leaf { object: u32::from(self.header.seal.object), page: entry.page })
             .map_err(|error| key_error(self.object, error))?;
@@ -285,12 +285,12 @@ impl<'a> Frames<'a> {
         aad
     }
 
-    fn seal(&self, chunk: usize, buffer: &mut Vec<u8>) -> rtdb_store::error::Result<()> {
+    fn seal(&self, chunk: usize, buffer: &mut Vec<u8>) -> rtdb_blob::error::Result<()> {
         self.key(chunk)?.seal_in_place_append_tag(Self::nonce(chunk), &self.aad(chunk), buffer)
             .map_err(|_| Error::Task("AES-GCM refused a unit chunk".into()))
     }
 
-    fn open<'b>(&self, chunk: usize, buffer: &'b mut [u8]) -> rtdb_store::error::Result<&'b mut [u8]> {
+    fn open<'b>(&self, chunk: usize, buffer: &'b mut [u8]) -> rtdb_blob::error::Result<&'b mut [u8]> {
         self.key(chunk)?.open(Self::nonce(chunk), &self.aad(chunk), buffer)
             .map_err(|_| corrupt(self.object, "A unit chunk does not authenticate"))
     }
@@ -314,7 +314,7 @@ pub struct LeaseEnded;
 /// Seals `plaintext`, laid out in `layout`'s pages, as the unit stored at `object`, as object `seal.object` of `keyring`.
 pub fn seal(
     keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, plaintext: &[u8],
-) -> rtdb_store::error::Result<Result<Bytes, LeaseEnded>> {
+) -> rtdb_blob::error::Result<Result<Bytes, LeaseEnded>> {
     if layout.length() != plaintext.len() as u64 {
         return Err(Error::Task(format!("The page layout of unit {object} does not tile its plaintext")));
     }
@@ -337,7 +337,7 @@ pub fn seal(
 pub fn seal_stream(
     keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, source: &mut impl Read,
     sink: &mut impl Write,
-) -> rtdb_store::error::Result<Result<([u8; 32], u64), LeaseEnded>> {
+) -> rtdb_blob::error::Result<Result<([u8; 32], u64), LeaseEnded>> {
     if keyring.current().is_none() { return Ok(Err(LeaseEnded)) }
     let header = UnitHeader::fresh(object, seal, layout)?;
     let mut digest = Context::new(&SHA256);
@@ -361,7 +361,7 @@ pub fn seal_stream(
 }
 
 /// Opens a whole sealed unit under `keyring`, the keyring its header names.
-pub fn open(keyring: &Keyring, object: &ObjectKey, sealed: &[u8]) -> rtdb_store::error::Result<Bytes> {
+pub fn open(keyring: &Keyring, object: &ObjectKey, sealed: &[u8]) -> rtdb_blob::error::Result<Bytes> {
     let header = UnitHeader::parse(object, sealed)?;
     if sealed.len() as u64 != header.sealed_length() {
         return Err(corrupt(object, "The unit's length differs from its header's"));
@@ -374,7 +374,7 @@ pub fn open(keyring: &Keyring, object: &ObjectKey, sealed: &[u8]) -> rtdb_store:
 /// Opens the plaintext `range` of a unit from `sealed`, the sealed bytes of `header.physical(header.covering(range))`.
 pub fn open_range(
     keyring: &Keyring, object: &ObjectKey, header: &UnitHeader, range: Range<u64>, sealed: &[u8],
-) -> rtdb_store::error::Result<Bytes> {
+) -> rtdb_blob::error::Result<Bytes> {
     let chunks = header.covering(object, &range)?;
     if chunks.is_empty() { return Ok(Bytes::new()); }
     let first = header.entries[chunks.start].start;
@@ -389,7 +389,7 @@ pub fn open_range(
 
 fn open_chunks(
     keyring: &Keyring, object: &ObjectKey, header: &UnitHeader, chunks: Range<usize>, sealed: &[u8],
-) -> rtdb_store::error::Result<Vec<u8>> {
+) -> rtdb_blob::error::Result<Vec<u8>> {
     let frames = Frames::new(keyring, header, object);
     let mut plaintext = Vec::new();
     let mut rest = sealed;
@@ -440,7 +440,7 @@ mod tests {
         PageLayout::new(std::iter::once(page(200)).chain(std::iter::repeat_n(batch, batches)).chain([page(100)]).collect()).unwrap()
     }
 
-    fn read(keys: &Keyring, name: &ObjectKey, sealed: &[u8], range: Range<u64>) -> rtdb_store::error::Result<Bytes> {
+    fn read(keys: &Keyring, name: &ObjectKey, sealed: &[u8], range: Range<u64>) -> rtdb_blob::error::Result<Bytes> {
         let header = UnitHeader::parse(name, sealed).unwrap();
         let physical = header.physical(&header.covering(name, &range).unwrap());
         open_range(keys, name, &header, range, &sealed[physical.start as usize..physical.end as usize])
@@ -510,7 +510,7 @@ mod tests {
     fn a_tampered_header_another_object_key_another_keyring_or_a_truncation_is_refused() {
         let (keys, name) = (keyring(), object("~objects/a/2"));
         let sealed = sealed(&keys, &name, &plaintext(FIXED_PAGE_BYTES as usize + 3));
-        let refused = |result: rtdb_store::error::Result<Bytes>| matches!(result, Err(Error::CorruptUnit { .. }));
+        let refused = |result: rtdb_blob::error::Result<Bytes>| matches!(result, Err(Error::CorruptUnit { .. }));
 
         for at in [MAGIC.len() + 1, MAGIC.len() + 1 + 32 + 1, FIXED_BYTES - 9, FIXED_BYTES + 1] {
             let mut tampered = sealed.to_vec();

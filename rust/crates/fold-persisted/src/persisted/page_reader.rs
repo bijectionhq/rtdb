@@ -9,7 +9,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::EventBatch, ipc::{PageDecoder, PageProjection, inspect_file_reserved}, metadata::{MetadataFile, MetadataNode, OpenedPointDirectory}, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
 use rtdb_columnar::object_keys::TableSlug;
 use rtdb_store::FrameRange;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ReadPriority;
 use rtdb_unit_store::cache::{BufferPool, CacheLease, Cached, View};
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
@@ -555,7 +555,7 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
             storage.get_exact_or(&key, usize::try_from(length).map_err(|error| invalid("file-size", error))?, memory).await?, false),
         _ => match storage.get(&key).await {
             Ok(lease) => (lease, true),
-            Err(rtdb_store::error::Error::MemoryLimit { .. }) => (storage.get_or(&key, memory).await?, false),
+            Err(rtdb_blob::error::Error::MemoryLimit { .. }) => (storage.get_or(&key, memory).await?, false),
             Err(error) => return Err(error.into()),
         },
     };

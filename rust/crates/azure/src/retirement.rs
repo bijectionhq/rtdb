@@ -9,7 +9,8 @@ use object_store::{
     },
     path::Path,
 };
-use rtdb_store::{DeleteOutcome, key::ObjectKey, error::Error, error::Result};
+use rtdb_blob::{key::ObjectKey, error::Error, error::Result};
+use rtdb_store::{DeleteOutcome};
 use rtdb_unit_store::remote::ExactAllocationDeletion;
 use serde::Deserialize;
 use url::Url;

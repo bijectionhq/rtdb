@@ -24,7 +24,7 @@ use rtdb_budget::kernel::{KeyringId, LineageId, UnitSeal};
 use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache};
 use crate::{keyrings::ObjectErasure, keyrings::PublicationKeys, keyrings::UnitKeyrings, unit, unit::FIXED_BYTES, unit::UnitHeader};
 use rtdb_store::{ExpectedObject, ObjectRead, Condition, StoredObject, digest_mismatch, sha256};
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use crate::unit_name::{KeyFamily, UnitName};
 use crate::page_view::{PageView, UnitSource};
 use crate::{ObjectStore, SealedPages, StoredUnit};

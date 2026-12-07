@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Lsn, RootBasis};
 use rtdb_fold_persisted::{pages, placed_roots::{self, ColdImage, ColdRoot}};
-use rtdb_store::{ObjectRead, ObjectStore, error::Error as StoreError};
+use rtdb_blob::{error::Error as StoreError};
+use rtdb_store::{ObjectRead, ObjectStore};
 
 use super::*;
 
@@ -70,7 +71,7 @@ impl FootprintInventory {
             }
             if let Ok(files) = pages::BoundedCatalog::reachable_files(catalog, store.clone(), names, cache).await {
                 for name in files.iter().flat_map(|file| file.object_names()) {
-                    let key = rtdb_store::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name)?)?;
+                    let key = rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name)?)?;
                     if !seen.insert(key.clone()) { continue; }
                     if let Ok(size) = self.0.units().physical_size(&key).await {
                         bytes = Some(bytes.unwrap_or_default().saturating_add(size));

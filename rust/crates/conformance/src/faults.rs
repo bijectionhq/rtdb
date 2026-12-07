@@ -5,7 +5,7 @@ use rtdb_unit_store::ReservedReads;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_store::{ExpectedObject, StoredObject};
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_unit_store::{ObjectStore, object_store::{ReadReservation, RetainedBytes}};
 use serde::{Deserialize, Serialize};
 use std::{

@@ -7,7 +7,7 @@
 //! If the append never landed, the root proves nothing names them.
 
 use crate::sealing::Register;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use crate::ObjectStore;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};

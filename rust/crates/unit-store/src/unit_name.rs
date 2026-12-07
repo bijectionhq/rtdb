@@ -1,4 +1,4 @@
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
 use crate::page_view::PageView;
 

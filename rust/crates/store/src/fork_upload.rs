@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{error::{Error, Result}, key::ObjectKey};
+use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 
 /// The authority the provider must revoke before an absent object can settle.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,7 +41,7 @@ pub struct ForkUpload {
 
 mod object_key {
     use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
-    use crate::key::ObjectKey;
+    use rtdb_blob::key::ObjectKey;
 
     pub fn serialize<S: Serializer>(key: &ObjectKey, output: S) -> Result<S::Ok, S::Error> {
         output.serialize_str(key.as_str())

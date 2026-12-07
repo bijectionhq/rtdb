@@ -17,7 +17,7 @@ use rtdb_fold_persisted::derived::{ArtefactPublisher, SnapshotSource};
 use rtdb_fold_persisted::derived::ArtefactDefinition;
 use rtdb_unit_store::artefact_io::download;
 use rtdb_unit_store::{HeldView, IoRegion};
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use {
     rtdb_budget::kernel::ObjectName,
     rtdb_value::{coord::Version, error::{AnomalyCategory, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp},

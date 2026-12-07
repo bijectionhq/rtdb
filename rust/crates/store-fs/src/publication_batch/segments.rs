@@ -10,7 +10,7 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 
 use rtdb_unit_store::{AppleSync, pack::{PackWriter, write_buffered_pack}, sync_file};
 use crate::segments::{SegmentFile, Segments};
-use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
 use super::{Directory, StagedObject};
 
@@ -241,7 +241,7 @@ fn already_stored(root: &Directory, segments: &Segments, key: &ObjectKey, payloa
 #[cfg(test)]
 mod tests {
     use super::collected_with_block;
-    use rtdb_store::key::ObjectKey;
+    use rtdb_blob::key::ObjectKey;
 
     #[test]
     fn table_blocks_and_the_catalog_are_collected_with_their_block() {

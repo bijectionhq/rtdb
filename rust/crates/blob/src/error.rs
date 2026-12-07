@@ -152,3 +152,80 @@ impl From<Error> for rtdb_value::error::Anomaly {
         anomaly
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_permission_denials_preserve_the_path_and_typed_category() {
+        let path = PathBuf::from("/isolated/meta/trie.arrow");
+        let anomaly = rtdb_value::error::Anomaly::from(Error::io(
+            &path,
+            std::io::Error::new(std::io::ErrorKind::PermissionDenied, "injected access policy"),
+        ));
+        assert_eq!(anomaly.category, rtdb_value::error::AnomalyCategory::Forbidden);
+        assert_eq!(anomaly.code, "rtdb.storage/permission-denied");
+        assert_eq!(anomaly.context["path"], serde_json::json!(path));
+        let generic = rtdb_value::error::Anomaly::from(Error::io(
+            "/isolated/other",
+            std::io::Error::other("PermissionDenied"),
+        ));
+        assert_eq!(generic.category, rtdb_value::error::AnomalyCategory::Unavailable);
+        assert_eq!(generic.code, "rtdb.storage/io");
+    }
+
+    #[test]
+    fn failed_abort_preserves_the_upload_classification_and_both_diagnostics() {
+        let anomaly = rtdb_value::error::Anomaly::from(Error::MultipartAbort {
+            upload: Box::new(Error::PermissionDenied {
+                key: "meta/trie.arrow".into(),
+                message: "upload denied".into(),
+            }),
+            abort: Box::new(Error::Remote {
+                key: "meta/trie.arrow".into(),
+                message: "abort unavailable".into(),
+            }),
+        });
+        assert_eq!(anomaly.category, rtdb_value::error::AnomalyCategory::Forbidden);
+        assert_eq!(anomaly.code, "rtdb.storage/permission-denied");
+        assert_eq!(anomaly.context["key"], "meta/trie.arrow");
+        assert_eq!(anomaly.context["multipart-abort"]["code"], "rtdb.storage/remote");
+        assert!(anomaly.message.as_deref().is_some_and(|message| message.contains("upload denied")));
+        assert!(anomaly.message.as_deref().is_some_and(|message| message.contains("abort unavailable")));
+    }
+
+    #[test]
+    fn a_missing_object_reports_xtdbs_text_and_its_kind() {
+        let missing = rtdb_value::error::Anomaly::from(Error::MissingObject(
+            "tables/public$foo/data/l00-rc-b00.arrow".into(),
+        ));
+        assert_eq!(
+            missing.message.as_deref(),
+            Some("Object tables/public$foo/data/l00-rc-b00.arrow doesn't exist.")
+        );
+        assert!(missing.is(rtdb_value::error::AnomalyKind::MissingObject));
+        assert_eq!(
+            missing.typed_kind(),
+            &rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)
+        );
+        let short = rtdb_value::error::Anomaly::from(Error::InvalidRange {
+            key: "k".into(),
+            start: 0,
+            end: 9,
+            length: 4,
+        });
+        assert!(short.is(rtdb_value::error::AnomalyKind::CorruptObject));
+    }
+
+    #[test]
+    fn only_the_memory_limit_is_resource_exhaustion() {
+        let exhausted = rtdb_value::error::Anomaly::from(Error::MemoryLimit {
+            requested: 2,
+            limit: 1,
+            retained: 0,
+        });
+        assert!(exhausted.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(exhausted.category, rtdb_value::error::AnomalyCategory::Busy);
+    }
+}

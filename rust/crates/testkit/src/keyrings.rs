@@ -5,7 +5,7 @@ macro_rules! keyring_fixtures {
         use std::{sync::Arc, time::Duration};
 
         use keyhome::{BootClock, Key32, KeyBucket, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
-        use rtdb_store::error::{Error, Result};
+        use rtdb_blob::error::{Error, Result};
         use $keyrings as fixture_keyrings;
         use fixture_keyrings::{LeaseClock, UnitKeyrings};
 

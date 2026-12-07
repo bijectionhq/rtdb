@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use rtdb_store::ExpectedObject;
-use rtdb_store::key::ObjectKey;
+use rtdb_blob::key::ObjectKey;
 use crate::{ObjectStore, ReadReservation, RetainedBytes};
 
 // The codes are persisted names, kept from when these reads lived in rtdb-maintenance.

@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryReservation;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_store::error::{Error, Result};
+use rtdb_blob::error::{Error, Result};
 use crate::{ReadPriority, RetainedBytes};
 
 pub(super) struct Fetch {
@@ -145,7 +145,7 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use super::Fetch;
-    use rtdb_store::error::Error;
+    use rtdb_blob::error::Error;
     use crate::ReadPriority;
 
     #[tokio::test]
