@@ -1,0 +1,42 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/fork_discard.rs"
+      ],
+      "require": {
+        "the unborn fence is the matching receipt of the retirement derived from the child, reserved feed key and discard order": "let\\s+retirement\\s*=\\s*unborn_retirement\\(\\&log\\.db,\\s*\\&named\\.feed_key,\\s*order\\)\\?;\\s*let\\s+result\\s*=\\s*log\\.heads\\.retire_unborn\\(retirement\\.clone\\(\\)\\)\\.await\\.map_err\\(write_error\\)\\?;\\s*let\\s+fence\\s*=\\s*match\\s+result\\s*\\{\\s*RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s*if\\s+receipt\\s*==\\s*retirement\\.receipt\\(\\)\\s*=>\\s*ForkDiscardFence::Unborn\\(receipt\\.bytes\\(\\)\\),\\s*RetireUnbornOutcome::RetiredUnborn\\(_\\)\\s*=>\\s*return\\s+Err\\(fork_conflict\\(\\)\\),",
+        "the unborn end is rebuilt from the order and checked against the stored receipt": "ForkDiscardFence::Unborn\\(bytes\\)\\s*=>\\s*\\{\\s*let\\s+receipt\\s*=\\s*UnbornFenceReceipt::decode\\(bytes\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*let\\s+retirement\\s*=\\s*unborn_retirement\\(\\&log\\.db,\\s*feed_key,\\s*order\\)\\?;\\s*LogEnded::retired_unborn\\(\\&retirement,\\s*\\&receipt\\)\\.map_err\\(\\|_\\|\\s*fork_conflict\\(\\)\\)\\?\\s*\\}",
+        "the retirement names the child, its reserved feed key and the order's reservation and decision": "let\\s+feed_key\\s*=\\s*FeedKey::new\\(feed_key\\.to_vec\\(\\)\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*Ok\\(RetireUnborn\\s*\\{\\s*child:\\s*child\\.clone\\(\\),\\s*feed_key,\\s*reservation:\\s*order\\.reservation,\\s*decision:\\s*order\\.decision\\s*\\}\\)",
+        "the discard order is derived from the reservation's identity": "let\\s+reservation:\\s*\\[u8;\\s*32\\]\\s*=\\s*Sha256::new\\(\\)\\.chain_update\\(b\"rtdb/fork\\-reservation/v1\\\\0\"\\)\\.chain_update\\(identity\\)\\.finalize\\(\\)\\.into\\(\\);\\s*let\\s+decision\\s*=\\s*Sha256::new\\(\\)\\.chain_update\\(b\"rtdb/fork\\-discard/v1\\\\0\"\\)\\.chain_update\\(reservation\\)\\.finalize\\(\\)\\.into\\(\\);",
+        "a discard runs only for the order its record derives": "if\\s+owner\\.pool\\s*!=\\s*self\\.options\\.pool\\s*\\|\\|\\s*fork_discard_order\\(self\\.cell\\(\\),\\s*child,\\s*\\&named\\)\\?\\s*!=\\s*order\\s*\\{\\s*return\\s+Err\\(fork_conflict\\(\\)\\);\\s*\\}",
+        "the discarded fork's end is disposed after its edge closes": "self\\.storage\\.forks\\.close_fork_edge\\(source\\.parent,\\s*child\\)\\.await\\?;\\s*self\\.storage\\.disposal\\.dispose_fork\\(ended\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/directory/log_ended.rs"
+      ],
+      "require": {
+        "an unborn end requires the expected retirement receipt": "let\\s+db\\s*=\\s*rtdb_log::log_address::database\\(\\&request\\.child\\);\\s*if\\s*\\*receipt\\s*!=\\s*request\\.receipt\\(\\)\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*db,\\s*end:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn,\\s*retain_until:\\s*None\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
+      ],
+      "require": {
+        "disposal resolution walks every ancestor ledger for any ended database": "pub\\(crate\\)\\s*async\\s+fn\\s+resolve_before_disposal\\(\\&self,\\s*ended:\\s*Ended\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s+database\\s*=\\s*ended\\.db\\(\\);\\s*let\\s+store\\s*=\\s*self\\.storage\\.store\\(\\)\\.as_ref\\(\\);\\s*let\\s+domain\\s*=\\s*self\\.storage\\.domain_name\\(\\);\\s*let\\s+mut\\s+issuer\\s*=\\s*database;\\s*while\\s+let\\s+Some\\(parent\\)\\s*=\\s*rtdb_unit_store::crypt::lineage::lineage\\(store,\\s*issuer\\)\\.await\\?\\.born_of\\s*\\{",
+        "an unborn end resolves a scoped predicate with an empty resolution": "Ended::Dropped\\(drop\\)\\s*if\\s+drop\\.kind\\(\\)\\s*==\\s*EndKind::Unborn\\s*=>\\s*BTreeSet::new\\(\\),[\\s\\S]*?erase_ledger::record_resolution\\(sealing\\.as_ref\\(\\),\\s*domain,\\s*issuer,\\s*position,\\s*database,\\s*Resolver::Writer,\\s*\\&iids\\)\\.await\\?;\\s*marks\\.publish\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/collection/disposal.rs"
+      ],
+      "require": {
+        "an unborn end records, resolves, retires and tombstones like other ends": "Disposal::Absent\\s*=>\\s*match\\s+ended\\.kind\\(\\)\\s*\\{\\s*EndKind::Dropped\\s*=>\\s*return\\s+None,\\s*EndKind::Unborn\\s*\\|\\s*EndKind::UnsealedFork\\s*=>\\s*Work::RecordAndCollect,\\s*\\},\\s*Disposal::Undisposed\\s*=>\\s*Work::RecordAndCollect,[\\s\\S]*?if\\s+let\\s+Work::RecordAndCollect\\s*=\\s*authorized\\.work\\s*\\{\\s*effects\\.resolve_predicates\\(authorized\\.ended\\)\\.await\\?;\\s*let\\s+parent\\s*=\\s*effects\\.parent\\(database\\)\\.await\\?;\\s*effects\\.record_retirement\\(database\\)\\.await\\?;\\s*effects\\.mark_disposed\\(database,\\s*parent\\)\\.await\\?;\\s*\\}"
+      }
+    }
+  ]
+}

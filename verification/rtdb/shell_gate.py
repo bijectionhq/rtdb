@@ -23,6 +23,7 @@ LOGKEEPER_FRAME_COMMITMENT = HERE / "dependencies" / "logkeeper-frame-commitment
 LOGKEEPER_RESTORABLE_FLOOR = HERE / "dependencies" / "logkeeper-restorable-floor.json"
 LOGKEEPER_SPLIT_DIGESTS = HERE / "dependencies" / "logkeeper-split-digests.json"
 LOGKEEPER_SEGMENT_CONTINUITY = HERE / "dependencies" / "logkeeper-segment-continuity.json"
+LOGKEEPER_UNBORN_RETIREMENT = HERE / "dependencies" / "logkeeper-unborn-retirement.json"
 STALE_ALLOW = HERE / "selftest-stale.allow"
 FROZEN_STALE_CONTROLS = frozenset()
 
@@ -700,6 +701,54 @@ class ShellTests(unittest.TestCase):
              "dispose(authorized, self).await?;\n            self.storage.placed_reclaim(ended.db())?.authorize_disposal(ended.into(), checkpoint).await?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_an_unborn_discard_needs_its_own_retirement_receipt_and_resolution(self):
+        shell = "fork-discard-fence"
+        for law, original, replacement in (
+            ("an unborn end requires the expected retirement receipt",
+             "        if *receipt != request.receipt() { return Err(not_ended(db)); }\n", ""),
+            ("the unborn end is rebuilt from the order and checked against the stored receipt",
+             "LogEnded::retired_unborn(&retirement, &receipt)",
+             "LogEnded::retired_unborn(&RetireUnborn { child: receipt.child.clone(), feed_key: receipt.feed_key.clone(), "
+             "reservation: receipt.reservation, decision: receipt.decision }, &receipt)"),
+            ("the unborn fence is the matching receipt of the retirement derived from the child, reserved feed key and discard order",
+             "RetireUnbornOutcome::RetiredUnborn(receipt) if receipt == retirement.receipt() =>",
+             "RetireUnbornOutcome::RetiredUnborn(receipt) =>"),
+            ("the retirement names the child, its reserved feed key and the order's reservation and decision",
+             "reservation: order.reservation, decision: order.decision })",
+             "reservation: order.decision, decision: order.decision })"),
+            ("an unborn end records, resolves, retires and tombstones like other ends",
+             "EndKind::Unborn | EndKind::UnsealedFork => Work::RecordAndCollect,",
+             "EndKind::Unborn => Work::ResumeCollection,\n            EndKind::UnsealedFork => Work::RecordAndCollect,"),
+            ("an unborn end records, resolves, retires and tombstones like other ends",
+             "        effects.resolve_predicates(authorized.ended).await?;\n", ""),
+            ("disposal resolution walks every ancestor ledger for any ended database",
+             "        let database = ended.db();\n        let store = self.storage.store().as_ref();\n        let domain = self.storage.domain_name();\n        let mut issuer = database;",
+             "        let database = ended.db();\n        if matches!(ended, Ended::Dropped(drop) if drop.kind() == EndKind::Unborn) { return Ok(()); }\n"
+             "        let store = self.storage.store().as_ref();\n        let domain = self.storage.domain_name();\n        let mut issuer = database;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_logkeeper_birth_and_unborn_retirement_exclude_each_other(self):
+        if self.logkeeper_root is None:
+            self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
+        for law, original, replacement in (
+            ("birth publishes the initial head by a create-only write",
+             "if self.put_head(&record, Condition::Absent).await? {", "if self.put_head(&record, condition).await? {"),
+            ("unborn retirement occupies the same head key by a create-only write",
+             "match self.registers.put(&head_key(db), receipt.bytes().into(), Condition::Absent).await {",
+             "match self.registers.put(&format!(\"{}/retired\", head_key(db)), receipt.bytes().into(), Condition::Absent).await {"),
+            ("unborn retirement occupies the same head key by a create-only write",
+             "Ok(Some((HeadSlot::RetiredUnborn(prior), _))) if prior == receipt => {",
+             "Ok(Some((HeadSlot::RetiredUnborn(prior), _))) => {"),
+            ("the retirement receipt is derived from the child, feed key, reservation and decision at head version one",
+             "reservation: self.reservation, decision: self.decision, head_version: HeadVersion(1),",
+             "reservation: self.decision, decision: self.decision, head_version: HeadVersion(1),"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-unborn-retirement", law, original, (replacement,),
+                source_root=self.logkeeper_root, manifest=LOGKEEPER_UNBORN_RETIREMENT,
+            )
 
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
         law = "the writer refuses an erase without a matching ledger entry or notice"
@@ -2754,6 +2803,8 @@ def main():
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_SPLIT_DIGESTS))
             if "seal-evidence" in names:
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_SEGMENT_CONTINUITY))
+            if "fork-discard-fence" in names:
+                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_UNBORN_RETIREMENT))
         if failures:
             print("\n".join(failures), file=sys.stderr)
             return 1

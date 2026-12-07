@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "contract/src/head.rs"
+      ],
+      "require": {
+        "the retirement receipt is derived from the child, feed key, reservation and decision at head version one": "pub\\s+fn\\s+receipt\\(\\&self\\)\\s*\\->\\s*UnbornFenceReceipt\\s*\\{\\s*UnbornFenceReceipt\\s*\\{\\s*child:\\s*self\\.child\\.clone\\(\\),\\s*feed_key:\\s*self\\.feed_key\\.clone\\(\\),\\s*reservation:\\s*self\\.reservation,\\s*decision:\\s*self\\.decision,\\s*head_version:\\s*HeadVersion\\(1\\),\\s*\\}\\s*\\}",
+        "a stored receipt decodes only at head version one with nothing left over": "\\(receipt\\.head_version\\s*==\\s*HeadVersion\\(1\\)\\s*\\&\\&\\s*input\\.0\\.is_empty\\(\\)\\)\\.then_some\\(receipt\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/log/heads.rs"
+      ],
+      "require": {
+        "a head record is written at the database's head key": "\\.put\\(\\&head_key\\(\\&record\\.db\\),\\s*Bytes::from\\(record\\.bytes\\(\\)\\),\\s*condition\\)",
+        "birth publishes the initial head by a create-only write": "if\\s+self\\.put_head\\(\\&record,\\s*Condition::Absent\\)\\.await\\?\\s*\\{\\s*Ok\\(record\\.into\\(\\)\\)\\s*\\}\\s*else\\s*\\{",
+        "unborn retirement occupies the same head key by a create-only write": "let\\s+receipt\\s*=\\s*order\\.receipt\\(\\);\\s*match\\s+self\\.registers\\.put\\(\\&head_key\\(db\\),\\s*receipt\\.bytes\\(\\)\\.into\\(\\),\\s*Condition::Absent\\)\\.await\\s*\\{\\s*Ok\\(_\\)\\s*=>\\s*Ok\\(RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\),\\s*Err\\(RegisterError::Lost\\s*\\|\\s*RegisterError::Ambiguous\\)\\s*=>\\s*match\\s+self\\.read_slot\\(db\\)\\.await\\s*\\{\\s*Ok\\(Some\\(\\(HeadSlot::Head\\(record\\),\\s*_\\)\\)\\)\\s*=>\\s*Ok\\(RetireUnbornOutcome::Occupied\\(record\\)\\),\\s*Ok\\(Some\\(\\(HeadSlot::RetiredUnborn\\(prior\\),\\s*_\\)\\)\\)\\s*if\\s+prior\\s*==\\s*receipt\\s*=>\\s*\\{\\s*Ok\\(RetireUnbornOutcome::RetiredUnborn\\(prior\\)\\)\\s*\\}\\s*Ok\\(Some\\(\\(HeadSlot::RetiredUnborn\\(_\\),\\s*_\\)\\)\\)\\s*=>\\s*Err\\(Refusal::RetireUnbornConflict\\.into\\(\\)\\),\\s*Ok\\(None\\)\\s*\\|\\s*Err\\(_\\)\\s*=>\\s*Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),"
+      }
+    }
+  ]
+}
