@@ -551,9 +551,18 @@ class ShellTests(unittest.TestCase):
              "matches!(self, Self::Suspended { .. })", "false"),
             ("a suspension steps through Suspending to Suspended, parks under that standing and releases the tenancy",
              release, release.replace("        tenancy.swap_state(TenancyState::Released);\n", "")),
-            ("a resume steps with the caller's expected head",
-             ".step(StandingEvent::BeginResume { expected_head, retire_through: version })",
-             ".step(StandingEvent::BeginResume { expected_head: ExpectedHead { position: lsn, version }, retire_through: version })"),
+            ("a resume steps with the caller's expected head, retires the suspension writer epoch, and seats the successor before completing",
+             ".step(StandingEvent::BeginResume { expected_head, retire_through })",
+             ".step(StandingEvent::BeginResume { expected_head: ExpectedHead { position: _lsn, version }, retire_through })"),
+            ("a resume steps with the caller's expected head, retires the suspension writer epoch, and seats the successor before completing",
+             "let retire_through = identity.writer_epoch;",
+             "let retire_through = version;"),
+            ("a resume steps with the caller's expected head, retires the suspension writer epoch, and seats the successor before completing",
+             "let successor_epoch = retired_through + 1;",
+             "let successor_epoch = version + 1;"),
+            ("a resume steps with the caller's expected head, retires the suspension writer epoch, and seats the successor before completing",
+             "SealOp::Seat {\n                        expected_version: version,\n                        writer_epoch: successor_epoch,\n                        next_standing: resuming.clone(),\n                    },",
+             "SealOp::CommitStanding {\n                        expected_version: version,\n                        next_standing: resuming.clone(),\n                    },"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

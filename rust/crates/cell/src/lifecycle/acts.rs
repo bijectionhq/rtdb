@@ -22,7 +22,7 @@ use crate::records::{
     ControlFamily, ControlRecords, DropEvidenceRecord, LifecycleOutcome, QuarantineEvidenceRecord,
     TerminalSealEvidenceRecord,
 };
-use crate::residency::{Residency, TenancyState};
+use crate::residency::{Residency, Tenancy, TenancyState};
 use crate::standing::{
     ExpectedHead, Quarantine, Service, Standing, StandingEvent, SuspensionCut, SuspensionId,
     TerminalDecision,
@@ -95,6 +95,9 @@ impl<S> SealPlan<S> {
 pub enum SealOp {
     /// Update `Standing` in the head annex (with or without a head transition).
     CommitStanding { expected_version: u64, next_standing: Standing },
+    /// Seat a successor writer at `writer_epoch` under `next_standing` (e.g. `Resuming` during
+    /// Amendment 8 resume, before `CompleteResume` transitions to `Serving`).
+    Seat { expected_version: u64, writer_epoch: u64, next_standing: Standing },
     /// Park a seated database into `Cold` carrying `next_standing`.
     Park { expected_version: u64, next_standing: Standing },
     /// Seal a terminal `End` carrying `Standing::Ended(decision)`.
@@ -152,6 +155,36 @@ impl LifecycleActs {
 
     pub fn residency(&self) -> &Arc<Residency> { &self.residency }
 
+    async fn record_equivocation_quarantine(
+        &self,
+        db: Db,
+        tenancy: &Tenancy,
+        report: &EquivocationReport,
+    ) -> Result<()> {
+        let evidence = QuarantineEvidenceRecord {
+            database: db,
+            genesis: report.genesis.clone(),
+            held: report.held.clone(),
+            sent: report.sent.clone(),
+        };
+        let digest = evidence.digest();
+        let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+        let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;
+        let (cur_ver, _, cur_standing) = self.heads.read_standing(db).await?;
+        if let Ok(next_standing) = cur_standing.step(StandingEvent::RecordQuarantine(Quarantine {
+            evidence_digest: digest,
+            verified_through: None,
+        })) {
+            let _ = self
+                .heads
+                .apply_seal(db, SealOp::CommitStanding { expected_version: cur_ver, next_standing })
+                .await?;
+        }
+        tenancy.swap_state(TenancyState::Released);
+        self.residency.prune_if_released(db);
+        Ok(())
+    }
+
     /// Executes one [`SealPlan`] in strict Pass C order under `db`'s single [`Tenancy`] turn:
     /// cover report -> seal -> record writes -> exact report -> hygiene.
     pub async fn execute_seal_plan(
@@ -171,27 +204,7 @@ impl LifecycleActs {
         // 2. Execute seal; abort before End on equivocation and record quarantine instead.
         let outcome = self.heads.apply_seal(db, plan.seal).await?;
         if let SealOutcome::Equivocated(report) = &outcome {
-            let evidence = QuarantineEvidenceRecord {
-                database: db,
-                genesis: report.genesis.clone(),
-                held: report.held.clone(),
-                sent: report.sent.clone(),
-            };
-            let digest = evidence.digest();
-            let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
-            let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;
-            let (cur_ver, _, cur_standing) = self.heads.read_standing(db).await?;
-            if let Ok(next_standing) = cur_standing.step(StandingEvent::RecordQuarantine(Quarantine {
-                evidence_digest: digest,
-                verified_through: None,
-            })) {
-                let _ = self
-                    .heads
-                    .apply_seal(db, SealOp::CommitStanding { expected_version: cur_ver, next_standing })
-                    .await?;
-            }
-            tenancy.swap_state(TenancyState::Released);
-            self.residency.prune_if_released(db);
+            self.record_equivocation_quarantine(db, &tenancy, report).await?;
             return Ok(outcome);
         }
 
@@ -267,17 +280,21 @@ impl LifecycleActs {
         }
     }
 
-    /// Amendment 8 resume act: requires mandatory `expected_head` CAS; returns `(current_head,
-    /// current_version, suspension_identity)` on mismatch.
+    /// Amendment 8 resume act: requires mandatory `expected_head` CAS; retires epochs through
+    /// the suspension's `writer_epoch`, seats a successor writer at `successor_epoch` under
+    /// `Resuming`, and completes to `Serving` only after the successor is seated.
     pub async fn resume(
         &self,
         db: Db,
         expected_head: ExpectedHead,
         serving_set: DueSet,
     ) -> Result<LifecycleOutcome> {
-        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        let (version, _lsn, current) = self.heads.read_standing(db).await?;
         let identity = match &current {
-            Standing::Live { service: Service::Suspended { identity, .. }, .. } => identity.clone(),
+            Standing::Live {
+                service: Service::Suspended { identity, .. } | Service::Resuming { identity, .. },
+                ..
+            } => identity.clone(),
             _ => {
                 return Err(Anomaly::new(
                     AnomalyCategory::Conflict,
@@ -286,22 +303,67 @@ impl LifecycleActs {
                 ));
             }
         };
+        let retire_through = identity.writer_epoch;
         let resuming = current
-            .step(StandingEvent::BeginResume { expected_head, retire_through: version })
+            .step(StandingEvent::BeginResume { expected_head, retire_through })
             .map_err(|r| r.into_anomaly())?;
-        let successor_epoch = version + 1;
+        let retired_through = match &resuming {
+            Standing::Live { service: Service::Resuming { retired_through, .. }, .. } => *retired_through,
+            _ => retire_through,
+        };
+        let successor_epoch = retired_through + 1;
+
+        let seat_outcome = {
+            let tenancy = self.residency.tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            let outcome = self
+                .heads
+                .apply_seal(
+                    db,
+                    SealOp::Seat {
+                        expected_version: version,
+                        writer_epoch: successor_epoch,
+                        next_standing: resuming.clone(),
+                    },
+                )
+                .await?;
+            if let SealOutcome::Equivocated(report) = &outcome {
+                self.record_equivocation_quarantine(db, &tenancy, report).await?;
+            }
+            outcome
+        };
+        let (seated_version, seated_lsn) = match seat_outcome {
+            SealOutcome::Sealed { version, lsn } => (version, lsn),
+            SealOutcome::Equivocated(_) => {
+                return Err(Anomaly::new(
+                    AnomalyCategory::Conflict,
+                    rtdb_value::error::WRITER_QUARANTINED,
+                    "Writer equivocated while seating resume successor; database quarantined",
+                ));
+            }
+        };
+
         let serving = resuming
             .step(StandingEvent::CompleteResume { successor_epoch })
             .map_err(|r| r.into_anomaly())?;
 
         let plan = SealPlan::unbracketed(
-            SealOp::CommitStanding { expected_version: version, next_standing: serving },
+            SealOp::CommitStanding { expected_version: seated_version, next_standing: serving },
             serving_set,
-            successor_epoch,
-            lsn,
+            seated_version + 1,
+            seated_lsn,
         );
-        let _ = self.execute_seal_plan(db, plan, Vec::new()).await?;
-        Ok(LifecycleOutcome::Resumed { identity, successor_epoch, resumed_position: lsn })
+        let outcome = self.execute_seal_plan(db, plan, Vec::new()).await?;
+        match outcome {
+            SealOutcome::Sealed { lsn: resumed_position, .. } => {
+                Ok(LifecycleOutcome::Resumed { identity, successor_epoch, resumed_position })
+            }
+            SealOutcome::Equivocated(_) => Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                rtdb_value::error::WRITER_QUARANTINED,
+                "Writer equivocated while completing resume; database quarantined",
+            )),
+        }
     }
 }
 
@@ -322,6 +384,7 @@ mod tests {
         events: Mutex<Vec<String>>,
         standing: Mutex<(u64, u64, Standing)>,
         equivocate_next: Mutex<bool>,
+        fail_next_seat: Mutex<bool>,
     }
 
     impl DueReporter for Trace {
@@ -359,12 +422,26 @@ mod tests {
             }
             let mut state = self.standing.lock();
             match op {
-                SealOp::CommitStanding { next_standing, .. } | SealOp::Park { next_standing, .. } => {
+                SealOp::CommitStanding { expected_version, next_standing }
+                | SealOp::Park { expected_version, next_standing } => {
+                    assert_eq!(state.0, expected_version, "seal expected_version mismatch");
                     state.0 += 1;
                     state.2 = next_standing;
                     self.events.lock().push(format!("seal:v{}", state.0));
                 }
-                SealOp::End { decision, .. } => {
+                SealOp::Seat { expected_version, writer_epoch, next_standing } => {
+                    if *self.fail_next_seat.lock() {
+                        *self.fail_next_seat.lock() = false;
+                        self.events.lock().push(format!("seat-failed:e{writer_epoch}"));
+                        return Err(Anomaly::unavailable("injected seat failure"));
+                    }
+                    assert_eq!(state.0, expected_version, "seat expected_version mismatch");
+                    state.0 += 1;
+                    state.2 = next_standing;
+                    self.events.lock().push(format!("seat:v{}:e{writer_epoch}", state.0));
+                }
+                SealOp::End { expected_version, decision } => {
+                    assert_eq!(state.0, expected_version, "end expected_version mismatch");
                     state.0 += 1;
                     state.2 = Standing::Ended(decision);
                     self.events.lock().push(format!("end:v{}", state.0));
@@ -385,6 +462,7 @@ mod tests {
             events: Mutex::new(Vec::new()),
             standing: Mutex::new((4, 10, Standing::default())),
             equivocate_next: Mutex::new(false),
+            fail_next_seat: Mutex::new(false),
         });
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let residency = Arc::new(Residency::new(8, 4));
@@ -412,14 +490,15 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.code, "rtdb.multi/head-moved");
 
-        // Resume with exact expected_head succeeds.
+        // Resume with exact expected_head seats successor epoch (writer_epoch + 1 = 5) before
+        // completing to Serving at head version 7.
         let resumed = acts
             .resume(db, ExpectedHead { position: 10, version: 5 }, DueSet::empty())
             .await
             .unwrap();
         assert_eq!(
             resumed,
-            LifecycleOutcome::Resumed { identity: id, successor_epoch: 6, resumed_position: 10 }
+            LifecycleOutcome::Resumed { identity: id, successor_epoch: 5, resumed_position: 10 }
         );
 
         // Equivocation during a drop aborts before End and records quarantine in Standing + evidence.
@@ -433,13 +512,85 @@ mod tests {
         let drop_plan = SealPlan::for_drop(
             &DueSet::empty(),
             dropped_set,
-            SealOp::End { expected_version: 6, decision: TerminalDecision::Dropped { end_position: 10 } },
-            7,
+            SealOp::End { expected_version: 7, decision: TerminalDecision::Dropped { end_position: 10 } },
+            8,
             10,
         );
         let res = acts.execute_seal_plan(db, drop_plan, Vec::new()).await.unwrap();
         assert!(matches!(res, SealOutcome::Equivocated(_)));
         assert!(trace.standing.lock().2.is_quarantined());
+        let ev_key = ControlFamily::QuarantineEvidence.key("c1", &[&db.to_string()]).unwrap();
+        assert!(records.quarantine_evidence().read(&ev_key).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn resume_retires_writer_epoch_separately_from_head_version_and_seats_before_complete() {
+        let trace = Arc::new(Trace {
+            events: Mutex::new(Vec::new()),
+            standing: Mutex::new((4, 10, Standing::default())),
+            equivocate_next: Mutex::new(false),
+            fail_next_seat: Mutex::new(false),
+        });
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let residency = Arc::new(Residency::new(8, 4));
+        let acts = LifecycleActs::new(
+            Cell::new("c1"),
+            Pool::new("p1"),
+            residency,
+            records.clone(),
+            trace.clone(),
+            trace.clone(),
+        );
+        let db = Db(Uuid::from_u128(2));
+        // writer_epoch (12) is strictly greater than head_version (4 -> 5 after suspend).
+        let id = SuspensionId { database_id: db.0, writer_epoch: 12, retry_key: b"epoch-ne-ver".to_vec() };
+        acts.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
+        trace.events.lock().clear();
+
+        // A failed seat must NOT complete the resume into Serving.
+        *trace.fail_next_seat.lock() = true;
+        let seat_err = acts
+            .resume(db, ExpectedHead { position: 10, version: 5 }, DueSet::empty())
+            .await
+            .unwrap_err();
+        assert_eq!(seat_err.category, AnomalyCategory::Unavailable);
+        assert!(matches!(
+            trace.standing.lock().2,
+            Standing::Live { service: Service::Suspended { .. }, quarantine: None }
+        ));
+        assert_eq!(*trace.events.lock(), vec!["seat-failed:e13"]);
+        trace.events.lock().clear();
+
+        // Once seating succeeds, resume retires through writer_epoch (12), seats successor 13,
+        // and commits Serving at head version 7 (separate from epoch 13).
+        let resumed = acts
+            .resume(db, ExpectedHead { position: 10, version: 5 }, DueSet::empty())
+            .await
+            .unwrap();
+        assert_eq!(
+            resumed,
+            LifecycleOutcome::Resumed { identity: id, successor_epoch: 13, resumed_position: 10 }
+        );
+        assert_eq!(*trace.events.lock(), vec!["seat:v6:e13", "seal:v7", "exact:v7", "hygiene"]);
+        assert_eq!(
+            trace.standing.lock().2,
+            Standing::Live { service: Service::Serving { retired_through: 12 }, quarantine: None }
+        );
+
+        // Equivocation while seating the resume successor quarantines and never enters Serving.
+        let id2 = SuspensionId { database_id: db.0, writer_epoch: 13, retry_key: b"epoch-equiv".to_vec() };
+        acts.suspend(db, id2, DueSet::empty()).await.unwrap();
+        *trace.equivocate_next.lock() = true;
+        let equiv_err = acts
+            .resume(db, ExpectedHead { position: 10, version: 8 }, DueSet::empty())
+            .await
+            .unwrap_err();
+        assert_eq!(equiv_err.code, rtdb_value::error::WRITER_QUARANTINED);
+        assert!(trace.standing.lock().2.is_quarantined());
+        assert!(!matches!(
+            trace.standing.lock().2,
+            Standing::Live { service: Service::Serving { .. }, .. }
+        ));
         let ev_key = ControlFamily::QuarantineEvidence.key("c1", &[&db.to_string()]).unwrap();
         assert!(records.quarantine_evidence().read(&ev_key).await.unwrap().is_some());
     }
