@@ -75,7 +75,7 @@ theorem noteKeyed_iid [DecidableEq Iid] {row : Option (PlacedRow Iid)} {iid : Ii
     · simp only [noteKeyed, if_pos same] at h
       cases write <;> (cases h; exact same)
     · simp only [noteKeyed, if_neg same] at h
-      split at h <;> cases h <;> rfl
+      cases write <;> cases hd : held.deleted <;> cases hv : held.vacated <;> simp [hd, hv] at h <;> (subst h; rfl)
 
 /-- A delete at the iid the row is keyed at is always admitted. -/
 theorem a_delete_at_the_keyed_iid_is_admitted [DecidableEq Iid] (held : PlacedRow Iid) :

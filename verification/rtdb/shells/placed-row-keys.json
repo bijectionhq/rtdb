@@ -31,7 +31,9 @@
         "a column-placed row is erased at the iid the decision keyed it at, every other row by its _id": "let\\s+effect\\s+=\\s+match\\s+self\\.placement\\(table\\)\\.column\\(\\)\\s+\\{\\s*Some\\(column\\)\\s+if\\s+column\\s+!=\\s+\"_id\"\\s+=>\\s+Effect::EraseIid\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+iid:\\s+self\\.view\\.reads\\.entity_iid\\(table,\\s+id\\)\\?\\s+\\},\\s*_\\s+=>\\s+Effect::Erase\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id:\\s+id\\.clone\\(\\)\\s+\\},",
         "key_placed_delete keys a home or id-placed row as key_placed does, and a column-placed row as a delete at its named locality value, else only where the decision keyed it": "fn\\s+key_placed_delete\\(&self,\\s+table:\\s+&TableRef,\\s+id:\\s+&EntityId,\\s+locality:\\s+Option<&EntityId>\\)\\s+->\\s+Result<Option<rtdb_value::id::Iid>>\\s+\\{\\s+let\\s+class\\s+=\\s+self\\.placement\\(table\\);\\s+if\\s+class\\.column\\(\\)\\.is_none_or\\(\\|column\\|\\s+column\\s+==\\s+\\\"_id\\\"\\)\\s+\\{\\s+return\\s+self\\.key_placed\\(table,\\s+id,\\s+None\\)\\.map\\(\\|\\(\\)\\|\\s+None\\);\\s+\\}\\s+let\\s+keys\\s+=\\s+self\\.view\\.head\\.snapshot\\.lineage_keys\\(\\);\\s+let\\s+iid\\s+=\\s+match\\s+locality\\.and_then\\(\\|locality\\|\\s+rtdb_keys::lineage::RowIids::new\\(keys\\.table\\(table\\),\\s+class\\)\\.of\\(id,\\s+Some\\(locality\\)\\)\\)\\s+\\{\\s+Some\\(iid\\)\\s+=>\\s+iid,\\s+None\\s+=>\\s+self\\.view\\.reads\\.placed_iid\\(table,\\s+id\\)\\.ok_or_else\\(\\|\\|\\s+Anomaly::incorrect\\(rtdb_value::id::PLACEMENT_LOCALITY,[\\s\\S]*?\\)\\?,\\s+\\};\\s+self\\.view\\.reads\\.note_keyed\\(table,\\s+id,\\s+iid,\\s+PlacedWrite::Delete\\)\\?;\\s+Ok\\(Some\\(iid\\)\\)",
         "a delete by _id keys without a locality value and a DeletePlaced with its row's, each deleting at the keyed iid, else by _id": "Op::Delete\\s+\\{\\s+table,\\s+ids,\\s+valid\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?let\\s+placed\\s+=\\s+self\\.key_placed_delete\\(table,\\s+id,\\s+None\\)\\?;\\s+self\\.authorize_write\\(table,\\s+id,\\s+valid,\\s+&definition,\\s+None\\)\\?;\\s+if\\s+let\\s+Some\\(iid\\)\\s+=\\s+placed\\s+\\{\\s+self\\.delete_at\\(table,\\s+id\\.clone\\(\\),\\s+iid,\\s+valid\\)\\?;\\s+continue;\\s+\\}\\s+self\\.write\\(table,\\s+id\\.clone\\(\\),\\s+valid,\\s+None\\)\\?;[\\s\\S]*?Op::DeletePlaced\\s+\\{\\s+table,\\s+rows,\\s+valid\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?let\\s+placed\\s+=\\s+self\\.key_placed_delete\\(table,\\s+&row\\.id,\\s+Some\\(&row\\.locality\\)\\)\\?;\\s+self\\.authorize_write\\(table,\\s+&row\\.id,\\s+valid,\\s+&definition,\\s+None\\)\\?;\\s+match\\s+placed\\s+\\{\\s+Some\\(iid\\)\\s+=>\\s+self\\.delete_at\\(table,\\s+row\\.id\\.clone\\(\\),\\s+iid,\\s+valid\\)\\?,\\s+None\\s+=>\\s+self\\.write\\(table,\\s+row\\.id\\.clone\\(\\),\\s+valid,\\s+None\\)\\?,",
-        "delete_at pushes a DeletePlaced at the keyed iid": "fn\\s+delete_at\\(&mut\\s+self,\\s+table:\\s+&TableRef,\\s+id:\\s+EntityId,\\s+iid:\\s+rtdb_value::id::Iid,\\s+valid:\\s+Interval\\)\\s+->\\s+Result<\\(\\)>\\s+\\{[\\s\\S]*?self\\.effects\\.push\\(Effect::DeletePlaced\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id,\\s+iid,\\s+valid\\s+\\}\\);"
+        "delete_at pushes a DeletePlaced at the keyed iid": "fn\\s+delete_at\\(&mut\\s+self,\\s+table:\\s+&TableRef,\\s+id:\\s+EntityId,\\s+iid:\\s+rtdb_value::id::Iid,\\s+valid:\\s+Interval\\)\\s+->\\s+Result<\\(\\)>\\s+\\{[\\s\\S]*?self\\.effects\\.push\\(Effect::DeletePlaced\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id,\\s+iid,\\s+valid\\s+\\}\\);",
+        "a put keys its row as a put, every other write as neither put nor delete": "let\\s+write\\s+=\\s+if\\s+cells\\.is_some\\(\\)\\s+\\{\\s+PlacedWrite::Put\\s+\\}\\s+else\\s+\\{\\s+PlacedWrite::Other\\s+\\};\\s+self\\.view\\.reads\\.note_keyed\\(table,\\s+id,\\s+iid,\\s+write\\)",
+        "a moved row counts as present before at the place it left": "let\\s+vacated\\s+=\\s+match\\s+self\\.view\\.reads\\.vacated_iid\\(table,\\s+id\\)\\s+\\{\\s+Some\\(iid\\)\\s+=>\\s+in_range\\(&current_generation\\(&self\\.meta,\\s+table,\\s+self\\.view\\.reads\\.history_iid\\(table,\\s+iid\\)\\?\\)\\),\\s+None\\s+=>\\s+false,\\s+\\};\\s+let\\s+before\\s+=\\s+vacated\\s+\\|\\|\\s+in_range\\(&self\\.view\\.history\\(table,\\s+id\\)\\?\\);\\s+let\\s+after\\s+=\\s+in_range\\(&self\\.history\\(table,\\s+id\\)\\?\\);"
       }
     },
     {
@@ -45,7 +47,8 @@
         "staging writes puts and deletes by their _id and a placed delete at its iid": "Effect::Put\\s+\\{\\s+table,\\s+valid,\\s+cells\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?buffer\\.put\\(table\\.clone\\(\\),\\s+cells\\.clone\\(\\),\\s+\\*valid\\)\\?;[\\s\\S]*?Effect::Delete\\s+\\{\\s+table,\\s+id,\\s+valid\\s+\\}\\s+=>\\s+buffer\\.delete\\(table\\.clone\\(\\),\\s+id,\\s+\\*valid\\)\\?,\\s+Effect::DeletePlaced\\s+\\{\\s+table,\\s+iid,\\s+valid,\\s+\\.\\.\\s+\\}\\s+=>\\s+buffer\\.delete_iid\\(table,\\s+\\*iid,\\s+\\*valid\\)\\?,",
         "the reads take their head's keys and catalog": "set,\\s+lineage_keys:\\s+head\\.snapshot\\.lineage_keys\\(\\)\\.clone\\(\\),\\s+catalog:\\s+Arc::clone\\(head\\.snapshot\\.shared_table_catalog\\(\\)\\),",
         "staging erases by _id at row_iid and an EraseIid at its iid": "Effect::Erase\\s+\\{\\s+table,\\s+id\\s+\\}\\s+=>\\s+\\{\\s*buffer\\.erase\\(table\\.clone\\(\\),\\s+id\\)\\?;[\\s\\S]*?Effect::EraseIid\\s+\\{\\s+table,\\s+iid\\s+\\}\\s+=>\\s+\\{\\s*buffer\\.erase_iid\\(table,\\s+\\*iid\\)\\?;",
-        "note_placed keys without moving the row": "pub\\(crate\\)\\s+fn\\s+note_placed\\(\\&self,\\s+table:\\s+\\&TableRef,\\s+id:\\s+\\&EntityId,\\s+iid:\\s+Iid\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*self\\.note_keyed\\(table,\\s+id,\\s+iid,\\s+PlacedWrite::Other\\)"
+        "note_placed keys without moving the row": "pub\\(crate\\)\\s+fn\\s+note_placed\\(\\&self,\\s+table:\\s+\\&TableRef,\\s+id:\\s+\\&EntityId,\\s+iid:\\s+Iid\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*self\\.note_keyed\\(table,\\s+id,\\s+iid,\\s+PlacedWrite::Other\\)",
+        "vacated_iid reads the iid a moved row left": "pub\\(crate\\)\\s+fn\\s+vacated_iid\\(&self,\\s+table:\\s+&TableRef,\\s+id:\\s+&EntityId\\)\\s+->\\s+Option<Iid>\\s+\\{\\s+self\\.placed\\.borrow\\(\\)\\.get\\(&\\(table\\.clone\\(\\),\\s+id\\.clone\\(\\)\\)\\)\\.and_then\\(\\|row\\|\\s+row\\.vacated\\)\\s+\\}"
       }
     },
     {
@@ -100,6 +103,31 @@
         "a DeletePlaced is routed to the place of its row's iid at its locality value": "Op::DeletePlaced\\s+\\{\\s+table,\\s+rows,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+iids\\s+=\\s+rows_of\\(table\\);\\s+if\\s+!iids\\.class\\(\\)\\.is_home\\(\\)\\s+\\{\\s+places\\.extend\\(rows\\.iter\\(\\)\\.filter_map\\(\\|row\\|\\s+iids\\.of\\(&row\\.id,\\s+Some\\(&row\\.locality\\)\\)\\)\\.map\\(\\|iid\\|\\s+prefix_of\\(&iid\\)\\)\\);",
         "a placed delete is row work, not home's alone": "pub\\(super\\)\\s+fn\\s+home_only\\(request:\\s+&Transact\\)\\s+->\\s+bool\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\)\\.any\\(\\|op\\|\\s+\\{\\s+!matches!\\(op,\\s+Op::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|",
         "a placed delete never gates a grant": "fn\\s+may_gate\\(request:\\s+&Transact\\)\\s+->\\s+bool\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\)\\.any\\(\\|op\\|\\s+!matches!\\(op,\\s+Op::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Op::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/resolve/src/resolver/mutation_encoding.rs"
+      ],
+      "require": {
+        "a column-placed table's put stages its moves' deletes before its puts": "if\\s+rows\\.locality_column\\(\\)\\.is_some\\(\\)\\s+\\{\\s+stage_moves\\(buffer,\\s+table,\\s+page\\.batch\\(\\)\\)\\?;\\s+\\}\\s+stage_put_with_iids\\(buffer,\\s+table,\\s+&page,\\s+memory\\)",
+        "a row keyed at an iid other than the one it was read at is deleted there over its put's valid interval": "fn\\s+stage_moves\\([^)]*\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+Ok\\(index\\)\\s+=\\s+batch\\.schema_ref\\(\\)\\.index_of\\(rtdb_sql::PREVIOUS_IID\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};[\\s\\S]*?let\\s+iid\\s+=\\s+previous\\.iid\\(row\\)\\?;\\s+if\\s+iid\\s+==\\s+iids\\.iid\\(row\\)\\?\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+valid_time\\s+=\\s+interval\\(from\\.time\\(row,\\s+system_from\\)\\?,\\s+to\\.time\\(row,\\s+Timestamp::MAX\\)\\?\\)\\?;\\s+buffer\\.append_to\\(table,\\s+StoredEvent\\s+\\{[^}]*?\\biid,\\s+system_from,\\s+valid_time,\\s+operation:\\s+StoredOperation::Delete,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs"
+      ],
+      "require": {
+        "an update that may move a column-placed row takes the row-by-row path": "if\\s+self\\.writes\\.row_iids\\(table\\)\\.locality_column\\(\\)\\.is_some\\(\\)\\s+&&\\s+input\\.schema\\(\\)\\.fields\\(\\)\\.iter\\(\\)\\.any\\(\\|field\\|\\s+field\\.name\\s+==\\s+rtdb_sql::PREVIOUS_IID\\)\\s+\\{\\s+return\\s+Ok\\(ArgumentTable::Unsupported\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/sql/src/mutation.rs"
+      ],
+      "require": {
+        "an update's put keeps the iid each row was read at": "Mutation::Put\\s+\\{\\s+table,\\s+input:\\s+canonical_put_from\\(updated,\\s+true\\)\\?\\s+\\}[\\s\\S]*?fn\\s+canonical_put\\(input:\\s+Arc<Relation>\\)\\s+->\\s+Result<Arc<Relation>>\\s+\\{\\s+canonical_put_from\\(input,\\s+false\\)\\s+\\}[\\s\\S]*?if\\s+let\\s+Some\\(iid\\)\\s+=\\s+find\\(\\\"_iid\\\"\\)\\.filter\\(\\|_\\|\\s+previous\\)\\s+\\{\\s+columns\\.push\\(\\(PREVIOUS_IID,\\s+iid\\)\\);\\s+\\}"
       }
     }
   ]

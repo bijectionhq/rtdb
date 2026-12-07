@@ -1330,6 +1330,40 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_placed_row_moves_as_a_delete_and_a_put(self):
+        # RTDB.Writer.PlacedMove laws and Controls.
+        shell = "placed-row-keys"
+        keyed = "note_keyed leaves the row keyed at the iid it accepts"
+        moves = "a row keyed at an iid other than the one it was read at is deleted there over its put's valid interval"
+        for law, original, replacement in (
+            (keyed, "if write == PlacedWrite::Put && row.deleted && row.vacated.is_none() {",
+             "if write == PlacedWrite::Put && row.vacated.is_none() {"),
+            (keyed, "if write == PlacedWrite::Put && row.deleted && row.vacated.is_none() {",
+             "if write == PlacedWrite::Put && row.deleted {"),
+            ("a put keys its row as a put, every other write as neither put nor delete",
+             "let write = if cells.is_some() { PlacedWrite::Put } else { PlacedWrite::Other };",
+             "let write = PlacedWrite::Other;"),
+            ("vacated_iid reads the iid a moved row left", ".and_then(|row| row.vacated)", ".and(None)"),
+            ("a moved row counts as present before at the place it left",
+             "let before = vacated || in_range(&self.view.history(table, id)?);",
+             "let before = in_range(&self.view.history(table, id)?);"),
+            ("a column-placed table's put stages its moves' deletes before its puts",
+             "    if rows.locality_column().is_some() {\n        stage_moves(buffer, table, page.batch())?;\n    }\n    stage_put_with_iids(buffer, table, &page, memory)",
+             "    stage_put_with_iids(buffer, table, &page, memory)"),
+            ("a column-placed table's put stages its moves' deletes before its puts",
+             "    if rows.locality_column().is_some() {\n        stage_moves(buffer, table, page.batch())?;\n    }\n    stage_put_with_iids(buffer, table, &page, memory)",
+             "    stage_put_with_iids(buffer, table, &page, memory)?;\n    if rows.locality_column().is_some() {\n        stage_moves(buffer, table, page.batch())?;\n    }\n    Ok(())"),
+            (moves, "if iid == iids.iid(row)? { continue; }", "if iid != iids.iid(row)? { continue; }"),
+            (moves, "iid, system_from, valid_time,\n            operation: StoredOperation::Delete,",
+             "iid, system_from, valid_time: Interval::ALL,\n            operation: StoredOperation::Delete,"),
+            ("an update that may move a column-placed row takes the row-by-row path",
+             "            return Ok(ArgumentTable::Unsupported);\n        }\n\n        let memory",
+             "        }\n\n        let memory"),
+            ("an update's put keeps the iid each row was read at",
+             "canonical_put_from(updated, true)?", "canonical_put_from(updated, false)?"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_frame_payload_opens_only_at_its_version_line_address(self):
         shell = "frame-address"
         for law, original, replacement in (
