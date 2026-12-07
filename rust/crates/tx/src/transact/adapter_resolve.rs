@@ -269,7 +269,6 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     {
         return Err(adapter_shape());
     }
-    view.settlement.require_ready()?;
     let predecessor = ViewPredecessor::read(view, request.key.clone(), submit, stored, receipt_retention)?;
     let resolved = SubmitJudge::judge_at(&predecessor, *principal, submit, now, |previous| match time {
         Some(Ok(granted)) => Ok(granted),
@@ -314,7 +313,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     Ok(Decision::Append {
         position,
         tx: ResolvedTransact {
-            fingerprint: *batch.fingerprint(), receipt, effects, before: None, receipt_namespace: None, admitted_at: now, commit_ts,
+            fingerprint: *batch.fingerprint(), receipt, effects, receipt_namespace: None, admitted_at: now, commit_ts,
             request: Some(canonical_request),
             adapter_frame: Some(frame), receipt_elsewhere: false,
         },
@@ -369,7 +368,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         || frame.predecessor().time != (head.basis.position() > 0).then_some(head.system_time)
         || applied.cut.through.0 != receipt.basis.position() || applied.time != Some(receipt.system_time)
         || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
-        || tx.before.is_some() || tx.receipt_namespace.is_some()
+        || tx.receipt_namespace.is_some()
         || receipt.erasure.is_some()
     {
         return Err(invalid_record());
@@ -483,7 +482,7 @@ mod tests {
                 key: request.key.clone(), basis: Basis::new(DATABASE, 1), system_time: batch.time(), outcome: Outcome::Then,
                 replayed: false, erasure: None, adapter: Some(evidence), not_after: None,
             },
-            effects: vec![put_effect(b"k")], before: None, receipt_namespace: None, admitted_at: Timestamp(120), commit_ts: batch.time(),
+            effects: vec![put_effect(b"k")], receipt_namespace: None, admitted_at: Timestamp(120), commit_ts: batch.time(),
             request: Some(request.canonical_request().unwrap()),
             adapter_frame: Some(frame), receipt_elsewhere: false,
         }

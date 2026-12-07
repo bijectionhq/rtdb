@@ -32,7 +32,6 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     if tx.receipt_namespace.is_some()
         || tx.receipt.key != admitted.key
         || tx.fingerprint != admitted.fingerprint
-        || tx.before.is_some()
         || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time
     {
@@ -71,7 +70,6 @@ pub(crate) fn decide_erasure(
     if let Some(receipt) = retry_receipt(view, request, pending_erasure)? {
         return Ok(Decision::Answer(receipt));
     }
-    view.settlement.require_ready()?;
     let position = frame.position.0;
     if position <= view.cut.basis.position() {
         return Err(Anomaly::fault("rtdb/transaction-order", "The append must follow the applied prefix"));
@@ -141,7 +139,6 @@ pub(crate) fn decide_erasure(
         fingerprint,
         receipt,
         effects,
-        before: None,
         receipt_namespace: None,
         admitted_at: now,
         commit_ts,

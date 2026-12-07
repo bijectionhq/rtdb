@@ -25,7 +25,6 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     if tx.receipt_namespace != source_namespace
         || tx.receipt.key != admitted.key
         || tx.fingerprint != admitted.fingerprint
-        || tx.before.is_some()
         || tx.receipt.erasure.is_some()
         || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time
@@ -45,7 +44,6 @@ pub(crate) fn decide_source(
     if let Some(receipt) = retry_receipt(view, retry)? {
         return Ok(Decision::Answer(receipt));
     }
-    view.settlement.require_ready()?;
     let position = frame.position.0;
     let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
     let commit_ts = frame.commit_ts.ok_or_else(invalid_record)?;
@@ -80,7 +78,6 @@ pub(crate) fn decide_source(
         fingerprint: retry.fingerprint,
         receipt,
         effects,
-        before: None,
         receipt_namespace: retry.key.namespace,
         admitted_at: now,
         commit_ts,

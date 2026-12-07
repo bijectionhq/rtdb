@@ -74,7 +74,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "a root cut waits for the acknowledged fold with no queued or timed work": "Ok\\(writer\\.acknowledged\\s+==\\s+state\\.head\\s+\\&\\&\\s+writer\\.pipeline\\.in_flight\\(\\)\\s+==\\s+0\\s+\\&\\&\\s+state\\.transactions\\.recover_pending\\(\\)\\.is_none\\(\\)\\)"
+        "a root cut waits for the acknowledged fold with no queued work": "Ok\\(writer\\.acknowledged\\s+==\\s+state\\.head\\s+\\&\\&\\s+writer\\.pipeline\\.in_flight\\(\\)\\s+==\\s+0\\)"
       }
     },
     {

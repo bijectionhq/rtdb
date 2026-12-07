@@ -132,7 +132,7 @@ fn lookup<T>(set: &rtdb_fold_persisted::persisted::ReadSet, head: &HeadState, re
 pub(crate) fn lookup_view<T>(
     set: &ReadSet, head: &HeadState, read: impl FnOnce(&super::state::View<'_>) -> Result<T>,
 ) -> Result<Lookup<T>> {
-    lookup(set, head, |reads| read(&super::state::View { head, cut: head.cut(), reads, settlement: state::Settlement::Ready }))
+    lookup(set, head, |reads| read(&super::state::View { head, cut: head.cut(), reads }))
 }
 
 impl TransactState {
@@ -156,11 +156,6 @@ impl TransactState {
     pub fn anchored_tx_status(
         &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, anchor: Place,
     ) -> Result<Lookup<Receipt>> {
-        if self.pending.as_ref().is_some_and(|pending| {
-            pending.tx.receipt_namespace == namespace && pending.tx.receipt.key == key
-        }) {
-            return Err(pending_error());
-        }
         lookup(set, self.head(), |reads| {
             let stored = find_receipt_at(reads, anchor, key, namespace)?.ok_or_else(unknown_receipt)?;
             Ok(replay(&self.settle_erasure(stored.receipt)))

@@ -1,5 +1,5 @@
 {
-  "summary": "The transaction application returns an observed effect group only after successful application of its exact receipt and effects, and binds timed decisions to the original slot.",
+  "summary": "The transaction application returns an observed effect group only after successful application of its exact receipt and effects.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode", "silent",
@@ -7,7 +7,7 @@
     "--verify-module", "publication",
     "--verify-root"
   ],
-  "min_verified_functions": 10,
+  "min_verified_functions": 6,
   "controls": {
     "skip_the_first_effect": {
       "mutate": [{
@@ -20,7 +20,7 @@
         "function": "apply_effects",
         "category": "invariant not satisfied before loop"
       }],
-      "min_verified_functions": 9
+      "min_verified_functions": 5
     },
     "reverse_the_effect_order": {
       "mutate": [{
@@ -37,7 +37,7 @@
         "function": "apply_effects",
         "category": "invariant not satisfied at end of loop body"
       }],
-      "min_verified_functions": 9
+      "min_verified_functions": 5
     },
     "capture_a_different_effect_group": {
       "mutate": [{
@@ -54,7 +54,7 @@
         "function": "publish",
         "category": "assertion failed"
       }],
-      "min_verified_functions": 9
+      "min_verified_functions": 5
     },
     "apply_a_different_effect_group": {
       "mutate": [{
@@ -71,59 +71,7 @@
         "function": "publish",
         "category": "assertion failed"
       }],
-      "min_verified_functions": 9
-    },
-    "time_receipt_at_the_original_slot": {
-      "mutate": [{
-        "file": "rust/crates/tx/src/transact/publication.rs",
-        "find": "original.checked_add(1)",
-        "replace": "original.checked_add(0)"
-      }],
-      "expect": [{
-        "file": "rust/crates/tx/src/transact/publication.rs",
-        "function": "receipt_position",
-        "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 9
-    },
-    "settle_another_pending_source": {
-      "mutate": [{
-        "file": "rust/crates/tx/src/transact/publication.rs",
-        "find": "    pending == source && position == receipt_position && matches!",
-        "replace": "    position == receipt_position && matches!"
-      }],
-      "expect": [{
-        "file": "rust/crates/tx/src/transact/publication.rs",
-        "function": "settles",
-        "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 9
-    },
-    "settle_at_the_cutoff": {
-      "mutate": [{
-        "file": "rust/crates/tx/src/transact/publication.rs",
-        "find": "matches!(cutoff, Some(upper) if system_time < upper)",
-        "replace": "matches!(cutoff, Some(upper) if system_time <= upper)"
-      }],
-      "expect": [{
-        "file": "rust/crates/tx/src/transact/publication.rs",
-        "function": "settles",
-        "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 9
-    },
-    "refuse_another_pending_source": {
-      "mutate": [{
-        "file": "rust/crates/tx/src/transact/publication.rs",
-        "find": "    pending == source && source < position\n}",
-        "replace": "    source < position\n}"
-      }],
-      "expect": [{
-        "file": "rust/crates/tx/src/transact/publication.rs",
-        "function": "refuses",
-        "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 9
+      "min_verified_functions": 5
     }
   }
 }

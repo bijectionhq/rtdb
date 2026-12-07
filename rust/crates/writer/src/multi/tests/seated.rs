@@ -208,7 +208,7 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &MultiDatabase, m
     let mut entry = rtdb_log::segment_log::Entry {
         epoch: WriterEpoch(writer.seat_status().head_version().unwrap().0), record: Record::HistoryWindow { micros }, witnessed: Vec::new(), fork: None, sections: Default::default(), coordinates: Default::default(),
     };
-    log.accept_on_minority(segment.id, writer.db_log.encode(at, writer.state().stream, &mut entry, None).await.unwrap().record);
+    log.accept_on_minority(segment.id, writer.db_log.encode(at, writer.state().stream, &mut entry).await.unwrap().record);
 }
 
 #[tokio::test]

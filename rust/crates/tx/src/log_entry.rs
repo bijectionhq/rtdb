@@ -32,19 +32,18 @@ pub enum OpenedBody {
 /// A database log read and written in the writer's records.
 #[async_trait::async_trait]
 pub trait RecordLog {
-    /// `settled` is what a `Settle` takes hold of: the timed transaction's effects, which the record doesn't name.
     /// The entry takes the witnesses the log folds into it.
     /// A `RootPublish` carries none: its root was cut from the fold metadata before it, which replay checks it against
     /// after folding the entry's witness, so the next entry carries the witness instead.
     /// `stream` is the writer's map, which places the frame at `lsn` on the version line (SHARD-v1 §11 F2).
     async fn encode(
-        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
+        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame>;
 
     /// As [`Self::encode`], at the `coordinates` the appender places the frame at: on home's multiplexed log in stage 1,
     /// another shard's stream or a version no aligned map names (SHARD-v1 §0, §11 F2).
     async fn encode_placed(
-        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame>;
 
     /// Seals the first frame and its lineage sections under the signed birth.
@@ -62,13 +61,13 @@ pub trait RecordLog {
 #[async_trait::async_trait]
 impl RecordLog for SegmentLog {
     async fn encode(
-        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
+        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
-        self.encode_placed(lsn, stream.require_aligned()?, entry, settled).await
+        self.encode_placed(lsn, stream.require_aligned()?, entry).await
     }
 
     async fn encode_placed(
-        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
         coordinates.version(lsn)?;
         let (payload, folds_witness, masks, header) = if !entry.sections.is_empty() {
@@ -77,7 +76,7 @@ impl RecordLog for SegmentLog {
             }
             (entry.sections.encode()?, true, false, HeaderInput::Continuing(ContinuingTime::Untimed))
         } else {
-            let masks = masking(&entry.record, settled)?;
+            let masks = masking(&entry.record)?;
             let folds_witness = !matches!(entry.record, Record::RootPublish(_));
             let header = match restored_control_fields(lsn.0, &entry.record) {
                 Some(restore) => HeaderInput::Restored(restore),
@@ -149,15 +148,10 @@ impl RecordLog for SegmentLog {
 
 fn frame_time(record: &Record) -> Result<ContinuingTime> {
     match record {
-        Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
-            TransactionRecord::Tx(tx) => {
-                let time = tx.receipt().system_time;
-                Ok(if tx.needs_terminal() { ContinuingTime::Pending(time) } else { ContinuingTime::Committed(time) })
-            }
-            _ => Ok(ContinuingTime::Untimed),
-        },
-        // The header names the original by its version; a reader of the log alone maps it through the frame's offset.
-        Record::Settle { tx } | Record::Refuse { tx } => Ok(ContinuingTime::Terminal(*tx)),
+        Record::Tx { payload, .. } => {
+            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
+            Ok(ContinuingTime::Committed(tx.receipt().system_time))
+        }
         _ => Ok(ContinuingTime::Untimed),
     }
 }
@@ -272,17 +266,12 @@ impl AppliedLogHead<'_> {
 /// transfers (CONTRACT §5a). A reader may serve such a cut from a head behind the log only
 /// while no masking record lies between that head and the log's.
 /// A floor raise is not masking: it leaves the versions at a cut as they were, and only makes the cut refusable.
-/// A `Settle` is classified by `settled`, the effects it takes hold of, which only its writer knows.
-pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<bool> {
-    let settles = || settled.map(|effects| effects.iter().any(effect_masks)).ok_or_else(unclassified_settle);
+pub(crate) fn masking(record: &Record) -> Result<bool> {
     Ok(match record {
-        Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
-            TransactionRecord::Tx(tx) => tx.effects().iter().any(effect_masks),
-            TransactionRecord::Settle { .. } => settles()?,
-            TransactionRecord::Refuse { .. } => false,
-        },
-        Record::Settle { .. } => settles()?,
-        Record::Refuse { .. } => false,
+        Record::Tx { payload, .. } => {
+            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
+            tx.effects().iter().any(effect_masks)
+        }
         // The erase it arms masked when it committed.
         Record::EraseRecorded { .. } => false,
         // A page a cut below it read may no longer open, the inherited erase's included, which this log never carried.
@@ -308,10 +297,10 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         // The cross-shard protocol (SHARD-v1 §6): a slot, the coordinator's settle and a void fold no row; an apply masks
         // as the share it folds does.
         Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => false,
-        Record::Shard(ShardRecord::Apply { share, .. }) => match share_transaction(share)? {
-            TransactionRecord::Tx(tx) => tx.effects().iter().any(effect_masks),
-            TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => false,
-        },
+        Record::Shard(ShardRecord::Apply { share, .. }) => {
+            let TransactionRecord::Tx(tx) = share_transaction(share)?;
+            tx.effects().iter().any(effect_masks)
+        }
     })
 }
 
@@ -336,12 +325,8 @@ pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record
 
 /// The transaction a participant's share folds (SHARD-v1 §6): the resolved transaction an `Apply` carries, encoded.
 pub fn share_transaction(share: &[u8]) -> Result<TransactionRecord> {
-    match TransactionRecord::decode(share)? {
-        record @ TransactionRecord::Tx(_) => Ok(record),
-        TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => {
-            Err(Anomaly::incorrect(SHARD_SHARE_INVALID, "A cross-shard share is one resolved transaction"))
-        }
-    }
+    TransactionRecord::decode(share)
+        .map_err(|_| Anomaly::incorrect(SHARD_SHARE_INVALID, "A cross-shard share is one resolved transaction"))
 }
 
 /// The transaction shard `own` folds from a cross-shard share (SHARD-v1 §6.3 step 6), its placement read from `head`:
@@ -351,18 +336,10 @@ pub fn share_transaction(share: &[u8]) -> Result<TransactionRecord> {
 pub fn share_for(
     share: &[u8], head: &rtdb_fold_persisted::head::HeadState, own: rtdb_format::log_record::shard::ShardId,
 ) -> Result<TransactionRecord> {
-    match share_transaction(share)? {
-        TransactionRecord::Tx(tx) => {
-            let placement = head.meta.shard_placement();
-            let elsewhere = placement.owner(tx.anchor()).shard != own;
-            Ok(TransactionRecord::Tx(tx.with_receipt_elsewhere(elsewhere)))
-        }
-        record => Ok(record),
-    }
-}
-
-fn unclassified_settle() -> Anomaly {
-    Anomaly::fault("rtdb/log-settle-unclassified", "A Settle is appended without the effects it settles")
+    let TransactionRecord::Tx(tx) = share_transaction(share)?;
+    let placement = head.meta.shard_placement();
+    let elsewhere = placement.owner(tx.anchor()).shard != own;
+    Ok(TransactionRecord::Tx(tx.with_receipt_elsewhere(elsewhere)))
 }
 
 fn effect_masks(effect: &Effect) -> bool {
@@ -395,44 +372,43 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
 /// Whether `record` commits more than an erase: a transaction with any other effect, a history window or a restore.
 pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
     Ok(match record {
-        Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
-            TransactionRecord::Tx(tx) => tx.writes_beyond_erasure(),
-            TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => false,
-        },
+        Record::Tx { payload, .. } => {
+            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
+            tx.writes_beyond_erasure()
+        }
         Record::HistoryWindow { .. } | Record::Restored { .. } => true,
         Record::CensusRegister { .. } => true,
         Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
-        | Record::Settle { .. } | Record::Refuse { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
+        | Record::Fork { .. } | Record::ForkReleased { .. }
         | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
         | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::LineageMask { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => true,
         Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => false,
-        Record::Shard(ShardRecord::Apply { share, .. }) => match share_transaction(share)? {
-            TransactionRecord::Tx(tx) => tx.writes_beyond_erasure(),
-            TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => false,
-        },
+        Record::Shard(ShardRecord::Apply { share, .. }) => {
+            let TransactionRecord::Tx(tx) = share_transaction(share)?;
+            tx.writes_beyond_erasure()
+        }
     })
 }
 
 /// Whether `record`, appended by home, is a global record of the visible class (SHARD-v1 V6), which no grant to another
 /// shard may pass until it commits: a definition or a table's placement class, a custody revocation, a `Place` or a
 /// `Stream`, a `Restored`, an erase-ledger record, or any masking record. Retention records (pins, holds, the window)
-/// are global but never gate a grant. A `Settle` is classified by `settled`, as [`masking`] classifies it.
-pub fn gates_shard_grants(record: &Record, settled: Option<&[Effect]>) -> Result<bool> {
+/// are global but never gate a grant.
+pub fn gates_shard_grants(record: &Record) -> Result<bool> {
     Ok(match record {
-        Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
-            TransactionRecord::Tx(tx) => tx.effects().iter().any(|effect| {
+        Record::Tx { payload, .. } => {
+            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
+            tx.effects().iter().any(|effect| {
                 effect_masks(effect) || matches!(effect, Effect::Place { .. } | Effect::Meta(FoldMetaEffect::Define { .. }))
-            }),
-            TransactionRecord::Settle { .. } => masking(record, settled)?,
-            TransactionRecord::Refuse { .. } => false,
-        },
+            })
+        }
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
         Record::Shard(_) => false,
         Record::Restored { .. } | Record::CensusRegister { .. } | Record::EraseRecorded { .. } | Record::LineageMask { .. } => true,
-        record => masking(record, settled)?,
+        record => masking(record)?,
     })
 }
 
@@ -530,12 +506,6 @@ mod tests {
     }
 
     #[test]
-    fn a_terminal_header_names_its_original_by_version() {
-        let time = frame_time(&Record::Settle { tx: Version(14) }).unwrap();
-        assert_eq!(time, ContinuingTime::Terminal(Version(14)));
-    }
-
-    #[test]
     fn erases_and_custody_revocations_mask_older_cuts_and_row_writes_and_floor_raises_do_not() {
         use rtdb_value::{id::{EntityId, TableRef}, time::Interval};
         let table = TableRef::new("public", "notes");
@@ -549,42 +519,27 @@ mod tests {
         assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })));
         assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::SetHistoryWindow { micros: 5 })));
 
-        for record in [Record::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }, Record::Refuse { tx: Version(1) },
+        for record in [Record::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] },
             Record::EraseRecorded { at: Version(3), ledger_at: 3, masked_through: 3 },
             Record::Removed { names: Vec::new() }, root_publish(), Record::HistoryWindow { micros: 5 }]
         {
-            assert!(!masking(&record, None).unwrap(), "{record:?}");
+            assert!(!masking(&record).unwrap(), "{record:?}");
         }
-        assert!(masking(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }, None).unwrap(), "a puncture is masking");
+        assert!(masking(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }).unwrap(), "a puncture is masking");
         let lineage_mask = Record::LineageMask {
             erases: vec![([1; 16], 4)], revocations: vec![([2; 16], 7)],
             census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
         };
-        assert!(masking(&lineage_mask, None).unwrap(), "a lineage mask is masking");
+        assert!(masking(&lineage_mask).unwrap(), "a lineage mask is masking");
         assert!(!commits_beyond_erasure(&lineage_mask).unwrap(), "a lineage mask is admitted on a suspended child as an erase effect");
-        assert!(gates_shard_grants(&lineage_mask, None).unwrap(), "a lineage mask is a visible-class global record");
-    }
-
-    #[test]
-    fn a_settle_masks_iff_the_effects_it_settles_erase() {
-        use rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, value::Value};
-        let table = TableRef::new("public", "notes");
-        let put = Effect::Put { table: table.clone(), valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::I64(1))]) };
-        let erase = Effect::Erase { table, id: EntityId::Integer(1) };
-        let settle = Record::Settle { tx: Version(1) };
-
-        assert!(!masking(&settle, Some(&[put.clone(), put.clone()][..])).unwrap());
-        assert!(masking(&settle, Some(&[put, erase][..])).unwrap());
-        assert!(masking(&settle, Some(&[Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })][..])).unwrap());
-        assert_eq!(masking(&settle, None).unwrap_err().code, "rtdb/log-settle-unclassified");
-        assert!(!masking(&Record::Refuse { tx: Version(1) }, None).unwrap());
+        assert!(gates_shard_grants(&lineage_mask).unwrap(), "a lineage mask is a visible-class global record");
     }
 
     #[test]
     fn a_place_is_classified_unmasking_and_committing_beyond_erasure() {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1 });
-        assert!(!masking(&place, None).unwrap());
+        assert!(!masking(&place).unwrap());
         assert!(commits_beyond_erasure(&place).unwrap());
     }
 
@@ -592,29 +547,25 @@ mod tests {
     fn an_adopted_tail_is_classified_unmasking_committing_beyond_erasure_and_gating_no_grant() {
         use rtdb_format::log_record::shard::{AdoptedTail, ShardId};
         let adopted = Record::Shard(ShardRecord::Adopted { place: 4, from: ShardId(1), root: None, tail: AdoptedTail::Reference { first: 2, last: 3 } });
-        assert!(!masking(&adopted, None).unwrap());
+        assert!(!masking(&adopted).unwrap());
         assert!(commits_beyond_erasure(&adopted).unwrap());
-        assert!(!gates_shard_grants(&adopted, None).unwrap());
+        assert!(!gates_shard_grants(&adopted).unwrap());
     }
 
     #[test]
     fn only_the_visible_class_of_global_records_gates_a_shard_grant() {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0 });
-        assert!(gates_shard_grants(&place, None).unwrap());
+        assert!(gates_shard_grants(&place).unwrap());
         assert!(gates_shard_grants(&Record::Restored {
             cap: 4, position: Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
             previous_marker: None,
             census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
-        }, None).unwrap());
-        assert!(gates_shard_grants(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }, None).unwrap());
+        }).unwrap());
+        assert!(gates_shard_grants(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }).unwrap());
         for retention in [Record::HistoryWindow { micros: 1 }, Record::Beacon, Record::Shard(ShardRecord::VersionLease { through_version: 9, through_micros: 1 }), Record::Shard(ShardRecord::Void { slot: 2 })] {
-            assert!(!gates_shard_grants(&retention, None).unwrap(), "{retention:?}");
+            assert!(!gates_shard_grants(&retention).unwrap(), "{retention:?}");
         }
-        let revoke = Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] });
-        let settle = Record::Settle { tx: Version(1) };
-        assert!(gates_shard_grants(&settle, Some(&[revoke][..])).unwrap());
-        assert!(!gates_shard_grants(&Record::Refuse { tx: Version(1) }, None).unwrap());
     }
 
     #[test]
@@ -624,14 +575,14 @@ mod tests {
         let settle = ShardRecord::Settle { slot: 7, transaction: [1; 32], outcome: ShardOutcome::Refused, shares: Vec::new() };
         for record in [slot, settle, ShardRecord::Void { slot: 7 }] {
             let record = Record::Shard(record);
-            assert!(!masking(&record, None).unwrap(), "{record:?}");
+            assert!(!masking(&record).unwrap(), "{record:?}");
             assert!(!commits_beyond_erasure(&record).unwrap(), "{record:?}");
-            assert!(!gates_shard_grants(&record, None).unwrap(), "{record:?}");
+            assert!(!gates_shard_grants(&record).unwrap(), "{record:?}");
         }
-        let terminal = TransactionRecord::Settle { tx: 3 }.encode().unwrap().to_vec();
-        assert_eq!(share_transaction(&terminal).unwrap_err().code, SHARD_SHARE_INVALID);
-        let apply = Record::Shard(ShardRecord::Apply { slot: 7, share: terminal });
-        assert_eq!(masking(&apply, None).unwrap_err().code, SHARD_SHARE_INVALID, "a share is one resolved transaction");
+        let invalid_share = b"not-a-resolved-tx".to_vec();
+        assert_eq!(share_transaction(&invalid_share).unwrap_err().code, SHARD_SHARE_INVALID);
+        let apply = Record::Shard(ShardRecord::Apply { slot: 7, share: invalid_share });
+        assert_eq!(masking(&apply).unwrap_err().code, SHARD_SHARE_INVALID, "a share is one resolved transaction");
         assert_eq!(commits_beyond_erasure(&apply).unwrap_err().code, SHARD_SHARE_INVALID);
     }
 
@@ -644,18 +595,18 @@ mod tests {
             ShardRecord::VersionLease { through_version: 9, through_micros: 1 },
         ] {
             let record = Record::Shard(record);
-            assert!(!masking(&record, None).unwrap(), "{record:?}");
+            assert!(!masking(&record).unwrap(), "{record:?}");
             assert!(commits_beyond_erasure(&record).unwrap(), "{record:?}");
         }
         let stream = Record::Shard(ShardRecord::Stream { shard: ShardId(1), database });
-        assert!(gates_shard_grants(&stream, None).unwrap(), "a stream's move is placement, of the visible class (V6)");
+        assert!(gates_shard_grants(&stream).unwrap(), "a stream's move is placement, of the visible class (V6)");
     }
 
     #[test]
     fn a_tail_of_flushes_and_a_history_window_narrowing_leaves_an_older_committed_head_serving_and_an_applied_notice_does_not() {
         let committed = 10;
         let last_masking = |tail: &[Record]| (committed + 1..).zip(tail)
-            .filter(|(_, record)| masking(record, None).unwrap())
+            .filter(|(_, record)| masking(record).unwrap())
             .map(|(at, _)| at)
             .last()
             .unwrap_or(committed - 1);

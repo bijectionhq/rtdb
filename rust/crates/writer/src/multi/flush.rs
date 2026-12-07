@@ -912,8 +912,7 @@ impl FlushRead<'_> {
         let state = self.database.state();
         let writer = self.database.write_state.writer.as_ref().filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch).ok_or_else(no_writer)?;
         if state.transactions.pending_erasure().is_some() { return Ok(false); }
-        Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0
-            && state.transactions.recover_pending().is_none())
+        Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0)
     }
 
     /// Registers the newest published root and every root a fork child pins with the domain's collector, and `extra`

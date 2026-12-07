@@ -3,7 +3,7 @@
 #[path = "../../../rust/crates/tx/src/transact/publication.rs"]
 mod publication;
 
-use publication::{applied_prefix, apply_effects, publish, receipt_position, refuses, settles};
+use publication::{applied_prefix, apply_effects, publish};
 use vstd::prelude::*;
 
 verus! {
@@ -83,19 +83,6 @@ fn ordered_effects_replace_the_same_entry_in_order() {
             },
         }
     }
-}
-
-fn terminal_binds_the_original_source_and_checks_the_cutoff() {
-    let ordinary = receipt_position(7, false);
-    let reserved = receipt_position(7, true);
-    let exhausted = receipt_position(u64::MAX, true);
-    let good = settles(7, 7, 8, 8, 11, Some(12));
-    let wrong = settles(7, 6, 8, 8, 11, Some(12));
-    let at_cutoff = settles(7, 7, 8, 8, 12, Some(12));
-    let discharged = refuses(7, 7, 9);
-    let before_source = refuses(7, 7, 6);
-    assert(ordinary == Some(7) && reserved == Some(8) && exhausted.is_none());
-    assert(good && !wrong && !at_cutoff && discharged && !before_source);
 }
 
 }

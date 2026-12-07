@@ -16,7 +16,7 @@ pub(crate) enum Decision {
     Answer(Receipt),
     /// Non-terminal refusal when `witnessed_lo < not_before`: writes nothing and receipts nothing.
     NotYet { retry_after: std::time::Duration },
-    /// `cut` is where the record publishes: its own position, or the terminal slot of a timed write.
+    /// `cut` is where the record publishes: its own position.
     Append { position: u64, tx: ResolvedTransact, cut: Cut },
 }
 
@@ -81,31 +81,19 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         return Ok(Decision::NotYet { retry_after });
     }
 
-    view.settlement.require_ready()?;
     let head = view.cut;
     let validation = request.ops.is_empty() && request.otherwise.is_empty();
-    let before = if validation {
+    if validation {
         if !features.contains(&LINEARIZABLE) { return Err(feature_required(LINEARIZABLE)); }
-        None
-    } else {
-        if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {
-            return Err(feature_required(TIMED_TRANSACT));
-        }
-        None
-    };
+    } else if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {
+        return Err(feature_required(TIMED_TRANSACT));
+    }
     let cut = if validation {
         head
     } else {
         if position <= head.basis.position() {
             return Err(Anomaly::fault("rtdb/transaction-order", "The append must follow the applied prefix"));
         }
-        let receipt_position = if before.is_some() {
-            position.checked_add(1).ok_or_else(|| {
-                Anomaly::fault("rtdb/transaction-order", "The proposed transaction has no terminal position")
-            })?
-        } else {
-            position
-        };
         // The grant assigned the time against the database-wide predecessor and this floor (SHARD-v1 §5).
         let system_time = match time {
             Some(granted) => granted,
@@ -115,7 +103,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
                 crate::system_time::TimeReq::Observed(now.0),
             ).map(Timestamp),
         }.map_err(crate::system_time::time_refusal)?;
-        Cut { basis: Basis::new(head.basis.database_id(), receipt_position), system_time }
+        Cut { basis: Basis::new(head.basis.database_id(), position), system_time }
     };
     let decision_time = now.max(cut.system_time);
     let scope = authority.map(|authority| authority.labels);
@@ -145,7 +133,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     }
     let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let tx = ResolvedTransact {
-        fingerprint, receipt, effects, before, receipt_namespace, admitted_at: now, commit_ts,
+        fingerprint, receipt, effects, receipt_namespace, admitted_at: now, commit_ts,
         request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false,
     };
     Ok(Decision::Append { position, tx, cut })

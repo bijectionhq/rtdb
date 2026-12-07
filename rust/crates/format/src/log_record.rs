@@ -58,14 +58,6 @@ pub enum Record {
     Unpin {
         id: Uuid,
     },
-    /// Settles the timed transaction at version `tx`, a record of this stream.
-    Settle {
-        tx: Version,
-    },
-    /// Refuses the timed transaction at version `tx`, a record of this stream.
-    Refuse {
-        tx: Version,
-    },
     /// A sharing fork: the database id `child` starts from this database id's catalog root published at `at`, whose top
     /// page digest is `root`. `at` is the log position the root covers, its object name (engine audit A10).
     Fork {
@@ -189,8 +181,7 @@ impl Record {
             // Rows, their catalog, their stores' purges and their writer's own terminals and beacons belong to the
             // stream that owns the rows.
             Self::Tx { .. } | Self::Publish(_) | Self::RootPublish(_) | Self::Removed { .. } | Self::FlushCut { .. }
-            | Self::SketchesDropped { .. } | Self::Settle { .. } | Self::Refuse { .. }
-            | Self::Beacon => RecordScope::Stream,
+            | Self::SketchesDropped { .. } | Self::Beacon => RecordScope::Stream,
             // Retention (object pins, history pins, the window), the lineage, the format floor, restores, the erase
             // ledger and masking are database-wide.
             Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }

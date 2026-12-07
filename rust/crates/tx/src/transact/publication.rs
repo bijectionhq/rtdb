@@ -107,34 +107,3 @@ pub(super) fn apply_effects<State, Effect, Error>(
         }
     }
 }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if timed {
-        if original < u64::MAX { Some((original as int + 1) as u64) } else { None }
-    } else {
-        Some(original)
-    },
-))]
-pub(super) fn receipt_position(original: u64, timed: bool) -> Option<u64> {
-    if timed { original.checked_add(1) } else { Some(original) }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (pending == source && position == receipt_position
-        && (cutoff matches Some(upper) && system_time < upper)),
-))]
-pub(super) fn settles(
-    pending: u64,
-    source: u64,
-    position: u64,
-    receipt_position: u64,
-    system_time: i64,
-    cutoff: Option<i64>,
-) -> bool {
-    pending == source && position == receipt_position && matches!(cutoff, Some(upper) if system_time < upper)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (pending == source && source < position)))]
-pub(super) fn refuses(pending: u64, source: u64, position: u64) -> bool {
-    pending == source && source < position
-}

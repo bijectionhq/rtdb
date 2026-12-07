@@ -429,7 +429,6 @@ impl MultiDatabase {
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
     async fn start_writer(&mut self, writer_epoch: AppendAuthority, first: Option<rtdb_tx::log_entry::GenesisAppend>, birth_at: Option<Lsn>) -> Result<()> {
-        self.writes().refuse_pending(writer_epoch).await?;
         self.writes().install_writer(writer_epoch)?;
         let started = async {
             if let Some(first) = first {
@@ -627,25 +626,6 @@ pub(super) fn fresh_nonce() -> [u8; 32] {
     nonce[..16].copy_from_slice(Uuid::new_v4().as_bytes());
     nonce[16..].copy_from_slice(Uuid::new_v4().as_bytes());
     nonce
-}
-
-fn terminal_outcome(record: &Record) -> Option<(u64, &'static str)> {
-    match record {
-        Record::Settle { tx } => Some((tx.0, "settled")),
-        Record::Refuse { tx } => Some((tx.0, "refused")),
-        _ => None,
-    }
-}
-
-fn envelope(record: TransactionRecord) -> Result<Record> {
-    Ok(match record {
-        TransactionRecord::Tx(_) => Record::Tx {
-            payload: record.encode()?.to_vec(),
-            objects: Vec::new(),
-        },
-        TransactionRecord::Settle { tx } => Record::Settle { tx: Version(tx) },
-        TransactionRecord::Refuse { tx } => Record::Refuse { tx: Version(tx) },
-    })
 }
 
 fn follower_replay_failure(error: rtdb_tx::replay::ReplayError) -> Anomaly {

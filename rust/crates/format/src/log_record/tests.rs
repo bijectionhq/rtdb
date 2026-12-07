@@ -26,8 +26,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
         },
         Record::Pin(pin.clone()),
         Record::Unpin { id: pin.id },
-        Record::Settle { tx: rtdb_value::coord::Version(1) },
-        Record::Refuse { tx: rtdb_value::coord::Version(u64::MAX) },
         Record::publish(&publication(), files()).unwrap(),
         Record::RootPublish(root_publish()),
         Record::Removed { names: vec![name(1), name(2)] },
@@ -243,12 +241,21 @@ fn a_flush_cut_carrying_a_format_88_seal_is_refused() {
 
 #[test]
 fn malformed_record_envelopes_are_refused() {
-    let mut bytes = Record::Settle { tx: rtdb_value::coord::Version(10) }.encode().unwrap();
+    let mut bytes = Record::HistoryWindow { micros: 10 }.encode().unwrap();
     for end in 1..bytes.len() {
         assert!(Record::decode(&bytes[..end]).is_err());
     }
     bytes[RECORD_HEADER.len() - 1] += 1;
     assert!(Record::decode(&bytes).is_err());
+
+    // Retired two-record timed-write tags 7 (Settle) and 8 (Refuse) are refused.
+    for retired_tag in [7u32, 8u32] {
+        let mut legacy = RECORD_HEADER.to_vec();
+        let mut payload = Vec::new();
+        prost::encoding::uint64::encode(1, &10, &mut payload);
+        prost::encoding::bytes::encode(retired_tag, &payload, &mut legacy);
+        assert!(Record::decode(&legacy).is_err());
+    }
 
     let mut unknown = RECORD_HEADER.to_vec();
     unknown.extend_from_slice(&[0xc2, 0x01, 0]);
@@ -406,8 +413,6 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::Removed { names: vec![name(1)] }, Stream),
         (Record::FlushCut { through_tx: rtdb_value::coord::Version(1), seal: [0; BATCH_SEAL_BYTES] }, Stream),
         (Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 1 }] }, Stream),
-        (Record::Settle { tx: rtdb_value::coord::Version(1) }, Stream),
-        (Record::Refuse { tx: rtdb_value::coord::Version(1) }, Stream),
         (Record::Beacon, Stream),
         (Record::Pin(Pin { id: Uuid::from_u128(1), manifest, until: None }), Global),
         (Record::Unpin { id: Uuid::from_u128(1) }, Global),

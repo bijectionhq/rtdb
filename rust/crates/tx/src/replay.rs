@@ -242,9 +242,6 @@ pub struct Committed {
     /// The version frontier of the shard root a [`FoldScope::Shard`] replay opened from: its frames at or below it are
     /// in the root already.
     shard_frontier: Option<Version>,
-    /// Home's timed originals a [`FoldScope::Shard`] replay read and whose terminals it has not: their global effects
-    /// fold at their `Settle`, and not at all on a `Refuse` (V6).
-    timed_globals: BTreeMap<Version, Record>,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
     /// The previous and the newest applied `RootPublish`: the two recovery roots (K = 2).
@@ -350,7 +347,6 @@ impl Committed {
             streams: StreamIndexes::default(),
             scope: FoldScope::Home,
             shard_frontier: None,
-            timed_globals: BTreeMap::new(),
             root,
             root_publishes,
             cut: None,
@@ -807,24 +803,8 @@ impl Committed {
                 self.transactions.fold_control(stage_2_effect(record, version)?)?;
             }
             Record::Tx { payload, .. } => {
-                if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
-                    if tx.needs_terminal() {
-                        self.timed_globals.insert(version, record.clone());
-                    } else {
-                        self.fold_global_effects(version, &tx)?;
-                    }
-                }
-            }
-            Record::Settle { tx } => {
-                if let Some(Record::Tx { payload, .. }) = self.timed_globals.remove(tx)
-                    && let TransactionRecord::Tx(original) = TransactionRecord::decode(&payload)?
-                {
-                    // Home ships a settled original at its `Settle`'s version, and a live shard folds it there.
-                    self.fold_global_effects(version, &original)?;
-                }
-            }
-            Record::Refuse { tx } => {
-                self.timed_globals.remove(tx);
+                let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
+                self.fold_global_effects(version, &tx)?;
             }
             Record::Restored { cap, position, at, root, kept, scope_change, previous_marker, .. } => {
                 let restore = Restore {
@@ -898,9 +878,7 @@ impl Committed {
             if self.rooted(held) || at.0 <= self.transactions.head().cut().basis.position() {
                 continue;
             }
-            let TransactionRecord::Tx(tx) = record else {
-                return Err(invalid("A Tx envelope must contain a resolved transaction"));
-            };
+            let TransactionRecord::Tx(tx) = record;
             let head = self.transactions.head().clone();
             let placement = head.meta.shard_placement().clone();
             let retained = tx.retaining_places(&head, |at| placement.owner(at).shard == own)?;
@@ -1178,7 +1156,7 @@ impl Committed {
                 self.transactions.fold_control(FoldMetaEffect::Witnessed { lo: Timestamp(witness.lo) })?;
             }
         }
-        if self.transactions.recover_pending().is_none() && self.witnesses.len() > 1 {
+        if self.witnesses.len() > 1 {
             let newest = self.witnesses.pop_last();
             self.witnesses.clear();
             self.witnesses.extend(newest);
@@ -1353,27 +1331,7 @@ impl Committed {
             }
             Record::Tx { payload, .. } => {
                 let record = TransactionRecord::decode(payload)?;
-                if !matches!(&record, TransactionRecord::Tx(_)) {
-                    return Err(invalid("A Tx envelope must contain a resolved transaction"));
-                }
                 if !self.rooted(frame_version) {
-                    receipt = self.transactions.apply(frame_version.0, record)?;
-                }
-            }
-            Record::Settle { tx } | Record::Refuse { tx } => {
-                if !self.rooted(frame_version) {
-                    let original = self.own_lsn(entry.coordinates.stream.ordinal(), *tx)?;
-                    let tx = tx.0;
-                    // A before-T write settles only on its own append's folded witness, the first whose `through` reaches
-                    // it, with a `hi` before T; without one, or with a later `hi`, its effect is void however the record
-                    // reads, as the writer that ordered it decided.
-                    let witnessed_in_time = |before: Timestamp| self.witnesses.range(original..).next()
-                        .is_some_and(|(_, witness)| witness.hi < before.0);
-                    let record = match &entry.record {
-                        Record::Settle { .. } if self.transactions.pending_before(tx).is_none_or(witnessed_in_time) =>
-                            TransactionRecord::Settle { tx },
-                        _ => TransactionRecord::Refuse { tx },
-                    };
                     receipt = self.transactions.apply(frame_version.0, record)?;
                 }
             }
@@ -1405,8 +1363,8 @@ impl Committed {
                     let hi = self.transactions.head().live().latest_completed_tx()
                         .filter(|hi| u64::try_from(hi.tx_id.0).ok() == Some(through_tx.0))
                         .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
-                    if self.cut.is_some() || self.transactions.recover_pending().is_some() {
-                        return Err(invalid("A flush cut begins while another is unpublished or a write is undecided"));
+                    if self.cut.is_some() {
+                        return Err(invalid("A flush cut begins while another is unpublished"));
                     }
                     let seal = logkeeper_contract::BatchSeal::decode(seal).ok_or_else(|| invalid("A flush cut's seal does not decode"))?;
                     if next(seal.last)? != lsn {

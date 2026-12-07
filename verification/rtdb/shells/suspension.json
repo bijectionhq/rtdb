@@ -107,7 +107,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the scan classifies resolved writes history windows and restores": "TransactionRecord::Tx\\(tx\\)\\s+=>\\s+tx\\.writes_beyond_erasure\\(\\),[\\s\\S]*?Record::HistoryWindow\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Record::Restored\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+true,"
+        "the scan classifies resolved writes history windows and restores": "let\\s+TransactionRecord::Tx\\(tx\\)\\s+=\\s+TransactionRecord::decode\\(payload\\)\\?;\\s+tx\\.writes_beyond_erasure\\(\\)[\\s\\S]*?Record::HistoryWindow\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Record::Restored\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+true,"
       }
     },
     {

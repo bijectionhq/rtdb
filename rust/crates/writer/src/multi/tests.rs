@@ -4232,7 +4232,6 @@ async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_a
     let grant = spec.grant_witnessed(stream, &witnessed).unwrap();
     assert_eq!(grant.version, stream.version(before_next).unwrap());
     assert_eq!(grant.frame().position, grant.version);
-    assert!(grant.frame().terminal.is_none());
 
     spec.took(stream, grant, &rtdb_tx::transact::frame::Decision::NotYet { retry_after: Duration::from_millis(10) }).unwrap();
     assert_eq!(spec.next, before_next);

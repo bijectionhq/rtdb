@@ -16,7 +16,7 @@ use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactState, TransactionRecord, TxKey, read_until};
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Transact, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactSource};
@@ -53,7 +53,7 @@ use rtdb_tx::ingest::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, MultiDatabase, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
-    envelope, erasure_pending,
+    erasure_pending,
 };
 
 const CAPACITY: usize = 64;
@@ -583,7 +583,6 @@ impl rtdb_fold_persisted::derived::DerivedPublisher for PlannedPublisher<'_> {
 struct Staged {
     work: Work,
     write: Append,
-    original_timed: bool,
 }
 
 pub(super) struct Append {
@@ -596,8 +595,6 @@ pub(super) struct Append {
     pub(super) admit_before: Option<Timestamp>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
     pub(super) _admission: Option<Admission>,
-    /// What a `Settle` takes hold of, which its record doesn't name; `None` for every other record.
-    pub(super) settled: Option<Vec<Effect>>,
 }
 
 pub(super) struct Authority {
@@ -659,7 +656,7 @@ impl Authority {
                 }
                 self.db_log.encode_genesis(write.at, self.stream, &mut write.entry, genesis).await
             } else {
-                self.db_log.encode(write.at, self.stream, &mut write.entry, write.settled.as_deref()).await
+                self.db_log.encode(write.at, self.stream, &mut write.entry).await
             }.map_err(AttemptError::Local)?;
             if let Some(opening) = frame.restore_opening {
                 restore_opening = Some(opening);
@@ -680,7 +677,7 @@ impl Authority {
             match &writes[0].entry.record {
                 Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::FlushCut { .. }
                 | Record::SketchesDropped { .. } => LogAppend::Flush,
-                Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
+                Record::Unpin { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
                 | Record::EraseRecorded { .. } | Record::LineageMask { .. }
                     => LogAppend::Settlement,
                 _ => LogAppend::Control,
@@ -725,20 +722,18 @@ fn census_fence_advanced() -> Anomaly {
 
 pub(super) fn record_min_commit_ts(record: &Record) -> Option<Timestamp> {
     match record {
-        Record::Tx { payload, .. } => match TransactionRecord::decode(payload).ok()? {
-            TransactionRecord::Tx(tx) => Some(tx.commit_ts()),
-            _ => None,
-        },
+        Record::Tx { payload, .. } => {
+            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()?;
+            Some(tx.commit_ts())
+        }
         Record::Shard(rtdb_format::log_record::shard::ShardRecord::Apply { share, .. }) => {
-            match rtdb_tx::log_entry::share_transaction(share).ok()? {
-                TransactionRecord::Tx(tx) => Some(tx.commit_ts()),
-                _ => None,
-            }
+            let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share).ok()?;
+            Some(tx.commit_ts())
         }
         Record::Shard(rtdb_format::log_record::shard::ShardRecord::Settle { shares, .. }) => {
-            shares.iter().filter_map(|share| match rtdb_tx::log_entry::share_transaction(&share.payload).ok()? {
-                TransactionRecord::Tx(tx) => Some(tx.commit_ts()),
-                _ => None,
+            shares.iter().filter_map(|share| {
+                let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(&share.payload).ok()?;
+                Some(tx.commit_ts())
             }).min()
         }
         _ => None,
@@ -1124,14 +1119,10 @@ async fn burst(
             let Staged {
                 work,
                 write,
-                original_timed,
             } = staged.pop_front().expect("checked queue");
             position = Lsn(write.at.0.saturating_add(1));
             writes.push(write);
-            waiters.push((work, original_timed));
-            if original_timed {
-                break;
-            }
+            waiters.push(work);
         }
         let append_count = writes.len();
         let result = {
@@ -1159,7 +1150,7 @@ async fn burst(
                 }
             }
         };
-        let Appended { upper, accepted, frame_digests, .. } = match result {
+        let Appended { accepted, frame_digests, .. } = match result {
             Ok(appended) => appended,
             Err(error) => {
                 fail(database, status, &mut staged, &mut joined, waiters, error).await;
@@ -1175,63 +1166,19 @@ async fn burst(
             }
         };
         status.publish(database);
-        for ((work, original_timed), position) in waiters.into_iter().zip(positions) {
-            if original_timed {
-                let result = async {
-                    let (write, redecide) = database.writes().decide_terminal(authority.writer_epoch, position, upper)?;
-                    let queued = take_redecisions(&mut staged, &redecide)?;
-                    stage_batch(database, &mut staged, &mut joined, queued).await;
-                    Ok(write)
-                }.await;
-                match result {
-                    Ok(write) => staged.push_front(Staged {
-                        work,
-                        write,
-                        original_timed: false,
-                    }),
-                    Err(error) => {
-                        fail(
-                            database,
-                            status,
-                            &mut staged,
-                            &mut joined,
-                            vec![(work, false)],
-                            AttemptError::Local(error),
-                        )
-                        .await;
-                        return;
-                    }
+        for (work, position) in waiters.into_iter().zip(positions) {
+            let result = match receipts.next() {
+                Some(receipt)
+                    if database.state().stream.lsn(Version(receipt.basis.position())) == Some(position)
+                        && receipt.key == work.key().key =>
+                {
+                    Ok(receipt)
                 }
-            } else {
-                let result = match receipts.next() {
-                    Some(receipt)
-                        if database.state().stream.lsn(Version(receipt.basis.position())) == Some(position)
-                            && receipt.key == work.key().key =>
-                    {
-                        Ok(receipt)
-                    }
-                    _ => Err(missing_receipt()),
-                };
-                joined.answer(database, work, result).await;
-            }
+                _ => Err(missing_receipt()),
+            };
+            joined.answer(database, work, result).await;
         }
     }
-}
-
-fn take_redecisions(staged: &mut VecDeque<Staged>, keys: &[TxKey]) -> Result<Vec<Work>> {
-    if keys.is_empty() {
-        return Ok(Vec::new());
-    }
-    if !staged
-        .iter()
-        .map(|item| item.work.key())
-        .eq(keys.iter().cloned())
-    {
-        return Err(order_error(
-            "The refused timed write returned a different queued suffix",
-        ));
-    }
-    Ok(staged.drain(..).map(|item| item.work).collect())
 }
 
 fn fill(
@@ -1307,7 +1254,6 @@ async fn stage(
 ) {
     match decision {
         Ok(Planned::Append(write)) => staged.push_back(Staged {
-            original_timed: false,
             work,
             write,
         }),
@@ -1355,12 +1301,12 @@ async fn fail(
     status: &Observations,
     staged: &mut VecDeque<Staged>,
     joined: &mut JoinedRetries,
-    waiters: Vec<(Work, bool)>,
+    waiters: Vec<Work>,
     error: AttemptError,
 ) {
     let error = database.writes().append_failed(error).await;
     status.publish(database);
-    for (work, _) in waiters {
+    for work in waiters {
         joined.fail(work, error.clone());
     }
     for Staged { work, .. } in staged.drain(..) {
@@ -1792,48 +1738,6 @@ impl Writes<'_> {
         decisions
     }
 
-    pub(super) fn decide_terminal(
-        &mut self,
-        writer_epoch: AppendAuthority,
-        at: Lsn,
-        upper: Timestamp,
-    ) -> Result<(Append, Vec<TxKey>)> {
-        let stream = self.database.state().stream;
-        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let Terminal {
-            position,
-            record,
-            redecide,
-            settled,
-        } = writer.pipeline.terminal(stream.version(at)?.0, upper)?;
-        let at = stream.own_lsn(Version(position))?;
-        let record = log_record(record)?;
-        if matches!(record, Record::Refuse { .. }) {
-            // The pipeline dropped every decision after the slot; none was appended, so their versions are free again.
-            writer.next = next(at)?;
-            writer.resume(Version(position));
-        }
-        Ok((
-            Append {
-                genesis: None,
-                version: Version(position),
-                at,
-                admit_before: None,
-                _admission: None,
-                settled: Some(settled),
-                entry: Entry {
-                    epoch: writer_epoch.epoch,
-                    record,
-                    fork: None,
-                    sections: Default::default(),
-                    witnessed: Vec::new(),
-                    coordinates: Default::default(),
-                },
-            },
-            redecide,
-        ))
-    }
-
     pub(super) async fn publish_staged(
         &mut self,
         writer_epoch: AppendAuthority,
@@ -1962,7 +1866,7 @@ impl Writes<'_> {
         }
         let local_expired_reset = expired
             && self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
-            && self.database.seat.health.prefix().is_some_and(|state| state.transactions.recover_pending().is_none());
+            && self.database.seat.health.prefix().is_some();
         let stream = local_expired_reset
             .then(|| self.database.seat.health.prefix().map(|state| state.stream))
             .flatten();
@@ -2044,14 +1948,6 @@ impl Writes<'_> {
             let logical = stream.version(Lsn(position))?.0;
             let recovered = match record {
                 Record::Tx { payload, .. } => Some(writer.pipeline.recover(logical, payload)),
-                Record::Settle { tx } => {
-                    let bytes = TransactionRecord::Settle { tx: tx.0 }.encode()?;
-                    Some(writer.pipeline.recover(logical, &bytes))
-                }
-                Record::Refuse { tx } => {
-                    let bytes = TransactionRecord::Refuse { tx: tx.0 }.encode()?;
-                    Some(writer.pipeline.recover(logical, &bytes))
-                }
                 Record::RootPublish(root) => {
                     writer.pipeline.compact_writer_history(root.writer_history_floor)?;
                     None
@@ -2081,12 +1977,6 @@ impl Writes<'_> {
             writer.pipeline.durable_mut().rebase(state.transactions.head().clone())?;
         }
         writer.recovering = false;
-        if let Some(TransactionRecord::Refuse { tx }) = state.transactions.recover_pending() {
-            let (terminal, _) = self
-                .decide_terminal(writer_epoch, stream.own_lsn(Version(tx))?, Timestamp::MAX)
-                .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
-            self.commit_one(writer_epoch, terminal).await?;
-        }
         Ok(())
         }).await
     }
@@ -2235,21 +2125,6 @@ impl Writes<'_> {
         Ok(())
     }
 
-    pub(super) async fn refuse_pending(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        if let Some(terminal) = self.database.state().transactions.recover_pending() {
-            if self.database.write_state.writer.is_some() {
-                self.withdraw_writer();
-                return Err(no_writer());
-            }
-            // No writer is installed yet: the writer epoch this database was opened under is what authorises the terminal.
-            if self.database.seat.epoch.is_none_or(|opened| opened.epoch != writer_epoch.epoch) {
-                return Err(no_writer());
-            }
-            self.append_under(writer_epoch, envelope(terminal)?).await?;
-        }
-        Ok(())
-    }
-
     pub async fn tx_status(&mut self, key: &[u8]) -> Result<Receipt> {
         self.tx_status_in(key, None).await
     }
@@ -2299,53 +2174,6 @@ impl Writes<'_> {
         }
     }
 
-    /// Appends `record` under `writer_epoch`, without checking that `writer_epoch`'s writer is installed.
-    async fn append_under(&mut self, writer_epoch: AppendAuthority, record: Record) -> Result<Option<Receipt>> {
-        self.database.require_quarantine_clear().await?;
-        let at = next(self.database.state().head)?;
-        let mut entry = Entry {
-            epoch: writer_epoch.epoch,
-            record,
-            fork: None,
-            sections: Default::default(),
-            witnessed: Vec::new(),
-            coordinates: Default::default(),
-        };
-        let frame = self.database.db_log.encode(at, self.database.state().stream, &mut entry, None).await?;
-        let tail: [u8; 32] = Sha256::digest(&frame.accepted).into();
-        let exact = frame.digest;
-        let encoded = frame.record;
-        let charge = retained_charge(encoded.bytes.len());
-        self.database.write_view().log_budget().admit(charge, LogAppend::Settlement)?;
-        match self.database.db_log.append(vec![(at, encoded)]).await {
-            Ok(head) if head == at => {}
-            Ok(_) => {
-                self.database.write_state.writer = None;
-                drop(self.database.seat.health.take_ready());
-                self.database.clear_exact_mirror();
-                return Err(Anomaly::fault(
-                    "rtdb/log-position",
-                    "The append acknowledged a different position",
-                ));
-            }
-            Err(error @ SegmentLogError::Equivocated { .. }) => return Err(self.append_failed(AttemptError::SegmentLog(error)).await),
-            Err(error) => return Err(self.mutation_failed(error)),
-        };
-        let mut state = self.database
-            .seat.health.take_ready()
-            .expect("append requires a recovered prefix");
-        let receipt = match state.apply(at, entry, charge) {
-            Ok(receipt) => receipt,
-            Err(error) => {
-                self.database.write_state.writer = None;
-                return Err(error);
-            }
-        };
-        state.read_back(tail, exact);
-        self.database.install_committed(state);
-        Ok(receipt)
-    }
-
     /// Settles what the writer left pending and withdraws it. The control plane ends the writer epoch afterwards; this
     /// database appends nothing more under it.
     pub async fn shutdown_writer(&mut self) -> Result<()> {
@@ -2356,8 +2184,7 @@ impl Writes<'_> {
     }
 
     pub(super) async fn settle_on_exit(&mut self) -> Result<()> {
-        let Ok(writer_epoch) = self.database.authority() else { return Ok(()) };
-        self.refuse_pending(writer_epoch).await?;
+        if self.database.authority().is_err() { return Ok(()); }
         self.database.erasure_work().finish_pending_erasure().await
     }
 
@@ -2440,7 +2267,6 @@ impl Writes<'_> {
             at,
             admit_before: None,
             _admission: None,
-            settled: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
                 record,
@@ -2550,7 +2376,6 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: Fr
             at: stream.own_lsn(Version(position))?,
             admit_before: None,
             _admission: None,
-            settled: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
                 record: log_record(record)?,
@@ -2573,13 +2398,10 @@ fn reload_writer_fold(record: &Record) -> bool {
 }
 
 pub(super) fn log_record(payload: Bytes) -> Result<Record> {
-    Ok(match TransactionRecord::decode(&payload)? {
-        TransactionRecord::Tx(_) => Record::Tx {
-            payload: payload.to_vec(),
-            objects: Vec::new(),
-        },
-        TransactionRecord::Settle { tx } => Record::Settle { tx: Version(tx) },
-        TransactionRecord::Refuse { tx } => Record::Refuse { tx: Version(tx) },
+    let TransactionRecord::Tx(_) = TransactionRecord::decode(&payload)?;
+    Ok(Record::Tx {
+        payload: payload.to_vec(),
+        objects: Vec::new(),
     })
 }
 
@@ -2752,10 +2574,19 @@ mod waiting_tests {
         assert!(waiting.offer(class, Box::new(PublicationRequest::new(*record, rtdb_fold_core::erasure::LedgerMark::empty())), oneshot::channel().0).is_ok());
     }
 
-    #[test]
-    fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_position_holds_it() {
+    #[tokio::test]
+    async fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_position_holds_it() {
+        use crate::test_support::{Cell, DATABASE};
+        use super::super::tests::put;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, &VerifiedClaims::default()).await.unwrap()
+        else { panic!("decide_one plans an append") };
+        let Record::Tx { payload, .. } = sample.entry.record else { panic!("expected Tx record") };
         let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };
-        let record = Bytes::from(TransactionRecord::Settle { tx: 6 }.encode().unwrap());
+        let record = Bytes::from(payload);
         for offset in [0, 9] {
             let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
             let Planned::Append(write) = plan(Decision::Append { position: 7 + offset, record: record.clone() }, epoch, stream).unwrap()

@@ -12,7 +12,8 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 15, 16, 21, 22, 23, 24, 28, 29, 31, 32, 33, 34, 37, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
+    // Tags 7 and 8 retired with two-record timed-write Settle/Refuse (Pass E §3.2); tag 26 retired with FormatFloor.
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 15, 16, 21, 22, 23, 24, 28, 29, 31, 32, 33, 34, 37, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
     kind: Option<Kind>,
 }
 
@@ -24,10 +25,6 @@ enum Kind {
     Pin(Pin),
     #[prost(message, tag = "5")]
     Unpin(Unpin),
-    #[prost(message, tag = "7")]
-    Settle(TimedDecision),
-    #[prost(message, tag = "8")]
-    Refuse(TimedDecision),
     #[prost(message, tag = "21")]
     Publish(proto::Publication),
     #[prost(message, tag = "22")]
@@ -381,12 +378,6 @@ struct Unpin {
     id: Vec<u8>,
 }
 
-#[derive(Message)]
-struct TimedDecision {
-    #[prost(uint64, tag = "1")]
-    tx_lsn: u64,
-}
-
 impl Record {
     pub(super) fn from_log(record: &super::Record) -> Result<Option<Self>> {
         use super::Record::*;
@@ -407,8 +398,6 @@ impl Record {
             Unpin { id } => Kind::Unpin(self::Unpin {
                 id: id.as_bytes().to_vec(),
             }),
-            Settle { tx } => Kind::Settle(TimedDecision { tx_lsn: tx.0 }),
-            Refuse { tx } => Kind::Refuse(TimedDecision { tx_lsn: tx.0 }),
             Fork { child, at, root } => Kind::Fork(self::Fork { database_id: child.as_bytes().to_vec(), at: at.0, root: root.to_vec() }),
             ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
             ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: at.0 }),
@@ -496,12 +485,6 @@ impl TryFrom<Record> for super::Record {
                 Kind::Pin(pin) => Self::Pin(pin.try_into()?),
                 Kind::Unpin(unpin) => Self::Unpin {
                     id: uuid(&unpin.id)?,
-                },
-                Kind::Settle(decision) => Self::Settle {
-                    tx: Version(decision.tx_lsn),
-                },
-                Kind::Refuse(decision) => Self::Refuse {
-                    tx: Version(decision.tx_lsn),
                 },
                 Kind::Fork(fork) => Self::Fork {
                     child: uuid(&fork.database_id)?, at: Lsn(fork.at),

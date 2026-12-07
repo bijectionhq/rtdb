@@ -491,15 +491,6 @@ class ShellTests(unittest.TestCase):
             "append-witness", "the append upper bound comes from the keepers or fails closed",
             upper, (upper.replace("Timestamp::MAX", "Timestamp::MIN"), upper.replace("witness.hi", "witness.lo")),
         )
-        self.check_rejected_replacements(
-            "append-witness", "the original witness and receipt time both strictly precede the cutoff",
-            "if clock_upper < before && tx.receipt.system_time < before",
-            ("if clock_upper <= before && tx.receipt.system_time < before",),
-        )
-        self.check_rejected_replacements(
-            "append-witness", "replay checks the first folded witness covering the original before settling",
-            "self.witnesses.range(original..).next()", ("self.witnesses.range(original..).next_back()",),
-        )
 
     def test_a_witnessed_write_is_assigned_after_its_speculative_predecessor_at_its_next_position(self):
         shell = "witnessed-assignment"
@@ -581,20 +572,11 @@ class ShellTests(unittest.TestCase):
             ("a caller refusal is decided as a receipted Refused outcome with no effects",
              "        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new()),\n", ""),
             ("no ordinary timed write reserves a terminal position, so it publishes at its own",
-             "        if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {\n"
-             "            return Err(feature_required(TIMED_TRANSACT));\n"
-             "        }\n"
-             "        None",
-             "        if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {\n"
-             "            return Err(feature_required(TIMED_TRANSACT));\n"
-             "        }\n"
-             "        request.window.before"),
-            ("no request takes a terminal slot",
-             "    pub fn takes_terminal(&self) -> bool {\n        false\n    }",
-             "    pub fn takes_terminal(&self) -> bool {\n        self.window.before.is_some()\n    }"),
-            ("a staged ordinary write never waits for a terminal record",
-             "            original_timed: false,\n            work,\n",
-             "            original_timed: work.request.window.before.is_some(),\n            work,\n"),
+             "Cut { basis: Basis::new(head.basis.database_id(), position), system_time }",
+             "Cut { basis: Basis::new(head.basis.database_id(), position + 1), system_time }"),
+            ("a staged write publishes in one record with no terminal slot",
+             "Ok(Planned::Append(write)) => staged.push_back(Staged {\n            work,\n            write,\n        }),",
+             "Ok(Planned::Append(write)) => staged.push_back(Staged {\n            work,\n            write,\n            original_timed: true,\n        }),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1061,9 +1043,6 @@ class ShellTests(unittest.TestCase):
             ("the grant's predecessor is the durable head's cut while nothing is staged, else the staged metadata's head",
              "if self.staged.is_empty() { self.durable.head().cut() } else { self.meta.head() }",
              "self.durable.head().cut()"),
-            ("a Refuse frees the versions after its terminal and resumes the writer there",
-             "            writer.next = next(at)?;\n            writer.resume(Version(position));\n",
-             "            writer.next = next(at)?;\n"),
             ("an appended decision takes its grant at the next log position and moves past its version",
              "self.last_version = self.last_version.max(grant.version);",
              "self.last_version = grant.version;"),
@@ -3026,9 +3005,9 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             shell, "a writer observes its exact won head before opening", f"{segment} && {epoch}", (segment, epoch),
         )
-        settled = "writer.acknowledged == state.head && writer.pipeline.in_flight() == 0\n            && state.transactions.recover_pending().is_none()"
+        settled = "writer.acknowledged == state.head && writer.pipeline.in_flight() == 0"
         self.check_rejected_replacements(
-            shell, "a root cut waits for the acknowledged fold with no queued or timed work", settled,
+            shell, "a root cut waits for the acknowledged fold with no queued work", settled,
             ("writer.acknowledged == state.head", "writer.pipeline.in_flight() == 0"),
         )
 

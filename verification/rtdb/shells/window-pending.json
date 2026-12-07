@@ -15,7 +15,7 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
-        "decide_request reads the receipt ledger before the window and judges the window on its witnessed lower bound before any position": "pub\\(crate\\)\\s*fn\\s*decide_request\\((?:(?!check_not_before)[\\s\\S])*?let\\s*stored\\s*=\\s*view\\.receipt_at\\(request\\.anchor,\\s*receipt_namespace,\\s*&request\\.key\\)\\?;(?:(?!check_not_before)[\\s\\S])*?if\\s*let\\s*Some\\(stored\\)\\s*=\\s*&stored\\s*\\{(?:(?!check_not_before)[\\s\\S])*?return\\s*Err\\(crate::ledger::conflicting_key_with\\(&stored\\.receipt\\)\\);(?:(?!check_not_before)[\\s\\S])*?return\\s*Ok\\(Decision::Answer\\(replay\\(&stored\\.receipt\\)\\)\\);(?:(?!check_not_before)[\\s\\S])*?let\\s*Window\\s*\\{\\s*not_before,\\s*before:\\s*window_before,\\s*not_after\\s*\\}\\s*=\\s*request\\.window;(?:(?!head\\.basis\\.position\\(\\))[\\s\\S])*?if\\s*not_before\\.zip\\(window_before\\)\\.is_none_or\\(\\|\\(start,\\s*end\\)\\|\\s*start\\s*<\\s*end\\)\\s*&&\\s*let\\s*Some\\(retry_after\\)\\s*=\\s*crate::decide::check_not_before\\(not_before,\\s*now\\)\\s*\\{\\s*return\\s*Ok\\(Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\);\\s*\\}(?:(?!head\\.basis\\.position\\(\\))[\\s\\S])*?view\\.settlement\\.require_ready\\(\\)\\?;[\\s\\S]*?if\\s*position\\s*<=\\s*head\\.basis\\.position\\(\\)",
+        "decide_request reads the receipt ledger before the window and judges the window on its witnessed lower bound before any position": "pub\\(crate\\)\\s*fn\\s*decide_request\\((?:(?!check_not_before)[\\s\\S])*?let\\s*stored\\s*=\\s*view\\.receipt_at\\(request\\.anchor,\\s*receipt_namespace,\\s*&request\\.key\\)\\?;(?:(?!check_not_before)[\\s\\S])*?if\\s*let\\s*Some\\(stored\\)\\s*=\\s*&stored\\s*\\{(?:(?!check_not_before)[\\s\\S])*?return\\s*Err\\(crate::ledger::conflicting_key_with\\(&stored\\.receipt\\)\\);(?:(?!check_not_before)[\\s\\S])*?return\\s*Ok\\(Decision::Answer\\(replay\\(&stored\\.receipt\\)\\)\\);(?:(?!check_not_before)[\\s\\S])*?let\\s*Window\\s*\\{\\s*not_before,\\s*before:\\s*window_before,\\s*not_after\\s*\\}\\s*=\\s*request\\.window;(?:(?!head\\.basis\\.position\\(\\))[\\s\\S])*?if\\s*not_before\\.zip\\(window_before\\)\\.is_none_or\\(\\|\\(start,\\s*end\\)\\|\\s*start\\s*<\\s*end\\)\\s*&&\\s*let\\s*Some\\(retry_after\\)\\s*=\\s*crate::decide::check_not_before\\(not_before,\\s*now\\)\\s*\\{\\s*return\\s*Ok\\(Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\);\\s*\\}(?:(?!head\\.basis\\.position\\(\\))[\\s\\S])*?let\\s*head\\s*=\\s*view\\.cut;[\\s\\S]*?if\\s*position\\s*<=\\s*head\\.basis\\.position\\(\\)",
         "an empty window is refused as invalid before not_before is judged": "let\\s*Window\\s*\\{\\s*not_before,\\s*before,\\s*\\.\\.\\s*\\}\\s*=\\s*request\\.window;\\s*if\\s*not_before\\.zip\\(before\\)\\.is_some_and\\(\\|\\(start,\\s*end\\)\\|\\s*start\\s*>=\\s*end\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::incorrect\\(\"rtdb/invalid-window\""
       }
     },
@@ -26,7 +26,7 @@
       "require": {
         "a key still being decided is answered pending before dispatch": "if\\s*self\\.deciding\\.contains_key\\(&identity\\)\\s*\\{\\s*return\\s*Err\\(pending_error\\(\\)\\);\\s*\\}\\s*if\\s*let\\s*Request::Write\\(write\\)\\s*=\\s*request\\s*&&\\s*write\\.validates_only\\(\\)",
         "a kernel decision stages only a Decided dispatch, and a window-pending answer returns before staging": "self\\.require_append_room\\(\\)\\?;\\s*self\\.require_after_decided\\(context\\.frame\\.position\\.0\\)\\?;\\s*let\\s*frame\\s*=\\s*context\\.frame;[\\s\\S]*?let\\s*\\(prepared,\\s*write\\)\\s*=\\s*match\\s*dispatch_request\\(&head,\\s*self\\.durable\\.memory\\(\\),\\s*reads,\\s*request,\\s*context\\)\\?\\s*\\{\\s*Dispatched::Answered\\(receipt\\)\\s*=>\\s*return\\s*Ok\\(SpeculationDecision::Answer\\(receipt\\)\\),\\s*Dispatched::NotYet\\s*\\{\\s*retry_after\\s*\\}\\s*=>\\s*return\\s*Ok\\(SpeculationDecision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\),\\s*Dispatched::NeedReads\\(keys\\)\\s*=>\\s*return\\s*Ok\\(SpeculationDecision::NeedReads\\(keys\\)\\),\\s*Dispatched::Decided\\(prepared,\\s*write\\)\\s*=>\\s*\\(prepared,\\s*write\\),\\s*Dispatched::Publication\\(_\\)\\s*=>\\s*return\\s*Err\\(order_error\\(\"[^\"]*\"\\)\\),\\s*\\};\\s*self\\.stage_decided\\(frame,\\s*identity,\\s*prepared,\\s*write\\)",
-        "stage_decided takes only a decided append and marks its key as deciding at its position": "fn\\s*stage_decided\\(\\s*&mut\\s*self,\\s*frame:\\s*Frame,\\s*identity:\\s*TxKey,\\s*prepared:\\s*PreparedAppend,\\s*write:\\s*Arc<StagedWrite>,\\s*\\)\\s*->\\s*Result<Decision>\\s*\\{\\s*let\\s*position\\s*=\\s*frame\\.position\\.0;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.deciding\\.insert\\(identity\\.clone\\(\\),\\s*position\\);\\s*self\\.in_flight\\.push_back\\(InFlight\\s*\\{\\s*position,\\s*key:\\s*identity,\\s*entry\\s*\\}\\);\\s*Ok\\(Decision::Append\\s*\\{\\s*position,\\s*record:\\s*bytes\\s*\\}\\)"
+        "stage_decided takes only a decided append and marks its key as deciding at its position": "fn\\s*stage_decided\\(\\s*&mut\\s*self,\\s*frame:\\s*Frame,\\s*identity:\\s*TxKey,\\s*prepared:\\s*PreparedAppend,\\s*write:\\s*Arc<StagedWrite>,\\s*\\)\\s*->\\s*Result<Decision>\\s*\\{\\s*let\\s*position\\s*=\\s*frame\\.position\\.0;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.deciding\\.insert\\(identity\\.clone\\(\\),\\s*position\\);\\s*self\\.in_flight\\.push_back\\(InFlight\\s*\\{\\s*position,\\s*key:\\s*identity,\\s*tx,\\s*write,\\s*meta,\\s*cut\\s*\\}\\);\\s*Ok\\(Decision::Append\\s*\\{\\s*position,\\s*record:\\s*bytes\\s*\\}\\)"
       }
     },
     {
@@ -57,15 +57,7 @@
         "a write's deadline is judged on its decision time, the later of its witnessed lower bound and its grant's assigned time": "let\\s+decision_time\\s+=\\s+now\\.max\\(cut\\.system_time\\);[\\s\\S]*?\\}\\s+else\\s+\\{\\s+decide_ops\\(view,\\s+claims,\\s+OpsDecisionInput\\s+\\{\\s+request,\\s+cut,\\s+sample:\\s+now,\\s+time:\\s+decision_time,\\s+features,\\s+scope\\s+\\}\\)\\s+\\};",
         "a write at or past its deadline is refused rtdb/window-expired as a caller error": "if\\s+before\\.is_some_and\\(\\|before\\|\\s+time\\s+>=\\s+before\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Conflict,\\s+\\\"rtdb/window-expired\\\"",
         "a caller refusal is decided as a receipted Refused outcome with no effects": "Err\\(error\\)\\s+if\\s+error\\.is_caller_error\\(\\)\\s+=>\\s+\\(Outcome::Refused\\s+\\{\\s+error\\s+\\},\\s+Vec::new\\(\\)\\),",
-        "no ordinary timed write reserves a terminal position, so it publishes at its own": "if\\s+request\\.window\\.before\\.is_some\\(\\)\\s+&&\\s+!features\\.contains\\(&TIMED_TRANSACT\\)\\s+\\{\\s+return\\s+Err\\(feature_required\\(TIMED_TRANSACT\\)\\);\\s+\\}\\s+None\\s+\\};[\\s\\S]*?let\\s+receipt_position\\s+=\\s+if\\s+before\\.is_some\\(\\)\\s+\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact.rs"
-      ],
-      "require": {
-        "no request takes a terminal slot": "pub\\s+fn\\s+takes_terminal\\(&self\\)\\s+->\\s+bool\\s+\\{\\s+false\\s+\\}"
+        "no ordinary timed write reserves a terminal position, so it publishes at its own": "else\\s+if\\s+request\\.window\\.before\\.is_some\\(\\)\\s+&&\\s+!features\\.contains\\(&TIMED_TRANSACT\\)\\s+\\{\\s+return\\s+Err\\(feature_required\\(TIMED_TRANSACT\\)\\);\\s+\\}[\\s\\S]*?Cut\\s+\\{\\s+basis:\\s+Basis::new\\(head\\.basis\\.database_id\\(\\),\\s+position\\),\\s+system_time\\s+\\}"
       }
     },
     {
@@ -73,7 +65,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "a staged ordinary write never waits for a terminal record": "Ok\\(Planned::Append\\(write\\)\\)\\s+=>\\s+staged\\.push_back\\(Staged\\s+\\{\\s+original_timed:\\s+false,\\s+work,\\s+write,\\s+\\}\\),"
+        "a staged write publishes in one record with no terminal slot": "Ok\\(Planned::Append\\(write\\)\\)\\s+=>\\s+staged\\.push_back\\(Staged\\s+\\{\\s+work,\\s+write,\\s+\\}\\),"
       }
     }
   ]

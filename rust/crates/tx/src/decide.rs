@@ -28,7 +28,7 @@ use crate::{
         db_writer,
         decide::{Decision as TxDecision, decide_request, erasure::decide_erasure, source::decide_source},
         frame::order_error,
-        state::{self, Input, Settlement, View},
+        state::{self, Input, View},
     },
 };
 
@@ -145,13 +145,13 @@ pub fn dispatch_request(
 ) -> Result<Dispatched> {
     if let Request::Publication(_) = request {
         let reads = db_writer::Reads::new(reads, head);
-        let view = View { head, cut: head.cut(), reads: &reads, settlement: Settlement::Ready };
+        let view = View { head, cut: head.cut(), reads: &reads };
         return match dispatch(&view, request, context)? {
             DispatchOutcome::Publication(decision) => Ok(Dispatched::Publication(decision)),
             DispatchOutcome::Transaction(_) => Err(order_error("Publication dispatch produced a transaction")),
         };
     }
-    let resolved = state::prepare(head, Settlement::Ready, memory, reads, |view| {
+    let resolved = state::prepare(head, memory, reads, |view| {
         match dispatch(view, request, context)? {
             DispatchOutcome::Transaction(decision) => Ok(decision),
             DispatchOutcome::Publication(_) => Err(order_error("Transaction dispatch produced a publication")),

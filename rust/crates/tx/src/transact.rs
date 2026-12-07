@@ -40,7 +40,7 @@ pub use state::{
 };
 pub mod system_tables;
 
-pub use frame::{Decision, Frame, GrantedTime, Terminal, TxKey};
+pub use frame::{Decision, Frame, GrantedTime, TxKey};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Window {
@@ -110,12 +110,6 @@ impl Transact {
     pub fn is_row_or_catalog_write(&self) -> bool {
         !self.validates_only()
             && self.ops.iter().chain(&self.otherwise).all(|op| matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::Declare { .. }))
-    }
-
-    /// Whether this request reserves a two-record terminal slot ([`Frame::timed`]).
-    /// Ordinary timed writes (`window.before`) are judged at ordering in a single record (Pass E §3.2).
-    pub fn takes_terminal(&self) -> bool {
-        false
     }
 
     pub fn claims(&self) -> impl Iterator<Item = &Claim> {
@@ -418,10 +412,6 @@ pub struct ScopedTransact<'a> {
 #[derive(Debug, Serialize, Deserialize)]
 pub enum TransactionRecord {
     Tx(ResolvedTransact),
-    /// Settles the timed transaction at version `tx`.
-    Settle { #[serde(rename = "tx_lsn")] tx: u64 },
-    /// Refuses the timed transaction at version `tx`.
-    Refuse { #[serde(rename = "tx_lsn")] tx: u64 },
 }
 
 /// `table`'s placement class: the one the transaction declared, else `head`'s.
@@ -452,7 +442,6 @@ pub struct ResolvedTransact {
     #[serde(with = "record_receipt")]
     receipt: Receipt,
     effects: Vec<Effect>,
-    before: Option<Timestamp>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
     commit_ts: Timestamp,
@@ -603,10 +592,8 @@ impl ResolvedTransact {
 
     pub fn into_effects(self) -> Vec<Effect> { self.effects }
 
-    pub fn needs_terminal(&self) -> bool { self.before.is_some() }
-
     pub fn immediate_clear_cut(&self) -> Option<Cut> {
-        (self.before.is_none() && self.receipt.erasure.is_none()
+        (self.receipt.erasure.is_none()
             && self.receipt_namespace.is_none()
             && matches!(self.receipt.outcome, Outcome::Then | Outcome::Otherwise { .. } | Outcome::Refused { .. }))
             .then_some(Cut { basis: self.receipt.basis, system_time: self.receipt.system_time })
@@ -617,10 +604,6 @@ impl ResolvedTransact {
 
 fn invalid_record() -> Anomaly {
     Anomaly::fault("rtdb/invalid-resolved-transaction", "The record cannot be applied at the committed position")
-}
-
-fn pending_error() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb/transaction-pending", "The timed transaction is waiting for a terminal record")
 }
 
 fn feature_required(feature: &str) -> Anomaly {

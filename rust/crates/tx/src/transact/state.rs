@@ -42,28 +42,8 @@ impl PreparedAppend {
         self.meta = update(&self.meta)?;
         Ok(())
     }
-    /// The cut the record publishes at: its own position, or its terminal slot for a timed write.
+    /// The cut the record publishes at.
     pub fn cut(&self) -> Cut { self.cut }
-
-    /// Call only after the original append durably acknowledges under this writer.
-    pub fn after_original_ack(&self, clock_upper: Timestamp, terminal_position: u64) -> Option<TransactionRecord> {
-        let TransactionRecord::Tx(tx) = &self.record else { return None; };
-        let before = tx.before?;
-        let original = self.position;
-        if clock_upper < before && tx.receipt.system_time < before
-            && terminal_position == tx.receipt.basis.position()
-        {
-            Some(TransactionRecord::Settle { tx: original })
-        } else {
-            Some(TransactionRecord::Refuse { tx: original })
-        }
-    }
-}
-
-#[derive(Clone)]
-pub(super) struct Pending {
-    pub(super) position: u64,
-    pub(super) tx: ResolvedTransact,
 }
 
 /// The one erase receipt waiting for durable key retirement.
@@ -85,7 +65,6 @@ pub struct Applied {
 pub struct TransactState {
     head: HeadState,
     memory: Arc<MemoryBudget>,
-    pub(super) pending: Option<Pending>,
     pub(super) pending_erasure: Option<PendingErasure>,
     /// The notice the latest erase folded here owes, which its writer writes before it rotates.
     owed_notice: Option<OwedNotice>,
@@ -93,27 +72,11 @@ pub struct TransactState {
     adapter_receipt_retention: std::time::Duration,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum Settlement {
-    Ready,
-    AwaitingTerminal,
-}
-
-impl Settlement {
-    pub(crate) fn require_ready(self) -> Result<()> {
-        match self {
-            Self::Ready => Ok(()),
-            Self::AwaitingTerminal => Err(pending_error()),
-        }
-    }
-}
-
 /// A decision's view of the state it decides at: the (speculative) head and the reads fetched for it.
 pub(crate) struct View<'a> {
     pub(crate) head: &'a HeadState,
     pub(crate) cut: Cut,
     pub(crate) reads: &'a Reads<'a>,
-    pub(crate) settlement: Settlement,
 }
 
 impl View<'_> {
@@ -238,7 +201,7 @@ impl Rows for View<'_> {
 impl TransactState {
     pub fn new(head: HeadState, memory: Arc<MemoryBudget>) -> Self {
         Self {
-            head, memory, pending: None, pending_erasure: None, owed_notice: None,
+            head, memory, pending_erasure: None, owed_notice: None,
             adapter_receipt_retention: super::ADAPTER_RECEIPT_RETENTION,
         }
     }
@@ -252,13 +215,6 @@ impl TransactState {
     pub fn adapter_receipt_retention(&self) -> std::time::Duration { self.adapter_receipt_retention }
 
     pub fn head(&self) -> &HeadState { &self.head }
-
-    pub(super) fn settlement(&self) -> Settlement {
-        match self.pending {
-            Some(_) => Settlement::AwaitingTerminal,
-            None => Settlement::Ready,
-        }
-    }
 
     /// Folds the effect of a control record, which no transaction carries, into the head's metadata; the cut is unchanged.
     pub fn fold_control(&mut self, effect: FoldMetaEffect) -> Result<()> {
@@ -353,17 +309,7 @@ impl TransactState {
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
         let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority };
-        resolve(&self.head, self.settlement(), &self.memory, self.adapter_receipt_retention, reads, input)
-    }
-
-    /// The deadline the pending timed write must be witnessed before, when it is the one at version `original`.
-    pub fn pending_before(&self, original: u64) -> Option<Timestamp> {
-        self.pending.as_ref().filter(|pending| pending.position == original).and_then(|pending| pending.tx.before)
-    }
-
-    /// A writer recovering the prefix orders refusal before admitting another write.
-    pub fn recover_pending(&self) -> Option<TransactionRecord> {
-        self.pending.as_ref().map(|pending| TransactionRecord::Refuse { tx: pending.position })
+        resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
     pub fn apply(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
@@ -373,47 +319,18 @@ impl TransactState {
     /// Folds one committed record. A published record's staged write is applied to this state's
     /// head and returned for the writer's live index.
     pub fn apply_staged(&mut self, position: u64, record: TransactionRecord) -> Result<Applied> {
-        let none = || Applied { receipt: None, effects: Vec::new(), staged: None };
-        match record {
-            TransactionRecord::Tx(tx) => {
-                self.check_record(position, &tx)?;
-                if tx.before.is_some() {
-                    self.pending = Some(Pending { position, tx });
-                    return Ok(none());
-                }
-                self.publish(tx.receipt.clone(), &tx, tx.effects.clone())
-            }
-            TransactionRecord::Settle { tx: original } => {
-                let pending = self.pending.as_ref().ok_or_else(invalid_record)?;
-                if !publication::settles(pending.position, original, position, pending.tx.receipt.basis.position(),
-                    pending.tx.receipt.system_time.0, pending.tx.before.map(|cutoff| cutoff.0)) {
-                    return Err(invalid_record());
-                }
-                let tx = pending.tx.clone();
-                let applied = self.publish(tx.receipt.clone(), &tx, tx.effects.clone())?;
-                self.pending = None;
-                Ok(applied)
-            }
-            TransactionRecord::Refuse { tx: original } => {
-                let pending = self.pending.as_ref().filter(|pending| publication::refuses(pending.position, original, position))
-                    .ok_or_else(invalid_record)?;
-                let tx = pending.tx.clone();
-                let receipt = refused_terminal(&tx.receipt, position);
-                let applied = self.publish(receipt, &tx, Vec::new())?;
-                self.pending = None;
-                Ok(applied)
-            }
-        }
+        let TransactionRecord::Tx(tx) = record;
+        self.check_record(position, &tx)?;
+        self.publish(tx.receipt.clone(), &tx, tx.effects.clone())
     }
 
     /// The checks a record must pass at the committed position. A follower holds no read set,
     /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
     fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
         let receipt = &tx.receipt;
-        let expected = publication::receipt_position(position, tx.before.is_some());
         let head = self.cut();
-        if self.pending.is_some() || position <= head.basis.position()
-            || Some(receipt.basis.position()) != expected
+        if position <= head.basis.position()
+            || receipt.basis.position() != position
             || receipt.basis.database_id() != head.basis.database_id()
             || receipt.system_time == Timestamp::MAX
             || tx.commit_ts == Timestamp::MAX
@@ -430,23 +347,6 @@ impl TransactState {
         super::adapter_resolve::check_record(tx, head)
     }
 
-    pub fn pending_tx(&self) -> Option<(u64, &ResolvedTransact)> {
-        self.pending.as_ref().map(|pending| (pending.position, &pending.tx))
-    }
-
-    /// Stages the refused terminal record for `original` at `position` against this durable head.
-    pub fn stage_refused_terminal(
-        &self,
-        original: &ResolvedTransact,
-        position: u64,
-    ) -> Result<(Cut, Arc<StagedWrite>, Arc<FoldMeta>)> {
-        let receipt = refused_terminal(&original.receipt, position);
-        let row = StoredReceipt::of(receipt.clone(), original).row(original.receipt_namespace)?;
-        let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-        let Staged { write, meta } = stage(&self.head, cut, original.commit_ts, &[], Some(row), &self.memory, None)?;
-        Ok((cut, write, meta))
-    }
-
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
     /// reusing the write the decision staged instead of staging it again.
     pub fn adopt_staged(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<FoldMeta>, cut: Cut) -> Result<Receipt> {
@@ -456,7 +356,7 @@ impl TransactState {
     pub(super) fn adopt(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<FoldMeta>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
         self.check_record(position, tx)?;
-        if tx.before.is_some() || cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
+        if cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
             return Err(invalid_record());
         }
         check_publication(&tx.receipt, tx, &tx.effects)?;
@@ -538,21 +438,6 @@ fn taints(
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 
-/// The refusal of a timed original whose terminal found it durable too late.
-
-pub(super) fn refused_terminal(original: &Receipt, position: u64) -> Receipt {
-    let mut receipt = original.clone();
-    receipt.basis = Basis::new(receipt.basis.database_id(), position);
-    receipt.erasure = None;
-    if !matches!(receipt.outcome, Outcome::Refused { .. }) {
-        receipt.outcome = Outcome::Refused {
-            error: Anomaly::new(AnomalyCategory::Conflict, "rtdb/timed-transaction-refused",
-                "The original transaction lacks timely durable acknowledgement"),
-        };
-    }
-    receipt
-}
-
 /// The bindings between a record's receipt and the metadata effects only a dedicated command may carry.
 fn check_publication(receipt: &Receipt, tx: &ResolvedTransact, effects: &[Effect]) -> Result<()> {
     let namespace = tx.receipt_namespace;
@@ -603,20 +488,20 @@ pub(crate) struct Input<'a> {
 /// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every
 /// key it missed instead of its outcome, whatever that outcome would have been.
 pub(super) fn resolve(
-    head: &HeadState, settlement: Settlement, memory: &Arc<MemoryBudget>, adapter_receipt_retention: std::time::Duration, set: &ReadSet,
+    head: &HeadState, memory: &Arc<MemoryBudget>, adapter_receipt_retention: std::time::Duration, set: &ReadSet,
     input: Input<'_>,
 ) -> Result<Resolved> {
-    prepare(head, settlement, memory, set, |view| {
+    prepare(head, memory, set, |view| {
         super::decide::decide_request(view, input, adapter_receipt_retention)
     })
 }
 
 pub(crate) fn prepare(
-    head: &HeadState, settlement: Settlement, memory: &Arc<MemoryBudget>, set: &ReadSet,
+    head: &HeadState, memory: &Arc<MemoryBudget>, set: &ReadSet,
     decide: impl FnOnce(&View<'_>) -> Result<super::decide::Decision>,
 ) -> Result<Resolved> {
     let reads = Reads::new(set, head);
-    let view = View { head, cut: head_cut(head), reads: &reads, settlement };
+    let view = View { head, cut: head_cut(head), reads: &reads };
     let result = decide(&view);
     let misses = reads.misses();
     if !misses.is_empty() || matches!(&result, Err(error) if error.code == NEED_READS) {
