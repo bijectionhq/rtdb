@@ -145,9 +145,10 @@ struct VisibleMarks<'a> {
 impl HeadFeed {
     pub(super) async fn summary(&self, pool: &PoolId, intervals: &[FeedInterval]) -> Result<Summary, RegisterError> {
         let roots: BTreeSet<_> = intervals.iter().flat_map(interval_shards).map(|root| root as u8).collect();
-        let mut reads = stream::iter(roots.into_iter().map(|root| async move {
+        let reads: Vec<_> = roots.into_iter().map(|root| async move {
             self.notifier().summaries.read(self, pool, root).await.map(|revision| (root, revision))
-        })).buffer_unordered(32);
+        }).collect();
+        let mut reads = stream::iter(reads).buffer_unordered(32);
         let mut summary = Summary([0; 256]);
         while let Some(read) = reads.next().await {
             let (root, revision) = read?;
@@ -188,7 +189,9 @@ impl HeadFeed {
             let through = through.parse::<u64>().map_err(|_| corrupted())?;
             shards.entry(shard).or_default().push((through, key));
         }
-        let mut results = stream::iter(shards.into_iter().map(|(shard, marks)| async move {
+        // The streams below are built from eager Vecs: a lazy closure-mapped
+        // stream across an await defeats the compiler's `Send` inference.
+        let repairs: Vec<_> = shards.into_iter().map(|(shard, marks)| async move {
             let key = state_key(pool, shard);
             let (mut state, expected) = self.state(&key).await?;
             if marks.iter().any(|(through, _)| *through > state.tail) && state.pending.is_some() {
@@ -197,14 +200,16 @@ impl HeadFeed {
             }
             let root = u8::from_str_radix(&shard[..2], 16).map_err(|_| corrupted())?;
             let mut visible = VisibleMarks::default();
-            for (_, mark) in marks.into_iter().filter(|(through, _)| *through <= state.tail) {
+            let marks: Vec<_> = marks.into_iter().filter(|(through, _)| *through <= state.tail).collect();
+            for (_, mark) in marks {
                 if let Some((body, _)) = self.0.get(mark).await? {
                     visible.keys.extend(decode_mark(shard, &body).ok_or_else(corrupted)?);
                     visible.marks.push(mark);
                 }
             }
             Ok::<_, RegisterError>((root, visible))
-        })).buffer_unordered(64);
+        }).collect();
+        let mut results = stream::iter(repairs).buffer_unordered(64);
 
         let mut by_root = BTreeMap::<u8, VisibleMarks<'_>>::new();
         let mut failure = None;
@@ -219,9 +224,8 @@ impl HeadFeed {
                 Err(error) => failure = Some(error),
             }
         }
-        let mut published = stream::iter(by_root.into_iter().map(|(root, marks)| {
-            self.publish_summary(pool, root, marks)
-        })).buffer_unordered(32);
+        let publications: Vec<_> = by_root.into_iter().map(|(root, marks)| self.publish_summary(pool, root, marks)).collect();
+        let mut published = stream::iter(publications).buffer_unordered(32);
         while let Some(result) = published.next().await {
             if let Err(error) = result { failure = Some(error); }
         }

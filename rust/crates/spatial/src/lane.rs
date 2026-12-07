@@ -52,7 +52,7 @@ impl Builder {
             &database.name,
             DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&database.storage), rtdb_query::open_source),
             Arc::clone(&database.memory),
-            (database.clock)(),
+            rtdb_value::instant_text::Instant::from((database.clock)()),
             cancellation,
         )
         .await

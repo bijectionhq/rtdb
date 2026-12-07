@@ -547,7 +547,7 @@ async fn held_tail(log: &DatabaseLog, won: &Head) -> Option<HeldTail> {
 
 impl FakeStorage {
     pub async fn stored_birth(&self, db: Db) -> Result<rtdb_fold_persisted::placed_roots::ColdRoot> {
-        rtdb_fold_persisted::placed_roots::object_at(self.objects.as_ref(), db.0, Lsn(0)).await?.image()?.decode()
+        rtdb_fold_persisted::placed_roots::object_at(self.objects.as_ref(), db.0, Lsn(0)).await?.decode()
     }
 
     pub fn lifecycle_ports(self: &Arc<Self>) -> LifecycleStorage {

@@ -382,6 +382,8 @@ impl PoolWatch {
             let drain = match page::drain(&mut sources, position.next_source, &mut context, |context, entry| {
                 Box::pin(async move {
                     let (watch, log, reader, grant, capability, ranges, database, selections, row_databases, row_changes, used_bytes, row_dues) = context;
+                    let reader: &dyn rtdb_cell::pool_watch::row_feed::RowFeedReader = *reader;
+                    let used_bytes: &mut usize = &mut **used_bytes;
                     if !ranges.iter().any(|range| range.contains(entry.key())) {
                         return Ok::<_, RowDrainError>(Applied::Consumed);
                     }

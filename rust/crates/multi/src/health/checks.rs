@@ -39,7 +39,7 @@ impl HealthChecks {
                     writing += 1;
                     unflushed = unflushed.saturating_add(unflushed_bytes);
                 }
-                AttachmentHealth::Following | AttachmentHealth::Busy => {}
+                AttachmentHealth::Following => {}
             }
         }
         let mut response = if critical.is_empty() { HealthResponse::text(200, "Alive.") }

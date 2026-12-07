@@ -775,10 +775,10 @@ impl SearchAccelerator {
                 request.ranked_selection(ranked.take_partition(0)).await
             })).await;
             work.tree_io = io;
-            if let Some(selection) = ranked? {
-                let iids = selection.iids.iter().collect();
-                work.retained_rank_rows = selection.iids.iter().filter(|iid| selection.scores.as_ref().and_then(|scores| scores.row(*iid)).is_some()).count();
-                work.scores = selection.scores;
+            if let Some((selected, scores)) = ranked? {
+                let iids = selected.iter().collect();
+                work.retained_rank_rows = selected.iter().filter(|iid| scores.row(*iid).is_some()).count();
+                work.scores = Some(scores);
                 return Ok(Some(iids));
             }
         }

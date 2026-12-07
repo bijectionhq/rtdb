@@ -172,7 +172,9 @@ pub(super) async fn bind_vectors(
         let cursor = owner_cursor(scope, &wire)?;
         Some((cursor.stream.clone(), (cursor, wire)))
     }).collect();
-    let mut pending = stream::iter(positions).map(|wire| {
+    // Built eagerly so no closure-typed stream lives across the awaits below: a
+    // lazy `map` stream trips the compiler's higher-ranked `Send` inference.
+    let bindings: Vec<_> = positions.iter_mut().map(|wire| {
         let saved = &saved;
         async move {
             let cursor = owner_cursor(scope, wire).ok_or_else(incomplete)?;
@@ -185,7 +187,8 @@ pub(super) async fn bind_vectors(
                     .map_err(|error| refusal(&keeper_refusal(error)))
             }
         }
-    }).buffered(IN_FLIGHT);
+    }).collect();
+    let mut pending = stream::iter(bindings).buffered(IN_FLIGHT);
     while let Some(bound) = pending.next().await { bound?; }
     Ok(())
 }

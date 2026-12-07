@@ -691,7 +691,8 @@ impl<D: AdapterAttachment> AdapterHandoffRoute<D> for NodeHandoff {
             .adapter_handoff(request.from_epoch, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         let successor = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
-        if let (Some(hook), Some(database)) = (&self.hook, self.database_id(call)) {
+        if let Some(hook) = &self.hook {
+            let database = AdapterHandoffRoute::<D>::database_id(self, call);
             hook.handed_off(HandedOff { database, version: handed.version, last_writer: handed.last_writer }).await;
         }
         Ok((Epoch(handed.epoch), proto::Handoff {

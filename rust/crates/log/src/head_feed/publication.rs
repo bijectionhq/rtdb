@@ -226,8 +226,10 @@ impl HeadFeed {
     }
 
     pub async fn repair(&self, scope: &Scope, keys: &[String], second: u64) -> Result<(), RegisterError> {
-        let ready = stream::iter(keys.iter().map(|key| self.ready(scope, key)))
-            .buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
+        // Streams here run over eager Vecs: a lazy closure-mapped stream across
+        // an await defeats the compiler's `Send` inference for callers.
+        let reads: Vec<_> = keys.iter().map(|key| self.ready(scope, key)).collect();
+        let ready = stream::iter(reads).buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
         let mut by_shard = BTreeMap::<String, Vec<(PublicationId, String)>>::new();
         let mut failure = None;
         for result in ready {
@@ -237,8 +239,8 @@ impl HeadFeed {
                 Err(error) => { failure = Some(error); }
             }
         }
-        let batches = stream::iter(by_shard.into_iter().map(|(shard, intents)| self.append_batches(&scope.pool, shard, intents, second)))
-            .buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
+        let appends: Vec<_> = by_shard.into_iter().map(|(shard, intents)| self.append_batches(&scope.pool, shard, intents, second)).collect();
+        let batches = stream::iter(appends).buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
         for result in batches { result?; }
         failure.map_or(Ok(()), Err)
     }

@@ -789,8 +789,8 @@ pub(super) fn row_selections(selections: &[proto::RowFeedSelection]) -> Result<(
         }
         let key = (
             selection.key_space,
-            selection.table.as_ref().map(|t| (t.schema.as_str(), t.name.as_str())),
-            selection.prefix.as_slice(),
+            selection.table.as_ref().map(|t| (&*t.schema, &*t.name)),
+            &selection.prefix[..],
         );
         require(seen.insert(key), "adapter pool watch repeats a row selection")?;
     }
@@ -1385,7 +1385,7 @@ pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
             end: range.end.as_ref().map(|end| end.to_vec()),
         }).collect();
         rtdb_value::lineage::ForkFilter::new(ranges)
-            .map_err(|error| Status::invalid_argument(error.message))?;
+            .map_err(|error| Status::invalid_argument(error.message.unwrap_or_default()))?;
     }
     custody_seal(request.parent_seal.as_ref(), cut.position)
         .map_err(|_| Status::invalid_argument("adapter fork requires an Exact seal with inline genesis"))

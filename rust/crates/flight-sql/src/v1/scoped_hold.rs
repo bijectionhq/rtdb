@@ -97,13 +97,13 @@ impl Service {
                 self.order_scoped_hold(call, driver, &scope, command)
                     .await?;
                 let hold = self
-                    .read_scoped_hold(call, &database, driver, &scope, &hold_id)
+                    .read_scoped_hold(call, &database, &scope, &hold_id)
                     .await?;
                 hold_reply(&hold)
             }
             Request::Reopen { hold_id } => {
                 let hold = self
-                    .read_scoped_hold(call, &database, driver, &scope, &hold_id)
+                    .read_scoped_hold(call, &database, &scope, &hold_id)
                     .await?;
                 hold_reply(&hold)
             }

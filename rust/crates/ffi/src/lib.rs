@@ -1,4 +1,5 @@
 //! Versioned blocking C ABI; ownership and thread-safety requirements are in `include/rtdb.h`.
+#![recursion_limit = "256"]
 mod arrow;
 mod auth;
 mod handles;

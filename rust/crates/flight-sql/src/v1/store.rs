@@ -1,4 +1,3 @@
-use rtdb_auth::{GrantKind, Permit, Verb};
 //! `rtdb.store.v1`: versioned ordered bytes with read, conditional append, watch, rank and size accounting.
 //!
 //! The actions carry no caller semantics. A read returns ordered entries
@@ -16,6 +15,7 @@ use rtdb_auth::{GrantKind, Permit, Verb};
 //! a serving grant for the current pool, database and writer epoch.
 //!
 //! `Rank` runs the linked Store engine over RTDB's ordered entries.
+use rtdb_auth::{GrantKind, Permit, Verb};
 
 use std::time::Duration;
 

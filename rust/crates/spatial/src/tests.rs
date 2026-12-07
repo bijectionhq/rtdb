@@ -320,7 +320,7 @@ async fn spatial_arrow_posting_covers_keep_points_across_the_antimeridian_and_ex
         let output = tempfile::NamedTempFile::new().unwrap();
         let (length, stats) = file
             .write(
-                output.reopen().unwrap(),
+                |schema, limit, memory| rtdb_format::ipc::ArrowFileWriter::new_bounded_reserved(output.reopen().unwrap(), schema, limit, memory),
                 &tokio_util::sync::CancellationToken::new(),
             )
             .unwrap();
@@ -399,7 +399,7 @@ async fn spatial_arrow_postings_seek_across_page_boundaries() {
         }
         let file = tempfile::NamedTempFile::new().unwrap();
         let (_, stats) = postings.write(
-            file.reopen().unwrap(),
+            |schema, limit, memory| rtdb_format::ipc::ArrowFileWriter::new_bounded_reserved(file.reopen().unwrap(), schema, limit, memory),
             &tokio_util::sync::CancellationToken::new(),
         ).unwrap();
         (std::fs::read(file.path()).unwrap(), stats)

@@ -155,7 +155,7 @@ mod tests {
         let sink = Arc::new(Sink { samples: std::sync::Mutex::new(Vec::new()) });
         let handle = MetricExportHandle { stop: CancellationToken::new() };
         let mut exporter = MetricsExporter { clock: crate::process_runtime::process_clock(), handle, metrics: Arc::clone(&metrics), publishers: vec![Publisher { value: sink.clone(), next: Instant::now(), busy: true, last_published_step: 0 }], _reservation: memory.reserve(4096).unwrap() };
-        let mut pending = Publications::new(); pending.push(publish(0, sink.clone(), metrics));
+        let mut pending = Publications::new(); pending.push(publish(0, sink.clone(), metrics, crate::process_runtime::process_clock()));
         exporter.close_exports(&mut pending, Some(1)).await;
         assert_eq!(*sink.samples.lock().unwrap(), vec![1.0, 2.0]);
     }
@@ -170,7 +170,7 @@ mod tests {
     #[tokio::test]
     async fn dropping_publication_cancels_provider_sampling_and_releases_its_memory() {
         let memory = MemoryBudget::new(1 << 20); let drops = Arc::new(AtomicUsize::new(0));
-        let mut future = publish(0, Arc::new(Sink { samples: std::sync::Mutex::new(Vec::new()) }), Arc::new(Pending { memory: Arc::clone(&memory), drops: Arc::clone(&drops) }));
+        let mut future = publish(0, Arc::new(Sink { samples: std::sync::Mutex::new(Vec::new()) }), Arc::new(Pending { memory: Arc::clone(&memory), drops: Arc::clone(&drops) }), crate::process_runtime::process_clock());
         tokio::select! { biased; _ = &mut future => panic!("sampling unexpectedly completed"), _ = std::future::ready(()) => {} }
         assert_eq!(memory.used_bytes(), 1024); drop(future); assert_eq!(memory.used_bytes(), 0); assert_eq!(drops.load(Ordering::SeqCst), 1);
     }

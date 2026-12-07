@@ -45,7 +45,7 @@ pub(crate) async fn definitions(
     database: &str,
     read: DatabaseSnapshot,
     memory: Arc<MemoryBudget>,
-    now: Timestamp,
+    now: rtdb_value::instant_text::Instant,
     cancellation: &CancellationToken,
 ) -> Result<Vec<Definition>> {
     let native = TableRef::new("xt", rtdb_fold_persisted::ranked_build::SPATIAL_BUILD_CATALOG);

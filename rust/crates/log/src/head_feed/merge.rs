@@ -87,8 +87,9 @@ impl HeadFeed {
     }
 
     pub async fn repair_merges(&self, pool: &PoolId, keys: &[String], second: u64) -> Result<(), RegisterError> {
-        let results = stream::iter(keys.iter().map(|key| self.consider_merge(pool, key, second)))
-            .buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
+        // Built eagerly: a lazy closure-mapped stream across the await defeats `Send` inference for callers.
+        let merges: Vec<_> = keys.iter().map(|key| self.consider_merge(pool, key, second)).collect();
+        let results = stream::iter(merges).buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
         for result in results { result?; }
         Ok(())
     }

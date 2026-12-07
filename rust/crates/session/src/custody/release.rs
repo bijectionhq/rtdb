@@ -29,6 +29,11 @@ pub(crate) trait CustodyOrdering: Send + Sync {
 
     async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
                                             generation: Option<u64>, cancellation: &CancellationToken) -> Result<()>;
+    /// A query view of the attachment at `source`, as a ranked custody capture reads it.
+    async fn query(&self, source: crate::cut::QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken) -> Result<crate::QueryView>;
+
+    /// Waits until the attachment's reads may deliver what the custody `groups` cover.
+    async fn check_read_delivery(&self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()>;
 }
 use rtdb_auth::Clock;
 
@@ -439,6 +444,14 @@ mod tests {
     #[async_trait]
     impl CustodyOrdering for Driver {
         fn database_id(&self) -> [u8; 16] { DATABASE_ID }
+
+        async fn query(&self, _: crate::cut::QuerySource, _: bool, _: Timestamp, _: &CancellationToken) -> Result<crate::QueryView> {
+            unreachable!()
+        }
+
+        async fn check_read_delivery(&self, _: Option<u64>, _: &BTreeSet<CustodyGroupId>, _: &CancellationToken) -> Result<()> {
+            Ok(())
+        }
 
         fn custody_read_resources(&self) -> (&DatabaseFiles, &Arc<MemoryBudget>) {
             (&self.storage, &self.memory)

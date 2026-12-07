@@ -641,7 +641,7 @@ impl Service {
                 scope: rtdb_keys::claims::claim_scope(page.basis),
                 footprint,
             };
-            let claim = if let Some(binding) = workload_binding {
+            let claim = if let Some((_, binding)) = workload_binding {
                 issuer.seal_workload_claim(&evidence, binding).await.map_err(error::anomaly)?
             } else {
                 issuer.seal_claim(&evidence).await.map_err(error::anomaly)?

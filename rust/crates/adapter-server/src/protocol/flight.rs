@@ -698,6 +698,7 @@ where
     if Verb::from_frame(&first)? != Verb::WatchSession {
         return Err(Status::invalid_argument("Expected the watch_session command"));
     }
+    enum WatchStep<F, E> { Frame(F), Event(E) }
     Ok(try_stream! {
         let _session = memory.try_reserve(4096).ok_or_else(|| Status::resource_exhausted("Watch-session memory limit reached"))?;
         let options = IpcWriteOptions::default();
@@ -707,8 +708,13 @@ where
         let mut events = FuturesUnordered::new();
         yield SchemaAsIpc::new(&SCHEMA, &options).into();
         loop {
-            let (id, reply) = tokio::select! {
-                frame = requests.next() => {
+            // The branches run after the select, where `try_stream!` sees their `?`.
+            let step = tokio::select! {
+                frame = requests.next() => WatchStep::Frame(frame),
+                next = events.next(), if !events.is_empty() => WatchStep::Event(next),
+            };
+            let (id, reply) = match step {
+                WatchStep::Frame(frame) => {
                     let Some(frame) = frame.transpose()? else { break };
                     let frame_bytes = frame.encoded_len();
                     if frame_bytes > WATCH_SESSION_BYTES / 4 {
@@ -767,7 +773,7 @@ where
                     };
                     (id, reply)
                 }
-                next = events.next(), if !events.is_empty() => {
+                WatchStep::Event(next) => {
                     let Some((registration, next)) = next else { continue };
                     let id = registration.id;
                     if !subscriptions.contains_key(&id) { continue; }

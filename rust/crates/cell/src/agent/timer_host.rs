@@ -142,7 +142,9 @@ impl TimerHost {
                 let prefix = &prefix;
                 let objects = &objects;
                 let feed = &feed;
-                async move {
+                // Boxed per range: proving the bare async block `Send` from the
+                // caller trips the compiler's higher-ranked auto-trait inference.
+                let sweep: futures::future::BoxFuture<'_, ()> = Box::pin(async move {
                     const PAGE: usize = 64;
                     loop {
                         let mut keys = match objects.list(prefix, after.as_deref(), PAGE).await {
@@ -169,7 +171,8 @@ impl TimerHost {
                         if keys.len() < PAGE { return; }
                         after = keys.pop();
                     }
-                }
+                });
+                sweep
             }));
             tokio::select! {
                 _ = cancellation.cancelled() => return,

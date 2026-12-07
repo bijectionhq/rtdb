@@ -24,6 +24,7 @@ use merge::{Folded, Join, read_pair};
 pub use merge::merge_repair_prefix;
 use publication::{BATCH_SIZE, Batch};
 pub use summary::summary_repair_prefix;
+pub use summary::summary_cursor;
 use summary::valid_summary_cursor;
 
 pub mod notifier;

@@ -1116,6 +1116,14 @@ impl StorePort<'_> {
 impl CustodyOrdering for Attachment {
     fn database_id(&self) -> [u8; 16] { self.database_id() }
 
+    async fn query(&self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryView> {
+        self.open_query_view(source, track, now, cancellation).await
+    }
+
+    async fn check_read_delivery(&self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
+        QueryPort(self).release_read(None, groups, cancellation).await.map(drop)
+    }
+
     async fn current_custody(&self, cancellation: &CancellationToken) -> Result<CapturedHead> {
         self.custody_head(cancellation).await
     }
