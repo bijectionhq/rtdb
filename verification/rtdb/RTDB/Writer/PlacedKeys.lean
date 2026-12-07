@@ -195,4 +195,62 @@ theorem a_record_places_a_table_before_its_rows {ops : List Op} {effects : List 
     (executed : execute [] ops = some effects) : PlaceFirst [] effects :=
   an_arm_places_a_table_before_its_rows ops [] effects executed
 
+/-- A row effect `Candidate::write` pushes: a put with its cells, a delete by `_id`, or a delete at an iid. -/
+inductive RowEffect (Key Index : Type) where
+  | put (cells : Cells Key)
+  | delete (id : Key)
+  | deletePlaced (id : Key) (iid : Index)
+
+/-- The delete `Candidate::write` splits off a put at its TTL's expiry: for a table placed by a column other than
+`_id`, `Effect::DeletePlaced` at `Reads::entity_iid` (the iid the decision keyed the row at); otherwise
+`Effect::Delete` by `_id`, as before. `none` is `entity_iid`'s refusal. -/
+def ttlDelete (iids : Iids Id Place Iid) (placement headClass : Placement Id Place) (noted : Option Iid) (id : Id) :
+    Option (RowEffect Id Iid) :=
+  match placement with
+  | .home => some (.delete id)
+  | .byId _ => some (.delete id)
+  | .byColumn _ _ => (entityIid iids headClass noted id).map (.deletePlaced id)
+
+/-- `stage_over`'s row arms: a put and a delete through the buffer's `row_iid`, a `DeletePlaced` at its own iid. -/
+def stageEffect (iids : Iids Id Place Iid) (placement : Placement Id Place) : RowEffect Id Iid → Option Iid
+  | .put cells => stagePut iids placement cells
+  | .delete id => stageDelete iids placement id
+  | .deletePlaced _ iid => some iid
+
+/-- A TTL put the decision keyed is staged, and the delete `write` splits off it at the expiry stages at the same
+iid, so it never fails staging with `PLACEMENT_LOCALITY`. `keyed.or noted` is the row's noted iid after `key_placed`
+keyed the put, which precedes `write`. -/
+theorem a_ttl_delete_is_staged_where_its_put_was {iids : Iids Id Place Iid}
+    {placement headClass : Placement Id Place} {id : Id} {cells : Cells Id} {keyed noted : Option Iid}
+    (named : cells.id = id)
+    (homeClass : placement = .home → headClass = .home ∧ noted = none)
+    (keying : keyPlaced iids placement id (some cells) = some keyed) :
+    ∃ iid, stagePut iids placement cells = some iid ∧
+      ∃ effect, ttlDelete iids placement headClass (keyed.or noted) id = some effect ∧
+        stageEffect iids placement effect = some iid := by
+  have same := a_put_is_read_and_staged_at_one_iid named homeClass keying
+  subst named
+  cases placement with
+  | home => exact ⟨iids.home cells.id, rfl, .delete cells.id, rfl, rfl⟩
+  | byId place => exact ⟨iids.placed (place cells.id) cells.id, rfl, .delete cells.id, rfl, rfl⟩
+  | byColumn column place =>
+    cases found : cells.locality column with
+    | none => simp [keyPlaced, rowIid, found] at keying
+    | some locality =>
+      have staged : stagePut iids (.byColumn column place) cells = some (iids.placed (place locality) cells.id) := by
+        simp [stagePut, rowIid, found]
+      rw [staged] at same
+      refine ⟨iids.placed (place locality) cells.id, staged,
+        .deletePlaced cells.id (iids.placed (place locality) cells.id), ?_, rfl⟩
+      simp [ttlDelete, same]
+
+/-- The delete is `Effect::Delete` by `_id` for a home table and a table placed by id, so at N = 1 a TTL put encodes
+and stages as before; for a table placed by another column a delete by `_id` would be refused at staging. -/
+theorem a_ttl_delete_by_id_is_today_s_unless_placed_by_a_column (iids : Iids Id Place Iid)
+    (headClass : Placement Id Place) (noted : Option Iid) (id : Id) (place : Id → Place) (column : Nat) :
+    ttlDelete iids .home headClass noted id = some (.delete id) ∧
+      ttlDelete iids (.byId place) headClass noted id = some (.delete id) ∧
+      stageEffect iids (.byColumn column place) (.delete id) = none :=
+  ⟨rfl, rfl, rfl⟩
+
 end RTDB.Writer.PlacedKeys

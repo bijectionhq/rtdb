@@ -1194,6 +1194,12 @@ class ShellTests(unittest.TestCase):
              "buffer.declare_placement(table.clone(), placement.clone())?;", ""),
             ("key_placed notes nothing for a home row, refuses a delete by _id alone of a column-placed table and notes row_iid otherwise",
              "if cells.is_none() && !class.placed_by_id() {", "if false {"),
+            ("the TTL's trailing delete of a column-placed table is a DeletePlaced at the decision's entity_iid, else a Delete by _id",
+             "None if by_column => Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, &id)?, valid },",
+             ""),
+            ("the TTL's trailing delete of a column-placed table is a DeletePlaced at the decision's entity_iid, else a Delete by _id",
+             'let by_column = self.placement(table).column().is_some_and(|column| column != "_id");',
+             "let by_column = self.placement(table).column().is_some();"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

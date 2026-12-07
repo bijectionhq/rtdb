@@ -1889,6 +1889,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## A TTL put to a column-placed table deletes its row at the placed iid
 
 - status: claimed RT-A 2026-12-07 (as placed-ttl-delete)
+- note (RT-A): proved with the placed-row keying task, in `RTDB.Writer.PlacedKeys` (`a_ttl_delete_is_staged_where_its_put_was`) and bound in `shells/placed-row-keys.json`.
 - files: `rust/crates/tx/src/transact/candidate.rs` (`Candidate::write`).
 - obligation: the delete `write` splits off a put at its TTL's expiry is `Effect::DeletePlaced` at the iid the decision keyed the row at when the table is placed by a column other than `_id` (as `delete_at` stages it), so a put the decision accepts never fails staging with `rtdb.place/locality`; for an unplaced table and a table placed by `_id` it stays `Effect::Delete` by `_id`, so such a request encodes and stages as before (N = 1).
 - maps-to: SHARD-v1 §7 (iid row), "A placed row is deleted at its place".
