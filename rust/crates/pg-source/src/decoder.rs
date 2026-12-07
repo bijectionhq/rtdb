@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 use arrow_array::{RecordBatch, RecordBatchOptions};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::{BatchBuilder, OwnedBatch};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{credit::FundedVec, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef, timestamp::Timestamp, value::Value};
 use crate::{Lsn, read_text, vector_types::{VectorType, VectorTypes}, wire::{Column, Input, protocol}};
 use rtdb_pg_codec::{Format, WalArrayRow, read_snapshot_transit_column, read_source_binary, read_source_binary_column, read_source_text_column, read_tstzrange, read_wal_array, text_value_reader, tstzrange_field};
@@ -48,7 +48,7 @@ pub(crate) struct DecodedTransaction {
     pub lsn: Lsn,
     pub commit_time: Option<Timestamp>,
     pub batches: Vec<ArrowChanges>,
-    order: Option<Vec<Run>>,
+    order: Option<FundedVec<Run>>,
 }
 
 impl DecodedTransaction {
@@ -163,7 +163,7 @@ impl Decoder {
                     self.wal_vectors.remove(&oid);
                 }
             }
-            b'B' => { input.u64()?; input.i64()?; input.u32()?; input.end()?; self.pending = Some(PendingTransaction::default()); }
+            b'B' => { input.u64()?; input.i64()?; input.u32()?; input.end()?; self.pending = Some(PendingTransaction::new(&self.memory)); }
             b'C' => {
                 input.u8()?; input.u64()?; let lsn = Lsn(input.u64()?); let timestamp = input.i64()?.checked_add(PG_EPOCH_MICROS).ok_or_else(|| protocol("PostgreSQL commit timestamp overflow"))?; input.end()?;
                 let pending = self.pending.take().ok_or_else(|| protocol("Commit arrived without Begin"))?;
@@ -447,6 +447,18 @@ pub(crate) mod tests {
         let actual = decoder.receive_decoded(&[b'C'].into_iter().chain([0; 25]).collect::<Vec<_>>()).unwrap().unwrap();
         let legacy = DecodedTransaction::new(actual.lsn, actual.commit_time, legacy);
         (actual, legacy)
+    }
+
+    #[test]
+    fn pg_source_arrow_wal_keeps_exact_order_allocation_until_transaction_drops() {
+        let memory = MemoryBudget::new(1 << 22);
+        let (actual, _legacy) = transactions(&memory);
+        let order = actual.order.as_ref().unwrap();
+        let credit = order.allocator().credit().clone();
+        assert_eq!(credit.in_use_bytes(), order.capacity() * std::mem::size_of::<Run>());
+        assert_ne!(credit.in_use_bytes(), 0);
+        drop(actual);
+        assert_eq!(credit.in_use_bytes(), 0);
     }
 
     #[test]

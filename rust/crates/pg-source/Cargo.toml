@@ -15,7 +15,6 @@ rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-keys = { workspace = true, optional = true }
 arrow-array.workspace = true
 arrow-schema.workspace = true
-arrow-select.workspace = true
 rtdb-columnar.workspace = true
 parking_lot.workspace = true
 rtdb-format.workspace = true

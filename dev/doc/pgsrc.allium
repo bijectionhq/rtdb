@@ -341,6 +341,7 @@ surface TargetIngestion {
         -- The JSON decoder borrows scalar tokens during nested document traversal and preserves their spelling for native type inference.
         -- It stages Arrow document vectors with separately resolved event headers.
         -- A complete WAL transaction carries Arrow batches grouped by relation, operation kind and compatible field layout.
+        -- The transaction owns the memory for the received order of its batch runs until staging releases the transaction.
         -- The mirror stages rows in upstream event order using Arrow document vectors and typed ID and valid-time columns.
         -- Snapshot fetch uses binary PostgreSQL fields wherever their binary readers preserve the source projection.
         -- Direct snapshot readers admit typed decode scratch and Arrow column allocations before use.

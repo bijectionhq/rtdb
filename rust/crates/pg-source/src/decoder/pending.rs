@@ -7,7 +7,10 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
 use rtdb_columnar::OwnedBatch;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{
+    credit::{Credit, FundedVec, try_reserve},
+    memory::{MemoryBudget, MemoryReservation},
+};
 use rtdb_pg_codec::{WalListColumn, WalListRow, tstzrange_field};
 use rtdb_value::{logical::LogicalType, error::Result, id::TableRef, value::Value};
 
@@ -20,14 +23,20 @@ pub(super) struct Run {
     pub rows: Range<usize>,
 }
 
-#[derive(Default)]
 pub(super) struct PendingTransaction {
     groups: Vec<PendingBatch>,
     relations: BTreeMap<(u32, RowKind, u64), Vec<usize>>,
-    order: Vec<Run>,
+    order: FundedVec<Run>,
 }
 
 impl PendingTransaction {
+    pub fn new(memory: &Arc<MemoryBudget>) -> Self {
+        Self {
+            groups: Vec::new(), relations: BTreeMap::new(),
+            order: FundedVec::new_in(Credit::with_chunk(memory, 0).allocator()),
+        }
+    }
+
     pub fn push(
         &mut self, id: u32, table: &TableRef, kind: RowKind, cells: Vec<(Field, DecodedCell<'_>)>,
         mut reservation: Arc<MemoryReservation>, metadata: usize,
@@ -39,7 +48,7 @@ impl PendingTransaction {
         let batch = existing.unwrap_or(self.groups.len());
         let new_run = self.order.last().is_none_or(|run| run.batch != batch);
         let charge = Arc::get_mut(&mut reservation).expect("decoded row owns its reservation");
-        if new_run { charge.grow_to(charge.bytes().checked_add(128).ok_or_else(overflow)?)?; }
+        if new_run { try_reserve(&mut self.order, 1)?; }
         let row = if let Some(index) = existing {
             let group = &mut self.groups[index];
             group.check_append(&cells)?;
@@ -105,14 +114,14 @@ impl PendingBatch {
 
     fn finish(self) -> Result<ArrowChanges> {
         let Self { table, kind, count, metadata, columns, mut reservation } = self;
+        let memory = Arc::clone(reservation.budget());
         let (fields, arrays): (Vec<_>, Vec<_>) = columns.into_iter().map(|column| {
-            let array = column.values.finish(&column.field, count)?;
+            let array = column.values.finish(&column.field, count, &memory)?;
             Ok((column.field, array))
         }).collect::<Result<Vec<_>>>()?.into_iter().unzip();
         let options = RecordBatchOptions::new().with_row_count(Some(count));
         let batch = RecordBatch::try_new_with_options(Arc::new(Schema::new(fields)), arrays, &options).map_err(protocol)?;
-        let retained = batch.get_array_memory_size().checked_add(metadata)
-            .and_then(|bytes| bytes.checked_add(count.checked_mul(128)?)).ok_or_else(overflow)?;
+        let retained = batch.get_array_memory_size().checked_add(metadata).ok_or_else(overflow)?;
         let charge = Arc::get_mut(&mut reservation).expect("pending batch owns its reservation");
         if retained < charge.bytes() { charge.shrink_to(retained)?; }
         Ok(ArrowChanges { table, kind, rows: OwnedBatch::with_reservation(batch, reservation)? })
@@ -241,7 +250,7 @@ macro_rules! columns {
                 }
             }
 
-            fn finish(self, field: &Field, count: usize) -> Result<ArrayRef> {
+            fn finish(self, field: &Field, count: usize, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
                 match self {
                     $(Self::$variant(mut builder) => Ok(Arc::new(builder.finish())),)+
                     Self::Null => Ok(Arc::new(NullArray::new(count))),
@@ -253,7 +262,7 @@ macro_rules! columns {
                     Self::Nested(mut cells) if cells.len() == 1 => Ok(cells.remove(0)),
                     Self::Nested(cells) => {
                         let arrays = cells.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
-                        arrow_select::concat::concat(&arrays).map_err(protocol)
+                        rtdb_columnar::kernel::concat_from_arrays(&arrays, memory).map(|column| Arc::clone(column.array()))
                     }
                 }
             }

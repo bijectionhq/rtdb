@@ -2586,3 +2586,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - Per commit: `refactor(kafka-connect): remove Arrow kernels from the Avro oracle and bound migration storage` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-kafka-connect --lib in_memory_avro_oracle`.
 - Per commit: `refactor(eval,lang,plan,sql,query,query-operators): create rtdb-eval crate, add RelationNode::Effect and BatchEffect, reshape PatchEndpoint to typed enum, and name ScalarId::Mod` (ix-language, Pass I §3.3, §3.6, M12a, M12b, M23, I08-27). Built: no. From `rust/`, run `cargo test --locked -p rtdb-eval`, `cargo test --locked -p rtdb-lang`, `cargo test --locked -p rtdb-plan --test patch_endpoints`, `cargo test --locked -p rtdb-sql --test patch_endpoints`, `cargo test --locked -p rtdb-query --test patch_endpoints`, and `cargo check --locked -p rtdb-query -p rtdb-query-operators -p rtdb-conformance --all-targets`.
+
+- Per commit: `refactor(pg-source): fund WAL run order and nested page concatenation` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-pg-source --lib pg_source_arrow_wal_`.
