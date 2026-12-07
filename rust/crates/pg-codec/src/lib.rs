@@ -4,6 +4,7 @@ mod float_array;
 mod interval;
 mod numeric;
 mod output;
+pub mod source_value;
 mod text;
 
 pub use binary::read_source_binary_column;

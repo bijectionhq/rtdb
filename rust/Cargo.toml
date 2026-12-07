@@ -74,6 +74,7 @@ rtdb-azure = { path = "crates/azure" }
 rtdb-gcs = { path = "crates/gcs" }
 rtdb-pg-source = { path = "crates/pg-source" }
 rtdb-pg-codec = { path = "crates/pg-codec" }
+rtdb-record-decode = { path = "crates/record-decode" }
 rtdb-pgwire = { path = "crates/pgwire" }
 rtdb-host = { path = "crates/multi" }
 rtdb-metrics = { path = "crates/metrics" }

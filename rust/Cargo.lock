@@ -2029,6 +2029,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "encoding_rs"
+version = "0.8.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75030f3c4f45dafd7586dd6780965a8c7e8e285a5ecb86713e63a79c5b2766f3"
+dependencies = [
+ "cfg-if",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6094,6 +6103,8 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-format",
+ "rtdb-record-decode",
+ "rtdb-source-state",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -6364,6 +6375,27 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-record-decode"
+version = "0.1.0"
+dependencies = [
+ "apache-avro",
+ "base64 0.22.1",
+ "bigdecimal",
+ "chrono",
+ "chrono-tz",
+ "encoding_rs",
+ "num-bigint",
+ "num-traits",
+ "prost",
+ "prost-reflect",
+ "prost-types",
+ "rtdb-source-state",
+ "rtdb-value",
+ "serde_json",
  "uuid",
 ]
 
