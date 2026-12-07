@@ -128,12 +128,14 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::LineageMask>().expect("unique schema family");
     inventory.add::<crate::sections::CensusRegisterEdit>().expect("unique schema family");
     inventory.add::<crate::sections::CensusSnapshot>().expect("unique schema family");
+    inventory.add::<crate::sections::CensusHostSnapshot>().expect("unique schema family");
     inventory.add::<crate::sections::CatalogPublish>().expect("unique schema family");
     inventory.add::<crate::sections::RootPublish>().expect("unique schema family");
     inventory.add::<crate::sections::Removed>().expect("unique schema family");
     inventory.add::<crate::sections::FlushCut>().expect("unique schema family");
     inventory.add::<crate::sections::SketchesDropped>().expect("unique schema family");
     inventory.add::<crate::sections::TxBatch>().expect("unique schema family");
+    inventory.add::<crate::history::IndexHeadSnapshot>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceSection>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceRegister>().expect("unique schema family");
     inventory

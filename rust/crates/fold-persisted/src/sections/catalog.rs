@@ -61,11 +61,8 @@ impl TryFrom<proto::CatalogPublish> for CatalogPublish {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RootPublish(pub KernelRootPublish);
 
-impl Schema for RootPublish {
-    const NAME: &'static str = ROOT_PUBLISH_NAME;
-    const ID: SchemaId = ROOT_PUBLISH_ID;
-
-    fn encode(&self) -> Result<Vec<u8>> {
+impl RootPublish {
+    pub(crate) fn to_proto(&self) -> Result<proto::RootPublish> {
         if self.0.writer_history_floor > self.0.through.0 {
             return Err(invalid("Root publish writer history floor exceeds its covered position"));
         }
@@ -80,7 +77,16 @@ impl Schema for RootPublish {
             reader_lease_floor: Some(self.0.reader_lease_floor.0),
             writer_history_floor: Some(self.0.writer_history_floor),
             frontier,
-        }.encode_to_vec())
+        })
+    }
+}
+
+impl Schema for RootPublish {
+    const NAME: &'static str = ROOT_PUBLISH_NAME;
+    const ID: SchemaId = ROOT_PUBLISH_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(self.to_proto()?.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -168,15 +174,21 @@ pub struct FlushCut {
     pub seal: [u8; BATCH_SEAL_BYTES],
 }
 
+impl FlushCut {
+    pub(crate) fn to_proto(&self) -> proto::FlushCut {
+        proto::FlushCut {
+            through_tx: Some(self.through_tx.0),
+            seal: Some(self.seal.to_vec()),
+        }
+    }
+}
+
 impl Schema for FlushCut {
     const NAME: &'static str = FLUSH_CUT_NAME;
     const ID: SchemaId = FLUSH_CUT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::FlushCut {
-            through_tx: Some(self.through_tx.0),
-            seal: Some(self.seal.to_vec()),
-        }.encode_to_vec())
+        Ok(self.to_proto().encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {

@@ -32,3 +32,9 @@ message PersistedCensusEntry {
 message CensusSnapshot {
   repeated PersistedCensusEntry entries = 1;
 }
+
+// Snapshot of the host census register stored in a head snapshot entry.
+message CensusHostSnapshot {
+  optional CensusRegisterEdit register = 1;
+  repeated PersistedCensusEntry persisted = 2;
+}

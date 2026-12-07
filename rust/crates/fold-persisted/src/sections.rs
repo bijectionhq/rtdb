@@ -17,7 +17,8 @@ use rtdb_value::{
 use crate::{
     proto,
     schemas::{
-        CENSUS_REGISTER_EDIT_ID, CENSUS_REGISTER_EDIT_NAME, CENSUS_SNAPSHOT_ID, CENSUS_SNAPSHOT_NAME,
+        CENSUS_HOST_SNAPSHOT_ID, CENSUS_HOST_SNAPSHOT_NAME, CENSUS_REGISTER_EDIT_ID,
+        CENSUS_REGISTER_EDIT_NAME, CENSUS_SNAPSHOT_ID, CENSUS_SNAPSHOT_NAME,
         HISTORY_PIN_ID, HISTORY_PIN_NAME, HISTORY_PIN_RELEASED_ID, HISTORY_PIN_RELEASED_NAME,
         HISTORY_WINDOW_ID, HISTORY_WINDOW_NAME, LINEAGE_MASK_ID, LINEAGE_MASK_NAME,
         PUNCTURED_ID, PUNCTURED_NAME,
@@ -213,12 +214,9 @@ pub struct CensusRegisterEdit {
     pub declaration: rtdb_format::census::CensusRegister,
 }
 
-impl Schema for CensusRegisterEdit {
-    const NAME: &'static str = CENSUS_REGISTER_EDIT_NAME;
-    const ID: SchemaId = CENSUS_REGISTER_EDIT_ID;
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::CensusRegisterEdit {
+impl CensusRegisterEdit {
+    pub(crate) fn to_proto(&self) -> proto::CensusRegisterEdit {
+        proto::CensusRegisterEdit {
             previous: Some(self.previous),
             version: Some(self.declaration.version()),
             groups: self.declaration.groups().iter().map(|group| proto::CensusGroup {
@@ -232,7 +230,16 @@ impl Schema for CensusRegisterEdit {
                 key: Some(counter.key.clone()),
                 field: Some(counter.field.clone()),
             }).collect(),
-        }.encode_to_vec())
+        }
+    }
+}
+
+impl Schema for CensusRegisterEdit {
+    const NAME: &'static str = CENSUS_REGISTER_EDIT_NAME;
+    const ID: SchemaId = CENSUS_REGISTER_EDIT_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(self.to_proto().encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -330,6 +337,63 @@ impl TryFrom<proto::CensusSnapshot> for CensusSnapshot {
             entries.push(PersistedCensus { shard, digest });
         }
         Ok(Self { entries })
+    }
+}
+
+/// Snapshot of the host census register stored in a head snapshot entry.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CensusHostSnapshot {
+    pub register: Option<CensusRegisterEdit>,
+    pub persisted: Vec<PersistedCensus>,
+}
+
+impl Schema for CensusHostSnapshot {
+    const NAME: &'static str = CENSUS_HOST_SNAPSHOT_NAME;
+    const ID: SchemaId = CENSUS_HOST_SNAPSHOT_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        let mut seen = BTreeSet::new();
+        let mut persisted = Vec::with_capacity(self.persisted.len());
+        for entry in &self.persisted {
+            if !seen.insert(entry.shard) {
+                return Err(invalid("A census host snapshot names a shard more than once"));
+            }
+            persisted.push(proto::PersistedCensusEntry {
+                shard: Some(entry.shard.0),
+                digest: Some(entry.digest.to_vec()),
+            });
+        }
+        Ok(proto::CensusHostSnapshot {
+            register: self.register.as_ref().map(CensusRegisterEdit::to_proto),
+            persisted,
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::CensusHostSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::CensusHostSnapshot> for CensusHostSnapshot {
+    type Error = Anomaly;
+
+    fn try_from(snapshot: proto::CensusHostSnapshot) -> Result<Self> {
+        let register = snapshot.register.map(CensusRegisterEdit::try_from).transpose()?;
+        let mut seen = BTreeSet::new();
+        let mut persisted = Vec::with_capacity(snapshot.persisted.len());
+        for entry in snapshot.persisted {
+            let shard = rtdb_format::log_record::shard::ShardId(
+                entry.shard.ok_or_else(|| invalid("A persisted census entry requires its shard id"))?,
+            );
+            if !seen.insert(shard) {
+                return Err(invalid("A census host snapshot names a shard more than once"));
+            }
+            let digest = entry.digest
+                .and_then(|bytes| bytes.try_into().ok())
+                .ok_or_else(|| invalid("A persisted census digest has 32 bytes"))?;
+            persisted.push(PersistedCensus { shard, digest });
+        }
+        Ok(Self { register, persisted })
     }
 }
 
