@@ -26,7 +26,7 @@ BANDS = {
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api cell-api data-api flight-sql native-api pgwire xtdb-wire',
-    'Roots': 'acceptance cloud-identity e2e ffi filesystem-observer host identity-issuer metrics cli node simulation source-import testkit xtdb-import',
+    'Roots': 'acceptance cloud-identity e2e ffi host identity-issuer metrics cli node simulation source-import testkit xtdb-import',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
@@ -89,7 +89,6 @@ USES = {
     'flight-sql': 'blob fold-persisted native-api trust keys log store tx',
     'native-api': 'blob fold-persisted trust keys log plan store tx',
     'ffi': 'host',
-    'filesystem-observer': 'host',
     'host': 'cloud-identity',
     'cli': 'host',
 }

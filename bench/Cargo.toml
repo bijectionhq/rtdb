@@ -1,0 +1,15 @@
+# Measurement tooling outside the product workspace (pass O §3.5 "Bench"). It builds against the product crates by
+# path, under the same vendored patches, and has a lockfile of its own.
+[workspace]
+resolver = "2"
+members = ["filesystem-observer"]
+
+[patch.crates-io]
+arrow-data = { path = "../rust/vendor/arrow-data" }
+arrow-ipc = { path = "../rust/vendor/arrow-ipc" }
+rustls = { path = "../rust/vendor/rustls" }
+openssl-src = { path = "../rust/vendor/openssl-src" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

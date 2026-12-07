@@ -234,7 +234,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 10. Roots
 
-**Crates.** `rtdb-acceptance`, `rtdb-cloud-identity`, `rtdb-e2e`, `rtdb-ffi`, `rtdb-filesystem-observer`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary), `rtdb-node`, `rtdb-simulation`, `rtdb-source-import`, `rtdb-testkit`, `rtdb-xtdb-import`.
+**Crates.** `rtdb-acceptance`, `rtdb-cloud-identity`, `rtdb-e2e`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary), `rtdb-node`, `rtdb-simulation`, `rtdb-source-import`, `rtdb-testkit`, `rtdb-xtdb-import`.
 
 **Owns.** Roots wire parts together and own no library logic.
 
@@ -242,7 +242,6 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-cloud-identity` implements production cloud credential sources (AWS default chain, Azure managed identity and workload federation, GCP ADC, static) and developer token-file sources for `rtdb-s3`, `rtdb-gcs` and `rtdb-azure`.
 - `rtdb-e2e` exercises deployed processes and providers through end-to-end scenarios.
 - `rtdb-ffi` starts an embedded node and binds its runtime to the C ABI.
-- `rtdb-filesystem-observer` connects the filesystem source to the observer runtime and its serving session.
 - `rtdb-host` parses process configuration, selects concrete providers, connects cell and session ports to listeners, and manages startup, exporters and teardown.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers.
 - `rtdb-metrics` installs concrete observers and exposes their measurements to process exporters.
@@ -260,7 +259,7 @@ The only incoming edges to other Roots are the exceptions below.
 **Allowed dependencies.** Process roots and test support can assemble parts from every lower layer, including concrete provider and ingestion leaves.
 `rtdb-metrics` uses Foundation to implement observation ports.
 
-- `rtdb`, `rtdb-ffi` and `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
+- `rtdb-cli`, `rtdb-ffi` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
 - `rtdb-host` may use `rtdb-cloud-identity` to wire cloud credential ports into provider leaves.
 - Roots may use `rtdb-metrics` to install or inspect the concrete observation implementation.
 - The `rtdb-node`, `rtdb-acceptance` and `rtdb-e2e` test harnesses may use other Roots through dev-dependencies to exercise real assembly.

@@ -73,24 +73,6 @@ rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbAbi	Defines the complete C ABI v2
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbCommitResult	Defines the structured commit outcome passed at the C ABI.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the borrowed byte slice passed at the C ABI.
 
-# rtdb-filesystem-observer
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/configuration.rs	fn validate_configuration	Parses startup settings for the filesystem observer.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/driver.rs	fn binary_digest	Runs or configures the observer and its session attachment.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/driver.rs	fn identity	Runs or configures the observer and its session attachment.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/driver.rs	fn run	Runs or configures the observer and its session attachment.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/filesystem.rs	impl Backing > fn new	Plugs a filesystem event source into the observer.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	const BOUNDARY	Connects observer settings, process resources and signal handlers.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Config > fn validate	Connects observer settings, process resources and signal handlers.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn failed	Connects observer settings, process resources and signal handlers.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn metadata	Connects observer settings, process resources and signal handlers.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn read	Connects observer settings, process resources and signal handlers.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn rejected	Connects observer settings, process resources and signal handlers.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn request	Connects observer settings, process resources and signal handlers.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn snapshot	Connects observer settings, process resources and signal handlers.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	impl Measurements > fn write	Connects observer settings, process resources and signal handlers.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	mod driver	Connects observer settings, process resources and signal handlers.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/main.rs	struct Config	Connects observer settings, process resources and signal handlers.
-rtdb-filesystem-observer	rust/crates/filesystem-observer/src/workload.rs	fn validate_workload	Installs the observer’s scoped workload credentials.
 
 # rtdb-host
 rtdb-host	rust/crates/host/src/command.rs	const HELP	Parses launcher arguments and starts or stops a hosted process.

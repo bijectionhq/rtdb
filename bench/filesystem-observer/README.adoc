@@ -52,17 +52,17 @@ That path never invokes normal unmount, deletes the namespace, or claims success
 Build the separate observer artifact from the same clean native source revision as the server, for the actual Linux worker target, without optional backend features.
 The server dependency uses default-features=false and supplies the existing production bounded configuration decoder; no runtime service is opened by the decoder command.
 `observer_features: []` describes this crate's empty optional-feature set, not Cargo's unified dependency feature set.
-`identity` returns embedded revision, dirty-state, target, fuser version/ABI and the running executable's SHA-256.
+`identity` returns the revision and dirty state the release build stamped (`RTDB_BUILD_REVISION`, `RTDB_BUILD_DIRTY`; `unknown` and dirty when unstamped), the running target, fuser version/ABI and the running executable's SHA-256.
 The harness retains a copy and checks this identity before mounting.
 These commands have not been executed during Phase 1.
 
 [source,shell]
 ----
-cargo build --release -p rtdb-filesystem-observer
-target/release/rtdb-filesystem-observer identity
-target/release/rtdb-filesystem-observer validate-config validation.json
-target/release/rtdb-filesystem-observer validate-workload workload.json
-target/release/rtdb-filesystem-observer run observer.json
+cargo build --release --manifest-path bench/Cargo.toml -p rtdb-filesystem-observer
+bench/target/release/rtdb-filesystem-observer identity
+bench/target/release/rtdb-filesystem-observer validate-config validation.json
+bench/target/release/rtdb-filesystem-observer validate-workload workload.json
+bench/target/release/rtdb-filesystem-observer run observer.json
 ----
 
 `validate-config` accepts `configuration` (YAML path), `environment` (the explicit container string map), and `database` (the configured primary database name).

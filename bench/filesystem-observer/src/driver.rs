@@ -12,13 +12,15 @@ pub fn binary_digest()->io::Result<String> {
     loop { let n=file.read(&mut buffer)?; if n==0 {break;} hash.update(&buffer[..n]); }
     Ok(format!("{:x}",hash.finalize()))
 }
-/// Returns the executable digest, embedded clean-source/target metadata, and fixed measurement boundary.
+/// Returns the executable digest, the source revision the release build stamped (`RTDB_BUILD_REVISION`, `RTDB_BUILD_DIRTY`;
+/// an unstamped build reports `unknown` and dirty), the running target, and the fixed measurement boundary.
 /// `observer_features` describes this crate, which declares no optional features; it does not describe unified dependency features.
 /// Errors are those of `binary_digest`.
 pub fn identity()->io::Result<Value> {
     Ok(json!({"schema_version":1,"boundary":BOUNDARY,"observer_artifact_sha256":binary_digest()?,
-        "source_revision":env!("RTDB_OBSERVER_REVISION"),"source_dirty":env!("RTDB_OBSERVER_DIRTY")!="false",
-        "target":env!("RTDB_OBSERVER_TARGET"),"fuser":"0.16.0","fuse_abi":"7.31","passthrough":false,
+        "source_revision":option_env!("RTDB_BUILD_REVISION").unwrap_or("unknown"),
+        "source_dirty":option_env!("RTDB_BUILD_DIRTY")!=Some("false"),
+        "target":format!("{}-{}",std::env::consts::ARCH,std::env::consts::OS),"fuser":"0.16.0","fuse_abi":"7.31","passthrough":false,
         "kernel_cache":"normal_page_cache","observer_features":[]}))
 }
 fn write_json(path:&Path,value:&Value)->io::Result<()> {

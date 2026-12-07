@@ -12,7 +12,7 @@ import cg
 
 PROCESS_ROOTS = {
     "rtdb-node", "rtdb-host", "rtdb-cli", "rtdb-ffi",
-    "rtdb-filesystem-observer", "rtdb-identity-issuer",
+    "rtdb-identity-issuer",
 }
 HARNESS_ROOTS = {"rtdb-acceptance", "rtdb-e2e", "rtdb-simulation"}
 LIB_TARGETS = {"lib", "rlib", "cdylib", "staticlib", "proc-macro"}
