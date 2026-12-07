@@ -390,11 +390,12 @@ impl MultiDatabase {
         }
         opened.remove(&ShardId::HOME);
         let publications: Publications = self.flush_read().publications();
+        let chain = self.flush_read().chain_from();
         let retention = self.options.adapter_receipt_retention;
         let runtime = self.shard_runtime()?;
         let (home, log, home_writer, factory) = runtime.into_parts();
         let trim = Arc::new(TrimGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, TrimLedger::new(self.options.limits.unpublished_bytes, tail)));
-        let flush = CatalogFlush::new(self.options.database, Arc::clone(&home), publications, Arc::clone(&self.options.memory));
+        let flush = CatalogFlush::new(self.options.database, Arc::clone(&home), publications, Arc::clone(&self.options.memory), chain);
         let mut sharded = Sharded {
             database: self.options.database, home: Arc::clone(&home), log, factory, trim, flush,
             writers: BTreeMap::from([(ShardId::HOME, home_writer)]), queues: BTreeMap::new(), lanes: BTreeMap::new(),

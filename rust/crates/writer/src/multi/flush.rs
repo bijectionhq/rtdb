@@ -956,6 +956,20 @@ impl FlushRead<'_> {
 }
 
 impl FlushRead<'_> {
+    /// Where the next root's chain starts, as [`Self::chain_at`] starts it: the newest root's chain and the log position
+    /// after the record it covers, or the database's seed at the start of a log never trimmed or of a fork child's.
+    /// `None` once the log was trimmed with no published root. Home's shard flush links from here (SHARD-v1 §8).
+    pub(crate) fn chain_from(&self) -> Option<(Digest, Lsn)> {
+        let state = self.database.state();
+        match state.root_publishes.as_ref() {
+            Some((_, newest)) => next(Lsn(newest.root_publish.through.0)).ok().map(|from| (newest.root_publish.chain, from)),
+            None if state.log_floor == Lsn(1) || state.forked.is_some() => {
+                Some((chain_seed(rtdb_fold_persisted::pages::database_id(self.database.options.database)), state.log_floor))
+            }
+            None => None,
+        }
+    }
+
     /// Links the retained frames between the newest root and the cut the next root covers.
     pub(super) async fn chain_at(&self, through: Pos) -> Result<Digest> {
         let state = self.database.state();
@@ -983,7 +997,7 @@ impl FlushRead<'_> {
     }
 }
 
-fn flush_chain_scan_error(error: rtdb_log::segment_log::ScanError) -> Anomaly {
+pub(crate) fn flush_chain_scan_error(error: rtdb_log::segment_log::ScanError) -> Anomaly {
     use rtdb_log::{SegmentLogError, segment_log::{ScanError, segment_log_error}};
 
     match error {

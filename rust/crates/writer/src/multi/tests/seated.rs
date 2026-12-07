@@ -2171,7 +2171,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     let home_written = runtime.home_writer.transact(&[shard_delete(b"b", Place::Home)]).await.remove(0).unwrap().basis.position();
 
     let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications(),
-        Arc::clone(&writer.options.memory));
+        Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
     let root = flush.flush(&mut one, Version(written)).await.unwrap();
     assert_eq!((root.shard, root.frontier), (ShardId(1), Version(written)));
     assert_eq!(root.root.name.database_id, rtdb_fold_persisted::pages::catalog_id(writer.options.database, ShardId(1)),
@@ -2184,6 +2184,14 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     let end = writer.db_log.head().await.unwrap();
     assert_eq!(Lsn(home_root.through.0 + 1), end, "the RootPublish follows the Beacon whose position it names");
     assert!(runtime.home_writer.head().live().last_writes().is_empty(), "home's rows are in its files");
+    // The chain today's flush would link at the beacon: from the newest root's, over every frame through it.
+    let (mut expected, from) = writer.flush_read().chain_from().unwrap();
+    let mut records = writer.db_log.records(from..=Lsn(home_root.through.0));
+    while let Some(record) = futures::StreamExt::next(&mut records).await {
+        let (_, bytes) = record.unwrap();
+        expected = rtdb_fold_core::digest::chain_link(expected, rtdb_tx::log_entry::frame_evidence(&bytes).unwrap().0);
+    }
+    drop(records);
 
     // A replay from scratch reads home's multiplexed log, finds the root of roots, and opens shard 1 from its root.
     let retention = writer.options.adapter_receipt_retention;
@@ -2191,6 +2199,9 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
         panic!("home's multiplexed log replays from scratch");
     };
     assert!(reopened.multiplexed());
+    let (_, newest) = reopened.root_publishes.as_ref().unwrap();
+    assert_eq!(newest.root_publish.chain, expected, "home's RootPublish carries the frame chain at its beacon");
+    assert_ne!(expected, [0; 32]);
     assert_eq!(reopened.transactions.head().catalog.shard_roots(), &[root.clone()][..]);
     assert_eq!(reopened.transactions.head().catalog.top_digest().unwrap(), runtime.home_writer.head().catalog.top_digest().unwrap(),
         "home's writer and a replay of its log hold one catalog");

@@ -408,7 +408,14 @@ impl Home {
     /// Home's root publication needs that: its `RootPublish` names the log position of the record before it, which a
     /// group shared with other shards would not fix. Every other submission waits behind it and is drained after.
     /// Returns where the group landed, and what `build` returned beside the records.
-    pub async fn append_exclusive<T, F, Fut>(self: &Arc<Self>, count: usize, build: F) -> Result<(Bound, T)>
+    ///
+    /// With `chain`, `(chain, from)`, the chain of the newest root and the log position after the record it covers, a
+    /// group closing with a `RootPublish` appends it on its own once the records before it are durable, carrying
+    /// `chain` linked over every frame from `from` through the record it covers, as today's flush links it
+    /// (`FlushRead::chain_at`); the chain sealed is returned. Without one, the records' chains are appended as built.
+    pub async fn append_exclusive<T, F, Fut>(
+        self: &Arc<Self>, count: usize, chain: Option<([u8; 32], Lsn)>, build: F,
+    ) -> Result<(Bound, T, Option<[u8; 32]>)>
     where
         F: FnOnce(Vec<(Version, Lsn)>) -> Fut,
         Fut: Future<Output = Result<(Vec<Record>, T)>>,
@@ -442,14 +449,19 @@ impl Home {
         let slots: Vec<(Version, Lsn)> = versions.iter().enumerate().map(|(offset, version)| (*version, Lsn(first.0 + offset as u64))).collect();
         let built = build(slots.clone()).await;
         let appended = match built {
-            Ok((records, value)) if records.len() == count => {
+            Ok((mut records, value)) if records.len() == count => {
                 let epoch = self.home_epoch();
                 let batch = FrameBatch { shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, frames: Vec::new(), released: Vec::new() };
                 let logged = slots.iter().zip(records.iter()).map(|((version, at), record)| {
                     coordinates(&batch, *version, *at).map(|coordinates| LoggedFrame { coordinates, record: record.clone(), settled: None })
                 }).collect::<Result<Vec<_>>>();
                 match logged {
-                    Ok(logged) => self.log.append(logged).await.map(|appended| (appended, records, value)),
+                    Ok(logged) => self.append_rooted(logged, chain).await.map(|(appended, sealed)| {
+                        if let (Some(sealed), Some(Record::RootPublish(root))) = (sealed, records.last_mut()) {
+                            root.chain = sealed;
+                        }
+                        (appended, records, value, sealed)
+                    }),
                     Err(error) => Err(error),
                 }
             }
@@ -481,11 +493,11 @@ impl Home {
                 }
             }
             match appended {
-                Ok((HomeAppended { seal, upper }, records, value)) => {
+                Ok((HomeAppended { seal, upper }, records, value, sealed)) => {
                     for ((version, lsn), record) in slots.iter().zip(records) {
                         state.forwarded.entry(ShardId::HOME).or_default().push(CommittedFrame { version: *version, lsn: *lsn, record });
                     }
-                    Ok((Bound { lsn: slots[count - 1].1, seal, through: last, upper }, value))
+                    Ok((Bound { lsn: slots[count - 1].1, seal, through: last, upper }, value, sealed))
                 }
                 // Any of the group may be appended: home's stream goes on above its versions.
                 Err(error) => Err(error),
@@ -494,6 +506,29 @@ impl Home {
         // Drains what queued meanwhile, and leaves the log idle.
         self.lead().await;
         result
+    }
+
+    /// Appends `logged`, home's exclusive group. With `chain`, a closing `RootPublish` that covers the record right
+    /// before it is appended alone after the rest, its chain linked through that record; the group holds the log, so
+    /// nothing lands between the two appends. Returns the last append's commit and the chain sealed.
+    async fn append_rooted(
+        &self, mut logged: Vec<LoggedFrame>, chain: Option<([u8; 32], Lsn)>,
+    ) -> Result<(HomeAppended, Option<[u8; 32]>)> {
+        let closes = logged.len() > 1 && matches!(logged.last().map(|frame| &frame.record), Some(Record::RootPublish(_)));
+        let (Some((seed, from)), true) = (chain, closes) else {
+            return self.log.append(logged).await.map(|appended| (appended, None));
+        };
+        let Some(mut root) = logged.pop() else { unreachable!("a closing RootPublish") };
+        let Record::RootPublish(publish) = &mut root.record else { unreachable!("a closing RootPublish") };
+        let at = self.log.next().0 + logged.len() as u64;
+        if publish.through.0.checked_add(1) != Some(at) || from.0 > at {
+            return Err(Anomaly::fault("rtdb/flush-chain", "Home's RootPublish covers another record than the one before it"));
+        }
+        self.log.append(logged).await?;
+        let sealed = self.log.chain(seed, from, Lsn(publish.through.0)).await?;
+        publish.chain = sealed;
+        let appended = self.log.append(vec![root]).await?;
+        Ok((appended, Some(sealed)))
     }
 
     /// Whether `shard` is complete through `v` (V5): no version at or below `v` it was granted is still unwritten and

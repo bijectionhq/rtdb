@@ -7,7 +7,8 @@
 //!   appended to home's log: the root is reachable once home's next root lists it.
 //! - Home flushes the same way, and publishes its root, the root of roots, on its own stream: its `Publish` records,
 //!   a `Beacon`, and the `RootPublish` naming the beacon's log position, appended alone ([`Home::append_exclusive`]) so
-//!   that a replay of home's multiplexed log folds the same catalog and finds the beacon right before the root.
+//!   that a replay of home's multiplexed log folds the same catalog and finds the beacon right before the root. The
+//!   `RootPublish` carries the frame chain at the beacon, linked from the newest root's as today's flush links it.
 //!
 //! Each root returned is the root of roots' entry for its shard: `frontier`, the version its image covers, and
 //! `through`, the log position of the shard's last frame it covers, where its replay resumes and trim keeps.
@@ -38,6 +39,9 @@ pub struct CatalogFlush {
     memory: Arc<MemoryBudget>,
     /// Each shard's newest root image: the base its next root writes its page delta against.
     roots: Mutex<BTreeMap<ShardId, Arc<BoundedCatalog>>>,
+    /// Where home's next `RootPublish` chain starts: the newest root's chain and the log position after the record it
+    /// covers ([`super::super::flush::FlushRead::chain_from`]); `None` once the log was trimmed with no root.
+    chain: Mutex<Option<([u8; 32], logkeeper_contract::Lsn)>>,
 }
 
 /// The publications of one flush, one keyring per table, kept so that each records its object names before the root
@@ -65,9 +69,12 @@ struct Written {
 
 impl CatalogFlush {
     /// The flush of `database`, whose home is `home`, sealing each publication under a keyring of `publications`, the
-    /// flush and the files charging `memory`.
-    pub(crate) fn new(database: uuid::Uuid, home: Arc<Home>, publications: Publications, memory: Arc<MemoryBudget>) -> Self {
-        Self { database, home, publications, memory, roots: Mutex::new(BTreeMap::new()) }
+    /// flush and the files charging `memory`; home's next root links its chain from `chain`.
+    pub(crate) fn new(
+        database: uuid::Uuid, home: Arc<Home>, publications: Publications, memory: Arc<MemoryBudget>,
+        chain: Option<([u8; 32], logkeeper_contract::Lsn)>,
+    ) -> Self {
+        Self { database, home, publications, memory, roots: Mutex::new(BTreeMap::new()), chain: Mutex::new(chain) }
     }
 
     /// Records `image` as `shard`'s newest root image: the base of its next root's page delta.
@@ -162,7 +169,10 @@ impl CatalogFlush {
         let publication = self.publications.publication();
         let count = written.records.len() + 2;
         let records = written.records.clone();
-        let (bound, (published, root)) = self.home.append_exclusive(count, |slots: Vec<(Version, logkeeper_contract::Lsn)>| async move {
+        let chain = (*self.chain.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+            .ok_or_else(|| Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root"))?;
+        // Home seals the chain into the `RootPublish` once the records before it are durable (`append_exclusive`).
+        let (bound, (published, root), sealed) = self.home.append_exclusive(count, Some(chain), |slots: Vec<(Version, logkeeper_contract::Lsn)>| async move {
             let folded = Self::fold(head, &records, |index| slots[index].0).await?;
             let (beacon, beacon_at) = slots[records.len()];
             let through = Lsn(beacon_at.0);
@@ -188,6 +198,8 @@ impl CatalogFlush {
             Ok((appended, (published, (root, image))))
         }).await?;
         let (root, image) = root;
+        let sealed = sealed.ok_or_else(|| Anomaly::fault("rtdb/flush-chain", "Home's root group sealed no chain"))?;
+        *self.chain.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((sealed, bound.lsn));
         // Noted first: the rebase publishes the head its fresh reads see, which the `RootPublish` moved.
         writer.note_frame(bound.through, bound.lsn);
         writer.rebase(published)?;

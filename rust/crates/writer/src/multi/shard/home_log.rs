@@ -56,6 +56,14 @@ pub trait HomeLog: Send + Sync {
         let _ = (shard, after);
         Err(Anomaly::unsupported(super::SHARD_UNSUPPORTED, "This home log reads no stream back"))
     }
+
+    /// `chain` linked over the evidence of every frame at `from..=through`, in log order: the chain a `RootPublish`
+    /// covering `through` carries, as today's flush links it (`chain_link` over each frame's evidence). A log that
+    /// reads no frame evidence back refuses.
+    async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
+        let _ = (chain, from, through);
+        Err(Anomaly::unsupported(super::SHARD_UNSUPPORTED, "This home log reads no frame evidence back"))
+    }
 }
 
 /// Home's log over its seated Logkeeper log: today's one append path (`SegmentLog::append`), which only home's writer
@@ -87,6 +95,18 @@ impl HomeLog for SegmentHomeLog {
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
+    }
+
+    async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
+        use futures::StreamExt as _;
+
+        let mut chain = chain;
+        let mut records = self.db_log.records(from..=through);
+        while let Some(record) = records.next().await {
+            let (_, bytes) = record.map_err(super::super::flush::flush_chain_scan_error)?;
+            chain = rtdb_fold_core::digest::chain_link(chain, rtdb_tx::log_entry::frame_evidence(&bytes)?.0);
+        }
+        Ok(chain)
     }
 
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
@@ -190,6 +210,20 @@ impl HomeLog for MemoryHomeLog {
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
+    }
+
+    /// Links each frame's stand-in evidence, a digest of its position, coordinates and record, since a memory log holds
+    /// no encoded frame.
+    async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
+        let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let mut chain = chain;
+        for (at, frame) in state.frames.iter().filter(|(at, _)| (from..=through).contains(at)) {
+            let mut evidence = Sha256::new();
+            evidence.update(at.0.to_be_bytes());
+            evidence.update(format!("{:?}|{:?}", frame.coordinates, frame.record).as_bytes());
+            chain = rtdb_fold_core::digest::chain_link(chain, evidence.finalize().into());
+        }
+        Ok(chain)
     }
 
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
