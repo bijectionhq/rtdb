@@ -8,7 +8,7 @@ use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, history::Pla
 use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, coord::Version, timestamp::Timestamp};
 
-use super::ShardWriter;
+use super::{ShardWriter, holds_transaction};
 use super::super::port::{Ask, Bound, CommittedFrame, FrameBatch, GlobalRecord, GrantAsk, ShardFrame};
 
 /// The code of the refusal of a tail holding a transaction at or below the adopting shard's head. The shard's live
@@ -37,7 +37,7 @@ impl ShardWriter {
         &mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, through: Version, moved: &[PlaceRange],
     ) -> Result<()> {
         let applied = self.applied_through();
-        if frames.iter().any(|frame| frame.version <= applied && matches!(frame.record, Record::Tx { .. })) {
+        if frames.iter().any(|frame| frame.version <= applied && holds_transaction(&frame.sections)) {
             return Err(Anomaly::new(AnomalyCategory::Busy, SHARD_TAIL_BELOW_HEAD,
                 "The adopted tail holds a transaction at or below this shard's head; flush the giver and merge again"));
         }
@@ -47,16 +47,17 @@ impl ShardWriter {
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {
                 self.apply_global(&global).await?;
             }
-            if !frame.sections.is_empty() {
+            if !frame.sections.is_empty() && !holds_transaction(&frame.sections) {
                 self.apply_global(&GlobalRecord {
                     version: frame.version, record: frame.record.clone(), sections: frame.sections.clone(),
                 }).await?;
                 continue;
             }
             match &frame.record {
-                // A cross-shard share folds at its slot's version, restricted as a transaction is (SHARD-v1 §6).
-                Record::Tx { .. } | Record::Shard(ShardRecord::Apply { .. }) => {
-                    let Some((at, record)) = super::stream_record(frame.version, &frame.record, self.head(), self.shard)? else { continue };
+                // A transaction (its `TxBatch` section, Pass B) folds at its version, and a cross-shard share at its
+                // slot's, restricted to the places this shard owns (SHARD-v1 §6).
+                record if holds_transaction(&frame.sections) || matches!(record, Record::Shard(ShardRecord::Apply { .. })) => {
+                    let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
                     let TransactionRecord::Tx(tx) = record;
                     let head = self.pipeline.durable().head().clone();
                     let placement = head.meta.shard_placement().clone();
@@ -98,9 +99,9 @@ impl ShardWriter {
                 self.adopted.insert(*place);
                 if let AdoptedTail::Copied(copied) = tail {
                     for bytes in copied {
-                        let (held, record) = rtdb_tx::log_entry::decode_copied(bytes)?;
+                        let (held, record, sections) = rtdb_tx::log_entry::decode_copied(bytes)?;
                         if held.0 <= *place {
-                            self.fold_copied(held, &record)?;
+                            self.fold_copied(held, &record, &sections)?;
                         }
                     }
                 }
@@ -112,7 +113,7 @@ impl ShardWriter {
                 }
                 continue;
             }
-            let Some((at, record)) = super::stream_record(frame.version, &frame.record, self.head(), self.shard)? else { continue };
+            let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
             self.pipeline.durable_mut().apply(at.0, record)?;
         }
         for global in globals {
@@ -127,10 +128,10 @@ impl ShardWriter {
     /// Folds one frame of a copied adopted tail, the giver's `record` at `held`, restricted to the places this shard owns
     /// by the placement map it applied, as a replay of the `Adopted` folds it: a transaction at its own version, a
     /// cross-shard share at its slot's, and nothing for any other record or for one this state already holds.
-    fn fold_copied(&mut self, held: Version, record: &Record) -> Result<()> {
-        let (at, transaction) = match record {
-            Record::Tx { payload, .. } => (held, TransactionRecord::decode(payload)?),
-            Record::Shard(ShardRecord::Apply { slot, share }) => (Version(*slot), rtdb_tx::log_entry::share_transaction(share)?),
+    fn fold_copied(&mut self, held: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
+        let (at, transaction) = match (super::batch_of(sections)?, record) {
+            (Some(transaction), _) => (held, transaction),
+            (None, Record::Shard(ShardRecord::Apply { slot, share })) => (Version(*slot), rtdb_tx::log_entry::share_transaction(share)?),
             _ => return Ok(()),
         };
         if at.0 <= self.pipeline.durable().cut().basis.position() {

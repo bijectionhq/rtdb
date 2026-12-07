@@ -568,7 +568,7 @@ impl ClaimVerifier for AtBasis {
             Some(iid) => rtdb_keys::claims::ClaimFootprint::from_regions(vec![rtdb_keys::claims::ClaimRegion::Row { table: orders(), iid }]),
             None => rtdb_keys::claims::ClaimFootprint::default(),
         };
-        Ok(rtdb_keys::claims::ClaimEvidence { scope: rtdb_keys::claims::claim_scope(basis), footprint })
+        Ok(rtdb_keys::claims::ClaimEvidence { basis, footprint, binding: rtdb_keys::claims::ClaimBinding::default() })
     }
 }
 

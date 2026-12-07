@@ -35,9 +35,12 @@ fn home_streams(database: &Database) -> Vec<(u32, Version)> {
 }
 
 /// The records `database` holds of `shard`'s stream, with their versions.
+/// The records of `shard`'s own log, by version. A frame of sections (Pass B, a transaction's `TxBatch` among them)
+/// is not a record of its own here, so only a bare `Beacon` reads as one.
 fn own_records(databases: &MemoryShardDatabases, shard: u32) -> Vec<(Version, Record)> {
     databases.frames(database_of(shard)).unwrap().into_iter()
         .inspect(|(_, frame)| assert_eq!(frame.coordinates.stream.ordinal(), shard, "an own log holds its shard's stream only"))
+        .filter(|(_, frame)| frame.sections.is_empty())
         .map(|(lsn, frame)| (frame.version(lsn).unwrap(), frame.record)).collect()
 }
 
@@ -54,7 +57,8 @@ async fn a_shard_moved_to_its_own_database_appends_there_below_home_s_lease() {
     let receipt = one.transact(&[delete(b"a", ONE)]).await;
     let v = Version(version(&receipt[0]));
     assert!(v.0 > since && v <= through, "a version above Stream, within the lease (V7)");
-    assert!(own_records(&databases, 1).iter().any(|(at, record)| *at == v && matches!(record, Record::Tx { .. })));
+    assert!(databases.frames(database_of(1)).unwrap().into_iter()
+        .any(|(lsn, frame)| frame.version(lsn).unwrap() == v && super::super::writer::holds_transaction(&frame.sections)));
     assert!(!home_streams(&database).iter().any(|(stream, at)| *stream == 1 && at.0 > since), "home's log holds none of it");
     assert!(database.home.completeness(ShardId(1), v).await.unwrap());
     assert_eq!(database.home.stream_head(ShardId(1)), Some(v));

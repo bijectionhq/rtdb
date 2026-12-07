@@ -112,6 +112,8 @@ impl SpeculativeHead {
     /// The acknowledged state. Reads and `TxStatus` use only this.
     pub(crate) fn durable(&self) -> &TransactState { &self.durable }
     pub(crate) fn durable_mut(&mut self) -> &mut TransactState { &mut self.durable }
+    /// The durable state, as a shard writer that ended hands it back for disposal (SHARD-v1 §8 step 4).
+    pub(crate) fn into_durable(self) -> TransactState { self.durable }
 
     /// The metadata the next decision resolves over: the last staged decision's while writes are in flight,
     /// or the durable head's while nothing is staged.

@@ -49,7 +49,7 @@ use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
 
-use super::super::writer::{FEATURES, log_record};
+use super::super::writer::{FEATURES, tx_sections};
 use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
 mod adoption;
 mod cross;
@@ -251,7 +251,7 @@ impl ShardWriter {
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
             }
-            let Some((at, record)) = stream_record(frame.version, &frame.record, self.head(), self.shard)? else { continue };
+            let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
             self.pipeline.durable_mut().apply(at.0, record)?;
         }
         for global in globals {
@@ -531,7 +531,7 @@ impl ShardWriter {
                 folded = true;
             }
             self.note_frame(frame.version, frame.lsn);
-            if let Some((at, record)) = stream_record(frame.version, &frame.record, self.head(), self.shard)? {
+            if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 self.pipeline.durable_mut().apply(at.0, record)?;
             }
         }
@@ -571,7 +571,7 @@ impl ShardWriter {
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
             }
-            if let Some((at, record)) = stream_record(frame.version, &frame.record, self.head(), self.shard)? {
+            if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 receipts.extend(self.pipeline.recover_decoded(at.0, record)?);
             }
         }
@@ -642,7 +642,7 @@ impl ShardWriter {
                     if position != grant.version.0 {
                         return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the version it was granted"));
                     }
-                    frames.push(ShardFrame::record(grant.version, log_record(record)?));
+                    frames.push(ShardFrame::sections(grant.version, tx_sections(record)?));
                     released.extend(grant.terminal);
                     Planned::Frame { version: grant.version, _admission: admission }
                 }
@@ -774,24 +774,24 @@ impl ShardWriter {
             Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
                 self.pipeline.fold_control(rtdb_tx::replay::stage_2_effect(stage_2, global.version)?)?;
             }
-            Record::Tx { payload, .. } => {
-                let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
-                let time = tx.receipt().system_time;
-                for effect in tx.effects() {
-                    if let Effect::Meta(change) = effect
-                        && change.addressed_table().is_none()
-                    {
-                        self.pipeline.fold_global(change.clone(), global.version.0, time)?;
-                    }
-                }
-                // A table's placement class reaches every shard here (SHARD-v1 V6, §7), before any later version:
-                // the shard keys and routes the table's rows by it from its next decision on.
-                let placements = tx.declared_placements();
-                if !placements.is_empty() {
-                    self.rebase(self.pipeline.durable().head().with_declared_placements(&placements)?)?;
+            _ => {}
+        }
+        // A global transaction is home's `TxBatch` section (Pass B).
+        if let Some(TransactionRecord::Tx(tx)) = batch_of(&global.sections)? {
+            let time = tx.receipt().system_time;
+            for effect in tx.effects() {
+                if let Effect::Meta(change) = effect
+                    && change.addressed_table().is_none()
+                {
+                    self.pipeline.fold_global(change.clone(), global.version.0, time)?;
                 }
             }
-            _ => {}
+            // A table's placement class reaches every shard here (SHARD-v1 V6, §7), before any later version:
+            // the shard keys and routes the table's rows by it from its next decision on.
+            let placements = tx.declared_placements();
+            if !placements.is_empty() {
+                self.rebase(self.pipeline.durable().head().with_declared_placements(&placements)?)?;
+            }
         }
         self.globals_through = global.version;
         Ok(())
@@ -814,12 +814,28 @@ impl ShardWriter {
 /// (SHARD-v1 §6), the transaction's one serialization point on every participant. `None` for a record that folds no
 /// transaction: a slot, a coordinator's settle and a void fold nothing. A share writes the transaction's receipt row only
 /// where `own`, by `head`'s placement map, owns the transaction's anchor ([`rtdb_tx::log_entry::share_for`]).
-pub(super) fn stream_record(version: Version, record: &Record, head: &HeadState, own: ShardId) -> Result<Option<(Version, TransactionRecord)>> {
+pub(super) fn stream_record(
+    version: Version, record: &Record, sections: &rtdb_history::Entry, head: &HeadState, own: ShardId,
+) -> Result<Option<(Version, TransactionRecord)>> {
+    // A transaction is its entry's `TxBatch` section (Pass B), whatever its record.
+    if let Some(transaction) = batch_of(sections)? {
+        return Ok(Some((version, transaction)));
+    }
     Ok(match record {
-        Record::Tx { payload, .. } => Some((version, TransactionRecord::decode(payload)?)),
         Record::Shard(ShardRecord::Apply { slot, share }) => Some((Version(*slot), rtdb_tx::log_entry::share_for(share, head, own)?)),
         _ => None,
     })
+}
+
+/// The transaction an entry's sections carry: its `TxBatch` section (Pass B), `None` for an entry that holds none.
+pub(super) fn batch_of(sections: &rtdb_history::Entry) -> Result<Option<TransactionRecord>> {
+    sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>()?
+        .map(|batch| TransactionRecord::decode(&batch.payload)).transpose()
+}
+
+/// Whether an entry's sections carry a transaction (a `TxBatch` section, Pass B).
+pub(super) fn holds_transaction(sections: &rtdb_history::Entry) -> bool {
+    sections.section(<rtdb_fold_persisted::sections::TxBatch as Schema>::NAME).is_some()
 }
 
 /// The first place a row of a placed table that `request` writes lies at and `shard` does not own by `head`'s

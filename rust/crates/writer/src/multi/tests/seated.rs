@@ -2651,11 +2651,13 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     let mut group = Vec::new();
     while let Some(record) = futures::StreamExt::next(&mut records).await {
         let (at, bytes) = record.unwrap();
-        group.push(writer.db_log.decode(at, &bytes).unwrap().record);
+        group.push(writer.db_log.decode(at, &bytes).unwrap().sections);
     }
-    let dropped = group.iter().position(|record| matches!(record, Record::SketchesDropped { .. }))
+    // Catalog records are sections (Pass B); the beacon the root names is an empty entry.
+    let holds = |entry: &rtdb_history::Entry, name: &str| entry.section(name).is_some();
+    let dropped = group.iter().position(|entry| holds(entry, <rtdb_fold_persisted::sections::SketchesDropped as rtdb_format::schema::Schema>::NAME))
         .expect("home's root group drops the erased table's sketches");
-    assert!(matches!(group[dropped + 1], Record::Beacon) && matches!(group[dropped + 2], Record::RootPublish(_)),
+    assert!(group[dropped + 1].is_empty() && holds(&group[dropped + 2], <rtdb_fold_persisted::sections::RootPublish as rtdb_format::schema::Schema>::NAME),
         "the drop precedes the beacon the root names: {group:?}");
 }
 
@@ -2835,7 +2837,9 @@ async fn a_lost_append_to_a_shard_s_own_logkeeper_database_is_resolved_by_a_take
     assert_eq!(home.lost_floor(ShardId(1)), None);
     assert!(home.complete_through(ShardId(1), Version(landed)));
     let frames = databases.reader(database).await.unwrap().stream_end(ShardId(1), Version(0)).await.unwrap();
-    let written: Vec<u64> = frames.iter().filter(|frame| matches!(frame.record, Record::Tx { .. })).map(|frame| frame.version.0).collect();
+    let written: Vec<u64> = frames.iter()
+        .filter(|frame| frame.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME).is_some())
+        .map(|frame| frame.version.0).collect();
     assert_eq!(written, vec![landed], "the lost write never landed, and the next one did");
 }
 

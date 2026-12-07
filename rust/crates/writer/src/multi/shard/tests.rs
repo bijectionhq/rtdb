@@ -477,9 +477,9 @@ async fn a_shard_s_timed_write_is_decided_at_ordering_by_its_grant_time() {
 
         let frames = database.log.frames();
         let at = |version: u64| frames.iter().find(|(lsn, frame)| frame.version(*lsn).unwrap() == Version(version))
-            .map(|(_, frame)| frame.record.clone());
-        assert!(matches!(at(2), Some(Record::Tx { .. })), "the single timed decision lies at v");
-        assert!(matches!(at(3), Some(Record::Tx { .. })), "the following decision lies at v + 1");
+            .map(|(_, frame)| writer::holds_transaction(&frame.sections));
+        assert_eq!(at(2), Some(true), "the single timed decision lies at v");
+        assert_eq!(at(3), Some(true), "the following decision lies at v + 1");
         assert_eq!(one.head().cut().basis.position(), 3);
         assert!(database.home.completeness(ShardId(1), Version(3)).await.unwrap(), "no granted version is left unwritten");
     }
@@ -691,8 +691,9 @@ struct Footprint(Option<Vec<rtdb_keys::claims::ClaimRegion>>);
 impl ClaimVerifier for Footprint {
     fn verify(&self, _: &Claim) -> Result<ClaimEvidence> {
         Ok(ClaimEvidence {
-            scope: rtdb_keys::claims::claim_scope(rtdb_value::coord::Cut::new([1; 16], 0)),
+            basis: rtdb_value::coord::Cut::new([1; 16], 0),
             footprint: self.0.clone().map_or_else(rtdb_keys::claims::ClaimFootprint::default, rtdb_keys::claims::ClaimFootprint::from_regions),
+            binding: rtdb_keys::claims::ClaimBinding::default(),
         })
     }
 }
@@ -990,7 +991,7 @@ async fn home_s_own_timed_write_that_may_write_a_global_record_runs_and_ships_wh
         if settles {
             assert_eq!(shipped.iter().map(|global| global.version).collect::<Vec<_>>(), vec![at],
                 "witness {witness}: the admitted timed global write ships at its own version");
-            assert!(matches!(shipped[0].record, Record::Tx { .. }), "it ships as the transaction record");
+            assert!(writer::holds_transaction(&shipped[0].sections), "it ships as the transaction's TxBatch entry");
         } else {
             assert!(shipped.is_empty(), "witness {witness}: a refused timed write ships nothing: {shipped:?}");
         }
@@ -1016,13 +1017,11 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_slot_and_nothing_else_o
     let at = Version(version(&receipt[0]));
     let share = database.log.frames().into_iter().find_map(|(lsn, frame)| {
         let held = frame.version(lsn).ok()?;
-        match frame.record {
-            Record::Tx { payload, .. } if held == at => Some(payload.to_vec()),
-            _ => None,
-        }
+        if held != at { return None; }
+        frame.sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>().ok().flatten().map(|batch| batch.payload)
     }).unwrap();
     let apply = Record::Shard(ShardRecord::Apply { slot: 5, share });
-    let (folds_at, record) = writer::stream_record(Version(9), &apply, home.head(), ShardId::HOME).unwrap().unwrap();
+    let (folds_at, record) = writer::stream_record(Version(9), &apply, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
     assert_eq!(folds_at, Version(5), "a share folds at its slot, not at its Apply's version");
     assert!(matches!(record, rtdb_tx::transact::TransactionRecord::Tx(_)));
 
@@ -1030,7 +1029,7 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_slot_and_nothing_else_o
     let settle = ShardRecord::Settle { slot: 5, transaction: [2; 32], outcome: ShardOutcome::Refused, shares: Vec::new() };
     for record in [slot, settle, ShardRecord::Void { slot: 5 }] {
         let record = Record::Shard(record);
-        assert!(writer::stream_record(Version(9), &record, home.head(), ShardId::HOME).unwrap().is_none(), "{record:?}");
+        assert!(writer::stream_record(Version(9), &record, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().is_none(), "{record:?}");
     }
 }
 

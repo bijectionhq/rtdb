@@ -26,7 +26,7 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_budget::{kernel::RootPublish, memory::MemoryBudget};
-use rtdb_format::{PublishRecord, log_record::{Record, shard::{PlaceRange, ShardId}}};
+use rtdb_format::{PublishRecord, log_record::shard::{PlaceRange, ShardId}};
 use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, CatalogEvent, FoldImage, ShardRoot, catalog_id, roots::write_root},
     head::HeadState,
@@ -270,12 +270,15 @@ impl CatalogFlush {
             let floor = FoldImage { readable_from: folded.catalog.fold().readable_from, ..image.fold().clone() };
             let catalog = image.with_fold(floor).with_published(root_publish.t_through, meta.readable_window(), folded.meta.oldest_pin());
             let published = HeadState { catalog: Arc::new(catalog), meta: Arc::new(meta), ..folded };
-            let mut appended: Vec<Record> = records.into_iter().map(Record::Publish).collect();
+            // Each record is a catalog section of its own frame (Pass B); the `Beacon` is an empty entry.
+            use rtdb_fold_persisted::sections::{CatalogPublish, RootPublish as RootPublishSection, SketchesDropped};
+            let mut appended = records.into_iter().map(|record| rtdb_history::Entry::single(&CatalogPublish(record)))
+                .collect::<Result<Vec<_>>>()?;
             if !drops.is_empty() {
-                appended.push(Record::SketchesDropped { tables: drops });
+                appended.push(rtdb_history::Entry::single(&SketchesDropped { tables: drops })?);
             }
-            appended.push(Record::Beacon);
-            appended.push(Record::RootPublish(root_publish));
+            appended.push(rtdb_history::Entry::default());
+            appended.push(rtdb_history::Entry::single(&RootPublishSection(root_publish))?);
             Ok((appended, (published, (root, image))))
         }).await?;
         let (root, image) = root;

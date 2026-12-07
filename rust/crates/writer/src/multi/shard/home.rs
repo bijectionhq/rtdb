@@ -273,11 +273,10 @@ impl HomeResume {
             self.last_time = Some(self.last_time.map_or(cap, |last| last.max(cap)));
             return Ok(());
         }
-        let tx = match record {
-            Record::Tx { payload, .. } => match rtdb_tx::transact::TransactionRecord::decode(payload)? {
-                rtdb_tx::transact::TransactionRecord::Tx(tx) => Some(tx),
-            },
-            Record::Shard(ShardRecord::Apply { share, .. }) => match rtdb_tx::log_entry::share_transaction(share)? {
+        // A transaction is its entry's `TxBatch` section (Pass B); a cross-shard share is an `Apply`'s.
+        let tx = match (super::writer::batch_of(sections)?, record) {
+            (Some(rtdb_tx::transact::TransactionRecord::Tx(tx)), _) => Some(tx),
+            (None, Record::Shard(ShardRecord::Apply { share, .. })) => match rtdb_tx::log_entry::share_transaction(share)? {
                 rtdb_tx::transact::TransactionRecord::Tx(tx) => Some(tx),
             },
             _ => None,
@@ -288,6 +287,18 @@ impl HomeResume {
             self.last_commit_ts = self.last_commit_ts.max(tx.commit_ts());
         }
         Ok(())
+    }
+}
+
+/// `sections` with the chain of the `RootPublish` it carries set to `sealed`, as home seals a closing root; any other
+/// entry is kept as it is.
+fn sealed_root(sections: rtdb_history::Entry, sealed: [u8; 32]) -> Result<rtdb_history::Entry> {
+    match sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()? {
+        Some(rtdb_fold_persisted::sections::RootPublish(mut publish)) => {
+            publish.chain = sealed;
+            rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(publish))
+        }
+        None => Ok(sections),
     }
 }
 
@@ -533,7 +544,7 @@ impl Home {
         if self.lock().slots.lost().is_empty() {
             return;
         }
-        if let Err(error) = self.append_exclusive(1, None, |_| async { Ok((vec![Record::Beacon], ())) }).await {
+        if let Err(error) = self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_history::Entry::default()], ())) }).await {
             tracing::warn!(%error, "Home could not settle its log's end after losing a cross-shard ending's append");
             return;
         }
@@ -592,7 +603,7 @@ impl Home {
     ) -> Result<(Bound, T, Option<[u8; 32]>)>
     where
         F: FnOnce(Vec<(Version, Lsn)>) -> Fut,
-        Fut: Future<Output = Result<(Vec<Record>, T)>>,
+        Fut: Future<Output = Result<(Vec<rtdb_history::Entry>, T)>>,
     {
         if count == 0 {
             return Err(Anomaly::fault("rtdb/transaction-order", "Home appends no empty group"));
@@ -626,16 +637,22 @@ impl Home {
             Ok((mut records, value)) if records.len() == count => {
                 let epoch = self.home_epoch();
                 let batch = FrameBatch { terms: Default::default(), shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, frames: Vec::new(), released: Vec::new() };
-                let logged = slots.iter().zip(records.iter()).map(|((version, at), record)| {
-                    coordinates(&batch, *version, *at).map(|coordinates| LoggedFrame::record(coordinates, record.clone()))
+                // Each entry is a frame of section families (Pass B); an empty one is a `Beacon`.
+                let logged = slots.iter().zip(records.iter()).map(|((version, at), sections)| {
+                    coordinates(&batch, *version, *at).map(|coordinates| LoggedFrame::sections(coordinates, sections.clone()))
                 }).collect::<Result<Vec<_>>>();
                 match logged {
-                    Ok(logged) => self.append_rooted(logged, chain).await.map(|(appended, sealed)| {
-                        if let (Some(sealed), Some(Record::RootPublish(root))) = (sealed, records.last_mut()) {
-                            root.chain = sealed;
-                        }
-                        (appended, records, value, sealed)
-                    }),
+                    Ok(logged) => match self.append_rooted(logged, chain).await {
+                        Ok((appended, Some(sealed))) => match records.pop().map(|last| sealed_root(last, sealed)).transpose() {
+                            Ok(last) => {
+                                records.extend(last);
+                                Ok((appended, records, value, Some(sealed)))
+                            }
+                            Err(error) => Err(error),
+                        },
+                        Ok((appended, None)) => Ok((appended, records, value, None)),
+                        Err(error) => Err(error),
+                    },
                     Err(error) => Err(error),
                 }
             }
@@ -668,8 +685,9 @@ impl Home {
             }
             match appended {
                 Ok((HomeAppended { seal, upper }, records, value, sealed)) => {
-                    for ((version, lsn), record) in slots.iter().zip(records) {
-                        state.forwarded.entry(ShardId::HOME).or_default().push(CommittedFrame::record(*version, *lsn, record));
+                    for ((version, lsn), sections) in slots.iter().zip(records) {
+                        state.forwarded.entry(ShardId::HOME).or_default()
+                            .push(CommittedFrame { version: *version, lsn: *lsn, record: Record::Beacon, sections });
                     }
                     Ok((Bound { lsn: slots[count - 1].1, seal, through: last, upper }, value, sealed))
                 }
@@ -695,19 +713,23 @@ impl Home {
     async fn append_rooted(
         &self, mut logged: Vec<LoggedFrame>, chain: Option<([u8; 32], Lsn)>,
     ) -> Result<(HomeAppended, Option<[u8; 32]>)> {
-        let closes = logged.len() > 1 && matches!(logged.last().map(|frame| &frame.record), Some(Record::RootPublish(_)));
+        // A `RootPublish` is a catalog section (Pass B).
+        let closes = logged.len() > 1
+            && logged.last().is_some_and(|frame| frame.sections.section(<rtdb_fold_persisted::sections::RootPublish as rtdb_format::schema::Schema>::NAME).is_some());
         let (Some((seed, from)), true) = (chain, closes) else {
             return self.log.append(logged).await.map(|appended| (appended, None));
         };
         let Some(mut root) = logged.pop() else { unreachable!("a closing RootPublish") };
-        let Record::RootPublish(publish) = &mut root.record else { unreachable!("a closing RootPublish") };
+        let Some(rtdb_fold_persisted::sections::RootPublish(publish)) = root.sections.decode_section()? else {
+            unreachable!("a closing RootPublish")
+        };
         let at = self.log.next().0 + logged.len() as u64;
         if publish.through.0.checked_add(1) != Some(at) || from.0 > at {
             return Err(Anomaly::fault("rtdb/flush-chain", "Home's RootPublish covers another record than the one before it"));
         }
         self.log.append(logged).await?;
         let sealed = self.log.chain(seed, from, Lsn(publish.through.0)).await?;
-        publish.chain = sealed;
+        root.sections = sealed_root(std::mem::take(&mut root.sections), sealed)?;
         let appended = self.log.append(vec![root]).await?;
         Ok((appended, Some(sealed)))
     }

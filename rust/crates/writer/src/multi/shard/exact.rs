@@ -119,7 +119,12 @@ pub async fn fold_exact(
             fold_global(state, global, own).await?;
         }
         if reads_unwritten(frame.version) {
-            fold_table_free_meta(state, frame.version, &frame.record)?;
+            fold_table_free_meta(state, frame.version, &frame.sections)?;
+            continue;
+        }
+        // A transaction is its entry's `TxBatch` section (Pass B); any other sections are a global record's.
+        if let Some(transaction) = super::writer::batch_of(&frame.sections)? {
+            state.apply(frame.version.0, transaction)?;
             continue;
         }
         if !frame.sections.is_empty() {
@@ -127,7 +132,6 @@ pub async fn fold_exact(
             continue;
         }
         match &frame.record {
-            Record::Tx { payload, .. } => { state.apply(frame.version.0, TransactionRecord::decode(payload)?)?; }
             Record::Shard(ShardRecord::Apply { slot, share }) => {
                 let record = rtdb_tx::log_entry::share_for(share, state.head(), own)?;
                 state.apply(*slot, record)?;
@@ -200,16 +204,15 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
         // whose placement map's version is `v` or later, and folds there once (SHARD-v1 §9 step 3).
         Record::Shard(ShardRecord::Place { .. }) if global.version.0 <= state.head().meta.shard_placement().version() => Ok(()),
         Record::Shard(ShardRecord::Place { places, shard, epoch }) => state.fold_place(place_effect(places, *shard, *epoch, global.version.0), own),
-        record => fold_table_free_meta(state, global.version, record),
+        _ => fold_table_free_meta(state, global.version, &global.sections),
     }
 }
 
-/// Folds the metadata effects of a transaction `record` that address no table (definitions, custody), stamped at home's
-/// cut, the global record's `version` and the time the record took, and the placement classes it declares into the table catalog.
-/// Any other record folds nothing here.
-fn fold_table_free_meta(state: &mut TransactState, version: Version, record: &Record) -> Result<()> {
-    let Record::Tx { payload, .. } = record else { return Ok(()) };
-    let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
+/// Folds the metadata effects of the transaction an entry's `sections` carry (its `TxBatch`) that address no table
+/// (definitions, custody), stamped at home's cut, the global record's `version` and the time the transaction took, and
+/// the placement classes it declares into the table catalog. An entry without a transaction folds nothing here.
+fn fold_table_free_meta(state: &mut TransactState, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
+    let Some(TransactionRecord::Tx(tx)) = super::writer::batch_of(sections)? else { return Ok(()) };
     let time = tx.receipt().system_time;
     for effect in tx.effects() {
         if let Effect::Meta(change) = effect
