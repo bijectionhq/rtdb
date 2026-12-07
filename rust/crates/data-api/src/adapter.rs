@@ -692,14 +692,17 @@ async fn poll_adapter_changes(
                         if !placed || selection.filter.as_ref().is_some_and(|filter| !filter.matches(row)) { continue; }
                         if selection.ids_only { SelectedEvent::Touched } else { SelectedEvent::Put(row.clone()) }
                     }
-                    (AdapterChange::Delete, _) => SelectedEvent::Delete,
-                    (AdapterChange::Erase { .. }, _) => SelectedEvent::Erased,
                     (AdapterChange::Put { .. }, None) => continue,
+                    (AdapterChange::Delete | AdapterChange::Erase { .. }, _) => {
+                        let placed = touch.place.as_ref().is_some_and(|place| selection.places.is_empty() || selection.places.contains(place));
+                        if !placed { continue; }
+                        if matches!(touch.change, AdapterChange::Delete) { SelectedEvent::Delete } else { SelectedEvent::Erased }
+                    }
                 };
                 groups.entry(touch.at).or_default().push(Selected {
                     selection: u32::try_from(index).expect("at most 64 selections"),
                     table: name.clone(),
-                    place: row.as_ref().map(|row| row.place.clone()).unwrap_or_default(),
+                    place: touch.place.clone().unwrap_or_default(),
                     id: touch.key.clone(),
                     event,
                 });
