@@ -13,7 +13,7 @@ pub const FULL_SHARD_RANGE: [u8; 4] = [0, 0, 1, 0];
 impl SourceReceipt {
     fn validates_run(&self, run: &SearchRun) -> bool {
         !self.lineage().is_empty() && self.lineage().len() <= 512
-            && crate::catalog::legacy_table_ref(self.table()).is_ok_and(|table| table.schema_and_table() == self.table())
+            && self.table().split_once('/').is_some_and(|(schema, table)| !schema.is_empty() && !table.is_empty() && !table.contains('/'))
             && self.table().len() <= 4096 && self.shard_range() == FULL_SHARD_RANGE
             && self.source_rows == run.source_rows && self.blocks == run.blocks
             && self.erase_frontier_digest().len() == 32

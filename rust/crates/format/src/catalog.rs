@@ -1,19 +1,11 @@
 use arrow_schema::Schema;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use rtdb_value::error::{Anomaly, Result};
 
 
 /// Digest of the encoded checkpoint root, before encryption or packing.
 pub fn publication_digest(bytes: &[u8]) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     Sha256::digest(bytes).into()
-}
-
-pub fn legacy_table_ref(name: &str) -> Result<TableRef> {
-    let (schema, table) = name.split_once('/').unwrap_or(("public", name));
-    if schema.is_empty() || table.is_empty() || table.contains('/') {
-        return Err(invalid(format!("Invalid recorded table name: {name}")));
-    }
-    Ok(TableRef::new(schema, table))
 }
 
 pub const DECLARED_COLUMNS: &str = "io.rtdb.sql.declared-columns.v1";
