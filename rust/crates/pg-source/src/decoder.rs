@@ -6,7 +6,7 @@ use rtdb_columnar::{BatchBuilder, OwnedBatch};
 use rtdb_budget::{credit::FundedVec, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef, timestamp::Timestamp, value::Value};
 use crate::{Lsn, read_text, vector_types::{VectorType, VectorTypes}, wire::{Column, Input, protocol}};
-use rtdb_pg_codec::{Format, WalArrayRow, read_snapshot_transit_column, read_source_binary, read_source_binary_column, read_source_text_column, read_tstzrange, read_wal_array, text_value_reader, tstzrange_field};
+use rtdb_pg_codec::{Format, WalArrayRow, read_source_binary, read_source_binary_column, read_source_text_column, read_tstzrange, read_wal_array, text_value_reader, tstzrange_field};
 
 mod pending;
 use pending::{DecodedCell, PendingTransaction, Run};
@@ -320,7 +320,6 @@ fn decode_columns<'a>(
             (Some(VectorType::Pgvector(domain_typmod)), _) => {
                 Some(rtdb_pg_codec::read_vector_column(name, domain_typmod.unwrap_or(*typmod), count, text, &mut output)?)
             }
-            (_, Format::Text) if oid == 16384 => read_snapshot_transit_column(name, count, text, &mut output)?,
             (_, Format::Text) => read_source_text_column(name, oid, count, text, &mut output)?,
             _ => None,
         };
@@ -785,35 +784,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn snapshot_transit_fallback_keeps_validation_and_row_parse_order() {
+    fn snapshot_transit_oid_is_refused_as_unsupported_text_type() {
         let memory = MemoryBudget::new(1 << 20);
         let columns = [column("value", 16384)];
-        let malformed = br#"["~#unknown"]"#.as_slice();
-        let dynamic = br#"["~#unknown",0]"#.as_slice();
         let decode = |rows: &[&[u8]]| {
             decode_columns(&columns, rows.len(), &memory, |_| None, |row, _| Ok(Some(rows[row])))
         };
-        let error = decode(&[malformed, dynamic, &[u8::MAX]]).unwrap_err();
-        assert_eq!(error.code, "xtdb.postgres/protocol-error");
-        assert!(error.message.as_deref().unwrap_or_default().contains("invalid utf-8 sequence"));
-        assert_eq!(decode(&[malformed, dynamic]).unwrap_err(), rtdb_format::transit::decode_json(malformed).unwrap_err());
-        assert_eq!(decode(&[dynamic, malformed]).unwrap_err(), read_text(16384, std::str::from_utf8(dynamic).unwrap()).unwrap_err());
-
-        let opaque = br#"["~#xtdb/clj-form","a"]"#.as_slice();
-        let doc = br#"["^ ","a",1]"#.as_slice();
-        let batch = decode(&[opaque, doc]).unwrap();
-        let field = batch.batch().schema_ref().field(0);
-        for (row, bytes) in [opaque, doc].into_iter().enumerate() {
-            let expected = read_text(16384, std::str::from_utf8(bytes).unwrap()).unwrap();
-            assert_eq!(rtdb_columnar::read_value(field, batch.batch().column(0).as_ref(), row).unwrap(), expected);
-        }
-        drop(batch);
+        let error = decode(&[br#"["^ ","a",1]"#]).unwrap_err();
+        assert_eq!(error.code, "xtdb.postgres/unsupported-text-type");
         assert_eq!(memory.used_bytes(), 0);
-
-        let tight = MemoryBudget::new(32 << 10);
-        let error = decode_columns(&columns, 16, &tight, |_| None, |_, _| Ok(Some(b"1"))).unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(tight.used_bytes(), 0);
     }
 
     #[test]

@@ -21,7 +21,7 @@ pub enum Value {
     IntervalDayTime { days: i32, milliseconds: i32 },
     IntervalMonthDayNano { months: i32, days: i32, nanoseconds: i64 },
     IntervalMonthDayMicro { months: i32, days: i32, nanoseconds: i64 },
-    Keyword(Keyword), Uuid([u8; 16]), Uri(String), Transit(Vec<u8>), Oid(i32), RegClass(i32), RegProc(i32),
+    Keyword(Keyword), Uuid([u8; 16]), Uri(String), Oid(i32), RegClass(i32), RegProc(i32),
     List(ListValue), Set(Vec<Value>), Map { entries: Vec<(Value, Value)>, sorted: bool },
     FixedSizeList(ListValue), TimestampTzRange { lower: i64, upper: i64 },
     Struct(StructFields<Value>),
@@ -146,13 +146,11 @@ impl Value {
         self.heap_bytes()?.checked_add(std::mem::size_of::<Self>()).ok_or_else(size_overflow)
     }
 
-    /// Bounds scratch and output for text rendering and Transit cache expansion.
+    /// Bounds scratch and output for text rendering.
     pub fn text_allocation_bound(&self) -> Result<usize> {
         let base = self.retained_bytes()?.checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(text_size_overflow)?;
         let extra = match self {
             Value::Uri(text) => crate::uri::UriParts::parse(text)?.ascii_allocation_bound()?,
-            Value::Transit(bytes) => bytes.len().checked_mul(bytes.len())
-                .and_then(|bytes| bytes.checked_mul(16)).ok_or_else(text_size_overflow)?,
             Value::List(_) | Value::Set(_) | Value::FixedSizeList(_) => match self.list_view().unwrap() {
                 ListView::F32(values) => float_bound(values.len(), values.null_count(), &Value::F32(0.0))?,
                 ListView::F64(values) => float_bound(values.len(), values.null_count(), &Value::F64(0.0))?,
@@ -186,7 +184,7 @@ impl Value {
         let total = match self {
             Self::Utf8(value) | Self::Uri(value) => value.capacity(),
             Self::Keyword(value) => value.retained_bytes(),
-            Self::Binary(value) | Self::FixedSizeBinary(value) | Self::Transit(value) => value.capacity(),
+            Self::Binary(value) | Self::FixedSizeBinary(value) => value.capacity(),
             Self::Decimal(value) => value.unscaled.capacity(),
             Self::Timestamp { timezone, .. } => timezone.as_ref().map_or(0, String::capacity),
             Self::List(values) | Self::FixedSizeList(values) => values.retained_payload_bytes()?,
@@ -260,7 +258,7 @@ impl Value {
             Self::IntervalMonthDayNano { .. } => S::Interval(IntervalUnit::MonthDayNano),
             Self::IntervalMonthDayMicro { .. } => S::IntervalMonthDayMicro,
             Self::Keyword(_) => S::Keyword, Self::Uuid(_) => S::Uuid, Self::Uri(_) => S::Uri,
-            Self::Transit(_) => S::Transit, Self::Oid(_) => S::Oid, Self::RegClass(_) => S::RegClass, Self::RegProc(_) => S::RegProc,
+            Self::Oid(_) => S::Oid, Self::RegClass(_) => S::RegClass, Self::RegProc(_) => S::RegProc,
             Self::List(values) | Self::FixedSizeList(values) => return LogicalType::List {
                 kind: match self {
                     Self::FixedSizeList(_) => ListKind::FixedSizeList(i32::try_from(values.len()).unwrap_or(i32::MAX)),
@@ -325,10 +323,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_allocation_bound_includes_nested_transit_expansion() {
-        let transit = Value::Transit(vec![0; 9]);
-        let nested = Value::Struct(StructFields::from([("raw".into(), transit.clone())]));
-        let base = |value: &Value| value.retained_bytes().unwrap() * 64 + 4096;
-        assert_eq!(nested.text_allocation_bound().unwrap(), base(&nested) + base(&transit) + 9 * 9 * 16);
+    fn text_allocation_bound_covers_nested_structs() {
+        let nested = Value::Struct(StructFields::from([("raw".into(), Value::Binary(vec![0; 9]))]));
+        assert!(nested.text_allocation_bound().unwrap() > 4096);
     }
 }

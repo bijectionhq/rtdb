@@ -39,8 +39,8 @@ pub(crate) fn read(ty: PgType, bytes: &[u8]) -> Result<Value> {
         PgType::Float4s | PgType::Float8s => return crate::float_array::read_value(ty, crate::Format::Binary, bytes),
         PgType::Int4s | PgType::Int8s | PgType::Texts => array_read(ty, &mut input)?,
         PgType::Jsonb => { if input.take(1)?[0] != 1 { return Err(Anomaly::from_code(UNSUPPORTED_JSONB_VERSION, "Unsupported binary jsonb version")); } return crate::text::read_text(114, std::str::from_utf8(input.0).map_err(invalid)?); },
-        PgType::Json | PgType::JsonLd | PgType::Transit | PgType::TsTzRange => return crate::text::read_text(ty.descriptor().oid as u32, std::str::from_utf8(bytes).map_err(invalid)?),
-        PgType::Duration | PgType::Oid | PgType::RegClass | PgType::RegProc => return Err(Anomaly::from_code(UNSUPPORTED_BINARY_TYPE, "This PostgreSQL type has no binary reader")),
+        PgType::Json | PgType::JsonLd | PgType::TsTzRange => return crate::text::read_text(ty.descriptor().oid as u32, std::str::from_utf8(bytes).map_err(invalid)?),
+        PgType::Transit | PgType::Duration | PgType::Oid | PgType::RegClass | PgType::RegProc => return Err(Anomaly::from_code(UNSUPPORTED_BINARY_TYPE, "This PostgreSQL type has no binary reader")),
     };
     if !matches!(ty, PgType::Default | PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword | PgType::Bytes | PgType::Numeric) { input.end()?; }
     Ok(value)

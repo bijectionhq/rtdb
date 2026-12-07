@@ -7,8 +7,8 @@ use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use rtdb_columnar::BatchBuilder;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pg_codec::Format;
 use rtdb_columnar::copy_format::CopyFormat;
+use rtdb_xtdb_wire::TransitCodec;
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_value::{logical::{ListKind, LogicalType}, error::Result, ordered::StructFields, id::TableRef, value::Value};
 
@@ -75,8 +75,11 @@ fn visit(
 ) -> Result<ControlFlow<()>> {
     file.seek(SeekFrom::Start(0)).map_err(io_error)?;
     let reader = BufReader::new(file);
-    let format = if format == CopyFormat::TransitJson { Format::Text } else { Format::Binary };
-    rtdb_pg_codec::visit_transit_sequence(reader, size, format, io_error, consume)
+    if format == CopyFormat::TransitJson {
+        TransitCodec::visit_json_sequence(reader, io_error, consume)
+    } else {
+        TransitCodec::visit_msgpack_sequence(reader, size, io_error, consume)
+    }
 }
 
 fn expected_document() -> rtdb_value::error::Anomaly {
@@ -190,7 +193,7 @@ fn compatible(ty: &LogicalType) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use {rtdb_format::transit, rtdb_value::transit_value::TransitValue as T};
+    use rtdb_xtdb_wire::{TransitValue as T, wire as transit};
     use rtdb_tx::{Documents, TxOp, source::SourceTransaction};
     use std::io::Write;
 
@@ -245,7 +248,7 @@ mod tests {
                 CopyFormat::TransitJson => transit::decode_json_sequence(&bytes),
                 _ => transit::decode_msgpack_sequence(&bytes),
             }.unwrap();
-            let rows = decoded.into_iter().map(|wire| match rtdb_pg_codec::from_transit(wire).unwrap() {
+            let rows = decoded.into_iter().map(|wire| match TransitCodec::wire_to_value(wire).unwrap() {
                 Value::Struct(fields) => fields,
                 other => panic!("Expected a document, got {other:?}"),
             }).collect();

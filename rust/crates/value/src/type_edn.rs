@@ -153,7 +153,7 @@ fn scalar_type_form(scalar: &ScalarType) -> Result<TypeForm<'_>> {
             IntervalUnit::YearMonth => "year-month", IntervalUnit::DayTime => "day-time", IntervalUnit::MonthDayNano => "month-day-nano",
         })]),
         S::IntervalMonthDayMicro => Vector(vec![Keyword("interval"), Keyword("month-day-micro")]),
-        S::Keyword => Keyword("keyword"), S::Uuid => Keyword("uuid"), S::Uri => Keyword("uri"), S::Transit => Keyword("transit"),
+        S::Keyword => Keyword("keyword"), S::Uuid => Keyword("uuid"), S::Uri => Keyword("uri"),
         S::Oid => Keyword("oid"), S::RegClass => Keyword("regclass"), S::RegProc => Keyword("regproc"),
         S::U8 | S::U16 | S::U32 | S::U64 | S::F16 => return Err(Anomaly::unsupported("xtdb/unsupported-type-rendering", "JVM type EDN does not represent this numeric type")),
     })

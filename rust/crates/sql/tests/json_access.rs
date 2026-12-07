@@ -90,13 +90,6 @@ async fn setting_json_access_validates_literals_without_evaluating_the_object() 
 }
 
 #[tokio::test]
-async fn json_access_reuses_transit_field_extraction_and_text_cast() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
-    let value = V::Transit(encode_msgpack(&T::Map(vec![(T::Keyword("tx-key".into()),T::Map(vec![(T::Keyword("tx-id".into()),T::Integer(7))]))])).unwrap());
-    assert_eq!(query("SELECT $1 #>> ARRAY['tx-key','tx-id'], ($1->'tx-key')->>'tx-id'",vec![value]).await.unwrap(),[vec![V::Utf8("7".into()),V::Utf8("7".into())]]);
-}
-
-#[tokio::test]
 async fn json_index_and_field_constant_null_outcomes_retain_continuation_demand() {
     assert_eq!(query("SELECT (1/0)->0, (1/0)->'x', ARRAY[1/0]->(-1)",vec![]).await.unwrap(),[vec![V::Null,V::Null,V::Null]]);
     assert_eq!(query("SELECT (CASE WHEN 1/0=1 THEN 1 ELSE 2 END)->0",vec![]).await.unwrap_err().code,"xtdb.expression/division-by-zero");

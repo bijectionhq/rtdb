@@ -150,7 +150,6 @@ pub(crate) fn sql_eq_scoped(left: &Value, right: &Value, timezone: &str, allocat
 
 pub(crate) fn sql_eq_value(left: &Value, right: &Value, timezone: &str, allocation: Option<&EvaluationScope>) -> Result<Option<bool>> {
     if nullish(left) || nullish(right) { return Ok(None); }
-    if matches!(left, Value::Transit(_)) || matches!(right, Value::Transit(_)) { return emitted_eq(left, right, allocation).map(Some); }
     if let (Some(left), Some(right)) = (integer(left), integer(right)) { return Ok(Some(left == right)); }
     if let (Some(left), Some(right)) = (exact_decimal(left), exact_decimal(right)) {
         let (left, ls) = left.into_bigint_and_scale(); let (right, rs) = right.into_bigint_and_scale();
@@ -263,7 +262,6 @@ pub fn strict_eq(left: &Value, right: &Value, allocation: &EvaluationScope) -> R
 }
 
 pub(crate) fn strict_eq_scoped(left: &Value, right: &Value, allocation: Option<&EvaluationScope>) -> Result<bool> {
-    if matches!(left, Value::Transit(_)) || matches!(right, Value::Transit(_)) { return emitted_eq(left, right, allocation); }
     if nullish(left) || nullish(right) { return Ok(nullish(left) && nullish(right)); }
     if date_time(left) && date_time(right) {
         return match (left, right) {

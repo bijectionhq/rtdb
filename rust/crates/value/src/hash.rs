@@ -113,7 +113,7 @@ fn hash_value_64(value: &Value, seed: u64) -> Result<u64> {
         Value::Utf8(v) => hash_tag(6, v.as_bytes(), seed),
         Value::Uri(v) => hash_tag(7, v.as_bytes(), seed),
         Value::Keyword(v) => hash_tag(8, v.as_str().as_bytes(), seed),
-        Value::Binary(v) | Value::FixedSizeBinary(v) | Value::Transit(v) => hash_tag(9, v, seed),
+        Value::Binary(v) | Value::FixedSizeBinary(v) => hash_tag(9, v, seed),
         Value::Uuid(v) => hash_tag(10, v, seed),
         Value::Oid(v) => hash_tag(11, &v.to_le_bytes(), seed),
         Value::RegClass(v) => hash_tag(12, &v.to_le_bytes(), seed),

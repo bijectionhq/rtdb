@@ -47,10 +47,11 @@ impl RetainedAnomaly {
         let reservation = memory.reserve(anomaly_bytes(&error)?.checked_add(128).ok_or_else(allocation_overflow)?)?;
         Ok(Self(Arc::new(AnomalyAllocation { error, wire: None, reservation })))
     }
-    /// Retains the exact persisted error representation, including historical Throwable tags.
-    pub fn from_transit(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
+    /// Decodes a persisted JSON error representation.
+    pub fn from_json(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let _transient = memory.reserve(bytes.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(allocation_overflow)?)?;
-        let error = crate::transit::decode_anomaly(bytes)?;
+        let error: Anomaly = serde_json::from_slice(bytes)
+            .map_err(|error| Anomaly::incorrect("rtdb.format/invalid-anomaly", error.to_string()))?;
         let reservation = memory.reserve(anomaly_bytes(&error)?.checked_add(bytes.len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?)?;
         Ok(Self(Arc::new(AnomalyAllocation { error, wire: Some(Bytes::copy_from_slice(bytes)), reservation })))
     }
@@ -58,7 +59,9 @@ impl RetainedAnomaly {
         if let Some(wire) = &self.0.wire { return Ok(RetainedBytes { data: wire.clone(), _reservation: Arc::clone(&self.0.reservation) }); }
         let bound = anomaly_bytes(&self.0.error)?.checked_mul(8).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(allocation_overflow)?;
         let reservation = self.0.reservation.budget().reserve(bound)?;
-        RetainedBytes::with_reservation(crate::transit::encode_anomaly(&self.0.error)?, reservation)
+        let encoded = serde_json::to_vec(&self.0.error)
+            .map_err(|error| Anomaly::fault("rtdb.format/encode-anomaly", error.to_string()))?;
+        RetainedBytes::with_reservation(encoded, reservation)
     }
 }
 impl std::ops::Deref for RetainedAnomaly { type Target = Anomaly; fn deref(&self) -> &Anomaly { &self.0.error } }

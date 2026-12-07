@@ -28,7 +28,6 @@ pub fn type_from_proto(ty: &pb::VecType) -> Result<LogicalType> {
             9 => scalar(ScalarType::Utf8),
             10 => scalar(ScalarType::Binary),
             11 => scalar(ScalarType::Keyword),
-            12 => scalar(ScalarType::Transit),
             13 => scalar(ScalarType::Uri),
             14 => scalar(ScalarType::Uuid),
             15 => scalar(ScalarType::Oid),
@@ -136,7 +135,6 @@ fn scalar_to_proto(value: &ScalarType) -> Result<Type> {
         ScalarType::Utf8 => Type::Simple(9),
         ScalarType::Binary => Type::Simple(10),
         ScalarType::Keyword => Type::Simple(11),
-        ScalarType::Transit => Type::Simple(12),
         ScalarType::Uri => Type::Simple(13),
         ScalarType::Uuid => Type::Simple(14),
         ScalarType::Oid => Type::Simple(15),
@@ -189,5 +187,11 @@ mod tests {
                 assert_eq!(error.message.as_deref(), Some(message));
             }
         }
+    }
+
+    #[test]
+    fn removed_transit_scalar_type_tag_is_refused() {
+        let error = type_from_proto(&pb::VecType { r#type: Some(Type::Simple(12)) }).unwrap_err();
+        assert_eq!(error.code, "xtdb/col-meta-type");
     }
 }

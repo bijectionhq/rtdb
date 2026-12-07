@@ -112,7 +112,6 @@ fn resolve(value: &Value, context: &EvalContext<'_>) -> Result<Option<String>> {
         Value::DateMilli(value) => (value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)).to_string(),
         Value::Timestamp { value, .. } | Value::Time { value, .. } | Value::Duration { value, .. } => value.to_string(),
         Value::Binary(value) | Value::FixedSizeBinary(value) => String::from_utf8_lossy(value).into_owned(),
-        Value::Transit(_) => return Err(Anomaly::unsupported("rtdb.expr/transit-unsupported", "Transit values are decoded at the wire boundary")),
         Value::Uuid(value) => String::from_utf8_lossy(value).into_owned(),
         Value::F32(value) => float_text(f64::from(*value), Some(*value)),
         Value::F64(value) => float_text(*value, None),

@@ -263,7 +263,7 @@ fn cell_hashes(field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) ->
                 rtdb_value::uri::UriParts::parse(uri)?;
                 Some(uri.as_bytes())
             }
-            LogicalType::Scalar(ScalarType::Binary | ScalarType::Transit) => Some(array.as_binary::<i32>().value(row)),
+            LogicalType::Scalar(ScalarType::Binary) => Some(array.as_binary::<i32>().value(row)),
             LogicalType::Scalar(ScalarType::Uuid | ScalarType::FixedSizeBinary(_)) => Some(array.as_fixed_size_binary().value(row)),
             _ => None,
         };
@@ -311,7 +311,7 @@ fn byte_hashes(value: &Value, seed: StatsSeed) -> Result<(i32, i32)> {
         Value::Null | Value::Undefined => return Ok((0, 0)),
         Value::Utf8(value) | Value::Uri(value) => value.as_bytes(),
         Value::Keyword(value) => value.as_str().as_bytes(),
-        Value::Binary(value) | Value::FixedSizeBinary(value) | Value::Transit(value) => value,
+        Value::Binary(value) | Value::FixedSizeBinary(value) => value,
         Value::Uuid(value) => value,
         _ => return Err(Anomaly::unsupported("rtdb.format/non-byte-bloom", "Persisted column Bloom metadata supports byte-backed values")),
     };

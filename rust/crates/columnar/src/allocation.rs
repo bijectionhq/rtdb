@@ -38,7 +38,7 @@ pub fn estimate_scalar_builder_bytes<'a>(
             Some((scalar, heap)) => {
                 let width = match scalar {
                     ScalarType::FixedSizeBinary(width) => *width as usize,
-                    ScalarType::Utf8 | ScalarType::Uri | ScalarType::Keyword | ScalarType::Binary | ScalarType::Transit => heap,
+                    ScalarType::Utf8 | ScalarType::Uri | ScalarType::Keyword | ScalarType::Binary => heap,
                     _ => 32,
                 };
                 let mut cost = add(present_cell_cost()?, width)?;
@@ -87,10 +87,10 @@ fn cell_cost(logical: &LogicalType, value: &Value) -> Result<usize> {
         LogicalType::Scalar(scalar) => {
             let width = match scalar {
                 ScalarType::FixedSizeBinary(width) => *width as usize,
-                ScalarType::Utf8 | ScalarType::Uri | ScalarType::Keyword | ScalarType::Binary | ScalarType::Transit => match value {
+                ScalarType::Utf8 | ScalarType::Uri | ScalarType::Keyword | ScalarType::Binary => match value {
                     Value::Utf8(value) | Value::Uri(value) => value.len(),
                     Value::Keyword(value) => value.as_str().len(),
-                    Value::Binary(value) | Value::Transit(value) => value.len(),
+                    Value::Binary(value) => value.len(),
                     _ => 0,
                 },
                 _ => 32,
@@ -213,7 +213,7 @@ fn clone_cost(value: &Value) -> Result<usize> {
     match value {
         Value::Utf8(value) | Value::Uri(value) => bytes = add(bytes, value.len())?,
         Value::Keyword(value) => bytes = add(bytes, value.as_str().len())?,
-        Value::Binary(value) | Value::Transit(value) | Value::FixedSizeBinary(value) => bytes = add(bytes, value.len())?,
+        Value::Binary(value) | Value::FixedSizeBinary(value) => bytes = add(bytes, value.len())?,
         Value::Decimal(value) => bytes = add(bytes, value.unscaled.len())?,
         Value::Timestamp { timezone: Some(timezone), .. } => bytes = add(bytes, timezone.len())?,
         Value::Set(values) => {

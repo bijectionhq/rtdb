@@ -309,9 +309,9 @@ fn build_scalar(scalar: &ScalarType, values: &[impl Borrow<Value>], check_precis
             }).collect::<Vec<_>>();
             Ok(Arc::new(StringArray::from(strings)))
         }
-        Binary | Transit => {
+        Binary => {
             let values = values.iter().map(Borrow::borrow).map(|value| match value {
-                Value::Binary(value) | Value::Transit(value) => Some(value.as_slice()),
+                Value::Binary(value) => Some(value.as_slice()),
                 _ => None,
             }).collect::<Vec<_>>();
             Ok(Arc::new(BinaryArray::from(values)))
@@ -840,7 +840,6 @@ fn read_scalar(scalar: &ScalarType, array: &dyn Array, row: usize) -> Result<Val
         Keyword => Ok(Value::Keyword(rtdb_value::id::Keyword::from_name(downcast::<StringArray>(array)?.value(row)))),
         Uri => { let text = downcast::<StringArray>(array)?.value(row); rtdb_value::uri::UriParts::parse(text)?; Ok(Value::Uri(text.to_owned())) },
         Binary => Ok(Value::Binary(downcast::<BinaryArray>(array)?.value(row).to_vec())),
-        Transit => Ok(Value::Transit(downcast::<BinaryArray>(array)?.value(row).to_vec())),
         FixedSizeBinary(_) => Ok(Value::FixedSizeBinary(downcast::<FixedSizeBinaryArray>(array)?.value(row).to_vec())),
         Uuid => {
             let bytes = downcast::<FixedSizeBinaryArray>(array)?.value(row);

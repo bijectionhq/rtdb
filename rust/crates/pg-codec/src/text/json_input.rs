@@ -242,12 +242,14 @@ mod tests {
             Value::I64(7)
         );
 
-        let Value::Transit(_) = read_json(
-            r#"{"@type":"xt:error","@value":{"xtdb.error/message":"no","xtdb.error/data":{"xtdb.error/code":"demo/fault","number":7,"nested":{"z":0,"a":1}}}}"#,
-        )
-        .unwrap() else {
-            panic!()
-        };
+        assert_eq!(
+            read_json(
+                r#"{"@type":"xt:error","@value":{"xtdb.error/message":"no","xtdb.error/data":{"xtdb.error/code":"demo/fault","number":7,"nested":{"z":0,"a":1}}}}"#,
+            )
+            .unwrap_err()
+            .code,
+            "xtdb.postgres/unsupported-json-ld-value"
+        );
 
         // Keys convert in sorted order so "a"'s unsupported tag fails before "z"'s missing @value.
         assert_eq!(

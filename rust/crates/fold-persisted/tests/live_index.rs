@@ -304,10 +304,10 @@ fn declared_document_types_do_not_make_written_columns_nullable() {
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     tx.put(table(), StructFields::from([("_id".into(), Value::I64(1)), ("error".into(), Value::Null)]), Interval::ALL).unwrap();
     let error = "error".to_owned();
-    tx.declare_document_types(&table(), [(&error, &LogicalType::Scalar(ScalarType::Transit).maybe())]).unwrap();
+    tx.declare_document_types(&table(), [(&error, &LogicalType::Scalar(ScalarType::Utf8).maybe())]).unwrap();
     state.apply(&tx.stage().unwrap()).unwrap();
     let types = state.open_snapshot(Some(key(0).tx_id)).segments(&table())[0].column_types().clone();
-    assert_eq!(types, StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("error".into(), LogicalType::Scalar(ScalarType::Transit).maybe())]));
+    assert_eq!(types, StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("error".into(), LogicalType::Scalar(ScalarType::Utf8).maybe())]));
 }
 
 #[test]

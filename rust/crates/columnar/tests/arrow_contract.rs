@@ -77,7 +77,6 @@ fn scalar_widths_and_extension_names_are_preserved() {
         (ScalarType::DateDay, Value::DateDay(-1)), (ScalarType::DateMilli, Value::DateMilli(-86_400_000)),
         (ScalarType::Keyword, Value::Keyword(Keyword::parse(":app/user").unwrap())),
         (ScalarType::Uuid, Value::Uuid([0xff; 16])), (ScalarType::Uri, Value::Uri("https://example.test/a".into())),
-        (ScalarType::Transit, Value::Transit(vec![0x92, 0xa1, b'x', 1])),
         (ScalarType::Oid, Value::Oid(-1)), (ScalarType::RegClass, Value::RegClass(42)), (ScalarType::RegProc, Value::RegProc(43)),
         (ScalarType::Interval(IntervalUnit::YearMonth), Value::IntervalYearMonth(-13)),
         (ScalarType::Interval(IntervalUnit::DayTime), Value::IntervalDayTime { days: -2, milliseconds: 100 }),
@@ -87,7 +86,7 @@ fn scalar_widths_and_extension_names_are_preserved() {
     for (ty, value) in cases { round_trip(scalar(ty).maybe(), vec![Value::Null, value]); }
     for (ty, name) in [
         (ScalarType::Keyword, "xt/clj-keyword"), (ScalarType::Uuid, "uuid"), (ScalarType::Uri, "uri"),
-        (ScalarType::Transit, "xt/transit+msgpack"), (ScalarType::Oid, "xt/oid"),
+        (ScalarType::Oid, "xt/oid"),
         (ScalarType::RegClass, "xt/regclass"), (ScalarType::RegProc, "xt/regproc"),
         (ScalarType::IntervalMonthDayMicro, "xt/intervalDMMType"),
     ] {

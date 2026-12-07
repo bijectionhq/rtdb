@@ -329,12 +329,11 @@ impl Expr {
     }
 }
 
-/// Returns a struct field's type, nullable Transit for Transit objects, and Null for absent or unsupported fields.
+/// Returns a struct field's type, or Null for absent or unsupported fields.
 /// Field spelling is used directly; callers perform their frontend's name normalization first.
 pub fn field_type(source: &LogicalType, name: &str) -> LogicalType {
     LogicalType::join_all(&source.legs().into_iter().map(|ty| match ty {
         LogicalType::Struct(fields) => fields.get(name).cloned().unwrap_or(LogicalType::Null),
-        LogicalType::Scalar(ScalarType::Transit) => LogicalType::Scalar(ScalarType::Transit).maybe(),
         _ => LogicalType::Null,
     }).collect::<Vec<_>>())
 }

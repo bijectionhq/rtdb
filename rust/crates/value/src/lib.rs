@@ -41,7 +41,6 @@ pub mod sql_time;
 pub mod temporal_text;
 pub mod time;
 pub mod timestamp;
-pub mod transit_value;
 pub mod type_edn;
 pub mod tzdb;
 pub mod uri;

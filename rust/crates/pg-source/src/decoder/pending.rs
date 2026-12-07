@@ -149,7 +149,7 @@ impl DecodedCell<'_> {
         let cell = match value {
             Value::Utf8(text) => Self::Text(Cow::Owned(text)),
             Value::Null | Value::Bool(_) | Value::I16(_) | Value::I32(_) | Value::I64(_) |
-            Value::F32(_) | Value::F64(_) | Value::Binary(_) | Value::Transit(_) |
+            Value::F32(_) | Value::F64(_) | Value::Binary(_) |
             Value::Uuid(_) | Value::Timestamp { .. } => Self::Scalar(value),
             _ => Self::Nested(rtdb_columnar::copy_array(&logical, &[value])?),
         };
@@ -158,7 +158,7 @@ impl DecodedCell<'_> {
 
     pub fn retained(&self) -> Result<usize> {
         let bytes = match self {
-            Self::Scalar(Value::Binary(bytes) | Value::Transit(bytes)) => bytes.len(),
+            Self::Scalar(Value::Binary(bytes)) => bytes.len(),
             Self::Scalar(_) => 0,
             Self::Nested(array) => array.get_array_memory_size(),
             Self::List(row) => row.builder_bytes()?,
@@ -277,7 +277,7 @@ columns!(
     Int64(Int64Builder, Int64Builder::with_capacity(0), I64),
     Float32(Float32Builder, Float32Builder::with_capacity(0), F32),
     Float64(Float64Builder, Float64Builder::with_capacity(0), F64),
-    Bytes(BinaryBuilder, BinaryBuilder::with_capacity(0, 0), Binary | Transit),
+    Bytes(BinaryBuilder, BinaryBuilder::with_capacity(0, 0), Binary),
 );
 
 fn timestamp_column(field: &Field, values: Vec<i64>) -> Result<ArrayRef> {

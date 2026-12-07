@@ -201,9 +201,6 @@ fn cell(value: &Value, depth: usize) -> Result<T, TransitRefusal> {
         Value::Utf8(value) => T::String(value.clone()),
         Value::Keyword(value) => T::Keyword(value.as_str().into()),
         Value::Binary(value) | Value::FixedSizeBinary(value) => T::Bytes(value.clone()),
-        Value::Transit(_) => {
-            return Err(TransitRefusal::Malformed("Opaque Transit values cannot be encoded".into()));
-        }
         Value::Decimal(value) => tagged_text(
             "f",
             decimal_parts_text(&BigInt::from_signed_bytes_be(&value.unscaled), value.scale),

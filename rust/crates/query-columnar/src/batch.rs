@@ -1875,7 +1875,7 @@ fn stable_values(logical: &LogicalType) -> bool {
             | rtdb_value::logical::ScalarType::Decimal { .. } | rtdb_value::logical::ScalarType::Time { .. }
             | rtdb_value::logical::ScalarType::Duration(_) | rtdb_value::logical::ScalarType::Interval(_)
             | rtdb_value::logical::ScalarType::IntervalMonthDayMicro | rtdb_value::logical::ScalarType::Keyword
-            | rtdb_value::logical::ScalarType::Transit | rtdb_value::logical::ScalarType::Oid
+            | rtdb_value::logical::ScalarType::Oid
             | rtdb_value::logical::ScalarType::RegClass | rtdb_value::logical::ScalarType::RegProc),
         LogicalType::Maybe(ty) => stable_values(ty),
         LogicalType::Struct(fields) => fields.values().all(stable_values),
@@ -1904,7 +1904,7 @@ fn conform_array(array: &ArrayRef, logical: &LogicalType, target: &LogicalType, 
             | rtdb_value::logical::ScalarType::Decimal { .. } | rtdb_value::logical::ScalarType::Time { .. }
             | rtdb_value::logical::ScalarType::Duration(_) | rtdb_value::logical::ScalarType::Interval(_)
             | rtdb_value::logical::ScalarType::IntervalMonthDayMicro | rtdb_value::logical::ScalarType::Keyword
-            | rtdb_value::logical::ScalarType::Transit | rtdb_value::logical::ScalarType::Oid
+            | rtdb_value::logical::ScalarType::Oid
             | rtdb_value::logical::ScalarType::RegClass | rtdb_value::logical::ScalarType::RegProc),
                 LogicalType::Null => true,
                 _ => stable_values(leg) && rtdb_columnar::execution_type(leg) == *leg,

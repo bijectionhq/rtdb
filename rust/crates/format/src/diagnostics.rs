@@ -4,30 +4,24 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, type_edn::TypeForm};
 use serde::{Serialize, Serializer, ser::{SerializeMap, SerializeSeq}};
 use serde_json::Value;
 
-use rtdb_value::transit_value::{TransitValue, to_json_value};
-
 /// Retains the type form of a column-type diagnostic value.
-pub fn column_type_data(form: &TypeForm<'_>) -> Result<Value> { to_json_value(&type_value(form)) }
+pub fn column_type_data(form: &TypeForm<'_>) -> Result<Value> { Ok(type_json(form)) }
 
-/// Retains both the form and the vector type tag through Transit.
+/// Retains both the form and the vector type tag for diagnostics.
 pub fn vector_type_data(form: &TypeForm<'_>) -> Result<Value> {
-    to_json_value(&transit_tag("xtdb/type", type_value(form)))
+    Ok(serde_json::json!({"$transit/type": "tagged", "tag": "xtdb/type", "value": type_json(form)}))
 }
 
-fn type_value(form: &TypeForm<'_>) -> TransitValue {
+fn type_json(form: &TypeForm<'_>) -> Value {
     match form {
-        TypeForm::Keyword(value) => TransitValue::Keyword((*value).into()),
-        TypeForm::Text(value) => TransitValue::String((*value).into()),
-        TypeForm::Integer(value) => TransitValue::Integer(*value),
-        TypeForm::Boolean(value) => TransitValue::Bool(*value),
-        TypeForm::Vector(values) => TransitValue::Array(values.iter().map(type_value).collect()),
-        TypeForm::Set(values) => transit_tag("set", TransitValue::Array(values.iter().map(type_value).collect())),
-        TypeForm::Map(entries) => TransitValue::Map(entries.iter().map(|(key, value)| (type_value(key), type_value(value))).collect()),
+        TypeForm::Keyword(value) => serde_json::json!({"$transit/type": "keyword", "value": value}),
+        TypeForm::Text(value) => Value::String((*value).into()),
+        TypeForm::Integer(value) => Value::from(*value),
+        TypeForm::Boolean(value) => Value::Bool(*value),
+        TypeForm::Vector(values) => Value::Array(values.iter().map(type_json).collect()),
+        TypeForm::Set(values) => serde_json::json!({"$transit/type": "tagged", "tag": "set", "value": Value::Array(values.iter().map(type_json).collect())}),
+        TypeForm::Map(entries) => serde_json::json!({"$transit/type": "map", "value": Value::Array(entries.iter().map(|(key, value)| Value::Array(vec![type_json(key), type_json(value)])).collect())}),
     }
-}
-
-fn transit_tag(tag: &str, representation: TransitValue) -> TransitValue {
-    TransitValue::Tagged { tag: tag.into(), representation: Box::new(representation) }
 }
 
 #[derive(Clone, Copy)]
@@ -227,8 +221,8 @@ mod tests {
         let error = Anomaly::incorrect(code, format!("Incomparable types in min/max aggregate: #xt/type {form}"))
             .with_context("from-type", vector_type_data(&form).unwrap());
 
-        let bytes = crate::transit::encode_anomaly(&error).unwrap();
-        assert_eq!(crate::transit::decode_anomaly(&bytes).unwrap(), error);
+        let bytes = serde_json::to_vec(&error).unwrap();
+        assert_eq!(serde_json::from_slice::<Anomaly>(&bytes).unwrap(), error);
         let plain = serde_json::to_value(JsonAnomaly::from(&error)).unwrap();
         assert_eq!(plain["data"]["from-type"], "#xt/type #{:utf8 :i64}");
         let linked = json_ld(&error).unwrap();

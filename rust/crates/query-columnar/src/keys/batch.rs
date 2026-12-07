@@ -410,7 +410,6 @@ impl<'a> DirectKey<'a> {
             Value::List(list) if vector.width.is_none() => list,
             Value::FixedSizeList(list) if vector.width.is_some() => list,
             Value::Null | Value::Undefined => return Some((nulls == NullEquality::Equal).then_some(false)),
-            Value::Transit(_) => return None,
             _ => return Some(Some(false)),
         };
         if vector.range.len() != list.len() { return Some(Some(false)); }
@@ -419,8 +418,6 @@ impl<'a> DirectKey<'a> {
             let left = vector.float_component(index);
             if left.is_none() || matches!(value.as_ref(), Value::Null | Value::Undefined) {
                 unknown = true;
-            } else if matches!(value.as_ref(), Value::Transit(_)) {
-                return None;
             } else if left != rtdb_value::numeric::number(value.as_ref()) {
                 return Some(Some(false));
             }

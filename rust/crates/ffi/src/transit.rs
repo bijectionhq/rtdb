@@ -2,7 +2,7 @@ use rtdb_value::ordered::StructFields;
 use std::sync::Arc;
 use rtdb_columnar::{BatchBuilder, arrow_relayout_bound, relayout_arrow_column, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_json};
+use rtdb_xtdb_wire::{TransitCodec, TransitRefusal, TransitValue as T};
 use rtdb_session::{connection::{AutonomousTxOptions, CommitResult}};
 use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, TxOp};
 use rtdb_tx::transaction_api::submission::UserMetadata;
@@ -10,30 +10,18 @@ use rtdb_value::{list_value::{ListValue, ListView}, logical::{LogicalType, Scala
 use tokio_util::sync::CancellationToken;
 use crate::statement::SessionHandle;
 
-pub(crate) fn encode(value: &Value) -> Result<Vec<u8>> { encode_json(&output(value, false)?) }
+pub(crate) fn encode(value: &Value) -> Result<Vec<u8>> {
+    TransitCodec::encode_typed_json(value, false).map_err(TransitRefusal::into_anomaly)
+}
 #[cfg(test)]
 pub(crate) fn encode_row(row: &Value) -> Result<Vec<u8>> {
-    let encoded = encode_json(&T::Array(vec![output(row, true)?]))?;
+    let encoded = TransitCodec::encode_typed_json(&Value::list(vec![row.clone()]), true)
+        .map_err(TransitRefusal::into_anomaly)?;
     Ok(encoded[1..encoded.len() - 1].to_vec())
-}
-fn output(value: &Value, typed_structs: bool) -> Result<T> {
-    let tag = |name: &str, value| T::Tagged { tag: name.into(), representation: Box::new(value) };
-    Ok(match value {
-        Value::I8(value) => tag("i8", T::Integer(i64::from(*value))), Value::I16(value) => tag("i16", T::Integer(i64::from(*value))), Value::I32(value) => tag("i32", T::Integer(i64::from(*value))),
-        Value::F32(value) => tag("f32", T::Float(f64::from(*value))),
-        Value::List(_) | Value::FixedSizeList(_) => T::Array(value.list_view().unwrap().iter().map(|value| output(value.as_ref(), typed_structs)).collect::<Result<_>>()?),
-        Value::Set(values) => tag("set", T::Array(values.iter().map(|value| output(value, typed_structs)).collect::<Result<_>>()?)),
-        Value::Struct(fields) => {
-            let fields = T::Map(fields.iter().filter(|(_, value)| !matches!(value, Value::Null | Value::Undefined)).map(|(key, value)| Ok((T::String(key.clone()), output(value, typed_structs)?))).collect::<Result<_>>()?);
-            if typed_structs { tag("rtdb/struct", fields) } else { fields }
-        }
-        Value::Map { entries, .. } => T::Map(entries.iter().map(|(key, value)| Ok((output(key, typed_structs)?, output(value, typed_structs)?))).collect::<Result<_>>()?),
-        value => rtdb_pg_codec::to_transit(value)?,
-    })
 }
 
 pub(crate) fn bind_arguments(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<SqlArguments> {
-    let (value, _decode_reservation) = rtdb_pg_codec::decode_transit_msgpack(bytes, memory)?.into_parts();
+    let (value, _decode_reservation) = TransitCodec::decode_msgpack_in(bytes, memory)?.into_parts();
     let Value::List(rows) = value else { return Err(crate::invalid("Transit bind requires an array of argument rows")); };
     let rows = rows.into_values().into_iter().map(|row| match row {
         Value::List(row) => Ok(row.into_values()),
@@ -49,7 +37,7 @@ pub(crate) struct TransactionInput {
 
 impl TransactionInput {
     pub(crate) fn decode(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let (value, reservation) = rtdb_pg_codec::decode_transit_transaction(bytes, memory)?.into_parts();
+        let (value, reservation) = TransitCodec::decode_transaction_msgpack_in(bytes, memory)?.into_parts();
         Ok(Self { value, reservation })
     }
 }
@@ -222,7 +210,7 @@ fn optional_time(value: Option<Value>, timezone: &str) -> Result<Option<Timestam
 #[test]
 fn transaction_input_releases_transit_scratch_before_submission() {
     let message = T::Map(vec![(T::String("operations".into()), T::Array(vec![T::String("SELECT 1".into())]))]);
-    let payload = rtdb_format::transit::encode_msgpack(&message).unwrap();
+    let payload = rtdb_xtdb_wire::wire::encode_msgpack(&message).unwrap();
     let memory = MemoryBudget::new(1 << 20);
     let input = TransactionInput::decode(&payload, &memory).unwrap();
     assert_eq!(memory.used_bytes(), input.value.retained_bytes().unwrap() + 8192);
@@ -288,7 +276,7 @@ fn transit_delete_and_erase_ids_bind_the_decoded_columns_with_legacy_source_byte
             operation.push((T::String("valid_from".into()), tag("time/instant", T::String(format!("1970-01-01T00:00:00.00000{}Z", time.0)))));
         }
         let request = T::Map(vec![(T::String("operations".into()), T::Array(vec![T::Map(operation)]))]);
-        let payload = rtdb_format::transit::encode_msgpack(&request).unwrap();
+        let payload = rtdb_xtdb_wire::wire::encode_msgpack(&request).unwrap();
         let TransactionInput { value, reservation: _wire } = TransactionInput::decode(&payload, &memory).unwrap();
         let mut request = fields(value).unwrap();
         let [operation] = list(request.remove("operations").unwrap()).unwrap().into_values().try_into().unwrap();
@@ -306,7 +294,7 @@ fn transit_delete_and_erase_ids_bind_the_decoded_columns_with_legacy_source_byte
         }
 
         let legacy = SqlArguments::from_rows(ids.into_iter().map(|id| {
-            let id = rtdb_pg_codec::from_transit(id).unwrap();
+            let id = TransitCodec::wire_to_value(id).unwrap();
             if time.is_some() { vec![delete_time(time), Value::Null, id] } else { vec![id] }
         }).collect(), &memory).unwrap();
         assert_eq!(encode(sql.clone(), arrow).as_slice(), encode(sql, legacy).as_slice());
@@ -320,7 +308,7 @@ fn transit_delete_ids_preserve_native_tag_errors_and_invalid_id_errors() {
     for (id, code) in [
         (T::Null, "xtdb/invalid-id"),
         (tagged("time/date", T::String("2020-01-01".into())), "xtdb/invalid-id"),
-        (tagged("u", T::String("invalid".into())), "xtdb.postgres/invalid-column-value"),
+        (tagged("u", T::String("invalid".into())), "rtdb.xtdb-wire/invalid-transit"),
     ] {
         let operation = T::Map(vec![
             (T::String("op".into()), T::String("delete-docs".into())),
@@ -328,8 +316,8 @@ fn transit_delete_ids_preserve_native_tag_errors_and_invalid_id_errors() {
             (T::String("ids".into()), T::Array(vec![T::String("id".into()), id])),
         ]);
         let request = T::Map(vec![(T::String("operations".into()), T::Array(vec![operation.clone()]))]);
-        let payload = rtdb_format::transit::encode_msgpack(&request).unwrap();
-        let legacy = rtdb_pg_codec::from_transit(operation).and_then(|value| operation_value(value, &memory)).unwrap_err();
+        let payload = rtdb_xtdb_wire::wire::encode_msgpack(&request).unwrap();
+        let legacy = TransitCodec::wire_to_value(operation).map_err(TransitRefusal::into_anomaly).and_then(|value| operation_value(value, &memory)).unwrap_err();
         assert_eq!(legacy.code, code);
         let actual = TransactionInput::decode(&payload, &memory).and_then(|input| {
             let mut request = fields(input.value)?;
@@ -367,7 +355,7 @@ fn transit_bind_and_transaction_keep_float_arguments_in_canonical_arrow() {
 
     let memory = MemoryBudget::new(1 << 24);
     let arguments = T::Array(vec![T::Array(vec![T::Array(vec![T::Float(-0.0), T::Null, T::Float(2.5)])]), T::Array(vec![T::Null])]);
-    let payload = rtdb_format::transit::encode_msgpack(&arguments).unwrap();
+    let payload = rtdb_xtdb_wire::wire::encode_msgpack(&arguments).unwrap();
     let args = bind_arguments(&payload, &memory).unwrap();
     let arrow = args.single_arrow_page().unwrap().batch().column(0).as_list::<i32>();
     assert!(arrow.is_null(1));
@@ -380,11 +368,11 @@ fn transit_bind_and_transaction_keep_float_arguments_in_canonical_arrow() {
         (T::String("sql".into()), T::String("SELECT ?".into())),
         (T::String("arguments".into()), arguments.clone()),
     ]);
-    let payload = rtdb_format::transit::encode_msgpack(&request).unwrap();
+    let payload = rtdb_xtdb_wire::wire::encode_msgpack(&request).unwrap();
     let input = TransactionInput::decode(&payload, &memory).unwrap();
     let TxOp::Sql { sql, args: Some(transaction) } = operation_value(input.value, &memory).unwrap().unwrap() else { panic!("expected SQL"); };
     assert!(transaction.single_arrow_page().is_some());
-    let Value::List(rows) = rtdb_pg_codec::from_transit(arguments).unwrap() else { panic!("expected rows"); };
+    let Value::List(rows) = TransitCodec::wire_to_value(arguments).unwrap() else { panic!("expected rows"); };
     let rows = rows.into_values().into_iter().map(|value| list(value).unwrap().into_values()).collect();
     let legacy = SqlArguments::from_rows(rows, &memory).unwrap();
     let encode = |args| {

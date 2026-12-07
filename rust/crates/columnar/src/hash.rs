@@ -88,7 +88,7 @@ fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) 
         Value::Decimal(value) => float_hash(decimal_double(value)?, seed),
         Value::Utf8(value) | Value::Uri(value) => hash_bytes(value.as_bytes(), seed) as i32,
         Value::Keyword(value) => hash_bytes(value.as_str().as_bytes(), seed) as i32,
-        Value::Binary(value) | Value::FixedSizeBinary(value) | Value::Transit(value) => hash_bytes(value, seed) as i32,
+        Value::Binary(value) | Value::FixedSizeBinary(value) => hash_bytes(value, seed) as i32,
         Value::Uuid(value) => hash_bytes(value, seed) as i32,
         Value::Date(_) => return Err(Anomaly::incorrect("rtdb/unadmitted-calendar-value", "Vector hashing requires admitted calendar values")),
         Value::DateDay(value) => float_hash(i64::from(*value).wrapping_mul(86_400) as f64, seed),
@@ -170,7 +170,6 @@ fn scalar_hash_with(
             (_, None)
             | (DataType::Int32, Some("xt/oid" | "xt/regclass" | "xt/regproc"))
             | (DataType::Utf8, Some("xt/clj-keyword" | "uri"))
-            | (DataType::Binary, Some("xt/transit+msgpack"))
             | (DataType::FixedSizeBinary(16), Some("uuid"))
             | (DataType::Interval(IntervalUnit::MonthDayNano), Some("xt/intervalDMMType")) => {}
             _ => return Ok(None),

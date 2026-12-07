@@ -201,7 +201,7 @@ fn diagnostic_slices_distinguish_absent_empty_and_present_messages_through_retai
         }
         ok(unsafe { rtdb_v1_error_field(retained, 3, &mut slice, &mut error) }, error);
         assert!(!slice.data.is_null());
-        let decoded = rtdb_format::transit::decode_anomaly(unsafe { std::slice::from_raw_parts(slice.data, slice.length) }).unwrap();
+        let decoded: rtdb_value::error::Anomaly = serde_json::from_slice(unsafe { std::slice::from_raw_parts(slice.data, slice.length) }).unwrap();
         assert_eq!(decoded.message, message);
         handles::release(retained).unwrap();
     }
@@ -1338,14 +1338,14 @@ fn metadata_schema_keeps_adbc_field_order_and_nullability() {
 fn clojure_result_transit_omits_null_struct_fields_and_keeps_narrow_numbers() {
     let value = rtdb_value::value::Value::Struct(StructFields::from([("missing".into(), rtdb_value::value::Value::Null), ("small".into(), rtdb_value::value::Value::I8(5))]));
     let wire = transit::encode(&value).unwrap();
-    let decoded = rtdb_pg_codec::from_transit(rtdb_format::transit::decode_json(&wire).unwrap()).unwrap();
+    let decoded = rtdb_xtdb_wire::TransitCodec::decode_json(&wire).unwrap();
     let rtdb_value::value::Value::Struct(fields) = decoded else { panic!() };
     assert!(!fields.contains_key("missing")); assert_eq!(fields["small"], rtdb_value::value::Value::I8(5));
 }
 
 #[test]
 fn clojure_result_transit_encodes_doubles_without_precision_loss() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_json};
+    use rtdb_xtdb_wire::{TransitValue as T, wire::decode_json};
     use rtdb_value::value::Value;
     let value = 0.19736842105263158_f64;
     let wire = [b"[".as_slice(), &transit::encode_row(&Value::F64(value)).unwrap(), b",", &transit::encode_row(&Value::F64(-0.0)).unwrap(), b"]"].concat();
@@ -1374,10 +1374,10 @@ fn arrow_transit_rows_preserve_nested_types_and_null_omission() {
     let batch = RecordBatch::from(record.clone());
     let expected = transit::encode_row(&row).unwrap();
     let mut direct = Vec::new();
-    rtdb_format::transit::write_arrow_row_json(&mut direct, &batch, 0).unwrap();
+    rtdb_xtdb_wire::write_arrow_row_json(&mut direct, &batch, 0).unwrap();
     assert_eq!(direct, expected);
     direct.clear();
-    rtdb_format::transit::write_arrow_batch_json(&mut direct, &batch, &MemoryBudget::new(0)).unwrap();
+    rtdb_xtdb_wire::write_arrow_batch_json(&mut direct, &batch, &MemoryBudget::new(0)).unwrap();
     assert_eq!(direct, [b"[".as_slice(), &expected, b"]"].concat());
 }
 
@@ -1402,12 +1402,12 @@ fn arrow_transit_rows_keep_the_last_value_of_a_duplicate_column_name() {
     let first = expected(Value::I16(30), Value::I64(10));
     let second = expected(Value::Null, Value::I64(20));
     let mut output = Vec::new();
-    let error = rtdb_format::transit::write_arrow_batch_json(&mut output, &record, &MemoryBudget::new(0)).unwrap_err();
+    let error = rtdb_xtdb_wire::write_arrow_batch_json(&mut output, &record, &MemoryBudget::new(0)).unwrap_err();
     assert_eq!(error.code, "rtdb/memory-budget-exceeded");
     assert!(output.is_empty());
 
     let memory = MemoryBudget::new(1024);
-    rtdb_format::transit::write_arrow_batch_json(&mut output, &record, &memory).unwrap();
+    rtdb_xtdb_wire::write_arrow_batch_json(&mut output, &record, &memory).unwrap();
     assert_eq!(output, [b"[".as_slice(), &first, b",", &second, b"]"].concat());
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -1415,7 +1415,7 @@ fn arrow_transit_rows_keep_the_last_value_of_a_duplicate_column_name() {
 #[test]
 fn arrow_transit_batches_preserve_empty_shapes_without_routing_scratch() {
     use arrow_array::RecordBatchOptions;
-    use rtdb_format::transit::write_arrow_batch_json;
+    use rtdb_xtdb_wire::write_arrow_batch_json;
 
     let field = Field::new("x", DataType::Int64, true);
     let zero_rows = RecordBatch::new_empty(Arc::new(Schema::new(vec![field.clone(), field])));
@@ -1549,7 +1549,7 @@ fn jvm_adbc_metadata_distinguishes_null_and_empty_nested_lists() {
 
 #[test]
 fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
+    use rtdb_xtdb_wire::{TransitValue as T, wire::encode_msgpack};
 
     std::thread::Builder::new()
         .name("small-host-stack".into())

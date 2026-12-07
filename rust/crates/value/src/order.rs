@@ -219,7 +219,6 @@ pub enum OrderKey<'a> {
     RegClass(i32),
     RegProc(i32),
     TimestampTzRange { lower: i64, upper: i64 },
-    Transit(Cow<'a, [u8]>),
     List(Vec<OrderKey<'a>>),
     Set(Vec<OrderKey<'a>>),
     Map(Vec<(OrderKey<'a>, OrderKey<'a>)>),
@@ -267,7 +266,6 @@ impl<'a> OrderKey<'a> {
             Self::RegClass(r) => OrderKey::RegClass(r),
             Self::RegProc(r) => OrderKey::RegProc(r),
             Self::TimestampTzRange { lower, upper } => OrderKey::TimestampTzRange { lower, upper },
-            Self::Transit(b) => OrderKey::Transit(Cow::Owned(b.into_owned())),
             Self::List(items) => OrderKey::List(items.into_iter().map(OrderKey::into_owned).collect()),
             Self::Set(items) => OrderKey::Set(items.into_iter().map(OrderKey::into_owned).collect()),
             Self::Map(entries) => OrderKey::Map(
@@ -322,7 +320,6 @@ impl<'a> OrderKey<'a> {
                 lower: *lower,
                 upper: *upper,
             },
-            Self::Transit(b) => OrderKey::Transit(Cow::Borrowed(b.as_ref())),
             Self::List(items) => OrderKey::List(items.iter().map(OrderKey::as_borrowed).collect()),
             Self::Set(items) => OrderKey::Set(items.iter().map(OrderKey::as_borrowed).collect()),
             Self::Map(entries) => OrderKey::Map(
@@ -363,7 +360,6 @@ impl<'a> OrderKey<'a> {
             Self::RegClass(_) => 16,
             Self::RegProc(_) => 17,
             Self::TimestampTzRange { .. } => 18,
-            Self::Transit(_) => 19,
             Self::List(_) => 20,
             Self::Set(_) => 21,
             Self::Map(_) => 22,
@@ -494,7 +490,6 @@ impl Ord for OrderKey<'_> {
                 Self::TimestampTzRange { lower: la, upper: ua },
                 Self::TimestampTzRange { lower: lb, upper: ub },
             ) => la.cmp(lb).then_with(|| ua.cmp(ub)),
-            (Self::Transit(a), Self::Transit(b)) => a.as_ref().cmp(b.as_ref()),
             (Self::List(a), Self::List(b)) => a.cmp(b),
             (Self::Set(a), Self::Set(b)) => a.cmp(b),
             (Self::Map(a), Self::Map(b)) => a.cmp(b),
@@ -546,7 +541,6 @@ impl Hash for OrderKey<'_> {
                 lower.hash(state);
                 upper.hash(state);
             }
-            Self::Transit(b) => b.as_ref().hash(state),
             Self::List(items) => items.hash(state),
             Self::Set(items) => items.hash(state),
             Self::Map(entries) => entries.hash(state),
@@ -1233,7 +1227,6 @@ mod arrow_support {
                     lower: *lower,
                     upper: *upper,
                 },
-                Value::Transit(b) => Self::Transit(Cow::Borrowed(b.as_slice())),
                 Value::List(_) | Value::FixedSizeList(_) => {
                     let view = value
                         .list_view()
@@ -1355,9 +1348,6 @@ mod arrow_support {
                     }
                     Some(ExtensionType::RegProc) => {
                         return Ok(Self::RegProc(downcast::<Int32Array>(array)?.value(row)));
-                    }
-                    None if ext_name == "xt/transit+msgpack" => {
-                        return Ok(Self::Transit(Cow::Borrowed(downcast::<BinaryArray>(array)?.value(row))));
                     }
                     None if ext_name == "xt/tstz-range" => {
                         let fixed = downcast::<FixedSizeListArray>(array)?;

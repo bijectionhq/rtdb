@@ -46,7 +46,7 @@ fn unsigned_integers_compare_as_positive_i128_values() {
 
 #[test]
 fn comparator_type_factory_checks_every_union_pair_and_rejects_nested_values() {
-    for ty in [T::list(T::Null), T::Struct(StructFields::new()), V::TimestampTzRange { lower: 0, upper: 1 }.logical_type(), T::Scalar(S::Transit), T::Scalar(S::Oid), T::Scalar(S::F16), T::Scalar(S::I64).join(&T::Scalar(S::Utf8)), T::Scalar(S::Utf8).join(&T::Scalar(S::Uri))] {
+    for ty in [T::list(T::Null), T::Struct(StructFields::new()), V::TimestampTzRange { lower: 0, upper: 1 }.logical_type(), T::Scalar(S::Oid), T::Scalar(S::F16), T::Scalar(S::I64).join(&T::Scalar(S::Utf8)), T::Scalar(S::Utf8).join(&T::Scalar(S::Uri))] {
         assert_eq!(rtdb_plan::validate_comparison_types(&ty, &ty).unwrap_err().code, "xtdb.expression/function-type-mismatch");
     }
     for ty in [T::Null, T::Scalar(S::Bool).maybe(), T::Scalar(S::I64).join(&T::Scalar(S::Decimal { precision: 20, scale: 0, bit_width: 128 })).maybe(), T::Scalar(S::Binary).join(&T::Scalar(S::FixedSizeBinary(8)))] {

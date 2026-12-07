@@ -94,7 +94,7 @@ Custom YAML registration, exact parser error text and input allocation qualifica
 The codec tests also read the tracked `compactor-reset-node` Arrow fixture without modifying it.
 These source mappings are not runtime discovery, execution receipts, or a claim of parity.
 
-Transit writer values can retain single precision through `TransitValue::Float32`.
+Transit wire encoding and decoding live in the wire-layer leaf `rtdb-xtdb-wire`.
 MessagePack emits its 32-bit payload while the existing `Float` variant emits 64 bits; both wire widths decode as `Float`, matching the reference reader.
 Internal JSON retains an explicit `float32` wrapper for writer values, and Transit JSON uses the single-precision decimal spelling.
 `tests/transit_float_width.rs` records raw payload, map-key, decoder and internal-JSON contracts as unexecuted regression source.

@@ -70,7 +70,6 @@ pub(crate) fn text(value: &Value) -> Result<String> {
             let parts = IntervalParts::of(value).ok_or_else(overflow)?;
             interval(parts.months, parts.days, parts.nanos)
         }
-        Value::Transit(_) => return Err(Anomaly::unsupported("rtdb.expr/transit-unsupported", "Transit values are decoded at the wire boundary")),
         value => reader(value, 0)?,
     })
 }
@@ -105,7 +104,6 @@ fn reader(value: &Value, depth: usize) -> Result<String> {
         Value::List(_) | Value::Set(_) | Value::FixedSizeList(_) => list(value.list_view().unwrap(), depth)?,
         Value::Struct(fields) => record(fields.iter(), depth)?,
         Value::Map { entries, .. } => format!("{{{}}}", entries.iter().map(|(key, value)| Ok(format!("{} {}", object(key, depth + 1)?, object(value, depth + 1)?))).collect::<Result<Vec<_>>>()?.join(", ")),
-        Value::Transit(_) => return Err(Anomaly::unsupported("rtdb.expr/transit-unsupported", "Transit values are decoded at the wire boundary")),
         _ => return Err(crate::numeric::inapplicable("text", &[value])),
     })
 }

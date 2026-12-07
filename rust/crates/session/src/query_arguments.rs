@@ -486,8 +486,6 @@ mod tests {
                 [("client".into(), "annotation".into())].into(), true),
             (Arc::new(BinaryArray::from(vec![None::<&[u8]>])) as ArrayRef,
                 [("client".into(), "annotation".into())].into(), false),
-            (Arc::new(BinaryArray::from(vec![&b"payload"[..]])) as ArrayRef,
-                [(rtdb_columnar::EXTENSION_NAME_KEY.into(), "xt/transit+msgpack".into())].into(), false),
         ] {
             let field = Field::new("p", DataType::Binary, true).with_metadata(metadata);
             let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![column]).unwrap();

@@ -12,8 +12,8 @@ use super::{
     PgType, Result, SessionEnvironment, TextDialect, Value, Write, array_element_type,
     array_payload, date_binary, date_text, duration_text, encode, encode_value, float_text,
     integer_in_range, interval_text, invalid, nanos, size_error, time_binary, time_text,
-    timestamp_text, translate_output_error, unsupported, write_array_payload, write_bytes,
-    write_error, write_integer, write_json, write_json_error, write_range, write_timestamp,
+    timestamp_text, unsupported, write_array_payload, write_bytes,
+    write_error, write_integer, write_json, write_range, write_timestamp,
 };
 use std::sync::Arc;
 
@@ -286,17 +286,7 @@ pub fn write_arrow_cell(
         ty
     };
     match ty {
-        PgType::Transit => {
-            if cell.is_null()? {
-                return Ok(ArrowWrite::Null);
-            }
-            if !transit_streamable(cell, 0) {
-                return Ok(ArrowWrite::Unsupported);
-            }
-            let _reservation = memory.reserve(structured_bound(cell)?)?;
-            write_transit(cell, output)?;
-            return Ok(ArrowWrite::Written);
-        }
+        PgType::Transit => return Ok(ArrowWrite::Unsupported),
         PgType::Int4s | PgType::Int8s | PgType::Texts | PgType::Float4s | PgType::Float8s => {
             return write_arrow_array(ty, format, cell, memory, output);
         }
@@ -428,14 +418,10 @@ pub fn encode_arrow(
         };
         return settle(bytes, reservation);
     }
-    if matches!(ty, PgType::Json | PgType::JsonLd | PgType::Transit) {
+    if matches!(ty, PgType::Json | PgType::JsonLd) {
         let reservation = memory.reserve(structured_bound(cell)?)?;
         let mut bytes = Vec::new();
-        if ty == PgType::Transit {
-            write_transit(cell, &mut bytes)?;
-        } else {
-            json_cell(cell, ty == PgType::JsonLd, &mut bytes, None, 0)?;
-        }
+        json_cell(cell, ty == PgType::JsonLd, &mut bytes, None, 0)?;
         return settle(bytes, reservation);
     }
     if matches!(ty, PgType::Int4s | PgType::Int8s | PgType::Texts | PgType::Float4s | PgType::Float8s)
@@ -462,31 +448,6 @@ fn structured_bound(cell: ArrowCell<'_>) -> Result<usize> {
         .checked_mul(32)
         .and_then(|bytes| bytes.checked_add(8192))
         .ok_or_else(size_error)
-}
-
-fn write_transit(cell: ArrowCell<'_>, output: &mut impl Write) -> Result<()> {
-    rtdb_format::transit::write_arrow_json(output, cell).map_err(translate_output_error)
-}
-
-fn transit_streamable(cell: ArrowCell<'_>, depth: usize) -> bool {
-    if depth > rtdb_value::transit_value::MAX_DEPTH {
-        return false;
-    }
-    let Ok(cell) = cell.physical() else { return false };
-    if matches!(cell.is_null(), Ok(true)) {
-        return true;
-    }
-    // MessagePack cache references can expand past the owned codec's wire reservation.
-    if cell.field.extension_type_name() == Some("xt/transit+msgpack") {
-        return false;
-    }
-    if let Some(mut children) = cell.structure() {
-        return children.all(|child| transit_streamable(child, depth + 1));
-    }
-    if let Some(mut children) = cell.sequence() {
-        return children.all(|child| transit_streamable(child, depth + 1));
-    }
-    true
 }
 
 fn array_bound(ty: PgType, cell: ArrowCell<'_>, len: usize) -> Result<usize> {
@@ -747,21 +708,6 @@ fn json_leaf(
                     .encode_lower(&mut uuid::Uuid::encode_buffer()),
             )
         }
-        (DataType::Binary, Some("xt/transit+msgpack")) => {
-            let bytes = array.as_binary::<i32>().value(row);
-            let _scratch = memory
-                .map(|memory| {
-                    let bound = bytes
-                        .len()
-                        .checked_mul(32)
-                        .and_then(|n| n.checked_add(8192))
-                        .ok_or_else(size_error)?;
-                    memory.reserve(bound)
-                })
-                .transpose()?;
-            let error = rtdb_format::transit::decode_anomaly(bytes)?;
-            write_json_error(&error, ld, output)
-        }
         _ => {
             if let Some((tag, text)) = temporal_text(cell)? {
                 let text = if !ld && tag == "xt:timestamptz" {
@@ -862,7 +808,6 @@ mod tests {
         ArrowCell, ArrowWrite, Format, MemoryBudget, PgType, SessionEnvironment, Value, encode,
         encode_arrow, encode_value, write_arrow_cell,
     };
-    use rtdb_value::transit_value::TransitValue;
     use rtdb_value::{decimal_text::DecimalValue, id::{EntityId, Keyword}, ordered::StructFields};
 
     #[test]
@@ -897,7 +842,6 @@ mod tests {
                 Value::Null,
             ])),
             (PgType::Float8s, Value::list(vec![])),
-            (PgType::Transit, Value::list(vec![Value::F32(0.2), Value::Null, Value::F64(-0.0)])),
         ];
         for (ty, value) in cases {
             let logical = value.logical_type();
@@ -1059,44 +1003,6 @@ mod tests {
     }
 
     #[test]
-    fn arrow_transit_keeps_cached_message_pack_expansion_within_its_wire_budget() {
-        let keyword = TransitValue::Keyword("k".repeat(4096));
-        let payload =
-            rtdb_format::transit::encode_msgpack(&TransitValue::Array(vec![keyword; 30])).unwrap();
-        let value = Value::Transit(payload);
-        let logical = value.logical_type();
-        let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value)).unwrap();
-        let field = rtdb_columnar::to_field("values", &logical).unwrap();
-        let cell = ArrowCell {
-            array: array.as_ref(),
-            field: &field,
-            row: 0,
-        };
-        let memory = MemoryBudget::new(1 << 20);
-        let environment = SessionEnvironment::default();
-        let mut direct = b"previous cell".to_vec();
-        assert!(matches!(
-            write_arrow_cell(PgType::Transit, Format::Text, cell, &environment, &memory, &mut direct).unwrap(),
-            ArrowWrite::Unsupported
-        ));
-        assert_eq!(direct.as_slice(), b"previous cell");
-        let arrow = encode_arrow(
-            PgType::Transit,
-            Format::Text,
-            &logical,
-            cell,
-            &environment,
-            &memory,
-        )
-        .unwrap()
-        .unwrap();
-        let row = encode(PgType::Transit, Format::Text, &value, &environment, &memory)
-            .unwrap()
-            .unwrap();
-        assert_eq!(arrow.as_slice(), row.as_slice());
-    }
-
-    #[test]
     fn structured_arrow_output_matches_postgres_wire_encodings() {
         let decimal = |coefficient: i128, scale| {
             Value::Decimal(
@@ -1134,8 +1040,7 @@ mod tests {
         ]));
         let cases = [
             (PgType::Json, record.clone()),
-            (PgType::JsonLd, record.clone()),
-            (PgType::Transit, record),
+            (PgType::JsonLd, record),
             (PgType::Numeric, decimal(-123, 129)),
             (PgType::Numeric, decimal(3, -130)),
         ];
@@ -1158,14 +1063,6 @@ mod tests {
                     .unwrap()
                     .unwrap();
                 assert_eq!(encoded.as_slice(), expected.as_slice(), "{ty:?} {format:?}");
-                if ty == PgType::Transit {
-                    let mut output = Vec::new();
-                    assert!(matches!(
-                        write_arrow_cell(ty, format, cell, &environment, &memory, &mut output).unwrap(),
-                        ArrowWrite::Written
-                    ));
-                    assert_eq!(output.as_slice(), expected.as_slice());
-                }
             }
         }
     }

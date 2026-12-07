@@ -6,7 +6,6 @@ use rtdb_value::temporal_text::{
     TextDialect, date as date_text, format_iso_duration as duration_text, interval as interval_text,
     nanos,
 };
-use rtdb_value::transit_value::TransitValue;
 use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, value::Value};
 use crate::{
     EncodedValue, PgType,
@@ -102,9 +101,7 @@ pub fn encode_value(mut ty: PgType, format: Format, value: &Value, environment: 
         PgType::Oid | PgType::RegClass | PgType::RegProc => { let number = match value { Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) | Value::I32(value) => *value as u32, _ => return Err(incompatible(ty, value)) }; number.to_string().into_bytes() }
         PgType::Int4s | PgType::Int8s | PgType::Texts | PgType::Float4s | PgType::Float8s => array_write(ty, format, value, environment)?,
         PgType::Json | PgType::JsonLd => { let mut output = String::new(); json(value, ty == PgType::JsonLd, &mut output, 0)?; output.into_bytes() }
-        PgType::Transit => rtdb_format::transit::encode_json(&to_transit(value)?)?,
-        PgType::Jsonb => return Err(unsupported(ty, "writer")),
-        PgType::Default => return Err(unsupported(ty, "writer")),
+        PgType::Transit | PgType::Jsonb | PgType::Default => return Err(unsupported(ty, "writer")),
     };
     Ok(bytes)
 }
@@ -372,7 +369,6 @@ fn json(value: &Value, ld: bool, output: &mut String, depth: usize) -> Result<()
         },
         Value::Map { entries, .. } => { output.push('{'); for (index, (key, value)) in entries.iter().enumerate() { if index != 0 { output.push(','); } json_string(&display_key(key)?, output)?; output.push(':'); json(value, ld, output, depth + 1)?; } output.push('}'); },
         Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) => { let values = value.list_view().unwrap(); let set = ld && matches!(value, Value::Set(_)); if set { output.push_str("{\"@type\":\"xt:set\",\"@value\":"); } output.push('['); for (index, value) in values.iter().enumerate() { if index != 0 { output.push(','); } json(value.as_ref(), ld, output, depth + 1)?; } output.push(']'); if set { output.push('}'); } },
-        Value::Transit(bytes) => { let error = rtdb_format::transit::decode_anomaly(bytes)?; output.push_str(&String::from_utf8(encode_error(&error, if ld { PgType::JsonLd } else { PgType::Json })?).map_err(invalid)?); },
         value => { let (tag, text) = scalar_text(value)?; if ld { tagged_json(tag, &text, output)?; } else { let text = if matches!(value, Value::Timestamp { timezone: Some(_), .. }) { text.split('[').next().unwrap_or(&text) } else { &text }; json_string(text, output)?; } },
     }
     Ok(())
@@ -392,38 +388,7 @@ fn scalar_text(value: &Value) -> Result<(&'static str, String)> {
 }
 fn display_key(value: &Value) -> Result<String> { match value { Value::Utf8(value) => Ok(value.clone()), Value::Keyword(value) => Ok(value.as_str().into()), Value::Null => Ok("null".into()), Value::Bool(value) => Ok(value.to_string()), value => rtdb_value::numeric::integer(value).map(|value| value.to_string()).map(Ok).unwrap_or_else(|| scalar_text(value).map(|(_, text)| text)) } }
 
-/// Converts an admitted cell to Transit using the caller's allocation reservation.
-pub fn to_transit(value: &Value) -> Result<TransitValue> {
-    if value.has_calendar_object() { return Err(invalid("PostgreSQL output requires admitted calendar values")); }
-    rtdb_format::transit::value_to_transit(&without_absent_fields(value)).map_err(translate_output_error)
-}
-
-/// The reference reads a struct row as a map of its non-null fields, so a null field is absent from rendered output.
 fn is_absent(value: &Value) -> bool { matches!(value, Value::Null | Value::Undefined) }
-
-fn without_absent_fields(value: &Value) -> std::borrow::Cow<'_, Value> {
-    use std::borrow::Cow;
-    match value {
-        Value::Struct(fields) => Cow::Owned(Value::Struct(fields.iter().filter(|(_, value)| !is_absent(value)).map(|(key, value)| (key.clone(), without_absent_fields(value).into_owned())).collect())),
-        Value::List(_) | Value::Set(_) | Value::FixedSizeList(_) if contains_struct(value) => {
-            let values: Vec<Value> = value.list_view().unwrap().iter().map(|value| without_absent_fields(value.as_ref()).into_owned()).collect();
-            Cow::Owned(match value { Value::List(_) => Value::list(values), Value::Set(_) => Value::Set(values), _ => Value::FixedSizeList(values.into()) })
-        }
-        Value::Map { entries, sorted } if entries.iter().any(|(_, value)| contains_struct(value)) =>
-            Cow::Owned(Value::Map { entries: entries.iter().map(|(key, value)| (key.clone(), without_absent_fields(value).into_owned())).collect(), sorted: *sorted }),
-        value => Cow::Borrowed(value),
-    }
-}
-
-fn contains_struct(value: &Value) -> bool {
-    match value {
-        Value::Struct(_) => true,
-        Value::Set(values) => values.iter().any(contains_struct),
-        Value::List(values) | Value::FixedSizeList(values) => matches!(values.view(), rtdb_value::list_value::ListView::Values(values) if values.iter().any(contains_struct)),
-        Value::Map { entries, .. } => entries.iter().any(|(_, value)| contains_struct(value)),
-        _ => false,
-    }
-}
 
 fn time_text(value: i128, force_seconds: bool) -> Result<String> {
     rtdb_value::temporal_text::time_text(value, force_seconds).map_err(translate_output_error)
@@ -451,9 +416,8 @@ fn write_json_error(error: &Anomaly, ld: bool, output: &mut impl Write) -> Resul
 }
 
 pub fn encode_error(error: &Anomaly, format: PgType) -> Result<Vec<u8>> {
-    use rtdb_format::transit;
     if format == PgType::Transit {
-        return transit::encode_json(&transit::decode_msgpack(&transit::encode_anomaly(error)?)?);
+        return Err(unsupported(format, "error writer"));
     }
     let mut output = Vec::new();
     write_json_error(error, format == PgType::JsonLd, &mut output)?;

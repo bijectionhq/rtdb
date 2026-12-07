@@ -10,11 +10,11 @@ pub mod source_value;
 mod text;
 
 pub use binary::read_source_binary_column;
-pub use output::{ArrowWrite, CellEncoder, Format, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, to_transit, write_arrow_cell};
+pub use output::{ArrowWrite, CellEncoder, Format, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, write_arrow_cell};
 pub use pg_type::{PgType, PgTypeDescriptor, pg_name_oid, pg_table_oid};
-pub use text::{decode_transit_msgpack, decode_transit_sequence, decode_transit_transaction, visit_transit_sequence, from_transit, read_source_text_column, read_text, read_text_column, read_vector_column};
+pub use text::{read_source_text_column, read_text, read_text_column, read_vector_column};
 pub use text::{WalArrayRow, WalListColumn, WalListRow, read_wal_array};
-pub use text::{read_snapshot_transit_column, read_tstzrange, text_value_reader, tstzrange_field};
+pub use text::{read_tstzrange, text_value_reader, tstzrange_field};
 
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};

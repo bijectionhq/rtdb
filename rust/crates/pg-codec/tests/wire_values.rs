@@ -8,7 +8,6 @@ fn output(ty: PgType, format: Format, value: &Value) -> Vec<u8> { encode_value(t
 #[test]
 fn nullable_error_messages_keep_each_wire_formats_presence_contract() {
     use rtdb_value::error::{Anomaly, AnomalyCategory};
-    use rtdb_format::transit::{decode_anomaly, decode_json, encode_msgpack};
     for message in [None, Some(String::new()), Some("detail".into())] {
         let error = Anomaly::new_nullable(AnomalyCategory::Fault, "test/error", message.clone());
         let json: serde_json::Value = serde_json::from_slice(&rtdb_pg_codec::encode_error(&error, PgType::Json).unwrap()).unwrap();
@@ -16,15 +15,7 @@ fn nullable_error_messages_keep_each_wire_formats_presence_contract() {
         let ld = rtdb_pg_codec::encode_error(&error, PgType::JsonLd).unwrap();
         let value: serde_json::Value = serde_json::from_slice(&ld).unwrap();
         assert_eq!(value["@value"].get("xtdb.error/message"), Some(&serde_json::to_value(&message).unwrap()));
-        let Value::Transit(bytes) = read_text(114, std::str::from_utf8(&ld).unwrap()).unwrap() else { panic!("error value") };
-        assert_eq!(decode_anomaly(&bytes).unwrap().message, message);
-        let transit = decode_json(&rtdb_pg_codec::encode_error(&error, PgType::Transit).unwrap()).unwrap();
-        assert_eq!(decode_anomaly(&encode_msgpack(&transit).unwrap()).unwrap(), error);
-    }
-    for message in ["", ",\"xtdb.error/message\":null", ",\"xtdb.error/message\":42"] {
-        let text = format!(r#"{{"@type":"xt:fault","@value":{{"xtdb.error/data":{{}}{message}}}}}"#);
-        let Value::Transit(bytes) = read_text(114, &text).unwrap() else { panic!("error value") };
-        assert!(decode_anomaly(&bytes).unwrap().message.is_none());
+        assert!(rtdb_pg_codec::encode_error(&error, PgType::Transit).is_err());
     }
 }
 
@@ -117,8 +108,6 @@ fn decimal_text_and_tagged_values_keep_full_scale_without_zero_expansion() {
         assert_eq!(output(PgType::Numeric, Format::Text, &value), text.as_bytes());
         let tagged = serde_json::json!({"@type":"xt:decimal","@value":text}).to_string();
         assert_eq!(read_text(114, &tagged).unwrap(), value);
-        let transit = rtdb_value::transit_value::TransitValue::Tagged { tag: "f".into(), representation: Box::new(rtdb_value::transit_value::TransitValue::String(text.into())) };
-        assert_eq!(rtdb_pg_codec::from_transit(transit).unwrap(), value);
     }
     for text in ["1E-2147483648", "1E+2147483649", "1_0"] { assert!(read_text(1700, text).is_err()); }
     assert_eq!(read_text(1700, "١.٢٥").unwrap(), read_text(1700, "1.25").unwrap());
@@ -151,23 +140,6 @@ fn binary_timestamps_send_the_microsecond_their_text_form_shows() {
 }
 
 #[test]
-fn transit_legacy_dates_accept_epoch_milliseconds_in_json_and_messagepack() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_json, decode_msgpack, encode_msgpack}};
-    use rtdb_pg_codec::from_transit;
-
-    let tagged = |representation| T::Tagged { tag: "m".into(), representation: Box::new(representation) };
-    let value = Value::Timestamp { value: -1000, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
-    let msgpack = encode_msgpack(&tagged(T::Integer(-1))).unwrap();
-    assert_eq!(from_transit(decode_msgpack(&msgpack).unwrap()).unwrap(), value);
-    assert_eq!(from_transit(decode_json(br#"["~#'","~m-1"]"#).unwrap()).unwrap(), value);
-
-    for representation in [T::Bool(false), T::Integer(i64::MAX), T::String("not milliseconds".into())] {
-        let error = from_transit(tagged(representation)).unwrap_err();
-        assert_eq!(error.code, "xtdb.postgres/invalid-column-value");
-    }
-}
-
-#[test]
 fn millisecond_date_text_uses_the_containing_day_in_each_output_family() {
     for (millis, expected) in [(-86_400_001, "1969-12-30"), (-86_399_999, "1969-12-31"), (-1, "1969-12-31"), (0, "1970-01-01"), (86_399_999, "1970-01-01"), (86_400_001, "1970-01-02")] {
         let value = Value::DateMilli(millis);
@@ -175,9 +147,6 @@ fn millisecond_date_text_uses_the_containing_day_in_each_output_family() {
         for format in [Format::Text, Format::Binary] {
             assert_eq!(output(PgType::Json, format, &value), serde_json::to_vec(expected).unwrap());
             assert_eq!(serde_json::from_slice::<serde_json::Value>(&output(PgType::JsonLd, format, &value)).unwrap(), serde_json::json!({"@type": "xt:date", "@value": expected}));
-            assert_eq!(rtdb_format::transit::decode_json(&output(PgType::Transit, format, &value)).unwrap(), rtdb_value::transit_value::TransitValue::Tagged {
-                tag: "time/date".into(), representation: Box::new(rtdb_value::transit_value::TransitValue::String(expected.into())),
-            });
         }
     }
 }
@@ -321,32 +290,6 @@ fn malformed_arrays_and_unbounded_interval_exponents_are_rejected() {
 }
 
 #[test]
-fn transit_preserves_postgres_reference_types_through_nested_values() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_json, encode_json}};
-    let value = Value::list(vec![Value::Oid(-12), Value::RegClass(123), Value::RegProc(i32::MIN)]);
-    let bytes = encode_json(&rtdb_pg_codec::to_transit(&value).unwrap()).unwrap();
-    assert_eq!(rtdb_pg_codec::from_transit(decode_json(&bytes).unwrap()).unwrap(), value);
-    let data = T::Tagged { tag: "xt/regclass".into(), representation: Box::new(T::Integer(i64::MAX)) };
-    assert!(rtdb_pg_codec::from_transit(data).is_err());
-}
-
-#[test]
-fn jvm_transit_preserves_nested_lists_and_uuid_words() {
-    use rtdb_format::transit::{decode_json, decode_msgpack};
-    use rtdb_pg_codec::from_transit;
-    let lists = b"\x92\xa6~#list\x92\x92\xa2^0\x91\x01\x92\xa2^0\x90";
-    assert_eq!(from_transit(decode_msgpack(lists).unwrap()).unwrap(),
-        Value::list(vec![Value::list(vec![Value::I64(1)]), Value::list(vec![])]));
-    let uuid = b"\x92\xa3~#'\x92\xa3~#u\x92\xff\xd3\x87\x65\x43\x21\xab\xcd\xef\x09";
-    let text = "ffffffff-ffff-ffff-8765-4321abcdef09";
-    assert_eq!(from_transit(decode_msgpack(uuid).unwrap()).unwrap(), read_text(2950, text).unwrap());
-    assert_eq!(from_transit(decode_json(format!(r#""~u{text}""#).as_bytes()).unwrap()).unwrap(), read_text(2950, text).unwrap());
-    for data in [br#"["~#u",[0]]"#.as_slice(), br#"["~#u",[0,"1"]]"#, br#"["~#list",1]"#] {
-        assert!(from_transit(decode_json(data).unwrap()).is_err());
-    }
-}
-
-#[test]
 fn uuid_columns_use_the_pg_uuid_type_with_hyphenated_lowercase_text_and_raw_binary() {
     use rtdb_value::logical::{LogicalType, ScalarType};
     let bytes = [0x9f, 0x8e, 0x7d, 0x6c, 0x5b, 0x4a, 0x39, 0x28, 0x17, 0x06, 0xf5, 0xe4, 0xd3, 0xc2, 0xb1, 0xa0];
@@ -389,34 +332,4 @@ fn rendered_structs_omit_their_null_fields_as_the_reference_reads_them() {
     for format in [Format::Text, Format::Binary] {
         assert_eq!(serde_json::from_slice::<serde_json::Value>(&output(PgType::Json, format, &value)).unwrap(), serde_json::json!({"a": 1, "c": [{}]}));
     }
-    let transit = rtdb_pg_codec::to_transit(&value).unwrap();
-    assert_eq!(rtdb_format::transit::encode_json(&transit).unwrap(), br#"["^ ","a",1,"c",[["^ "]]]"#);
-}
-
-#[test]
-fn transit_numeric_tags_narrow_values_with_java_scalar_semantics() {
-    use rtdb_value::transit_value::TransitValue as T;
-
-    let tagged = |tag: &str, value| rtdb_pg_codec::from_transit(T::Tagged {
-        tag: tag.into(),
-        representation: Box::new(value),
-    });
-    assert_eq!(tagged("i16", T::String("１２３".into())).unwrap(), Value::I16(123));
-    assert_eq!(tagged("i8", T::Integer(128)).unwrap_err().code, "xtdb.expression/overflow-error");
-    let Value::F32(value) = tagged("f32", T::String("-0.0".into())).unwrap() else { panic!("f32 value") };
-    assert_eq!(value.to_bits(), (-0.0f32).to_bits());
-}
-
-#[test]
-fn transit_range_decodes_local_dates_and_unbounded_endpoints() {
-    use rtdb_value::transit_value::TransitValue as T;
-
-    let value = rtdb_pg_codec::from_transit(T::Tagged {
-        tag: "xtdb/tstz-range".into(),
-        representation: Box::new(T::Array(vec![
-            T::Tagged { tag: "time/date".into(), representation: Box::new(T::String("1969-12-31".into())) },
-            T::Null,
-        ])),
-    }).unwrap();
-    assert_eq!(value, Value::TimestampTzRange { lower: -86_400_000_000, upper: i64::MAX });
 }

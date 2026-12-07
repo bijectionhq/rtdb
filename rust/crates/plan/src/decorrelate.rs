@@ -1137,7 +1137,7 @@ fn unnest_rows(input: Arc<Relation>, expr: Expr, element: &Field, ordinality: Op
 fn reflexive_key(data_type: &LogicalType) -> bool {
     match data_type {
         LogicalType::Null | LogicalType::Nothing => true,
-        LogicalType::Scalar(ScalarType::F32 | ScalarType::F64 | ScalarType::Transit) => false,
+        LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => false,
         LogicalType::Scalar(_) => true,
         LogicalType::Maybe(inner) | LogicalType::RunEndEncoded { value: inner, .. } => reflexive_key(inner),
         LogicalType::Union(legs) => legs.iter().all(reflexive_key),

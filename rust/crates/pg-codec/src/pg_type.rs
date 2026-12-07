@@ -169,7 +169,7 @@ impl PgType {
                 S::Timestamp { .. } => Self::TimestampTz, S::Interval(_) | S::IntervalMonthDayMicro => Self::Interval,
                 S::Duration(_) => Self::Duration, S::Uuid => Self::Uuid, S::Keyword => Self::Keyword,
                 S::Oid => Self::Oid, S::RegClass => Self::RegClass, S::RegProc => Self::RegProc,
-                S::Transit => Self::Transit, S::Uri => Self::Default,
+                S::Uri => Self::Default,
                 S::I8 | S::U8 | S::F16 => return Err(Anomaly::from_code(UNSUPPORTED_NUMERIC_WIDTH, "PostgreSQL has no mapping for this numeric width")),
             },
         })

@@ -144,7 +144,7 @@ mod tests {
         let env = crate::env::TestEnv::new();
         let context = env.context();
         let frame = EvaluationFrame { schema: &schema, row: ExpressionRow::Values(&[]), context: &context, asynchronous: false, replacements: None };
-        let set = make_list(Kind::Set, ListReader::Values(vec![Value::Transit(vec![0xff])]), &frame).unwrap();
+        let set = make_list(Kind::Set, ListReader::Values(vec![Value::Binary(vec![0xff])]), &frame).unwrap();
         let alias = clone_value(&set, &frame).unwrap();
         assert_eq!(equal(set, alias, true, &frame).unwrap().await.unwrap(), Some(true));
     }

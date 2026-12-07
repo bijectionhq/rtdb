@@ -8,7 +8,6 @@ use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeListArray, ListArray, N
 use arrow_buffer::{IntervalMonthDayNano, NullBuffer, NullBufferBuilder, OffsetBuffer, i256};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_columnar::BatchBuilder;
-use {rtdb_value::transit_value::TransitValue, rtdb_format::transit::{decode_json, decode_json_in, encode_msgpack, msgpack_allocation_bound}};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}};
 use crate::{PgType, errors::DATE_OUT_OF_RANGE};
 
@@ -203,10 +202,6 @@ pub fn read_source_text_column<'a>(
                 Ok(array)
             })?;
             (field.expect("range column has a field"), array)
-        }
-        16384 => {
-            let Some((field, array)) = transit_column(name, count, cell)? else { return Ok(None); };
-            account_field(field, array, output)?
         }
         17 => scalar_column(name, count, cell, output, bytea, |_| ScalarType::Binary, |bytes| bytes.len(),
             |_, rows| Ok(Arc::new(rows.into_iter().collect::<BinaryArray>())))?,
@@ -524,73 +519,6 @@ fn ranges<'a>(
 pub fn tstzrange_field(name: &str, has_null: bool) -> Result<Field> {
     let logical = PgType::TsTzRange.logical_type().expect("range type");
     rtdb_columnar::to_field(name, &nullable(logical, has_null))
-}
-
-/// Tries the opaque Transit layout before the snapshot admits generic values.
-pub fn read_snapshot_transit_column<'a>(
-    name: &str, count: usize, mut cell: impl FnMut(usize) -> Result<Option<&'a str>>,
-    output: &mut BatchBuilder,
-) -> Result<Option<(Field, ArrayRef)>> {
-    text_lengths(count, &mut cell)?;
-    let slots = count.checked_mul(size_of::<Option<Vec<u8>>>()).ok_or_else(text_allocation_overflow)?;
-    let mut staged = output.reserve_scratch(slots)?;
-    let mut rows = Vec::with_capacity(count);
-    let mut payload = 0usize;
-    let mut present = 0;
-    for row in 0..count {
-        let bytes = if let Some(text) = cell(row)? {
-            let decoded = decode_json_in(text.as_bytes(), staged.budget())?;
-            match &decoded.0 {
-                TransitValue::Null => None,
-                wire @ TransitValue::Tagged { tag, .. } if super::is_opaque_transit(tag) => {
-                    let mut encoding = output.reserve_scratch(msgpack_allocation_bound(wire)?)?;
-                    let bytes = encode_msgpack(wire)?;
-                    payload = payload.checked_add(bytes.len()).ok_or_else(text_allocation_overflow)?;
-                    i32::try_from(payload).map_err(invalid)?;
-                    let encoding = Arc::get_mut(&mut encoding).expect("Transit encoding owns its reservation");
-                    encoding.shrink_to(bytes.capacity())?;
-                    Arc::get_mut(&mut staged).expect("Transit column owns its scratch").absorb(encoding)?;
-                    present += 1;
-                    Some(bytes)
-                }
-                _ => return Ok(None),
-            }
-        } else {
-            None
-        };
-        rows.push(bytes);
-    }
-    let logical = if present == 0 { LogicalType::Null }
-        else { nullable(LogicalType::Scalar(ScalarType::Transit), present != count) };
-    let field = rtdb_columnar::to_field(name, &logical)?;
-    let bound = column_scratch(count, 5, payload, 1)?;
-    let array = output.column(bound, || {
-        if present == 0 { return Ok(Arc::new(NullArray::new(count))); }
-        let mut builder = BinaryBuilder::with_capacity(count, payload);
-        for bytes in rows { builder.append_option(bytes); }
-        Ok(Arc::new(builder.finish()))
-    })?;
-    Ok(Some((field, array)))
-}
-
-fn transit_column<'a>(
-    name: &str, count: usize, mut cell: impl FnMut(usize) -> Result<Option<&'a str>>,
-) -> Result<Option<(Field, ArrayRef)>> {
-    let mut opaque = BinaryBuilder::new();
-    for row in 0..count {
-        let wire = cell(row)?.map(|text| decode_json(text.as_bytes())).transpose()?.unwrap_or(TransitValue::Null);
-        match &wire {
-            TransitValue::Null => opaque.append_null(),
-            TransitValue::Tagged { tag, .. } if super::is_opaque_transit(tag) => {
-                opaque.append_value(encode_msgpack(&wire)?);
-            }
-            _ => return Ok(None),
-        }
-    }
-    let array = opaque.finish();
-    if array.null_count() == count { return null_column(name, count).map(Some); }
-    let logical = nullable(LogicalType::Scalar(ScalarType::Transit), array.null_count() != 0);
-    Ok(Some((rtdb_columnar::to_field(name, &logical)?, Arc::new(array))))
 }
 
 fn nullable(logical: LogicalType, has_null: bool) -> LogicalType {

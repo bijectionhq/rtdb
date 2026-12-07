@@ -492,7 +492,7 @@ unsafe fn change_write_settings(
         let timezone = timezone.map(str::to_owned);
         let system_time = system_time.map(ReadTime::into_owned);
         let metadata = if metadata.is_null() && metadata_length == 0 { None } else {
-            let (value, _decoded) = rtdb_pg_codec::decode_transit_msgpack(bytes(metadata, metadata_length)?, session.region.memory())?.into_parts();
+            let (value, _decoded) = rtdb_xtdb_wire::TransitCodec::decode_msgpack_in(bytes(metadata, metadata_length)?, session.region.memory())?.into_parts();
             Some(rtdb_tx::transaction_api::submission::UserMetadata::new(value, session.region.memory())?)
         };
         let session_handle = Arc::clone(&session);
@@ -706,7 +706,7 @@ fn next_row_bytes(handle: u64) -> Result<Option<(u64, RtdbSlice)>> {
         })?;
         let mut reservation = memory.reserve(bound)?;
         let mut bytes = Vec::new();
-        rtdb_format::transit::write_arrow_batch_json(&mut bytes, batch, memory)?;
+        rtdb_xtdb_wire::write_arrow_batch_json(&mut bytes, batch, memory)?;
         if bytes.capacity() > reservation.bytes() { return Err(invalid("Transit result exceeded its allocation bound")); }
         Arc::get_mut(&mut reservation).expect("cursor encoding owns its reservation").shrink_to(bytes.capacity())?;
         let value = rtdb_format::transaction_result::RetainedBytes::with_reservation(bytes, reservation)?;
@@ -803,7 +803,7 @@ pub unsafe extern "C" fn rtdb_v1_database_healthz_port(database: u64, out: *mut 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rtdb_v1_database_catalog_status(database: u64, out: *mut u64, error: *mut u64) -> i32 {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_json};
+    use rtdb_xtdb_wire::{TransitValue as T, wire::encode_json};
 
     unsafe { call(error, || {
         let out = output(out)?;

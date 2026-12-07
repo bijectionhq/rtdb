@@ -418,8 +418,13 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                     if oid == 0 && matches!(prepared.ordinary_kind(), Some(PreparedKind::Dml(_))) { self.record_transaction_error(); return Err(Anomaly::incorrect("xtdb.pgwire/missing-arg-types", "Missing types for args - client must specify types for all non-null params in DML statements")); }
                     let ty = PgType::from_oid(oid).ok_or_else(|| Anomaly::unsupported("xtdb.pgwire/unsupported-param-type", format!("Unsupported param type OID {oid}")))?;
                     let format = item_format(&formats, count, index)?;
-                    let (field, column, charge) = rtdb_pg_codec::decode_argument(&name, ty, format, bytes, self.node.memory())
-                        .map_err(|error| invalid_argument(error, index, format))?;
+                    let (field, column, charge) = if ty == PgType::Transit {
+                        decode_transit_argument(&name, format, bytes, self.node.memory())
+                            .map_err(|error| invalid_argument(error, index, format))?
+                    } else {
+                        rtdb_pg_codec::decode_argument(&name, ty, format, bytes, self.node.memory())
+                            .map_err(|error| invalid_argument(error, index, format))?
+                    };
                     fields.push(field);
                     columns.push(column);
                     charges.push(charge);
@@ -1322,12 +1327,50 @@ fn replace_namespace_query<'source>(source: &'source str, (body, suffix): (&str,
     }
 }
 
+fn decode_transit_argument(
+    name: &str,
+    format: Format,
+    bytes: &[u8],
+    memory: &Arc<MemoryBudget>,
+) -> Result<(arrow_schema::Field, arrow_array::ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
+    let bound = bytes
+        .len()
+        .checked_mul(64)
+        .and_then(|n| n.checked_add(8192))
+        .ok_or_else(|| protocol("Transit parameter exceeds addressable memory"))?;
+    let _scratch = memory.reserve(bound)?;
+    let value = match format {
+        Format::Text => rtdb_xtdb_wire::TransitCodec::decode_json(bytes),
+        Format::Binary => rtdb_xtdb_wire::TransitCodec::decode_json(bytes)
+            .or_else(|_| rtdb_xtdb_wire::TransitCodec::decode_msgpack(bytes)),
+    }
+    .map_err(rtdb_xtdb_wire::TransitRefusal::into_anomaly)?;
+    let logical = value.logical_type();
+    let field = rtdb_columnar::to_field(name, &logical)?;
+    let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value))?;
+    let charge = memory.reserve(
+        array
+            .get_array_memory_size()
+            .checked_add(256)
+            .ok_or_else(|| protocol("Transit parameter exceeds addressable memory"))?,
+    )?;
+    Ok((field, array, charge))
+}
+
 fn write_cell(
     encoder: &CellEncoder<'_>,
     cell: rtdb_columnar::ArrowCell<'_>,
     memory: &Arc<MemoryBudget>,
     out: &mut DataRow,
 ) -> Result<()> {
+    if encoder.pg_type() == PgType::Transit {
+        if cell.is_null()? {
+            return out.null_cell();
+        }
+        let mut payload = DataRowPayload::new(out, true);
+        rtdb_xtdb_wire::write_arrow_json(&mut payload, cell)?;
+        return payload.finish();
+    }
     let mut payload = DataRowPayload::new(out, encoder.pg_type() != PgType::Numeric);
     if encoder.write_cell(cell, memory, &mut payload)? {
         payload.finish()
@@ -1683,9 +1726,6 @@ mod tests {
     #[test]
     fn postgres_json_arrow_cells_write_into_the_reserved_row() {
         let text = "\"\n\0\\é".repeat(4_000);
-        let diagnostic = rtdb_format::transit::encode_anomaly(
-            &Anomaly::incorrect("demo/invalid", "input"),
-        ).unwrap();
         let value = Value::Struct(rtdb_value::ordered::StructFields::from([
             ("typed".into(), Value::list(vec![
                 Value::Bool(true),
@@ -1701,7 +1741,6 @@ mod tests {
             ("omitted".into(), Value::Null),
             ("escaped\"key".into(), Value::Utf8(text)),
             ("map".into(), Value::Map { sorted: false, entries: vec![(Value::I64(-1), Value::Null)] }),
-            ("diagnostic".into(), Value::Transit(diagnostic)),
         ]));
         let logical = value.logical_type();
         let field = rtdb_columnar::to_field("value", &logical).unwrap();

@@ -142,7 +142,7 @@ pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
                 "snapshot_token" | "timezone"
                 | "rtdb_bounded_retry" | "rtdb_source_barrier" => vec![(name.as_str(), text)],
                 "standard_conforming_strings" => vec![(name.as_str(), LogicalType::Scalar(ScalarType::Bool).maybe())],
-                "latest_submitted_tx" => vec![("tx_id", integer), ("system_time", instant.maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", LogicalType::Scalar(ScalarType::Transit).maybe()), ("await_token", text.maybe())],
+                "latest_submitted_tx" => vec![("tx_id", integer), ("system_time", instant.maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.maybe())],
                 "latest_completed_txs" => vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer), ("system_time", instant.maybe())],
                 _ => vec![(name.as_str(), text.maybe())],
             }
@@ -515,10 +515,10 @@ impl<B: NativeSessionBackend> NativeSession<B> {
             "await_token" => (vec![(name, text.clone().maybe())], vec![vec![self.state.effective_await_token().map_or(Value::Null, |token| Value::Utf8(token.into()))]]),
             "standard_conforming_strings" => (vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())], vec![vec![Value::Bool(self.state.parameter(name).is_some_and(|value| ["on", "true", "yes", "1"].contains(&value.to_ascii_lowercase().as_str())))]]),
             "latest_submitted_tx" => {
-                let fields = vec![("tx_id", integer.clone().maybe()), ("system_time", instant.clone().maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", LogicalType::Scalar(ScalarType::Transit).maybe()), ("await_token", text.clone().maybe())];
+                let fields = vec![("tx_id", integer.clone().maybe()), ("system_time", instant.clone().maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.clone().maybe())];
                 let rows = self.state.last_submitted().map(|tx| {
                     let (system_time, committed) = match tx { LastSubmittedTx::Submitted(_) => (Value::Null, Value::Null), LastSubmittedTx::Executed(tx) => (timestamp(tx.tx_key().system_time), Value::Bool(tx.committed())) };
-                    vec![Value::I64(tx.tx_id().0), system_time, committed, error.as_ref().map_or(Value::Null, |error| Value::Transit(error.as_ref().to_vec())), self.state.last_submitted_await_token().map_or(Value::Null, |token| Value::Utf8(token.into()))]
+                    vec![Value::I64(tx.tx_id().0), system_time, committed, error.as_ref().map_or(Value::Null, |error| Value::Utf8(String::from_utf8_lossy(error.as_ref()).into_owned())), self.state.last_submitted_await_token().map_or(Value::Null, |token| Value::Utf8(token.into()))]
                 }).into_iter().collect();
                 (fields, rows)
             }
@@ -838,7 +838,6 @@ fn execute_scalar_cell(
     let extension = match (data_type, cell.field.extension_type_name()) {
         (DataType::FixedSizeBinary(16), Some("uuid")) => Some(ScalarType::Uuid),
         (DataType::Utf8, Some("xt/clj-keyword")) => Some(ScalarType::Keyword),
-        (DataType::Binary, Some("xt/transit+msgpack")) => Some(ScalarType::Transit),
         _ => None,
     };
     if !plain && extension.is_none() {
@@ -1084,12 +1083,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_forwards_keyword_and_transit_cells_in_their_canonical_layout() {
+    async fn execute_forwards_keyword_and_binary_cells_in_their_canonical_layout() {
         use rtdb_value::{id::Keyword, logical::ScalarType, value::Value};
 
         let memory = MemoryBudget::new(1 << 20);
-        let types = [ScalarType::Keyword, ScalarType::Transit].map(|ty| LogicalType::Scalar(ty).maybe());
-        let values = [Value::Keyword(Keyword::from_name("space/symbol")), Value::Transit(vec![0, 0xfd, 0xff])];
+        let types = [ScalarType::Keyword, ScalarType::Binary].map(|ty| LogicalType::Scalar(ty).maybe());
+        let values = [Value::Keyword(Keyword::from_name("space/symbol")), Value::Binary(vec![0, 0xfd, 0xff])];
         let fields = types.iter().enumerate().map(|(index, ty)| rtdb_columnar::to_field(&index.to_string(), ty).unwrap()).collect::<Vec<_>>();
         let columns = types.iter().zip(&values).map(|(ty, value)| rtdb_columnar::copy_array(ty, &[Value::Null, value.clone()]).unwrap()).collect();
         let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(fields)), columns).unwrap(), &memory).unwrap();

@@ -75,7 +75,7 @@ fn measure_value(value: &Value, depth: usize) -> Result<u64> {
         | Value::TimestampTzRange { .. } => 17,
         Value::Utf8(text) | Value::Uri(text) => add(5, text.len() as u64)?,
         Value::Keyword(keyword) => add(5, keyword.as_str().len() as u64)?,
-        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) | Value::Transit(bytes) => {
+        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => {
             add(5, bytes.len() as u64)?
         }
         Value::Decimal(decimal) => add(9, decimal.unscaled.len() as u64)?,
@@ -140,7 +140,7 @@ fn value_to_diagnostic_json_inner(value: &Value, depth: usize) -> Result<serde_j
         Value::F64(v) => float_json(*v),
         Value::Utf8(v) | Value::Uri(v) => Json::String(v.clone()),
         Value::Keyword(v) => Json::String(v.as_str().into()),
-        Value::Binary(v) | Value::FixedSizeBinary(v) | Value::Transit(v) => {
+        Value::Binary(v) | Value::FixedSizeBinary(v) => {
             use base64::Engine;
             Json::String(base64::engine::general_purpose::STANDARD.encode(v))
         }

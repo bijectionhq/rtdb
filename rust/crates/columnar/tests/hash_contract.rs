@@ -39,7 +39,6 @@ fn physical_scalar_hashes_match_the_value_hash() {
         Value::Uri("https://example.com/a%20b".into()),
         Value::Keyword(rtdb_value::id::Keyword::from_name("person/id")),
         Value::Uuid([42; 16]),
-        Value::Transit(vec![0, 193, 34, 170]),
         Value::DateMilli(-86_400_001),
         Value::Time { value: 123_456, unit: TimeUnit::Millisecond, bit_width: 32 },
         Value::Timestamp { value: -12_345, unit: TimeUnit::Nanosecond, timezone: Some("UTC".into()) },

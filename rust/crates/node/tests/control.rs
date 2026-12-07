@@ -95,7 +95,7 @@ async fn xtdb_transaction_metadata_retains_its_budget_and_async_requires_boolean
 fn xtdb_show_prepared_schema_does_not_require_a_live_connection() {
     let schema: Schema = control_schema(&parse("SHOW latest_submitted_tx")).unwrap().unwrap();
     assert_eq!(schema.fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["tx_id", "system_time", "committed", "error", "await_token"]);
-    assert_eq!(schema.fields()[3].data_type, LogicalType::Scalar(ScalarType::Transit).maybe());
+    assert_eq!(schema.fields()[3].data_type, LogicalType::Scalar(ScalarType::Utf8).maybe());
     assert!(schema.fields().iter().all(|field| field.data_type.nullable()));
     assert!(control_schema(&parse("COMMIT")).unwrap().is_none());
 

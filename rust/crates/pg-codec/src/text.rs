@@ -4,11 +4,9 @@ use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::
 use crate::{PgType, interval::parse as interval};
 
 mod column;
-pub use column::{read_snapshot_transit_column, read_source_text_column, read_text_column, read_vector_column, tstzrange_field};
+pub use column::{read_source_text_column, read_text_column, read_vector_column, tstzrange_field};
 mod wal_array;
 pub use wal_array::{WalArrayRow, WalListColumn, WalListRow, read_wal_array};
-mod transit_input;
-pub use transit_input::{decode_transit_msgpack, decode_transit_sequence, decode_transit_transaction, visit_transit_sequence};
 mod json_input;
 use json_input::read_json;
 
@@ -57,7 +55,7 @@ pub fn text_value_reader(oid: u32) -> Option<fn(&str) -> Result<Value>> {
         26 => |_| Err(unsupported_text_type(26)),
         2205 => |_| Err(unsupported_text_type(2205)),
         24 => |_| Err(unsupported_text_type(24)),
-        16384 => |text| transit_input::decode_json(text.as_bytes()),
+        16384 => |_| Err(unsupported_text_type(16384)),
         _ => return None,
     })
 }
@@ -277,7 +275,6 @@ fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> 
         "xt:duration" => read_text(11112, &string()?)?, "xt:interval" => read_text(1186, &string()?)?,
         "xt:keyword" => Value::Keyword(rtdb_value::id::Keyword::from_name(string()?)), "xt:uuid" => read_text(2950, &string()?)?,
         "xt:set" => { let Value::List(values) = read_set()? else { return Err(invalid("JSON-LD set requires an array")); }; Value::Set(unique(values.into_values())) },
-        "xt:incorrect" | "xt:unsupported" | "xt:conflict" | "xt:fault" | "xt:interrupted" | "xt:not-found" | "xt:forbidden" | "xt:busy" | "xt:unavailable" | "xt:error" => json_error(kind, raw)?,
         _ => return Err(Anomaly::unsupported("xtdb.postgres/unsupported-json-ld-value", format!("JSON-LD {kind} cannot be imported as a native document value"))),
     })
 }
@@ -294,155 +291,9 @@ fn zoned_timestamp(text: &str) -> Result<Value> {
     timestamp(text)
 }
 fn unique(values: Vec<Value>) -> Vec<Value> { let mut result = Vec::new(); for value in values { if !result.contains(&value) { result.push(value); } } result }
-/// The caller retains a reservation covering both the consumed Transit graph and its native conversion.
-pub fn from_transit(value: rtdb_value::transit_value::TransitValue) -> Result<Value> { transit(value) }
 
-fn transit(value: rtdb_value::transit_value::TransitValue) -> Result<Value> {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
-    Ok(match value {
-        T::Null => Value::Null, T::Bool(value) => Value::Bool(value), T::Integer(value) => Value::I64(value), T::Float(value) => Value::F64(value), T::String(value) => Value::Utf8(value), T::Keyword(value) => Value::Keyword(rtdb_value::id::Keyword::from_name(&value)), T::Bytes(value) => Value::Binary(value), T::Array(values) => {
-            let mut list = rtdb_value::list_value::ListBuilder::with_capacity(values.len());
-            for value in values { list.push(transit(value)?); }
-            Value::List(list.finish())
-        },
-        T::Float32(value) => Value::F64(f64::from(value)),
-        T::Map(entries) => {
-            let mut fields = StructFields::new();
-            for (key, value) in entries {
-                let key = match key {
-                    T::String(key) => key,
-                    T::Keyword(key) => normalize_keyword(&key),
-                    _ => return Err(Anomaly::unsupported("xtdb.postgres/unsupported-map-key", "Source maps require string or keyword keys")),
-                };
-                fields.insert(key, transit(value)?);
-            }
-            Value::Struct(fields)
-        }
-        T::Tagged { tag, representation } => {
-            let string = || match representation.as_ref() { T::String(text) => Ok(text.as_str()), _ => Err(invalid("Transit tag requires text")) };
-            match tag.as_str() {
-                "u" => match representation.as_ref() {
-                    T::String(text) => Value::Uuid(parse_uuid(text)?),
-                    T::Array(parts) => {
-                        let [T::Integer(high), T::Integer(low)] = parts.as_slice() else {
-                            return Err(invalid("Transit UUID requires two signed 64-bit words"));
-                        };
-                        Value::Uuid(uuid_words(*high, *low))
-                    }
-                    _ => return Err(invalid("Transit UUID requires text or two signed 64-bit words")),
-                },
-                "f" => decimal(string()?)?,
-                "r" => { let text = string()?; rtdb_value::uri::UriParts::parse(text)?; Value::Uri(text.to_owned()) },
-                "m" => {
-                    let millis = match representation.as_ref() {
-                        T::Integer(millis) => *millis,
-                        T::String(millis) => millis.parse::<i64>().map_err(invalid)?,
-                        _ => return Err(invalid("Transit date requires epoch milliseconds")),
-                    };
-                    let micros = millis.checked_mul(1000).ok_or_else(|| invalid("Transit date overflow"))?;
-                    Value::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }
-                }
-                "time/instant" => { let mut value = timestamp(string()?)?; if let Value::Timestamp { timezone, .. } = &mut value { *timezone = Some("UTC".into()); } value },
-                "time/zoned-date-time" => zoned_timestamp(string()?)?, "time/offset-date-time" => timestamp(string()?)?,
-                "time/date-time" => read_text(1114, string()?)?, "time/date" => read_text(1082, string()?)?, "time/time" => read_text(1083, string()?)?, "time/duration" => read_text(11112, string()?)?,
-                "xtdb/interval" => if crate::interval::matches_interval(string()?) { read_text(1186, string()?)? } else { Value::Null },
-                "xt/oid" | "xt/regclass" | "xt/regproc" => {
-                    let T::Integer(oid) = *representation else { return Err(invalid("PostgreSQL reference requires an integer OID")); };
-                    let oid = i32::try_from(oid).map_err(invalid)?;
-                    match tag.as_str() {
-                        "xt/oid" => Value::Oid(oid),
-                        "xt/regclass" => Value::RegClass(oid),
-                        _ => Value::RegProc(oid),
-                    }
-                }
-                "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => cast_transit_number(&tag, transit(*representation)?)?,
-                "set" => { let T::Array(values) = *representation else { return Err(invalid("Transit set requires an array")); }; Value::Set(unique(values.into_iter().map(transit).collect::<Result<_>>()?)) },
-                "list" => {
-                    let T::Array(values) = *representation else { return Err(invalid("Transit list requires an array")); };
-                    Value::list(values.into_iter().map(transit).collect::<Result<_>>()?)
-                }
-                "xtdb/byte-array" => read_text(17, &format!("\\x{}", string()?.get(2..).ok_or_else(|| invalid("Transit byte-array requires a hexadecimal prefix"))?))?,
-                "xtdb/tstz-range" => {
-                    let T::Array(bounds) = *representation else { return Err(invalid("Transit timestamp range requires an array")); };
-                    if bounds.len() != 2 { return Err(invalid("Transit timestamp range requires two bounds")); }
-                    let mut bounds = bounds.into_iter();
-                    let lower = match bounds.next().ok_or_else(|| invalid("Missing range bound"))? { T::Null => i64::MIN, value => transit_timestamp_micros(&transit(value)?)?.0 };
-                    let upper = match bounds.next().ok_or_else(|| invalid("Missing range bound"))? { T::Null => i64::MAX, value => transit_timestamp_micros(&transit(value)?)?.0 };
-                    Value::TimestampTzRange { lower, upper }
-                }
-                "xtdb/period-duration" => {
-                    let T::Array(parts) = *representation else { return Err(invalid("Transit period-duration requires an array")); };
-                    let [T::String(period), T::String(duration), ..] = parts.as_slice() else { return Err(invalid("Transit period-duration requires period and duration strings")); };
-                    crate::interval::period_duration(period, duration)?
-                }
-                tag_name if is_opaque_transit(tag_name) => Value::Transit(encode_msgpack(&T::Tagged { tag, representation })?),
-                _ => return Err(Anomaly::unsupported("xtdb.postgres/unsupported-transit-value", format!("Transit tag {tag} cannot be imported as a native document value"))),
-            }
-        }
-        T::Symbol(_) => return Err(Anomaly::unsupported("xtdb.postgres/unsupported-symbol", "Source symbols have no Arrow document value type")),
-    })
-}
 pub(super) fn parse_uuid(text: &str) -> Result<[u8; 16]> {
     Ok(*uuid::Uuid::parse_str(text).map_err(invalid)?.as_bytes())
 }
 
-fn uuid_words(high: i64, low: i64) -> [u8; 16] {
-    let mut bytes = [0; 16];
-    bytes[..8].copy_from_slice(&high.to_be_bytes());
-    bytes[8..].copy_from_slice(&low.to_be_bytes());
-    bytes
-}
-
-fn cast_transit_number(tag: &str, value: Value) -> Result<Value> {
-    use rtdb_value::logical::ScalarType;
-    let scalar = match tag {
-        "i8" => ScalarType::I8,
-        "i16" => ScalarType::I16,
-        "i32" => ScalarType::I32,
-        "i64" => ScalarType::I64,
-        "f32" => ScalarType::F32,
-        _ => ScalarType::F64,
-    };
-    match &value {
-        Value::Null | Value::Undefined => Ok(Value::Null),
-        Value::Oid(oid) | Value::RegClass(oid) | Value::RegProc(oid) if scalar == ScalarType::I32 => Ok(Value::I32(*oid)),
-        _ if value.logical_type() == rtdb_value::logical::LogicalType::Scalar(scalar.clone()) => Ok(value),
-        _ => rtdb_value::numeric::cast_number(&value, &scalar),
-    }
-}
-
-fn transit_timestamp_micros(value: &Value) -> Result<rtdb_value::timestamp::Timestamp> {
-    use rtdb_value::sql_time::parse_timestamp;
-    use rtdb_value::{calendar::{CivilDate, CivilDateTime}, zone::ZoneId, type_edn::function_type_mismatch};
-    if let Some(days) = value.date_days() {
-        let local = CivilDateTime::midnight(CivilDate::from_epoch_day(days)?);
-        return ZoneId::parse("UTC")?.resolve_local(local, None)?.as_micros();
-    }
-    match value {
-        Value::Timestamp { value, unit, .. } => unit.timestamp_micros(*value),
-        Value::Utf8(text) => parse_timestamp(text, "UTC"),
-        value => Err(function_type_mismatch("timestamp", &[value.logical_type()])),
-    }
-}
-
-fn is_opaque_transit(tag: &str) -> bool {
-    matches!(tag, "xtdb/clj-form" | "xt/error" | "xtdb/illegal-arg" | "xtdb/runtime-err" | "xtdb/exception-info")
-}
 fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("xtdb.postgres/invalid-column-value", error.to_string()) }
-
-fn normalize_keyword(name: &str) -> String {
-    let name = name.strip_prefix("xt/").map_or_else(|| name.to_owned(), |name| format!("_{name}"));
-    name.replace('-', "_").replace(['.', '/', '$'], "$").to_lowercase()
-}
-
-fn json_error(kind: &str, text: &str) -> Result<Value> {
-    use rtdb_value::error::AnomalyCategory as C;
-    let object: BTreeMap<String, serde_json::Value> = serde_json::from_str(text).map_err(invalid)?;
-    let category = match kind { "xt:incorrect" => C::Incorrect, "xt:unsupported" => C::Unsupported, "xt:conflict" => C::Conflict, "xt:interrupted" => C::Interrupted, "xt:not-found" => C::NotFound, "xt:forbidden" => C::Forbidden, "xt:busy" => C::Busy, "xt:unavailable" => C::Unavailable, _ => C::Fault };
-    let message = object.get("xtdb.error/message").and_then(serde_json::Value::as_str).map(str::to_owned);
-    let data = object.get("xtdb.error/data").and_then(serde_json::Value::as_object);
-    let code = data.and_then(|data| data.get("xtdb.error/code")).and_then(serde_json::Value::as_str).unwrap_or("xtdb/error");
-    let mut error = Anomaly::new_nullable(category, code, message);
-    if let Some(data) = data { error.context = data.clone().into_iter().collect(); }
-    Ok(Value::Transit(rtdb_format::transit::encode_anomaly(&error)?))
-}

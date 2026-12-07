@@ -132,7 +132,6 @@ mod uri_equality_tests {
 #[cfg(test)]
 mod equality_allocation_tests {
     use super::*;
-    use {rtdb_value::transit_value::TransitValue, rtdb_format::transit::encode_msgpack};
 
     #[test]
     fn packed_temporal_lists_share_the_hash_of_equivalent_scalar_lists() {
@@ -207,18 +206,5 @@ mod equality_allocation_tests {
             .map(|second| equality_hash(&[wrapped(timestamp(second * 1_000_000, rtdb_value::logical::TimeUnit::Microsecond, None))], "UTC"))
             .collect();
         assert!(hashes.len() > 990, "{} distinct hashes", hashes.len());
-    }
-
-    #[test]
-    fn transit_comparison_scopes_release_between_cells_rows_and_failures() {
-        let value = Value::Transit(encode_msgpack(&TransitValue::Integer(7)).unwrap());
-        let row = [value.clone(),value];
-        let memory = rtdb_budget::memory::MemoryBudget::new(32 * 1024);
-        for _ in 0..64 {
-            assert!(rows_equal(&row,&row,"UTC",&memory).unwrap());
-            assert_eq!(memory.used_bytes(),0);
-        }
-        assert!(rows_equal(&[Value::Transit(vec![0xc1])],&row[..1],"UTC",&memory).is_err());
-        assert_eq!(memory.used_bytes(),0);
     }
 }

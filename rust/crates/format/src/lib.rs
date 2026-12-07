@@ -29,9 +29,7 @@ mod statistics;
 pub use statistics::columns_for_event_page;
 mod publication;
 pub mod term_directory;
-pub mod transit;
 pub mod transaction_result;
-pub mod transit_cell;
 
 pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/xtdb.rs"));

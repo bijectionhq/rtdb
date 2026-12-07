@@ -628,7 +628,7 @@ async fn copy_limit_aborts_both_protocol_modes_and_drains_the_queued_copy_tail()
 
 #[tokio::test]
 async fn transit_copy_msgpack_decodes_across_pages_and_rejects_a_truncated_tail_atomically() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
+    use rtdb_xtdb_wire::{TransitValue as T, wire::encode_msgpack};
 
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

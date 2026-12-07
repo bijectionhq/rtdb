@@ -12,7 +12,7 @@ The codecs are passive functions.
 `decode` reserves before constructing the value and returns `DecodedValue`; `into_parts` transfers the value together with the reservation that must accompany it.
 `encode` returns an optional `EncodedValue`, with SQL null represented by absence and payload storage charged until that owner is dropped.
 `SessionEnvironment::new` reserves before copying session parameters and the effective timezone.
-`read_text`, `from_transit`, `encode_value`, and `encode_error` are allocation-producing primitives for callers that already hold a decoding or serialization reservation.
+`read_text`, `encode_value`, and `encode_error` are allocation-producing primitives for callers that already hold a decoding or serialization reservation.
 Their output allocations must remain covered until transferred into another charged owner.
 
 == Compatibility

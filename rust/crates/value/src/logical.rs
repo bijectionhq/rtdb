@@ -57,7 +57,7 @@ pub enum ScalarType {
     Duration(TimeUnit),
     Interval(IntervalUnit),
     IntervalMonthDayMicro,
-    Keyword, Uuid, Uri, Transit, Oid, RegClass, RegProc,
+    Keyword, Uuid, Uri, Oid, RegClass, RegProc,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

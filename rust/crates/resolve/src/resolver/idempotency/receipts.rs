@@ -350,13 +350,13 @@ impl TransactionReceipts<'_, '_> {
             ("receipt_time".into(), time_value(observed)),
             ("committed".into(), Value::Bool(result.committed())),
             (metadata_column.clone(), Value::Null),
-            (error_column.clone(), error.map(|error| Value::Transit(error.as_slice().to_vec())).unwrap_or(Value::Null)),
+            (error_column.clone(), error.map(|error| Value::Utf8(String::from_utf8_lossy(error.as_slice()).into_owned())).unwrap_or(Value::Null)),
         ]);
         if let Some(clock) = clock {
             document.insert("decision_clock".into(), Value::Binary(clock.encode().to_vec()));
         }
         self.writes.buffer.put(table.clone(), document, interval(key.system_time, Timestamp::MAX)?)?;
-        self.writes.buffer.declare_document_types(&table, [(&error_column, &LogicalType::Scalar(ScalarType::Transit).maybe()), (&metadata_column, &metadata_type)])
+        self.writes.buffer.declare_document_types(&table, [(&error_column, &LogicalType::Scalar(ScalarType::Utf8).maybe()), (&metadata_column, &metadata_type)])
     }
 
     pub(super) fn write_bounded_receipt(&mut self, receipt: BoundedReceipt, observed: Timestamp) -> Result<()> {

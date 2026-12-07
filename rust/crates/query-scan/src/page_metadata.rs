@@ -134,7 +134,7 @@ fn is_bytes(value: &Value) -> bool {
     matches!(value, Value::Utf8(_) | Value::Binary(_) | Value::FixedSizeBinary(_) | Value::Keyword(_) | Value::Uuid(_) | Value::Uri(_))
 }
 fn presence_leg(value: &Value) -> Option<&'static str> {
-    match value { Value::Bool(_) => Some("bool"), Value::Transit(_) => Some("transit"), _ => None }
+    match value { Value::Bool(_) => Some("bool"), _ => None }
 }
 
 pub fn summarize_headers(headers: impl IntoIterator<Item = EventHeader>) -> Option<TemporalSummary> {
@@ -255,8 +255,6 @@ mod tests {
             assert!(!all.matches(&stats).unwrap());
             assert!(any.matches(&stats).unwrap());
             assert_eq!(equality("payload").matches(&stats).unwrap_err().code, "rtdb.format/invalid-bloom");
-            let transit = PageTest::comparison(BinaryOp::Eq, "payload".into(), Value::Transit(vec![1]), true, false, rtdb_testkit::keys::stats_seed()).unwrap();
-            assert!(!transit.matches(&stats).unwrap());
         }
     }
 

@@ -106,12 +106,14 @@ fn retained_source_bytes_and_abort_results_hold_their_charge_through_transport_c
 }
 
 #[test]
-fn historical_exception_info_retains_original_wire_through_error_clones() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
+fn retained_anomaly_json_retains_original_wire_through_error_clones() {
+    use rtdb_value::error::{Anomaly, AnomalyCategory};
     let memory = MemoryBudget::new(1 << 20);
-    let wire = encode_msgpack(&T::Tagged { tag: "xtdb/exception-info".into(), representation: Box::new(T::Array(vec![T::String("old failure".into()), T::Map(vec![(T::Keyword("detail".into()), T::String("payload".into()))])])) }).unwrap();
-    let error = RetainedAnomaly::from_transit(&wire, &memory).unwrap();
-    assert_eq!(error.code, "xtdb.error/unknown");
+    let source = Anomaly::new_nullable(AnomalyCategory::Fault, "rtdb.error/unknown", Some("old failure".into()))
+        .with_context("detail", serde_json::json!("payload"));
+    let wire = serde_json::to_vec(&source).unwrap();
+    let error = RetainedAnomaly::from_json(&wire, &memory).unwrap();
+    assert_eq!(error.code, "rtdb.error/unknown");
     let clone = error.clone();
     drop(error);
     let encoded = clone.encode().unwrap();
@@ -148,13 +150,14 @@ fn nullable_abort_messages_preserve_error_presence_and_release_all_retained_char
 }
 
 #[test]
-fn historical_absent_and_empty_messages_keep_exact_wire_bytes() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
-    for message in [T::Null, T::String(String::new())] {
+fn absent_and_empty_messages_keep_exact_json_wire_bytes() {
+    use rtdb_value::error::{Anomaly, AnomalyCategory};
+    for message in [None, Some(String::new())] {
         let memory = MemoryBudget::new(1 << 20);
-        let wire = encode_msgpack(&T::Tagged { tag: "xtdb/exception-info".into(), representation: Box::new(T::Array(vec![message.clone(), T::Map(vec![])])) }).unwrap();
-        let error = RetainedAnomaly::from_transit(&wire, &memory).unwrap();
-        assert_eq!(error.message.as_deref(), if message == T::Null { None } else { Some("") });
+        let source = Anomaly::new_nullable(AnomalyCategory::Fault, "rtdb.error/unknown", message.clone());
+        let wire = serde_json::to_vec(&source).unwrap();
+        let error = RetainedAnomaly::from_json(&wire, &memory).unwrap();
+        assert_eq!(error.message, message);
         let encoded = error.encode().unwrap();
         drop(error);
         assert_eq!(encoded.as_slice(), wire);

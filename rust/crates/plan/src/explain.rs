@@ -927,7 +927,7 @@ fn render_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
             RenderPiece::Text("-"), RenderPiece::HexBytes(&bytes[6..8]), RenderPiece::Text("-"), RenderPiece::HexBytes(&bytes[8..10]),
             RenderPiece::Text("-"), RenderPiece::HexBytes(&bytes[10..]), RenderPiece::Text("\""),
         ]),
-        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) | Value::Transit(bytes) => sink.append(&[RenderPiece::Text("#bytes \""), RenderPiece::HexBytes(bytes), RenderPiece::Text("\"")]),
+        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => sink.append(&[RenderPiece::Text("#bytes \""), RenderPiece::HexBytes(bytes), RenderPiece::Text("\"")]),
         Value::F32(value) => render_float(rtdb_value::list_value::FloatComponent::F32(*value), sink),
         Value::F64(value) => render_float(rtdb_value::list_value::FloatComponent::F64(*value), sink),
         Value::Decimal(decimal) => {
@@ -1151,7 +1151,7 @@ mod rendering_tests {
             (Value::Keyword(Keyword::from_name("plain/name")), ":plain/name"),
             (Value::Uuid([0; 16]), r#"#uuid "00000000-0000-0000-0000-000000000000""#),
             (Value::Uri("https://example.test/é".into()), r#"#xt/uri "https://example.test/%C3%A9""#),
-            (Value::Transit(vec![0, 255]), r#"#bytes "00ff""#), (Value::Oid(-1), "-1"), (Value::RegClass(2), "2"), (Value::RegProc(3), "3"),
+            (Value::Oid(-1), "-1"), (Value::RegClass(2), "2"), (Value::RegProc(3), "3"),
             (Value::list(vec![Value::I64(1)]), "[1]"), (Value::Set(vec![Value::Null]), "#{nil}"),
             (Value::Map { entries: vec![(Value::Keyword(Keyword::from_name("k")), Value::Bool(true))], sorted: true }, "{:k true}"),
             (Value::FixedSizeList(vec![Value::Bool(false)].into()), "[false]"),

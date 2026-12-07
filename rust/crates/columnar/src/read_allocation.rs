@@ -145,7 +145,6 @@ fn schema_bytes(field: &Field, in_union: bool) -> Result<(usize, usize)> {
     if let Some(extension) = field.metadata().get(crate::EXTENSION_NAME_KEY) {
         let valid = match extension.as_str() {
             "xt/clj-keyword" | "uri" => field.data_type() == &DataType::Utf8,
-            "xt/transit+msgpack" => field.data_type() == &DataType::Binary,
             "uuid" => field.data_type() == &DataType::FixedSizeBinary(16),
             "xt/oid" | "xt/regclass" | "xt/regproc" => field.data_type() == &DataType::Int32,
             "xt/intervalDMMType" => field.data_type() == &DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano),
