@@ -2390,3 +2390,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - Per commit: `refactor(identity): isolate AWS attestation and certificate issuance` (mx-trust, M §3.4). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity-aws --lib issuance::tests` and `cargo test --locked -p rtdb-identity-aws --lib private_ca_refuses_a_missing_certificate_part`.
 - Per commit: `refactor(expr): add rtdb_expr::regex dialect with RegexProgram and ReplacementTemplate` (hx-exit, Pass H D23, D26, D26r). Built: no. From `rust/`, run `cargo test --locked -p rtdb-expr --lib regex`, `cargo test --locked -p rtdb-expr --test strings`, and `cargo check --locked -p rtdb-expr --all-targets`.
+- Per commit: `refactor(sql,xtql,sqlparser): charge SQL and EDN parsing through Credit` (gx-budget, Pass G item 7). Built: no. From `rust/`, run `cargo test --locked -p rtdb-sql -p rtdb-xtql`.

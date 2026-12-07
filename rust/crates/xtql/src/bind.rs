@@ -35,7 +35,14 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
 }
 
 fn compile_with(source: &str, catalog: &dyn Catalog, options: &CompileOptions, forms: FormAllocation<'_>) -> Result<PreparedStatement> {
-    let query = crate::ast::parse_query_with(&read(source)?, forms)?;
+    let edn = match forms {
+        FormAllocation::Tracked(memory) => {
+            let credit = rtdb_budget::credit::Credit::new(memory);
+            crate::edn::read_in(source, &credit)?
+        }
+        FormAllocation::Untracked => read(source)?,
+    };
+    let query = crate::ast::parse_query_with(&edn, forms)?;
     let mut next_parameter = options.parameter_types.len();
     for index in options.named_parameters.values().map(|(index, _)| index).chain(options.parameter_indices.iter().flatten()) {
         next_parameter = next_parameter.max(index.checked_add(1).ok_or_else(|| error("xtdb/query-too-large", "Parameter identifier space is exhausted"))?);

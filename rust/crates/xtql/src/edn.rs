@@ -29,7 +29,16 @@ impl Edn {
 /// Reads exactly one EDN form, retaining UTF-8 byte spans and distinctions used by XTQL binding.
 /// Reader evaluation is unavailable; nesting deeper than 256 forms is rejected.
 pub fn read(source: &str) -> Result<Edn> {
-    let mut reader = Reader { source, offset: 0, depth: 0 };
+    read_with(source, None)
+}
+
+/// Reads exactly one EDN form, charging each allocated node and string payload to `credit` as it is constructed.
+pub fn read_in(source: &str, credit: &rtdb_budget::credit::Credit) -> Result<Edn> {
+    read_with(source, Some(credit))
+}
+
+fn read_with(source: &str, credit: Option<&rtdb_budget::credit::Credit>) -> Result<Edn> {
+    let mut reader = Reader { source, offset: 0, depth: 0, credit };
     reader.whitespace()?;
     let value = reader.form()?;
     reader.whitespace()?;
@@ -37,9 +46,20 @@ pub fn read(source: &str) -> Result<Edn> {
     Ok(value)
 }
 
-struct Reader<'a> { source: &'a str, offset: usize, depth: usize }
+struct Reader<'a> {
+    source: &'a str,
+    offset: usize,
+    depth: usize,
+    credit: Option<&'a rtdb_budget::credit::Credit>,
+}
 
 impl<'a> Reader<'a> {
+    fn charge(&self, bytes: usize) -> Result<()> {
+        if let Some(credit) = self.credit {
+            credit.charge(bytes)?;
+        }
+        Ok(())
+    }
     fn failure(&self, message: impl Into<String>) -> Anomaly {
         super::error("xtql/edn-reader", message).with_context("offset", serde_json::json!(self.offset))
     }
@@ -61,6 +81,7 @@ impl<'a> Reader<'a> {
 
     fn form(&mut self) -> Result<Edn> {
         if self.depth >= 256 { return Err(self.failure("EDN nesting exceeds 256 forms")); }
+        self.charge(std::mem::size_of::<Edn>())?;
         self.depth += 1;
         self.whitespace()?;
         let start = self.offset;
@@ -69,10 +90,15 @@ impl<'a> Reader<'a> {
             '(' => EdnKind::List(self.sequence(')')?),
             '[' => EdnKind::Vector(self.sequence(']')?),
             '{' => self.map(None)?,
-            '"' => EdnKind::String(self.string()?),
+            '"' => {
+                let s = self.string()?;
+                self.charge(s.len())?;
+                EdnKind::String(s)
+            }
             ':' => {
                 let token = self.token();
                 if token.is_empty() || token.starts_with(':') { return Err(self.failure("Keyword requires an explicit name")); }
+                self.charge(token.len())?;
                 EdnKind::Keyword(token.into())
             }
             '\\' => EdnKind::Character(self.character()?),
@@ -122,6 +148,7 @@ impl<'a> Reader<'a> {
             ')' | ']' | '}' => return Err(self.failure("Unexpected closing delimiter")),
             _ => {
                 let rest = self.token();
+                self.charge(rest.len().saturating_add(ch.len_utf8()))?;
                 let token = format!("{ch}{rest}");
                 match token.as_str() {
                     "nil" => EdnKind::Nil,
@@ -327,5 +354,21 @@ fn same_form(left: &Edn, right: &Edn) -> bool {
         (EdnKind::Map(a), EdnKind::Map(b)) => a.len() == b.len() && a.iter().all(|(key, value)| b.iter().any(|(other_key, other_value)| same_form(key, other_key) && same_form(value, other_value))),
         (EdnKind::Tagged { tag: a, value: av }, EdnKind::Tagged { tag: b, value: bv }) => a == b && same_form(av, bv),
         (a, b) => a == b,
+    }
+}
+
+#[cfg(test)]
+mod credit_tests {
+    use super::*;
+    use rtdb_budget::{credit::Credit, memory::MemoryBudget};
+
+    #[test]
+    fn read_in_charges_credit_and_refuses_when_budget_is_exhausted() {
+        let budget = MemoryBudget::new(64);
+        let credit = Credit::with_chunk(&budget, 0);
+        let err = read_in("(-> (from :docs [a b c d e f]) (where (= a \"a very long string literal exceeding sixty four bytes\")))", &credit).unwrap_err();
+        assert_eq!(err.code, "rtdb/memory-budget-exceeded");
+        drop(credit);
+        assert_eq!(budget.used_bytes(), 0);
     }
 }

@@ -354,12 +354,60 @@ impl VisitMut for TemporalExtent {
 
 pub(crate) fn tokenize(source: &str, memory: Option<&Arc<MemoryBudget>>) -> Result<Vec<TokenWithSpan>> {
     let dialect = SqlDialect::default();
+    let credit = memory.map(rtdb_budget::credit::Credit::new);
     let mut tokens = Vec::new();
     tokenize_into(source, memory, Tokenizer::new(&dialect, source), &mut tokens, |tokens, token| {
+        if let Some(credit) = &credit {
+            let charge = std::mem::size_of::<TokenWithSpan>().saturating_add(token_heap_bytes(&token.token));
+            credit.charge(charge)?;
+        }
         tokens.push(token);
         Ok(())
     })?;
     Ok(tokens)
+}
+
+fn token_heap_bytes(token: &Token) -> usize {
+    match token {
+        Token::Word(word) => word.value.len(),
+        Token::Number(s, _)
+        | Token::SingleQuotedString(s)
+        | Token::DollarQuotedString(sqlparser::tokenizer::DollarQuotedString { value: s, .. })
+        | Token::TripleSingleQuotedString(s)
+        | Token::TripleDoubleQuotedString(s)
+        | Token::SingleQuotedByteStringLiteral(s)
+        | Token::DoubleQuotedByteStringLiteral(s)
+        | Token::TripleSingleQuotedByteStringLiteral(s)
+        | Token::TripleDoubleQuotedByteStringLiteral(s)
+        | Token::SingleQuotedRawStringLiteral(s)
+        | Token::DoubleQuotedRawStringLiteral(s)
+        | Token::TripleSingleQuotedRawStringLiteral(s)
+        | Token::TripleDoubleQuotedRawStringLiteral(s)
+        | Token::NationalStringLiteral(s)
+        | Token::EscapedStringLiteral(s)
+        | Token::UnicodeStringLiteral(s)
+        | Token::HexStringLiteral(s)
+        | Token::DoubleQuotedString(s)
+        | Token::Placeholder(s) => s.len(),
+        _ => 0,
+    }
+}
+
+fn funded_parser<'a>(
+    dialect: &'a SqlDialect,
+    tokens: Vec<TokenWithSpan>,
+    memory: Option<&Arc<MemoryBudget>>,
+) -> Parser<'a> {
+    let parser = Parser::new(dialect)
+        .with_recursion_limit(STATEMENT_RECURSION_LIMIT)
+        .with_tokens_with_locations(tokens);
+    match memory {
+        Some(memory) => {
+            let credit = rtdb_budget::credit::Credit::new(memory);
+            parser.with_allocation_budget(move |bytes| credit.charge(bytes).map_err(|error| error.to_string()))
+        }
+        None => parser,
+    }
 }
 
 pub(super) fn tokenize_boundaries_into(
@@ -458,7 +506,7 @@ fn parse_syntax<'input>(sql: &'input str, forms: crate::bind::FormAllocation<'in
                 return Err(sql_error("Expected an SQL statement between semicolons", sql, at));
             };
             let span = StatementSource::tokens(sql, first, last).span();
-            statements.push(StatementSyntax { syntax: parse_statement_syntax(source, span, slice)?, forms });
+            statements.push(StatementSyntax { syntax: parse_statement_syntax(source, span, slice, forms.memory())?, forms });
             start += slice.len() + 1;
         }
     }
@@ -473,7 +521,7 @@ pub(super) fn validate_common_syntax(tokens: &[TokenWithSpan], sql: &str) -> Res
 }
 
 pub(super) fn parse_statement_syntax<'input>(
-    source: StatementSource<'input>, span: SourceSpan, slice: &[TokenWithSpan],
+    source: StatementSource<'input>, span: SourceSpan, slice: &[TokenWithSpan], memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<DeferredStatementSyntax<'input>> {
     let sql = source.input;
     let dialect = SqlDialect::default();
@@ -508,7 +556,7 @@ pub(super) fn parse_statement_syntax<'input>(
         let patch = word(tokens.first(), "PATCH");
         if !word(tokens.get(1), "INTO") { return Err(sql_error("Expected INTO after INSERT or PATCH", sql, slice[0].span)); }
         let start = 2;
-        let mut parser = Parser::new(&dialect).with_recursion_limit(STATEMENT_RECURSION_LIMIT).with_tokens_with_locations(tokens[start..].to_vec());
+        let mut parser = funded_parser(&dialect, tokens[start..].to_vec(), memory);
         let table = parser.parse_object_name(false).map_err(|error| parser_error(error, sql, slice[0].span))?;
         if patch {
             let end = table.0.last().and_then(ast::ObjectNamePart::as_ident).map(|name| name.span.end);
@@ -537,7 +585,7 @@ pub(super) fn parse_statement_syntax<'input>(
         Syntax::Records { patch, table, columns, records }
     } else if word(tokens.first(), "CREATE") && (word(tokens.get(1), "TABLE") || (word(tokens.get(1), "OR") && word(tokens.get(2), "ALTER") && word(tokens.get(3), "TABLE"))) {
         let start = if word(tokens.get(1), "TABLE") { 2 } else { 4 };
-        let mut parser = Parser::new(&dialect).with_recursion_limit(STATEMENT_RECURSION_LIMIT).with_tokens_with_locations(tokens[start..].to_vec());
+        let mut parser = funded_parser(&dialect, tokens[start..].to_vec(), memory);
         let table = parser.parse_object_name(false).map_err(|error| parser_error(error, sql, slice[0].span))?;
         let mut columns = Vec::new();
         if parser.consume_token(&Token::LParen) {
@@ -564,7 +612,7 @@ pub(super) fn parse_statement_syntax<'input>(
         && (word(tokens.get(1), "INDEX") || (word(tokens.get(1), "SEARCH") && word(tokens.get(2), "INDEX"))) {
         let search = word(tokens.get(1), "SEARCH");
         let first = if search { 3 } else { 2 };
-        let mut parser = Parser::new(&dialect).with_tokens_with_locations(tokens[first..].to_vec());
+        let mut parser = funded_parser(&dialect, tokens[first..].to_vec(), memory);
         let if_not_exists = word(tokens.get(first), "IF")
             && word(tokens.get(first + 1), "NOT") && word(tokens.get(first + 2), "EXISTS");
         if if_not_exists {
@@ -620,18 +668,18 @@ pub(super) fn parse_statement_syntax<'input>(
     } else if word(tokens.first(), "ERASE") {
         let replacement = Tokenizer::new(&dialect, "DELETE").tokenize().map_err(|error| Anomaly::fault("rtdb.sql/lexer", error.to_string()))?;
         tokens[0].token = replacement.into_iter().next().ok_or_else(|| Anomaly::fault("rtdb.sql/lexer", "Missing DELETE token"))?;
-        let statement = standard(tokens, sql)?;
+        let statement = standard(tokens, sql, memory)?;
         let ast::Statement::Delete(delete) = statement else { return Err(sql_error("ERASE must target a table", sql, slice[0].span)); };
         Syntax::Erase(delete)
     } else if word(tokens.first(), "ASSERT") {
-        let mut parser = Parser::new(&dialect).with_recursion_limit(STATEMENT_RECURSION_LIMIT).with_tokens_with_locations(tokens[1..].to_vec());
+        let mut parser = funded_parser(&dialect, tokens[1..].to_vec(), memory);
         let expression = dialect.checked(parser.parse_expr()).map_err(|error| parser_error(error, sql, slice[0].span))?;
         let message = if parser.consume_token(&Token::Comma) {
             match parser.next_token().token { Token::SingleQuotedString(message) => Some(message), _ => return Err(sql_error("ASSERT message must be a string", sql, slice[0].span)) }
         } else { None };
         if parser.peek_token().token != Token::EOF { return Err(sql_error("Unexpected input after ASSERT", sql, parser.peek_token().span)); }
         Syntax::Assert(expression, message)
-    } else { Syntax::Standard(standard(tokens, sql)?) };
+    } else { Syntax::Standard(standard(tokens, sql, memory)?) };
     if !settings.is_empty() && !(matches!(&statement, Syntax::Standard(ast::Statement::Query(_)))
         || (leading_explain && matches!(&statement, Syntax::Standard(ast::Statement::Explain { .. }))))
     {
@@ -642,10 +690,10 @@ pub(super) fn parse_statement_syntax<'input>(
     Ok(DeferredStatementSyntax { span, tree, parameters })
 }
 
-fn standard(tokens: Vec<TokenWithSpan>, source: &str) -> Result<ast::Statement> {
+fn standard(tokens: Vec<TokenWithSpan>, source: &str, memory: Option<&Arc<MemoryBudget>>) -> Result<ast::Statement> {
     let at = tokens.first().map(|token| token.span).unwrap_or_else(Span::empty);
     let dialect = SqlDialect::default();
-    let mut statements = dialect.checked(Parser::new(&dialect).with_recursion_limit(STATEMENT_RECURSION_LIMIT).with_tokens_with_locations(tokens).parse_statements()).map_err(|error| parser_error(error, source, at))?;
+    let mut statements = dialect.checked(funded_parser(&dialect, tokens, memory).parse_statements()).map_err(|error| parser_error(error, source, at))?;
     if statements.len() != 1 { return Err(sql_error("Expected one SQL statement", source, at)); }
     Ok(statements.remove(0))
 }
@@ -849,6 +897,9 @@ pub(crate) fn parser_error(error: ParserError, source: &str, at: Span) -> Anomal
         ParserError::TypeModifierNotAllowed(span) =>
             sql_error(format!("Errors parsing SQL statement:\n  - line {}:{} mismatched input '('",
                 span.start.line, span.start.column.saturating_sub(1)), source, span),
+        ParserError::AllocationFailed(message) =>
+            Anomaly::incorrect("rtdb/memory-budget-exceeded", message)
+                .with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted),
         error => sql_error(error.to_string(), source, at),
     }
 }

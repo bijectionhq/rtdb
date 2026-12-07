@@ -1,6 +1,6 @@
-use std::{alloc::Layout, sync::Arc};
+use rtdb_budget::credit::{Credit, FundedVec, try_push};
 use rtdb_plan::{RegexForm, RegexReplacement};
-use {rtdb_value::{error::{Anomaly, Result}, value::Value}, rtdb_budget::memory::MemoryReservation};
+use rtdb_value::{error::Result, value::Value};
 use crate::{Edn, EdnKind, FormAllocation};
 
 pub(crate) fn metadata(arguments: &[Edn], allocation: FormAllocation<'_>) -> Result<RegexReplacement> {
@@ -9,34 +9,40 @@ pub(crate) fn metadata(arguments: &[Edn], allocation: FormAllocation<'_>) -> Res
 }
 
 enum Event<'a> { Form(&'a Edn), Sequence(&'a [Edn], usize), Pairs(&'a [(Edn, Edn)], usize), End }
-struct Walk<'budget, 'source> { events: Vec<Event<'source>>, reservation: Option<MemoryReservation>, allocation: FormAllocation<'budget> }
-impl<'source> Walk<'_, 'source> {
-    fn push(&mut self, event: Event<'source>) -> Result<()> {
-        if self.events.len() == self.events.capacity() {
-            let capacity = self.events.capacity().checked_mul(2).ok_or_else(size)?.max(16);
-            let bytes = Layout::array::<Event<'source>>(capacity).map_err(|_| size())?.size();
-            let reservation = match self.allocation {
-                FormAllocation::Untracked => None,
-                FormAllocation::Tracked(memory) => Some(Arc::try_unwrap(memory.reserve(bytes)?).expect("new scratch reservation is unique")),
-            };
-            let mut next = Vec::new();
-            next.try_reserve_exact(capacity).map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
-            next.append(&mut self.events);
-            drop(std::mem::replace(&mut self.events, next));
-            self.reservation = reservation;
+enum Walk<'source> {
+    Funded(FundedVec<Event<'source>>),
+    Unbounded(Vec<Event<'source>>),
+}
+impl<'source> Walk<'source> {
+    fn new(allocation: FormAllocation<'_>) -> Self {
+        match allocation {
+            FormAllocation::Tracked(memory) => Self::Funded(FundedVec::new_in(Credit::new(memory).allocator())),
+            FormAllocation::Untracked => Self::Unbounded(Vec::new()),
         }
-        self.events.push(event);
-        Ok(())
+    }
+    fn push(&mut self, event: Event<'source>) -> Result<()> {
+        match self {
+            Self::Funded(events) => try_push(events, event),
+            Self::Unbounded(events) => {
+                events.push(event);
+                Ok(())
+            }
+        }
+    }
+    fn pop(&mut self) -> Option<Event<'source>> {
+        match self {
+            Self::Funded(events) => events.pop(),
+            Self::Unbounded(events) => events.pop(),
+        }
     }
 }
-fn size() -> Anomaly { Anomaly::incorrect("rtdb.plan/regex-metadata-size", "Regex metadata exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 fn form(value: &Edn, allocation: FormAllocation<'_>) -> Result<RegexForm> {
     if matches!(value.kind, EdnKind::Nil) { return Ok(RegexForm::default()); }
     let mut builder = allocation.builder();
-    let mut walk = Walk { events: Vec::new(), reservation: None, allocation };
+    let mut walk = Walk::new(allocation);
     walk.push(Event::Form(value))?;
-    while let Some(event) = walk.events.pop() {
+    while let Some(event) = walk.pop() {
         match event {
             Event::End => builder.end()?,
             Event::Sequence(values, index) => if let Some(value) = values.get(index) { walk.push(Event::Sequence(values, index + 1))?; walk.push(Event::Form(value))?; },

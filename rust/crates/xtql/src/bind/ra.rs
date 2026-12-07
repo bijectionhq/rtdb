@@ -7,10 +7,8 @@ use rtdb_plan::{ExplainMode, MaterializedBinding, PercentileFraction, Percentile
 /// Imports a Clojure logical relation into the native plan using exact column symbols.
 /// Named parameter bindings describe the caller's typed argument positions.
 pub fn compile_ra_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions, memory: &Arc<MemoryBudget>) -> Result<PreparedStatement> {
-    let parse_bytes = source.len().checked_mul(128).and_then(|bytes| bytes.checked_add(8192))
-        .ok_or_else(|| invalid("Logical relation syntax exceeds addressable memory"))?;
-    let _parse = memory.reserve(parse_bytes)?;
-    let form = read(source)?;
+    let parse_credit = rtdb_budget::credit::Credit::new(memory);
+    let form = crate::edn::read_in(source, &parse_credit)?;
     let mut binder = Binder::default();
     let symbols = Symbols::Relational;
     let mut parameters = Parameters::default();

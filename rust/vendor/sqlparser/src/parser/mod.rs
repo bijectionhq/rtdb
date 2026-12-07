@@ -62,6 +62,8 @@ pub enum ParserError {
     TypeModifierNotAllowed(Span),
     /// Raised when a recursion depth limit is exceeded.
     RecursionLimitExceeded,
+    /// Raised when an allocation budget hook refuses a syntax allocation.
+    AllocationFailed(String),
 }
 
 // Use `Parser::expected` instead, if possible
@@ -184,6 +186,7 @@ impl fmt::Display for ParserError {
             ParserError::TokenizerError(s) | ParserError::ParserError(s) => f.write_str(s),
             ParserError::TypeModifierNotAllowed(span) => write!(f, "mismatched input '('{}", span.start),
             ParserError::RecursionLimitExceeded => f.write_str("recursion limit exceeded"),
+            ParserError::AllocationFailed(s) => f.write_str(s),
         }
     }
 }
@@ -360,6 +363,8 @@ pub struct Parser<'a> {
     /// `parse_table_factor`. See [`Parser::parse_table_factor`] for the 2^N
     /// pattern this guards.
     failed_derived_table_factor_positions: BTreeSet<usize>,
+    /// Optional byte-charging hook invoked before syntax nodes are constructed.
+    allocation_budget: Option<Box<dyn FnMut(usize) -> Result<(), String> + 'a>>,
 }
 
 /// Copy marker for a [`ParserError`] cached by the `parse_prefix` failure
@@ -368,6 +373,7 @@ pub struct Parser<'a> {
 enum ExprPrefixError {
     TypeModifierNotAllowed(Span),
     RecursionLimitExceeded,
+    AllocationFailed,
     Err,
 }
 
@@ -376,6 +382,7 @@ impl From<&ParserError> for ExprPrefixError {
         match e {
             ParserError::TypeModifierNotAllowed(span) => Self::TypeModifierNotAllowed(*span),
             ParserError::RecursionLimitExceeded => Self::RecursionLimitExceeded,
+            ParserError::AllocationFailed(_) => Self::AllocationFailed,
             _ => Self::Err,
         }
     }
@@ -408,7 +415,25 @@ impl<'a> Parser<'a> {
             failed_prefix_positions: BTreeMap::new(),
             failed_reserved_word_prefix_positions: BTreeMap::new(),
             failed_derived_table_factor_positions: BTreeSet::new(),
+            allocation_budget: None,
         }
+    }
+
+    /// Attach a byte-charging hook called before syntax nodes are allocated.
+    /// Returning `Err` aborts parsing with [`ParserError::AllocationFailed`].
+    pub fn with_allocation_budget(
+        mut self,
+        charge: impl FnMut(usize) -> Result<(), String> + 'a,
+    ) -> Self {
+        self.allocation_budget = Some(Box::new(charge));
+        self
+    }
+
+    pub(crate) fn charge_allocation(&mut self, bytes: usize) -> Result<(), ParserError> {
+        if let Some(charge) = self.allocation_budget.as_mut() {
+            charge(bytes).map_err(ParserError::AllocationFailed)?;
+        }
+        Ok(())
     }
 
     /// Specify the maximum recursion limit while parsing.
@@ -617,6 +642,7 @@ impl<'a> Parser<'a> {
     /// stopping before the statement separator, if any.
     pub fn parse_statement(&mut self) -> Result<Statement, ParserError> {
         let _guard = self.recursion_counter.try_decrease()?;
+        self.charge_allocation(core::mem::size_of::<Statement>())?;
 
         // allow the dialect to override statement parsing
         if let Some(statement) = self.dialect.parse_statement(self) {
@@ -1425,6 +1451,7 @@ impl<'a> Parser<'a> {
     #[cfg_attr(feature = "recursive-protection", recursive::recursive)]
     pub fn parse_subexpr(&mut self, precedence: u8) -> Result<Expr, ParserError> {
         let _guard = self.recursion_counter.try_decrease()?;
+        self.charge_allocation(core::mem::size_of::<Expr>())?;
         debug!("parsing expr");
         let mut expr = self.parse_prefix()?;
 
@@ -1751,6 +1778,7 @@ impl<'a> Parser<'a> {
 
     /// Parse an expression prefix.
     pub fn parse_prefix(&mut self) -> Result<Expr, ParserError> {
+        self.charge_allocation(core::mem::size_of::<Expr>())?;
         // allow the dialect to override prefix parsing
         if let Some(prefix) = self.dialect.parse_prefix(self) {
             return prefix;
@@ -1781,6 +1809,9 @@ impl<'a> Parser<'a> {
         match cached {
             ExprPrefixError::TypeModifierNotAllowed(span) => Err(ParserError::TypeModifierNotAllowed(span)),
             ExprPrefixError::RecursionLimitExceeded => Err(ParserError::RecursionLimitExceeded),
+            ExprPrefixError::AllocationFailed => {
+                Err(ParserError::AllocationFailed("SQL parser allocation budget exceeded".into()))
+            }
             ExprPrefixError::Err => self.expected_ref("an expression", found),
         }
     }
@@ -3953,6 +3984,7 @@ impl<'a> Parser<'a> {
 
     /// Parse an operator following an expression
     pub fn parse_infix(&mut self, expr: Expr, precedence: u8) -> Result<Expr, ParserError> {
+        self.charge_allocation(core::mem::size_of::<Expr>())?;
         // allow the dialect to override infix parsing
         if let Some(infix) = self.dialect.parse_infix(self, &expr, precedence) {
             return infix;
@@ -13770,6 +13802,7 @@ impl<'a> Parser<'a> {
     /// or similar table clause. Currently, this is used only to support unquoted hyphenated identifiers
     /// in this context on BigQuery.
     pub fn parse_object_name(&mut self, in_table_clause: bool) -> Result<ObjectName, ParserError> {
+        self.charge_allocation(core::mem::size_of::<ObjectName>())?;
         self.parse_object_name_inner(in_table_clause, false)
     }
 
@@ -14690,6 +14723,7 @@ impl<'a> Parser<'a> {
     #[cfg_attr(feature = "recursive-protection", recursive::recursive)]
     pub fn parse_query(&mut self) -> Result<Box<Query>, ParserError> {
         let _guard = self.recursion_counter.try_decrease()?;
+        self.charge_allocation(core::mem::size_of::<Query>())?;
         let with = if self.parse_keyword(Keyword::WITH) {
             let with_token = self.get_current_token();
             Some(With {
@@ -15449,6 +15483,7 @@ impl<'a> Parser<'a> {
 
     /// Parse a restricted `SELECT` statement (no CTEs / `UNION` / `ORDER BY`)
     pub fn parse_select(&mut self) -> Result<Select, ParserError> {
+        self.charge_allocation(core::mem::size_of::<Select>())?;
         let mut from_first = None;
 
         if self.dialect.supports_from_first_select() && self.peek_keyword(Keyword::FROM) {
@@ -16728,6 +16763,7 @@ impl<'a> Parser<'a> {
     #[cfg_attr(feature = "recursive-protection", recursive::recursive)]
     pub fn parse_table_factor(&mut self) -> Result<TableFactor, ParserError> {
         let _guard = self.recursion_counter.try_decrease()?;
+        self.charge_allocation(core::mem::size_of::<TableFactor>())?;
         if self.parse_keyword(Keyword::LATERAL) {
             // LATERAL must always be followed by a subquery or table function.
             if self.consume_token(&Token::LParen) {

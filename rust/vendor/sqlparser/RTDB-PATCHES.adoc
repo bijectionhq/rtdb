@@ -37,3 +37,5 @@ The same prefix starts a statement and a parenthesized subquery, so an unquoted 
 
 RTDB's dialect reads an optional `ALL` or `DISTINCT` after `GROUP BY` as the SQL:2011 set quantifier and drops it, so grouping elements must follow.
 `GROUP BY ALL` without grouping elements is a syntax error rather than the dialect-specific group-by-all form.
+
+RTDB attaches an optional allocation-budget hook (`Parser::with_allocation_budget`) that charges `rtdb_budget::credit::Credit` as statements, queries, selects, expressions, table factors and object names are constructed, failing with `ParserError::AllocationFailed` before exceeding the caller's budget.

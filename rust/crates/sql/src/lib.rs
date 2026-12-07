@@ -115,9 +115,9 @@ mod owner_tests {
         assert_eq!(budget.used_bytes(), 0);
 
         let budget = MemoryBudget::new(0);
-        let statement = parse_in(source, &budget).unwrap().remove(0);
-        let error = statement.bind(&ScalarCatalog, &PrepareOptions::default()).unwrap_err();
+        let error = parse_in(source, &budget).unwrap_err();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(budget.used_bytes(), 0);
         assert_eq!(budget.used_bytes(), 0);
     }
 

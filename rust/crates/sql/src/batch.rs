@@ -360,7 +360,7 @@ fn parse_batch_statement<'input>(
     let source = StatementSource::bounded(input, span);
     let command = match parse_control_tokens(source, tokens, forms)? {
         Some(control) => ExecutableSyntax::Control(control),
-        None => ExecutableSyntax::Sql(parse_statement_syntax(source, span, tokens)?),
+        None => ExecutableSyntax::Sql(parse_statement_syntax(source, span, tokens, forms.memory())?),
     };
     Ok((preparations, command))
 }
