@@ -1,21 +1,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(not(verus_keep_ghost))]
-use {rtdb_budget::kernel::Digest, crate::{install::{ImageAnchor, ImageTable}, intake::Watermarks}};
-
-#[cfg(not(verus_keep_ghost))]
-pub struct Decoded<M> {
-    pub capture: ImageAnchor,
-    pub machine: M,
-    pub intake: Watermarks,
-    pub version: u64,
-    pub root: Digest,
-    pub fold: Digest,
-    /// Every table the image's catalog holds, with its flush marks.
-    pub tables: Vec<ImageTable>,
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (observed == current || observed as int + 1 == current as int),
 ))]

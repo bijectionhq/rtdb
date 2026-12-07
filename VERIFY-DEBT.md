@@ -2365,3 +2365,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(columnar): add FundedAllocation, FundedColumn, FundedBatch, and RTDB-owned funded builders` (gx-budget, Pass G item 8). Built: no. From `rust/`, run `cargo test --locked -p rtdb-columnar --test funded_currency`.
 
 - Per commit: `fix(identity): type the delegation verification key` (mx-trust, M §3.3). Built: no. From `rust/`, run `cargo test --locked -p rtdb-identity --lib capability::tests`.
+- Per commit: `tidy(fold): remove the unused cursor and history machine` (bx-history). Built: no. From `rust/`, run `cargo check --locked -p rtdb-fold-core -p rtdb-fold-persisted --all-targets` in the final pass.
