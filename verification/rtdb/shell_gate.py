@@ -1351,6 +1351,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_follower_s_merge_across_logs(self):
+        shell = "stream-merge"
+        for law, original, replacement in (
+            ("a stream is complete through its last frame or its newest fence",
+             "map_or(Version(0), |frame| frame.version)", "map_or(Version(u64::MAX), |frame| frame.version)"),
+            ("the frontier is the least completeness of the streams, never below after",
+             ".min().unwrap_or(after)", ".max().unwrap_or(after)"),
+            ("a stream out of version order is refused",
+             "pair[0].version >= pair[1].version", "pair[0].version > pair[1].version"),
+            ("only frames above after and at or below the frontier are delivered, sorted by version",
+             "after < frame.version && frame.version <= frontier", "after < frame.version"),
+            ("two streams at one version are refused",
+             "if frames.windows(2).any(|pair| pair[0].1.version == pair[1].1.version) {", "if false {"),
+            ("only a Place that raises a shard's held epoch fences it", "epoch > held", "epoch >= held"),
+            ("the follower reads every Place of home's stream for the fences and gives each stream its own",
+             "fenced.get(&shard).copied().unwrap_or(Version(0))", "Version(u64::MAX)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
         single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"

@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/stream_merge.rs"
+      ],
+      "require": {
+        "a stream is complete through its last frame or its newest fence": "pub\\s*fn\\s*complete_through\\(\\&self\\)\\s*\\->\\s*Version\\s*\\{\\s*self\\.frames\\.last\\(\\)\\.map_or\\(Version\\(0\\),\\s*\\|frame\\|\\s*frame\\.version\\)\\.max\\(self\\.fenced_through\\)\\s*\\}",
+        "the frontier is the least completeness of the streams, never below after": "let\\s*frontier\\s*=\\s*reads\\.iter\\(\\)\\.map\\(StreamRead::complete_through\\)\\.min\\(\\)\\.unwrap_or\\(after\\)\\.max\\(after\\);",
+        "a stream out of version order is refused": "if\\s*read\\.frames\\.windows\\(2\\)\\.any\\(\\|pair\\|\\s*pair\\[0\\]\\.version\\s*>=\\s*pair\\[1\\]\\.version\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::fault\\(\"rtdb/transaction-order\"",
+        "only frames above after and at or below the frontier are delivered, sorted by version": "frames\\.extend\\(read\\.frames\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*after\\s*<\\s*frame\\.version\\s*\\&\\&\\s*frame\\.version\\s*<=\\s*frontier\\)\\.map\\(\\|frame\\|\\s*\\(read\\.shard,\\s*frame\\.clone\\(\\)\\)\\)\\);[\\s\\S]*?frames\\.sort_by_key\\(\\|\\(_,\\s*frame\\)\\|\\s*frame\\.version\\);",
+        "two streams at one version are refused": "frames\\.sort_by_key\\(\\|\\(_,\\s*frame\\)\\|\\s*frame\\.version\\);\\s*if\\s*frames\\.windows\\(2\\)\\.any\\(\\|pair\\|\\s*pair\\[0\\]\\.1\\.version\\s*==\\s*pair\\[1\\]\\.1\\.version\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::fault\\(\"rtdb/transaction-order\"",
+        "only a Place that raises a shard's held epoch fences it": "if\\s*let\\s*Record::Shard\\(ShardRecord::Place\\s*\\{\\s*shard,\\s*epoch,\\s*\\.\\.\\s*\\}\\)\\s*=\\s*\\&frame\\.record\\s*\\{\\s*if\\s*epochs\\.get\\(shard\\)\\.is_some_and\\(\\|held\\|\\s*epoch\\s*>\\s*held\\)\\s*\\{\\s*fenced\\.insert\\(\\*shard,\\s*frame\\.version\\);\\s*\\}\\s*epochs\\.insert\\(\\*shard,\\s*\\*epoch\\);",
+        "the follower reads every Place of home's stream for the fences and gives each stream its own": "let\\s*home\\s*=\\s*log\\.tail\\(ShardId::HOME,\\s*Version\\(0\\),\\s*everything\\)\\.await\\?;\\s*let\\s*fenced\\s*=\\s*fences\\(\\&home\\);[\\s\\S]*?reads\\.push\\(StreamRead\\s*\\{\\s*shard,\\s*frames,\\s*fenced_through:\\s*fenced\\.get\\(\\&shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\)\\s*\\}\\);\\s*\\}\\s*merge_streams\\(\\&reads,\\s*after\\)"
+      }
+    }
+  ]
+}

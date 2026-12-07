@@ -36,6 +36,7 @@ import RTDB.Multi.AlignedSwitch
 import RTDB.Multi.JoinedRead
 import RTDB.Multi.OwnWake
 import RTDB.Multi.LostOwn
+import RTDB.Multi.StreamMerge
 import RTDB.Multi.ShardPlacement
 import RTDB.Serve.DropDeadline
 import RTDB.Serve.InheritedRestore
