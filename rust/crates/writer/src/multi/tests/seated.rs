@@ -2749,7 +2749,11 @@ async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_
     };
     let (next_lsn, next_version) = after.streams.stream(0).unwrap().last().unwrap();
     assert_eq!(next_version, Version(receipt.basis.position()), "the write is a frame of stream 0, at ordinal 0");
-    assert_eq!(next_version.0 - next_lsn.0, d, "at the offset d the last frame named");
+    assert_eq!(
+        FrameCoordinates::aligned_at(next_lsn, next_version).unwrap().offset,
+        parked.stream.offset,
+        "at the offset the last frame named",
+    );
     assert!(next_lsn > lsn);
 }
 
