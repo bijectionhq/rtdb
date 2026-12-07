@@ -934,22 +934,27 @@ impl Committed {
                 let record = at.checked_sub(self.floor.0).and_then(|index| usize::try_from(index).ok())
                     .and_then(|index| self.records.get(index))
                     .ok_or_else(|| invalid("An Adopted names a frame below the retained log"))?;
-                if let Record::Tx { payload, .. } = record {
-                    frames.push((held, payload.clone()));
+                // A cross-shard share folds at its slot's version, and its frame's says whether a root holds it.
+                match record {
+                    Record::Tx { payload, .. } => frames.push((held, held, TransactionRecord::decode(payload)?)),
+                    Record::Shard(ShardRecord::Apply { slot, share }) => {
+                        frames.push((held, Version(*slot), crate::log_entry::share_transaction(share)?));
+                    }
+                    _ => {}
                 }
             }
         }
-        for (held, payload) in frames {
-            if self.rooted(held) || held.0 <= self.transactions.head().cut().basis.position() {
+        for (held, at, record) in frames {
+            if self.rooted(held) || at.0 <= self.transactions.head().cut().basis.position() {
                 continue;
             }
-            let TransactionRecord::Tx(tx) = TransactionRecord::decode(&payload)? else {
+            let TransactionRecord::Tx(tx) = record else {
                 return Err(invalid("A Tx envelope must contain a resolved transaction"));
             };
             let head = self.transactions.head().clone();
             let placement = head.meta.shard_placement().clone();
             let retained = tx.retaining_places(&head, |at| placement.owner(at).shard == own)?;
-            self.transactions.apply(held.0, TransactionRecord::Tx(retained))?;
+            self.transactions.apply(at.0, TransactionRecord::Tx(retained))?;
         }
         if merged {
             let head = self.transactions.head().clone();
@@ -1113,9 +1118,11 @@ impl Committed {
         }
         // Refused before its header's witness folds, so a refused record leaves the replay as it was. A `Place` folds
         // into the placement map and an `Adopted` names a tail already in the log, neither of which a database of one
-        // shard ever writes (SHARD-v1 §8, §9).
+        // shard ever writes (SHARD-v1 §8, §9). The cross-shard protocol's records (§6) are read only from home's
+        // multiplexed log.
         if let Record::Shard(record) = &entry.record
             && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
+            && !(self.multiplexed && cross_shard(record))
         {
             return Err(record.unsupported());
         }
@@ -1253,6 +1260,16 @@ impl Committed {
             Record::Shard(ShardRecord::Adopted { place, from, root, tail }) => {
                 if self.multiplexed && !self.rooted(frame_version) {
                     self.fold_adopted(Version(*place), *from, root.is_some(), tail)?;
+                }
+            }
+            // The cross-shard protocol (SHARD-v1 §6): a slot installs a hold, which is its writer's; the coordinator's
+            // settle is the commit point, whose shares the participants' applies carry; a void releases the hold. Only
+            // an apply folds: its share, at the slot's version, the transaction's one serialization point on every
+            // participant. Its frame's own version says whether a root already holds it.
+            Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => {}
+            Record::Shard(ShardRecord::Apply { slot, share }) => {
+                if !self.rooted(frame_version) {
+                    receipt = self.transactions.apply(*slot, crate::log_entry::share_transaction(share)?)?;
                 }
             }
             Record::Shard(record) => return Err(record.unsupported()),
@@ -1440,6 +1457,11 @@ impl Committed {
         self.advance(lsn, entry.epoch, entry.record, charge);
         Ok(receipt)
     }
+}
+
+/// Whether `record` is one of the cross-shard protocol's (SHARD-v1 §6), which only home's multiplexed log holds.
+fn cross_shard(record: &ShardRecord) -> bool {
+    matches!(record, ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })
 }
 
 /// What a replay of `scope` folds of a frame of `stream`: everything while the log is not multiplexed (N = 1).

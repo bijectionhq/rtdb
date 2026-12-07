@@ -100,7 +100,8 @@ pub fn fold_exact(state: &mut TransactState, frames: &[CommittedFrame], globals:
         .collect();
     let reads_unwritten = |version: Version| undone.iter().any(|(position, at)| *position < version.0 && version < *at);
     let mut globals = globals.iter().filter(|global| global.version <= v).peekable();
-    for frame in frames.iter().filter(|frame| frame.version <= v) {
+    // A cross-shard share folds at its slot's version (SHARD-v1 §6), however late its `Apply` landed.
+    for frame in frames.iter().filter(|frame| folds_at(frame) <= v) {
         while let Some(global) = globals.next_if(|global| global.version < frame.version) {
             fold_global(state, global)?;
         }
@@ -113,6 +114,7 @@ pub fn fold_exact(state: &mut TransactState, frames: &[CommittedFrame], globals:
             // A timed write's terminal on the shard's own stream (SHARD-v1 §5).
             Record::Settle { tx } => { state.apply(frame.version.0, TransactionRecord::Settle { tx: tx.0 })?; }
             Record::Refuse { tx } => { state.apply(frame.version.0, TransactionRecord::Refuse { tx: tx.0 })?; }
+            Record::Shard(ShardRecord::Apply { slot, share }) => { state.apply(*slot, rtdb_tx::log_entry::share_transaction(share)?)?; }
             Record::Shard(ShardRecord::Place { .. }) | Record::Restored { .. } => {
                 fold_global(state, &GlobalRecord { version: frame.version, record: frame.record.clone() })?;
             }
@@ -123,6 +125,14 @@ pub fn fold_exact(state: &mut TransactState, frames: &[CommittedFrame], globals:
         fold_global(state, global)?;
     }
     Ok(())
+}
+
+/// The version a frame of a shard's own stream folds at: a cross-shard share's slot, every other frame's own.
+fn folds_at(frame: &CommittedFrame) -> Version {
+    match &frame.record {
+        Record::Shard(ShardRecord::Apply { slot, .. }) => Version(*slot),
+        _ => frame.version,
+    }
 }
 
 fn fold_global(state: &mut TransactState, global: &GlobalRecord) -> Result<()> {

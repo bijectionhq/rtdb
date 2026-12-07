@@ -247,8 +247,8 @@ impl ShardWriter {
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
             }
-            let Some(record) = stream_record(&frame.record)? else { continue };
-            self.pipeline.durable_mut().apply(frame.version.0, record)?;
+            let Some((at, record)) = stream_record(frame.version, &frame.record)? else { continue };
+            self.pipeline.durable_mut().apply(at.0, record)?;
         }
         for global in globals {
             self.apply_global(&global)?;
@@ -518,8 +518,8 @@ impl ShardWriter {
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
             }
-            if let Some(record) = stream_record(&frame.record)? {
-                receipts.extend(self.pipeline.recover_decoded(frame.version.0, record)?);
+            if let Some((at, record)) = stream_record(frame.version, &frame.record)? {
+                receipts.extend(self.pipeline.recover_decoded(at.0, record)?);
             }
         }
         // The fence's `Place`, which names this writer's new epoch, and whatever else home forwards.
@@ -577,8 +577,8 @@ impl ShardWriter {
         let mut receipts = Vec::new();
         for frame in reopened.landed {
             self.note_frame(frame.version, frame.lsn);
-            if let Some(record) = stream_record(&frame.record)? {
-                receipts.extend(self.pipeline.recover_decoded(frame.version.0, record)?);
+            if let Some((at, record)) = stream_record(frame.version, &frame.record)? {
+                receipts.extend(self.pipeline.recover_decoded(at.0, record)?);
             }
         }
         // The fence's `Place`, which names this writer's new epoch, and whatever else home forwards.
@@ -805,13 +805,16 @@ impl ShardWriter {
     }
 }
 
-/// The transaction record a committed frame of a shard's own stream folds: a transaction, or a timed write's
-/// terminal. `None` for a record that folds no transaction.
-pub(super) fn stream_record(record: &Record) -> Result<Option<TransactionRecord>> {
+/// The transaction record the committed frame at `version` of a shard's own stream folds, and the version it folds at:
+/// a transaction or a timed write's terminal at the frame's own version, and a cross-shard share at its slot's
+/// (SHARD-v1 §6), the transaction's one serialization point on every participant. `None` for a record that folds no
+/// transaction: a slot, a coordinator's settle and a void fold nothing.
+pub(super) fn stream_record(version: Version, record: &Record) -> Result<Option<(Version, TransactionRecord)>> {
     Ok(match record {
-        Record::Tx { payload, .. } => Some(TransactionRecord::decode(payload)?),
-        Record::Settle { tx } => Some(TransactionRecord::Settle { tx: tx.0 }),
-        Record::Refuse { tx } => Some(TransactionRecord::Refuse { tx: tx.0 }),
+        Record::Tx { payload, .. } => Some((version, TransactionRecord::decode(payload)?)),
+        Record::Settle { tx } => Some((version, TransactionRecord::Settle { tx: tx.0 })),
+        Record::Refuse { tx } => Some((version, TransactionRecord::Refuse { tx: tx.0 })),
+        Record::Shard(ShardRecord::Apply { slot, share }) => Some((Version(*slot), rtdb_tx::log_entry::share_transaction(share)?)),
         _ => None,
     })
 }

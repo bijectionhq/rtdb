@@ -48,8 +48,10 @@ impl ShardWriter {
                 self.apply_global(&global)?;
             }
             match &frame.record {
-                Record::Tx { payload, .. } => {
-                    let record = match TransactionRecord::decode(payload)? {
+                // A cross-shard share folds at its slot's version, restricted as a transaction is (SHARD-v1 §6).
+                Record::Tx { .. } | Record::Shard(ShardRecord::Apply { .. }) => {
+                    let Some((at, record)) = super::stream_record(frame.version, &frame.record)? else { continue };
+                    let record = match record {
                         TransactionRecord::Tx(tx) => {
                             let head = self.pipeline.durable().head().clone();
                             let placement = head.meta.shard_placement().clone();
@@ -59,12 +61,12 @@ impl ShardWriter {
                         }
                         record => record,
                     };
-                    self.pipeline.durable_mut().apply(frame.version.0, record)?;
+                    self.pipeline.durable_mut().apply(at.0, record)?;
                 }
                 // A timed write's terminal settles the original the tail restricted above (SHARD-v1 §5).
                 Record::Settle { .. } | Record::Refuse { .. } => {
-                    if let Some(record) = super::stream_record(&frame.record)? {
-                        self.pipeline.durable_mut().apply(frame.version.0, record)?;
+                    if let Some((at, record)) = super::stream_record(frame.version, &frame.record)? {
+                        self.pipeline.durable_mut().apply(at.0, record)?;
                     }
                 }
                 Record::Shard(ShardRecord::Place { .. }) => {

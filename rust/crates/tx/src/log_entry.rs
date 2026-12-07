@@ -181,9 +181,29 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
         // the log, and hides none of them.
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => false,
+        // The cross-shard protocol (SHARD-v1 §6): a slot, the coordinator's settle and a void fold no row; an apply masks
+        // as the share it folds does.
+        Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => false,
+        Record::Shard(ShardRecord::Apply { share, .. }) => match share_transaction(share)? {
+            TransactionRecord::Tx(tx) => tx.effects().iter().any(effect_masks),
+            TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => false,
+        },
         // A database of one stream never appends one, so its masking class is never asked for.
         Record::Shard(record) => return Err(record.unsupported()),
     })
+}
+
+/// The code of the refusal of a cross-shard share that is not one resolved transaction.
+pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
+
+/// The transaction a participant's share folds (SHARD-v1 §6): the resolved transaction an `Apply` carries, encoded.
+pub fn share_transaction(share: &[u8]) -> Result<TransactionRecord> {
+    match TransactionRecord::decode(share)? {
+        record @ TransactionRecord::Tx(_) => Ok(record),
+        TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => {
+            Err(Anomaly::incorrect(SHARD_SHARE_INVALID, "A cross-shard share is one resolved transaction"))
+        }
+    }
 }
 
 fn unclassified_settle() -> Anomaly {
@@ -233,6 +253,11 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
+        Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => false,
+        Record::Shard(ShardRecord::Apply { share, .. }) => match share_transaction(share)? {
+            TransactionRecord::Tx(tx) => tx.writes_beyond_erasure(),
+            TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => false,
+        },
         Record::Shard(record) => return Err(record.unsupported()),
     })
 }
@@ -373,9 +398,27 @@ mod tests {
     }
 
     #[test]
+    fn the_cross_shard_records_fold_no_row_but_an_apply_s_share_and_gate_no_grant() {
+        use rtdb_format::log_record::shard::{Hold, ShardId, ShardOutcome};
+        let slot = ShardRecord::Slot { slot: 7, transaction: [1; 32], coordinator: ShardId(1), coordinator_epoch: 2, hold: Hold::default() };
+        let settle = ShardRecord::Settle { slot: 7, transaction: [1; 32], outcome: ShardOutcome::Refused, shares: Vec::new() };
+        for record in [slot, settle, ShardRecord::Void { slot: 7 }] {
+            let record = Record::Shard(record);
+            assert!(!masking(&record, None).unwrap(), "{record:?}");
+            assert!(!commits_beyond_erasure(&record).unwrap(), "{record:?}");
+            assert!(!gates_shard_grants(&record, None).unwrap(), "{record:?}");
+        }
+        let terminal = TransactionRecord::Settle { tx: 3 }.encode().unwrap().to_vec();
+        assert_eq!(share_transaction(&terminal).unwrap_err().code, SHARD_SHARE_INVALID);
+        let apply = Record::Shard(ShardRecord::Apply { slot: 7, share: terminal });
+        assert_eq!(masking(&apply, None).unwrap_err().code, SHARD_SHARE_INVALID, "a share is one resolved transaction");
+        assert_eq!(commits_beyond_erasure(&apply).unwrap_err().code, SHARD_SHARE_INVALID);
+    }
+
+    #[test]
     fn a_reserved_shard_record_is_refused_before_any_frame_is_classified() {
         use rtdb_format::log_record::shard::{SHARD_RECORD_UNSUPPORTED, ShardRecord};
-        for record in [ShardRecord::Void { slot: 3 }, ShardRecord::VersionLease { through_version: 9, through_micros: 1 }] {
+        for record in [ShardRecord::Stream { shard: rtdb_format::log_record::shard::ShardId(1), database: uuid::Uuid::from_u128(1) }, ShardRecord::VersionLease { through_version: 9, through_micros: 1 }] {
             let record = Record::Shard(record);
             assert_eq!(masking(&record, None).unwrap_err().code, SHARD_RECORD_UNSUPPORTED, "{record:?}");
             assert_eq!(commits_beyond_erasure(&record).unwrap_err().code, SHARD_RECORD_UNSUPPORTED, "{record:?}");

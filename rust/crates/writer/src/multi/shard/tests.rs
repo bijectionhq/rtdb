@@ -979,3 +979,34 @@ async fn home_s_own_timed_write_that_may_write_a_global_record_runs_and_ships_at
     }
 }
 
+
+/// A cross-shard share folds at its slot's version on a shard's own stream (SHARD-v1 §6), and the slot, the
+/// coordinator's settle and a void fold nothing.
+#[tokio::test]
+async fn a_shard_stream_folds_a_cross_shard_share_at_its_slot_and_nothing_else_of_the_protocol() {
+    use rtdb_format::log_record::shard::{Hold, ShardOutcome};
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let receipt = home.transact(&[delete(b"a", Place::Home)]).await;
+    let at = Version(version(&receipt[0]));
+    let share = database.log.frames().into_iter().find_map(|(lsn, frame)| {
+        let held = frame.version(lsn).ok()?;
+        match frame.record {
+            Record::Tx { payload, .. } if held == at => Some(payload.to_vec()),
+            _ => None,
+        }
+    }).unwrap();
+    let apply = Record::Shard(ShardRecord::Apply { slot: 5, share });
+    let (folds_at, record) = writer::stream_record(Version(9), &apply).unwrap().unwrap();
+    assert_eq!(folds_at, Version(5), "a share folds at its slot, not at its Apply's version");
+    assert!(matches!(record, rtdb_tx::transact::TransactionRecord::Tx(_)));
+
+    let slot = ShardRecord::Slot { slot: 5, transaction: [2; 32], coordinator: ShardId(1), coordinator_epoch: 1, hold: Hold::default() };
+    let settle = ShardRecord::Settle { slot: 5, transaction: [2; 32], outcome: ShardOutcome::Refused, shares: Vec::new() };
+    for record in [slot, settle, ShardRecord::Void { slot: 5 }] {
+        let record = Record::Shard(record);
+        assert!(writer::stream_record(Version(9), &record).unwrap().is_none(), "{record:?}");
+    }
+    let terminal = Record::Settle { tx: Version(4) };
+    assert_eq!(writer::stream_record(Version(9), &terminal).unwrap().map(|(at, _)| at), Some(Version(9)));
+}
