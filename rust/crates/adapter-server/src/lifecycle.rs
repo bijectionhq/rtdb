@@ -18,12 +18,25 @@ use crate::protocol::proto::{self, Empty};
 use crate::protocol::proto::refusal::{NameTaken, Reason, Unsupported};
 
 pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Result<rtdb_format::census::CensusRegister> {
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_format::census::{CensusCounter, CensusGroup, CensusRegister};
+    use rtdb_value::id::TableRef;
 
     match declaration {
-        Some(declaration) => CensusRegister::new(declaration.version, declaration.groups.iter().map(|group| CensusGroup {
-            name: group.name.clone(), prefix: group.prefix.to_vec(),
-        }).collect()),
+        Some(declaration) => {
+            let groups = declaration.groups.iter().map(|group| CensusGroup {
+                name: group.name.clone(), prefix: group.prefix.to_vec(),
+            }).collect();
+            let counters = declaration.counters.iter().map(|counter| {
+                let table = counter.table.as_ref().ok_or_else(|| {
+                    Anomaly::incorrect("rtdb.census/register", "A census counter must name a table")
+                })?;
+                Ok(CensusCounter {
+                    name: counter.name.clone(), table: TableRef::new(&table.schema, &table.name),
+                    key: counter.key.to_vec(), field: counter.field.clone(),
+                })
+            }).collect::<Result<_>>()?;
+            CensusRegister::with_counters(declaration.version, groups, counters)
+        }
         None => Ok(CensusRegister::ungrouped()),
     }
 }

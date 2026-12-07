@@ -403,7 +403,10 @@ mod tests {
             assert!(!masking(&record, None).unwrap(), "{record:?}");
         }
         assert!(masking(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }, None).unwrap(), "a puncture is masking");
-        let lineage_mask = Record::LineageMask { erases: vec![([1; 16], 4)], revocations: vec![([2; 16], 7)] };
+        let lineage_mask = Record::LineageMask {
+            erases: vec![([1; 16], 4)], revocations: vec![([2; 16], 7)],
+            census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
+        };
         assert!(masking(&lineage_mask, None).unwrap(), "a lineage mask is masking");
         assert!(!commits_beyond_erasure(&lineage_mask).unwrap(), "a lineage mask is admitted on a suspended child as an erase effect");
         assert!(gates_shard_grants(&lineage_mask, None).unwrap(), "a lineage mask is a visible-class global record");
@@ -448,7 +451,7 @@ mod tests {
         assert!(gates_shard_grants(&place, None).unwrap());
         assert!(gates_shard_grants(&Record::Restored {
             cap: 4, position: Version(3), at: rtdb_value::position::Lsn(10), root: [1; 32], kept: None, scope_change: None,
-            census: vec![rtdb_format::log_record::PersistedCensus { shard: ShardId::HOME, digest: [1; 32] }],
+            census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
         }, None).unwrap());
         assert!(gates_shard_grants(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }, None).unwrap());
         for retention in [Record::HistoryWindow { micros: 1 }, Record::Beacon, Record::Shard(ShardRecord::VersionLease { through_version: 9, through_micros: 1 }), Record::Shard(ShardRecord::Void { slot: 2 })] {

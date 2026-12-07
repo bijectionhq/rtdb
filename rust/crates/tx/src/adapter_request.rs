@@ -8,8 +8,6 @@ use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_budge
 
 /// The cell an adapter row holds its bytes in.
 pub const VALUE_CELL: &str = "v";
-/// The cell an adapter counter holds its value in.
-pub const COUNTER_CELL: &str = "n";
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
 /// seal needs.

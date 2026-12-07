@@ -162,9 +162,10 @@ impl Forks<'_> {
             Anomaly::fault("rtdb/fork-position", "The shared fork cap has no retained cut")
         })?;
         let cut = Cut { basis: WireBasis::new(*child.as_bytes(), position), system_time: time };
-        let census = rtdb_fold_persisted::persisted::rebuild_census(
+        let mut census = rtdb_fold_persisted::persisted::rebuild_census(
             &head, &self.database.buffers, &self.database.options.memory, cut, head.meta.census_register().clone(),
         ).await?;
+        census.start_moments(time);
         let head = head.with_census(census);
         let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), child, Some(0));
         let (keys, output) = self.database.options.units.publication(tag);

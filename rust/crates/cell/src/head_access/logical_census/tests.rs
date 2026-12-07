@@ -500,10 +500,11 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         }).unwrap();
     registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &suspended).await.unwrap();
 
-    let before_totals = assert_docs(
-        access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap(),
-        &parked, 2,
-    );
+    let before = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap();
+    let Census::At(CensusAt { contents: CensusContents::Exact(ref before_aggregate), .. }) = before
+        else { panic!("expected the parked census") };
+    let before_aggregate = before_aggregate.clone();
+    let before_totals = assert_docs(before, &parked, 2);
 
     assert_eq!(source.move_db_out(db, &to).await.unwrap(), Outcome::Elsewhere { pool: to.clone() });
     let moved = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
@@ -524,11 +525,11 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
             if version == adopted.version.0 && cut == fence && held.scope == scope && held.retry_key == retry_key
     ));
-    let after_totals = assert_docs(
-        access.logical_census(to.as_str(), db.0, adopted.version.0, Some(&inventory)).await.unwrap(),
-        &adopted, 2,
-    );
-    assert_eq!(after_totals, before_totals);
+    let after = access.logical_census(to.as_str(), db.0, adopted.version.0, Some(&inventory)).await.unwrap();
+    let Census::At(CensusAt { contents: CensusContents::Exact(ref after_aggregate), .. }) = after
+        else { panic!("expected the adopted census") };
+    assert_eq!(after_aggregate, &before_aggregate);
+    assert_eq!(assert_docs(after, &adopted, 2), before_totals);
 
     let reader = cell.storage().recorded_reader_at_head(to_db, adopted).await.unwrap();
     assert_eq!(reader.head().meta.census_register(), &register);

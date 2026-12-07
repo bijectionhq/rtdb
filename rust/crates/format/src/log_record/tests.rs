@@ -56,9 +56,12 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::FormatFloor { version: 2 },
         Record::HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 },
         Record::CensusRegister {
-            previous: 1, declaration: crate::census::CensusRegister::new(2, vec![
+            previous: 1, declaration: crate::census::CensusRegister::with_counters(2, vec![
                 crate::census::CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() },
-            ]).unwrap(),
+            ], vec![crate::census::CensusCounter {
+                name: "balance".into(), table: rtdb_value::id::TableRef::new("public", "balances"),
+                key: b"one".to_vec(), field: crate::census::COUNTER_FIELD.into(),
+            }]).unwrap(),
             census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [13; 32] }],
         },
         Record::FlushCut { through_tx: rtdb_value::position::Version(u64::MAX), seal: [12; BATCH_SEAL_BYTES] },
@@ -485,7 +488,7 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::FormatFloor { version: 2 }, Global),
         (Record::EraseRecorded { at: Version(1), ledger_at: 1, masked_through: 1 }, Global),
         (Record::Punctured { issuer: Uuid::from_u128(3), erase: Version(1) }, Global),
-        (Record::LineageMask { erases: vec![([1; 16], 4)], revocations: vec![([2; 16], 7)] }, Global),
+        (Record::LineageMask { erases: vec![([1; 16], 4)], revocations: vec![([2; 16], 7)], census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }] }, Global),
     ];
     for (record, scope) in cases {
         assert_eq!(record.scope(), scope, "{record:?}");
@@ -506,6 +509,7 @@ fn lineage_mask_roundtrips_under_tag_54_and_rejects_empty_or_short_ids() {
     let record = Record::LineageMask {
         erases: vec![([1; 16], 5), ([2; 16], 9)],
         revocations: vec![([3; 16], 11)],
+        census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }],
     };
     let encoded = record.encode().unwrap();
     let tag = (54u32 << 3) | 2;
@@ -513,8 +517,14 @@ fn lineage_mask_roundtrips_under_tag_54_and_rejects_empty_or_short_ids() {
     assert_eq!(&encoded[RECORD_HEADER.len()..][..key.len()], &key);
     assert_eq!(Record::decode(&encoded).unwrap(), record);
 
-    let empty = Record::LineageMask { erases: Vec::new(), revocations: Vec::new() }.encode().unwrap();
+    let empty = Record::LineageMask { erases: Vec::new(), revocations: Vec::new(), census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }] }.encode().unwrap();
     assert_eq!(Record::decode(&empty).unwrap_err().code, "rtdb.format/invalid-log-envelope");
+
+    let mut without_census = RECORD_HEADER.to_vec();
+    without_census.extend_from_slice(&[key[0], key[1], 22, 0x0a, 20, 0x0a, 16]);
+    without_census.extend_from_slice(&[1; 16]);
+    without_census.extend_from_slice(&[0x10, 5]);
+    assert_eq!(Record::decode(&without_census).unwrap_err().code, "rtdb.format/invalid-log-envelope");
 
     let mut short_id = RECORD_HEADER.to_vec();
     // field 54 (length-delimited), len 4, field 1 (erases) len 2, field 1 (database_id) len 0

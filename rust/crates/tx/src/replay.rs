@@ -903,11 +903,7 @@ impl Committed {
                 self.install_restore_census(version, restored)?;
             }
             Record::CensusRegister { .. } => self.install_edited_census(version)?,
-            Record::LineageMask { erases, revocations } => {
-                let mut head = self.transactions.head().clone();
-                head.meta = Arc::new(head.meta.record_lineage_masks(erases, revocations));
-                self.transactions.rebase(head)?;
-            }
+            Record::LineageMask { erases, revocations, .. } => self.install_masked_census(version, erases, revocations)?,
             _ => {}
         }
         Ok(())
@@ -1066,6 +1062,16 @@ impl Committed {
                 self.prepared_census = Some((version, census));
             }
         }
+        if let Record::LineageMask { census, .. } = &entry.record
+            && self.folds(entry.coordinates.stream) != Folds::Nothing
+        {
+            let version = self.version_of(lsn, entry)?;
+            if !self.rooted(version) {
+                let shard = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };
+                let census = self.transactions.head().load_lineage_mask_census(census, shard).await?;
+                self.prepared_census = Some((version, census));
+            }
+        }
         if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.record) {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
@@ -1136,6 +1142,13 @@ impl Committed {
         let (_, census) = self.prepared_census.take().filter(|(prepared, _)| *prepared == version)
             .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))?;
         self.transactions.rebase(self.transactions.head().clone().with_edited_census(version.0, census))
+    }
+
+    fn install_masked_census(&mut self, version: Version, erases: &[([u8; 16], u64)], revocations: &[([u8; 16], u64)]) -> Result<()> {
+        let (_, census) = self.prepared_census.take().filter(|(prepared, _)| *prepared == version)
+            .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))?;
+        let head = self.transactions.head().clone().with_folded_lineage_mask(erases, revocations, census);
+        self.transactions.rebase(head)
     }
 
     /// Steps the catalog, whose touched tables `make_resident` already loaded.
@@ -1354,12 +1367,8 @@ impl Committed {
             Record::Beacon => {}
             // It folds nothing: its masking class alone is what it carries.
             Record::Punctured { .. } => {}
-            Record::LineageMask { erases, revocations } => {
-                if !self.rooted(frame_version) {
-                    let mut head = self.transactions.head().clone();
-                    head.meta = Arc::new(head.meta.record_lineage_masks(erases, revocations));
-                    self.transactions.rebase(head)?;
-                }
+            Record::LineageMask { erases, revocations, .. } => {
+                if !self.rooted(frame_version) { self.install_masked_census(frame_version, erases, revocations)?; }
             }
             Record::HistoryWindow { micros } => {
                 if !self.rooted(frame_version) {

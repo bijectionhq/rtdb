@@ -124,12 +124,21 @@ impl MultiDatabase {
         };
         let (erases, pending_revocations) = self.unapplied_lineage_masks(&ledgers, &revocations);
         if !erases.is_empty() || !pending_revocations.is_empty() {
-            let record = rtdb_format::log_record::Record::LineageMask { erases, revocations: pending_revocations };
+            use rtdb_format::log_record::{PersistedCensus, Record, shard::ShardId};
+
+            let masks = self.ledger_reads.current();
             if self.sharded.is_some() {
-                self.apply_sharded_lineage_mask(record).await?;
+                self.apply_sharded_lineage_mask(erases, pending_revocations, &masks).await?;
             } else {
                 let writer_epoch = self.authority()?;
-                self.writes().append_control(writer_epoch, record).await?;
+                let time = self.keeper_time().await?.upper;
+                let fold = self.head().census_for_lineage_masks(time, &masks)?;
+                let position = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
+                let digest = self.persist_census_snapshot(writer_epoch, position, &fold).await?;
+                let census = vec![PersistedCensus { shard: ShardId::HOME, digest }];
+                self.writes().append_control(writer_epoch, Record::LineageMask {
+                    erases, revocations: pending_revocations, census,
+                }).await?;
             }
             advanced = true;
         }

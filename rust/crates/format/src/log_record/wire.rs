@@ -102,6 +102,8 @@ struct LineageMask {
     erases: Vec<LineageMaskEntry>,
     #[prost(message, repeated, tag = "2")]
     revocations: Vec<LineageMaskEntry>,
+    #[prost(message, repeated, tag = "3")]
+    census: Vec<PersistedCensus>,
 }
 
 #[derive(Message)]
@@ -122,6 +124,8 @@ struct CensusRegister {
     groups: Vec<CensusGroup>,
     #[prost(message, repeated, tag = "4")]
     census: Vec<PersistedCensus>,
+    #[prost(message, repeated, tag = "5")]
+    counters: Vec<CensusCounter>,
 }
 
 #[derive(Message)]
@@ -138,6 +142,20 @@ struct CensusGroup {
     name: String,
     #[prost(bytes = "vec", tag = "2")]
     prefix: Vec<u8>,
+}
+
+#[derive(Message)]
+struct CensusCounter {
+    #[prost(string, tag = "1")]
+    name: String,
+    #[prost(string, tag = "2")]
+    schema: String,
+    #[prost(string, tag = "3")]
+    table: String,
+    #[prost(bytes = "vec", tag = "4")]
+    key: Vec<u8>,
+    #[prost(string, tag = "5")]
+    field: String,
 }
 
 #[derive(Message)]
@@ -523,6 +541,10 @@ impl TryFrom<&super::Record> for Record {
                     name: group.name.clone(), prefix: group.prefix.clone(),
                 }).collect(),
                 census: encode_census(census)?,
+                counters: declaration.counters().iter().map(|counter| CensusCounter {
+                    name: counter.name.clone(), schema: counter.table.schema.clone(), table: counter.table.table.clone(),
+                    key: counter.key.clone(), field: counter.field.clone(),
+                }).collect(),
             }),
             FlushCut { through_tx, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: through_tx.0, seal: seal.to_vec() }),
             Beacon => Kind::Beacon(self::Beacon {}),
@@ -530,13 +552,14 @@ impl TryFrom<&super::Record> for Record {
                 at: at.0, ledger_at: Some(*ledger_at), masked_through: Some(*masked_through),
             }),
             Punctured { issuer, erase } => Kind::Punctured(self::Punctured { issuer: issuer.as_bytes().to_vec(), erase: erase.0 }),
-            LineageMask { erases, revocations } => Kind::LineageMask(self::LineageMask {
+            LineageMask { erases, revocations, census } => Kind::LineageMask(self::LineageMask {
                 erases: erases.iter().map(|(database_id, position)| LineageMaskEntry {
                     database_id: database_id.to_vec(), position: *position,
                 }).collect(),
                 revocations: revocations.iter().map(|(database_id, position)| LineageMaskEntry {
                     database_id: database_id.to_vec(), position: *position,
                 }).collect(),
+                census: encode_census(census)?,
             }),
             SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
                 tables: tables.iter().map(|table| self::DroppedSketches { oid: table.oid, through: table.through }).collect(),
@@ -642,8 +665,16 @@ impl TryFrom<Record> for super::Record {
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
                 Kind::CensusRegister(register) => Self::CensusRegister {
                     previous: register.previous,
-                    declaration: crate::census::CensusRegister::new(register.version, register.groups.into_iter()
-                        .map(|group| crate::census::CensusGroup { name: group.name, prefix: group.prefix }).collect())?,
+                    declaration: crate::census::CensusRegister::with_counters(
+                        register.version,
+                        register.groups.into_iter().map(|group| crate::census::CensusGroup {
+                            name: group.name, prefix: group.prefix,
+                        }).collect(),
+                        register.counters.into_iter().map(|counter| crate::census::CensusCounter {
+                            name: counter.name, table: rtdb_value::id::TableRef::new(counter.schema, counter.table),
+                            key: counter.key, field: counter.field,
+                        }).collect(),
+                    )?,
                     census: decode_census(register.census)?,
                 },
                 Kind::FlushCut(cut) => Self::FlushCut {
@@ -672,6 +703,7 @@ impl TryFrom<Record> for super::Record {
                     Self::LineageMask {
                         erases: mask.erases.into_iter().map(decode_entry).collect::<Result<_>>()?,
                         revocations: mask.revocations.into_iter().map(decode_entry).collect::<Result<_>>()?,
+                        census: decode_census(mask.census)?,
                     }
                 }
                 Kind::SketchesDropped(dropped) => {
@@ -726,7 +758,7 @@ fn uuid(bytes: &[u8]) -> Result<Uuid> {
 
 fn encode_census(census: &[super::PersistedCensus]) -> Result<Vec<PersistedCensus>> {
     if census.is_empty() {
-        return Err(invalid("A restore or census register record carries its persisted census snapshots"));
+        return Err(invalid("A census-changing record carries its persisted census snapshots"));
     }
     let mut seen = std::collections::BTreeSet::new();
     let mut encoded = Vec::with_capacity(census.len());
@@ -741,7 +773,7 @@ fn encode_census(census: &[super::PersistedCensus]) -> Result<Vec<PersistedCensu
 
 fn decode_census(census: Vec<PersistedCensus>) -> Result<Vec<super::PersistedCensus>> {
     if census.is_empty() {
-        return Err(invalid("A restore or census register record carries its persisted census snapshots"));
+        return Err(invalid("A census-changing record carries its persisted census snapshots"));
     }
     let mut seen = std::collections::BTreeSet::new();
     let mut decoded = Vec::with_capacity(census.len());

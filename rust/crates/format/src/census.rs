@@ -1,8 +1,9 @@
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const MAX_CENSUS_GROUPS: usize = 64;
+pub const MAX_CENSUS_ENTRIES: usize = 64;
+pub const COUNTER_FIELD: &str = "n";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CensusGroup {
@@ -11,10 +12,19 @@ pub struct CensusGroup {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CensusCounter {
+    pub name: String,
+    pub table: TableRef,
+    pub key: Vec<u8>,
+    pub field: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "Declaration")]
 pub struct CensusRegister {
     version: u32,
     groups: Vec<CensusGroup>,
+    counters: Vec<CensusCounter>,
 }
 
 #[derive(Deserialize)]
@@ -22,40 +32,54 @@ pub struct CensusRegister {
 struct Declaration {
     version: u32,
     groups: Vec<CensusGroup>,
+    counters: Vec<CensusCounter>,
 }
 
 impl TryFrom<Declaration> for CensusRegister {
     type Error = Anomaly;
 
     fn try_from(declaration: Declaration) -> Result<Self> {
-        Self::new(declaration.version, declaration.groups)
+        Self::with_counters(declaration.version, declaration.groups, declaration.counters)
     }
 }
 
 impl CensusRegister {
-    pub fn new(version: u32, mut groups: Vec<CensusGroup>) -> Result<Self> {
-        if version == 0 || groups.len() > MAX_CENSUS_GROUPS {
-            return Err(invalid("A census register requires a positive version and at most 64 groups"));
+    pub fn new(version: u32, groups: Vec<CensusGroup>) -> Result<Self> {
+        Self::with_counters(version, groups, Vec::new())
+    }
+
+    pub fn with_counters(version: u32, mut groups: Vec<CensusGroup>, mut counters: Vec<CensusCounter>) -> Result<Self> {
+        if version == 0 || groups.len().saturating_add(counters.len()) > MAX_CENSUS_ENTRIES {
+            return Err(invalid("A census register requires a positive version and at most 64 entries"));
         }
         groups.sort_unstable_by(|a, b| a.name.cmp(&b.name));
-        if groups.first().is_some_and(|group| group.name.is_empty())
-            || groups.windows(2).any(|pair| pair[0].name == pair[1].name)
+        counters.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        let mut names = std::collections::BTreeSet::new();
+        if groups.iter().map(|group| &group.name).chain(counters.iter().map(|counter| &counter.name))
+            .any(|name| name.is_empty() || !names.insert(name))
         {
-            return Err(invalid("Census group names must be nonempty and unique"));
+            return Err(invalid("Census entry names must be nonempty and unique"));
+        }
+        if counters.iter().any(|counter| {
+            counter.field != COUNTER_FIELD || counter.table.schema.is_empty() || counter.table.table.is_empty()
+        }) {
+            return Err(invalid("A census counter must name a table and its BoundedAdd field"));
         }
         let mut prefixes: Vec<&[u8]> = groups.iter().map(|group| group.prefix.as_slice()).collect();
         prefixes.sort_unstable();
         if prefixes.windows(2).any(|pair| pair[1].starts_with(pair[0])) {
             return Err(invalid("Census group prefixes must be disjoint"));
         }
-        Ok(Self { version, groups })
+        Ok(Self { version, groups, counters })
     }
 
-    pub fn ungrouped() -> Self { Self { version: 1, groups: Vec::new() } }
+    pub fn ungrouped() -> Self { Self { version: 1, groups: Vec::new(), counters: Vec::new() } }
 
     pub fn version(&self) -> u32 { self.version }
 
     pub fn groups(&self) -> &[CensusGroup] { &self.groups }
+
+    pub fn counters(&self) -> &[CensusCounter] { &self.counters }
 
     pub fn digest(&self) -> [u8; 32] {
         let mut hash = Sha256::new();
@@ -66,6 +90,18 @@ impl CensusRegister {
             for bytes in [group.name.as_bytes(), group.prefix.as_slice()] {
                 hash.update((bytes.len() as u64).to_be_bytes());
                 hash.update(bytes);
+            }
+        }
+        if !self.counters.is_empty() {
+            hash.update(b"rtdb/census-counters/v1\0");
+            hash.update((self.counters.len() as u64).to_be_bytes());
+            for counter in &self.counters {
+                for bytes in [counter.name.as_bytes(), counter.table.schema.as_bytes(), counter.table.table.as_bytes(),
+                    counter.key.as_slice(), counter.field.as_bytes()]
+                {
+                    hash.update((bytes.len() as u64).to_be_bytes());
+                    hash.update(bytes);
+                }
             }
         }
         hash.finalize().into()
@@ -96,6 +132,24 @@ mod tests {
     }
 
     #[test]
+    fn census_counters_share_the_entry_limit_and_the_digest_binds_their_address() {
+        let counter = CensusCounter {
+            name: "balance".into(), table: TableRef::new("public", "accounts"),
+            key: b"a".to_vec(), field: COUNTER_FIELD.into(),
+        };
+        let groups: Vec<_> = (0..63).map(|id| group(&id.to_string(), &[id])).collect();
+        let register = CensusRegister::with_counters(1, groups.clone(), vec![counter.clone()]).unwrap();
+        let amended = CensusRegister::with_counters(1, groups.clone(), vec![CensusCounter {
+            key: b"b".to_vec(), ..counter.clone()
+        }]).unwrap();
+        assert_ne!(register.digest(), amended.digest());
+        assert_ne!(register.digest(), CensusRegister::new(1, groups.clone()).unwrap().digest());
+        assert!(CensusRegister::with_counters(1, groups, vec![counter.clone(), CensusCounter {
+            name: "other".into(), ..counter
+        }]).is_err());
+    }
+
+    #[test]
     fn census_register_refuses_overlaps_and_duplicate_names_on_admission_and_decode() {
         for groups in [
             vec![group("a", b"x"), group("b", b"xy")],
@@ -105,7 +159,7 @@ mod tests {
             (0..=64).map(|id| group(&id.to_string(), &[id])).collect(),
         ] {
             assert!(CensusRegister::new(1, groups.clone()).is_err());
-            assert!(serde_json::from_value::<CensusRegister>(serde_json::json!({ "version": 1, "groups": groups })).is_err());
+            assert!(serde_json::from_value::<CensusRegister>(serde_json::json!({ "version": 1, "groups": groups, "counters": [] })).is_err());
         }
         assert!(CensusRegister::new(0, Vec::new()).is_err());
         assert!(CensusRegister::new(1, vec![group("all", b"")]).is_ok());

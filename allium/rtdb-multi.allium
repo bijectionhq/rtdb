@@ -1565,7 +1565,9 @@ rule HeadsReadNeverWakes {
     -- It returns the observed register version, recorded cut, restore boundary and a physical byte bound for each admitted database.
     -- An active writer quarantine yields a typed unknown byte bound.
     -- A footprint capability admits RetainedFootprint and LogicalCensus within its pool and delegated coverage.
-    -- Create records a versioned CensusRegister of up to 64 named disjoint key prefixes.
+    -- Create records a versioned CensusRegister with up to 64 named entries total.
+    -- A group names a disjoint key prefix.
+    -- A counter names the BoundedAdd field of one table and byte key and contributes its signed value, or zero when absent.
     -- A database created without a declaration starts at register version 1 with all keys ungrouped.
     -- A fork inherits the register from its parent checkpoint, including when it materializes a filtered birth.
     -- A filtered birth folds its selected live rows into the inherited register's groups and ungrouped remainder as it materializes the child.
@@ -1574,7 +1576,10 @@ rule HeadsReadNeverWakes {
     -- The child catalog shares the parent's table pages and binds the census continuation at its cap.
     -- The writer folds each put, overwrite, delete and erase into the live contribution for its key.
     -- At each transaction cut the writer also consumes the valid-time transitions now due.
-    -- A catalog root binds census totals and a reference to their paged continuation at its cut.
+    -- A catalog root binds census quantities, their first moments and a reference to their paged continuation at its cut.
+    -- A moment adds each change in its quantity multiplied by the batch's recorded time, modulo 2^128.
+    -- Restore applies the change between its previous and restored census using the restore's recorded time.
+    -- A lineage mask binds the paged census snapshot that applies its changes at the mask record's time.
     -- Changing a row's contribution rewrites only the affected continuation pages and their paths to the root.
     -- Compaction preserves the logical totals of the cut.
     -- The materialized rows begin in fresh level-zero files without derived index files.
@@ -1585,7 +1590,8 @@ rule HeadsReadNeverWakes {
     -- EditCensusRegister rebuilds against each owned cut, persists each shard's paged census snapshot before appending, and orders a declaration with a version higher than the active version.
     -- The prior declaration and its totals remain active during the rebuild.
     -- The writer installs the replacement declaration and its totals together.
-    -- Fold metadata retains the history of census registers across edits, rolling back to the cut's register on historical forks and restores.
+    -- Fold metadata retains the history of census registers across edits and restores.
+    -- A historical fork inherits the register at the selected cut.
     -- Adapter ReadPage carries the register_version and canonical CensusRegister::digest of the register in force at the selected database and cut, unchanged across chunks of a streamed read.
     -- Read access to a database's Heads also admits LogicalCensus.
     -- LogicalCensus reads the expected head version's recorded cut for parked and sealing databases, and refuses Gone for a version a resume retired or an ended database (with Moved on a pool-moved source head).
@@ -1595,6 +1601,7 @@ rule HeadsReadNeverWakes {
     -- A census or HeadChanged carries the register version and digest of its observed cut.
     -- Writer quarantine returns the whole-census unknown with the observed head version and cut.
     -- A census reads exact aggregate live key counts and logical key, value and index bytes (ordered Store keys and native ordered and ranked secondary indexes) for every group and its ungrouped remainder.
+    -- The census reply includes each declared counter's signed value.
     -- Each visible contribution carries the event's system time, ordinal, and custody group, so a census excludes rows covered by erases and custody revocations inherited from its lineage.
     -- A parked checkpoint carries Exact writer evidence when its cut has a retained verified batch and frame.
     -- A parked checkpoint with a verified fence certificate can carry FenceBacked evidence of its fenced end.

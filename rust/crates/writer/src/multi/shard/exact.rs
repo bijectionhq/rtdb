@@ -165,10 +165,10 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
             let census = head.load_edited_census(*previous, declaration, census, Some(own)).await?;
             state.rebase(head.clone().with_edited_census(global.version.0, census))
         }
-        Record::LineageMask { erases, revocations } => {
-            let mut head = state.head().clone();
-            head.meta = Arc::new(head.meta.record_lineage_masks(erases, revocations));
-            state.rebase(head)
+        Record::LineageMask { erases, revocations, census } => {
+            let head = state.head();
+            let census = head.load_lineage_mask_census(census, own).await?;
+            state.rebase(head.clone().with_folded_lineage_mask(erases, revocations, census))
         }
         record => fold_table_free_meta(state, record),
     }

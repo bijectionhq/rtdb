@@ -167,6 +167,9 @@ impl BoundHeads {
                             name: name.to_owned(), totals: Some(census_totals(totals)),
                         }).collect(),
                         ungrouped: Some(census_totals(aggregate.ungrouped())),
+                        counters: aggregate.counters().map(|(name, total)| proto::logical_census::Counter {
+                            name: name.to_owned(), value: total.value,
+                        }).collect(),
                     }),
                 };
                 Outcome::Census(proto::LogicalCensus {

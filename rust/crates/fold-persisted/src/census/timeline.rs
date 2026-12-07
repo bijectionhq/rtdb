@@ -6,11 +6,19 @@ use serde::{Deserialize, Serialize};
 use super::RowSize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Contribution {
-    size: RowSize,
-    system_from: Timestamp,
-    ordinal: u64,
-    custody_group: Option<[u8; 16]>,
+pub(super) struct Contribution {
+    pub(super) size: RowSize,
+    pub(super) counter: i64,
+    pub(super) system_from: Timestamp,
+    pub(super) ordinal: u64,
+    pub(super) custody_group: Option<[u8; 16]>,
+}
+
+#[cfg(test)]
+impl Contribution {
+    pub(super) fn measured(size: RowSize) -> Self {
+        Self { size, counter: 0, system_from: Timestamp(0), ordinal: 0, custody_group: None }
+    }
 }
 
 /// One key's contribution as valid time advances with the database's system time.
@@ -27,6 +35,8 @@ impl RowTimeline {
     }
 
     pub fn current(&self) -> Option<RowSize> { self.current.map(|contribution| contribution.size) }
+
+    pub(super) fn contribution(&self) -> Option<Contribution> { self.current }
 
     pub(super) fn covered_by(&self, mark: rtdb_fold_core::erase_mask::EraseMark) -> bool {
         self.current.is_some_and(|contribution| mark.covers(contribution.system_from, contribution.ordinal))
@@ -58,15 +68,13 @@ impl RowTimeline {
 
     /// Applies a put or delete in event order at the transaction's system time.
     pub fn write(&mut self, time: Timestamp, valid: Interval, size: Option<RowSize>) -> Result<()> {
-        self.write_version(time, valid, size, time, 0, None)
+        self.write_version(time, valid, size.map(|size| Contribution { size, counter: 0, system_from: time, ordinal: 0, custody_group: None }))
     }
 
     pub(super) fn write_version(
-        &mut self, time: Timestamp, valid: Interval, size: Option<RowSize>,
-        system_from: Timestamp, ordinal: u64, custody_group: Option<[u8; 16]>,
+        &mut self, time: Timestamp, valid: Interval, size: Option<Contribution>,
     ) -> Result<()> {
         self.advance(time)?;
-        let size = size.map(|size| Contribution { size, system_from, ordinal, custody_group });
         let lower = valid.lower().max(time);
         let upper = valid.upper();
         if lower >= upper { return Ok(()); }
@@ -127,8 +135,16 @@ impl RowTimeline {
     }
 
     pub(super) fn revoke_custody_group(&mut self, group: [u8; 16]) -> bool {
+        self.mask(|contribution| contribution.custody_group == Some(group))
+    }
+
+    pub(super) fn erase_through(&mut self, mark: rtdb_fold_core::erase_mask::EraseMark) -> bool {
+        self.mask(|contribution| mark.covers(contribution.system_from, contribution.ordinal))
+    }
+
+    fn mask(&mut self, covered: impl Fn(Contribution) -> bool) -> bool {
         let mut changed = false;
-        if self.current.is_some_and(|contribution| contribution.custody_group == Some(group)) {
+        if self.current.is_some_and(&covered) {
             self.current = None;
             changed = true;
         }
@@ -136,7 +152,7 @@ impl RowTimeline {
         let mut next = BTreeMap::new();
         for (at, value) in std::mem::take(&mut self.changes) {
             let value = match value {
-                Some(contribution) if contribution.custody_group == Some(group) => {
+                Some(contribution) if covered(contribution) => {
                     changed = true;
                     None
                 }

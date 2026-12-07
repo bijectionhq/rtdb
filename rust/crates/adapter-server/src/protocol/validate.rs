@@ -1037,9 +1037,13 @@ pub(super) fn logical_census_reply(
             if !census.cut.as_ref().is_some_and(valid_read_cut) { return Err(invalid()); }
             match census.contents.as_ref() {
                 Some(Contents::Unknown(reason)) if *reason == i32::from(proto::CensusUnknown::WriterQuarantined) => Ok(()),
-                Some(Contents::Groups(groups)) if groups.ungrouped.is_some() && groups.groups.len() <= 64
+                Some(Contents::Groups(groups)) if groups.ungrouped.is_some()
+                    && groups.groups.len() + groups.counters.len() <= rtdb_format::census::MAX_CENSUS_ENTRIES
                     && groups.groups.iter().all(|group| !group.name.is_empty() && group.totals.is_some())
-                    && groups.groups.windows(2).all(|pair| pair[0].name < pair[1].name) => Ok(()),
+                    && groups.groups.windows(2).all(|pair| pair[0].name < pair[1].name)
+                    && groups.counters.iter().all(|counter| !counter.name.is_empty()
+                        && groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_err())
+                    && groups.counters.windows(2).all(|pair| pair[0].name < pair[1].name) => Ok(()),
                 _ => Err(invalid()),
             }
         }

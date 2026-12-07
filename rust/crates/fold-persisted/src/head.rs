@@ -227,7 +227,7 @@ impl HeadState {
         let cut = self.cut();
         let position = restore.position.min(cut.basis.position());
         if cut.basis.position() == 0 || cut.system_time <= restore.cap {
-            let meta = Arc::new(self.meta.restored_global_replica(position, restore.position, restore.cap));
+            let meta = Arc::new(self.meta.restored_global_replica(position, restore.cap));
             return Ok(Self { meta, ..self.clone() });
         }
         self.restored(RestoreRecord { position, ..restore })
@@ -305,20 +305,51 @@ impl HeadState {
         Ok(census)
     }
 
-    pub async fn census_at_restore(
-        &self, restore: &RestoreRecord, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
-        memory: &Arc<rtdb_budget::memory::MemoryBudget>, shard: Option<rtdb_format::log_record::shard::ShardId>,
+    pub fn census_for_lineage_masks(
+        &self, at: Timestamp, masks: &rtdb_fold_core::erase_mask::LineageErasures,
     ) -> Result<crate::census::CensusFold> {
-        let cut = Cut { basis: Basis::new(self.cut().basis.database_id(), restore.position), system_time: restore.cap };
-        let census = crate::persisted::rebuild_census(self, buffers, memory, cut, self.meta.census_register().clone()).await?;
-        match shard {
-            None => Ok(census),
-            Some(shard) => Ok(self.clone().with_census(census).census_for_shard(shard)?.meta.census_fold().clone()),
+        let mut census = self.meta.census_fold().clone();
+        let catalog = self.snapshot.table_catalog();
+        census.apply_masks(at, self.snapshot.lineage_keys(), catalog.entries().map(|entry| &entry.table), masks)?;
+        Ok(census)
+    }
+
+    pub async fn load_lineage_mask_census(
+        &self, persisted: &[rtdb_format::log_record::PersistedCensus], shard: rtdb_format::log_record::shard::ShardId,
+    ) -> Result<crate::census::CensusFold> {
+        let entry = persisted.iter().find(|entry| entry.shard == shard)
+            .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The lineage mask carries no persisted census for this shard"))?;
+        let census = self.read_census_snapshot(entry.digest).await?;
+        let before = self.meta.census_fold();
+        if census.aggregate().register() != before.aggregate().register() || census.time() != before.time()
+            || census.moment_time() < before.moment_time()
+        {
+            return Err(Anomaly::fault("rtdb.census/snapshot-mismatch", "The lineage mask census disagrees with the cut or register"));
         }
+        Ok(census)
+    }
+
+    pub fn with_folded_lineage_mask(
+        mut self, erases: &[([u8; 16], u64)], revocations: &[([u8; 16], u64)], census: crate::census::CensusFold,
+    ) -> Self {
+        self.meta = Arc::new(self.meta.record_lineage_masks(erases, revocations).with_census_fold(census));
+        self
+    }
+
+    pub async fn census_at_restore(
+        &self, restore: &RestoreRecord, at: Timestamp, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
+        memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<crate::census::CensusFold> {
+        let restored = self.restored(restore.clone())?;
+        let cut = Cut { basis: Basis::new(self.cut().basis.database_id(), restore.position), system_time: restore.cap };
+        let mut census = crate::persisted::rebuild_census(&restored, buffers, memory, cut, self.meta.census_register().clone()).await?;
+        let before = self.meta.census_fold();
+        census.restore_moments(before, at.max(before.moment_time()))?;
+        Ok(census)
     }
 
     pub async fn rebuild_census_register(
-        &self, previous: u32, declaration: rtdb_format::census::CensusRegister,
+        &self, previous: u32, declaration: rtdb_format::census::CensusRegister, at: Timestamp,
         buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
         shard: Option<rtdb_format::log_record::shard::ShardId>,
     ) -> Result<crate::census::CensusFold> {
@@ -327,10 +358,12 @@ impl HeadState {
         }
         let cut = Cut { system_time: self.meta.census_fold().time(), ..self.cut() };
         let census = crate::persisted::rebuild_census(self, buffers, memory, cut, declaration).await?;
-        match shard {
-            None => Ok(census),
-            Some(shard) => Ok(self.clone().with_census(census).census_for_shard(shard)?.meta.census_fold().clone()),
-        }
+        let mut census = match shard {
+            None => census,
+            Some(shard) => self.clone().with_census(census).census_for_shard(shard)?.meta.census_fold().clone(),
+        };
+        census.start_moments(at.max(self.meta.census_fold().moment_time()));
+        Ok(census)
     }
 
     /// This head after a merge's catalog-only `Publish` at `at` (SHARD-v1 §8 step 3): every live file of each table of

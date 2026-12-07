@@ -76,7 +76,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 20;
+const PAGE_FORMAT: u32 = 21;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -1901,6 +1901,11 @@ mod tests {
     }
 
     #[test]
+    fn catalog_root_refuses_the_page_format_without_census_moments() {
+        refuses_retired_page_format(20);
+    }
+
+    #[test]
     fn catalog_root_refuses_the_page_format_before_filtered_birth_census() {
         refuses_retired_page_format(13);
     }
@@ -2092,7 +2097,7 @@ mod tests {
 
         let root_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::database_id(db).0), hex(&keys.name(&digest))))?;
         let mut wrong = raw_store.read_object(&root_key, rtdb_store::ObjectRead::Whole).await?.to_vec();
-        wrong[4] = 1;
+        wrong[4] = 2;
         let wrong_digest = sha256(&wrong);
         let wrong_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::database_id(db).0), hex(&keys.name(&wrong_digest))))?;
         raw_store.put(&wrong_key, Bytes::from(wrong)).await?;

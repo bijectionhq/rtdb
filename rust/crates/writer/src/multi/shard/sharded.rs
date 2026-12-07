@@ -25,11 +25,12 @@ use tokio::sync::{Notify, oneshot};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
+    census::CensusFold,
     meta::{FoldMetaView, PlacedRange, ShardPlacement},
     pages::{BoundedCatalog, ShardRoot, catalog_id},
     table_catalog::{Limits, UnpublishedBudget},
 };
-use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId}};
+use rtdb_format::log_record::{PersistedCensus, Record, shard::{PlaceRange, ShardId}};
 use rtdb_tx::{replay::{Committed, ReplayError}, transact::{Receipt, Transact, TransactState}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{Lsn, Version}};
 
@@ -102,6 +103,25 @@ fn replay_failure(error: ReplayError) -> Anomaly {
 }
 
 impl Sharded {
+    async fn commit_census_snapshots(
+        &mut self, folds: Vec<(ShardId, CensusFold)>, publication: &super::super::flush::Publication,
+        names: &rtdb_keys::lineage::ObjectNameKey, store: &Arc<dyn rtdb_unit_store::ObjectStore>,
+        record: impl FnOnce(Vec<PersistedCensus>) -> Record,
+    ) -> Result<()> {
+        let mut census = Vec::with_capacity(folds.len());
+        let mut keys = Vec::new();
+        for (shard, fold) in folds {
+            let (digest, written) = rtdb_fold_persisted::pages::write_census_snapshot(self.database, &fold, names, &publication.store).await?;
+            keys.extend(written);
+            census.push(PersistedCensus { shard, digest });
+        }
+        publication.keys.publish().await?;
+        let pending = self.home.begin_global(record(census))?;
+        rtdb_unit_store::unrooted::record(store.as_ref(), self.database, pending.version().0, &keys).await?;
+        pending.commit().await?;
+        Ok(())
+    }
+
     /// The shards running here, home included, at rest or as tasks.
     pub fn shards(&self) -> BTreeSet<ShardId> { self.writers.keys().chain(self.lanes.keys()).copied().collect() }
 
@@ -593,40 +613,48 @@ impl MultiDatabase {
         let buffers = Arc::clone(&self.buffers);
         let memory = Arc::clone(&self.options.memory);
         let publication = self.flush_read().publications_under(epoch).publication();
-        let database = self.options.database;
         let names = self.catalogs.lineage_keys.object_names().clone();
         let store = Arc::clone(&self.store);
+        let time = self.keeper_time().await?.upper;
         let sharded = self.sharded_or_refuse()?;
         sharded.rest().await?;
+        let time = sharded.writers.values().fold(time, |time, writer| time.max(writer.head().meta.census_fold().moment_time()));
         let home = sharded.writer(ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         if home.head().meta.census_register() != &declaration {
             let previous = home.head().meta.census_register().version();
             let mut rebuilt = Vec::with_capacity(sharded.writers.len());
             for (&shard, writer) in &sharded.writers {
-                let fold = writer.head().rebuild_census_register(previous, declaration.clone(), &buffers, &memory, Some(shard)).await?;
+                let fold = writer.head().rebuild_census_register(previous, declaration.clone(), time, &buffers, &memory, Some(shard)).await?;
                 rebuilt.push((shard, fold));
             }
-            let mut census = Vec::with_capacity(rebuilt.len());
-            let mut keys = Vec::new();
-            for (shard, fold) in rebuilt {
-                let (digest, written) = rtdb_fold_persisted::pages::write_census_snapshot(database, &fold, &names, &publication.store).await?;
-                keys.extend(written);
-                census.push(rtdb_format::log_record::PersistedCensus { shard, digest });
-            }
-            publication.keys.publish().await?;
-            let pending = sharded.home.begin_global(Record::CensusRegister { previous, declaration, census })?;
-            rtdb_unit_store::unrooted::record(store.as_ref(), database, pending.version().0, &keys).await?;
-            pending.commit().await?;
+            sharded.commit_census_snapshots(rebuilt, &publication, &names, &store, |census| {
+                Record::CensusRegister { previous, declaration, census }
+            }).await?;
         }
         for writer in sharded.writers.values_mut() { writer.catch_up().await?; }
         sharded.flush_all().await?;
         Ok(())
     }
 
-    pub(in crate::multi) async fn apply_sharded_lineage_mask(&mut self, record: Record) -> Result<()> {
+    pub(in crate::multi) async fn apply_sharded_lineage_mask(
+        &mut self, erases: Vec<([u8; 16], u64)>, revocations: Vec<([u8; 16], u64)>,
+        masks: &rtdb_fold_core::erase_mask::LineageErasures,
+    ) -> Result<()> {
+        let epoch = self.authority()?;
+        let publication = self.flush_read().publications_under(epoch).publication();
+        let names = self.catalogs.lineage_keys.object_names().clone();
+        let store = Arc::clone(&self.store);
+        let time = self.keeper_time().await?.upper;
         let sharded = self.sharded_or_refuse()?;
         sharded.rest().await?;
-        sharded.home.begin_global(record)?.commit().await?;
+        let time = sharded.writers.values().fold(time, |time, writer| time.max(writer.head().meta.census_fold().moment_time()));
+        let mut folded = Vec::with_capacity(sharded.writers.len());
+        for (&shard, writer) in &sharded.writers {
+            folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));
+        }
+        sharded.commit_census_snapshots(folded, &publication, &names, &store, |census| {
+            Record::LineageMask { erases, revocations, census }
+        }).await?;
         for writer in sharded.writers.values_mut() { writer.catch_up().await?; }
         sharded.flush_all().await?;
         Ok(())

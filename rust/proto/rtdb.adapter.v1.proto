@@ -1073,6 +1073,11 @@ message LogicalCensus {
   message Groups {
     repeated Group groups = 1;
     CensusTotals ungrouped = 2;
+    repeated Counter counters = 3;
+  }
+  message Counter {
+    string name = 1;
+    sint64 value = 2;
   }
   uint64 head_version = 1;
   Cut cut = 2;
@@ -1750,13 +1755,22 @@ message CreateRequest {
   repeated string grants = 7;
   // Immutable byte key for interval subscriptions. Empty selects the database id.
   bytes feed_key = 8;
-  // The initial prefix groups. Absent selects version 1 with all keys ungrouped.
+  // The initial census declaration. Absent selects version 1 with all keys ungrouped.
   CensusRegister census_register = 9;
 }
 
 message CensusRegister {
   uint32 version = 1;
   repeated CensusGroup groups = 2;
+  repeated CensusCounter counters = 3;
+}
+
+message CensusCounter {
+  string name = 1;
+  Table table = 2;
+  bytes key = 3;
+  // The BoundedAdd field, "n".
+  string field = 4;
 }
 
 message CensusGroup {

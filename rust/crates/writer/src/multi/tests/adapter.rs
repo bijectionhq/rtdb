@@ -83,6 +83,38 @@ async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_pa
 }
 
 #[tokio::test]
+async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
+    use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusRegister};
+
+    let cell = Cell::new();
+    let register = CensusRegister::with_counters(1, Vec::new(), vec![CensusCounter {
+        name: "balance".into(), table: bytes_table(), key: b"account".to_vec(), field: COUNTER_FIELD.into(),
+    }]).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register).unwrap();
+    cell.logs.bear(DATABASE, &birth).await.unwrap();
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut expected = 0i64;
+    let mut moment = 0u128;
+    for (retry, delta) in [(1, -3), (2, 10), (3, -1)] {
+        let add = adapter::BoundedAdd { key: key(b"account"), delta, min: -10, max: 10 };
+        let request = submission(&cell, &writer, retry, vec![], vec![adapter::Op::Add(add)]);
+        let receipt = submit(&mut writer, epoch, request).await;
+        expected += delta;
+        moment = moment.wrapping_add((delta as u128).wrapping_mul(receipt.system_time.0 as u128));
+        let head = writer.head();
+        let (name, counter) = head.meta.census_aggregate().counters().next().unwrap();
+        assert_eq!((name, counter.value, counter.moment.value()), ("balance", expected, moment));
+    }
+    writer.park().await.unwrap();
+    let reader = cell.reader(DATABASE).await;
+    let head = reader.head();
+    let (name, counter) = head.meta.census_aggregate().counters().next().unwrap();
+    assert_eq!((name, counter.value, counter.moment.value()), ("balance", expected, moment));
+}
+
+#[tokio::test]
 async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
     use rtdb_format::census::{CensusGroup, CensusRegister};
 
@@ -106,6 +138,12 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_prefixes() {
     let head_after = writer.head();
     let census = head_after.meta.census_aggregate();
     assert_eq!(census.register(), &edited);
+    let start = head_after.meta.census_fold().moment_time().0 as u128;
+    for (_, group) in census.group_moments().chain(std::iter::once(("", census.ungrouped_moments()))) {
+        for (value, moment) in group.totals.values().into_iter().zip(group.moments) {
+            assert_eq!(moment.value(), u128::from(value).wrapping_mul(start));
+        }
+    }
     assert_eq!(census.groups().collect::<Vec<_>>(), vec![
         ("rows", recount_fork_byte_rows(rows.iter().filter(|(key, _)| key.starts_with(b"d/")))),
     ]);
@@ -167,6 +205,12 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(cold_head.meta.fork_depth(), 0);
     assert_eq!(cold_head.meta.fork_edge(), None);
     let census = cold_head.meta.filtered_birth_census().unwrap();
+    let time = census.time.0 as u128;
+    for (_, group) in census.aggregate.group_moments().chain(std::iter::once(("", census.aggregate.ungrouped_moments()))) {
+        for (value, moment) in group.totals.values().into_iter().zip(group.moments) {
+            assert_eq!(moment.value(), u128::from(value).wrapping_mul(time));
+        }
+    }
     assert_eq!((census.position, census.time), (cut.basis.position(), cut.system_time));
     let recount = |prefix: &[u8]| recount_fork_byte_rows(rows.iter().filter(|(key, _)| key.starts_with(prefix)));
     assert_eq!(census.aggregate.groups().collect::<Vec<_>>(), vec![

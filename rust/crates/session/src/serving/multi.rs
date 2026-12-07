@@ -3676,7 +3676,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn adapter_read_restores_census_register_identity_from_the_restored_source() {
+    async fn adapter_read_preserves_census_register_identity_across_restores() {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
         use rtdb_format::census::{CensusGroup, CensusRegister};
 
@@ -3704,14 +3704,12 @@ mod tests {
         let reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
 
-        // Awake restore back to cut2 rolls the active register back from R3 to R2 while preserving R1 at cut1.
         writer.forks().restore_to(cut2.system_time, None).await.unwrap();
         let (head_after_first, _) = reader.adapter_read(vec![], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
-        assert_eq!((head_after_first.register.version(), head_after_first.register.digest()), (r2.version(), r2.digest()));
+        assert_eq!((head_after_first.register.version(), head_after_first.register.digest()), (r3.version(), r3.digest()));
         let (at_cut1, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert_eq!((at_cut1.register.version(), at_cut1.register.digest()), (r1.version(), r1.digest()));
 
-        // Cold restore back to cut1 rolls the active register back to R1 at both head and restore marker.
         let parked = writer.seat_lifecycle().park_cold().await.unwrap();
         let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
@@ -3721,7 +3719,8 @@ mod tests {
         let cold_reader = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
         for at in [None, Some(marker), Some(cut1.basis.position())] {
             let (read, _) = cold_reader.adapter_read(vec![], at, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
-            assert_eq!((read.register.version(), read.register.digest()), (r1.version(), r1.digest()));
+            let expected = if at == Some(cut1.basis.position()) { &r1 } else { &r3 };
+            assert_eq!((read.register.version(), read.register.digest()), (expected.version(), expected.digest()));
         }
     }
 

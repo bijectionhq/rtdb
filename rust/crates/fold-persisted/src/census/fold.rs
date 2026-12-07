@@ -3,19 +3,21 @@ use rtdb_format::{census::CensusRegister, data::{StoredEvent, StoredOperation}};
 use rtdb_value::{error::Result, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{Aggregate, RowSize, RowTimeline, register_mismatch};
+use super::{Aggregate, Contribution, RowSize, RowTimeline, register_mismatch};
 
 pub(crate) type RowId = (Iid, Iid);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Row {
     bucket: usize,
+    counter_slots: Vec<u8>,
     timeline: RowTimeline,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CensusFold {
     time: Timestamp,
+    moment_time: Timestamp,
     aggregate: Aggregate,
     rows: OrdMap<RowId, Row>,
     due: OrdSet<(Timestamp, RowId)>,
@@ -24,25 +26,27 @@ pub struct CensusFold {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct CensusSummary {
     time: Timestamp,
+    moment_time: Timestamp,
     aggregate: Aggregate,
 }
 
 impl From<CensusSummary> for CensusFold {
     fn from(summary: CensusSummary) -> Self {
-        Self { time: summary.time, aggregate: summary.aggregate, rows: OrdMap::new(), due: OrdSet::new() }
+        Self { time: summary.time, moment_time: summary.moment_time, aggregate: summary.aggregate, rows: OrdMap::new(), due: OrdSet::new() }
     }
 }
 
 impl CensusFold {
     pub fn empty(register: CensusRegister) -> Self {
-        Self { time: Timestamp::MIN, aggregate: Aggregate::empty(register), rows: OrdMap::new(), due: OrdSet::new() }
+        Self { time: Timestamp::MIN, moment_time: Timestamp::MIN, aggregate: Aggregate::empty(register), rows: OrdMap::new(), due: OrdSet::new() }
     }
 
     pub fn aggregate(&self) -> &Aggregate { &self.aggregate }
     pub fn time(&self) -> Timestamp { self.time }
+    pub fn moment_time(&self) -> Timestamp { self.moment_time }
 
     pub(crate) fn summary(&self) -> CensusSummary {
-        CensusSummary { time: self.time, aggregate: self.aggregate.clone() }
+        CensusSummary { time: self.time, moment_time: self.moment_time, aggregate: self.aggregate.clone() }
     }
 
     pub(crate) fn rows(&self) -> &OrdMap<RowId, Row> { &self.rows }
@@ -51,14 +55,16 @@ impl CensusFold {
         let mut totals = Aggregate::empty(self.aggregate.register().clone());
         let mut due = OrdSet::new();
         for (&id, row) in &rows {
-            let current = row.timeline.current();
-            totals.replace_in(row.bucket, None, current)?;
+            if row.counter_slots.windows(2).any(|pair| pair[0] >= pair[1]) {
+                return Err(register_mismatch());
+            }
+            totals.replace_in(row.bucket, &row.counter_slots, None, row.timeline.contribution(), Timestamp(0))?;
             if let Some(time) = row.timeline.next_change() {
                 if time <= self.time { return Err(register_mismatch()); }
                 due.insert((time, id));
             }
         }
-        if totals != self.aggregate { return Err(register_mismatch()); }
+        if !totals.same_values(&self.aggregate) { return Err(register_mismatch()); }
         self.rows = rows;
         self.due = due;
         Ok(())
@@ -68,12 +74,29 @@ impl CensusFold {
         &mut self, table: &TableRef, definition: Option<&crate::meta::BranchTable>, table_id: Iid, at: Timestamp, event: StoredEvent,
     ) -> Result<()> {
         let id = (table_id, event.iid);
-        let written = (event.system_from, event.header().ordinal());
+        self.advance(at)?;
+        let system_from = event.system_from;
+        let ordinal = event.header().ordinal();
         let custody_group = rtdb_format::custody_group(&event);
         match event.operation {
             StoredOperation::Put(cells) => {
+                use rtdb_value::value::Value;
+
+                let counter_slots: Vec<u8> = match cells.get("_id") {
+                    Some(Value::Binary(key) | Value::FixedSizeBinary(key)) => {
+                        self.aggregate.register().counters().iter().enumerate()
+                            .filter(|(_, counter)| counter.table == *table && counter.key == *key)
+                            .map(|(index, _)| index as u8).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                let counter = match cells.get(rtdb_format::census::COUNTER_FIELD) {
+                    Some(Value::I64(value)) if !counter_slots.is_empty() => *value,
+                    _ => 0,
+                };
                 let (key, size) = super::measure(table, definition, cells)?;
-                self.put_version(id, &key, at, event.valid_time, size, written, custody_group)
+                let contribution = Contribution { size, counter, system_from, ordinal, custody_group };
+                self.put_version(id, &key, counter_slots, event.valid_time, contribution)
             }
             StoredOperation::Delete => self.delete(id, at, event.valid_time),
             StoredOperation::Erase => self.erase(id),
@@ -82,55 +105,61 @@ impl CensusFold {
     }
 
     pub fn update_index_bytes(&mut self, id: RowId, at: Timestamp, segments: &[(Interval, u64)]) -> Result<()> {
+        self.advance(at)?;
         let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
         let mut next = old.clone();
         next.timeline.reindex(at, segments)?;
-        self.replace(id, Some(&old), next)
+        self.replace(id, Some(&old), next, self.moment_time)
     }
 
     pub fn advance(&mut self, at: Timestamp) -> Result<()> {
         if at < self.time {
             return Err(rtdb_value::error::Anomaly::fault("rtdb.census/cut-regressed", "The census fold lies above the requested cut"));
         }
+        let moment_time = self.moment_time.max(at);
         loop {
             let first = self.due.iter().next().copied();
             let Some((_, id)) = first.filter(|&(time, _)| time <= at) else { break; };
             let row = self.rows.get(&id).cloned().ok_or_else(register_mismatch)?;
             let mut next = row.clone();
             next.timeline.advance(at)?;
-            self.replace(id, Some(&row), next)?;
+            self.replace(id, Some(&row), next, moment_time)?;
         }
         self.time = at;
+        self.moment_time = moment_time;
         Ok(())
     }
 
     pub fn put(&mut self, id: RowId, key: &[u8], at: Timestamp, valid: Interval, size: RowSize) -> Result<()> {
-        self.put_version(id, key, at, valid, size, (at, 0), None)
+        self.advance(at)?;
+        let contribution = Contribution { size, counter: 0, system_from: at, ordinal: 0, custody_group: None };
+        self.put_version(id, key, Vec::new(), valid, contribution)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn put_version(
-        &mut self, id: RowId, key: &[u8], at: Timestamp, valid: Interval, size: RowSize,
-        written: (Timestamp, u64), custody_group: Option<[u8; 16]>,
+        &mut self, id: RowId, key: &[u8], counter_slots: Vec<u8>, valid: Interval, contribution: Contribution,
     ) -> Result<()> {
         let old = self.rows.get(&id).cloned();
         let bucket = self.aggregate.bucket(key);
-        let mut next = old.clone().unwrap_or_else(|| Row { bucket, timeline: RowTimeline::empty(at) });
-        if next.bucket != bucket { return Err(register_mismatch()); }
-        next.timeline.write_version(at, valid, Some(size), written.0, written.1, custody_group)?;
-        self.replace(id, old.as_ref(), next)
+        let mut next = old.clone().unwrap_or_else(|| Row {
+            bucket, counter_slots: counter_slots.clone(), timeline: RowTimeline::empty(self.time),
+        });
+        if next.bucket != bucket || next.counter_slots != counter_slots { return Err(register_mismatch()); }
+        next.timeline.write_version(self.time, valid, Some(contribution))?;
+        self.replace(id, old.as_ref(), next, self.moment_time)
     }
 
     pub fn delete(&mut self, id: RowId, at: Timestamp, valid: Interval) -> Result<()> {
+        self.advance(at)?;
         let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
         let mut next = old.clone();
         next.timeline.write(at, valid, None)?;
-        self.replace(id, Some(&old), next)
+        self.replace(id, Some(&old), next, self.moment_time)
     }
 
     pub fn erase(&mut self, id: RowId) -> Result<()> {
         let Some(row) = self.rows.get(&id) else { return Ok(()); };
-        self.aggregate.replace_in(row.bucket, row.timeline.current(), None)?;
+        self.aggregate.replace_in(row.bucket, &row.counter_slots, row.timeline.contribution(), None, self.moment_time)?;
         if let Some(time) = row.timeline.next_change() { self.due.remove(&(time, id)); }
         self.rows.remove(&id);
         Ok(())
@@ -142,8 +171,31 @@ impl CensusFold {
             let Some(old) = self.rows.get(&id).cloned() else { continue; };
             let mut next = old.clone();
             if next.timeline.revoke_custody_group(group) {
-                self.replace(id, Some(&old), next)?;
+                self.replace(id, Some(&old), next, self.moment_time)?;
             }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn apply_masks<'a>(
+        &mut self, at: Timestamp, keys: &rtdb_keys::lineage::LineageKeys, tables: impl Iterator<Item = &'a TableRef>,
+        erasures: &rtdb_fold_core::erase_mask::LineageErasures,
+    ) -> Result<()> {
+        self.moment_time = self.moment_time.max(at);
+        for table in tables {
+            let Some(erased) = erasures.table(table) else { continue; };
+            let table_id = super::table_id(keys, table);
+            for (iid, mark) in erased.marks() {
+                let id = (table_id, iid);
+                let Some(old) = self.rows.get(&id).cloned() else { continue; };
+                let mut next = old.clone();
+                if next.timeline.erase_through(mark) {
+                    self.replace(id, Some(&old), next, self.moment_time)?;
+                }
+            }
+        }
+        for &group in erasures.revoked_groups() {
+            self.revoke_custody_group(group)?;
         }
         Ok(())
     }
@@ -164,14 +216,14 @@ impl CensusFold {
                     && row.timeline.covered_by(mark)
                     && (revoked_groups.is_empty() || excluded.insert(id))
                 {
-                    totals.replace_in(row.bucket, row.timeline.current(), None)?;
+                    totals.replace_in(row.bucket, &row.counter_slots, row.timeline.contribution(), None, self.moment_time)?;
                 }
             }
         }
         if !revoked_groups.is_empty() {
             for (&id, row) in &self.rows {
                 if row.timeline.in_revoked_group(revoked_groups) && excluded.insert(id) {
-                    totals.replace_in(row.bucket, row.timeline.current(), None)?;
+                    totals.replace_in(row.bucket, &row.counter_slots, row.timeline.contribution(), None, self.moment_time)?;
                 }
             }
         }
@@ -203,14 +255,30 @@ impl CensusFold {
             if row.timeline.next_change().is_some_and(|change| change <= at) {
                 row.timeline.advance(at)?;
             }
-            self.replace(id, before.as_ref(), row)?;
+            self.replace(id, before.as_ref(), row, at)?;
         }
         Ok(())
     }
 
-    fn replace(&mut self, id: RowId, before: Option<&Row>, after: Row) -> Result<()> {
-        let current = after.timeline.current();
-        self.aggregate.replace_in(after.bucket, before.and_then(|row| row.timeline.current()), current)?;
+    pub fn start_moments(&mut self, at: Timestamp) {
+        self.aggregate.reset_moments(at);
+        self.moment_time = at;
+    }
+
+    pub fn restore_moments(&mut self, before: &Self, at: Timestamp) -> Result<()> {
+        if self.aggregate.register() != before.aggregate.register() || at < before.moment_time {
+            return Err(register_mismatch());
+        }
+        self.moment_time = at;
+        let mut aggregate = before.aggregate.clone();
+        aggregate.transition_to(&self.aggregate, at);
+        self.aggregate = aggregate;
+        Ok(())
+    }
+
+    fn replace(&mut self, id: RowId, before: Option<&Row>, after: Row, at: Timestamp) -> Result<()> {
+        let current = after.timeline.contribution();
+        self.aggregate.replace_in(after.bucket, &after.counter_slots, before.and_then(|row| row.timeline.contribution()), current, at)?;
         if let Some(time) = before.and_then(|row| row.timeline.next_change()) { self.due.remove(&(time, id)); }
         if let Some(time) = after.timeline.next_change() {
             self.due.insert((time, id));

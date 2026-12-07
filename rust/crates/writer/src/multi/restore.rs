@@ -91,8 +91,8 @@ impl Forks<'_> {
                 kept: kept.as_ref().map(|kept| rtdb_fold_persisted::meta::KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
                 scope_change: None,
             };
-            let restored = point.head.restored(restore.clone())?;
-            let census = restored.census_at_restore(&restore, &self.database.buffers, &self.database.options.memory, None).await?;
+            let time = self.database.keeper_time().await?.upper;
+            let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let record = Record::Restored {
                 cap: point.cap.0, position: rtdb_value::position::Version(position), at: rtdb_value::position::Lsn(point.at), root: point.root, kept: kept.clone(), scope_change: None,
@@ -267,8 +267,10 @@ impl Forks<'_> {
                     position: to.position, cap: cap_time, at: version.0, through: parked.root_publish.through.0, root: parked.root_publish.root,
                     kept: None, scope_change: Some(record_scope.clone()),
                 };
-                let restored = self.database.state().transactions.head().restored(restore.clone())?;
-                let census = restored.census_at_restore(&restore, &self.database.buffers, &self.database.options.memory, None).await?;
+                let time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(log)).await?.upper;
+                let census = self.database.state().transactions.head().census_at_restore(
+                    &restore, time, &self.database.buffers, &self.database.options.memory,
+                ).await?;
                 let epoch = WriterEpoch { epoch: Epoch(scope.successor_epoch) };
                 let digest = self.database.persist_census_snapshot(epoch, at.0, &census).await?;
                 let mut entry = Entry {

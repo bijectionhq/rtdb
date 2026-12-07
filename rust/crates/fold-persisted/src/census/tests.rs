@@ -114,6 +114,58 @@ fn merged_census_shards_match_a_recount_of_the_disjoint_union() -> Result<()> {
 }
 
 #[test]
+fn census_moment_matches_the_brute_force_integral_across_restore_and_erase() -> Result<()> {
+    let a = (Iid::MIN, Iid([1; 16]));
+    let b = (Iid::MIN, Iid([2; 16]));
+    let first = row(b"d/a", b"first", 3);
+    let second = row(b"d/a", b"second", 7);
+    let other = row(b"other", b"ungrouped", 0);
+    let mut census = CensusFold::empty(register(1));
+    census.put(a, b"d/a", Timestamp(3), Interval::ALL, first)?;
+    let mut restored = census.clone();
+    census.put(a, b"d/a", Timestamp(7), Interval::ALL, second)?;
+    census.put(b, b"other", Timestamp(11), Interval::ALL, other)?;
+    restored.restore_moments(&census, Timestamp(15))?;
+    restored.advance(Timestamp(21))?;
+    restored.erase(a)?;
+
+    let brute = |segments: &[(u128, RowSize)]| {
+        let mut area = [0; 4];
+        for &(duration, size) in segments {
+            for (area, value) in area.iter_mut().zip(Totals::from(size).values()) {
+                *area += duration * u128::from(value);
+            }
+        }
+        area
+    };
+    let integral = |group: GroupTotals| -> [u128; 4] {
+        let values = group.totals.values();
+        std::array::from_fn(|index| (u128::from(values[index]) * 25).wrapping_sub(group.moments[index].value()))
+    };
+    let data = restored.aggregate().group_moments().next().unwrap().1;
+    assert_eq!(integral(data), brute(&[(4, first), (8, second), (6, first)]));
+    assert_eq!(integral(restored.aggregate().ungrouped_moments()), brute(&[(4, other)]));
+    Ok(())
+}
+
+#[test]
+fn census_moment_merge_adds_the_integrals_at_a_common_cut() -> Result<()> {
+    let mut merged = Aggregate::empty(register(1));
+    for (iid, from, until) in [(1, 5, 11), (2, 8, 15)] {
+        let mut fold = CensusFold::empty(register(1));
+        let id = (Iid::MIN, Iid([iid; 16]));
+        fold.put(id, b"outside", Timestamp(from), Interval::ALL, row(b"outside", b"value", 1))?;
+        fold.advance(Timestamp(until))?;
+        fold.erase(id)?;
+        merged.merge(fold.aggregate())?;
+    }
+    let quantity = merged.ungrouped_moments();
+    assert_eq!(quantity.totals, Totals::default());
+    assert_eq!(0u128.wrapping_sub(quantity.moments[0].value()), 13);
+    Ok(())
+}
+
+#[test]
 fn a_census_counter_refuses_overflow_and_underflow_without_changing_the_totals() -> Result<()> {
     let mut aggregate = Aggregate::empty(register(1));
     let large = RowSize { key_bytes: u64::MAX, value_bytes: 0, index_bytes: 0 };

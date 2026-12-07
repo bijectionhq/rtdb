@@ -373,7 +373,8 @@ impl MultiDatabase {
         let head = self.head();
         if head.meta.census_register() == &declaration { return Ok(()); }
         let previous = head.meta.census_register().version();
-        let census = head.rebuild_census_register(previous, declaration.clone(), &self.buffers, &self.options.memory, None).await?;
+        let time = self.keeper_time().await?.upper;
+        let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory, None).await?;
         let at = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
         let digest = self.persist_census_snapshot(epoch, at, &census).await?;
         let census = vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest }];

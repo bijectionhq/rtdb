@@ -6,7 +6,7 @@
 //! record carries its submit frame, which a follower checks the record against instead of resolving it again.
 
 use rtdb_fold_persisted::meta::FoldMetaView;
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::{census::COUNTER_FIELD, data::{StoredEvent, StoredOperation}};
 use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::position::Pos};
 
 use super::candidate::Candidate;
@@ -17,7 +17,7 @@ use super::state::{View, current_generation};
 use super::*;
 use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, granted_time, resolve, resolve_at};
 use super::pipeline::GrantedTime;
-use crate::adapter_request::{self as adapter, ByteRange, COUNTER_CELL, Change, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, Touch, VALUE_CELL};
+use crate::adapter_request::{self as adapter, ByteRange, Change, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, Touch, VALUE_CELL};
 
 pub(super) const ADAPTER_SHAPE: &str = "rtdb.adapter/submit-shape";
 pub const ADAPTER_CLOCK_REFUSED: &str = "rtdb.adapter/clock-refused";
@@ -171,7 +171,7 @@ fn value(view: &View<'_>, key: &adapter::Key) -> Result<Option<adapter::Value>> 
     let Some(cells) = visible(&history, view.cut.system_time).and_then(|version: &Version| version.cells.as_ref()) else {
         return Ok(None);
     };
-    match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
+    match (cells.get(VALUE_CELL), cells.get(COUNTER_FIELD)) {
         (Some(Value::Binary(bytes)), None) => Ok(Some(adapter::Value::Bytes(bytes.clone().into()))),
         (None, Some(Value::I64(counter))) => Ok(Some(adapter::Value::Counter(*counter))),
         _ => Err(Anomaly::incorrect("rtdb.adapter/not-a-byte-table", format!("The table {} holds a row that is not an adapter row", key.table))),
@@ -334,7 +334,7 @@ pub(super) fn lower(writes: &[adapter::Write]) -> Vec<Op> {
         let id = entity_id(&write.key.bytes);
         let cell = match &write.value {
             Some(adapter::Value::Bytes(bytes)) => (VALUE_CELL, Value::Binary(bytes.to_vec())),
-            Some(adapter::Value::Counter(counter)) => (COUNTER_CELL, Value::I64(*counter)),
+            Some(adapter::Value::Counter(counter)) => (COUNTER_FIELD, Value::I64(*counter)),
             None => return Op::Delete { table, ids: vec![id], valid: None },
         };
         let row = Row {
@@ -527,7 +527,7 @@ mod tests {
         ]);
         let [Op::Put { rows, .. }, Op::Delete { ids, .. }] = ops.as_slice() else { panic!("one put and one delete: {ops:?}") };
         assert_eq!(rows[0].id, EntityId::Binary(b"b".to_vec()));
-        assert!(matches!(rows[0].cells.get(COUNTER_CELL), Some(Cell::Value(Value::I64(4)))));
+        assert!(matches!(rows[0].cells.get(COUNTER_FIELD), Some(Cell::Value(Value::I64(4)))));
         assert_eq!(ids, &[EntityId::Binary(b"a".to_vec())]);
     }
 

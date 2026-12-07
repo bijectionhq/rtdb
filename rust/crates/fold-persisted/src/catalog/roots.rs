@@ -194,9 +194,11 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Ca
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(parent), through: Pos(pin.at) }, evidence: pin.root };
-    let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
+    let mut meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
+    let birth_time = meta.census_fold().time();
+    meta.census_fold_mut().start_moments(birth_time);
     let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
         catalogs.lineage_keys.clone())?;
     Ok(catalogs.following(head))

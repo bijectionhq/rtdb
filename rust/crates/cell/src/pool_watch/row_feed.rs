@@ -10,7 +10,8 @@ use rtdb_fold_core::erase_mask::LineageErasures;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_log::{feed_key::{FeedInterval, prefix_upper_bound}, log_error};
 use rtdb_store::directory::{Cell, Db, Pool};
-use rtdb_tx::adapter_request::{COUNTER_CELL, VALUE_CELL};
+use rtdb_format::census::COUNTER_FIELD;
+use rtdb_tx::adapter_request::VALUE_CELL;
 use rtdb_value::{
     error::Result,
     id::TableRef,
@@ -256,7 +257,7 @@ pub(crate) async fn row_is_visible(
 }
 
 fn row_op_of_cells(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<RowOp> {
-    match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
+    match (cells.get(VALUE_CELL), cells.get(COUNTER_FIELD)) {
         (_, Some(Value::I64(counter))) => Some(RowOp::Counter(*counter)),
         (Some(Value::Binary(bytes)), _) => Some(RowOp::Put(bytes.clone())),
         _ => None,

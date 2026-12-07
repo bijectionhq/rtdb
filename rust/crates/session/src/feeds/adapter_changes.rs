@@ -18,7 +18,8 @@ use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::retained_batches::FeedHistory;
 use rtdb_cell::database_handle::ordered_reads::{RangeErasures, SeenRangeErase};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_tx::adapter_request::{COUNTER_CELL, VALUE_CELL};
+use rtdb_format::census::COUNTER_FIELD;
+use rtdb_tx::adapter_request::VALUE_CELL;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
     rtdb_budget::kernel::LabelScope,
@@ -163,7 +164,7 @@ pub async fn read_adapter_changes_from_floor(
                 };
                 let (stamped, change) = match &event.operation {
                     StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted if hidden(event) => continue,
-                    StoredOperation::Put(cells) => (written(cells), match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
+                    StoredOperation::Put(cells) => (written(cells), match (cells.get(VALUE_CELL), cells.get(COUNTER_FIELD)) {
                         (_, Some(Value::I64(counter))) => AdapterChange::Counter(*counter),
                         (Some(Value::Binary(bytes)), _) => AdapterChange::Put(bytes.clone()),
                         _ => continue,
@@ -219,7 +220,7 @@ pub async fn read_adapter_changes_from_floor(
                 let Some(event) = events.iter().find(|event| event.system_from <= t_e) else { continue };
                 if erasures.hides(event) { continue; }
                 let StoredOperation::Put(cells) = &event.operation else { continue };
-                let change = match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
+                let change = match (cells.get(VALUE_CELL), cells.get(COUNTER_FIELD)) {
                     (_, Some(Value::I64(counter))) => AdapterChange::Counter(*counter),
                     (Some(Value::Binary(bytes)), _) => AdapterChange::Put(bytes.clone()),
                     _ => continue,

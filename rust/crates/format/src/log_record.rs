@@ -177,6 +177,7 @@ pub enum Record {
     LineageMask {
         erases: Vec<([u8; 16], u64)>,
         revocations: Vec<([u8; 16], u64)>,
+        census: Vec<PersistedCensus>,
     },
     /// From here on, compaction keeps the versions superseded within the last `micros` of system time in the current
     /// files.

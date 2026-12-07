@@ -255,6 +255,7 @@ async fn create_records_the_census_register_in_the_birth_root_and_binds_it_to_th
 
     let (api, _, storage) = local_with_storage(&registers());
     let groups = proto::CensusRegister {
+        counters: Vec::new(),
         version: 3,
         groups: vec![proto::CensusGroup { name: "rows".into(), prefix: Bytes::from_static(b"\x01") }],
     };

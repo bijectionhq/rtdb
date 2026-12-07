@@ -17,7 +17,8 @@ use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek, adap
 use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
 use rtdb_tx::adapter_request::Value as AdapterValue;
-use rtdb_tx::adapter_request::{COUNTER_CELL, VALUE_CELL};
+use rtdb_format::census::COUNTER_FIELD;
+use rtdb_tx::adapter_request::VALUE_CELL;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, value::Value, position::WireBasis as Basis};
 
 /// One requested page of a byte table's range `[start, end)`, unbounded above without an end: ascending, or descending
@@ -174,7 +175,7 @@ pub(super) fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Optio
 }
 
 fn value(table: &TableRef, cells: &rtdb_value::ordered::StructFields<Value>) -> Result<AdapterValue> {
-    match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
+    match (cells.get(VALUE_CELL), cells.get(COUNTER_FIELD)) {
         (Some(Value::Binary(bytes)), None) => Ok(AdapterValue::Bytes(bytes.clone().into())),
         (None, Some(Value::I64(counter))) => Ok(AdapterValue::Counter(*counter)),
         _ => Err(not_a_byte_table(table)),

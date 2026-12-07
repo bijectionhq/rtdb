@@ -871,10 +871,10 @@ impl ShardWriter {
                 let census = durable.head().load_edited_census(*previous, declaration, census, Some(self.shard)).await?;
                 self.rebase(durable.head().clone().with_edited_census(global.version.0, census))?;
             }
-            Record::LineageMask { erases, revocations } => {
-                let mut head = self.pipeline.durable().head().clone();
-                head.meta = Arc::new(head.meta.record_lineage_masks(erases, revocations));
-                self.rebase(head)?;
+            Record::LineageMask { erases, revocations, census } => {
+                let head = self.pipeline.durable().head();
+                let census = head.load_lineage_mask_census(census, self.shard).await?;
+                self.rebase(head.clone().with_folded_lineage_mask(erases, revocations, census))?;
             }
             Record::Tx { payload, .. } => {
                 if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {

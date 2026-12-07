@@ -48,6 +48,7 @@ impl MaterializedCensus {
 
     pub(super) fn finish(mut self) -> Result<(CensusFold, FilteredBirthCensus)> {
         self.fold.advance(self.cut.system_time)?;
+        self.fold.start_moments(self.cut.system_time);
         let birth = FilteredBirthCensus {
             position: self.cut.basis.position(), time: self.cut.system_time, aggregate: self.fold.aggregate().clone(),
         };
