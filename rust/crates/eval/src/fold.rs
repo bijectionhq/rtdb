@@ -15,7 +15,7 @@ use rtdb_lang::{EvalContext, FunctionCatalog, Selected, Volatility};
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp, parameters::BoundParameters};
 use rtdb_value::{error::Result, value::Value};
 
-use crate::program::{Program, binary_op_to_scalar, resolve_plan_function};
+use crate::program::{Program, binary_op_to_scalar};
 use crate::run::ProgramRun;
 
 /// Folds unconditional `Immutable` subexpressions whose operands are all literals.
@@ -83,30 +83,25 @@ fn fold_node(
             Ok(Expr::Binary { op: *op, left: Box::new(left), right: Box::new(right) })
         }
 
-        Expr::Call { name, args, return_type } => {
+        Expr::Call { dispatch, args, return_type } => {
             let folded_args = args
                 .iter()
                 .map(|arg| fold_node(arg, catalog, ctx, unconditional))
                 .collect::<Result<Vec<_>>>()?;
             if unconditional
                 && folded_args.iter().all(|a| matches!(a, Expr::Literal(_)))
-                && let Some(scalar_id) = resolve_plan_function(name, catalog)
+                && dispatch.volatility() == Volatility::Immutable
             {
-                let arg_types: Vec<_> = folded_args.iter().map(Expr::data_type).collect();
-                if let Ok(Selected::Compute { dispatch, .. }) = catalog.select_scalar(scalar_id, &arg_types)
-                    && dispatch.volatility() == Volatility::Immutable
-                {
-                    let rebuilt = Expr::Call {
-                        name: name.clone(),
-                        args: folded_args,
-                        return_type: return_type.clone(),
-                    };
-                    let val = eval_closed_literal(&rebuilt, catalog, ctx)?;
-                    return Ok(Expr::Literal(val));
-                }
+                let rebuilt = Expr::Call {
+                    dispatch: dispatch.clone(),
+                    args: folded_args,
+                    return_type: return_type.clone(),
+                };
+                let val = eval_closed_literal(&rebuilt, catalog, ctx)?;
+                return Ok(Expr::Literal(val));
             }
             Ok(Expr::Call {
-                name: name.clone(),
+                dispatch: dispatch.clone(),
                 args: folded_args,
                 return_type: return_type.clone(),
             })

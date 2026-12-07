@@ -806,10 +806,7 @@ async fn computed_unnest_preserves_arrow_list_order_and_outer_ordinals() {
         Value::list(vec![Value::F32(5.0)]),
     ]);
     let xs = &input.schema().fields()[0];
-    let expr = Expr::Call {
-        name: "trim_array".into(), args: vec![xs.expression(), Expr::Literal(Value::I64(1))],
-        return_type: xs.data_type.clone(),
-    };
+    let expr = Expr::call(rtdb_plan::ScalarId::TrimArray, vec![xs.expression(), Expr::Literal(Value::I64(1))]).unwrap();
     let element = field(1, "embedding_component", scalar(ScalarType::F32).maybe());
     let ordinal = field(2, "n", scalar(ScalarType::I32).maybe());
     let schema = input.schema().concat(&Schema::new(vec![element.clone(), ordinal.clone()]).unwrap()).unwrap();

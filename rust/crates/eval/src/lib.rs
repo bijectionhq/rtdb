@@ -179,11 +179,7 @@ mod tests {
         let ctx = test_ctx(&effects, &budget, &scope, &path);
 
         let schema = Schema::new(vec![int_field(0, "x")]).unwrap();
-        let expr = Expr::Call {
-            name: "random".into(),
-            args: vec![],
-            return_type: LogicalType::Scalar(ScalarType::F64),
-        };
+        let expr = Expr::call(rtdb_lang::ScalarId::Random, vec![]).unwrap();
         let program = Program::bind(&expr, &schema, &catalog).unwrap();
         assert_eq!(program.run_const_count(), 0);
 

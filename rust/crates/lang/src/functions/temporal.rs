@@ -385,7 +385,7 @@ pub fn defs() -> Vec<FunctionDef> {
         },
         FunctionDef {
             id: ScalarId::LocalDate,
-            names: Nameable::named("localdate"),
+            names: Nameable::with_aliases("local_date", &["localdate"]),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([]),
                 result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::DateDay)),
@@ -395,7 +395,7 @@ pub fn defs() -> Vec<FunctionDef> {
         },
         FunctionDef {
             id: ScalarId::LocalTime,
-            names: Nameable::named("localtime"),
+            names: Nameable::with_aliases("local_time", &["localtime"]),
             body: Body::Compute(vec![
                 ComputeOverload {
                     params: Params::fixed([]),
@@ -413,7 +413,7 @@ pub fn defs() -> Vec<FunctionDef> {
         },
         FunctionDef {
             id: ScalarId::LocalTimestamp,
-            names: Nameable::named("localtimestamp"),
+            names: Nameable::with_aliases("local_timestamp", &["localtimestamp"]),
             body: Body::Compute(vec![
                 ComputeOverload {
                     params: Params::fixed([]),
@@ -448,6 +448,12 @@ pub fn defs() -> Vec<FunctionDef> {
                     result: ResultRule::SameAsArg(1),
                     kernel: Kernel::Elementwise(eval_date_trunc),
                     volatility: Volatility::Stable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text, TypePattern::Interval]),
+                    result: ResultRule::SameAsArg(1),
+                    kernel: Kernel::Elementwise(eval_date_trunc),
+                    volatility: Volatility::Immutable,
                 },
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text, TypePattern::Temporal, TypePattern::Text]),
@@ -498,7 +504,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("range_bins"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 2, pattern: TypePattern::Any },
-                result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
+                result: ResultRule::FixedNullable(LogicalType::list(range_bin_element_type())),
                 kernel: Kernel::Elementwise(eval_range_bins),
                 volatility: Volatility::Immutable,
             }]),
@@ -514,6 +520,16 @@ pub fn defs() -> Vec<FunctionDef> {
             }]),
         },
         FunctionDef {
+            id: ScalarId::SingleFieldInterval,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::IntervalMonthDayMicro)),
+                kernel: Kernel::Elementwise(eval_multi_field_interval),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
             id: ScalarId::MultiFieldInterval,
             names: Nameable::SyntaxOnly,
             body: Body::Compute(vec![ComputeOverload {
@@ -523,5 +539,159 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
+        FunctionDef {
+            id: ScalarId::AtTimeZone,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Timestamp, TypePattern::Text]),
+                result: ResultRule::FixedNullable(ts_local_ty()),
+                kernel: Kernel::Elementwise(|args, ctx| {
+                    let [ts, zone] = args else { return Err(temporal_err("AT TIME ZONE expects 2 arguments")); };
+                    if is_null(ts) || is_null(zone) { return Ok(Value::Null); }
+                    let Value::Utf8(z) = zone else { return Err(temporal_err("AT TIME ZONE requires text zone")); };
+                    let target = match ts {
+                        Value::Timestamp { unit, timezone: Some(_), .. } => {
+                            crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Local, precision: None }
+                        }
+                        Value::Timestamp { unit, timezone: None, .. } => {
+                            crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Explicit(z.clone()), precision: None }
+                        }
+                        _ => return Err(temporal_err("AT TIME ZONE requires a timestamp operand")),
+                    };
+                    let mut zctx = ctx.clone();
+                    zctx.timezone = rtdb_value::zone::ZoneId::parse(z)?;
+                    crate::CastPlan::plan(&ts.logical_type(), &target)?.apply_value(ts, &zctx)
+                }),
+                volatility: Volatility::Immutable,
+            }]),
+        },
     ]
+}
+
+/// Struct element type produced by `RANGE_BINS`.
+pub fn range_bin_element_type() -> LogicalType {
+    let ts = LogicalType::Scalar(ScalarType::Timestamp {
+        unit: TimeUnit::Microsecond,
+        timezone: Some("UTC".into()),
+    });
+    LogicalType::Struct(rtdb_value::ordered::StructFields::from([
+        ("_from".into(), ts.clone()),
+        ("_to".into(), ts),
+        ("_weight".into(), LogicalType::Scalar(ScalarType::F64)),
+    ]))
+}
+
+/// Validates and parses a timezone string for `DATE_TRUNC`.
+pub fn truncation_zone(timezone: &str) -> Result<rtdb_value::zone::ZoneId> {
+    rtdb_value::zone::ZoneId::parse(timezone).map_err(|mut error| {
+        error.code = "xtdb.expression/invalid-timezone".into();
+        error.with_context("timezone", timezone.into())
+    })
+}
+
+/// Temporal binary arithmetic type derivation (`+`, `-`, `*`, `/`).
+pub fn temporal_arithmetic_type(
+    op: TemporalArithOp,
+    left: &ScalarType,
+    right: &ScalarType,
+) -> Option<ScalarType> {
+    use rtdb_value::logical::IntervalUnit;
+    let is_interval = |t: &ScalarType| matches!(t, ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro);
+    let is_numeric = |t: &ScalarType| {
+        matches!(
+            t,
+            ScalarType::I8
+                | ScalarType::I16
+                | ScalarType::I32
+                | ScalarType::I64
+                | ScalarType::U8
+                | ScalarType::U16
+                | ScalarType::U32
+                | ScalarType::U64
+                | ScalarType::F16
+                | ScalarType::F32
+                | ScalarType::F64
+                | ScalarType::Decimal { .. }
+        )
+    };
+    let wider_unit = |a: TimeUnit, b: TimeUnit| if a >= b { a } else { b };
+    match op {
+        TemporalArithOp::Add | TemporalArithOp::Sub => match (left, right) {
+            (ScalarType::Timestamp { unit: a, timezone: za }, ScalarType::Timestamp { unit: b, timezone: zb })
+                if op == TemporalArithOp::Sub && za.is_some() == zb.is_some() =>
+            {
+                Some(ScalarType::Duration(wider_unit(*a, *b)))
+            }
+            (ScalarType::DateDay | ScalarType::DateMilli, ScalarType::DateDay | ScalarType::DateMilli)
+                if op == TemporalArithOp::Sub =>
+            {
+                Some(ScalarType::I32)
+            }
+            (ScalarType::Time { unit: a, .. }, ScalarType::Time { unit: b, .. })
+                if op == TemporalArithOp::Sub =>
+            {
+                Some(ScalarType::Duration(wider_unit(*a, *b)))
+            }
+            (ScalarType::Timestamp { unit, timezone }, ScalarType::Duration(d))
+            | (ScalarType::Duration(d), ScalarType::Timestamp { unit, timezone })
+                if op == TemporalArithOp::Add || matches!(left, ScalarType::Timestamp { .. }) =>
+            {
+                Some(ScalarType::Timestamp { unit: wider_unit(*unit, *d), timezone: timezone.clone() })
+            }
+            (ScalarType::Timestamp { unit, timezone }, t)
+            | (t, ScalarType::Timestamp { unit, timezone })
+                if is_interval(t) && (op == TemporalArithOp::Add || matches!(left, ScalarType::Timestamp { .. })) =>
+            {
+                let u = if matches!(t, ScalarType::Interval(IntervalUnit::MonthDayNano)) {
+                    TimeUnit::Nanosecond
+                } else {
+                    *unit
+                };
+                Some(ScalarType::Timestamp { unit: u, timezone: timezone.clone() })
+            }
+            (ScalarType::DateDay | ScalarType::DateMilli, t) | (t, ScalarType::DateDay | ScalarType::DateMilli)
+                if (is_interval(t) || matches!(t, ScalarType::Duration(_)))
+                    && (op == TemporalArithOp::Add || matches!(left, ScalarType::DateDay | ScalarType::DateMilli)) =>
+            {
+                Some(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: None })
+            }
+            (ScalarType::Duration(a), ScalarType::Duration(b)) => {
+                Some(ScalarType::Duration(wider_unit(*a, *b)))
+            }
+            (a, b) if is_interval(a) && is_interval(b) => {
+                if matches!(a, ScalarType::Interval(IntervalUnit::MonthDayNano))
+                    || matches!(b, ScalarType::Interval(IntervalUnit::MonthDayNano))
+                {
+                    Some(ScalarType::Interval(IntervalUnit::MonthDayNano))
+                } else if matches!(a, ScalarType::Interval(IntervalUnit::YearMonth))
+                    && matches!(b, ScalarType::Interval(IntervalUnit::YearMonth))
+                {
+                    Some(ScalarType::Interval(IntervalUnit::YearMonth))
+                } else {
+                    Some(ScalarType::IntervalMonthDayMicro)
+                }
+            }
+            _ => None,
+        },
+        TemporalArithOp::Mul => match (left, right) {
+            (ScalarType::Duration(u), n) | (n, ScalarType::Duration(u)) if is_numeric(n) => {
+                Some(ScalarType::Duration(*u))
+            }
+            (i, n) | (n, i) if is_interval(i) && is_numeric(n) => Some(i.clone()),
+            _ => None,
+        },
+        TemporalArithOp::Div => match (left, right) {
+            (ScalarType::Duration(u), n) if is_numeric(n) => Some(ScalarType::Duration(*u)),
+            (i, n) if is_interval(i) && is_numeric(n) => Some(i.clone()),
+            _ => None,
+        },
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemporalArithOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
 }

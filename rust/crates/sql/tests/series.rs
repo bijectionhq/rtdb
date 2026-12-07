@@ -59,8 +59,8 @@ fn series_plans_capture_the_explicit_compatibility_flag() {
         let Statement::Query(relation) = prepare(&format!("SELECT {name}(1,4)"), &context.catalog, &options).unwrap().statement else { panic!("query") };
         let mut calls = Vec::new();
         for expression in relation.expressions() {
-            expression.visit(&mut |expression| if let Expr::Call { name,args,.. } = expression {
-                if name.is(rtdb_plan::BuiltinFunction::GenerateSeries) { calls.push(args.clone()); }
+            expression.visit(&mut |expression| if let Expr::Call { dispatch,args,.. } = expression {
+                if dispatch.scalar_id() == rtdb_plan::ScalarId::GenerateSeries { calls.push(args.clone()); }
             });
         }
         assert_eq!(calls, [vec![Expr::Literal(V::I64(1)),Expr::Literal(V::I64(4)),Expr::Literal(V::I64(1)),Expr::Literal(V::Bool(inclusive))]]);

@@ -155,7 +155,7 @@ pub fn defs() -> Vec<FunctionDef> {
         },
         FunctionDef {
             id: ScalarId::CurrentDatabase,
-            names: Nameable::named("current_database"),
+            names: Nameable::with_aliases("current_database", &["current_catalog"]),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([]),
                 result: utf8(),

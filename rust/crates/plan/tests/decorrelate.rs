@@ -235,7 +235,7 @@ fn a_selected_exists_becomes_a_semi_join_and_its_negation_an_anti_join() {
 fn a_volatile_selection_keeps_its_exists_conjunct() {
     let mark = typed(11, "_sq_11", bool_type());
     let applied = apply(&customers(), one(customer_orders()), by_customer(), ApplyKind::Exists, Some(mark.clone()));
-    let random = Expr::Call { name: "random".into(), args: Vec::new(), return_type: LogicalType::Scalar(ScalarType::F64) };
+    let random = Expr::call(rtdb_plan::ScalarId::Random, Vec::new()).unwrap();
     let predicate = Expr::binary(BinaryOp::And,
         Expr::binary(BinaryOp::Gt, random, Expr::Literal(Value::F64(0.5))), mark.expression());
     let prepared = prepare(select(applied, predicate.clone())).unwrap();
@@ -347,7 +347,7 @@ fn an_uncorrelated_aggregate_with_a_correlated_projection_uses_a_single_join_wit
 
 #[test]
 fn a_dependent_plan_with_a_volatile_call_keeps_its_apply() {
-    let random = Expr::Call { name: "random".into(), args: Vec::new(), return_type: LogicalType::Scalar(ScalarType::F64) };
+    let random = Expr::call(rtdb_plan::ScalarId::Random, Vec::new()).unwrap();
     let dependent = select(orders(), Expr::binary(BinaryOp::And,
         equals(order_customer().expression(), parameter(0, &customer_id())), Expr::binary(BinaryOp::Gt, random, Expr::Literal(Value::F64(0.5)))));
     let prepared = prepare(exists(one(dependent), by_customer(), false, None)).unwrap();

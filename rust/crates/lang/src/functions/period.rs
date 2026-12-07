@@ -174,10 +174,10 @@ fn bool_nullable() -> ResultRule {
     ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool))
 }
 
-fn period_pred_def(id: ScalarId, name: &'static str, func: crate::kernel::RowFn) -> FunctionDef {
+fn period_pred_def(id: ScalarId, name: &'static str, qname: &'static str, func: crate::kernel::RowFn) -> FunctionDef {
     FunctionDef {
         id,
-        names: Nameable::named(name),
+        names: Nameable::with_aliases(name, &[qname]),
         body: Body::Compute(vec![ComputeOverload {
             params: Params::fixed([TypePattern::Period, TypePattern::Period]),
             result: bool_nullable(),
@@ -191,7 +191,7 @@ pub fn defs() -> Vec<FunctionDef> {
     vec![
         FunctionDef {
             id: ScalarId::Period,
-            names: Nameable::named("period"),
+            names: Nameable::with_aliases("period", &["tstzrange"]),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
                 result: ResultRule::Fixed(period_ty()),
@@ -241,7 +241,7 @@ pub fn defs() -> Vec<FunctionDef> {
         },
         FunctionDef {
             id: ScalarId::PeriodContains,
-            names: Nameable::named("contains"),
+            names: Nameable::with_aliases("contains", &["contains?"]),
             body: Body::Compute(vec![
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Period, TypePattern::Period]),
@@ -257,21 +257,21 @@ pub fn defs() -> Vec<FunctionDef> {
                 },
             ]),
         },
-        period_pred_def(ScalarId::PeriodEquals, "equals", eval_equals),
-        period_pred_def(ScalarId::PeriodOverlaps, "overlaps", eval_overlaps),
-        period_pred_def(ScalarId::PeriodStrictlyContains, "strictly_contains", eval_strictly_contains),
-        period_pred_def(ScalarId::PeriodStrictlyOverlaps, "strictly_overlaps", eval_strictly_overlaps),
-        period_pred_def(ScalarId::PeriodPrecedes, "precedes", eval_precedes),
-        period_pred_def(ScalarId::PeriodStrictlyPrecedes, "strictly_precedes", eval_strictly_precedes),
-        period_pred_def(ScalarId::PeriodImmediatelyPrecedes, "immediately_precedes", eval_immediately_precedes),
-        period_pred_def(ScalarId::PeriodSucceeds, "succeeds", eval_succeeds),
-        period_pred_def(ScalarId::PeriodStrictlySucceeds, "strictly_succeeds", eval_strictly_succeeds),
-        period_pred_def(ScalarId::PeriodImmediatelySucceeds, "immediately_succeeds", eval_immediately_succeeds),
-        period_pred_def(ScalarId::PeriodLags, "lags", eval_lags),
-        period_pred_def(ScalarId::PeriodStrictlyLags, "strictly_lags", eval_strictly_lags),
-        period_pred_def(ScalarId::PeriodImmediatelyLags, "immediately_lags", eval_immediately_lags),
-        period_pred_def(ScalarId::PeriodLeads, "leads", eval_leads),
-        period_pred_def(ScalarId::PeriodStrictlyLeads, "strictly_leads", eval_strictly_leads),
-        period_pred_def(ScalarId::PeriodImmediatelyLeads, "immediately_leads", eval_immediately_leads),
+        period_pred_def(ScalarId::PeriodEquals, "equals", "equals?", eval_equals),
+        period_pred_def(ScalarId::PeriodOverlaps, "overlaps", "overlaps?", eval_overlaps),
+        period_pred_def(ScalarId::PeriodStrictlyContains, "strictly_contains", "strictly_contains?", eval_strictly_contains),
+        period_pred_def(ScalarId::PeriodStrictlyOverlaps, "strictly_overlaps", "strictly_overlaps?", eval_strictly_overlaps),
+        period_pred_def(ScalarId::PeriodPrecedes, "precedes", "precedes?", eval_precedes),
+        period_pred_def(ScalarId::PeriodStrictlyPrecedes, "strictly_precedes", "strictly_precedes?", eval_strictly_precedes),
+        period_pred_def(ScalarId::PeriodImmediatelyPrecedes, "immediately_precedes", "immediately_precedes?", eval_immediately_precedes),
+        period_pred_def(ScalarId::PeriodSucceeds, "succeeds", "succeeds?", eval_succeeds),
+        period_pred_def(ScalarId::PeriodStrictlySucceeds, "strictly_succeeds", "strictly_succeeds?", eval_strictly_succeeds),
+        period_pred_def(ScalarId::PeriodImmediatelySucceeds, "immediately_succeeds", "immediately_succeeds?", eval_immediately_succeeds),
+        period_pred_def(ScalarId::PeriodLags, "lags", "lags?", eval_lags),
+        period_pred_def(ScalarId::PeriodStrictlyLags, "strictly_lags", "strictly_lags?", eval_strictly_lags),
+        period_pred_def(ScalarId::PeriodImmediatelyLags, "immediately_lags", "immediately_lags?", eval_immediately_lags),
+        period_pred_def(ScalarId::PeriodLeads, "leads", "leads?", eval_leads),
+        period_pred_def(ScalarId::PeriodStrictlyLeads, "strictly_leads", "strictly_leads?", eval_strictly_leads),
+        period_pred_def(ScalarId::PeriodImmediatelyLeads, "immediately_leads", "immediately_leads?", eval_immediately_leads),
     ]
 }

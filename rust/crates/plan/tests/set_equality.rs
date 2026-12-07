@@ -1,5 +1,5 @@
 use rtdb_value::ordered::StructFields;
-use rtdb_plan::{BinaryOp, Expr, validate_equality_types};
+use rtdb_plan::{BinaryOp, Expr, ScalarId, validate_equality_types};
 use rtdb_value::logical::{ListKind, LogicalType as L, ScalarType as S};
 
 fn set() -> L { L::List { kind: ListKind::Set, element: Box::new(L::Scalar(S::I64)) } }
@@ -20,10 +20,11 @@ fn set_equality_admits_all_nested_declared_pairs_before_values_are_available() {
             let expression = Expr::binary(op,Expr::Parameter { index: 0,data_type: left.clone() },Expr::Parameter { index: 1,data_type: right.clone() });
             assert!(expression.validate_columns(&Default::default()).is_err());
         }
-        for name in ["null_eq","distinct_from","nullif"] { assert!(rtdb_plan::FunctionId::from(name).signature(&[left.clone(),right.clone()]).is_err()); }
+        let args = vec![Expr::Parameter { index: 0, data_type: left.clone() }, Expr::Parameter { index: 1, data_type: right.clone() }];
+        for name in ["null_eq","distinct_from","nullif"] { assert!(Expr::call_named(name, args.clone()).is_err()); }
     }
     for (left,right) in [(L::Null,set.clone()),(set.clone(),L::Scalar(S::I64)),(L::list(L::Nothing),L::list(set.clone())),(record("a",set.clone()),record("b",set.clone()))] {
         validate_equality_types(&left,&right).unwrap();
     }
-    rtdb_plan::BuiltinFunction::StrictEq.signature(&[set.clone(),set]).unwrap();
+    Expr::call(ScalarId::StrictEq, vec![Expr::Parameter { index: 0, data_type: set.clone() }, Expr::Parameter { index: 1, data_type: set }]).unwrap();
 }

@@ -280,7 +280,7 @@ mod tests {
     fn calls_patterns_and_casts_of_typed_parameters_are_prepared_from_their_signature() {
         let text = Expr::Parameter { index: 0, data_type: L::Scalar(ScalarType::Utf8) };
         let column = Expr::Column { id: ColumnId(0), data_type: L::Scalar(ScalarType::Utf8) };
-        let call = Expr::Call { name: "upper".into(), args: vec![text.clone()], return_type: L::Scalar(ScalarType::Utf8) };
+        let call = Expr::call(rtdb_plan::ScalarId::Upper, vec![text.clone()]).unwrap();
         let cast = Expr::cast_target(text.clone(), rtdb_plan::CastTarget::fixed(L::Scalar(ScalarType::I64)));
         for expression in [call, cast] {
             let admission = Admission::of(&expression);

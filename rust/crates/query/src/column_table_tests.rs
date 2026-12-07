@@ -512,11 +512,7 @@ fn series(end: i64) -> Expr {
         .map(|value| Expr::Literal(Value::I64(value)))
         .chain([Expr::Literal(Value::Bool(false))])
         .collect::<Vec<_>>();
-    Expr::Call {
-        name: "generate_series".into(),
-        return_type: rtdb_plan::BuiltinFunction::GenerateSeries.signature_with_args(&args).unwrap(),
-        args,
-    }
+    Expr::call(rtdb_plan::ScalarId::GenerateSeries, args).unwrap()
 }
 
 fn division_by_zero() -> Expr {

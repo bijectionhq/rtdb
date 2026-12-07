@@ -36,7 +36,7 @@ fn divide_filter() -> Expr {
     Expr::binary(BinaryOp::Eq,Expr::binary(BinaryOp::Divide,Expr::Literal(Value::I64(1)),Expr::Literal(Value::I64(0))),Expr::Literal(Value::I64(1)))
 }
 fn bad_regex() -> Expr {
-    Expr::binary(BinaryOp::Eq, Expr::call(rtdb_plan::BuiltinFunction::RegexpReplace.into(), vec![
+    Expr::binary(BinaryOp::Eq, Expr::call(rtdb_plan::ScalarId::RegexpReplace, vec![
         Expr::Literal(Value::Utf8("a".into())),
         Expr::Literal(Value::Utf8("[".into())),
         Expr::Literal(Value::Utf8("x".into())),

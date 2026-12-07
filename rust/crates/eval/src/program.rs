@@ -10,10 +10,10 @@
 
 use regex::Regex;
 use rtdb_lang::{
-    CastPlan, ComputeDispatch, FunctionCatalog, Resolved, ScalarId, Selected, Volatility,
+    CastPlan, ComputeDispatch, FunctionCatalog, ScalarId, Selected, Volatility,
 };
 use rtdb_plan::{
-    BinaryOp, ColumnId, Expr, FunctionId, Schema, UnaryOp, parameters::ParameterIndex,
+    BinaryOp, ColumnId, Expr, Schema, UnaryOp, parameters::ParameterIndex,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -234,21 +234,10 @@ impl Program {
     }
 }
 
-/// Returns `true` when every call in `expr` is a synchronous compute callable (no hoisted effects).
-pub fn is_compute_expr(expr: &Expr) -> bool {
-    let catalog = FunctionCatalog::shared_builtins();
-    let mut compute = true;
-    expr.visit(&mut |node| {
-        if let Expr::Call { name, .. } = node
-            && let Some(id) = resolve_plan_function(name, catalog)
-            && catalog
-                .scalar(id)
-                .is_some_and(|def| !matches!(def.body, rtdb_lang::Body::Compute(_)))
-        {
-            compute = false;
-        }
-    });
-    compute
+/// Every [`Expr`] is synchronous compute-only by construction because `Expr::Call` holds
+/// [`ComputeDispatch`] and effects exist only as `RelationNode::Effect` (Pass I M12a).
+pub fn is_compute_expr(_expr: &Expr) -> bool {
+    true
 }
 
 fn program_size_error() -> Anomaly {
@@ -628,7 +617,7 @@ impl<'a> ProgramBinder<'a> {
                 Ok(self.wrap_run_const(node, facts))
             }
 
-            Expr::Call { name, args, return_type } => {
+            Expr::Call { dispatch, args, return_type } => {
                 let mut bound_args = Vec::with_capacity(args.len());
                 let mut facts = NodeFacts {
                     has_column_ref: false,
@@ -642,31 +631,23 @@ impl<'a> ProgramBinder<'a> {
                     facts = facts.combine(arg_facts);
                     bound_args.push(arg_node);
                 }
-                let scalar_id = resolve_plan_function(name, self.catalog).ok_or_else(|| {
-                    Anomaly::incorrect(
-                        "xtdb/unknown-function",
-                        format!("Unknown scalar function '{}'", name.spelling()),
-                    )
-                })?;
-                let selected = self.catalog.select_scalar(scalar_id, &arg_types)?;
-                let (dispatch, result_type) = match selected {
-                    Selected::Compute { dispatch, result_type } => {
-                        let ty = if matches!(return_type, LogicalType::Nothing) {
-                            result_type
-                        } else {
-                            return_type.clone()
-                        };
-                        (dispatch, ty)
+                let (dispatch, result_type) = if matches!(return_type, LogicalType::Nothing)
+                    && !arg_types.iter().all(|t| matches!(t, LogicalType::Nothing))
+                {
+                    match self.catalog.select_scalar(dispatch.scalar_id(), &arg_types)? {
+                        Selected::Compute { dispatch, result_type } => (dispatch, result_type),
+                        Selected::Effect { .. } => {
+                            return Err(Anomaly::fault(
+                                "rtdb.eval/effect-in-program",
+                                format!(
+                                    "Effect callable '{}' cannot run in Program::bind",
+                                    dispatch.scalar_id().canonical_name()
+                                ),
+                            ));
+                        }
                     }
-                    Selected::Effect { .. } => {
-                        return Err(Anomaly::fault(
-                            "rtdb.eval/effect-in-program",
-                            format!(
-                                "Effect callable '{}' must be hoisted to RelationNode::Effect before Program::bind",
-                                name.spelling()
-                            ),
-                        ));
-                    }
+                } else {
+                    (dispatch.clone(), return_type.clone())
                 };
                 facts.volatility = facts.volatility.combine(dispatch.volatility());
                 let is_lowered = dispatch_is_lowered(&dispatch, self.catalog)?;
@@ -961,34 +942,5 @@ pub(crate) fn binary_op_to_scalar(op: BinaryOp) -> Option<ScalarId> {
         BinaryOp::ShiftLeft => Some(ScalarId::BitShiftLeft),
         BinaryOp::ShiftRight => Some(ScalarId::BitShiftRight),
         BinaryOp::And | BinaryOp::Or => None,
-    }
-}
-
-/// Resolves a legacy `rtdb_plan::FunctionId` through `FunctionCatalog` (replaced by direct
-/// `ComputeDispatch` on `Expr::Call` in the plan cutover).
-pub(crate) fn resolve_plan_function(name: &FunctionId, catalog: &FunctionCatalog) -> Option<ScalarId> {
-    let raw = name.spelling();
-    let lower = raw.to_ascii_lowercase();
-    let normalized = lower.replace('-', "_");
-    if let Some(Resolved::Scalar(id)) = catalog.resolve(&normalized) {
-        return Some(id);
-    }
-    if let Some(Resolved::Scalar(id)) = catalog.resolve(&lower) {
-        return Some(id);
-    }
-    match normalized.as_str() {
-        "+" => Some(ScalarId::Add),
-        "-" => Some(ScalarId::Sub),
-        "*" => Some(ScalarId::Mul),
-        "/" => Some(ScalarId::Div),
-        "%" => Some(ScalarId::Mod),
-        "=" | "==" => Some(ScalarId::Eq),
-        "!=" | "<>" => Some(ScalarId::NotEq),
-        "<" => Some(ScalarId::Lt),
-        "<=" => Some(ScalarId::LtEq),
-        ">" => Some(ScalarId::Gt),
-        ">=" => Some(ScalarId::GtEq),
-        "||" => Some(ScalarId::Concat),
-        _ => None,
     }
 }

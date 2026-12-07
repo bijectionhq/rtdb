@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_plan::{
-    AggregateExpr, AggregateFunction, BinaryOp, BuiltinFunction as B, CastTarget, Expr, Field, FunctionId,
-    PercentileFraction, PercentileKind, Relation, Schema, SortExpr, SqlNotice, UnaryOp, Unresolved,
+    AggregateExpr, AggregateFunction, BinaryOp, CastTarget, Expr, Field, PercentileFraction,
+    PercentileKind, Relation, ScalarId as B, Schema, SortExpr, SqlNotice, UnaryOp, Unresolved,
 };
 use rtdb_sql_syntax::{Span, ast};
 use rtdb_value::{
@@ -192,7 +192,7 @@ impl ExpressionBinder<'_, '_> {
                     let name = rtdb_plan::Identifier { text: "user".into(), quoted: false };
                     match input.scope().resolve(&mut self.state.columns, &mut self.state.ids, &[name])? {
                         Some(column) => column,
-                        None => call(B::CurrentUser.into(), Vec::new())?,
+                        None => call(B::CurrentUser, Vec::new())?,
                     }
                 } else {
                     call(niladic_function(*niladic), Vec::new())?
@@ -207,7 +207,7 @@ impl ExpressionBinder<'_, '_> {
                 } else {
                     match input.scope().resolve(&mut self.state.columns, &mut self.state.ids, std::slice::from_ref(&name))? {
                         Some(column) => column,
-                        None if name.normalized() == "user" => call(B::CurrentUser.into(), Vec::new())?,
+                        None if name.normalized() == "user" => call(B::CurrentUser, Vec::new())?,
                         None => self.state.report.missing_column(std::slice::from_ref(&name))?,
                     }
                 }
@@ -334,10 +334,10 @@ impl ExpressionBinder<'_, '_> {
                 let left = self.expr_bound(left, input, replacements)?;
                 let right = self.expr_bound(right, input, replacements)?;
                 match op {
-                    ast::BinaryOp::RegexMatch => call(B::LikeRegex.into(), vec![left, right, Expr::Literal(Value::Utf8(String::new()))])?,
-                    ast::BinaryOp::RegexIMatch => call(B::LikeRegex.into(), vec![left, right, Expr::Literal(Value::Utf8("i".into()))])?,
-                    ast::BinaryOp::RegexNotMatch => Expr::unary(UnaryOp::Not, call(B::LikeRegex.into(), vec![left, right, Expr::Literal(Value::Utf8(String::new()))])?),
-                    ast::BinaryOp::RegexNotIMatch => Expr::unary(UnaryOp::Not, call(B::LikeRegex.into(), vec![left, right, Expr::Literal(Value::Utf8("i".into()))])?),
+                    ast::BinaryOp::RegexMatch => call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8(String::new()))])?,
+                    ast::BinaryOp::RegexIMatch => call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8("i".into()))])?,
+                    ast::BinaryOp::RegexNotMatch => Expr::unary(UnaryOp::Not, call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8(String::new()))])?),
+                    ast::BinaryOp::RegexNotIMatch => Expr::unary(UnaryOp::Not, call(B::LikeRegex, vec![left, right, Expr::Literal(Value::Utf8("i".into()))])?),
                     other => Expr::binary(binary_operator(*other)?, left, right),
                 }
             }
@@ -391,7 +391,7 @@ impl ExpressionBinder<'_, '_> {
                     Some(f) => self.expr_bound(f, input, replacements)?,
                     None => Expr::Literal(Value::Utf8(String::new())),
                 };
-                let matched = call(B::LikeRegex.into(), vec![left, pat, flags])?;
+                let matched = call(B::LikeRegex, vec![left, pat, flags])?;
                 if *negated { Expr::unary(UnaryOp::Not, matched) } else { matched }
             }
             ast::ExprKind::PeriodPredicate { left, kind, right } => {
@@ -406,7 +406,7 @@ impl ExpressionBinder<'_, '_> {
             ast::ExprKind::AtTimeZone { expr, zone } => {
                 let left = self.expr_bound(expr, input, replacements)?;
                 let right = self.expr_bound(zone, input, replacements)?;
-                call(B::AtTimeZone.into(), vec![left, right])?
+                call(B::AtTimeZone, vec![left, right])?
             }
             ast::ExprKind::Case { operand, branches, otherwise } => {
                 let operand = operand
@@ -450,7 +450,7 @@ impl ExpressionBinder<'_, '_> {
                     return Ok(constant);
                 }
                 let scalar = scalar_name(fn_name, args)?;
-                if units.is_some() && !scalar.is(B::CharacterLength) {
+                if units.is_some() && !scalar.is(B::Length) {
                     return Err(grammar_rejected("USING CHARACTERS/OCTETS outside CHARACTER_LENGTH"));
                 }
                 if matches!(scalar.builtin(), Some(B::DateBin | B::RangeBins))
@@ -480,7 +480,7 @@ impl ExpressionBinder<'_, '_> {
                         if null_treatment.is_some() {
                             return Err(grammar_rejected("USING CHARACTERS/OCTETS with null treatment"));
                         }
-                        ScalarName::Builtin(character_length_function(unit_ident)?.into())
+                        ScalarName::Builtin(character_length_function(unit_ident)?)
                     }
                     None => scalar,
                 };
@@ -491,16 +491,16 @@ impl ExpressionBinder<'_, '_> {
                             unit: rtdb_value::logical::TimeUnit::Millisecond,
                             precision: None,
                         };
-                        call(B::Sleep.into(), vec![Expr::cast_target(source, target)])?
+                        call(B::Sleep, vec![Expr::cast_target(source, target)])?
                     }
                     ScalarName::Series(series) => self.series(series, bound_args)?,
-                    ScalarName::Builtin(name) => match name.builtin() {
-                        Some(B::Concat) => {
+                    ScalarName::Builtin(id) => match id {
+                        B::Concat => {
                             let mut parts = bound_args
                                 .into_iter()
                                 .map(|arg| {
                                     Ok(Expr::Coalesce(vec![
-                                        call(B::Str.into(), vec![arg])?,
+                                        call(B::Str, vec![arg])?,
                                         Expr::Literal(Value::Utf8(String::new())),
                                     ]))
                                 })
@@ -508,31 +508,31 @@ impl ExpressionBinder<'_, '_> {
                             if parts.len() == 1 {
                                 parts.pop().unwrap()
                             } else {
-                                call(name, parts)?
+                                call(id, parts)?
                             }
                         }
-                        Some(B::Coalesce) => Expr::Coalesce(bound_args),
-                        Some(B::Overlaps) => crate::period::overlaps(bound_args)?,
-                        Some(B::RangeBins) => {
+                        B::Coalesce => Expr::Coalesce(bound_args),
+                        B::PeriodOverlaps => crate::period::overlaps(bound_args)?,
+                        B::RangeBins => {
                             let mut iter = bound_args.into_iter();
                             let stride = iter.next().expect("validated RANGE_BINS stride");
                             let period = iter.next().expect("validated RANGE_BINS period");
                             let mut lowered = vec![
                                 stride,
-                                call(B::Lower.into(), vec![period.clone()])?,
-                                call(B::Upper.into(), vec![period])?,
+                                call(B::Lower, vec![period.clone()])?,
+                                call(B::Upper, vec![period])?,
                             ];
                             if let Some(origin) = iter.next() {
                                 lowered.push(origin);
                             }
-                            call(name, lowered)?
+                            call(id, lowered)?
                         }
-                        _ => call(name, bound_args)?,
+                        _ => call(id, bound_args)?,
                     },
                 }
             }
             ast::ExprKind::Extract { field, expr } => call(
-                B::Extract.into(),
+                B::Extract,
                 vec![
                     Expr::Literal(Value::Utf8(crate::types::extract_field_name(*field)?.into())),
                     self.expr_bound(expr, input, replacements)?,
@@ -561,7 +561,7 @@ impl ExpressionBinder<'_, '_> {
                     self.expr_bound(index, input, replacements)?,
                     Expr::Literal(Value::I64(1)),
                 );
-                let data_type = rtdb_plan::BuiltinFunction::Nth.signature(&[target.data_type(), idx.data_type()])?;
+                let data_type = Expr::call(B::Nth, vec![target.clone(), idx.clone()])?.data_type();
                 Expr::Subscript { expr: Box::new(target), index: Box::new(idx), data_type }
             }
             ast::ExprKind::Position { needle, haystack, units } => {
@@ -570,7 +570,7 @@ impl ExpressionBinder<'_, '_> {
                     None => B::Position,
                 };
                 call(
-                    func.into(),
+                    func,
                     vec![
                         self.expr_bound(needle, input, replacements)?,
                         self.expr_bound(haystack, input, replacements)?,
@@ -588,7 +588,7 @@ impl ExpressionBinder<'_, '_> {
                 if let Some(length) = length {
                     args.push(self.expr_bound(length, input, replacements)?);
                 }
-                call(B::Substring.into(), args)?
+                call(B::Substring, args)?
             }
             ast::ExprKind::Overlay { expr, placing, from, length, .. } => {
                 let target = self.expr_bound(expr, input, replacements)?;
@@ -596,9 +596,9 @@ impl ExpressionBinder<'_, '_> {
                 let start = self.expr_bound(from, input, replacements)?;
                 let len = match length {
                     Some(expr) => self.expr_bound(expr, input, replacements)?,
-                    None => call(B::DefaultOverlayLength.into(), vec![repl.clone()])?,
+                    None => call(B::DefaultOverlayLength, vec![repl.clone()])?,
                 };
-                call(B::Overlay.into(), vec![target, repl, start, len])?
+                call(B::Overlay, vec![target, repl, start, len])?
             }
             ast::ExprKind::Trim { side, chars, expr } => {
                 let mut args = vec![self.expr_bound(expr, input, replacements)?];
@@ -607,14 +607,14 @@ impl ExpressionBinder<'_, '_> {
                     None => Expr::Literal(Value::Utf8(" ".into())),
                 });
                 let name = match side {
-                    ast::TrimSide::Leading => B::TrimLeading,
-                    ast::TrimSide::Trailing => B::TrimTrailing,
+                    ast::TrimSide::Leading => B::Ltrim,
+                    ast::TrimSide::Trailing => B::Rtrim,
                     ast::TrimSide::Both => B::Trim,
                 };
-                call(name.into(), args)?
+                call(name, args)?
             }
             ast::ExprKind::Period { from, to } => call(
-                B::Period.into(),
+                B::Period,
                 vec![
                     self.expr_bound(from, input, replacements)?,
                     self.expr_bound(to, input, replacements)?,
@@ -634,7 +634,7 @@ impl ExpressionBinder<'_, '_> {
             args.push(Expr::Literal(Value::I64(1)));
         }
         args.push(Expr::Literal(Value::Bool(inclusive)));
-        call(B::GenerateSeries.into(), args)
+        call(B::GenerateSeries, args)
     }
 
     pub(crate) fn aggregate(&mut self, call_expr: &ast::Expr, input: &mut Arc<Relation>, index: usize) -> Result<AggregateExpr> {
@@ -820,19 +820,19 @@ fn object_name_str(name: &ast::ObjectName) -> String {
         .join(".")
 }
 
-fn niladic_function(n: ast::NiladicFunction) -> FunctionId {
+fn niladic_function(n: ast::NiladicFunction) -> B {
     match n {
-        ast::NiladicFunction::CurrentCatalog | ast::NiladicFunction::CurrentDatabase => B::CurrentDatabase.into(),
-        ast::NiladicFunction::CurrentDate => B::CurrentDate.into(),
-        ast::NiladicFunction::CurrentSchema => B::CurrentSchema.into(),
-        ast::NiladicFunction::CurrentTime => B::CurrentTime.into(),
-        ast::NiladicFunction::CurrentTimestamp => B::CurrentTimestamp.into(),
+        ast::NiladicFunction::CurrentCatalog | ast::NiladicFunction::CurrentDatabase => B::CurrentDatabase,
+        ast::NiladicFunction::CurrentDate => B::CurrentDate,
+        ast::NiladicFunction::CurrentSchema => B::CurrentSchema,
+        ast::NiladicFunction::CurrentTime => B::CurrentTime,
+        ast::NiladicFunction::CurrentTimestamp => B::CurrentTimestamp,
         ast::NiladicFunction::CurrentUser | ast::NiladicFunction::SessionUser | ast::NiladicFunction::User => {
-            B::CurrentUser.into()
+            B::CurrentUser
         }
-        ast::NiladicFunction::LocalDate => B::LocalDate.into(),
-        ast::NiladicFunction::LocalTime => B::LocalTime.into(),
-        ast::NiladicFunction::LocalTimestamp => B::LocalTimestamp.into(),
+        ast::NiladicFunction::LocalDate => B::LocalDate,
+        ast::NiladicFunction::LocalTime => B::LocalTime,
+        ast::NiladicFunction::LocalTimestamp => B::LocalTimestamp,
     }
 }
 
@@ -917,29 +917,23 @@ fn aggregate_type(function: &AggregateFunction, argument: &LogicalType) -> Resul
     rtdb_lang::aggregate::output_type_for(aggregate_id_of(function), argument, false, false)
 }
 
-pub(crate) fn bare_scalar_name(name: &rtdb_plan::Identifier, parts: usize) -> Option<FunctionId> {
+pub(crate) fn bare_scalar_name(name: &rtdb_plan::Identifier, parts: usize) -> Option<B> {
     if name.quoted {
         return None;
     }
     let function = name.text.to_ascii_lowercase();
     match function.as_str() {
-        "current_catalog" if parts <= 2 => Some(B::CurrentDatabase.into()),
-        "current_user" | "current_schema" if parts <= 2 => Some(function.into()),
-        "current_timestamp"
-        | "current_date"
-        | "current_time"
-        | "current_timezone"
-        | "localtimestamp"
-        | "localtime"
-        | "localdate"
-        | "local_timestamp"
-        | "local_time"
-        | "local_date"
-        | "snapshot_token"
-            if parts == 1 =>
-        {
-            Some(function.into())
-        }
+        "current_catalog" | "current_database" if parts <= 2 => Some(B::CurrentDatabase),
+        "current_user" if parts <= 2 => Some(B::CurrentUser),
+        "current_schema" if parts <= 2 => Some(B::CurrentSchema),
+        "current_timestamp" if parts == 1 => Some(B::CurrentTimestamp),
+        "current_date" if parts == 1 => Some(B::CurrentDate),
+        "current_time" if parts == 1 => Some(B::CurrentTime),
+        "current_timezone" if parts == 1 => Some(B::CurrentTimezone),
+        "localtimestamp" | "local_timestamp" if parts == 1 => Some(B::LocalTimestamp),
+        "localtime" | "local_time" if parts == 1 => Some(B::LocalTime),
+        "localdate" | "local_date" if parts == 1 => Some(B::LocalDate),
+        "snapshot_token" if parts == 1 => Some(B::SnapshotToken),
         _ => None,
     }
 }
@@ -988,23 +982,9 @@ fn catalog_constant(names: &[rtdb_plan::Identifier], args: Option<&[ast::CallArg
     Ok(Some(Expr::Literal(value)))
 }
 
-pub(crate) fn retain_explain_projection_symbol(mut syntax: &ast::Expr, bound: &mut Expr) {
-    while let ast::ExprKind::Nested(inner) = &syntax.kind {
-        syntax = inner;
-    }
-    let (ast::ExprKind::Call { units, .. }, Expr::Call { name, .. }) = (&syntax.kind, bound) else {
-        return;
-    };
-    match name.builtin() {
-        Some(B::CharacterLength) => *name = name.with_hyphenated_spelling(),
-        Some(B::OctetLength) if units.is_some() => *name = name.with_hyphenated_spelling(),
-        _ => {}
-    }
-}
-
 fn character_length_function(unit: &ast::Ident) -> Result<B> {
     match unit.value.as_str() {
-        "CHARACTERS" => Ok(B::CharacterLength),
+        "CHARACTERS" => Ok(B::Length),
         "OCTETS" => Ok(B::OctetLength),
         other => Err(rtdb_value::error::Anomaly::incorrect(
             "xtdb.error/illegal-arg",
@@ -1030,7 +1010,7 @@ pub(crate) enum Series {
 }
 
 pub(crate) enum ScalarName {
-    Builtin(FunctionId),
+    Builtin(B),
     Series(Series),
     PgSleep,
     PgSleepFor,
@@ -1039,7 +1019,7 @@ pub(crate) enum ScalarName {
 impl ScalarName {
     pub(crate) fn builtin(&self) -> Option<B> {
         match self {
-            Self::Builtin(function) => function.builtin(),
+            Self::Builtin(id) => Some(*id),
             Self::Series(_) | Self::PgSleep | Self::PgSleepFor => None,
         }
     }
@@ -1048,9 +1028,9 @@ impl ScalarName {
         self.builtin() == Some(function)
     }
 
-    pub(crate) fn spelling(&self) -> &str {
+    pub(crate) fn spelling(&self) -> &'static str {
         match self {
-            Self::Builtin(function) => function.spelling(),
+            Self::Builtin(id) => id.canonical_name(),
             Self::Series(Series::Range) => "range",
             Self::Series(Series::GenerateSeries) => "generate_series",
             Self::PgSleep => "pg_sleep",
@@ -1068,26 +1048,28 @@ impl ScalarName {
                     Err(error(format!("Function {name} requires two or three arguments")))
                 }
             }
-            Self::PgSleep | Self::PgSleepFor => B::Sleep
-                .validate_arity(count)
-                .map_err(|_| error(format!("Function {name} requires one argument"))),
-            Self::Builtin(function) => {
-                let Some(builtin) = function.builtin() else {
-                    return Err(error(format!("Unknown function: {name}")));
-                };
-                match builtin {
-                    B::RangeBins => B::RangeBins
-                        .validate_arity(count + 1)
-                        .map_err(|_| error("RANGE_BINS requires a stride, period and optional origin")),
-                    B::Overlaps | B::RegexpReplace => Ok(()),
-                    B::Coalesce if count == 0 => Err(grammar_rejected("COALESCE with no arguments")),
-                    B::Concat | B::Str | B::Least | B::Greatest if count == 0 => {
-                        Err(error(format!("Function {name} arity mismatch: expected at least 1 argument")))
-                    }
-                    B::Concat if count == 1 => Ok(()),
-                    _ => builtin.validate_arity(count),
+            Self::PgSleep | Self::PgSleepFor => {
+                if count == 1 {
+                    Ok(())
+                } else {
+                    Err(error(format!("Function {name} requires one argument")))
                 }
             }
+            Self::Builtin(id) => match id {
+                B::RangeBins => {
+                    if (2..=3).contains(&count) {
+                        Ok(())
+                    } else {
+                        Err(error("RANGE_BINS requires a stride, period and optional origin"))
+                    }
+                }
+                B::PeriodOverlaps | B::RegexpReplace => Ok(()),
+                B::Coalesce if count == 0 => Err(grammar_rejected("COALESCE with no arguments")),
+                B::Concat | B::Str | B::Least | B::Greatest if count == 0 => {
+                    Err(error(format!("Function {name} arity mismatch: expected at least 1 argument")))
+                }
+                _ => Ok(()),
+            },
         }
     }
 }
@@ -1106,59 +1088,25 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
     }
     let last = names.last().unwrap();
     let spelling = last.normalized();
-    let id = FunctionId::from(spelling.as_str());
-    let builtin = id.builtin();
-    let name = if builtin.is_some_and(|builtin| spelling == builtin.name() && generic_scalar(builtin)) {
-        ScalarName::Builtin(id)
+    let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
+    let name = if names.len() == 2 && names[0].normalized() == "xt" && spelling == "version" {
+        ScalarName::Builtin(B::XtVersion)
+    } else if spelling == "pg_sleep" && names.len() == 1 {
+        ScalarName::PgSleep
+    } else if spelling == "pg_sleep_for" && names.len() == 1 {
+        ScalarName::PgSleepFor
     } else {
-        if last.quoted {
-            return Err(unknown());
-        }
-        match spelling.as_str() {
-            "version" if names.len() == 2 && names[0].normalized() == "xt" => ScalarName::Builtin(B::XtVersion.into()),
-            "version" | "current_schema" | "current_schemas" => ScalarName::Builtin(id),
-            "current_catalog" => ScalarName::Builtin(B::CurrentDatabase.into()),
-            "range" => ScalarName::Series(Series::Range),
-            "generate_series" => ScalarName::Series(Series::GenerateSeries),
-            _ if names.len() != 1 => return Err(unknown()),
-            "char_length" => ScalarName::Builtin(B::CharacterLength.into()),
-            "tstzrange" => ScalarName::Builtin(B::Period.into()),
-            "pg_sleep" => ScalarName::PgSleep,
-            "pg_sleep_for" => ScalarName::PgSleepFor,
-            "nullif"
-            | "coalesce"
-            | "character_length"
-            | "period"
-            | "substring"
-            | "trim"
-            | "overlay"
-            | "replace"
-            | "regexp_replace"
-            | "uri_scheme"
-            | "uri_user_info"
-            | "uri_host"
-            | "uri_port"
-            | "uri_path"
-            | "uri_query"
-            | "uri_fragment"
-            | "current_timestamp"
-            | "now"
-            | "current_date"
-            | "current_time"
-            | "current_timezone"
-            | "localtime"
-            | "localtimestamp"
-            | "localdate"
-            | "local_date"
-            | "local_time"
-            | "local_timestamp"
-            | "snapshot_token"
-            | "current_setting"
-            | "date_trunc"
-            | "date_bin"
-            | "range_bins"
-            | "overlaps"
-            | "trim_array" => ScalarName::Builtin(id),
+        match catalog.resolve(&spelling) {
+            Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::Range)) => ScalarName::Series(Series::Range),
+            Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::GenerateSeries)) => ScalarName::Series(Series::GenerateSeries),
+            Some(rtdb_lang::Resolved::Scalar(id)) => {
+                if names.len() == 2
+                    && !matches!(id, B::Version | B::CurrentSchema | B::CurrentSchemas | B::CurrentDatabase)
+                {
+                    return Err(unknown());
+                }
+                ScalarName::Builtin(id)
+            }
             _ => return Err(unknown()),
         }
     };
@@ -1188,9 +1136,9 @@ fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
             }
         }
         B::DateTrunc => {
-            B::DateTrunc
-                .validate_arity(args.len())
-                .map_err(|_| error("DATE_TRUNC requires two or three arguments"))?;
+            if !(2..=3).contains(&args.len()) {
+                return Err(error("DATE_TRUNC requires two or three arguments"));
+            }
             trunc_field(arg_expr(0).ok_or_else(|| error("Invalid DATE_TRUNC field"))?)?;
             if args.len() == 3
                 && !matches!(
@@ -1206,78 +1154,9 @@ fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
     Ok(())
 }
 
-fn generic_scalar(function: B) -> bool {
-    use B::*;
-    matches!(
-        function,
-        CurrentDatabase
-            | OctetLength
-            | Length
-            | Cardinality
-            | Abs
-            | Log10
-            | Ln
-            | Exp
-            | Sqrt
-            | Floor
-            | Ceil
-            | Ceiling
-            | Sin
-            | Cos
-            | Tan
-            | Sinh
-            | Cosh
-            | Tanh
-            | Asin
-            | Acos
-            | Atan
-            | LowerInf
-            | Lower
-            | Upper
-            | UpperInf
-            | Namespace
-            | LocalName
-            | Reverse
-            | QuoteIdent
-            | ParseIdent
-            | EpochNanosBe
-            | EntitySortKey
-            | SearchLength
-            | SearchTerms
-            | SearchTokenCount
-            | SearchTermMatches
-            | ArrayUpper
-            | ArrayLower
-            | ArrayLength
-            | Mod
-            | Log
-            | Power
-            | Age
-            | StringToArray
-            | ColDescription
-            | PgIndexamHasProperty
-            | FormatType
-            | SearchCorpusFingerprint
-            | CosineDistance
-            | CosineDistanceF32
-            | RankAdmittedCount
-            | Match
-            | SearchScore
-            | SpatialMatch
-            | SpatialDistance
-            | ApproximateNearest
-            | Round
-            | Least
-            | Greatest
-            | Str
-            | Format
-            | Concat
-    )
-}
-
-pub(crate) fn call(name: FunctionId, args: Vec<Expr>) -> Result<Expr> {
-    rtdb_plan::call_analyzer(&name, &args)?;
-    Expr::call(name, args)
+pub(crate) fn call(id: B, args: Vec<Expr>) -> Result<Expr> {
+    rtdb_plan::call_analyzer(id, &args)?;
+    Expr::call(id, args)
 }
 
 fn negated(expr: Expr) -> Expr {

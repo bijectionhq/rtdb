@@ -768,16 +768,13 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         {
             match item {
                 ast::SelectItem::Expr { expr, alias, .. } => {
-                    let mut expression = self.expression_binder().expr_bound(expr, input, replacements)?;
+                    let expression = self.expression_binder().expr_bound(expr, input, replacements)?;
                     let name = match alias {
                         Some(alias) => identifier(alias).normalized(),
                         None => implicit_expression_label(expr, &expression, input.relational_schema()?)
                             .unwrap_or_else(|| format!("_column_{}", index + 1)),
                     };
                     let field = self.expressions.ids.field(name, None, expression.data_type())?;
-                    if self.queries.input.is_explain_plan {
-                        crate::expression::retain_explain_projection_symbol(expr, &mut expression);
-                    }
                     projected.push(NamedExpr { field, expr: expression });
                 }
                 ast::SelectItem::Wildcard { qualifier: Some(qualifier), modifiers, .. } => {
@@ -1272,8 +1269,10 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             let period = rtdb_format::Period::from_name(name.as_str()).is_some();
             let ty = match name.as_str() {
                 name if rtdb_format::Period::from_name(name).is_some() && purpose == TablePurpose::Query => {
-                    rtdb_plan::BuiltinFunction::Period
-                        .signature(&[crate::mutation::instant_type(), crate::mutation::instant_type().maybe()])?
+                    LogicalType::List {
+                        kind: rtdb_value::logical::ListKind::TimestampTzRange,
+                        element: Box::new(crate::mutation::instant_type()),
+                    }
                 }
                 _ => binding.scan_column_type(&name),
             };
@@ -1332,7 +1331,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                             .map(Field::expression)
                             .ok_or_else(|| error("Period endpoint is unavailable"))
                     };
-                    Expr::call(rtdb_plan::BuiltinFunction::Period.into(), vec![endpoint(from)?, endpoint(to)?])?
+                    Expr::call(rtdb_plan::ScalarId::Period, vec![endpoint(from)?, endpoint(to)?])?
                 } else {
                     field.expression()
                 };
@@ -1367,11 +1366,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         } else {
             if scan.valid_time == TemporalFilter::Default {
                 scan.valid_time = TemporalFilter::FromTo {
-                    from: Expr::Call {
-                        name: "current_timestamp".into(),
-                        args: vec![],
-                        return_type: crate::mutation::instant_type(),
-                    },
+                    from: Expr::call(rtdb_plan::ScalarId::CurrentTimestamp, vec![])?,
                     to: crate::mutation::timestamp_literal(i64::MAX),
                 };
             }
@@ -1465,12 +1460,12 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             return self.hybrid_table(args, alias);
         }
         let (table, column, probe, analyzer, fetch, rank_name, function, descending) = match (ranked, args) {
-            (RankedTable::Search, [table, column, probe]) => (table, column, probe, None, None, "_score", "search_score", true),
+            (RankedTable::Search, [table, column, probe]) => (table, column, probe, None, None, "_score", rtdb_plan::ScalarId::SearchScore, true),
             (RankedTable::Search, [table, column, probe, analyzer]) => {
-                (table, column, probe, Some(analyzer), None, "_score", "search_score", true)
+                (table, column, probe, Some(analyzer), None, "_score", rtdb_plan::ScalarId::SearchScore, true)
             }
             (RankedTable::Nearest, [table, column, probe, limit]) => {
-                (table, column, probe, None, Some(limit), "_distance", "cosine_distance", false)
+                (table, column, probe, None, Some(limit), "_distance", rtdb_plan::ScalarId::CosineDistance, false)
             }
             _ => {
                 return Err(error(
@@ -1504,12 +1499,12 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         if let Some(analyzer) = analyzer {
             arguments.push(self.expression_binder().expr(analyzer, &Schema::default(), &BTreeMap::new())?);
         }
-        let rank = crate::expression::call(function.into(), arguments.clone())?;
+        let rank = crate::expression::call(function, arguments.clone())?;
         let mut rank_field = self.expressions.ids.field(rank_name, None, rank.data_type())?;
         rank_field.qualifier = source.qualifier.clone();
         let rank_column = rank_field.expression();
         let input = if matches!(ranked, RankedTable::Search) {
-            Arc::new(input.filter(crate::expression::call("match".into(), arguments)?)?)
+            Arc::new(input.filter(crate::expression::call(rtdb_plan::ScalarId::Match, arguments)?)?)
         } else {
             input
         };
@@ -1575,9 +1570,9 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let window = constant(self, window)?;
         let fetch = constant(self, limit)?;
 
-        let matched = crate::expression::call("match".into(), text_arguments.clone())?;
-        let score = crate::expression::call("search_score".into(), text_arguments)?;
-        let distance = crate::expression::call("cosine_distance".into(), vec![vector.expression(), probe])?;
+        let matched = crate::expression::call(rtdb_plan::ScalarId::Match, text_arguments.clone())?;
+        let score = crate::expression::call(rtdb_plan::ScalarId::SearchScore, text_arguments)?;
+        let distance = crate::expression::call(rtdb_plan::ScalarId::CosineDistance, vec![vector.expression(), probe])?;
         let matched_field = self.expressions.ids.field("_hybrid_matched", None, matched.data_type())?;
         let score_field = self.expressions.ids.field("_hybrid_text_score", None, score.data_type())?;
         let distance_field = self.expressions.ids.field("_hybrid_distance", None, distance.data_type())?;

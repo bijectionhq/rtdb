@@ -37,6 +37,14 @@ fn strict_scalar_functions_with_pure_null_report_null_type_and_text_oid() {
     let int = L::Scalar(S::I64);
     let maybe_int = int.clone().maybe();
 
+    let sig_named = |name: &str, types: &[L]| -> L {
+        let args = types.iter().enumerate().map(|(index, data_type)| Expr::Parameter { index, data_type: data_type.clone() }).collect();
+        Expr::call_named(name, args).unwrap().data_type()
+    };
+    let sig_id = |id: rtdb_plan::ScalarId, types: &[L]| -> L {
+        let args = types.iter().enumerate().map(|(index, data_type)| Expr::Parameter { index, data_type: data_type.clone() }).collect();
+        Expr::call(id, args).unwrap().data_type()
+    };
     for (name, args) in [
         ("least", vec![int.clone(), L::Null, int.clone()]),
         ("greatest", vec![int.clone(), L::Null, int.clone()]),
@@ -59,16 +67,16 @@ fn strict_scalar_functions_with_pure_null_report_null_type_and_text_oid() {
         ("namespace", vec![L::Null]),
         ("local_name", vec![L::Null]),
     ] {
-        let ty = rtdb_plan::FunctionId::from(name).signature(&args).unwrap();
+        let ty = sig_named(name, &args);
         assert_eq!(ty, L::Null, "{name}({args:?})");
         assert_eq!(PgType::from_logical(&ty).unwrap().descriptor().oid, 25, "{name}({args:?})");
     }
 
-    assert_eq!(rtdb_plan::BuiltinFunction::Least.signature(&[int.clone(), maybe_int.clone(), int.clone()]).unwrap(), maybe_int);
-    assert_eq!(PgType::from_logical(&rtdb_plan::BuiltinFunction::Least.signature(&[int.clone(), maybe_int, int.clone()]).unwrap()).unwrap().descriptor().oid, 20);
-    assert_eq!(rtdb_plan::BuiltinFunction::Nullif.signature(&[int.clone(), L::Null]).unwrap(), int.clone().maybe());
-    assert_eq!(rtdb_plan::BuiltinFunction::Nullif.signature(&[L::Null, int]).unwrap(), L::Null);
-    assert_eq!(rtdb_plan::BuiltinFunction::Round.signature_with_args(&[Expr::Literal(V::I64(1)), Expr::Literal(V::Null)]).unwrap(), L::Null);
-    assert_eq!(rtdb_plan::BuiltinFunction::Round.signature_with_args(&[Expr::Literal(V::F64(1.5)), Expr::Literal(V::Null)]).unwrap(), L::Null);
-    assert_eq!(rtdb_plan::BuiltinFunction::Round.signature_with_args(&[Expr::Literal(V::Null), Expr::Literal(V::I64(2))]).unwrap(), L::Null);
+    assert_eq!(sig_id(rtdb_plan::ScalarId::Least, &[int.clone(), maybe_int.clone(), int.clone()]), maybe_int);
+    assert_eq!(PgType::from_logical(&sig_id(rtdb_plan::ScalarId::Least, &[int.clone(), maybe_int, int.clone()])).unwrap().descriptor().oid, 20);
+    assert_eq!(sig_id(rtdb_plan::ScalarId::Nullif, &[int.clone(), L::Null]), int.clone().maybe());
+    assert_eq!(sig_id(rtdb_plan::ScalarId::Nullif, &[L::Null, int]), L::Null);
+    assert_eq!(Expr::call(rtdb_plan::ScalarId::Round, vec![Expr::Literal(V::I64(1)), Expr::Literal(V::Null)]).unwrap().data_type(), L::Null);
+    assert_eq!(Expr::call(rtdb_plan::ScalarId::Round, vec![Expr::Literal(V::F64(1.5)), Expr::Literal(V::Null)]).unwrap().data_type(), L::Null);
+    assert_eq!(Expr::call(rtdb_plan::ScalarId::Round, vec![Expr::Literal(V::Null), Expr::Literal(V::I64(2))]).unwrap().data_type(), L::Null);
 }

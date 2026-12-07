@@ -42,6 +42,10 @@ pub use context::{
     StatementInstant, UnsupportedEntropy,
 };
 pub use env::{DeclaredLocale, ServerIdentity, SessionEnv};
+pub use functions::search::analyzer_index;
+pub use functions::temporal::{
+    TemporalArithOp, range_bin_element_type, temporal_arithmetic_type, truncation_zone,
+};
 pub use kernel::{ColumnFn, ColumnForm, Kernel, Operand, RowFn, RowForm};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{

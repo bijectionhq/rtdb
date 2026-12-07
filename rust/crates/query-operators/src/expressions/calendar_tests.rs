@@ -29,8 +29,7 @@ fn field(id: u32, unit: TimeUnit, zone: Option<&str>) -> Field {
 }
 
 fn call(name: &str, args: Vec<Expr>) -> Expr {
-    let return_type = rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap();
-    Expr::Call { name: name.into(), args, return_type }
+    Expr::call_named(name, args).unwrap()
 }
 
 fn arrow(array: impl Array + 'static, field: &Field) -> Column {
@@ -225,9 +224,7 @@ async fn date_trunc_interval_field_error_requires_a_non_null_cell() {
     let interval = Field { data_type: LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth)).maybe(),
         ..field(0, TimeUnit::Microsecond, None) };
     let schema = Schema::new(vec![interval.clone()]).unwrap();
-    let trunc = Expr::Call { name: "date_trunc".into(),
-        args: vec![Expr::Literal(Value::Utf8("DOW".into())), interval.expression()],
-        return_type: interval.data_type.clone() };
+    let trunc = Expr::call(rtdb_plan::ScalarId::DateTrunc, vec![Expr::Literal(Value::Utf8("DOW".into())), interval.expression()]).unwrap();
     let batch = |value| dataset(vec![arrow(IntervalYearMonthArray::from(vec![None, value]), &interval)], 2);
     let mut nulls = cursor(execution("UTC"), schema.clone(), batch(None), vec![trunc.clone()]);
     assert_eq!(nulls.next_batch().await.unwrap().unwrap().columns[0].value(1).unwrap(), Value::Null);

@@ -890,7 +890,7 @@ async fn left_unnest_keeps_fallible_or_volatile_on_expressions_on_apply() {
     let input = tagged();
     let element = integer(41, "tag");
     let divide = Expr::binary(BinaryOp::Divide, literal(1), literal(0));
-    let random = Expr::Call { name: "random".into(), args: Vec::new(), return_type: LogicalType::Scalar(ScalarType::F64) };
+    let random = Expr::call(rtdb_plan::ScalarId::Random, Vec::new()).unwrap();
     for predicate in [
         equals(divide.clone(), element.expression()),
         Expr::binary(BinaryOp::Gt, random, Expr::Literal(Value::F64(0.5))),
@@ -1155,7 +1155,7 @@ fn join_reordering_keeps_volatile_predicates_at_their_original_cardinality() {
     let a_rows = values(vec![a.clone()], &[&[Some(1)], &[Some(2)], &[Some(3)], &[Some(4)]]);
     let b_rows = values(vec![b.clone()], &[&[Some(1)], &[Some(2)], &[Some(3)]]);
     let c_rows = values(vec![c.clone()], &[&[Some(1)], &[Some(2)]]);
-    let random = Expr::Call { name: "random".into(), args: Vec::new(), return_type: LogicalType::Scalar(ScalarType::F64) };
+    let random = Expr::call(rtdb_plan::ScalarId::Random, Vec::new()).unwrap();
     let condition = Expr::binary(BinaryOp::And, equals(a.expression(), b.expression()),
         Expr::binary(BinaryOp::Gt, random.clone(), Expr::Literal(Value::F64(0.5))));
     let first = Arc::new(Relation::join(a_rows, b_rows, JoinKind::Inner, Some(condition.clone())).unwrap());

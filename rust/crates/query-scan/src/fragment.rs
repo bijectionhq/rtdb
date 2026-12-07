@@ -88,11 +88,10 @@ pub struct ScanFragment {
 
 /// Whether `predicate` evaluates alike on any node: it names no parameter or outer row, and calls nothing that reads the clock, the session or chance.
 fn portable(predicate: &rtdb_plan::Expr) -> bool {
-    const CONTEXTUAL: [&str; 9] = ["random", "now", "current_", "local", "snapshot_", "clock_", "statement_", "transaction_", "gen_random"];
     let mut portable = true;
     predicate.visit(&mut |expr| match expr {
         rtdb_plan::Expr::Parameter { .. } | rtdb_plan::Expr::Correlated { .. } => portable = false,
-        rtdb_plan::Expr::Call { name, .. } if CONTEXTUAL.iter().any(|prefix| name.canonical().starts_with(prefix)) => portable = false,
+        rtdb_plan::Expr::Call { dispatch, .. } if dispatch.volatility() != rtdb_plan::Volatility::Immutable => portable = false,
         _ => {}
     });
     portable
@@ -210,7 +209,7 @@ mod tests {
                 ("fixed_empty".into(), Value::FixedSizeList(Vec::new().into())),
             ]))),
             Expr::DurationLiteral((i64::MAX, 999).try_into().unwrap()),
-            Expr::call(rtdb_plan::BuiltinFunction::RegexpReplace.into(), vec![text, Expr::Literal(Value::Utf8("a".into())), Expr::Literal(Value::Utf8("b".into()))]).unwrap(),
+            Expr::call(rtdb_plan::ScalarId::RegexpReplace, vec![text, Expr::Literal(Value::Utf8("a".into())), Expr::Literal(Value::Utf8("b".into()))]).unwrap(),
         ]);
         let memory = MemoryBudget::new(4 << 20);
         let (mut wire, bytes) = original.for_wire(&memory).unwrap();

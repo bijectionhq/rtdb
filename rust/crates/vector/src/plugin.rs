@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use async_trait::async_trait;
 use rtdb_fold_persisted::derived::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
 use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern};
-use rtdb_plan::{AccessClaim, BuiltinFunction, ClaimContext, ClaimProvider, ClaimShape, Expr};
+use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, ScalarId};
 use rtdb_query::{Decline, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -122,8 +122,8 @@ impl ClaimProvider for VectorClaimProvider {
         if first.descending {
             return claims;
         }
-        let Expr::Call { name, args, .. } = &first.expr else { return claims; };
-        if !name.is(BuiltinFunction::CosineDistance) {
+        let Expr::Call { dispatch, args, .. } = &first.expr else { return claims; };
+        if dispatch.scalar_id() != ScalarId::CosineDistance {
             return claims;
         }
         let [Expr::Column { name: col_name, .. }, probe] = args.as_slice() else { return claims; };

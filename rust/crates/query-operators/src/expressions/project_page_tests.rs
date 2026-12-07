@@ -38,7 +38,7 @@ fn cursor(rows: Option<Vec<i64>>, expressions: Vec<Expr>, execution: &Expression
 
 fn int(value: i64) -> Expr { Expr::Literal(Value::I64(value)) }
 fn invalid_pattern() -> Expr {
-    Expr::call(rtdb_plan::BuiltinFunction::RegexpReplace.into(), vec![
+    Expr::call(rtdb_plan::ScalarId::RegexpReplace, vec![
         Expr::Literal(Value::Utf8("value".into())),
         Expr::Literal(Value::Utf8("[".into())),
         Expr::Literal(Value::Utf8("replacement".into())),
@@ -325,13 +325,12 @@ fn cancellation_in_a_later_column_releases_the_unpublished_page() {
             parameters: Arc::new(BoundParameters::infer(vec![], &memory).unwrap()),
             outer: OuterRows::empty(&memory).unwrap(),
         };
-        let sleep = Expr::Call { name: "sleep".into(),args: vec![Expr::Literal(Value::Duration { value: 1000, unit: rtdb_value::logical::TimeUnit::Millisecond })],return_type: LogicalType::Null };
+        let sleep_args = vec![Expr::Literal(Value::Duration { value: 1000, unit: rtdb_value::logical::TimeUnit::Millisecond })];
+        assert_eq!(Expr::call(rtdb_plan::ScalarId::Sleep, sleep_args).unwrap_err().code, "rtdb.plan/effect-in-expression");
         let baseline = execution.context.memory().used_bytes();
-        let mut cursor = cursor(Some(vec![1,2]),vec![Expr::Literal(Value::Utf8("retained".repeat(1024))),sleep],&execution);
-        let mut pending = Box::pin(cursor.next_batch());
-        assert!(matches!(futures::poll!(pending.as_mut()),std::task::Poll::Pending));
+        let mut cursor = cursor(Some(vec![1,2]),vec![Expr::Literal(Value::Utf8("retained".repeat(1024)))],&execution);
         execution.context.cancellation().cancel();
-        assert_eq!(pending.await.err().unwrap().code,"xtdb/query-cancelled");
+        assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb/query-cancelled");
         drop(cursor);assert_eq!(execution.context.memory().used_bytes(),baseline);
     });
 }
@@ -382,7 +381,7 @@ fn conjunct_columns() -> [Expr; 3] {
 
 /// `reverse(s) = 'zz' OR 10 / y > 1`, which binds nowhere but the row evaluator, and divides by zero where `s` leaves it open.
 fn unbound_dividing(y: &Expr, s: &Expr) -> Expr {
-    let reversed = Expr::Call { name: "reverse".into(), args: vec![s.clone()], return_type: LogicalType::Scalar(ScalarType::Utf8).maybe() };
+    let reversed = Expr::call(rtdb_plan::ScalarId::Reverse, vec![s.clone()]).unwrap();
     Expr::binary(BinaryOp::Or,
         Expr::binary(BinaryOp::Eq, reversed, Expr::Literal(Value::Utf8("zz".into()))),
         Expr::binary(BinaryOp::Gt, Expr::binary(BinaryOp::Divide, int(10), y.clone()), int(1)))
@@ -429,8 +428,8 @@ async fn a_later_conjunct_is_reached_where_an_earlier_one_is_unknown_as_the_conj
 #[tokio::test]
 async fn a_folded_same_column_and_binds_through_program() {
     let [x, _, s] = conjunct_columns();
-    let length = Expr::Call { name: "length".into(), args: vec![s.clone()], return_type: rtdb_plan::BuiltinFunction::Length.signature_with_args(&[s.clone()]).unwrap() };
-    let reversed = Expr::Call { name: "reverse".into(), args: vec![s.clone()], return_type: LogicalType::Scalar(ScalarType::Utf8).maybe() };
+    let length = Expr::call(rtdb_plan::ScalarId::Length, vec![s.clone()]).unwrap();
+    let reversed = Expr::call(rtdb_plan::ScalarId::Reverse, vec![s.clone()]).unwrap();
     let unbound = Expr::binary(BinaryOp::Or,
         Expr::binary(BinaryOp::Eq, reversed, Expr::Literal(Value::Utf8("zz".into()))),
         Expr::binary(BinaryOp::Gt, Expr::binary(BinaryOp::Divide, int(10), length), int(1)));

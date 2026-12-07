@@ -1,4 +1,4 @@
-use rtdb_plan::{BinaryOp as B,Expr};
+use rtdb_plan::{BinaryOp as B, Expr, ScalarId};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V};
 fn int(n: i64) -> Expr { Expr::Literal(V::I64(n)) }
 
@@ -12,18 +12,19 @@ fn simple_subjects_remain_inline_for_predicate_pushdown() {
 
 #[test]
 fn complex_subject_and_both_bounds_participate_in_metadata_and_serialization() {
-    let args = vec![Expr::Literal(V::Duration { value: 1,unit: TimeUnit::Millisecond })];
-    let sleep = Expr::Call { name: "sleep".into(),return_type: rtdb_plan::BuiltinFunction::Sleep.signature_with_args(&args).unwrap(),args };
-    let expr = Expr::between(sleep,Expr::Parameter { index: 1,data_type: L::Scalar(S::I64) },Expr::Parameter { index: 4,data_type: L::Scalar(S::I64) },true);
+    let sleep_args = vec![Expr::Literal(V::Duration { value: 1,unit: TimeUnit::Millisecond })];
+    assert_eq!(Expr::call(ScalarId::Sleep, sleep_args).unwrap_err().code, "rtdb.plan/effect-in-expression");
+    let random = Expr::call(ScalarId::Random, vec![]).unwrap();
+    let expr = Expr::between(random,Expr::Parameter { index: 1,data_type: L::Scalar(S::I64) },Expr::Parameter { index: 4,data_type: L::Scalar(S::I64) },true);
     assert!(matches!(expr,Expr::Between { symmetric: true,.. }));
     assert_eq!(expr.parameter_count(),5);assert!(expr.volatility().is_volatile());
-    assert_eq!(expr.data_type(),L::Scalar(S::Bool).maybe());
+    assert_eq!(expr.data_type(),L::Scalar(S::Bool));
     assert_eq!(serde_json::from_slice::<Expr>(&serde_json::to_vec(&expr).unwrap()).unwrap(),expr);
 }
 
 #[test]
 fn ordered_predicate_admission_keeps_generic_pairs_and_rejects_unregistered_heads() {
-    use rtdb_plan::validate_ordered_predicate_types as admit;
+    use rtdb_plan::validate_comparison_types as admit;
     use rtdb_value::logical::{IntervalUnit, ListKind};
     assert!(admit(&L::Scalar(S::I64),&L::Scalar(S::Utf8)).is_ok());
     assert!(admit(&L::Scalar(S::F16),&L::Null).is_ok());

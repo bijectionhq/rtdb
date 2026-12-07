@@ -116,7 +116,7 @@ impl LiteralAdmission {
         trailing: Option<ast::DateTimeField>,
         fractional_precision: Option<u64>,
     ) -> Result<rtdb_plan::Expr> {
-        use rtdb_plan::{BuiltinFunction, Expr, IntervalField};
+        use rtdb_plan::{Expr, IntervalField, ScalarId};
         let expression = if let Some(start) = leading {
             let literal_value = Expr::Literal(Value::Utf8(value.to_owned()));
             let start = crate::types::interval_field(start)?;
@@ -130,13 +130,13 @@ impl LiteralAdmission {
             let unit = |field: IntervalField| Expr::Literal(Value::Utf8(field.name().into()));
             let (name, args) = if let Some(end) = trailing {
                 (
-                    BuiltinFunction::MultiFieldInterval,
+                    ScalarId::MultiFieldInterval,
                     vec![literal_value, unit(start), leading, unit(crate::types::interval_field(end)?), fractional],
                 )
             } else {
-                (BuiltinFunction::SingleFieldInterval, vec![literal_value, unit(start), leading, fractional])
+                (ScalarId::SingleFieldInterval, vec![literal_value, unit(start), leading, fractional])
             };
-            Expr::call(name.into(), args)?
+            Expr::call(name, args)?
         } else {
             Expr::Literal(self.temporal(value_span, TemporalLiteralKind::Interval, value))
         };

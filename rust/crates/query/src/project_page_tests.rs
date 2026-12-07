@@ -30,11 +30,11 @@ async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values()
         Schema::new(vec![row]).unwrap(),
         RelationNode::Values { rows: vec![vec![Expr::Literal(Value::I64(0))], vec![Expr::Literal(Value::I64(1))]] },
     ).unwrap());
-    let expression = Expr::Call {
-        name: "entity_sort_key".into(),
-        args: vec![Expr::Parameter { index: 0, data_type: rtdb_value::logical::LogicalType::Null }],
-        return_type: data_type,
-    };
+    let Expr::Call { dispatch, args, .. } = Expr::call(
+        rtdb_plan::ScalarId::EntitySortKey,
+        vec![Expr::Parameter { index: 0, data_type: rtdb_value::logical::LogicalType::Null }],
+    ).unwrap() else { unreachable!() };
+    let expression = Expr::Call { dispatch, args, return_type: data_type };
     let relation = Arc::new(input.project(vec![rtdb_plan::NamedExpr { field, expr: expression }]).unwrap());
     let cases = [
         (Value::Utf8("outside".into()), Value::Utf8("東京".into())),

@@ -142,7 +142,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_plan::{BinaryOp, BuiltinFunction, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
+    use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, ScalarId, Schema};
     use rtdb_observe::{SpanContext, Tracer};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
@@ -212,7 +212,7 @@ mod tests {
         let context = context.with_tracer(Some(tracer.clone()), Some(query.context()));
         let int = |value| Expr::Literal(Value::I64(value));
         let args = vec![int(1), int(10), int(1), Expr::Literal(Value::Bool(false))];
-        let expr = Expr::Call { name: "generate_series".into(), return_type: rtdb_plan::BuiltinFunction::GenerateSeries.signature_with_args(&args).unwrap(), args };
+        let expr = Expr::call(ScalarId::GenerateSeries, args).unwrap();
         let element = field(0, "n", ScalarType::I64);
         let list = Arc::new(Relation::new(Schema::new(vec![element.clone()]).unwrap(), RelationNode::List { expr, element, page_rows: None }).unwrap());
         let limit = Arc::new(list.limit(Some(int(4)), Some(int(1))).unwrap());
@@ -240,7 +240,7 @@ mod tests {
         let pages = [["xx", "xy"], ["aa", "bb"]].into_iter()
             .map(|page| page.into_iter().map(|word| vec![literal(word)]).collect()).collect();
         let source = Arc::new(Relation::new(Schema::new(vec![input.clone()]).unwrap(), RelationNode::LiteralPages { pages }).unwrap());
-        let replace = Expr::call(BuiltinFunction::RegexpReplace.into(), vec![input.expression(), literal("^x"), literal("y")]).unwrap();
+        let replace = Expr::call(ScalarId::RegexpReplace, vec![input.expression(), literal("^x"), literal("y")]).unwrap();
         let filter = Arc::new(source.filter(Expr::binary(BinaryOp::NotEq, replace.clone(), input.expression())).unwrap());
         let project = Arc::new(filter.project(vec![
             NamedExpr { field: input.clone(), expr: input.expression() },

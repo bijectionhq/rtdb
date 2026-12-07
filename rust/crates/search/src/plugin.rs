@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use async_trait::async_trait;
 use rtdb_fold_persisted::derived::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
 use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern};
-use rtdb_plan::{AccessClaim, BoundParameters, BuiltinFunction, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex};
+use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
 use rtdb_query::{Decline, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_text::Analyzer;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value};
@@ -326,12 +326,12 @@ impl ClaimProvider for SearchClaimProvider {
             let Ok(spec) = SearchSpec::decode(&declaration.spec) else { continue; };
             if let Some([first, ..]) = context.order_by
                 && first.descending
-                && let Expr::Call { name, args, .. } = &first.expr
-                && name.is(BuiltinFunction::SearchScore)
+                && let Expr::Call { dispatch, args, .. } = &first.expr
+                && dispatch.scalar_id() == ScalarId::SearchScore
                 && let Some(Expr::Column { name: col_name, .. }) = args.first()
                 && declaration.columns.iter().any(|c| c == col_name)
                 && args.get(1).is_some_and(|query| matches!(query, Expr::Literal(_) | Expr::Parameter { .. }))
-                && rtdb_plan::call_analyzer(name, args).ok() == Some(spec.analyzer)
+                && rtdb_plan::call_analyzer(dispatch.scalar_id(), args).ok() == Some(spec.analyzer)
                 && let Some(stats) = ClaimStatistics::from_score_args(args)
                 && stats.is_admitted_literal_domain()
             {
@@ -368,10 +368,10 @@ fn matches_search_predicate(expr: &Expr, columns: &[String], analyzer: Analyzer)
         Expr::Binary { op: rtdb_plan::BinaryOp::And, left, right } => {
             matches_search_predicate(left, columns, analyzer) || matches_search_predicate(right, columns, analyzer)
         }
-        Expr::Call { name, args, .. } if name.is(BuiltinFunction::Match) => {
+        Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == ScalarId::Match => {
             matches!(args.first(), Some(Expr::Column { name: col, .. }) if columns.iter().any(|c| c == col))
                 && args.get(1).is_some_and(|query| matches!(query, Expr::Literal(_) | Expr::Parameter { .. }))
-                && rtdb_plan::call_analyzer(name, args).ok() == Some(analyzer)
+                && rtdb_plan::call_analyzer(dispatch.scalar_id(), args).ok() == Some(analyzer)
         }
         _ => false,
     }
@@ -443,7 +443,7 @@ pub fn search_plugin() -> SideIndexPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_plan::{ColumnId, FunctionId, QualifiedTable, SortExpr, TableBinding};
+    use rtdb_plan::{ColumnId, QualifiedTable, SortExpr, TableBinding};
     use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
 
     #[test]
@@ -526,11 +526,10 @@ mod tests {
         };
         let col = Expr::Column { id: ColumnId(0), name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8) };
         let order_ok = SortExpr {
-            expr: Expr::Call {
-                name: FunctionId::Builtin(BuiltinFunction::SearchScore),
-                args: vec![col.clone(), Expr::Literal(Value::Utf8("hello".into()))],
-                return_type: LogicalType::Scalar(ScalarType::F64),
-            },
+            expr: Expr::call(
+                ScalarId::SearchScore,
+                vec![col.clone(), Expr::Literal(Value::Utf8("hello".into()))],
+            ).unwrap(),
             descending: true,
             nulls_first: false,
         };
@@ -546,17 +545,16 @@ mod tests {
 
         // Negative document count literal is outside admitted weight domain -> no claim.
         let order_bad = SortExpr {
-            expr: Expr::Call {
-                name: FunctionId::Builtin(BuiltinFunction::SearchScore),
-                args: vec![
+            expr: Expr::call(
+                ScalarId::SearchScore,
+                vec![
                     col,
                     Expr::Literal(Value::Utf8("hello".into())),
                     Expr::Literal(Value::I64(-1)),
                     Expr::Literal(Value::I64(10)),
                     Expr::List(vec![Expr::Literal(Value::I64(1))]),
                 ],
-                return_type: LogicalType::Scalar(ScalarType::F64),
-            },
+            ).unwrap(),
             descending: true,
             nulls_first: false,
         };

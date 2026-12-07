@@ -14,8 +14,8 @@ use rtdb_value::{list_value::{ListValue, ListView}, logical::{LogicalType, Scala
 use rtdb_columnar::{Column, ColumnBatch};
 
 fn inputs(expr: &Expr) -> Option<(ColumnId, &Expr)> {
-    let Expr::Call { name, args, .. } = expr else { return None; };
-    if !name.is(rtdb_plan::BuiltinFunction::CosineDistance) { return None; }
+    let Expr::Call { dispatch, args, .. } = expr else { return None; };
+    if dispatch.scalar_id() != rtdb_plan::ScalarId::CosineDistance { return None; }
     let (column, reference) = match args.as_slice() {
         [Expr::Column { id, .. }, other] | [other, Expr::Column { id, .. }] => (*id, other),
         _ => return None,
@@ -41,8 +41,8 @@ pub(crate) fn has_score_output(mut expr: &Expr, allow_extended_cases: bool) -> b
             })
         }
         Expr::Literal(Value::F64(_) | Value::Null) => allow_extended_cases,
-        Expr::Call { name, args, .. } => args.len() == 2
-            && name.is(rtdb_plan::BuiltinFunction::CosineDistance),
+        Expr::Call { dispatch, args, .. } => args.len() == 2
+            && dispatch.scalar_id() == rtdb_plan::ScalarId::CosineDistance,
         _ => false,
     }
 }

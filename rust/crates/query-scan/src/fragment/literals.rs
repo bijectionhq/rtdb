@@ -264,22 +264,22 @@ fn decode_bound(field: &Field, array: &dyn Array) -> Result<usize> {
 }
 
 fn placeholder(index: usize, return_type: LogicalType) -> Expr {
-    Expr::Call {
-        name: SLOT.into(),
-        args: vec![Expr::Parameter { index, data_type: LogicalType::Nothing }],
-        return_type,
+    Expr::Field {
+        expr: Box::new(Expr::Parameter { index, data_type: LogicalType::Nothing }),
+        name: SLOT.to_owned(),
+        data_type: return_type,
     }
 }
 
 fn restore_expression(expr: &mut Expr, batch: Option<&RecordBatch>, unused: &mut [bool]) -> Result<()> {
-    let Expr::Call { name, args, return_type } = expr else {
+    let Expr::Field { expr: inner, name, data_type } = expr else {
         if matches!(expr, Expr::Literal(_) | Expr::DurationLiteral(_)) {
             return Err(malformed());
         }
         return Ok(());
     };
-    if name.spelling() != SLOT { return Ok(()); }
-    let (field, array, slot) = literal_slot(args, batch, unused)?;
+    if name != SLOT { return Ok(()); }
+    let (field, array, slot) = literal_slot(inner, batch, unused)?;
     let decoded = match field.metadata().get(KIND).map(String::as_str) {
         Some("duration") => {
             let array = non_null::<StructArray>(array)?;
@@ -289,15 +289,15 @@ fn restore_expression(expr: &mut Expr, batch: Option<&RecordBatch>, unused: &mut
         }
         _ => Expr::Literal(decode_literal(field, array)?),
     };
-    if decoded.data_type() != *return_type { return Err(malformed()); }
+    if decoded.data_type() != *data_type { return Err(malformed()); }
     *slot = false;
     *expr = decoded;
     Ok(())
 }
 
-fn literal_slot<'page, 'slots>(args: &[Expr], batch: Option<&'page RecordBatch>, unused: &'slots mut [bool])
+fn literal_slot<'page, 'slots>(inner: &Expr, batch: Option<&'page RecordBatch>, unused: &'slots mut [bool])
     -> Result<(&'page Field, &'page dyn Array, &'slots mut bool)> {
-    let [Expr::Parameter { index, data_type: LogicalType::Nothing }] = args else { return Err(malformed()); };
+    let Expr::Parameter { index, data_type: LogicalType::Nothing } = inner else { return Err(malformed()); };
     let batch = batch.ok_or_else(malformed)?;
     let slot = unused.get_mut(*index).filter(|slot| **slot).ok_or_else(malformed)?;
     let field = batch.schema_ref().field(*index);

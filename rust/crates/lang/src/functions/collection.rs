@@ -244,24 +244,16 @@ fn i32_nullable() -> ResultRule {
     ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I32))
 }
 
-fn uri_def(id: ScalarId, name: &'static str, result: ResultRule, func: crate::kernel::RowFn) -> FunctionDef {
+fn uri_def(id: ScalarId, name: &'static str, base: ScalarType, func: crate::kernel::RowFn) -> FunctionDef {
     FunctionDef {
         id,
         names: Nameable::named(name),
-        body: Body::Compute(vec![
-            ComputeOverload {
-                params: Params::fixed([TypePattern::Uri]),
-                result: result.clone(),
-                kernel: Kernel::Elementwise(func),
-                volatility: Volatility::Immutable,
-            },
-            ComputeOverload {
-                params: Params::fixed([TypePattern::Text]),
-                result,
-                kernel: Kernel::Elementwise(func),
-                volatility: Volatility::Immutable,
-            },
-        ]),
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::Uri]),
+            result: ResultRule::FixedNullable(LogicalType::Scalar(base).maybe()),
+            kernel: Kernel::Elementwise(func),
+            volatility: Volatility::Immutable,
+        }]),
     }
 }
 
@@ -271,14 +263,34 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::Nth,
             names: Nameable::named("nth"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::List, TypePattern::Int]),
-                result: ResultRule::Derived(|args| match &args[0] {
-                    LogicalType::List { element, .. } => Ok(element.as_ref().clone().maybe()),
-                    LogicalType::Maybe(inner) => match inner.as_ref() {
-                        LogicalType::List { element, .. } => Ok(element.as_ref().clone().maybe()),
+                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
+                result: ResultRule::Derived(|args| {
+                    if args[0] == LogicalType::Null || args[1] == LogicalType::Null {
+                        return Ok(LogicalType::Null);
+                    }
+                    if args[0] == LogicalType::Nothing || args[1] == LogicalType::Nothing {
+                        return Ok(LogicalType::Nothing);
+                    }
+                    let idx_inner = match &args[1] {
+                        LogicalType::Maybe(inner) => inner.as_ref(),
+                        other => other,
+                    };
+                    if !matches!(idx_inner, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)) {
+                        return Err(Anomaly::incorrect("xtdb.expression/function-type-mismatch", "NTH index must be a signed integer"));
+                    }
+                    let src_inner = match &args[0] {
+                        LogicalType::Maybe(inner) => inner.as_ref(),
+                        other => other,
+                    };
+                    match src_inner {
+                        LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(_), .. } => {
+                            Err(Anomaly::incorrect("xtdb.expression/function-type-mismatch", "NTH does not accept fixed-size lists"))
+                        }
+                        LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => {
+                            Ok(element.as_ref().clone().maybe())
+                        }
                         _ => Ok(LogicalType::Null),
-                    },
-                    _ => Ok(LogicalType::Null),
+                    }
                 }),
                 kernel: Kernel::Elementwise(eval_nth),
                 volatility: Volatility::Immutable,
@@ -349,7 +361,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("coalesce"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::PromoteArgs,
+                result: ResultRule::Derived(|args| Ok(LogicalType::join_all(args))),
                 kernel: Kernel::Elementwise(eval_coalesce),
                 volatility: Volatility::Immutable,
             }]),
@@ -359,7 +371,14 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("nullif"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Derived(|args| Ok(args[0].clone().maybe())),
+                result: ResultRule::Derived(|args| {
+                    crate::validate_equality_types(&args[0], &args[1])?;
+                    if args[0] == LogicalType::Null {
+                        Ok(LogicalType::Null)
+                    } else {
+                        Ok(args[0].clone().maybe())
+                    }
+                }),
                 kernel: Kernel::Elementwise(eval_nullif),
                 volatility: Volatility::Immutable,
             }]),
@@ -402,21 +421,64 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
-        uri_def(ScalarId::UriScheme, "uri_scheme", utf8_nullable(), eval_uri_scheme),
-        uri_def(ScalarId::UriUserInfo, "uri_user_info", utf8_nullable(), eval_uri_user_info),
-        uri_def(ScalarId::UriHost, "uri_host", utf8_nullable(), eval_uri_host),
-        uri_def(ScalarId::UriPort, "uri_port", i32_nullable(), eval_uri_port),
-        uri_def(ScalarId::UriPath, "uri_path", utf8_nullable(), eval_uri_path),
-        uri_def(ScalarId::UriQuery, "uri_query", utf8_nullable(), eval_uri_query),
-        uri_def(ScalarId::UriFragment, "uri_fragment", utf8_nullable(), eval_uri_fragment),
+        uri_def(ScalarId::UriScheme, "uri_scheme", ScalarType::Utf8, eval_uri_scheme),
+        uri_def(ScalarId::UriUserInfo, "uri_user_info", ScalarType::Utf8, eval_uri_user_info),
+        uri_def(ScalarId::UriHost, "uri_host", ScalarType::Utf8, eval_uri_host),
+        uri_def(ScalarId::UriPort, "uri_port", ScalarType::I32, eval_uri_port),
+        uri_def(ScalarId::UriPath, "uri_path", ScalarType::Utf8, eval_uri_path),
+        uri_def(ScalarId::UriQuery, "uri_query", ScalarType::Utf8, eval_uri_query),
+        uri_def(ScalarId::UriFragment, "uri_fragment", ScalarType::Utf8, eval_uri_fragment),
         FunctionDef {
             id: ScalarId::Patch,
-            names: Nameable::named("patch"),
+            names: Nameable::with_aliases("_patch", &["patch"]),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Struct, TypePattern::Struct]),
-                result: ResultRule::SameAsArg(0),
+                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                result: ResultRule::Derived(|args| Ok(args[0].clone())),
                 kernel: Kernel::Elementwise(eval_patch),
                 volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::Set,
+            names: Nameable::named("set"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 0, pattern: TypePattern::Any },
+                result: ResultRule::Derived(|args| {
+                    let elem = if args.is_empty() { LogicalType::Nothing } else { LogicalType::join_all(args) };
+                    Ok(LogicalType::List { kind: rtdb_value::logical::ListKind::Set, element: Box::new(elem) })
+                }),
+                kernel: Kernel::Elementwise(|args, _| Ok(Value::Set(args.to_vec()))),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::GenerateSeries,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                result: ResultRule::Derived(|args| Ok(LogicalType::list(args.first().cloned().unwrap_or(LogicalType::Scalar(ScalarType::I64))))),
+                kernel: Kernel::Elementwise(|_, _| Err(col_err("GENERATE_SERIES runs as a table source"))),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::RowNumber,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([]),
+                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64)),
+                kernel: Kernel::Elementwise(|_, _| Err(col_err("ROW_NUMBER runs as a window/ordinal operator"))),
+                volatility: Volatility::Volatile,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::LocalRowNumber,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([]),
+                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64)),
+                kernel: Kernel::Elementwise(|_, _| Err(col_err("LOCAL_ROW_NUMBER runs as a window/ordinal operator"))),
+                volatility: Volatility::Volatile,
             }]),
         },
         FunctionDef {

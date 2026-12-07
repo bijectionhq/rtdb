@@ -158,17 +158,59 @@ fn f64_nullable() -> ResultRule {
     ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::F64))
 }
 
+/// Position of the optional analyzer literal argument in a search function call.
+pub fn analyzer_index(id: ScalarId, arity: usize) -> Option<usize> {
+    match (id, arity) {
+        (ScalarId::Match | ScalarId::SearchScore | ScalarId::SearchTermMatches, 3)
+        | (ScalarId::SearchTerms | ScalarId::SearchLength | ScalarId::SearchTokenCount, 2) => {
+            Some(arity - 1)
+        }
+        (ScalarId::SearchScore, 6) => Some(5),
+        _ => None,
+    }
+}
+
 pub fn defs() -> Vec<FunctionDef> {
     vec![
         FunctionDef {
-            id: ScalarId::SearchScore,
-            names: Nameable::named("search_score"),
+            id: ScalarId::Match,
+            names: Nameable::named("match"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 2, pattern: TypePattern::Any },
-                result: f64_nullable(),
+                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool)),
                 kernel: Kernel::Elementwise(eval_deferred_index_fn),
                 volatility: Volatility::Immutable,
             }]),
+        },
+        FunctionDef {
+            id: ScalarId::SearchScore,
+            names: Nameable::named("search_score"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Any, TypePattern::Any]),
+                    result: f64_nullable(),
+                    kernel: Kernel::Elementwise(eval_deferred_index_fn),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Any, TypePattern::Any, TypePattern::Any]),
+                    result: f64_nullable(),
+                    kernel: Kernel::Elementwise(eval_deferred_index_fn),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Any, TypePattern::Any, TypePattern::Any, TypePattern::Any, TypePattern::Any]),
+                    result: f64_nullable(),
+                    kernel: Kernel::Elementwise(eval_deferred_index_fn),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Any, TypePattern::Any, TypePattern::Any, TypePattern::Any, TypePattern::Any, TypePattern::Any]),
+                    result: f64_nullable(),
+                    kernel: Kernel::Elementwise(eval_deferred_index_fn),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
         },
         FunctionDef {
             id: ScalarId::SearchLength,
@@ -181,11 +223,41 @@ pub fn defs() -> Vec<FunctionDef> {
             }]),
         },
         FunctionDef {
+            id: ScalarId::SearchTokenCount,
+            names: Nameable::named("search_token_count"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I64)),
+                kernel: Kernel::Elementwise(eval_search_length),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::SearchTerms,
+            names: Nameable::named("search_terms"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
+                kernel: Kernel::Elementwise(eval_deferred_index_fn),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::SearchTermMatches,
+            names: Nameable::named("search_term_matches"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Bool))),
+                kernel: Kernel::Elementwise(eval_deferred_index_fn),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
             id: ScalarId::SearchCorpusFingerprint,
             names: Nameable::named("search_corpus_fingerprint"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Utf8)),
+                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
                 kernel: Kernel::Elementwise(eval_deferred_index_fn),
                 volatility: Volatility::Stable,
             }]),
@@ -215,7 +287,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("cosine_distance_f32"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::List, TypePattern::List]),
-                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::F32)),
+                result: f64_nullable(),
                 kernel: Kernel::Elementwise(eval_cosine_distance_f32),
                 volatility: Volatility::Immutable,
             }]),

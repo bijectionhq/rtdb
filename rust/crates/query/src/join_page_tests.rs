@@ -3,7 +3,7 @@ use rtdb_value::ordered::StructFields;
 use super::*;
 use rtdb_columnar::{BoxBatchCursor, ColumnBatch};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_plan::{BinaryOp,BuiltinFunction,ColumnId,Field,JoinKind};
+use rtdb_plan::{BinaryOp,ColumnId,Field,JoinKind,ScalarId};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
@@ -50,7 +50,7 @@ async fn collect(mut cursor: BoxBatchCursor) -> Vec<Vec<Vec<Value>>> {
 }
 fn inverse(column: Expr) -> Expr { Expr::binary(BinaryOp::Divide,Expr::Literal(Value::I64(1)),column) }
 fn invalid_pattern() -> Expr {
-    Expr::call(BuiltinFunction::RegexpReplace.into(), vec![
+    Expr::call(ScalarId::RegexpReplace, vec![
         Expr::Literal(Value::Utf8("a".into())),
         Expr::Literal(Value::Utf8("[".into())),
         Expr::Literal(Value::Utf8("b".into())),
@@ -203,7 +203,7 @@ async fn computed_join_keys_finish_first_column_before_preparing_second_column()
     let execution = execution(1,0);let baseline = execution.context.memory.used_bytes();
     let left = numbers(0,&[1,0]);let right = numbers(1,&[]);
     let first = Expr::binary(BinaryOp::Eq,inverse(left.schema().fields()[0].expression()),right.schema().fields()[0].expression());
-    let second_key = Expr::Coalesce(vec![invalid_pattern(),Expr::Call { name: "str".into(),args: vec![left.schema().fields()[0].expression()],return_type: LogicalType::Scalar(ScalarType::Utf8) }]);
+    let second_key = Expr::Coalesce(vec![invalid_pattern(),Expr::call(ScalarId::Str, vec![left.schema().fields()[0].expression()]).unwrap()]);
     let second = Expr::binary(BinaryOp::Eq,second_key,right.schema().fields()[0].expression());
     let mut cursor = open(join(left,right,JoinKind::Inner,Some(Expr::binary(BinaryOp::And,first,second))),&execution).await;
     assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb.expression/division-by-zero");

@@ -72,13 +72,13 @@ fn eval_bit_shr(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     binary_bit(args, |a, b| a.wrapping_shr(b as u32))
 }
 
-fn bit_binary_def(id: ScalarId, name: &'static str, func: crate::kernel::RowFn) -> FunctionDef {
+fn bit_binary_def(id: ScalarId, name: &'static str, result: ResultRule, func: crate::kernel::RowFn) -> FunctionDef {
     FunctionDef {
         id,
         names: Nameable::named(name),
         body: Body::Compute(vec![ComputeOverload {
-            params: Params::fixed([TypePattern::Int, TypePattern::Int]),
-            result: ResultRule::PromoteArgs,
+            params: Params::fixed([TypePattern::SignedInt, TypePattern::SignedInt]),
+            result,
             kernel: Kernel::Elementwise(func),
             volatility: Volatility::Immutable,
         }]),
@@ -87,20 +87,20 @@ fn bit_binary_def(id: ScalarId, name: &'static str, func: crate::kernel::RowFn) 
 
 pub fn defs() -> Vec<FunctionDef> {
     vec![
-        bit_binary_def(ScalarId::BitAnd, "bit_and", eval_bit_and),
-        bit_binary_def(ScalarId::BitOr, "bit_or", eval_bit_or),
-        bit_binary_def(ScalarId::BitXor, "bit_xor", eval_bit_xor),
+        bit_binary_def(ScalarId::BitAnd, "bit_and", ResultRule::PromoteArgs, eval_bit_and),
+        bit_binary_def(ScalarId::BitOr, "bit_or", ResultRule::PromoteArgs, eval_bit_or),
+        bit_binary_def(ScalarId::BitXor, "bit_xor", ResultRule::PromoteArgs, eval_bit_xor),
         FunctionDef {
             id: ScalarId::BitNot,
             names: Nameable::named("bit_not"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::Int]),
+                params: Params::fixed([TypePattern::SignedInt]),
                 result: ResultRule::SameAsArg(0),
                 kernel: Kernel::Elementwise(eval_bit_not),
                 volatility: Volatility::Immutable,
             }]),
         },
-        bit_binary_def(ScalarId::BitShiftLeft, "bit_shift_left", eval_bit_shl),
-        bit_binary_def(ScalarId::BitShiftRight, "bit_shift_right", eval_bit_shr),
+        bit_binary_def(ScalarId::BitShiftLeft, "bit_shift_left", ResultRule::SameAsArg(0), eval_bit_shl),
+        bit_binary_def(ScalarId::BitShiftRight, "bit_shift_right", ResultRule::SameAsArg(0), eval_bit_shr),
     ]
 }

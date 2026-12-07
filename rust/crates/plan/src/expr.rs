@@ -1,5 +1,5 @@
-use crate::BuiltinFunction as B;
-use rtdb_value::{error::{Anomaly, Result}, ordered::OrderedSet, logical::{LogicalType, ScalarType}, value::Value};
+use rtdb_lang::{ComputeDispatch, FunctionCatalog, Resolved, ScalarId, Selected, TemporalArithOp};
+use rtdb_value::{error::{Anomaly, Result}, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType}, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -27,7 +27,7 @@ pub enum Expr {
     Correlated { depth: usize, id: ColumnId, data_type: LogicalType },
     Unary { op: UnaryOp, expr: Box<Expr> },
     Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
-    Call { name: crate::FunctionId, args: Vec<Expr>, return_type: LogicalType },
+    Call { dispatch: ComputeDispatch, args: Vec<Expr>, return_type: LogicalType },
     Cast { expr: Box<Expr>, plan: rtdb_lang::CastPlan },
     Case { branches: Vec<(Expr, Expr)>, otherwise: Box<Expr> },
     /// Evaluates the operand once before testing ordered equality alternatives, including a null operand.
@@ -49,9 +49,32 @@ pub enum Expr {
 }
 
 impl Expr {
-    pub fn call(name: crate::FunctionId, args: Vec<Expr>) -> Result<Self> {
-        let return_type = name.signature_with_args(&args)?;
-        Ok(Self::Call { name, args, return_type })
+    /// Builds a compute-only [`Expr::Call`] via the shared built-in [`FunctionCatalog`].
+    /// Effect callables are refused here and must be hoisted into `RelationNode::Effect` (Pass I M12a).
+    pub fn call(id: ScalarId, args: Vec<Expr>) -> Result<Self> {
+        Self::call_with_catalog(FunctionCatalog::shared_builtins(), id, args)
+    }
+
+    /// Builds a compute-only [`Expr::Call`] via an explicit [`FunctionCatalog`].
+    pub fn call_with_catalog(catalog: &FunctionCatalog, id: ScalarId, args: Vec<Expr>) -> Result<Self> {
+        let arg_types: Vec<LogicalType> = args.iter().map(Self::data_type).collect();
+        match catalog.select_scalar(id, &arg_types)? {
+            Selected::Compute { dispatch, result_type } => Ok(Self::Call { dispatch, args, return_type: result_type }),
+            Selected::Effect { .. } => Err(Anomaly::incorrect(
+                "rtdb.plan/effect-in-expression",
+                format!("Effect callable '{}' cannot appear inside a scalar expression", id.canonical_name()),
+            )),
+        }
+    }
+
+    /// Resolves a canonical scalar name in the shared built-in catalog and builds a compute-only [`Expr::Call`].
+    pub fn call_named(name: &str, args: Vec<Expr>) -> Result<Self> {
+        let catalog = FunctionCatalog::shared_builtins();
+        let lower = name.to_ascii_lowercase().replace('-', "_");
+        let Some(Resolved::Scalar(id)) = catalog.resolve(&lower) else {
+            return Err(Anomaly::incorrect("xtdb/unknown-function", format!("Unknown function: {name}")));
+        };
+        Self::call_with_catalog(catalog, id, args)
     }
 
     /// Constructs a validated [`Expr::Cast`] planned through [`rtdb_lang::CastPlan::plan`].
@@ -66,33 +89,13 @@ impl Expr {
         Self::Cast { expr: Box::new(expr), plan }
     }
 
-    /// Reports the worst [`rtdb_lang::Volatility`] across this expression tree (Pass I §3.4, M12).
+    /// Reports the worst [`rtdb_lang::Volatility`] across this expression tree,
+    /// derived solely from recorded [`ComputeDispatch`] and [`CastPlan`] metadata (Pass I §3.4, M12).
     pub fn volatility(&self) -> rtdb_lang::Volatility {
-        fn contains_catalog_type(ty: &LogicalType) -> bool {
-            match ty {
-                LogicalType::Scalar(ScalarType::RegClass | ScalarType::RegProc) => true,
-                LogicalType::Maybe(inner)
-                | LogicalType::RunEndEncoded { value: inner, .. }
-                | LogicalType::List { element: inner, .. } => contains_catalog_type(inner),
-                LogicalType::Union(legs) => legs.iter().any(contains_catalog_type),
-                _ => false,
-            }
-        }
         let mut level = rtdb_lang::Volatility::Immutable;
         self.visit(&mut |expr| match expr {
-            Self::Call { name, args, .. } => {
-                if matches!(name.builtin(), Some(crate::BuiltinFunction::Random | crate::BuiltinFunction::GenRandomUuid | crate::BuiltinFunction::Sleep)) {
-                    level = level.combine(rtdb_lang::Volatility::Volatile);
-                } else if crate::temporal_functions::clock(name)
-                    || (name.is(crate::BuiltinFunction::Str)
-                        && args.iter().any(|arg| contains_catalog_type(&arg.data_type())))
-                {
-                    level = level.combine(rtdb_lang::Volatility::Stable);
-                }
-            }
-            Self::Cast { plan, .. } => {
-                level = level.combine(plan.volatility());
-            }
+            Self::Call { dispatch, .. } => level = level.combine(dispatch.volatility()),
+            Self::Cast { plan, .. } => level = level.combine(plan.volatility()),
             _ => (),
         });
         level
@@ -124,7 +127,7 @@ impl Expr {
             Self::Column { data_type, .. } | Self::Parameter { data_type, .. }
             | Self::Correlated { data_type, .. }
             | Self::Field { data_type, .. } => data_type.clone(),
-            Self::Subscript { expr, index, .. } => crate::BuiltinFunction::Nth.signature(&[expr.data_type(), index.data_type()]).unwrap_or(LogicalType::Nothing),
+            Self::Subscript { data_type, .. } => data_type.clone(),
             Self::Cast { plan, .. } => plan.result_type().clone(),
             Self::Call { return_type, .. } => return_type.clone(),
             Self::Unary { op: U::IsNull | U::IsNotNull | U::IsTrue | U::IsFalse | U::IsUnknown, .. } => LogicalType::Scalar(ScalarType::Bool),
@@ -132,7 +135,13 @@ impl Expr {
                 let ty = expr.data_type();
                 if is_null_only(&ty) { LogicalType::Null } else { boolean_type(ty.nullable()) }
             }
-            Self::Unary { op: U::BitNot, expr } => crate::BuiltinFunction::BitNot.signature(&[expr.data_type()]).unwrap_or(LogicalType::Nothing),
+            Self::Unary { op: U::BitNot, expr } => {
+                FunctionCatalog::shared_builtins()
+                    .select_scalar(ScalarId::BitNot, &[expr.data_type()])
+                    .ok()
+                    .and_then(|s| match s { Selected::Compute { result_type, .. } => Some(result_type), _ => None })
+                    .unwrap_or(LogicalType::Nothing)
+            }
             Self::Unary { expr, .. } => expr.data_type(),
             Self::Binary { op: B::IsDistinctFrom | B::IsNotDistinctFrom, left, right } => {
                 let mut nullable = false;
@@ -155,7 +164,11 @@ impl Expr {
             }
             Self::Binary { op: B::And | B::Or, left, right } => boolean_type(left.data_type().nullable() || right.data_type().nullable()),
             Self::In { expr, values, .. } => boolean_type(values.iter().any(|value| equality_nullable(&expr.data_type(), &value.data_type()))),
-            Self::Like { expr, pattern, case_insensitive,.. } => (if *case_insensitive { crate::BuiltinFunction::Ilike } else { crate::BuiltinFunction::Like }).signature(&[expr.data_type(),pattern.data_type()]).unwrap_or(LogicalType::Nothing),
+            Self::Like { expr, pattern, .. } => {
+                let (l, r) = (expr.data_type(), pattern.data_type());
+                if is_null_only(&l) || is_null_only(&r) { LogicalType::Null }
+                else { boolean_type(l.nullable() || r.nullable()) }
+            }
             Self::Binary { op: B::Concat, left, right } => {
                 let mut results = Vec::new();
                 for left in left.data_type().legs() {
@@ -287,10 +300,11 @@ impl Expr {
     }
 
     pub fn validate_columns(&self, columns: &BTreeSet<ColumnId>) -> Result<()> {
-        crate::validate_equality_expression(self)?;
+        validate_equality_expression(self)?;
         if let Some(missing) = self.referenced_columns().difference(columns).next() {
             return Err(Anomaly::fault("rtdb.plan/unbound-column", format!("Column {} is outside the input schema", missing.0)));
         }
+        let catalog = FunctionCatalog::shared_builtins();
         let mut failure = None;
         self.visit(&mut |expr| {
             if let Self::RowCopy(fields) = expr {
@@ -300,32 +314,127 @@ impl Expr {
                 }
             }
             if let Self::Binary { op, left, right } = expr {
-                if matches!(op,BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) { if let Err(error) = crate::validate_ordered_predicate_types(&left.data_type(),&right.data_type()) { failure = Some(error); } }
-                if let Some(function) = crate::bitwise::binary_function(*op) {
-                    if let Err(error) = function.signature(&[left.data_type(), right.data_type()]) { failure = Some(error); }
-                }
-                for left in left.data_type().legs() { for right in right.data_type().legs() {
-                    if let (LogicalType::Scalar(ScalarType::Decimal { scale: left, .. }), LogicalType::Scalar(ScalarType::Decimal { scale: right, .. })) = (&left, &right) {
-                        if let Err(error) = decimal_arithmetic_scale(*op, *left, *right) { failure = Some(error); }
+                if matches!(op, BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
+                    if let Err(error) = rtdb_lang::validate_comparison_types(&left.data_type(), &right.data_type()) {
+                        failure = Some(error);
                     }
-                } }
+                }
+                if let Some(id) = bitwise_scalar_id(*op) {
+                    if let Err(error) = catalog.select_scalar(id, &[left.data_type(), right.data_type()]) {
+                        failure = Some(error);
+                    }
+                }
+                for left in left.data_type().legs() {
+                    for right in right.data_type().legs() {
+                        if let (LogicalType::Scalar(ScalarType::Decimal { scale: left, .. }), LogicalType::Scalar(ScalarType::Decimal { scale: right, .. })) = (&left, &right) {
+                            if let Err(error) = decimal_arithmetic_scale(*op, *left, *right) {
+                                failure = Some(error);
+                            }
+                        }
+                    }
+                }
             }
-            if let Self::Between { operand,low,high,.. } = expr {
-                for bound in [low,high] { if let Err(error) = crate::validate_ordered_predicate_types(&operand.data_type(),&bound.data_type()) { failure = Some(error); } }
+            if let Self::Between { operand, low, high, .. } = expr {
+                for bound in [low, high] {
+                    if let Err(error) = rtdb_lang::validate_comparison_types(&operand.data_type(), &bound.data_type()) {
+                        failure = Some(error);
+                    }
+                }
             }
             if let Self::Unary { op: UnaryOp::BitNot, expr } = expr {
-                if let Err(error) = B::BitNot.signature(&[expr.data_type()]) { failure = Some(error); }
+                if let Err(error) = catalog.select_scalar(ScalarId::BitNot, &[expr.data_type()]) {
+                    failure = Some(error);
+                }
             }
-            if let Self::Like { expr,pattern,case_insensitive,.. } = expr {
-                if let Err(error) = (if *case_insensitive { B::Ilike } else { B::Like }).signature(&[expr.data_type(),pattern.data_type()]) { failure = Some(error); }
+            if let Self::Like { expr, pattern, case_insensitive, .. } = expr {
+                let id = if *case_insensitive { ScalarId::Ilike } else { ScalarId::Like };
+                if let Err(error) = catalog.select_scalar(id, &[expr.data_type(), pattern.data_type()]) {
+                    failure = Some(error);
+                }
             }
             if let Self::Subscript { expr, index, .. } = expr {
-                if let Err(error) = B::Nth.signature(&[expr.data_type(), index.data_type()]) { failure = Some(error); }
+                if let Err(error) = catalog.select_scalar(ScalarId::Nth, &[expr.data_type(), index.data_type()]) {
+                    failure = Some(error);
+                }
             }
-            if let Self::Call { name, args, .. } = expr { if let Err(error) = name.signature_with_args(args) { failure = Some(error); } }
         });
         if let Some(error) = failure { return Err(error); }
         Ok(())
+    }
+}
+
+/// Validates equality operand types across every equality operator in `expr`.
+pub fn validate_equality_expression(expr: &Expr) -> Result<()> {
+    let mut failure = None;
+    expr.visit(&mut |node| {
+        if failure.is_some() { return; }
+        match node {
+            Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom, left, right } => {
+                if let Err(e) = rtdb_lang::validate_equality_types(&left.data_type(), &right.data_type()) { failure = Some(e); }
+            }
+            Expr::SimpleCase { operand, branches, .. } => {
+                let op_ty = operand.data_type();
+                for (cand, _) in branches {
+                    if let Err(e) = rtdb_lang::validate_equality_types(&op_ty, &cand.data_type()) { failure = Some(e); return; }
+                }
+            }
+            Expr::In { expr, values, .. } => {
+                let ty = expr.data_type();
+                for v in values {
+                    if let Err(e) = rtdb_lang::validate_equality_types(&ty, &v.data_type()) { failure = Some(e); return; }
+                }
+            }
+            Expr::Call { dispatch, args, .. }
+                if matches!(dispatch.scalar_id(), ScalarId::NullEq | ScalarId::DistinctFrom | ScalarId::Nullif)
+                    && args.len() == 2 =>
+            {
+                if let Err(e) = rtdb_lang::validate_equality_types(&args[0].data_type(), &args[1].data_type()) { failure = Some(e); }
+            }
+            _ => (),
+        }
+    });
+    match failure {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
+}
+
+/// Extracts the analyzer named by a search function call, defaulting to [`rtdb_text::Analyzer::Simple`].
+pub fn call_analyzer(id: ScalarId, args: &[Expr]) -> Result<rtdb_text::Analyzer> {
+    match rtdb_lang::analyzer_index(id, args.len()).map(|index| &args[index]) {
+        None => Ok(rtdb_text::Analyzer::Simple),
+        Some(Expr::Literal(Value::Utf8(analyzer))) => rtdb_text::Analyzer::require(analyzer),
+        Some(_) => Err(Anomaly::incorrect(
+            "xtdb.expression/type-error",
+            format!("The analyzer argument to `{}` must be a string literal", id.canonical_name()),
+        )),
+    }
+}
+
+/// Wraps a `CURRENT_TIMESTAMP` expression in a zone cast when a timezone is bound.
+pub fn bind_clock_timezone(expr: Expr, timezone: Option<&str>) -> Result<Expr> {
+    let Expr::Call { dispatch, return_type, .. } = &expr else { return Ok(expr); };
+    if dispatch.scalar_id() != ScalarId::CurrentTimestamp { return Ok(expr); }
+    let LogicalType::Scalar(ScalarType::Timestamp { unit, .. }) = return_type else { return Ok(expr); };
+    let zone = match timezone {
+        Some(zone) => {
+            rtdb_value::zone::ZoneId::parse(zone)?;
+            rtdb_lang::CastTimezone::Explicit(zone.into())
+        }
+        None => rtdb_lang::CastTimezone::Session,
+    };
+    let target = rtdb_lang::CastTarget::Timestamp { unit: *unit, timezone: zone, precision: None };
+    Ok(Expr::cast_target(expr, target))
+}
+
+fn bitwise_scalar_id(op: BinaryOp) -> Option<ScalarId> {
+    match op {
+        BinaryOp::BitAnd => Some(ScalarId::BitAnd),
+        BinaryOp::BitOr => Some(ScalarId::BitOr),
+        BinaryOp::BitXor => Some(ScalarId::BitXor),
+        BinaryOp::ShiftLeft => Some(ScalarId::BitShiftLeft),
+        BinaryOp::ShiftRight => Some(ScalarId::BitShiftRight),
+        _ => None,
     }
 }
 
@@ -371,7 +480,20 @@ fn equality_nullable(left: &LogicalType, right: &LogicalType) -> bool {
 }
 
 pub fn arithmetic_type(op: BinaryOp, left: &LogicalType, right: &LogicalType) -> LogicalType {
-    if let Some(function) = crate::bitwise::binary_function(op) { return function.signature(&[left.clone(), right.clone()]).unwrap_or(LogicalType::Nothing); }
+    if let Some(id) = bitwise_scalar_id(op) {
+        return FunctionCatalog::shared_builtins()
+            .select_scalar(id, &[left.clone(), right.clone()])
+            .ok()
+            .and_then(|s| match s { Selected::Compute { result_type, .. } => Some(result_type), _ => None })
+            .unwrap_or(LogicalType::Nothing);
+    }
+    let temporal_op = match op {
+        BinaryOp::Add => Some(TemporalArithOp::Add),
+        BinaryOp::Subtract => Some(TemporalArithOp::Sub),
+        BinaryOp::Multiply => Some(TemporalArithOp::Mul),
+        BinaryOp::Divide => Some(TemporalArithOp::Div),
+        _ => None,
+    };
     let mut results = Vec::new();
     for left in left.legs() {
         for right in right.legs() {
@@ -379,12 +501,15 @@ pub fn arithmetic_type(op: BinaryOp, left: &LogicalType, right: &LogicalType) ->
                 results.push(LogicalType::Null);
                 continue;
             }
-            if op == BinaryOp::Multiply && crate::period::is_range(&left) && crate::period::is_range(&right) {
+            if op == BinaryOp::Multiply
+                && matches!(&left, LogicalType::List { kind: ListKind::TimestampTzRange, .. })
+                && matches!(&right, LogicalType::List { kind: ListKind::TimestampTzRange, .. })
+            {
                 results.push(left.clone().maybe());
                 continue;
             }
-            if let (LogicalType::Scalar(left), LogicalType::Scalar(right)) = (&left, &right) {
-                if let Some(result) = crate::temporal_arithmetic_type(op, left, right) {
+            if let (Some(top), LogicalType::Scalar(left), LogicalType::Scalar(right)) = (temporal_op, &left, &right) {
+                if let Some(result) = rtdb_lang::temporal_arithmetic_type(top, left, right) {
                     results.push(LogicalType::Scalar(result));
                     continue;
                 }

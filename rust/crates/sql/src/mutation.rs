@@ -121,11 +121,13 @@ fn lower_dml(dml: Dml) -> Result<Mutation> {
             let mut differences = Vec::with_capacity(assignments.len());
             for (name, expression) in assignments {
                 let field = allocator.field(name.clone(), None, expression.data_type())?;
-                differences.push(Expr::unary(UnaryOp::Not, Expr::Call {
-                    name: "===".into(),
-                    args: vec![field.expression(), old.get(&name).cloned().unwrap_or(Expr::Literal(Value::Null))],
-                    return_type: LogicalType::Scalar(ScalarType::Bool),
-                }));
+                differences.push(Expr::unary(
+                    UnaryOp::Not,
+                    Expr::call(
+                        rtdb_plan::ScalarId::StrictEq,
+                        vec![field.expression(), old.get(&name).cloned().unwrap_or(Expr::Literal(Value::Null))],
+                    )?,
+                ));
                 evaluated.push(NamedExpr { field: field.clone(), expr: expression });
                 expressions.push(NamedExpr { field: field.clone(), expr: field.expression() });
             }
@@ -198,7 +200,7 @@ pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: Te
     let schema = input.schema().concat(&old.schema().nullable()?)?;
     let joined = Arc::new(Relation::new(schema, RelationNode::Join { left: input, right: old, kind: JoinKind::Left, condition: Some(Expr::binary(BinaryOp::Eq, new_iid.clone(), old_iid.expression())) })?);
     let doc_args = vec![Expr::column(old_doc.id, old_doc.data_type.maybe()), new_doc];
-    let doc = Expr::call(rtdb_plan::BuiltinFunction::Patch.into(), doc_args)?;
+    let doc = Expr::call(rtdb_plan::ScalarId::Patch, doc_args)?;
     let expressions = [("_valid_from", instant_cast(Expr::Coalesce(vec![old_from.expression(), from_expr]))), ("_valid_to", instant_cast(Expr::Coalesce(vec![old_to.expression(), to_expr]))), ("doc", doc)].into_iter().map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
     Ok(Mutation::Put { table, input: Arc::new(joined.project(expressions)?) })
 }
@@ -228,14 +230,14 @@ fn bind_patch_endpoint(expression: Expr, unbounded: i64) -> Result<PatchEndpoint
             Ok(PatchEndpoint::At(rtdb_plan::PatchDateTime::from_value(&value)?))
         }
         Expr::Parameter { index, .. } => Ok(PatchEndpoint::parameter(index)),
-        Expr::Call { name, args, .. }
-            if name.is(rtdb_plan::BuiltinFunction::CurrentTimestamp) && args.is_empty() =>
+        Expr::Call { dispatch, args, .. }
+            if dispatch.scalar_id() == rtdb_plan::ScalarId::CurrentTimestamp && args.is_empty() =>
         {
             Ok(PatchEndpoint::CurrentTime)
         }
         Expr::Cast { expr, plan }
             if matches!(&plan.target, CastTarget::Timestamp { timezone: rtdb_plan::CastTimezone::Session | rtdb_plan::CastTimezone::Explicit(_), precision: None, .. })
-                && matches!(expr.as_ref(), Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::CurrentTimestamp) && args.is_empty()) =>
+                && matches!(expr.as_ref(), Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::CurrentTimestamp && args.is_empty()) =>
         {
             Ok(PatchEndpoint::CurrentTime)
         }
@@ -252,7 +254,7 @@ fn canonical_put(input: Arc<Relation>) -> Result<Arc<Relation>> { canonical_put_
 fn canonical_put_from(input: Arc<Relation>, previous: bool) -> Result<Arc<Relation>> {
     let mut allocator = allocator(&input)?;
     let find = |name: &str| input.schema().fields().iter().find(|field| field.name == name).map(Field::expression);
-    let now = Expr::Call { name: "current_timestamp".into(), args: vec![], return_type: instant_type() };
+    let now = Expr::call(rtdb_plan::ScalarId::CurrentTimestamp, vec![])?;
     let from = instant_cast(Expr::Coalesce(vec![find("_valid_from").unwrap_or(Expr::Literal(Value::Null)), now]));
     let to = instant_cast(Expr::Coalesce(vec![find("_valid_to").unwrap_or(Expr::Literal(Value::Null)), timestamp_literal(i64::MAX)]));
     let fields = input.schema().fields().iter().filter(|field| !["_iid", "_valid_from", "_valid_to", "_system_from", "_system_to"].contains(&field.name.as_str())).cloned().collect();

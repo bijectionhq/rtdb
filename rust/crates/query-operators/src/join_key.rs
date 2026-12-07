@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn computed_equi_operands_are_cached_per_occurrence_and_replaced_with_columns() {
         let left = input(0); let right = input(1);
-        let random = Expr::Call { name: "random".into(), args: Vec::new(), return_type: LogicalType::Scalar(ScalarType::F64) };
+        let random = Expr::call(rtdb_plan::ScalarId::Random, Vec::new()).unwrap();
         let computed = Expr::binary(BinaryOp::Add, left.schema().fields()[0].expression(), random);
         let equality = Expr::binary(BinaryOp::Eq, computed.clone(), right.schema().fields()[0].expression());
         let memory = MemoryBudget::new(1 << 24);

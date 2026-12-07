@@ -481,12 +481,20 @@ pub fn defs() -> Vec<FunctionDef> {
         FunctionDef {
             id: ScalarId::Str,
             names: Nameable::named("str"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 0, pattern: TypePattern::Any },
-                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
-                kernel: Kernel::Elementwise(eval_str),
-                volatility: Volatility::Immutable,
-            }]),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Oid]),
+                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                    kernel: Kernel::Elementwise(eval_str),
+                    volatility: Volatility::Stable,
+                },
+                ComputeOverload {
+                    params: Params::Variadic { min: 0, pattern: TypePattern::Any },
+                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                    kernel: Kernel::Elementwise(eval_str),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
         },
         FunctionDef {
             id: ScalarId::Length,
@@ -580,7 +588,7 @@ pub fn defs() -> Vec<FunctionDef> {
         },
         FunctionDef {
             id: ScalarId::Ltrim,
-            names: Nameable::named("ltrim"),
+            names: Nameable::with_aliases("ltrim", &["trim_leading"]),
             body: Body::Compute(vec![
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text]),
@@ -598,7 +606,7 @@ pub fn defs() -> Vec<FunctionDef> {
         },
         FunctionDef {
             id: ScalarId::Rtrim,
-            names: Nameable::named("rtrim"),
+            names: Nameable::with_aliases("rtrim", &["trim_trailing"]),
             body: Body::Compute(vec![
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text]),
@@ -777,20 +785,12 @@ pub fn defs() -> Vec<FunctionDef> {
         FunctionDef {
             id: ScalarId::LikeRegex,
             names: Nameable::named("like_regex"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
-                    result: bool_nullable(),
-                    kernel: Kernel::Elementwise(eval_like_regex),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
-                    result: bool_nullable(),
-                    kernel: Kernel::Elementwise(eval_like_regex),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
+                result: bool_nullable(),
+                kernel: Kernel::Elementwise(eval_like_regex),
+                volatility: Volatility::Immutable,
+            }]),
         },
         FunctionDef {
             id: ScalarId::RegexpReplace,
@@ -810,5 +810,62 @@ pub fn defs() -> Vec<FunctionDef> {
                 },
             ]),
         },
+        FunctionDef {
+            id: ScalarId::DefaultOverlayLength,
+            names: Nameable::named("default_overlay_length"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Text]),
+                    result: i32_nullable(),
+                    kernel: Kernel::Elementwise(eval_length),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Binary]),
+                    result: i32_nullable(),
+                    kernel: Kernel::Elementwise(eval_octet_length),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        FunctionDef {
+            id: ScalarId::StringToArray,
+            names: Nameable::named("string_to_array"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8).maybe())),
+                kernel: Kernel::Elementwise(eval_string_to_array),
+                volatility: Volatility::Immutable,
+            }]),
+        },
     ]
+}
+
+fn eval_string_to_array(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let Some(first) = args.first() else {
+        return Err(str_err("STRING_TO_ARRAY expects 2 or 3 arguments"));
+    };
+    if is_null(first) {
+        return Ok(Value::Null);
+    }
+    let Value::Utf8(text) = first else {
+        return Err(str_err("STRING_TO_ARRAY requires text input"));
+    };
+    let delim = args.get(1);
+    let null_str = args.get(2).and_then(|v| match v { Value::Utf8(s) => Some(s.as_str()), _ => None });
+    let parts: Vec<Value> = match delim {
+        None | Some(Value::Null) | Some(Value::Undefined) => text.chars().map(|c| Value::Utf8(c.to_string())).collect(),
+        Some(Value::Utf8(d)) if d.is_empty() => if text.is_empty() { vec![] } else { vec![Value::Utf8(text.clone())] },
+        Some(Value::Utf8(d)) => {
+            if text.is_empty() {
+                vec![]
+            } else {
+                text.split(d.as_str())
+                    .map(|p| if null_str == Some(p) { Value::Null } else { Value::Utf8(p.to_owned()) })
+                    .collect()
+            }
+        }
+        _ => return Err(str_err("STRING_TO_ARRAY delimiter must be text")),
+    };
+    Ok(Value::list(parts))
 }

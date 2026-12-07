@@ -411,10 +411,16 @@ fn cancelling_a_suspended_build_key_releases_the_input_and_spool() {
     ).unwrap();
     let effects = det.effects();
     det.block_on(async move {
-        let left = numbers(0, "l", &[1]); let right = numbers(1, "r", &[]);
-        let sleep = Expr::Call { name: "sleep".into(), args: vec![Expr::Literal(Value::Duration { value: 60_000, unit: TimeUnit::Millisecond })], return_type: LogicalType::Null };
-        let key = Expr::Call { name: "format".into(), args: vec![Expr::Literal(Value::Utf8("%s%s".into())), sleep, left.schema().fields()[0].expression()], return_type: LogicalType::Scalar(ScalarType::Utf8) };
-        let right_key = Expr::Call { name: "str".into(), args: vec![right.schema().fields()[0].expression()], return_type: LogicalType::Scalar(ScalarType::Utf8) };
+        let left_base = numbers(0, "l", &[1]); let right = numbers(1, "r", &[]);
+        let sleep_args = vec![Expr::Literal(Value::Duration { value: 60_000, unit: TimeUnit::Millisecond })];
+        let rtdb_lang::Selected::Effect { dispatch, .. } = rtdb_lang::FunctionCatalog::shared_builtins()
+            .select_scalar(rtdb_plan::ScalarId::Sleep, &[sleep_args[0].data_type()])
+            .unwrap()
+        else { panic!("sleep is an effect") };
+        let slept = Field { id: ColumnId(10), name: "slept".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Null };
+        let left = Arc::new(left_base.effect(dispatch, sleep_args, slept.clone()).unwrap());
+        let key = Expr::call(rtdb_plan::ScalarId::Format, vec![Expr::Literal(Value::Utf8("%s%s".into())), slept.expression(), left.schema().fields()[0].expression()]).unwrap();
+        let right_key = Expr::call(rtdb_plan::ScalarId::Str, vec![right.schema().fields()[0].expression()]).unwrap();
         let condition = Expr::binary(BinaryOp::Eq, key, right_key);
         let cancel = CancellationToken::new();
         let context = context(&cancel).with_effects(Some(Arc::clone(effects.entropy())), Some(Arc::clone(effects.monotonic())));

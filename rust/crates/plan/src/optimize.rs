@@ -290,10 +290,11 @@ fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids) -> Result<bool> {
     let mut failure = None;
     for predicate in &mut scan.predicates {
         predicate.rewrite(&mut |expression| {
-            let Expr::Call { name, args, .. } = expression else { return };
-            let ([Expr::Column { id, .. }, query, ..], true) = (args.as_slice(), name.is(crate::BuiltinFunction::Match)) else { return };
+            let Expr::Call { dispatch, args, .. } = expression else { return };
+            let id_fn = dispatch.scalar_id();
+            let ([Expr::Column { id, .. }, query, ..], true) = (args.as_slice(), id_fn == crate::ScalarId::Match) else { return };
             if !matches!(query, Expr::Literal(_) | Expr::Parameter { .. }) { return; }
-            let Ok(analyzer) = crate::call_analyzer(name, args) else { return };
+            let Ok(analyzer) = crate::call_analyzer(id_fn, args) else { return };
             let Some(column) = scan.columns.iter().find(|field| field.id == *id).map(|field| field.name.clone()) else { return };
             let id = match ids.next() { Ok(id) => id, Err(error) => { failure = Some(error); return; } };
             let data_type = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool).maybe();
@@ -345,7 +346,7 @@ fn prune_pushed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mu
 
 fn has_match(predicate: &Expr) -> bool {
     let mut found = false;
-    predicate.visit(&mut |expression| { if let Expr::Call { name, .. } = expression { found |= name.is(crate::BuiltinFunction::Match); } });
+    predicate.visit(&mut |expression| { if let Expr::Call { dispatch, .. } = expression { found |= dispatch.scalar_id() == crate::ScalarId::Match; } });
     found
 }
 
@@ -428,10 +429,11 @@ fn push_top_k(relation: &Arc<Relation>, order: &[crate::SortExpr], limit: &Expr,
                 scan.access = crate::ScanAccess::Ordered(crate::OrderedTopK { order: order.to_vec(), residuals: residuals.to_vec(), distinct });
             } else {
                 if distinct || !residuals.is_empty() { return Ok(None); }
-                let Expr::Call { name, args, .. } = &first.expr else { return Ok(None) };
+                let Expr::Call { dispatch, args, .. } = &first.expr else { return Ok(None) };
+                let id_fn = dispatch.scalar_id();
                 let [Expr::Column { id, .. }, query, ..] = args.as_slice() else { return Ok(None) };
-                let Ok(analyzer) = crate::call_analyzer(name, args) else { return Ok(None) };
-                let arity = crate::analyzer_index(name, args.len()).unwrap_or(args.len());
+                let Ok(analyzer) = crate::call_analyzer(id_fn, args) else { return Ok(None) };
+                let arity = crate::analyzer_index(id_fn, args.len()).unwrap_or(args.len());
                 let corpus = match &args[..arity] {
                     [_, _] => None,
                     [_, _, documents, tokens, frequencies] => {
@@ -442,7 +444,7 @@ fn push_top_k(relation: &Arc<Relation>, order: &[crate::SortExpr], limit: &Expr,
                     }
                     _ => return Ok(None),
                 };
-                if !first.descending || !name.is(crate::BuiltinFunction::SearchScore)
+                if !first.descending || id_fn != crate::ScalarId::SearchScore
                     || !matches!(query, Expr::Literal(_) | Expr::Parameter { .. })
                     || !scan.columns.iter().any(|field| field.id == *id) { return Ok(None); }
                 let name = scan.columns.iter().find(|field| field.id == *id).map(|field| field.name.as_str());
@@ -508,11 +510,12 @@ fn add_ranked_score(
         RelationNode::Scan(scan) => {
             let mut scan = scan.clone();
             let crate::ScanAccess::RankedText { top: top_k, .. } = &mut scan.access else { return Ok(None); };
-            let Expr::Call { name, args, return_type } = expression else { return Ok(None); };
-            if !name.is(crate::BuiltinFunction::SearchScore)
+            let Expr::Call { dispatch, args, return_type } = expression else { return Ok(None); };
+            let id_fn = dispatch.scalar_id();
+            if id_fn != crate::ScalarId::SearchScore
                 || !matches!(args.as_slice(), [Expr::Column { id, .. }, query, ..] if *id == top_k.column && query == &top_k.query)
                 || !matches!(args.len(), 2 | 3)
-                || crate::call_analyzer(name, args).ok() != Some(top_k.analyzer)
+                || crate::call_analyzer(id_fn, args).ok() != Some(top_k.analyzer)
             {
                 return Ok(None);
             }
@@ -561,8 +564,8 @@ fn ordered_index_filter(expression: &Expr) -> bool {
 fn has_match_on(predicate: &Expr, column: ColumnId, analyzer: rtdb_text::Analyzer, evaluated: &[ColumnId]) -> bool {
     match predicate {
         Expr::Binary { op: BinaryOp::And, left, right } => has_match_on(left, column, analyzer, evaluated) || has_match_on(right, column, analyzer, evaluated),
-        Expr::Call { name, args, .. } => name.is(crate::BuiltinFunction::Match) && matches!(args.first(), Some(Expr::Column { id, .. }) if *id == column)
-            && crate::call_analyzer(name, args).ok() == Some(analyzer),
+        Expr::Call { dispatch, args, .. } => dispatch.scalar_id() == crate::ScalarId::Match && matches!(args.first(), Some(Expr::Column { id, .. }) if *id == column)
+            && crate::call_analyzer(dispatch.scalar_id(), args).ok() == Some(analyzer),
         Expr::Column { id, .. } => evaluated.contains(id),
         _ => false,
     }
@@ -1080,7 +1083,7 @@ fn fusable(relation: &Relation, offset: &Option<Expr>) -> bool {
         RelationNode::SortLimit { offset: inner, fetch: None, .. } => offset.is_none() || inner.is_none(),
         RelationNode::Project { input, expressions } => {
             let mut numbers_rows = false;
-            for named in expressions { named.expr.visit(&mut |expr| { if let Expr::Call { name, .. } = expr { numbers_rows |= matches!(name.builtin(), Some(crate::BuiltinFunction::RowNumber | crate::BuiltinFunction::LocalRowNumber)); } }); }
+            for named in expressions { named.expr.visit(&mut |expr| { if let Expr::Call { dispatch, .. } = expr { numbers_rows |= matches!(dispatch.scalar_id(), crate::ScalarId::RowNumber | crate::ScalarId::LocalRowNumber); } }); }
             !numbers_rows && fusable(input, offset)
         }
         RelationNode::Rename { input, .. } => fusable(input, offset),
@@ -1331,7 +1334,7 @@ mod tests {
     fn statistics_keep_volatile_inputs_and_outer_join_builds_on_their_existing_paths() {
         let [a, b] = [0, 1].map(field);
         let mut statistics = TableCounts(BTreeMap::from([("a", 1000), ("b", 1)]));
-        let random = Expr::Call { name: "random".into(), args: vec![], return_type: LogicalType::Scalar(ScalarType::F64) };
+        let random = Expr::call(crate::ScalarId::Random, vec![]).unwrap();
         let pred = Expr::binary(BinaryOp::Lt, random, Expr::Literal(Value::F64(1.0)));
         let volatile = Arc::new(named_scan("a", &a).filter(pred).unwrap());
         let inner = equijoin(volatile, named_scan("b", &b), &a, &b);
@@ -1431,7 +1434,7 @@ mod tests {
         use crate::{NamedExpr, UnaryOp};
         let id = field(0);
         let body = Field { name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8).maybe(), ..field(1) };
-        let matching = Expr::Call { name: "match".into(), args: vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))], return_type: LogicalType::Scalar(ScalarType::Bool).maybe() };
+        let matching = Expr::call(crate::ScalarId::Match, vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))]).unwrap();
         for (projected, reads_body) in [(vec![id.clone()], false), (vec![id.clone(), body.clone()], true)] {
             let filtered = Arc::new(base_scan(vec![id.clone(), body.clone()]).filter(Expr::unary(UnaryOp::Not, matching.clone())).unwrap());
             let output: Vec<_> = projected.iter().map(|field| NamedExpr { field: Field { id: ColumnId(field.id.0 + 10), ..field.clone() }, expr: field.expression() }).collect();
@@ -1449,11 +1452,10 @@ mod tests {
     #[test]
     fn a_table_without_scan_match_support_keeps_the_match_predicate() {
         let body = Field { name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8).maybe(), ..field(1) };
-        let matching = Expr::Call {
-            name: "match".into(),
-            args: vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))],
-            return_type: LogicalType::Scalar(ScalarType::Bool).maybe(),
-        };
+        let matching = Expr::call(
+            crate::ScalarId::Match,
+            vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))],
+        ).unwrap();
         let input = Arc::new(base_scan(vec![body]).filter(matching.clone()).unwrap());
         let RelationNode::Filter { input, predicate } = input.node() else { unreachable!() };
         let RelationNode::Scan(scan) = input.node() else { unreachable!() };
@@ -1481,7 +1483,7 @@ mod tests {
     #[test]
     fn counting_matching_rows_reads_no_column_but_the_scans_own_match() {
         let body = Field { name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8).maybe(), ..field(1) };
-        let matching = Expr::Call { name: "match".into(), args: vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))], return_type: LogicalType::Scalar(ScalarType::Bool).maybe() };
+        let matching = Expr::call(crate::ScalarId::Match, vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))]).unwrap();
         let filtered = Arc::new(base_scan(vec![field(0), body.clone()]).filter(matching).unwrap());
         let count = crate::AggregateExpr { field: field(5), function: crate::AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![] };
         let aggregate = Arc::new(Relation::new(Schema::new(vec![field(5)]).unwrap(), RelationNode::Aggregate { input: filtered, groups: vec![], aggregates: vec![count] }).unwrap());
@@ -1497,7 +1499,7 @@ mod tests {
     fn a_scans_evaluated_matches_stay_out_of_every_schema_above_it() {
         use crate::JoinKind;
         let body = Field { name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8).maybe(), ..field(1) };
-        let matching = Expr::Call { name: "match".into(), args: vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))], return_type: LogicalType::Scalar(ScalarType::Bool).maybe() };
+        let matching = Expr::call(crate::ScalarId::Match, vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))]).unwrap();
         let left = Arc::new(base_scan(vec![field(0), body.clone()]).filter(matching).unwrap());
         let right = base_scan(vec![field(2)]);
         let schema = left.schema().concat(right.schema()).unwrap();

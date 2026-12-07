@@ -390,20 +390,12 @@ pub fn defs() -> Vec<FunctionDef> {
         FunctionDef {
             id: ScalarId::Log,
             names: Nameable::named("log"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Numeric]),
-                    result: f64_rule(),
-                    kernel: Kernel::Elementwise(eval_log),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
-                    result: f64_rule(),
-                    kernel: Kernel::Elementwise(eval_log),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
+                result: f64_rule(),
+                kernel: Kernel::Elementwise(eval_log),
+                volatility: Volatility::Immutable,
+            }]),
         },
         unary_math_def(ScalarId::Log10, Nameable::named("log10"), eval_log10),
         unary_math_def(ScalarId::Sin, Nameable::named("sin"), eval_sin),
@@ -415,6 +407,34 @@ pub fn defs() -> Vec<FunctionDef> {
         unary_math_def(ScalarId::Sinh, Nameable::named("sinh"), eval_sinh),
         unary_math_def(ScalarId::Cosh, Nameable::named("cosh"), eval_cosh),
         unary_math_def(ScalarId::Tanh, Nameable::named("tanh"), eval_tanh),
+        FunctionDef {
+            id: ScalarId::Double,
+            names: Nameable::named("double"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Any]),
+                result: f64_rule(),
+                kernel: Kernel::Elementwise(|args, _| {
+                    let [a] = args else { return Err(arith_err("double expects 1 argument")); };
+                    if matches!(a, Value::Null | Value::Undefined) { return Ok(Value::Null); }
+                    number(a).map(Value::F64).ok_or_else(|| arith_err("double requires numeric operand"))
+                }),
+                volatility: Volatility::Immutable,
+            }]),
+        },
+        FunctionDef {
+            id: ScalarId::MetaDouble,
+            names: Nameable::named("_meta_double"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Any]),
+                result: f64_rule(),
+                kernel: Kernel::Elementwise(|args, _| {
+                    let [a] = args else { return Err(arith_err("_meta_double expects 1 argument")); };
+                    if matches!(a, Value::Null | Value::Undefined) { return Ok(Value::Null); }
+                    number(a).map(Value::F64).ok_or_else(|| arith_err("_meta_double requires numeric operand"))
+                }),
+                volatility: Volatility::Immutable,
+            }]),
+        },
         FunctionDef {
             id: ScalarId::Greatest,
             names: Nameable::named("greatest"),

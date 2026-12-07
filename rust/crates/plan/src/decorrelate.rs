@@ -111,8 +111,8 @@ fn movable(relation: &Relation) -> bool {
 /// Row numbering counts the rows of the relation it is evaluated over, which a lifted projection would change.
 fn numbers_rows(expression: &Expr) -> bool {
     let mut found = false;
-    expression.visit(&mut |expression| if let Expr::Call { name, .. } = expression {
-        found |= matches!(name.builtin(), Some(crate::BuiltinFunction::RowNumber | crate::BuiltinFunction::LocalRowNumber));
+    expression.visit(&mut |expression| if let Expr::Call { dispatch, .. } = expression {
+        found |= matches!(dispatch.scalar_id(), crate::ScalarId::RowNumber | crate::ScalarId::LocalRowNumber);
     });
     found
 }

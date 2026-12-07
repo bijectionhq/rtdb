@@ -705,10 +705,10 @@ fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) 
         Expr::Parameter { index, .. } => work.pieces(&[RenderPiece::Text("?_"), RenderPiece::U64(u64::try_from(*index).map_err(|_| size_error())?)]),
         Expr::Unary { op, expr } => call_array(work, match op { UnaryOp::Negate => "-", UnaryOp::Not => "not", UnaryOp::BitNot => "bit-not", UnaryOp::IsNull | UnaryOp::IsUnknown => "nil?", UnaryOp::IsNotNull => "some?", UnaryOp::IsTrue => "true?", UnaryOp::IsFalse => "false?" }, [child(expr)?]),
         Expr::Binary { op, left, right } => call_array(work, match op { BinaryOp::Add => "+", BinaryOp::Subtract => "-", BinaryOp::Multiply => "*", BinaryOp::Divide => "/", BinaryOp::Modulo => "mod", BinaryOp::Eq => "==", BinaryOp::NotEq => "<>", BinaryOp::Lt => "<", BinaryOp::LtEq => "<=", BinaryOp::Gt => ">", BinaryOp::GtEq => ">=", BinaryOp::IsDistinctFrom => "distinct-from", BinaryOp::IsNotDistinctFrom => "not-distinct-from", BinaryOp::And => "and", BinaryOp::Or => "or", BinaryOp::Concat => "concat", BinaryOp::BitAnd => "bit-and", BinaryOp::BitOr => "bit-or", BinaryOp::BitXor => "bit-xor", BinaryOp::ShiftLeft => "bit-shift-left", BinaryOp::ShiftRight => "bit-shift-right" }, [child(left)?, child(right)?]),
-        Expr::Call { name, args, .. } => {
+        Expr::Call { dispatch, args, .. } => {
             let mut values = ScratchVec::new(work);
             for arg in args { values.push(child(arg)?)?; }
-            call(work, name.spelling(), &values)
+            call(work, dispatch.scalar_id().canonical_name(), &values)
         }
         Expr::Cast { expr, plan } => {
             let mut args = ScratchVec::new(work);
@@ -972,7 +972,7 @@ mod patch_endpoint_tests {
     use super::*;
     #[test]
     fn patch_explanation_retains_conformed_endpoint_tags() {
-        let clock = Expr::Call { name: "current_timestamp".into(),args: vec![],return_type: LogicalType::Nothing };
+        let clock = Expr::call(crate::ScalarId::CurrentTimestamp, vec![]).unwrap();
         assert_eq!(patch_endpoint(&clock,"(current_timestamp)".into()).unwrap(),"[:now (current-timestamp)]");
         assert_eq!(patch_endpoint(&Expr::Literal(Value::Null),"nil".into()).unwrap(),"nil");
         let marker = Expr::Literal(Value::Keyword(Keyword::from_name("now")));

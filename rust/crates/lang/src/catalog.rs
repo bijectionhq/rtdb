@@ -47,22 +47,23 @@ pub enum ScalarId {
     Add, Sub, Mul, Div, Mod, Negate,
     Abs, Ceil, Floor, Round, Power, Sqrt, Exp, Ln, Log, Log10,
     Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh,
-    Greatest, Least,
+    Greatest, Least, Double, MetaDouble,
     // Comparison & predicates
     Eq, NotEq, Lt, LtEq, Gt, GtEq, StrictEq, NullEq, DistinctFrom,
-    Compare, CompareNullsFirst, CompareNullsLast,
+    Compare, CompareNullsFirst, CompareNullsLast, IdEqAny,
     IsNull, IsTrue, IsFalse, Not,
     Boolean, BooleanPred, NilPred, NumberPred, IntegerPred, FloatPred, KeywordPred, ListPred, MapPred, FalsePred,
+    TruePred, StringPred, UuidPred, SetPred,
     // Bitwise
     BitAnd, BitOr, BitXor, BitNot, BitShiftLeft, BitShiftRight,
     // String & regex
     Concat, Length, OctetLength, Lower, Upper, Trim, Ltrim, Rtrim,
-    Substring, Overlay, Position, OctetPosition, Replace, Reverse, SplitPart,
+    Substring, Overlay, DefaultOverlayLength, Position, OctetPosition, Replace, Reverse, SplitPart, StringToArray,
     Format, QuoteIdent, ParseIdent, Like, Ilike, LikeRegex, RegexpReplace, Str,
     // Temporal
     CurrentTimestamp, CurrentDate, CurrentTime, CurrentTimezone,
     LocalDate, LocalTime, LocalTimestamp,
-    DateTrunc, DateBin, Extract, Age, RangeBins, EpochNanosBe, MultiFieldInterval,
+    DateTrunc, DateBin, Extract, Age, RangeBins, EpochNanosBe, SingleFieldInterval, MultiFieldInterval, AtTimeZone,
     // Period
     Period, PeriodLower, PeriodUpper, LowerInf, UpperInf,
     PeriodContains, PeriodEquals, PeriodOverlaps,
@@ -71,12 +72,12 @@ pub enum ScalarId {
     PeriodSucceeds, PeriodStrictlySucceeds, PeriodImmediatelySucceeds,
     PeriodLags, PeriodStrictlyLags, PeriodImmediatelyLags,
     PeriodLeads, PeriodStrictlyLeads, PeriodImmediatelyLeads,
-    // Collection, URI, Keyword, Patch
-    Nth, GetField, Cardinality, ArrayLength, ArrayLower, ArrayUpper, TrimArray,
+    // Collection, URI, Keyword, Patch, Series, Row-numbering
+    Nth, GetField, Cardinality, ArrayLength, ArrayLower, ArrayUpper, TrimArray, Set,
     Coalesce, Nullif,
     Keyword, LocalName, Namespace,
     UriScheme, UriUserInfo, UriHost, UriPort, UriPath, UriQuery, UriFragment,
-    Patch, EntitySortKey,
+    Patch, EntitySortKey, GenerateSeries, RowNumber, LocalRowNumber,
     // Session / catalog info
     CurrentUser, CurrentDatabase, CurrentSchema, CurrentSchemas, CurrentSetting,
     Version, XtVersion, SnapshotToken,
@@ -84,7 +85,7 @@ pub enum ScalarId {
     PgGetExpr, PgGetIndexdef, PgGetUserbyid, PgTableIsVisible,
     HasTablePrivilege, HasSchemaPrivilege, HasAnyColumnPrivilege,
     // Search & vector
-    SearchScore, SearchLength, SearchCorpusFingerprint, RankAdmittedCount,
+    Match, SearchScore, SearchLength, SearchTokenCount, SearchTerms, SearchTermMatches, SearchCorpusFingerprint, RankAdmittedCount,
     CosineDistance, CosineDistanceF32, ApproximateNearest,
     // Spatial (pure rtdb-geometry)
     SpatialMatch, SpatialDistance,
@@ -94,6 +95,77 @@ pub enum ScalarId {
     Sleep,
     // Host extension
     Extension(ExtensionFnId),
+}
+
+impl ScalarId {
+    /// Canonical spelling used by EXPLAIN and diagnostics (no stored spelling on plans, Pass I M9).
+    pub fn canonical_name(self) -> &'static str {
+        use ScalarId as S;
+        match self {
+            S::Add => "+", S::Sub => "-", S::Mul => "*", S::Div => "/", S::Mod => "mod", S::Negate => "-",
+            S::Abs => "abs", S::Ceil => "ceil", S::Floor => "floor", S::Round => "round",
+            S::Power => "power", S::Sqrt => "sqrt", S::Exp => "exp", S::Ln => "ln", S::Log => "log", S::Log10 => "log10",
+            S::Sin => "sin", S::Cos => "cos", S::Tan => "tan", S::Asin => "asin", S::Acos => "acos", S::Atan => "atan",
+            S::Sinh => "sinh", S::Cosh => "cosh", S::Tanh => "tanh",
+            S::Greatest => "greatest", S::Least => "least", S::Double => "double", S::MetaDouble => "_meta_double",
+            S::Eq => "==", S::NotEq => "<>", S::Lt => "<", S::LtEq => "<=", S::Gt => ">", S::GtEq => ">=",
+            S::StrictEq => "===", S::NullEq => "null_eq", S::DistinctFrom => "distinct_from",
+            S::Compare => "compare", S::CompareNullsFirst => "compare_nulls_first", S::CompareNullsLast => "compare_nulls_last",
+            S::IdEqAny => "_id_eq_any",
+            S::IsNull => "is_null", S::IsTrue => "is_true", S::IsFalse => "is_false", S::Not => "not",
+            S::Boolean => "boolean", S::BooleanPred => "boolean?", S::NilPred => "nil?", S::NumberPred => "number?",
+            S::IntegerPred => "integer?", S::FloatPred => "float?", S::KeywordPred => "keyword?",
+            S::ListPred => "list?", S::MapPred => "map?", S::FalsePred => "false?",
+            S::TruePred => "true?", S::StringPred => "string?", S::UuidPred => "uuid?", S::SetPred => "set?",
+            S::BitAnd => "bit_and", S::BitOr => "bit_or", S::BitXor => "bit_xor", S::BitNot => "bit_not",
+            S::BitShiftLeft => "bit_shift_left", S::BitShiftRight => "bit_shift_right",
+            S::Concat => "concat", S::Length => "character_length", S::OctetLength => "octet_length",
+            S::Lower => "lower", S::Upper => "upper", S::Trim => "trim", S::Ltrim => "trim_leading", S::Rtrim => "trim_trailing",
+            S::Substring => "substring", S::Overlay => "overlay", S::DefaultOverlayLength => "default_overlay_length",
+            S::Position => "position", S::OctetPosition => "octet_position", S::Replace => "replace", S::Reverse => "reverse",
+            S::SplitPart => "split_part", S::StringToArray => "string_to_array",
+            S::Format => "format", S::QuoteIdent => "quote_ident", S::ParseIdent => "parse_ident",
+            S::Like => "like", S::Ilike => "ilike", S::LikeRegex => "like_regex", S::RegexpReplace => "regexp_replace", S::Str => "str",
+            S::CurrentTimestamp => "current_timestamp", S::CurrentDate => "current_date", S::CurrentTime => "current_time",
+            S::CurrentTimezone => "current_timezone", S::LocalDate => "local_date", S::LocalTime => "local_time", S::LocalTimestamp => "local_timestamp",
+            S::DateTrunc => "date_trunc", S::DateBin => "date_bin", S::Extract => "extract", S::Age => "age",
+            S::RangeBins => "range_bins", S::EpochNanosBe => "epoch_nanos_be",
+            S::SingleFieldInterval => "single_field_interval", S::MultiFieldInterval => "multi_field_interval", S::AtTimeZone => "at_time_zone",
+            S::Period => "period", S::PeriodLower => "lower", S::PeriodUpper => "upper", S::LowerInf => "lower_inf", S::UpperInf => "upper_inf",
+            S::PeriodContains => "contains?", S::PeriodEquals => "equals?", S::PeriodOverlaps => "overlaps?",
+            S::PeriodStrictlyContains => "strictly_contains?", S::PeriodStrictlyOverlaps => "strictly_overlaps?",
+            S::PeriodPrecedes => "precedes?", S::PeriodStrictlyPrecedes => "strictly_precedes?", S::PeriodImmediatelyPrecedes => "immediately_precedes?",
+            S::PeriodSucceeds => "succeeds?", S::PeriodStrictlySucceeds => "strictly_succeeds?", S::PeriodImmediatelySucceeds => "immediately_succeeds?",
+            S::PeriodLags => "lags?", S::PeriodStrictlyLags => "strictly_lags?", S::PeriodImmediatelyLags => "immediately_lags?",
+            S::PeriodLeads => "leads?", S::PeriodStrictlyLeads => "strictly_leads?", S::PeriodImmediatelyLeads => "immediately_leads?",
+            S::Nth => "nth", S::GetField => "get_field", S::Cardinality => "cardinality",
+            S::ArrayLength => "array_length", S::ArrayLower => "array_lower", S::ArrayUpper => "array_upper",
+            S::TrimArray => "trim_array", S::Set => "set", S::Coalesce => "coalesce", S::Nullif => "nullif",
+            S::Keyword => "keyword", S::LocalName => "local_name", S::Namespace => "namespace",
+            S::UriScheme => "uri_scheme", S::UriUserInfo => "uri_user_info", S::UriHost => "uri_host",
+            S::UriPort => "uri_port", S::UriPath => "uri_path", S::UriQuery => "uri_query", S::UriFragment => "uri_fragment",
+            S::Patch => "_patch", S::EntitySortKey => "entity_sort_key", S::GenerateSeries => "generate_series",
+            S::RowNumber => "row_number", S::LocalRowNumber => "local_row_number",
+            S::CurrentUser => "current_user", S::CurrentDatabase => "current_database", S::CurrentSchema => "current_schema",
+            S::CurrentSchemas => "current_schemas", S::CurrentSetting => "current_setting",
+            S::Version => "version", S::XtVersion => "xt.version", S::SnapshotToken => "snapshot_token",
+            S::FormatType => "format_type", S::ColDescription => "col_description", S::PgIndexamHasProperty => "pg_indexam_has_property",
+            S::PgGetExpr => "pg_get_expr", S::PgGetIndexdef => "pg_get_indexdef", S::PgGetUserbyid => "pg_get_userbyid",
+            S::PgTableIsVisible => "pg_table_is_visible", S::HasTablePrivilege => "has_table_privilege",
+            S::HasSchemaPrivilege => "has_schema_privilege", S::HasAnyColumnPrivilege => "has_any_column_privilege",
+            S::Match => "match", S::SearchScore => "search_score", S::SearchLength => "search_length",
+            S::SearchTokenCount => "search_token_count", S::SearchTerms => "search_terms",
+            S::SearchTermMatches => "search_term_matches", S::SearchCorpusFingerprint => "search_corpus_fingerprint",
+            S::RankAdmittedCount => "rank_admitted_count",
+            S::CosineDistance => "cosine_distance", S::CosineDistanceF32 => "cosine_distance_f32", S::ApproximateNearest => "approximate_nearest",
+            S::SpatialMatch => "spatial_match", S::SpatialDistance => "spatial_distance",
+            S::StContains => "st_contains", S::StIntersects => "st_intersects", S::StWithin => "st_within",
+            S::StDistance => "st_distance", S::StArea => "st_area", S::StLength => "st_length",
+            S::StAsText => "st_astext", S::StGeomFromText => "st_geomfromtext",
+            S::Random => "random", S::GenRandomUuid => "gen_random_uuid", S::Sleep => "sleep",
+            S::Extension(_) => "extension",
+        }
+    }
 }
 
 /// Closed identity for every aggregate function (aliases resolve to these canonical ids).
@@ -191,6 +263,7 @@ pub enum TypePattern {
     Null,
     Bool,
     Int,
+    SignedInt,
     Float,
     Numeric,
     Decimal,
@@ -228,6 +301,7 @@ impl TypePattern {
             (Self::Null, LogicalType::Null | LogicalType::Nothing) => true,
             (Self::Bool, LogicalType::Scalar(ScalarType::Bool)) => true,
             (Self::Int, LogicalType::Scalar(s)) => is_integer_scalar(s),
+            (Self::SignedInt, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)) => true,
             (Self::Float, LogicalType::Scalar(s)) => is_float_scalar(s),
             (Self::Numeric, LogicalType::Scalar(s)) => is_numeric_scalar(s),
             (Self::Decimal, LogicalType::Scalar(ScalarType::Decimal { .. })) => true,
@@ -275,6 +349,13 @@ impl Params {
             }
         }
     }
+
+    pub fn matches_arity(&self, len: usize) -> bool {
+        match self {
+            Self::Fixed(patterns) => len == patterns.len(),
+            Self::Variadic { min, .. } => len >= *min,
+        }
+    }
 }
 
 /// Result-type derivation rule tied directly to the overload's kernel.
@@ -304,13 +385,40 @@ impl ResultRule {
         let any_nullable = args.iter().any(LogicalType::nullable);
         match self {
             Self::Fixed(ty) => Ok(ty.clone()),
-            Self::FixedNullable(ty) => Ok(if any_nullable { ty.clone().maybe() } else { ty.clone() }),
-            Self::SameAsArg(idx) => args.get(*idx).cloned().ok_or_else(|| {
-                Anomaly::incorrect("rtdb.lang/arity", "Argument index out of bounds for ResultRule")
-            }),
-            Self::PromoteArgs => least_upper_bound(args).ok_or_else(|| {
-                Anomaly::incorrect("xtdb.expression/function-type-mismatch", "Incompatible argument types")
-            }),
+            Self::FixedNullable(ty) => {
+                if args.contains(&LogicalType::Nothing) {
+                    Ok(LogicalType::Nothing)
+                } else if args.contains(&LogicalType::Null) {
+                    Ok(LogicalType::Null)
+                } else if any_nullable {
+                    Ok(ty.clone().maybe())
+                } else {
+                    Ok(ty.clone())
+                }
+            }
+            Self::SameAsArg(idx) => {
+                if args.contains(&LogicalType::Nothing) {
+                    Ok(LogicalType::Nothing)
+                } else if args.contains(&LogicalType::Null) {
+                    Ok(LogicalType::Null)
+                } else {
+                    let ty = args.get(*idx).cloned().ok_or_else(|| {
+                        Anomaly::incorrect("rtdb.lang/arity", "Argument index out of bounds for ResultRule")
+                    })?;
+                    Ok(if any_nullable { ty.maybe() } else { ty })
+                }
+            }
+            Self::PromoteArgs => {
+                if args.contains(&LogicalType::Nothing) {
+                    Ok(LogicalType::Nothing)
+                } else if args.contains(&LogicalType::Null) {
+                    Ok(LogicalType::Null)
+                } else {
+                    least_upper_bound(args).ok_or_else(|| {
+                        Anomaly::incorrect("xtdb.expression/function-type-mismatch", "Incompatible argument types")
+                    })
+                }
+            }
             Self::Derived(func) => func(args),
         }
     }
@@ -624,8 +732,15 @@ fn find_compute_overload<'a>(
         .enumerate()
         .find(|(_, ov)| ov.params.matches(args))
         .ok_or_else(|| {
+            let arity_mismatch = def.id != ScalarId::LikeRegex
+                && overloads.iter().all(|ov| !ov.params.matches_arity(args.len()));
+            let code = if arity_mismatch {
+                "xtdb/invalid-function-arity"
+            } else {
+                "xtdb.expression/function-type-mismatch"
+            };
             Anomaly::incorrect(
-                "xtdb.expression/function-type-mismatch",
+                code,
                 format!(
                     "No matching overload for {} with {} argument(s): {:?}",
                     def.names.canonical().unwrap_or("<syntax-op>"),

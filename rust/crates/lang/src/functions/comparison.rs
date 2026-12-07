@@ -231,8 +231,14 @@ pub fn defs() -> Vec<FunctionDef> {
         binary_pred_def(ScalarId::Gt, Nameable::SyntaxOnly, bool_nullable(), eval_gt),
         binary_pred_def(ScalarId::GtEq, Nameable::SyntaxOnly, bool_nullable(), eval_gt_eq),
         binary_pred_def(ScalarId::StrictEq, Nameable::named("strict_eq"), bool_nullable(), eval_eq),
-        binary_pred_def(ScalarId::NullEq, Nameable::named("null_eq"), bool_nonnull(), eval_null_eq),
-        binary_pred_def(ScalarId::DistinctFrom, Nameable::SyntaxOnly, bool_nonnull(), eval_distinct_from),
+        binary_pred_def(ScalarId::NullEq, Nameable::named("null_eq"), ResultRule::Derived(|args| {
+            crate::validate_equality_types(&args[0], &args[1])?;
+            Ok(LogicalType::Scalar(ScalarType::Bool))
+        }), eval_null_eq),
+        binary_pred_def(ScalarId::DistinctFrom, Nameable::named("distinct_from"), ResultRule::Derived(|args| {
+            crate::validate_equality_types(&args[0], &args[1])?;
+            Ok(LogicalType::Scalar(ScalarType::Bool))
+        }), eval_distinct_from),
         FunctionDef {
             id: ScalarId::Compare,
             names: Nameable::named("compare"),
@@ -277,5 +283,30 @@ pub fn defs() -> Vec<FunctionDef> {
         unary_pred_def(ScalarId::ListPred, Nameable::named("list?"), bool_nonnull(), eval_list_pred),
         unary_pred_def(ScalarId::MapPred, Nameable::named("map?"), bool_nonnull(), eval_map_pred),
         unary_pred_def(ScalarId::FalsePred, Nameable::named("false?"), bool_nonnull(), eval_is_false),
+        unary_pred_def(ScalarId::TruePred, Nameable::named("true?"), bool_nonnull(), eval_is_true),
+        unary_pred_def(ScalarId::StringPred, Nameable::named("string?"), bool_nonnull(), |args, _| Ok(Value::Bool(matches!(args.first(), Some(Value::Utf8(_)))))),
+        unary_pred_def(ScalarId::UuidPred, Nameable::named("uuid?"), bool_nonnull(), |args, _| Ok(Value::Bool(matches!(args.first(), Some(Value::Uuid(_)))))),
+        unary_pred_def(ScalarId::SetPred, Nameable::named("set?"), bool_nonnull(), |args, _| Ok(Value::Bool(matches!(args.first(), Some(Value::Set(_)))))),
+        FunctionDef {
+            id: ScalarId::IdEqAny,
+            names: Nameable::named("_id_eq_any"),
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                result: bool_nullable(),
+                kernel: Kernel::Elementwise(|args, ctx| {
+                    let Some((first, rest)) = args.split_first() else { return Ok(Value::Bool(false)); };
+                    if matches!(first, Value::Null | Value::Undefined) { return Ok(Value::Null); }
+                    let mut saw_null = false;
+                    for cand in rest {
+                        if matches!(cand, Value::Null | Value::Undefined) { saw_null = true; continue; }
+                        let ka = OrderKey::from_value(first, ctx.timezone.clone())?;
+                        let kb = OrderKey::from_value(cand, ctx.timezone.clone())?;
+                        if ka.sql_eq(&kb) == Some(true) { return Ok(Value::Bool(true)); }
+                    }
+                    Ok(if saw_null { Value::Null } else { Value::Bool(false) })
+                }),
+                volatility: Volatility::Immutable,
+            }]),
+        },
     ]
 }

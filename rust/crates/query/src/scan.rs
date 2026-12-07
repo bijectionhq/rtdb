@@ -809,8 +809,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let (scan, _, _) = descriptor_scan(state.value().snapshot(), table, storage);
         let probe = Expr::Literal(Value::list(vec![Value::F64(1.0)]));
         let limit = Expr::Literal(Value::I64(4));
-        let call = Expr::Call { name: "APPROXIMATE_NEAREST".into(), args: vec![scan.columns[0].expression(), probe.clone(), limit.clone()],
-            return_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool) };
+        let call = Expr::call(rtdb_plan::ScalarId::ApproximateNearest, vec![scan.columns[0].expression(), probe.clone(), limit.clone()]).unwrap();
         let positive = Expr::binary(BinaryOp::And, Expr::Literal(Value::Bool(true)), call.clone());
         let Some(IndexAsk::Nearest { column, probe: bound_probe, limit: bound_limit }) = nearest_ask(&scan, &positive) else {
             panic!("Expected an index request for the positive nearest predicate");
@@ -825,12 +824,11 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
         let (scan, _, _) = descriptor_scan(state.value().snapshot(), table, storage);
         let region = Expr::Parameter { index: 0, data_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary) };
-        let matching = |operation: &str| Expr::Call {
-            name: "spatial_match".into(),
-            args: vec![scan.columns[0].expression(), region.clone(),
+        let matching = |operation: &str| Expr::call(
+            rtdb_plan::ScalarId::SpatialMatch,
+            vec![scan.columns[0].expression(), region.clone(),
                 Expr::Literal(Value::Utf8(operation.into()))],
-            return_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool),
-        };
+        ).unwrap();
         let intersects = matching("intersects");
 
         assert!(matches!(spatial_ask(&scan, &intersects),
@@ -1283,9 +1281,9 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
         let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
         let query = rtdb_text::Query::parse("invoice");
-        scan.predicates.push(Expr::Call { name: "match".into(), args: vec![
+        scan.predicates.push(Expr::call(rtdb_plan::ScalarId::Match, vec![
             scan.columns[0].expression(), Expr::Literal(Value::Utf8("invoice".into())),
-        ], return_type: LogicalType::Scalar(ScalarType::Bool).maybe() });
+        ]).unwrap());
         let bounds = bounds(&scan, &snapshot, &execution).await.unwrap();
         let search_queries = SearchQueries::default();
         let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
@@ -1314,9 +1312,9 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
         let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
         let query = rtdb_text::Query::parse("invoice");
-        scan.predicates.push(Expr::Call { name: "match".into(), args: vec![
+        scan.predicates.push(Expr::call(rtdb_plan::ScalarId::Match, vec![
             scan.columns[0].expression(), Expr::Literal(Value::Utf8("invoice".into())),
-        ], return_type: LogicalType::Scalar(ScalarType::Bool).maybe() });
+        ]).unwrap());
         let bounds = bounds(&scan, &snapshot, &execution).await.unwrap();
         let search_queries = SearchQueries::default();
         let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
@@ -2775,10 +2773,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         Arc::get_mut(&mut execution.context).unwrap().options.batch_rows = 1;
         let value = scan.columns[0].clone();
         let pair = Expr::List(vec![value.expression(), value.expression()]);
-        let remainder = Expr::Call {
-            name: "mod".into(), args: vec![value.expression(), Expr::Literal(Value::I64(2))],
-            return_type: LogicalType::Scalar(ScalarType::I64),
-        };
+        let remainder = Expr::call(rtdb_plan::ScalarId::Mod, vec![value.expression(), Expr::Literal(Value::I64(2))]).unwrap();
         assert!(rtdb_eval::is_compute_expr(&remainder));
         let named = |id, name: &str, expr: Expr| NamedExpr {
             field: Field { id: ColumnId(id), name: name.into(), data_type: expr.data_type(), ..value.clone() },
@@ -3046,10 +3041,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert!(batches.next_batch().await.unwrap().is_none());
 
         let projection = Arc::new(values(0).project(vec![NamedExpr {
-            field: field.clone(), expr: Expr::Call {
-                name: "mod".into(), args: vec![Expr::Literal(Value::I64(5)), field.expression()],
-                return_type: field.data_type.clone(),
-            },
+            field: field.clone(), expr: Expr::call(rtdb_plan::ScalarId::Mod, vec![Expr::Literal(Value::I64(5)), field.expression()]).unwrap(),
         }]).unwrap());
         let relation = union(projection);
         let runtime = rtdb_query_operators::EmittedRelation::derive(Arc::clone(&relation), &[], &memory).unwrap();
@@ -3075,10 +3067,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             field: Field { id: ColumnId(id), name: name.into(), data_type: expr.data_type(), ..source.clone() },
             expr,
         };
-        let remainder = Expr::Call {
-            name: "mod".into(), args: vec![source.expression(), Expr::Literal(Value::I64(2))],
-            return_type: LogicalType::Scalar(ScalarType::I64),
-        };
+        let remainder = Expr::call(rtdb_plan::ScalarId::Mod, vec![source.expression(), Expr::Literal(Value::I64(2))]).unwrap();
         let literal = Relation::new(Schema::new(vec![source.clone()]).unwrap(), RelationNode::Values {
             rows: (1..=3).map(|value| vec![Expr::Literal(Value::I64(value))]).collect(),
         }).unwrap();
@@ -3086,10 +3075,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let projected = Arc::new(Arc::new(input).project(vec![
                 named(1, "source", source.expression()), named(2, "remainder", remainder.clone()),
             ]).unwrap());
-            let key = Expr::Call {
-                name: "mod".into(), args: vec![projected.schema().fields()[0].expression(), Expr::Literal(Value::I64(3))],
-                return_type: LogicalType::Scalar(ScalarType::I64),
-            };
+            let key = Expr::call(rtdb_plan::ScalarId::Mod, vec![projected.schema().fields()[0].expression(), Expr::Literal(Value::I64(3))]).unwrap();
             let document = Expr::RowCopy(projected.schema().fields().to_vec());
             let relation = Arc::new(projected.project(vec![named(3, "key", key), named(4, "doc", document)]).unwrap());
             let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();

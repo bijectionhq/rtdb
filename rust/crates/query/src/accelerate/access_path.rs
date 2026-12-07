@@ -256,7 +256,7 @@ pub(crate) fn nearest_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<Ind
     match predicate {
         Expr::Binary { op: BinaryOp::And, left, right } =>
             nearest_ask(scan, left).or_else(|| nearest_ask(scan, right)),
-        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::ApproximateNearest) => {
+        Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::ApproximateNearest => {
             let [Expr::Column { id, .. }, probe, limit] = args.as_slice() else { return None; };
             let column = &scan.columns.iter().find(|field| field.id == *id)?.name;
             Some(IndexAsk::Nearest { column, probe, limit })
@@ -269,7 +269,7 @@ pub(crate) fn spatial_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<Ind
     match predicate {
         Expr::Binary { op: BinaryOp::And, left, right } =>
             spatial_ask(scan, left).or_else(|| spatial_ask(scan, right)),
-        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::SpatialMatch) => {
+        Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::SpatialMatch => {
             let [Expr::Column { id, .. }, region, Expr::Literal(Value::Utf8(operation))] =
                 args.as_slice() else { return None; };
             if !matches!(operation.as_str(), "intersects" | "equals" | "covers" | "covered_by" | "contains" | "within" | "touches" | "crosses" | "overlaps") {

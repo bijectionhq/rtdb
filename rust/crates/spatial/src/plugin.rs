@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use async_trait::async_trait;
 use rtdb_fold_persisted::derived::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
 use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern};
-use rtdb_plan::{AccessClaim, BinaryOp, BuiltinFunction, ClaimContext, ClaimProvider, ClaimShape, Expr};
+use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ScalarId};
 use rtdb_query::{Decline, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -158,7 +158,7 @@ fn matches_spatial_predicate(expr: &Expr, column: &str) -> bool {
         Expr::Binary { op: BinaryOp::And, left, right } => {
             matches_spatial_predicate(left, column) || matches_spatial_predicate(right, column)
         }
-        Expr::Call { name, args, .. } if name.is(BuiltinFunction::SpatialMatch) => {
+        Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == ScalarId::SpatialMatch => {
             matches!(args.first(), Some(Expr::Column { name: col, .. }) if col == column)
         }
         _ => false,

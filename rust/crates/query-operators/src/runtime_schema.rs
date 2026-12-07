@@ -330,14 +330,14 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         }
         Expr::Unary { op, expr } => {
             let ty = child(expr)?;
-            if *op == UnaryOp::BitNot { return rtdb_plan::BuiltinFunction::BitNot.signature(&[rtdb_columnar::execution_type(&ty)]); }
+            if *op == UnaryOp::BitNot { return scalar_result_type(rtdb_plan::ScalarId::BitNot, &[rtdb_columnar::execution_type(&ty)]); }
             if ty == expr.data_type() { return Ok(Expr::unary(*op, typed(ty)).data_type()); }
             if ty == L::Null && matches!(op, UnaryOp::Negate | UnaryOp::BitNot | UnaryOp::Not) { L::Null }
             else { Expr::unary(*op, typed(ty)).data_type() }
         }
         Expr::Binary { op, left, right } => {
             let (left_type, right_type) = (child(left)?, child(right)?);
-            if matches!(op,BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) { rtdb_plan::validate_ordered_predicate_types(&left_type,&right_type)?; }
+            if matches!(op,BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) { rtdb_plan::validate_comparison_types(&left_type,&right_type)?; }
             if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom) { rtdb_plan::validate_equality_types(&left_type, &right_type)?; }
             if matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight) {
                 let left = Expr::Parameter { index: 0, data_type: rtdb_columnar::execution_type(&left_type) };
@@ -350,29 +350,29 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             if (left_type == L::Null || right_type == L::Null) && !matches!(op, BinaryOp::And | BinaryOp::Or | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom) { L::Null }
             else { Expr::binary(*op, typed(left_type), typed(right_type)).data_type() }
         }
-        Expr::Call { name, args, return_type } => {
-            use rtdb_plan::BuiltinFunction::*;
-            if name.is(Coalesce) { return coalesce_type(args, input, emitter); }
+        Expr::Call { dispatch, args, return_type } => {
+            use rtdb_plan::ScalarId::*;
+            let id = dispatch.scalar_id();
+            if id == Coalesce { return coalesce_type(args, input, emitter); }
             let types = args.iter().map(child).collect::<Result<Vec<_>>>()?;
-            if matches!(name.builtin(), Some(NullEq | DistinctFrom | Nullif)) && types.len() == 2 {
+            if matches!(id, NullEq | DistinctFrom | Nullif) && types.len() == 2 {
                 rtdb_plan::validate_equality_types(&types[0], &types[1])?;
             }
             if args.iter().map(Expr::data_type).eq(types.iter().cloned()) { return Ok(return_type.clone()); }
-            let nullable_call = !matches!(name.builtin(), Some(Patch | Coalesce | Nullif | Period | Set | Str | StringToArray
-                | Format | FormatType | NilQuestion | IsNull | TrueQuestion | FalseQuestion | IsTrue | IsFalse | DistinctFrom
-                | CompareNullsFirst | CompareNullsLast | Boolean | NullEq | StrictEq | BooleanQuestion | NumberQuestion
-                | IntegerQuestion | FloatQuestion | StringQuestion | KeywordQuestion | UuidQuestion | ListQuestion | SetQuestion | MapQuestion));
+            let nullable_call = !matches!(id, Patch | Coalesce | Nullif | Period | Set | Str | StringToArray
+                | Format | FormatType | NilPred | IsNull | TruePred | FalsePred | IsTrue | IsFalse | DistinctFrom
+                | CompareNullsFirst | CompareNullsLast | Boolean | NullEq | StrictEq | BooleanPred | NumberPred
+                | IntegerPred | FloatPred | StringPred | KeywordPred | UuidPred | ListPred | SetPred | MapPred);
             if nullable_call && types.contains(&L::Null) { L::Null }
-            else if name.is(Nullif) { types[0].clone().maybe() }
+            else if id == Nullif { types[0].clone().maybe() }
             else {
-                let args = args.iter().zip(types).map(|(arg, ty)| if ty == arg.data_type() { arg.clone() } else { typed(ty) }).collect::<Vec<_>>();
-                name.signature_with_args(&args)?
+                scalar_result_type(id, &types)?
             }
         }
         Expr::Between { operand,low,high,symmetric } => {
             let (operand,low,high) = (child(operand)?,child(low)?,child(high)?);
-            rtdb_plan::validate_ordered_predicate_types(&operand,&low)?;
-            rtdb_plan::validate_ordered_predicate_types(&operand,&high)?;
+            rtdb_plan::validate_comparison_types(&operand,&low)?;
+            rtdb_plan::validate_comparison_types(&operand,&high)?;
             Expr::Between { operand: Box::new(typed(operand)),low: Box::new(typed(low)),high: Box::new(typed(high)),symmetric: *symmetric }.data_type()
         },
         Expr::SimpleCase { operand, branches, otherwise } => {
@@ -397,7 +397,7 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             if ty == expr.data_type() { return Ok(data_type.clone()); }
             rtdb_plan::field_type(&ty, name)
         }
-        Expr::Subscript { expr, index, .. } => rtdb_plan::BuiltinFunction::Nth.signature(&[child(expr)?, child(index)?])?,
+        Expr::Subscript { expr, index, .. } => scalar_result_type(rtdb_plan::ScalarId::Nth, &[child(expr)?, child(index)?])?,
         Expr::In { expr, values, negated } => {
             let expression = Expr::In { expr: Box::new(typed(child(expr)?)), values: values.iter().map(|value| child(value).map(typed)).collect::<Result<_>>()?, negated: *negated };
             rtdb_plan::validate_equality_expression(&expression)?;
@@ -405,9 +405,16 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         }
         Expr::Like { expr: value, pattern, case_insensitive, .. } => {
             let (value_type, pattern_type) = (child(value)?, child(pattern)?);
-            (if *case_insensitive { rtdb_plan::BuiltinFunction::Ilike } else { rtdb_plan::BuiltinFunction::Like }).signature(&[value_type, pattern_type])?
+            scalar_result_type(if *case_insensitive { rtdb_plan::ScalarId::Ilike } else { rtdb_plan::ScalarId::Like }, &[value_type, pattern_type])?
         }
     })
+}
+
+fn scalar_result_type(id: rtdb_plan::ScalarId, types: &[L]) -> Result<L> {
+    match rtdb_lang::FunctionCatalog::shared_builtins().select_scalar(id, types)? {
+        rtdb_lang::Selected::Compute { result_type, .. }
+        | rtdb_lang::Selected::Effect { result_type, .. } => Ok(result_type),
+    }
 }
 
 #[cfg(test)]

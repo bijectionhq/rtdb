@@ -39,7 +39,7 @@ impl JsonAccess {
                 }
                 PathStep::Index(index) => {
                     let index = Expr::Literal(Value::I64(index));
-                    let data_type = rtdb_plan::BuiltinFunction::Nth.signature(&[object.data_type(), index.data_type()])?;
+                    let data_type = Expr::call(rtdb_plan::ScalarId::Nth, vec![object.clone(), index.clone()])?.data_type();
                     Expr::Subscript { expr: Box::new(object), index: Box::new(index), data_type }
                 }
             };

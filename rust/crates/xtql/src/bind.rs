@@ -182,7 +182,7 @@ impl Compiler<'_, '_> {
                 let lower = bound.variables.get(lower_name).ok_or_else(|| error("xtql/invalid-expression", "Temporal lower endpoint is missing"))?.expression();
                 let upper = bound.variables.get(upper_name).ok_or_else(|| error("xtql/invalid-expression", "Temporal upper endpoint is missing"))?.expression();
                 let data_type = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(timestamp_type()) };
-                period_projections.push(NamedExpr { field: self.binder.field(period, None, data_type.clone())?, expr: PExpr::Call { name: "period".into(), args: vec![lower, upper], return_type: data_type } });
+                period_projections.push(NamedExpr { field: self.binder.field(period, None, data_type.clone())?, expr: PExpr::call(rtdb_plan::ScalarId::Period, vec![lower, upper])? });
             }
         }
         if !period_projections.is_empty() {
@@ -484,7 +484,7 @@ impl Compiler<'_, '_> {
             Expr::Set(values) => {
                 let args = values.iter().map(|value| self.expr(value, bound, parameters)).collect::<Result<Vec<_>>>()?;
                 let types: Vec<_> = args.iter().map(PExpr::data_type).collect();
-                PExpr::Call { name: "set".into(), args, return_type: LogicalType::List { kind: ListKind::Set, element: Box::new(LogicalType::join_all(&types)) } }
+                PExpr::call(rtdb_plan::ScalarId::Set, args)?
             }
             Expr::Map(values) => PExpr::Struct(values.iter().map(|(name, value)| Ok((normal(name), self.expr(value, bound, parameters)?))).collect::<Result<_>>()?),
             Expr::Call { function, arguments } => {
@@ -656,7 +656,7 @@ fn scalar_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
         if args.len() != 3 { return Err(error("xtql/malformed-call", "if requires condition, consequent, and alternative")); }
         return Ok(PExpr::Case { branches: vec![(args[0].clone(), args[1].clone())], otherwise: Box::new(args[2].clone()) });
     }
-    PExpr::call(normal(name).into(), args)
+    PExpr::call_named(&normal(name), args)
 }
 fn required_expr(expr: &Expr, parameters: &Parameters, result: &mut BTreeSet<String>) {
     match expr {
@@ -781,7 +781,7 @@ mod owner_tests {
         let RelationNode::Project { projections, .. } = relation.node() else { panic!("expected project") };
         assert!(matches!(
             &projections[0].expr,
-            PExpr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::RegexpReplace) && args.len() == 3
+            PExpr::Call { dispatch, args, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::RegexpReplace && args.len() == 3
         ));
     }
 }

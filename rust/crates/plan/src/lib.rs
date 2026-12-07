@@ -1,7 +1,4 @@
 pub mod access;
-mod function_id;
-mod function_signature;
-pub use function_id::{BuiltinFunction, FunctionId, canonical_function_name};
 mod allocation;
 mod catalog;
 mod lookup_replay;
@@ -11,19 +8,6 @@ mod physical;
 mod statement;
 mod control;
 mod inspection;
-mod temporal;
-mod period;
-mod search;
-pub use search::{analyzer_index, call_analyzer};
-pub use rtdb_text::Analyzer;
-mod string;
-mod regex;
-mod session_info;
-mod collection;
-mod bitwise;
-mod series;
-mod temporal_functions;
-mod interval_constructor;
 mod patch;
 pub mod parameters;
 pub mod side_index;
@@ -32,26 +16,22 @@ mod explain;
 pub use allocation::{expression_allocation_bound, local_relation_allocation_bound, relation_allocation_bound, schema_allocation_bound};
 pub use catalog::*;
 pub use expr::*;
-pub use rtdb_lang::{CastPlan, CastTarget, CastTimezone, IntervalField, IntervalQualifier, default_decimal_type, fractional_precision};
+pub use rtdb_lang::{
+    CastPlan, CastTarget, CastTimezone, ComputeDispatch, EffectDispatch, IntervalField,
+    IntervalQualifier, ScalarId, TemporalField, Volatility, analyzer_index, default_decimal_type,
+    fractional_precision, range_bin_element_type, truncation_zone, validate_comparison_types,
+    validate_equality_types,
+};
+pub use rtdb_text::Analyzer;
 pub use relation::*;
-pub use physical::{PhysicalNode, PhysicalOperator, ScanPath};
+pub use physical::{EmissionMode, PhysicalNode, PhysicalOperator, ScanPath};
 pub use statement::*;
 pub use control::*;
 pub use inspection::*;
-pub use temporal::temporal_arithmetic_type;
-pub use temporal_functions::{TemporalField, range_bin_element_type, bind_clock_timezone, truncation_zone};
-pub use interval_constructor::IntervalConstructor;
 pub use patch::{PatchDateTime, PatchEndpoint};
 pub use parameters::{BoundParameters, Fixed, ParameterIndex, ParameterSlot};
 pub use side_index::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, select_claim};
 pub use explain::{ExplainMode, ExplainPlan, explain_analyze_schema};
-
-mod comparison;
-mod equality;
-pub use equality::{validate_equality_expression, validate_equality_types};
-pub use comparison::{validate_comparison_types,validate_ordered_predicate_types};
-
-pub use physical::EmissionMode;
 
 mod decorrelate;
 mod optimize;

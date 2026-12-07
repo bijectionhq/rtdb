@@ -107,7 +107,7 @@ mod owner_tests {
         };
         assert!(matches!(
             &projections[0].expr,
-            rtdb_plan::Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::RegexpReplace) && args.len() == 3
+            rtdb_plan::Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::RegexpReplace && args.len() == 3
         ));
         assert_eq!(memory.used_bytes(), 0);
     }

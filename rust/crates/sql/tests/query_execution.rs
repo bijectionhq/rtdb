@@ -109,8 +109,8 @@ async fn sql_negative_numeric_literals_reach_the_kernels_that_take_literals_and_
         match relation.node() {
             RelationNode::Filter { input, predicate } => filters.push(rtdb_eval::Program::bind_builtin(predicate, input.schema()).is_ok()),
             RelationNode::Project { input, expressions } | RelationNode::Extend { input, expressions } => for named in expressions {
-                if let Expr::Call { name, .. } = &named.expr {
-                    calls.push((name.spelling().to_ascii_lowercase(), rtdb_eval::Program::bind_builtin(&named.expr, input.schema()).is_ok()));
+                if let Expr::Call { dispatch, .. } = &named.expr {
+                    calls.push((dispatch.scalar_id().canonical_name().to_ascii_lowercase(), rtdb_eval::Program::bind_builtin(&named.expr, input.schema()).is_ok()));
                 }
             },
             _ => {}

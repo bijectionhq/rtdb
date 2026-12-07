@@ -54,15 +54,7 @@ async fn period_projection_writes_arrow_with_a_literal_unbounded_endpoint() {
             memory.reserve(4096).unwrap(),
         )
         .unwrap();
-        let period = Expr::Call {
-            name: "period".into(),
-            args,
-            return_type: Value::TimestampTzRange {
-                lower: i64::MIN,
-                upper: i64::MAX,
-            }
-            .logical_type(),
-        };
+        let period = Expr::call(rtdb_plan::ScalarId::Period, args).unwrap();
         let mut cursor = BatchExpressions::new(
             single_batch(Some(batch), Arc::clone(&context)),
             schema.clone(),

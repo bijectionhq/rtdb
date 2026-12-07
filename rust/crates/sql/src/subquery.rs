@@ -393,7 +393,7 @@ impl ExpressionBinder<'_, '_> {
                 .is_some_and(|field| field.name == "_id")
         {
             let args = vec![needle, self.expr_bound(array, input, replacements)?];
-            return Expr::call(rtdb_plan::BuiltinFunction::IdEqAny.into(), args);
+            return Expr::call(rtdb_plan::ScalarId::IdEqAny, args);
         }
         let needle = self.materialize(needle, input)?;
         let array = self.expr_bound(array, input, replacements)?;

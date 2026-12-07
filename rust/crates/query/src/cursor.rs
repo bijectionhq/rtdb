@@ -361,7 +361,7 @@ impl PreparedQuery {
             relation.expressions().into_iter().any(|expression| {
                 let mut found = false;
                 expression.visit(&mut |expression| {
-                    found |= matches!(expression, Expr::Call { name, .. } if name.is(rtdb_plan::BuiltinFunction::SnapshotToken));
+                    found |= matches!(expression, Expr::Call { dispatch, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::SnapshotToken);
                 });
                 found
             }) || relation.children().into_iter().any(|child| requests_token(child))

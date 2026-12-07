@@ -295,8 +295,8 @@ fn selected_ids(
             disjuncts(predicate, &mut clauses);
             let mut ids = Vec::new();
             for clause in clauses {
-                if let Expr::Call { name, args, .. } = clause
-                    && name.is(crate::BuiltinFunction::IdEqAny)
+                if let Expr::Call { dispatch, args, .. } = clause
+                    && dispatch.scalar_id() == crate::ScalarId::IdEqAny
                     && let [
                         Expr::Column { id: column, .. },
                         Expr::Parameter { index, .. },
@@ -539,11 +539,7 @@ mod tests {
         );
         assert_eq!(select(&scan(range), &[]), None);
 
-        let any = scan(Expr::Call {
-            name: "_id_eq_any".into(),
-            args: vec![id.expression(), parameter],
-            return_type: LogicalType::Scalar(ScalarType::Bool).maybe(),
-        });
+        let any = scan(Expr::call(crate::ScalarId::IdEqAny, vec![id.expression(), parameter]).unwrap());
         let select_any = |values| select(&any, &[Value::list(values)]);
         assert_eq!(
             select_any(vec![
@@ -850,17 +846,16 @@ mod tests {
                 column: "tenant".into(),
             },
         );
-        let ids = Expr::Call {
-            name: "_id_eq_any".into(),
-            args: vec![
+        let ids = Expr::call(
+            crate::ScalarId::IdEqAny,
+            vec![
                 id.expression(),
                 Expr::Parameter {
                     index: 0,
                     data_type: LogicalType::list(id.data_type.clone()),
                 },
             ],
-            return_type: LogicalType::Scalar(ScalarType::Bool),
-        };
+        ).unwrap();
         let localities = Expr::binary(
             crate::BinaryOp::Or,
             Expr::binary(

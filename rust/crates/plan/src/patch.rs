@@ -157,11 +157,12 @@ impl PatchEndpoint {
                 unit: TimeUnit::Microsecond,
                 timezone: Some("UTC".into()),
             }),
-            Self::Default | Self::CurrentTime => Expr::Call {
-                name: "current_timestamp".into(),
-                args: vec![],
-                return_type: instant_type,
-            },
+            Self::Default | Self::CurrentTime => Expr::call(crate::ScalarId::CurrentTimestamp, vec![])
+                .unwrap_or_else(|_| Expr::Literal(Value::Timestamp {
+                    value: 0,
+                    unit: TimeUnit::Microsecond,
+                    timezone: Some("UTC".into()),
+                })),
             Self::At(dt) => dt.to_expr(),
             Self::Parameter(idx) => Expr::Parameter {
                 index: idx.0,
