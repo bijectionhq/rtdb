@@ -1,2 +1,0 @@
-hint # Logkeeper owns keeper hints and grants keeper access in multi_keeper.tf.
-head # Logkeeper owns the pool's head registers outside the store directory.
