@@ -799,8 +799,8 @@ impl<'a> KeyColumn<'a> {
     pub fn new(column: Option<(&'a Field, &'a dyn Array)>) -> Self {
         let Some((field, array)) = column else { return Self::Missing; };
         let kind = if let Some(extension) = field.extension_type_name() {
-            match (extension, field.data_type()) {
-                ("uuid", DataType::FixedSizeBinary(16)) => Kind::Uuid,
+            match (rtdb_columnar::ExtensionType::from_name(extension), field.data_type()) {
+                (Some(rtdb_columnar::ExtensionType::Uuid), DataType::FixedSizeBinary(16)) => Kind::Uuid,
                 _ => return Self::Cells(field, array),
             }
         } else {
@@ -1727,7 +1727,7 @@ mod tests {
         let mut fields = arrays.map(|array| Field::new("key", array.data_type().clone(), false));
         fields[2] = fields[2].clone().with_metadata(HashMap::from([(
             rtdb_columnar::EXTENSION_NAME_KEY.into(),
-            "uuid".into(),
+            rtdb_columnar::ExtensionType::Uuid.name().into(),
         )]));
         let rows: Vec<u32> = (8..16).collect();
         let columns = fields

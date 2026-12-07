@@ -207,7 +207,7 @@ fn uuid_fields(field: &arrow_schema::Field) -> Vec<arrow_schema::Field> {
         DataType::List(field) | DataType::Map(field, _) => vec![Arc::clone(field)],
         _ => vec![],
     };
-    let own = (field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).map(String::as_str) == Some("uuid")).then(|| field.clone());
+    let own = (field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).map(String::as_str) == Some(rtdb_columnar::ExtensionType::Uuid.name())).then(|| field.clone());
     own.into_iter().chain(children.iter().flat_map(|child| uuid_fields(child))).collect()
 }
 

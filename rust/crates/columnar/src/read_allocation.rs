@@ -143,14 +143,16 @@ fn range(field: &Field, values: &dyn Array, start: usize, end: usize, copy: Opti
 
 fn schema_bytes(field: &Field, in_union: bool) -> Result<(usize, usize)> {
     if let Some(extension) = field.metadata().get(crate::EXTENSION_NAME_KEY) {
-        let valid = match extension.as_str() {
-            "xt/clj-keyword" | "uri" => field.data_type() == &DataType::Utf8,
-            "uuid" => field.data_type() == &DataType::FixedSizeBinary(16),
-            "xt/oid" | "xt/regclass" | "xt/regproc" => field.data_type() == &DataType::Int32,
-            "xt/intervalDMMType" => field.data_type() == &DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano),
-            "set" => matches!(field.data_type(), DataType::List(_)),
-            "xt/tstz-range" => matches!(field.data_type(), DataType::FixedSizeList(_, 2)),
-            _ => return Err(Anomaly::unsupported("rtdb/unknown-arrow-extension", "Unknown Arrow extension")),
+        let Some(kind) = crate::ExtensionType::from_name(extension) else {
+            return Err(Anomaly::unsupported("rtdb/unknown-arrow-extension", "Unknown Arrow extension"));
+        };
+        let valid = match kind {
+            crate::ExtensionType::Keyword | crate::ExtensionType::Uri => field.data_type() == &DataType::Utf8,
+            crate::ExtensionType::Uuid => field.data_type() == &DataType::FixedSizeBinary(16),
+            crate::ExtensionType::Oid | crate::ExtensionType::RegClass | crate::ExtensionType::RegProc => field.data_type() == &DataType::Int32,
+            crate::ExtensionType::Interval => field.data_type() == &DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano),
+            crate::ExtensionType::Set => matches!(field.data_type(), DataType::List(_)),
+            crate::ExtensionType::TimestampTzRange => matches!(field.data_type(), DataType::FixedSizeList(_, 2)),
         };
         if !valid { return Err(Anomaly::incorrect("rtdb/extension-storage-type", "Arrow storage type disagrees with extension")); }
     }

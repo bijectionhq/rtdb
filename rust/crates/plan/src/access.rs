@@ -383,13 +383,12 @@ fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -
         if cell.array.is_null(cell.row) {
             return None;
         }
-        let extension = cell
-            .field
-            .metadata()
-            .get(rtdb_columnar::EXTENSION_NAME_KEY)
-            .map(String::as_str);
+        let extension = match cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY) {
+            None => None,
+            Some(name) => Some(rtdb_columnar::ExtensionType::from_name(name)),
+        };
         return match (cell.field.data_type(), extension, cast) {
-            (DataType::FixedSizeBinary(16), Some("uuid"), _) => cell
+            (DataType::FixedSizeBinary(16), Some(Some(rtdb_columnar::ExtensionType::Uuid)), _) => cell
                 .array
                 .as_fixed_size_binary()
                 .value(cell.row)
@@ -441,13 +440,12 @@ fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
     if cell.array.is_null(cell.row) {
         return None;
     }
-    let extension = cell
-        .field
-        .metadata()
-        .get(rtdb_columnar::EXTENSION_NAME_KEY)
-        .map(String::as_str);
+    let extension = match cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY) {
+        None => None,
+        Some(name) => Some(rtdb_columnar::ExtensionType::from_name(name)),
+    };
     match (cell.field.data_type(), extension) {
-        (DataType::FixedSizeBinary(16), Some("uuid")) => Some(EntityId::Uuid(
+        (DataType::FixedSizeBinary(16), Some(Some(rtdb_columnar::ExtensionType::Uuid))) => Some(EntityId::Uuid(
             cell.array
                 .as_fixed_size_binary()
                 .value(cell.row)
@@ -457,7 +455,7 @@ fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
         (DataType::Utf8, None) => Some(EntityId::String(
             cell.array.as_string::<i32>().value(cell.row).to_owned(),
         )),
-        (DataType::Utf8, Some("xt/clj-keyword")) => Some(EntityId::Keyword(
+        (DataType::Utf8, Some(Some(rtdb_columnar::ExtensionType::Keyword))) => Some(EntityId::Keyword(
             rtdb_value::id::Keyword::from_name(cell.array.as_string::<i32>().value(cell.row)),
         )),
         _ => cell.signed_integer().map(EntityId::Integer),
@@ -685,7 +683,7 @@ mod tests {
         let field = arrow_schema::Field::new("?_0", DataType::Utf8, false).with_metadata(
             [(
                 rtdb_columnar::EXTENSION_NAME_KEY.into(),
-                "xt/clj-keyword".into(),
+                rtdb_columnar::ExtensionType::Keyword.name().into(),
             )]
             .into(),
         );

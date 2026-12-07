@@ -85,10 +85,10 @@ fn scalar_widths_and_extension_names_are_preserved() {
     ];
     for (ty, value) in cases { round_trip(scalar(ty).maybe(), vec![Value::Null, value]); }
     for (ty, name) in [
-        (ScalarType::Keyword, "xt/clj-keyword"), (ScalarType::Uuid, "uuid"), (ScalarType::Uri, "uri"),
-        (ScalarType::Oid, "xt/oid"),
-        (ScalarType::RegClass, "xt/regclass"), (ScalarType::RegProc, "xt/regproc"),
-        (ScalarType::IntervalMonthDayMicro, "xt/intervalDMMType"),
+        (ScalarType::Keyword, "rtdb.keyword"), (ScalarType::Uuid, "arrow.uuid"), (ScalarType::Uri, "rtdb.uri"),
+        (ScalarType::Oid, "rtdb.oid"),
+        (ScalarType::RegClass, "rtdb.regclass"), (ScalarType::RegProc, "rtdb.regproc"),
+        (ScalarType::IntervalMonthDayMicro, "rtdb.interval"),
     ] {
         assert_eq!(to_field("x", &scalar(ty)).unwrap().metadata().get(EXTENSION_NAME_KEY).unwrap(), name);
     }

@@ -495,14 +495,14 @@ impl<'a> ArrowCell<'a> {
     pub fn sequence_kind(self) -> Option<ListKind> {
         let cell = self.physical().ok()?;
         Some(
-            match (cell.field.data_type(), cell.field.extension_type_name()) {
-                (DataType::List(_), Some("set")) => ListKind::Set,
-                (DataType::List(_), None) => ListKind::List,
-                (DataType::FixedSizeList(_, 2), Some("xt/tstz-range")) => {
+            match (cell.field.data_type(), cell.field.extension_type_name().and_then(crate::ExtensionType::from_name)) {
+                (DataType::List(_), Some(crate::ExtensionType::Set)) => ListKind::Set,
+                (DataType::List(_), None) if cell.field.extension_type_name().is_none() => ListKind::List,
+                (DataType::FixedSizeList(_, 2), Some(crate::ExtensionType::TimestampTzRange)) => {
                     ListKind::TimestampTzRange
                 }
-                (DataType::FixedSizeList(_, width), None) => ListKind::FixedSizeList(*width),
-                (DataType::Map(_, sorted), None) => ListKind::Map { sorted: *sorted },
+                (DataType::FixedSizeList(_, width), None) if cell.field.extension_type_name().is_none() => ListKind::FixedSizeList(*width),
+                (DataType::Map(_, sorted), None) if cell.field.extension_type_name().is_none() => ListKind::Map { sorted: *sorted },
                 _ => return None,
             },
         )

@@ -627,7 +627,7 @@ fn uuid_field(field: &arrow_schema::Field) -> bool {
     let metadata = field.metadata();
     field.data_type() == &DataType::FixedSizeBinary(16)
         && metadata.len() == 2
-        && metadata.get(rtdb_columnar::EXTENSION_NAME_KEY).is_some_and(|name| name == "uuid")
+        && metadata.get(rtdb_columnar::EXTENSION_NAME_KEY).is_some_and(|name| name == rtdb_columnar::ExtensionType::Uuid.name())
         && metadata.get(rtdb_columnar::EXTENSION_METADATA_KEY).is_some_and(String::is_empty)
 }
 

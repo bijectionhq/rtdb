@@ -191,8 +191,12 @@ fn borrowed_id_type(field: &arrow_schema::Field) -> bool {
             _ => false,
         };
     }
-    field.metadata().len() == 1 && matches!((field.data_type(), field.extension_type_name()),
-        (D::Utf8, Some("xt/clj-keyword")) | (D::FixedSizeBinary(16), Some("uuid")))
+    field.metadata().len() == 1
+        && matches!(
+            (field.data_type(), field.extension_type_name().and_then(rtdb_columnar::ExtensionType::from_name)),
+            (D::Utf8, Some(rtdb_columnar::ExtensionType::Keyword))
+                | (D::FixedSizeBinary(16), Some(rtdb_columnar::ExtensionType::Uuid))
+        )
 }
 
 fn borrowed_id_array_child(field: &arrow_schema::Field) -> bool {
@@ -226,11 +230,14 @@ impl<'a> IdCell<'a> {
         if let Some(value) = cell.signed_integer() {
             return Ok(Some(Self::Integer(i128::from(value))));
         }
-        let extension = cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).map(String::as_str);
+        let extension = match cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY) {
+            None => None,
+            Some(name) => Some(rtdb_columnar::ExtensionType::from_name(name)),
+        };
         let bytes = match (cell.field.data_type(), extension) {
-            (DataType::Utf8, None | Some("xt/clj-keyword")) => cell.array.as_string::<i32>().value(cell.row).as_bytes(),
+            (DataType::Utf8, None | Some(Some(rtdb_columnar::ExtensionType::Keyword))) => cell.array.as_string::<i32>().value(cell.row).as_bytes(),
             (DataType::Binary, None) => cell.array.as_binary::<i32>().value(cell.row),
-            (DataType::FixedSizeBinary(_), None) | (DataType::FixedSizeBinary(16), Some("uuid")) =>
+            (DataType::FixedSizeBinary(_), None) | (DataType::FixedSizeBinary(16), Some(Some(rtdb_columnar::ExtensionType::Uuid))) =>
                 cell.array.as_fixed_size_binary().value(cell.row),
             _ => return Ok(None),
         };

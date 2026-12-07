@@ -1326,7 +1326,7 @@ mod arrow_support {
             }
 
             if let Some(ext_name) = field.metadata().get(EXTENSION_NAME_KEY) {
-                match ExtensionType::from_name(ext_name).or_else(|| legacy_extension(ext_name)) {
+                match ExtensionType::from_name(ext_name) {
                     Some(ExtensionType::Uuid) => {
                         let bytes = downcast::<FixedSizeBinaryArray>(array)?.value(row);
                         let uuid: [u8; 16] = bytes
@@ -1349,7 +1349,7 @@ mod arrow_support {
                     Some(ExtensionType::RegProc) => {
                         return Ok(Self::RegProc(downcast::<Int32Array>(array)?.value(row)));
                     }
-                    None if ext_name == "xt/tstz-range" => {
+                    Some(ExtensionType::TimestampTzRange) => {
                         let fixed = downcast::<FixedSizeListArray>(array)?;
                         let values = fixed.value(row);
                         let ts = downcast::<TimestampMicrosecondArray>(values.as_ref())?;
@@ -1361,7 +1361,7 @@ mod arrow_support {
                             upper: ts.value(1),
                         });
                     }
-                    None if ext_name == "xt/set" => {
+                    Some(ExtensionType::Set) => {
                         let list = downcast::<ListArray>(array)?;
                         let values = list.value(row);
                         let DataType::List(child_field) = field.data_type() else {
@@ -1377,7 +1377,13 @@ mod arrow_support {
                         items.sort();
                         return Ok(Self::Set(items));
                     }
-                    None => {}
+                    Some(ExtensionType::Interval) => {}
+                    None => {
+                        return Err(Anomaly::unsupported(
+                            "rtdb/unknown-arrow-extension",
+                            format!("Unknown Arrow extension {ext_name}"),
+                        ));
+                    }
                 }
             }
 
@@ -1594,18 +1600,6 @@ mod arrow_support {
         let idx = usize::try_from(key_index)
             .map_err(|_| format_err("Negative dictionary key index"))?;
         Ok((dict.values().as_ref(), idx))
-    }
-
-    fn legacy_extension(name: &str) -> Option<ExtensionType> {
-        match name {
-            "uuid" | "xt/uuid" => Some(ExtensionType::Uuid),
-            "xt/keyword" => Some(ExtensionType::Keyword),
-            "uri" | "xt/uri" => Some(ExtensionType::Uri),
-            "xt/oid" => Some(ExtensionType::Oid),
-            "xt/regclass" => Some(ExtensionType::RegClass),
-            "xt/regproc" => Some(ExtensionType::RegProc),
-            _ => None,
-        }
     }
 }
 

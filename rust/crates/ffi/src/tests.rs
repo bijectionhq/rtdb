@@ -159,7 +159,7 @@ fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_met
     let mut error = 0;
     ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
     let uri = Field::new("same", DataType::Utf8, true).with_metadata([
-        (rtdb_columnar::EXTENSION_NAME_KEY.into(), "uri".into()),
+        (rtdb_columnar::EXTENSION_NAME_KEY.into(), rtdb_columnar::ExtensionType::Uri.name().into()),
         (rtdb_columnar::EXTENSION_METADATA_KEY.into(), String::new()),
     ].into());
     let fields = Schema::new(vec![Field::new("same", DataType::Int64, false), uri.clone()]);

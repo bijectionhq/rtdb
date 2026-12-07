@@ -466,12 +466,12 @@ impl ReadPlan {
     }
 }
 
-fn extension(field: &Field) -> Option<&str> {
-    field.metadata().get(EXTENSION_NAME_KEY).map(String::as_str)
+fn extension(field: &Field) -> Option<crate::ExtensionType> {
+    field.metadata().get(EXTENSION_NAME_KEY).and_then(|name| crate::ExtensionType::from_name(name))
 }
 
 fn needs_check(field: &Field, under_struct: bool) -> bool {
-    if matches!(extension(field), Some("uri" | "xt/tstz-range")) { return true; }
+    if matches!(extension(field), Some(crate::ExtensionType::Uri | crate::ExtensionType::TimestampTzRange)) { return true; }
     match field.data_type() {
         DataType::Null => !field.is_nullable() && !under_struct,
         DataType::Struct(fields) => fields.iter().any(|child| needs_check(child, true)),
@@ -493,7 +493,7 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
         }
         _ if array.is_null(row) => {}
         DataType::Timestamp(..) => return Ok(true),
-        DataType::Utf8 if extension(field) == Some("uri") => { UriParts::parse(array.as_string::<i32>().value(row))?; }
+        DataType::Utf8 if extension(field) == Some(crate::ExtensionType::Uri) => { UriParts::parse(array.as_string::<i32>().value(row))?; }
         DataType::Union(fields, UnionMode::Dense) => {
             let union = array.as_union();
             let id = union.type_id(row);
@@ -534,7 +534,7 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
             for index in start..start + width {
                 endpoints &= check_cell(child, list.values().as_ref(), index, false)?;
             }
-            if extension(field) == Some("xt/tstz-range") && (width != 2 || !endpoints) {
+            if extension(field) == Some(crate::ExtensionType::TimestampTzRange) && (width != 2 || !endpoints) {
                 return Err(Anomaly::incorrect("rtdb/timestamp-range", "Timestamp range requires two non-null timestamps"));
             }
         }

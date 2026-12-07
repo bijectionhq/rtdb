@@ -2,7 +2,7 @@ use arrow_array::{Array, BinaryArray, BooleanArray, FixedSizeBinaryArray, FixedS
 use arrow_schema::{DataType, Field, IntervalUnit, TimeUnit, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, uri::UriParts, value::Value};
 
-use crate::{EXTENSION_NAME_KEY, read_value};
+use crate::{EXTENSION_NAME_KEY, ExtensionType, read_value};
 
 use rtdb_value::murmur3::murmur3_32;
 
@@ -164,14 +164,21 @@ fn scalar_hash_with(
     field: &Field, array: &dyn Array, row: usize, seed: u32, hash_bytes: fn(&[u8], u32) -> u32,
 ) -> Result<Option<i32>> {
     let extension = field.metadata().get(EXTENSION_NAME_KEY).map(String::as_str);
+    let parsed = match extension {
+        None => None,
+        Some(name) => match ExtensionType::from_name(name) {
+            Some(kind) => Some(kind),
+            None => return Ok(None),
+        },
+    };
     if !field.metadata().is_empty() {
         rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
-        match (field.data_type(), extension) {
+        match (field.data_type(), parsed) {
             (_, None)
-            | (DataType::Int32, Some("xt/oid" | "xt/regclass" | "xt/regproc"))
-            | (DataType::Utf8, Some("xt/clj-keyword" | "uri"))
-            | (DataType::FixedSizeBinary(16), Some("uuid"))
-            | (DataType::Interval(IntervalUnit::MonthDayNano), Some("xt/intervalDMMType")) => {}
+            | (DataType::Int32, Some(ExtensionType::Oid | ExtensionType::RegClass | ExtensionType::RegProc))
+            | (DataType::Utf8, Some(ExtensionType::Keyword | ExtensionType::Uri))
+            | (DataType::FixedSizeBinary(16), Some(ExtensionType::Uuid))
+            | (DataType::Interval(IntervalUnit::MonthDayNano), Some(ExtensionType::Interval)) => {}
             _ => return Ok(None),
         }
     }
@@ -230,7 +237,7 @@ fn scalar_hash_with(
         }
         DataType::Utf8 => {
             let value = downcast::<StringArray>(array)?.value(row);
-            if extension == Some("uri") { UriParts::parse(value)?; }
+            if parsed == Some(ExtensionType::Uri) { UriParts::parse(value)?; }
             bytes(value.as_bytes())
         }
         DataType::Binary => bytes(downcast::<BinaryArray>(array)?.value(row)),
@@ -269,7 +276,7 @@ pub fn hash_cell(field: &Field, array: &dyn Array, row: usize, seed: u32) -> Res
             let list = downcast::<ListArray>(array)?;
             let offsets = list.value_offsets();
             let range = offsets[row] as usize..offsets[row + 1] as usize;
-            let set = field.metadata().get(EXTENSION_NAME_KEY).is_some_and(|name| name == "set");
+            let set = field.metadata().get(EXTENSION_NAME_KEY).is_some_and(|name| name == ExtensionType::Set.name());
             hash_sequence(child, list.values().as_ref(), range, seed, set, xxhash32)
         }
         DataType::FixedSizeList(child, _) => {

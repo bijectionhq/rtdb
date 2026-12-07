@@ -460,7 +460,7 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
                 _ => downcast::<FixedSizeListArray>(array)?.values(),
             };
             let child = write_column(element, values.as_ref(), false, blooms, &Mask::All, output, base, depth + 1)?;
-            let name = if field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).is_some_and(|name| name == "set") { "set" } else { "list" };
+            let name = if field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).is_some_and(|name| name == rtdb_columnar::ExtensionType::Set.name()) { "set" } else { "list" };
             statistics.flavours.insert(name.into(), Flavour::Child(child));
             return Ok(());
         }
@@ -469,8 +469,9 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
     }
     let ty = rtdb_columnar::from_field(field)?;
     if ty == LogicalType::Nothing { return Ok(()); }
-    let extension = field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).map(String::as_str);
-    let presence = matches!(field.data_type(), DataType::Boolean | DataType::Interval(_)) || matches!(extension, Some("xt/oid" | "xt/regclass" | "xt/regproc" | "xt/interval-month-day-micro"));
+    let extension = field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).and_then(|name| rtdb_columnar::ExtensionType::from_name(name));
+    let presence = matches!(field.data_type(), DataType::Boolean | DataType::Interval(_))
+        || matches!(extension, Some(rtdb_columnar::ExtensionType::Oid | rtdb_columnar::ExtensionType::RegClass | rtdb_columnar::ExtensionType::RegProc | rtdb_columnar::ExtensionType::Interval));
     if presence {
         let mono = match &ty { LogicalType::Maybe(value) => value.as_ref(), value => value };
         statistics.flavours.insert(rtdb_columnar::leg_name(mono)?, Flavour::Presence);

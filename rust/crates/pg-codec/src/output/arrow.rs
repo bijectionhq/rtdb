@@ -112,8 +112,8 @@ fn write_primitive_cell(
     output: &mut impl Write,
 ) -> Result<ArrowWrite> {
     let data_type = array.data_type();
-    let is_uuid =
-        data_type == &DataType::FixedSizeBinary(16) && field.extension_type_name() == Some("uuid");
+    let is_uuid = data_type == &DataType::FixedSizeBinary(16)
+        && field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::Uuid.name());
     if !field.metadata().is_empty() && !is_uuid {
         return Ok(ArrowWrite::Unsupported);
     }
@@ -293,7 +293,9 @@ pub fn write_arrow_cell(
         PgType::Numeric => return write_arrow_numeric(format, cell, memory, output),
         PgType::Keyword => {
             let cell = cell.physical()?;
-            if cell.field.data_type() == &DataType::Utf8 && cell.field.extension_type_name() == Some("xt/clj-keyword") {
+            if cell.field.data_type() == &DataType::Utf8
+                && cell.field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::Keyword.name())
+            {
                 if cell.is_null()? {
                     return Ok(ArrowWrite::Null);
                 }
@@ -510,7 +512,7 @@ fn typed_array_element(element: PgType, cell: ArrowCell<'_>) -> Result<Option<Ar
     }
     if element == PgType::Text {
         let text = if cell.field.data_type() == &DataType::Utf8
-            && cell.field.extension_type_name() == Some("xt/clj-keyword")
+            && cell.field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::Keyword.name())
         {
             Some(cell.array.as_string::<i32>().value(cell.row))
         } else {
@@ -668,7 +670,11 @@ fn json_leaf(
         return write!(output, "{value}").map_err(write_error);
     }
     let ArrowCell { field, array, row } = cell;
-    match (field.data_type(), field.extension_type_name()) {
+    let ext = match field.extension_type_name() {
+        None => None,
+        Some(name) => Some(rtdb_value::extension::ExtensionType::from_name(name)),
+    };
+    match (field.data_type(), ext) {
         (DataType::Boolean, None) => write_bytes(
             output,
             if array.as_boolean().value(row) {
@@ -687,13 +693,13 @@ fn json_leaf(
             }
             write_bytes(output, float_text(value, single).as_bytes())
         }
-        (DataType::Utf8, Some("xt/clj-keyword")) => json_scalar_text(
+        (DataType::Utf8, Some(Some(rtdb_value::extension::ExtensionType::Keyword))) => json_scalar_text(
             output,
             ld,
             "xt:keyword",
             array.as_string::<i32>().value(row),
         ),
-        (DataType::FixedSizeBinary(16), Some("uuid")) => {
+        (DataType::FixedSizeBinary(16), Some(Some(rtdb_value::extension::ExtensionType::Uuid))) => {
             let bytes = array
                 .as_any()
                 .downcast_ref::<FixedSizeBinaryArray>()
@@ -739,7 +745,11 @@ fn json_map_key(
         return write!(output, "\"{value}\"").map_err(write_error);
     }
     let ArrowCell { field, array, row } = key;
-    match (field.data_type(), field.extension_type_name()) {
+    let ext = match field.extension_type_name() {
+        None => None,
+        Some(name) => Some(rtdb_value::extension::ExtensionType::from_name(name)),
+    };
+    match (field.data_type(), ext) {
         (DataType::Boolean, None) => write_bytes(
             output,
             if array.as_boolean().value(row) {
@@ -748,10 +758,10 @@ fn json_map_key(
                 b"\"false\""
             },
         ),
-        (DataType::Utf8, Some("xt/clj-keyword")) => {
+        (DataType::Utf8, Some(Some(rtdb_value::extension::ExtensionType::Keyword))) => {
             write_json(output, &array.as_string::<i32>().value(row))
         }
-        (DataType::FixedSizeBinary(16), Some("uuid")) => json_leaf(key, false, output, None),
+        (DataType::FixedSizeBinary(16), Some(Some(rtdb_value::extension::ExtensionType::Uuid))) => json_leaf(key, false, output, None),
         _ => {
             if let Some((_, text)) = temporal_text(key)? {
                 return write_json(output, &text);
@@ -766,7 +776,7 @@ fn validate_unrenderable_leaf(
     cell: ArrowCell<'_>,
     memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<()> {
-    if cell.field.extension_type_name() == Some("uri") {
+    if cell.field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::Uri.name()) {
         rtdb_value::uri::UriParts::parse(cell.array.as_string::<i32>().value(cell.row))?;
         return Ok(());
     }

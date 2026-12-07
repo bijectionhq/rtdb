@@ -390,11 +390,14 @@ impl ListValue {
 }
 
 fn entity_id_scalar(field: &Field) -> Option<ScalarType> {
-    let extension = field.metadata().get("ARROW:extension:name").map(String::as_str);
+    let extension = match field.metadata().get(crate::extension::EXTENSION_NAME_KEY) {
+        None => None,
+        Some(name) => Some(crate::extension::ExtensionType::from_name(name)?),
+    };
     Some(match (field.data_type(), extension) {
         (DataType::Utf8, None) if field.metadata().is_empty() => ScalarType::Utf8,
-        (DataType::Utf8, Some("xt/clj-keyword")) => ScalarType::Keyword,
-        (DataType::FixedSizeBinary(16), Some("uuid")) => ScalarType::Uuid,
+        (DataType::Utf8, Some(crate::extension::ExtensionType::Keyword)) => ScalarType::Keyword,
+        (DataType::FixedSizeBinary(16), Some(crate::extension::ExtensionType::Uuid)) => ScalarType::Uuid,
         (DataType::Int8, None) if field.metadata().is_empty() => ScalarType::I8,
         (DataType::Int16, None) if field.metadata().is_empty() => ScalarType::I16,
         (DataType::Int32, None) if field.metadata().is_empty() => ScalarType::I32,

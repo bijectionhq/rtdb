@@ -166,7 +166,7 @@ fn validate_argument_uris(field: &Field, array: &dyn Array) -> Result<()> {
             DataType::Union(fields, UnionMode::Dense) => fields.iter().any(|(_, field)| has_uri(field)),
             DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
             | DataType::RunEndEncoded(_, field) => has_uri(field),
-            DataType::Utf8 => matches!(field.extension_type_name(), Some("uri")),
+            DataType::Utf8 => field.extension_type_name() == Some(rtdb_columnar::ExtensionType::Uri.name()),
             _ => false,
         }
     }

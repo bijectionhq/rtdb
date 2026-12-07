@@ -113,7 +113,7 @@ pub(crate) fn numeric_input(field: &Field) -> bool {
 }
 
 fn inert_metadata(field: &Field) -> bool {
-    !field.metadata().contains_key("ARROW:extension:name")
+    !field.metadata().contains_key(crate::extension::EXTENSION_NAME_KEY)
         && decimal_field_parameters(field).is_ok()
 }
 

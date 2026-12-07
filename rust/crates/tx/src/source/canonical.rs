@@ -8,7 +8,7 @@ use rtdb_value::{logical::LogicalType, ordered::OrderedSet, error::Result};
 
 pub(crate) fn selectable(field: &Field) -> bool {
     fn supported(field: &Field, masked: bool) -> bool {
-        if field.extension_type_name() == Some("xt/tstz-range") { return false; }
+        if field.extension_type_name() == Some(rtdb_columnar::ExtensionType::TimestampTzRange.name()) { return false; }
         match field.data_type() {
             DataType::Struct(fields) => fields.iter().all(|child| supported(child, masked || field.is_nullable())),
             DataType::FixedSizeList(child, _) => supported(child, masked || field.is_nullable()),

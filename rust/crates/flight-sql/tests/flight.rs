@@ -1127,7 +1127,7 @@ async fn uuid_and_fixed_size_binary_results_keep_their_arrow_storage_and_extensi
     use arrow_array::{Array, FixedSizeBinaryArray};
     use std::collections::HashMap;
     let running = Running::start(None, FlightConfig::default()).await; let mut client = Client::connect(&running.server, None).await;
-    let uuid_metadata = HashMap::from([("ARROW:extension:name".to_owned(), "uuid".to_owned()), ("ARROW:extension:metadata".to_owned(), String::new())]);
+    let uuid_metadata = HashMap::from([("ARROW:extension:name".to_owned(), "arrow.uuid".to_owned()), ("ARROW:extension:metadata".to_owned(), String::new())]);
     let uuids: [Option<[u8; 16]>; 2] = [Some(std::array::from_fn(|index| 0xf0 | index as u8)), None];
     let fixed: [Option<[u8; 4]>; 2] = [None, Some([0xde, 0xad, 0xbe, 0xef])];
     let schema = Arc::new(Schema::new(vec![

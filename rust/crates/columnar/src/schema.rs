@@ -3,10 +3,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use arrow_schema::{DataType, Field, Fields, UnionFields, UnionMode};
-use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
+};
 
-pub const EXTENSION_NAME_KEY: &str = "ARROW:extension:name";
-pub const EXTENSION_METADATA_KEY: &str = "ARROW:extension:metadata";
+pub use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType};
 
 /// Encodes XTDB logical nullability, extension metadata, and physical run-end layouts.
 /// Invalid union legs and unsupported Arrow layouts return a structured anomaly.
@@ -74,10 +76,10 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
             let child = Arc::new(to_field(child_name, element)?);
             let (data_type, extension) = match kind {
                 ListKind::List => (DataType::List(child), None),
-                ListKind::Set => (DataType::List(child), Some("set")),
+                ListKind::Set => (DataType::List(child), Some(ExtensionType::Set)),
                 ListKind::FixedSizeList(n) if *n >= 0 => (DataType::FixedSizeList(child, *n), None),
                 ListKind::FixedSizeList(_) => return Err(Anomaly::incorrect("rtdb/list-size", "Fixed-size list length must be nonnegative")),
-                ListKind::TimestampTzRange => (DataType::FixedSizeList(child, 2), Some("xt/tstz-range")),
+                ListKind::TimestampTzRange => (DataType::FixedSizeList(child, 2), Some(ExtensionType::TimestampTzRange)),
                 ListKind::Map { sorted } => {
                     validate_map_entries(&child)?;
                     (DataType::Map(child, *sorted), None)
@@ -93,11 +95,11 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
     }
 }
 
-fn with_extension(field: Field, extension: Option<&str>) -> Field {
+fn with_extension(field: Field, extension: Option<ExtensionType>) -> Field {
     match extension {
         None => field,
-        Some(name) => field.with_metadata(HashMap::from([
-            (EXTENSION_NAME_KEY.to_owned(), name.to_owned()),
+        Some(extension) => field.with_metadata(HashMap::from([
+            (EXTENSION_NAME_KEY.to_owned(), extension.name().to_owned()),
             (EXTENSION_METADATA_KEY.to_owned(), String::new()),
         ])),
     }
@@ -121,7 +123,7 @@ fn logical_unit(unit: &arrow_schema::TimeUnit) -> TimeUnit {
     }
 }
 
-fn scalar_layout(scalar: &ScalarType) -> Result<(DataType, Option<&'static str>)> {
+fn scalar_layout(scalar: &ScalarType) -> Result<(DataType, Option<ExtensionType>)> {
     use ScalarType::*;
     Ok(match scalar {
         Bool => (DataType::Boolean, None),
@@ -149,13 +151,13 @@ fn scalar_layout(scalar: &ScalarType) -> Result<(DataType, Option<&'static str>)
             IntervalUnit::DayTime => arrow_schema::IntervalUnit::DayTime,
             IntervalUnit::MonthDayNano => arrow_schema::IntervalUnit::MonthDayNano,
         }), None),
-        IntervalMonthDayMicro => (DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano), Some("xt/intervalDMMType")),
-        Keyword => (DataType::Utf8, Some("xt/clj-keyword")),
-        Uuid => (DataType::FixedSizeBinary(16), Some("uuid")),
-        Uri => (DataType::Utf8, Some("uri")),
-        Oid => (DataType::Int32, Some("xt/oid")),
-        RegClass => (DataType::Int32, Some("xt/regclass")),
-        RegProc => (DataType::Int32, Some("xt/regproc")),
+        IntervalMonthDayMicro => (DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano), Some(ExtensionType::Interval)),
+        Keyword => (DataType::Utf8, Some(ExtensionType::Keyword)),
+        Uuid => (DataType::FixedSizeBinary(16), Some(ExtensionType::Uuid)),
+        Uri => (DataType::Utf8, Some(ExtensionType::Uri)),
+        Oid => (DataType::Int32, Some(ExtensionType::Oid)),
+        RegClass => (DataType::Int32, Some(ExtensionType::RegClass)),
+        RegProc => (DataType::Int32, Some(ExtensionType::RegProc)),
     })
 }
 
@@ -186,23 +188,25 @@ fn validate_map_entries(field: &Field) -> Result<()> {
 pub fn from_field(field: &Field) -> Result<LogicalType> {
     rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
     let base = if let Some(extension) = field.metadata().get(EXTENSION_NAME_KEY) {
-        let expected = match extension.as_str() {
-            "xt/clj-keyword" => LogicalType::Scalar(ScalarType::Keyword),
-            "uuid" => LogicalType::Scalar(ScalarType::Uuid),
-            "uri" => LogicalType::Scalar(ScalarType::Uri),
-            "xt/oid" => LogicalType::Scalar(ScalarType::Oid),
-            "xt/regclass" => LogicalType::Scalar(ScalarType::RegClass),
-            "xt/regproc" => LogicalType::Scalar(ScalarType::RegProc),
-            "xt/intervalDMMType" => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
-            "set" => match field.data_type() {
+        let Some(kind) = ExtensionType::from_name(extension) else {
+            return Err(Anomaly::unsupported("rtdb/unknown-arrow-extension", format!("Unknown Arrow extension {extension}")));
+        };
+        let expected = match kind {
+            ExtensionType::Keyword => LogicalType::Scalar(ScalarType::Keyword),
+            ExtensionType::Uuid => LogicalType::Scalar(ScalarType::Uuid),
+            ExtensionType::Uri => LogicalType::Scalar(ScalarType::Uri),
+            ExtensionType::Oid => LogicalType::Scalar(ScalarType::Oid),
+            ExtensionType::RegClass => LogicalType::Scalar(ScalarType::RegClass),
+            ExtensionType::RegProc => LogicalType::Scalar(ScalarType::RegProc),
+            ExtensionType::Interval => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
+            ExtensionType::Set => match field.data_type() {
                 DataType::List(child) => LogicalType::List { kind: ListKind::Set, element: Box::new(from_field(child)?) },
                 _ => return Err(extension_layout_error(extension)),
             },
-            "xt/tstz-range" => match field.data_type() {
+            ExtensionType::TimestampTzRange => match field.data_type() {
                 DataType::FixedSizeList(child, 2) => LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(from_field(child)?) },
                 _ => return Err(extension_layout_error(extension)),
             },
-            _ => return Err(Anomaly::unsupported("rtdb/unknown-arrow-extension", format!("Unknown Arrow extension {extension}"))),
         };
         if matches!(&expected, LogicalType::Scalar(_)) && to_field(field.name(), &expected)?.data_type() != field.data_type() {
             return Err(extension_layout_error(extension));

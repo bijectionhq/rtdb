@@ -154,7 +154,7 @@ pub(super) fn write_scalar(
         (PgType::Duration, Some(Temporal::Duration(value))) => {
             write_bytes(output, duration_text(value).as_bytes())?
         }
-        (PgType::TsTzRange, _) if cell.field.extension_type_name() == Some("xt/tstz-range") => {
+        (PgType::TsTzRange, _) if cell.field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::TimestampTzRange.name()) => {
             let Some((lower, upper)) = range_bounds(cell)? else {
                 return Ok(false);
             };

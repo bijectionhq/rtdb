@@ -190,11 +190,11 @@ fn add_copy_bound(bytes: usize, cell: usize) -> Result<usize> {
 }
 
 pub(super) fn valid_cell(field: &Field, array: &dyn Array, row: usize, bottom: bool) -> bool {
-    let extension = field.metadata().get(EXTENSION_NAME_KEY).map(String::as_str);
+    let extension = field.metadata().get(EXTENSION_NAME_KEY).and_then(|name| rtdb_columnar::ExtensionType::from_name(name));
     match field.data_type() {
         DataType::Null => field.is_nullable() || bottom,
         _ if array.is_null(row) => true,
-        DataType::Utf8 if extension == Some("uri") => UriParts::parse(array.as_string::<i32>().value(row)).is_ok(),
+        DataType::Utf8 if extension == Some(rtdb_columnar::ExtensionType::Uri) => UriParts::parse(array.as_string::<i32>().value(row)).is_ok(),
         DataType::Union(fields, UnionMode::Dense) => {
             let union = array.as_union();
             let tag = union.type_id(row);
@@ -215,7 +215,7 @@ pub(super) fn valid_cell(field: &Field, array: &dyn Array, row: usize, bottom: b
             let list = array.as_fixed_size_list();
             let start = row * *size as usize;
             let values = list.values();
-            if extension == Some("xt/tstz-range") {
+            if extension == Some(rtdb_columnar::ExtensionType::TimestampTzRange) {
                 return matches!(item.data_type(), DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some(zone)) if zone.as_ref() == "UTC")
                     && values.is_valid(start) && values.is_valid(start + 1);
             }

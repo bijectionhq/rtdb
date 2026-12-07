@@ -1427,7 +1427,7 @@ mod tests {
         assert_eq!(value, expected);
         let Value::List(packed) = &value else { panic!("expected list"); };
         let (child, _) = packed.packed_column().expect("expected Arrow child");
-        assert_eq!(child.metadata()[crate::EXTENSION_NAME_KEY], "xt/clj-keyword");
+        assert_eq!(child.metadata()[crate::EXTENSION_NAME_KEY], crate::ExtensionType::Keyword.name());
         assert_eq!(copy_array(&expected.logical_type(), &[value]).unwrap().to_data(),
             copy_array(&expected.logical_type(), &[expected]).unwrap().to_data());
     }

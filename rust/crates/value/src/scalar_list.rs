@@ -3,7 +3,13 @@ use std::sync::Arc;
 use arrow_array::{Array, ArrayRef, cast::AsArray, types::{Date32Type, Date64Type, DurationMicrosecondType, DurationMillisecondType, DurationNanosecondType, DurationSecondType, Time32MillisecondType, Time32SecondType, Time64MicrosecondType, Time64NanosecondType, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType}};
 use arrow_schema::{DataType, Field, TimeUnit as Unit, UnionMode};
 
-use crate::{id::Keyword, logical::{LogicalType, ScalarType, TimeUnit}, numeric_list::{NumericSpan, self}, value::Value};
+use crate::{
+    extension::{EXTENSION_NAME_KEY, ExtensionType},
+    id::Keyword,
+    logical::{LogicalType, ScalarType, TimeUnit},
+    numeric_list::{NumericSpan, self},
+    value::Value,
+};
 
 #[derive(Clone, Debug)]
 pub struct ScalarList {
@@ -19,7 +25,7 @@ impl ScalarList {
         }
         let scalar = Self::supported_type(&field);
         if scalar.is_none() && !matches!(field.data_type(), DataType::Union(fields, UnionMode::Dense)
-            if !field.metadata().contains_key("ARROW:extension:name")
+            if !field.metadata().contains_key(EXTENSION_NAME_KEY)
                 && fields.iter().all(|(_, leg)| Self::leaf_type(leg).is_some()))
         {
             return None;
@@ -29,16 +35,20 @@ impl ScalarList {
 
     pub fn supported_type(field: &Field) -> Option<ScalarType> {
         crate::decimal_arrow::decimal_field_parameters(field).ok()?;
-        let extension = field.metadata().get("ARROW:extension:name").map(String::as_str);
-        Some(match (field.data_type(), extension) {
+        let extension = field.metadata().get(EXTENSION_NAME_KEY).map(String::as_str);
+        let parsed = match extension {
+            None => None,
+            Some(name) => Some(ExtensionType::from_name(name)?),
+        };
+        Some(match (field.data_type(), parsed) {
             (DataType::Boolean, None) => ScalarType::Bool,
             (DataType::Utf8, None) => ScalarType::Utf8,
-            (DataType::Utf8, Some("xt/clj-keyword")) => ScalarType::Keyword,
+            (DataType::Utf8, Some(ExtensionType::Keyword)) => ScalarType::Keyword,
             (DataType::Binary, None) => ScalarType::Binary,
             (DataType::FixedSizeBinary(width), None) => ScalarType::FixedSizeBinary(*width),
-            (DataType::FixedSizeBinary(16), Some("uuid")) => ScalarType::Uuid,
-            (DataType::Int32, Some("xt/oid")) => ScalarType::Oid,
-            (DataType::Int32, Some("xt/regproc")) => ScalarType::RegProc,
+            (DataType::FixedSizeBinary(16), Some(ExtensionType::Uuid)) => ScalarType::Uuid,
+            (DataType::Int32, Some(ExtensionType::Oid)) => ScalarType::Oid,
+            (DataType::Int32, Some(ExtensionType::RegProc)) => ScalarType::RegProc,
             (_, Some(_)) => return None,
             (ty, None) => match ty {
                 DataType::Date32 => ScalarType::DateDay,
@@ -116,13 +126,13 @@ impl ScalarList {
 
     pub(crate) fn utf8(&self, index: usize) -> Option<&str> {
         let (field, array, row) = self.active_cell(index);
-        (field.data_type() == &DataType::Utf8 && !field.metadata().contains_key("ARROW:extension:name")
+        (field.data_type() == &DataType::Utf8 && !field.metadata().contains_key(EXTENSION_NAME_KEY)
             && array.is_valid(row)).then(|| array.as_string::<i32>().value(row))
     }
 
     pub(crate) fn binary(&self, index: usize) -> Option<&[u8]> {
         let (field, array, row) = self.active_cell(index);
-        (field.data_type() == &DataType::Binary && !field.metadata().contains_key("ARROW:extension:name")
+        (field.data_type() == &DataType::Binary && !field.metadata().contains_key(EXTENSION_NAME_KEY)
             && array.is_valid(row)).then(|| array.as_binary::<i32>().value(row))
     }
 

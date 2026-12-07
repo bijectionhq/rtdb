@@ -151,7 +151,7 @@ pub mod periods {
         let DataType::FixedSizeList(child, 2) = field.data_type() else {
             return None;
         };
-        if field.extension_type_name() != Some("xt/tstz-range")
+        if field.extension_type_name() != Some(crate::ExtensionType::TimestampTzRange.name())
             || logical.is_some_and(|ty| !is_period(ty))
             || !child.metadata().is_empty()
             || !matches!(

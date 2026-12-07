@@ -476,7 +476,12 @@ fn supported(field: &Field, declared: bool) -> bool {
             supported(leg, declared) && (!declared || !legs.iter().take(position).any(|(_, earlier)| earlier.name() == leg.name()))
         }),
         DataType::List(child) | DataType::FixedSizeList(child, _) => {
-            field.metadata().get(EXTENSION_NAME_KEY).is_none_or(|extension| extension == "set" || extension == "xt/tstz-range")
+            field.metadata().get(EXTENSION_NAME_KEY).is_none_or(|extension| {
+                matches!(
+                    rtdb_columnar::ExtensionType::from_name(extension),
+                    Some(rtdb_columnar::ExtensionType::Set | rtdb_columnar::ExtensionType::TimestampTzRange)
+                )
+            })
                 && supported(child, declared)
         }
         DataType::Map(entries, _) | DataType::RunEndEncoded(_, entries) => supported(entries, declared),
@@ -504,7 +509,7 @@ fn same_scalar(source: &Field, target: &Field) -> bool {
 }
 
 fn is_range(field: &Field) -> bool {
-    field.metadata().get(EXTENSION_NAME_KEY).is_some_and(|extension| extension == "xt/tstz-range")
+    field.metadata().get(EXTENSION_NAME_KEY).is_some_and(|extension| extension == rtdb_columnar::ExtensionType::TimestampTzRange.name())
 }
 
 fn range_endpoint_type() -> LogicalType {
@@ -1060,7 +1065,7 @@ mod tests {
         let item = Arc::new(Field::new("item", endpoints.data_type().clone(), false));
         let ranges = FixedSizeListArray::try_new(item, 2, endpoints, None).unwrap();
         let mut field = Field::new("v", ranges.data_type().clone(), false);
-        field.set_metadata(HashMap::from([(EXTENSION_NAME_KEY.into(), "xt/tstz-range".into())]));
+        field.set_metadata(HashMap::from([(EXTENSION_NAME_KEY.into(), rtdb_columnar::ExtensionType::TimestampTzRange.name().into())]));
         let target = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(range_endpoint_type()) };
         let target = LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(target) };
         let events = [1, 0, 1, 1].map(|row| ArrowOnly(PutColumn::Stored(&field, &ranges, row)));

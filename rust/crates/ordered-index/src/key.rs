@@ -168,8 +168,8 @@ impl<'a> AtomRef<'a> {
         }
         // EventBatch has already validated the field's logical layout.
         if let Some(extension) = field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY) {
-            return Ok(match extension.as_str() {
-                "uuid" => Self::Uuid(
+            return Ok(match rtdb_columnar::ExtensionType::from_name(extension) {
+                Some(rtdb_columnar::ExtensionType::Uuid) => Self::Uuid(
                     value!(FixedSizeBinaryArray)
                         .try_into()
                         .map_err(format_error)?,

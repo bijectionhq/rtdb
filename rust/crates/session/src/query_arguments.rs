@@ -386,8 +386,13 @@ fn compatible_collection(cell: ArrowCell<'_>, declared: &LogicalType, memory: &A
 
 fn tracked_scalar(field: &Field) -> bool {
     // The claim's IID readers must see the same identity as the scalar binding.
-    match (field.data_type(), field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).map(String::as_str)) {
-        (DataType::FixedSizeBinary(16), Some("uuid")) | (DataType::Utf8, Some("xt/clj-keyword")) => true,
+    let extension = match field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY) {
+        None => None,
+        Some(name) => Some(rtdb_columnar::ExtensionType::from_name(name)),
+    };
+    match (field.data_type(), extension) {
+        (DataType::FixedSizeBinary(16), Some(Some(rtdb_columnar::ExtensionType::Uuid)))
+        | (DataType::Utf8, Some(Some(rtdb_columnar::ExtensionType::Keyword))) => true,
         (DataType::Null, None) => field.is_nullable() && field.metadata().is_empty(),
         (data_type, None) => field.metadata().is_empty()
             && (data_type.is_integer() || matches!(data_type, DataType::Boolean | DataType::Utf8 | DataType::Binary

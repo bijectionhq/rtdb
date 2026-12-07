@@ -185,15 +185,26 @@ fn cell_stringable(cell: ArrowCell<'_>, typed_structs: bool) -> Result<bool> {
         return Ok(false);
     }
     let ArrowCell { field, array, row } = cell;
-    match (field.data_type(), field.extension_type_name()) {
-        (DataType::Utf8, Some("xt/clj-keyword" | "rtdb.keyword"))
-        | (DataType::FixedSizeBinary(16), Some("uuid" | "arrow.uuid"))
+    let parsed_ext = match field.extension_type_name() {
+        None => None,
+        Some(name) => Some(rtdb_value::extension::ExtensionType::from_name(name)),
+    };
+    match (field.data_type(), parsed_ext) {
+        (DataType::Utf8, Some(Some(rtdb_value::extension::ExtensionType::Keyword)))
+        | (DataType::FixedSizeBinary(16), Some(Some(rtdb_value::extension::ExtensionType::Uuid)))
         | (DataType::FixedSizeBinary(_), None) => return Ok(true),
-        (DataType::Utf8, Some("uri" | "rtdb.uri")) => {
+        (DataType::Utf8, Some(Some(rtdb_value::extension::ExtensionType::Uri))) => {
             rtdb_value::uri::UriParts::parse(array.as_string::<i32>().value(row))?;
             return Ok(true);
         }
-        (DataType::Int32, Some("xt/oid" | "xt/regclass" | "xt/regproc" | "rtdb.oid" | "rtdb.regclass" | "rtdb.regproc")) => {
+        (
+            DataType::Int32,
+            Some(Some(
+                rtdb_value::extension::ExtensionType::Oid
+                | rtdb_value::extension::ExtensionType::RegClass
+                | rtdb_value::extension::ExtensionType::RegProc,
+            )),
+        ) => {
             return Ok(false);
         }
         (DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..), None) => {
@@ -521,10 +532,17 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             }
         };
     }
-    let (tag, text) = match (field.data_type(), extension) {
-        (DataType::Utf8, Some("xt/clj-keyword" | "rtdb.keyword" | "uri" | "rtdb.uri")) => {
+    let parsed_ext = match extension {
+        None => None,
+        Some(name) => Some(rtdb_value::extension::ExtensionType::from_name(name)),
+    };
+    let (tag, text) = match (field.data_type(), parsed_ext) {
+        (
+            DataType::Utf8,
+            Some(Some(ext @ (rtdb_value::extension::ExtensionType::Keyword | rtdb_value::extension::ExtensionType::Uri))),
+        ) => {
             let value = array.as_string::<i32>().value(row);
-            let is_uri = matches!(extension, Some("uri" | "rtdb.uri"));
+            let is_uri = ext == rtdb_value::extension::ExtensionType::Uri;
             let prefix = if is_uri {
                 rtdb_value::uri::UriParts::parse(value)?;
                 "~r"
@@ -534,16 +552,23 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             quoted(output, top, |output| prefixed_text(output, prefix, value))?;
             return Ok(true);
         }
-        (DataType::Int32, Some(ext @ ("xt/oid" | "xt/regclass" | "xt/regproc" | "rtdb.oid" | "rtdb.regclass" | "rtdb.regproc"))) => {
+        (
+            DataType::Int32,
+            Some(Some(
+                ext @ (rtdb_value::extension::ExtensionType::Oid
+                | rtdb_value::extension::ExtensionType::RegClass
+                | rtdb_value::extension::ExtensionType::RegProc),
+            )),
+        ) => {
             let wire_tag = match ext {
-                "xt/oid" | "rtdb.oid" => "xt/oid",
-                "xt/regclass" | "rtdb.regclass" => "xt/regclass",
+                rtdb_value::extension::ExtensionType::Oid => "xt/oid",
+                rtdb_value::extension::ExtensionType::RegClass => "xt/regclass",
                 _ => "xt/regproc",
             };
             tagged(output, wire_tag, key, depth, |output| integer(output, i64::from(value!(Int32Type)), false))?;
             return Ok(true);
         }
-        (DataType::FixedSizeList(_, 2), Some("xt/tstz-range" | "rtdb.tstz-range")) => {
+        (DataType::FixedSizeList(_, 2), Some(Some(rtdb_value::extension::ExtensionType::TimestampTzRange))) => {
             let Some((field, values, range)) = cell.sequence_range() else { return Ok(false); };
             let DataType::Timestamp(ArrowTimeUnit::Microsecond, Some(timezone)) = field.data_type() else {
                 return Ok(false);
@@ -577,7 +602,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             })?;
             return Ok(true);
         }
-        (DataType::FixedSizeBinary(16), Some("uuid" | "arrow.uuid")) => {
+        (DataType::FixedSizeBinary(16), Some(Some(rtdb_value::extension::ExtensionType::Uuid))) => {
             let array = array.as_any().downcast_ref::<FixedSizeBinaryArray>().expect("fixed binary layout");
             let value = uuid::Uuid::from_bytes(array.value(row).try_into().expect("16-byte UUID"));
             quoted(output, top, |output| json(output, &format!("~u{value}")))?;
@@ -618,7 +643,10 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             let value = value!(IntervalDayTimeType);
             ("xtdb/interval", interval_text(0, value.days, i64::from(value.milliseconds) * 1_000_000))
         }
-        (DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano), None | Some("xt/intervalDMMType" | "rtdb.interval")) => {
+        (
+            DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano),
+            None | Some(Some(rtdb_value::extension::ExtensionType::Interval)),
+        ) => {
             let value = value!(IntervalMonthDayNanoType);
             ("xtdb/interval", interval_text(value.months, value.days, value.nanoseconds))
         }

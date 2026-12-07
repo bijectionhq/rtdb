@@ -846,9 +846,9 @@ fn execute_scalar_cell(
         | DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_)
         | DataType::Timestamp(..) | DataType::Duration(_) | DataType::FixedSizeBinary(_)
     );
-    let extension = match (data_type, cell.field.extension_type_name()) {
-        (DataType::FixedSizeBinary(16), Some("uuid")) => Some(ScalarType::Uuid),
-        (DataType::Utf8, Some("xt/clj-keyword")) => Some(ScalarType::Keyword),
+    let extension = match (data_type, cell.field.extension_type_name().and_then(rtdb_columnar::ExtensionType::from_name)) {
+        (DataType::FixedSizeBinary(16), Some(rtdb_columnar::ExtensionType::Uuid)) => Some(ScalarType::Uuid),
+        (DataType::Utf8, Some(rtdb_columnar::ExtensionType::Keyword)) => Some(ScalarType::Keyword),
         _ => None,
     };
     if !plain && extension.is_none() {
