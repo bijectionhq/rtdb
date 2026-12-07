@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions};
-use rtdb_format::transaction_result::{RetainedAnomaly, TransactionResult};
+use rtdb_tx::transaction_result::{RetainedAnomaly, TransactionResult};
 use rtdb_cell::database_handle::transaction::OrderedReceipt;
 use rtdb_cell::database_handle::transaction::{OrderedTransaction, ResolvedEffects};
 use rtdb_tx::transaction_api::settlement::Outcome;

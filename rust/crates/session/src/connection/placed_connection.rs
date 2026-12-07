@@ -9,7 +9,7 @@ use rtdb_query::{CatalogSnapshot, QueryContext};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::{scheduled_operation::ScheduledOperation, values::TxOp};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
+use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TimeBasis, TxBasis, TxId}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,

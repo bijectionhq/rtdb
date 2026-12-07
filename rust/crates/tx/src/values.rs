@@ -5,7 +5,7 @@ use std::{borrow::Cow, ops::Deref, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, ListArray, RecordBatch, StructArray, cast::AsArray};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
-use rtdb_format::transaction_result::RetainedBytes;
+use rtdb_format::ipc::funded::RetainedBytes;
 #[cfg(test)]
 use crate::transaction_api::submission::SubmitOptions;
 use rtdb_budget::allocation::allocation_overflow as overflow;

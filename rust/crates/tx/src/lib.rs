@@ -46,3 +46,4 @@ pub mod adapter_request;
 pub mod adapter_erase;
 
 pub mod transaction_api;
+pub mod transaction_result;

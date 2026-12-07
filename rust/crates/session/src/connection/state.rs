@@ -9,7 +9,7 @@ use rtdb_plan::AccessMode;
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
-use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
+use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxBasis, TxId}, timestamp::Timestamp, value::Value};
 use crate::{connection::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;

@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use rtdb_format::PlacedAttempt;
 use rtdb_tx::{OrderedClockEvidence, RECEIPT_WINDOW_MICROS, bounded_retry::bounded_receipts_table, replay_submission::{ReplaySubmission, duplicate_replay, replay_table}};
 use rtdb_tx::transaction_api::submission::UserMetadata;
-use rtdb_format::transaction_result::TransactionResult;
+use rtdb_tx::transaction_result::TransactionResult;
 
 use super::{
     BoundedReceipt, RetentionClock, ResultOrigin, TransactionReceipts, receipt_bucket, receipt_id, receipts_table,

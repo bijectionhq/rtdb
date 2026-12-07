@@ -33,7 +33,7 @@ use rtdb_tx::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, Wri
 use rtdb_tx::TxResolver;
 use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow, source::{Operation, SourceTransaction, decode_arguments, table_name}};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_format::transaction_result::TransactionResult;
+use rtdb_tx::transaction_result::TransactionResult;
 
 mod mutation_encoding;
 mod mutation_plans;
@@ -154,7 +154,7 @@ impl Resolving<'_> {
         let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
         let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
         let mut tx = OpenTransaction::new(base, key, &options, context)?;
-        let error = rtdb_format::transaction_result::RetainedAnomaly::new(reason, &context.memory)?;
+        let error = rtdb_tx::transaction_result::RetainedAnomaly::new(reason, &context.memory)?;
         let result = TransactionResult::Aborted { tx_key: key, error: Some(error) };
         let decision = tx.decision;
         let clock = tx.receipts().observe_retention_clock(log_time, self.latest_receipt_time(), decision).await?;
@@ -342,7 +342,7 @@ impl Resolving<'_> {
                 tx.decision = decision;
                 let result = TransactionResult::Aborted {
                     tx_key: key,
-                    error: Some(rtdb_format::transaction_result::RetainedAnomaly::new(error, &context.memory)?),
+                    error: Some(rtdb_tx::transaction_result::RetainedAnomaly::new(error, &context.memory)?),
                 };
                 (tx, result)
             }
@@ -369,7 +369,7 @@ impl Resolving<'_> {
             if let Some(observer) = &context.execution_observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
             let mut tx = OpenTransaction::new(base, key, &request.options, context)?;
             tx.decision = decision;
-            let result = TransactionResult::Aborted { tx_key: key, error: Some(rtdb_format::transaction_result::RetainedAnomaly::new(error, &context.memory)?) };
+            let result = TransactionResult::Aborted { tx_key: key, error: Some(rtdb_tx::transaction_result::RetainedAnomaly::new(error, &context.memory)?) };
             resolved = tx.finish_source(result, input, log_time, clock).await?;
         }
         context.check_cancelled()?;
@@ -407,7 +407,7 @@ impl Resolving<'_> {
             WriterResult::Aborted { error, user_metadata } => {
                 if let Some(observer) = &context.execution_observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
                 drop(tx); tx = OpenTransaction::new(base, key, &options, context)?;
-                (TransactionResult::Aborted { tx_key: key, error: Some(rtdb_format::transaction_result::RetainedAnomaly::new(error, &context.memory)?) }, user_metadata)
+                (TransactionResult::Aborted { tx_key: key, error: Some(rtdb_tx::transaction_result::RetainedAnomaly::new(error, &context.memory)?) }, user_metadata)
             }
         };
         let decision = tx.decision;

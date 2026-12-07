@@ -21,7 +21,7 @@ use rtdb_format::{PlacedAttempt, PlacedAttemptSeed};
 
 use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, SqlArguments, TxOp};
 use crate::transaction_api::submission::{SubmitOptions, UserMetadata};
-use rtdb_format::transaction_result::RetainedBytes;
+use rtdb_format::ipc::funded::RetainedBytes;
 use crate::bounded_retry::BoundedRetry;
 use crate::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY;
 use crate::replay_submission::ReplaySubmission;

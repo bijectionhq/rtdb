@@ -20,7 +20,7 @@ use rtdb_tx::{scheduled_operation::{ScheduledOperation, ScheduledWrite}, resolut
 use rtdb_value::id::Place;
 use rtdb_cell::database_handle::transaction::ResolvedEffects;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_format::transaction_result::TransactionResult;
+use rtdb_tx::transaction_result::TransactionResult;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,

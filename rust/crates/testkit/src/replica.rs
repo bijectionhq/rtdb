@@ -22,7 +22,7 @@ use {
 use rtdb_format::{PlacedAttempt, ipc::OwnedStream};
 
 use rtdb_tx::RECEIPT_WINDOW_MICROS;
-use rtdb_format::transaction_result::{RetainedAnomaly, TransactionResult};
+use rtdb_tx::transaction_result::{RetainedAnomaly, TransactionResult};
 use crate::placed_attempt::PlacedTerminal;
 
 const ADOPTED_HISTORY_METADATA: &str = "rtdb:adopted-history";

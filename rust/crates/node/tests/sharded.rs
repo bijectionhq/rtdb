@@ -223,7 +223,7 @@ fn owner(place: Place, shards: u32) -> u32 {
 fn sql(text: &str) -> TxOp { TxOp::Sql { sql: text.into(), args: None } }
 
 /// The code a write that does not commit is answered with.
-fn refusal(written: Result<rtdb_format::transaction_result::TransactionResult>) -> String {
+fn refusal(written: Result<rtdb_tx::transaction_result::TransactionResult>) -> String {
     match written {
         Err(error) => error.code,
         Ok(result) => result.error().expect("the write does not commit").code.clone(),
@@ -398,7 +398,7 @@ async fn sql_delete_of_placed_rows(shards: u32) {
 }
 
 /// Whether a write committed.
-fn landed(written: &Result<rtdb_format::transaction_result::TransactionResult>) -> bool {
+fn landed(written: &Result<rtdb_tx::transaction_result::TransactionResult>) -> bool {
     matches!(written, Ok(result) if result.committed())
 }
 

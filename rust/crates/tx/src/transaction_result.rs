@@ -1,32 +1,9 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_budget::allocation::allocation_overflow;
-use {rtdb_value::{error::{Anomaly, Result}, position::{TransactionKey, TxId}}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
-
-#[derive(Clone, Debug)]
-pub struct RetainedBytes { data: Bytes, _reservation: Arc<MemoryReservation> }
-impl RetainedBytes {
-    /// Adopts an existing allocation; producers of large payloads must reserve before allocating.
-    pub fn new(data: Vec<u8>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let reservation = memory.reserve(data.capacity().checked_add(128).ok_or_else(allocation_overflow)?)?;
-        Self::with_reservation(data, reservation)
-    }
-    pub fn as_slice(&self) -> &[u8] { &self.data }
-    pub fn reservation_bytes(&self) -> usize { self._reservation.bytes() }
-    pub fn into_parts(self) -> (Bytes, Arc<MemoryReservation>) {
-        (self.data, self._reservation)
-    }
-    pub fn into_bytes(self) -> Bytes { Bytes::from_owner(self) }
-    pub fn with_reservation(data: Vec<u8>, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        Self::with_reserved_suffix(data, 0, reservation)
-    }
-    pub fn with_reserved_suffix(data: Vec<u8>, start: usize, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        if data.capacity() > reservation.bytes() { return Err(Anomaly::fault("rtdb.tx/byte-reservation", "Encoded payload exceeds its reservation")); }
-        Ok(Self { data: Bytes::from(data).slice(start..), _reservation: reservation })
-    }
-}
-impl AsRef<[u8]> for RetainedBytes { fn as_ref(&self) -> &[u8] { self.as_slice() } }
+use rtdb_budget::{allocation::allocation_overflow, memory::{MemoryBudget, MemoryReservation}};
+use rtdb_format::ipc::funded::RetainedBytes;
+use rtdb_value::{error::{Anomaly, Result}, position::{TransactionKey, TxId}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubmittedTx {
@@ -56,7 +33,9 @@ impl RetainedAnomaly {
         Ok(Self(Arc::new(AnomalyAllocation { error, wire: Some(Bytes::copy_from_slice(bytes)), reservation })))
     }
     pub fn encode(&self) -> Result<RetainedBytes> {
-        if let Some(wire) = &self.0.wire { return Ok(RetainedBytes { data: wire.clone(), _reservation: Arc::clone(&self.0.reservation) }); }
+        if let Some(wire) = &self.0.wire {
+            return RetainedBytes::from_retained(wire.clone(), Arc::clone(&self.0.reservation));
+        }
         let bound = anomaly_bytes(&self.0.error)?.checked_mul(8).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(allocation_overflow)?;
         let reservation = self.0.reservation.budget().reserve(bound)?;
         let encoded = serde_json::to_vec(&self.0.error)
@@ -88,7 +67,6 @@ pub fn anomaly_bytes(error: &Anomaly) -> Result<usize> {
     }
     error.context.iter().try_fold(error.code.capacity().checked_add(error.message.as_ref().map_or(0, String::capacity)).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?, |bytes, (key, value)| bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(256)).and_then(|bytes| bytes.checked_add(json(value).ok()?)).ok_or_else(allocation_overflow))
 }
-
 
 #[cfg(test)]
 #[test]

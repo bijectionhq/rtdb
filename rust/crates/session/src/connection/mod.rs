@@ -25,7 +25,7 @@ pub use connection_host::NativeSessionHost;
 
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::transaction_api::submission::UserMetadata;
-use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
+use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{timestamp::Timestamp, position::TxId};
 
 #[derive(Clone, Debug, Default)]

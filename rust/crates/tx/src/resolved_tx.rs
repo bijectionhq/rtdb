@@ -7,7 +7,7 @@ use rtdb_fold_persisted::live::StagedWrite;
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_budget::position::SourcePosition};
 
 use crate::overflow;
-use rtdb_format::transaction_result::TransactionResult;
+use crate::transaction_result::TransactionResult;
 use crate::control_order::staging_clock_upper;
 use crate::writer::WriterPublication;
 
@@ -47,7 +47,7 @@ impl ResolvedTx {
         writes: StagedWrite, result: TransactionResult, input: ResolvedInput, token: Option<Vec<u8>>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        let bound = 4096usize.checked_add(token.as_ref().map_or(0, Vec::capacity)).and_then(|bytes| bytes.checked_add(result.error().map(rtdb_format::transaction_result::anomaly_bytes).transpose().ok()?.unwrap_or(0))).ok_or_else(overflow)?;
+        let bound = 4096usize.checked_add(token.as_ref().map_or(0, Vec::capacity)).and_then(|bytes| bytes.checked_add(result.error().map(crate::transaction_result::anomaly_bytes).transpose().ok()?.unwrap_or(0))).ok_or_else(overflow)?;
         let reservation = memory.reserve(bound)?;
         let writes = if writes.row_count()? > 0 { writes.assign_event_origins(memory)? } else { writes };
         Ok(Self { writes: Arc::new(writes), result, input, external_token: token, inline_replica: None, _reservation: reservation })
