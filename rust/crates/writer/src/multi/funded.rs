@@ -111,7 +111,8 @@ impl Writes<'_> {
         // A managed appointment's receiver time is a floor of the grant's time, as it was of the decision's own.
         let floor = now.max(funding.receiver_time().unwrap_or(Timestamp::MIN));
         let ask = super::sequencer::GrantRequest::observed(floor, command.takes_terminal());
-        let decision = resolve_at_next(writer, stream, ask, &buffers, request, scope, &mut held, decide)
+        let grant = writer.grant(stream, ask)?;
+        let decision = resolve_at_next(writer, stream, grant, &buffers, request, scope, &mut held, decide)
             .await?;
         let mut write = match plan(decision, writer_epoch, stream)?.holding(held) {
             Planned::Answer(receipt) => return self.database.write_view().project_receipt(receipt, scope).await.map(|receipt| Ordered::Published(Box::new(receipt))),

@@ -44,6 +44,29 @@ async fn a_parking_database_refuses_new_batches_with_no_log_record() {
 }
 
 #[tokio::test]
+async fn placed_untimed_row_writes_assign_time_from_keepers_and_the_predecessor() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    cell.at(1_000);
+    writer.clock = Arc::new(|| Timestamp(900_000_000));
+    let predecessor = writer.durable_transactions().cut();
+    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.bounded().await.unwrap();
+    let expected = if predecessor.basis.position() == 0 {
+        time.upper()
+    } else {
+        time.upper().max(predecessor.system_time.next().unwrap())
+    };
+
+    let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    let second = writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+
+    assert_eq!(first.system_time, expected);
+    assert_eq!(second.system_time, expected.next().unwrap());
+    assert_eq!(second.basis.position(), first.basis.position() + 1);
+}
+
+#[tokio::test]
 async fn placed_writer_advances_the_replayed_system_time_after_clock_regression() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

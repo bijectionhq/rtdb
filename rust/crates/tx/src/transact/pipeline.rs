@@ -262,6 +262,17 @@ impl TransactPipeline {
         if self.staged.is_empty() { self.durable.head().cut() } else { self.meta.head() }
     }
 
+    pub fn assign_witnessed_time(&self, witnessed: &rtdb_log::Witnessed) -> GrantedTime {
+        use crate::{system_time::TimeRefusal, time::{SystemTime, assign}};
+
+        let predecessor = self.predecessor();
+        let previous = (predecessor.basis.position() > 0)
+            .then(|| SystemTime::from_persisted(predecessor.system_time))
+            .transpose()
+            .map_err(|_| TimeRefusal::Exhausted)?;
+        assign(previous, witnessed).map(SystemTime::into_persisted).map_err(|_| TimeRefusal::Exhausted)
+    }
+
     fn require_after_decided(&self, position: u64) -> Result<()> {
         if position <= self.decided_through() {
             return Err(order_error("A reserved position must follow every position the pipeline decided"));

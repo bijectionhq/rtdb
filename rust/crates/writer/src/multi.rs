@@ -206,6 +206,7 @@ impl LogBudget {
 struct Speculation {
     writer_epoch: AppendAuthority,
     pipeline: TransactPipeline,
+    keeper_time: rtdb_log::KeeperTime,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
     /// Grants every transaction its versions and time (SHARD-v1 §3 step 2).
@@ -235,6 +236,18 @@ impl Speculation {
         };
         self.sequencer.grant(stream, after, GlobalGate::Owner, &[request])?.pop()
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every request"))
+    }
+
+    fn grant_witnessed(&self, stream: StreamMap, witnessed: &rtdb_log::Witnessed) -> Result<Grant> {
+        let version = stream.version(self.next)?;
+        if version <= self.sequencer.last() {
+            return Err(Anomaly::fault("rtdb/transaction-order", "A witnessed decision must follow earlier reservations"));
+        }
+        Ok(Grant {
+            version, terminal: None, time: self.pipeline.assign_witnessed_time(witnessed), fallback: None,
+            shard: rtdb_format::log_record::shard::ShardId::HOME,
+            epoch: self.writer_epoch.epoch.0, home_epoch: self.writer_epoch.epoch,
+        })
     }
 
     /// Takes `grant`'s versions, and the log positions they map to, if `decision` appends at them.
@@ -715,6 +728,10 @@ impl MultiDatabase {
     /// Keeper-witnessed commit timestamp for the next batch, monotonic across census moments and the durable read fence.
     pub(super) async fn commit_time(&self) -> Result<Timestamp> {
         let witnessed = self.keeper_time().await?.upper;
+        self.commit_time_at(witnessed).await
+    }
+
+    async fn commit_time_at(&self, witnessed: Timestamp) -> Result<Timestamp> {
         let fence = self.read_census_fence().await?;
         let previous = self.write_state.writer.as_ref()
             .map(|writer| writer.pipeline.meta().census_fold().moment_time())

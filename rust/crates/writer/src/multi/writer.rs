@@ -1598,19 +1598,18 @@ pub(super) async fn resolve_rounds(
     }
 }
 
-/// Decides at the versions and time the sequencer grants `ask`, and takes them if the decision appends.
+/// Decides at the proposed versions and time, and takes them if the decision appends.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn resolve_at_next(
     writer: &mut Speculation,
     stream: StreamMap,
-    ask: GrantRequest,
+    grant: super::sequencer::Grant,
     buffers: &Arc<BufferPool>,
     request: &Transact,
     authority: Option<ScopedTransact<'_>>,
     admission: &mut Admission,
     mut decide: impl FnMut(&mut TransactPipeline, Frame, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
-    let grant = writer.grant(stream, ask)?;
     let decision = resolve_rounds(&mut writer.pipeline, buffers, request, authority, admission,
         |pipeline, reads| decide(pipeline, grant.frame(), reads)).await?;
     writer.took(stream, grant, &decision)?;
@@ -1677,6 +1676,14 @@ impl WriteView<'_> {
         let key = TransactState::anchored_receipt_read_key(&request.key, request.receipt_namespace(namespace), request.anchor);
         self.durable_lookup(BTreeSet::from([key]), |state, reads| state.retry_receipt(reads, request, namespace))
             .await.map(|(receipt, _)| receipt)
+    }
+
+    async fn write_witness(&self, request: &Transact) -> Result<Option<rtdb_log::Witnessed>> {
+        if !request.is_row_or_catalog_write() || request.window != Default::default() {
+            return Ok(None);
+        }
+        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        writer.keeper_time.bounded().await.map(Some)
     }
 }
 
@@ -1795,7 +1802,11 @@ impl Writes<'_> {
         }
         let mut admission = self.database.write_view().admit(request)?;
         let buffers = Arc::clone(&self.database.buffers);
-        let now = self.database.write_view().sample_ordering_clock(request).await;
+        let witnessed = self.database.write_view().write_witness(request).await?;
+        let now = match witnessed {
+            Some(time) => time.lower(),
+            None => self.database.write_view().sample_ordering_clock(request).await,
+        };
         let features = self.database.write_view().write_features();
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet| match scope {
             Some(scope) => pipeline.decide_scoped(frame, request, reads, now, SCOPED_FEATURES, claims, scope),
@@ -1819,11 +1830,17 @@ impl Writes<'_> {
         }
         let writer_epoch = self.database.authority()?;
         self.database.erasure().require_armed_erasure()?;
-        let commit_ts = self.database.commit_time().await?;
+        let commit_ts = match witnessed {
+            Some(time) => self.database.commit_time_at(time.upper()).await?,
+            None => self.database.commit_time().await?,
+        };
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let ask = GrantRequest::of(request, now, request.takes_terminal(None));
-        let decision = resolve_at_next(writer, stream, ask, &buffers, request, scope, &mut admission,
+        let grant = match witnessed {
+            Some(time) => writer.grant_witnessed(stream, &time)?,
+            None => writer.grant(stream, GrantRequest::of(request, now, request.takes_terminal(None)))?,
+        };
+        let decision = resolve_at_next(writer, stream, grant, &buffers, request, scope, &mut admission,
             |pipeline, frame, reads| decide(pipeline, frame.with_commit_ts(commit_ts), reads)).await?;
         plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
     }
@@ -1846,22 +1863,33 @@ impl Writes<'_> {
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
                 self.database.erasure().require_armed_erasure()?;
+                let witnessed = self.database.write_view().write_witness(request).await?;
                 let commit_ts = match group_commit_time {
                     Some(time) => time,
                     None => {
-                        let time = self.database.commit_time().await?;
+                        let time = match witnessed {
+                            Some(time) => self.database.commit_time_at(time.upper()).await?,
+                            None => self.database.commit_time().await?,
+                        };
                         group_commit_time = Some(time);
                         time
                     }
                 };
-                let now = self.database.write_view().sample_ordering_clock(request).await;
+                let now = match witnessed {
+                    Some(time) => time.lower(),
+                    None => self.database.write_view().sample_ordering_clock(request).await,
+                };
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
                 let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
                 let commit_ts = commit_ts.max(writer.pipeline.meta().census_fold().moment_time());
+                let commit_ts = witnessed.map_or(commit_ts, |time| commit_ts.max(time.upper()));
                 let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
                     pipeline.decide(frame.with_commit_ts(commit_ts), request, reads, now, features, claims);
-                let ask = GrantRequest::of(request, now, request.takes_terminal(None));
-                let decision = resolve_at_next(writer, stream, ask, &buffers, request, None, &mut admission, decide).await?;
+                let grant = match witnessed {
+                    Some(time) => writer.grant_witnessed(stream, &time)?,
+                    None => writer.grant(stream, GrantRequest::of(request, now, request.takes_terminal(None)))?,
+                };
+                let decision = resolve_at_next(writer, stream, grant, &buffers, request, None, &mut admission, decide).await?;
                 plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
             }.await;
             decisions.push(decision);
@@ -1929,8 +1957,8 @@ impl Writes<'_> {
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
             pipeline.decide_workload(frame.with_commit_ts(commit_ts), &transaction, reads, now, &features, &claims, &admission);
-        let ask = GrantRequest::observed(now, transaction.takes_terminal(Some(&admission)));
-        let decision = resolve_at_next(writer, stream, ask, &buffers, &transaction, None, &mut held, decide).await?;
+        let grant = writer.grant(stream, GrantRequest::observed(now, transaction.takes_terminal(Some(&admission))))?;
+        let decision = resolve_at_next(writer, stream, grant, &buffers, &transaction, None, &mut held, decide).await?;
         let mut write = match plan(decision, writer_epoch, stream)?.holding(held) {
             Planned::Answer(receipt) => return Ok(workload::Reply::Receipt(receipt)),
             Planned::Append(write) => write,
@@ -2416,9 +2444,11 @@ impl Writes<'_> {
         let state = self.database.state();
         let sequencer = Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?);
         let next = next(state.head)?;
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         self.database.write_state.writer = Some(Speculation {
             writer_epoch,
             pipeline: self.database.write_view().new_pipeline()?,
+            keeper_time: rtdb_log::KeeperTime::new(&seat.log),
             next,
             sequencer,
             acknowledged: self.database.state().head,
