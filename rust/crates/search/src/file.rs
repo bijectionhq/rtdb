@@ -1470,7 +1470,7 @@ mod tests {
         }).collect();
         rows.sort_unstable_by_key(|row| row.iid);
         let mut on_disk = tempfile::tempfile().unwrap();
-        write::write_group(&columns, [[Ok(rows.clone())]], FileSpec { identity: "remote-v14", version: Some(42), ceiling: None, format: TREE_FORMAT_VERSION }, &mut on_disk, None).unwrap();
+        write::write_group(&columns, [[Ok(rows.clone())]], FileSpec { identity: "remote-v14", version: Some(42), ceiling: None, format: TREE_FORMAT_VERSION }, &mut on_disk, Some(MemoryBudget::new(1 << 28).reserve(0).unwrap())).unwrap();
         let encoded = EncodedTreeLocator::read(&mut on_disk, TREE_FORMAT_VERSION).unwrap();
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         use std::io::{Read, Seek};

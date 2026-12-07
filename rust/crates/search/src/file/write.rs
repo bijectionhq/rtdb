@@ -418,7 +418,9 @@ impl Builder {
             let extras = super::tree_file::TreeExtras {
                 positions: (self.format >= PACKED_FORMAT_VERSION).then_some(positions), revisions, token_sequences: documents, erases,
             };
-            let (terms, written_root) = super::tree_file::write(writer, directory, visibility, plan, extras)?;
+            let memory = self.reservation.as_ref()
+                .ok_or_else(|| fault("Search tree writing requires an allocation budget"))?.budget();
+            let (terms, written_root) = super::tree_file::write(writer, directory, visibility, plan, extras, memory)?;
             summaries = terms;
             root = Some(written_root);
         } else {

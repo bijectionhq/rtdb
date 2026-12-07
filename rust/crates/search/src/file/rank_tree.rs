@@ -277,7 +277,7 @@ pub(super) fn write_term(writer: &mut Writer<impl Write>, blocks: &LargeListArra
     Ok(level[0])
 }
 
-pub(super) fn inline_rows(array: &LargeListArray, nodes: &[RankNode], start: usize, shape: Table) -> Result<StructArray> {
+pub(super) fn inline_rows(array: &LargeListArray, nodes: &[RankNode], start: usize, shape: Table, memory: &Arc<MemoryBudget>) -> Result<StructArray> {
     let item = item_of(&shape.fields()[0]);
     let empty = arrow_array::new_empty_array(item.data_type());
     let values: Vec<_> = nodes.iter().enumerate().map(|(row, node)| {
@@ -285,7 +285,8 @@ pub(super) fn inline_rows(array: &LargeListArray, nodes: &[RankNode], start: usi
     }).collect();
     let references: Vec<_> = values.iter().map(|value| value.as_ref()).collect();
     let lengths = values.iter().map(|value| value.len());
-    shape.array(vec![list(arrow_select::concat::concat(&references).map_err(fault)?, lengths, item)?])
+    let values = rtdb_columnar::kernel::concat_from_arrays(&references, memory)?;
+    shape.array(vec![list(Arc::clone(values.array()), lengths, item)?])
 }
 
 pub(super) async fn materialize_blocks(reader: &TreeReader, term_pages: &[arrow_array::RecordBatch]) -> Result<StructArray> {
@@ -313,6 +314,33 @@ pub(super) async fn materialize_blocks(reader: &TreeReader, term_pages: &[arrow_
     }
     let references: Vec<_> = values.iter().map(|value| value.as_ref()).collect();
     let values = if references.is_empty() { arrow_array::new_empty_array(item.data_type()) }
-        else { arrow_select::concat::concat(&references).map_err(fault)? };
+        else { Arc::clone(rtdb_columnar::kernel::concat_from_arrays(&references, reader.memory())?.array()) };
     shape.array(vec![list(values, counts, item)?])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arrow_buffer::{OffsetBuffer, ScalarBuffer};
+
+    #[test]
+    fn inline_rank_rows_refuse_unfunded_impact_gathers() {
+        let field = item_of(&Table::ImpactIds.fields()[0]);
+        let arrow_schema::DataType::Struct(fields) = field.data_type() else { unreachable!() };
+        let items = StructArray::new(fields.clone(), vec![
+            Arc::new(UInt32Array::from(vec![0, 1])),
+            Arc::new(Int64Array::from(vec![10, 20])),
+            Arc::new(Int64Array::from(vec![10, 20])),
+        ], None);
+        let values = LargeListArray::new(field, OffsetBuffer::new(ScalarBuffer::from(vec![0_i64, 1, 2])),
+            Arc::new(items), None);
+        let node = RankNode {
+            first: 0, last: 1, height: 0, page: None, frequency: 1, length: 1,
+            unit_score: 1.0, minimum: None, peak: None,
+        };
+        let memory = MemoryBudget::new(0);
+        let error = inline_rows(&values, &[node, node], 0, Table::ImpactIds, &memory).unwrap_err();
+        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(memory.used_bytes(), 0);
+    }
 }

@@ -6365,7 +6365,6 @@ dependencies = [
  "arrow-buffer",
  "arrow-ipc",
  "arrow-schema",
- "arrow-select",
  "async-lock",
  "async-trait",
  "bytes",

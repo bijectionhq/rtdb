@@ -118,7 +118,7 @@ pub(super) struct TreeExtras {
 
 pub(super) fn write(writer: &mut Writer<impl Write>, mut fields: Vec<(Table, StructArray)>,
     [(_, events), (_, runs), (_, row_runs)]: [(Table, StructArray); 3], plan: PostingPlan,
-    extras: TreeExtras) -> Result<(TermSummaries, WrittenRoot)> {
+    extras: TreeExtras, memory: &Arc<MemoryBudget>) -> Result<(TermSummaries, WrittenRoot)> {
     let TreeExtras { positions, revisions, token_sequences, erases } = extras;
     let take = |fields: &mut Vec<(Table, StructArray)>, field: Table| -> StructArray {
         let at = fields.iter().position(|(table, _)| *table as usize == field as usize).expect("writer populated this table");
@@ -167,8 +167,8 @@ pub(super) fn write(writer: &mut Writer<impl Write>, mut fields: Vec<(Table, Str
         let entry = [
             (Table::Terms, terms.slice(start, end - start)),
             (Table::RankNodes, rank_tree::nodes_array(&nodes)?),
-            (Table::Blocks, rank_tree::inline_rows(blocks, &nodes, start, Table::Blocks)?),
-            (Table::ImpactIds, rank_tree::inline_rows(impact_ids, &nodes, start, Table::ImpactIds)?),
+            (Table::Blocks, rank_tree::inline_rows(blocks, &nodes, start, Table::Blocks, memory)?),
+            (Table::ImpactIds, rank_tree::inline_rows(impact_ids, &nodes, start, Table::ImpactIds, memory)?),
         ];
         if token_sequences.is_some() {
             summaries.push(entry[0].1.clone(), entry[1].1.clone());
@@ -503,7 +503,7 @@ impl TreeFile {
         let mut plan = memory.reserve(query_bytes)?;
         let mut retained = memory.reserve(columns.iter().fold(4096usize, |bytes, name| bytes.saturating_add(128 + name.len()))
             .saturating_add(table(&self.root, Table::Members).len().saturating_mul(32))
-            .saturating_add(table(&self.root, Table::Sections).len().saturating_mul(128)))?;
+            .saturating_add(table(&self.root, Table::Sections).len().saturating_mul(2 * size_of::<super::Section>())))?;
         let terms = queries.iter().flat_map(|query| query.terms()).cloned().collect::<BTreeSet<_>>()
             .into_iter().collect::<Vec<_>>();
         let term_pages = self.term_pages(column as u32, &terms).await?;
@@ -898,7 +898,7 @@ mod tests {
             op: EventOp::Put, values: vec![Some(tokens("invoice"))],
         }];
         let mut bytes = Vec::new();
-        let (_, _, written) = write_group_as(columns, [[Ok(Revised(rows))]], FileSpec { identity: &identity, version: Some(1), ceiling: None, format: LOGICAL_FORMAT_VERSION }, &mut bytes, None, BuildMode::Postings)?;
+        let (_, _, written) = write_group_as(columns, [[Ok(Revised(rows))]], FileSpec { identity: &identity, version: Some(1), ceiling: None, format: LOGICAL_FORMAT_VERSION }, &mut bytes, Some(MemoryBudget::new(1 << 28).reserve(0).unwrap()), BuildMode::Postings)?;
         let encoded = written.unwrap().encode();
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         let range = locator.root.range()?;
@@ -974,7 +974,7 @@ mod tests {
                 op: EventOp::Put, values: vec![Some(tokens(term))],
             }];
             let mut bytes = Vec::new();
-            let (sections, _, written) = write_group_as(&columns, [[Ok(rows)]], FileSpec { identity: "erased", version: Some(1), ceiling: None, format: PACKED_FORMAT_VERSION }, &mut bytes, None, BuildMode::Combined)?;
+            let (sections, _, written) = write_group_as(&columns, [[Ok(rows)]], FileSpec { identity: "erased", version: Some(1), ceiling: None, format: PACKED_FORMAT_VERSION }, &mut bytes, Some(MemoryBudget::new(1 << 28).reserve(0).unwrap()), BuildMode::Combined)?;
             super::super::encode_tree_stats(&sections, written.unwrap().encode().text)
         };
         let erased = stats("salary")?;
@@ -1080,7 +1080,7 @@ mod tests {
         }).collect();
         rows.sort_unstable_by_key(|row| row.iid);
         let mut file = tempfile::tempfile().unwrap();
-        super::super::write::write_group(&columns, [[Ok(rows.clone())]], FileSpec { identity: "tree", version: Some(42), ceiling: None, format: TREE_FORMAT_VERSION }, &mut file, None).unwrap();
+        super::super::write::write_group(&columns, [[Ok(rows.clone())]], FileSpec { identity: "tree", version: Some(42), ceiling: None, format: TREE_FORMAT_VERSION }, &mut file, Some(MemoryBudget::new(1 << 28).reserve(0).unwrap())).unwrap();
         let encoded = EncodedTreeLocator::read(&mut file, TREE_FORMAT_VERSION).unwrap();
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         assert_eq!(locator.encode(), encoded.text);
@@ -1135,7 +1135,7 @@ mod tests {
             }],
         }).collect::<Vec<_>>();
         let mut file = tempfile::tempfile().unwrap();
-        super::super::write::write_group(&columns, [[Ok(rows)]], FileSpec { identity: "sparse", version: Some(1), ceiling: None, format: PACKED_FORMAT_VERSION }, &mut file, None)?;
+        super::super::write::write_group(&columns, [[Ok(rows)]], FileSpec { identity: "sparse", version: Some(1), ceiling: None, format: PACKED_FORMAT_VERSION }, &mut file, Some(MemoryBudget::new(1 << 28).reserve(0).unwrap()))?;
         let encoded = EncodedTreeLocator::read(&mut file, PACKED_FORMAT_VERSION)?;
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         file.rewind().unwrap();
@@ -1189,7 +1189,7 @@ mod tests {
             vec![Ok(vec![newer]), Ok(vec![older])],
             vec![Ok(vec![row(9, 2, EventOp::Put, Some("separate report"))])],
         ];
-        let (_, _, tree) = super::super::write_group_as(&columns, members, FileSpec { identity: "pack", version: Some(1), ceiling: None, format: PACKED_FORMAT_VERSION }, &mut file, None, super::super::BuildMode::Combined).unwrap();
+        let (_, _, tree) = super::super::write_group_as(&columns, members, FileSpec { identity: "pack", version: Some(1), ceiling: None, format: PACKED_FORMAT_VERSION }, &mut file, Some(MemoryBudget::new(1 << 28).reserve(0).unwrap()), super::super::BuildMode::Combined).unwrap();
         let encoded = tree.unwrap().encode();
         let readback = EncodedTreeLocator::read(&mut file, PACKED_FORMAT_VERSION).unwrap();
         assert_eq!((encoded.length, &encoded.text), (readback.length, &readback.text));
@@ -1258,7 +1258,7 @@ mod tests {
             let columns = &all_columns[..field_count];
             let mut file = tempfile::tempfile().map_err(fault)?;
             let members = [[Ok(HistoryRows(0..before)), Ok(HistoryRows(before..after + 2))]];
-            write_group_as(columns, members, FileSpec { identity: "history", version: Some(1), ceiling: None, format: LOGICAL_FORMAT_VERSION }, &mut file, None, BuildMode::History)?;
+            write_group_as(columns, members, FileSpec { identity: "history", version: Some(1), ceiling: None, format: LOGICAL_FORMAT_VERSION }, &mut file, Some(MemoryBudget::new(1 << 28).reserve(0).unwrap()), BuildMode::History)?;
             let encoded = EncodedTreeLocator::read(&mut file, LOGICAL_FORMAT_VERSION)?;
             let locator = TreeLocator::decode(&encoded.text).unwrap();
             file.rewind().map_err(fault)?;

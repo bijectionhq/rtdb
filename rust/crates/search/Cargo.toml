@@ -32,7 +32,6 @@ arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-ipc.workspace = true
 arrow-schema.workspace = true
-arrow-select.workspace = true
 memmap2.workspace = true
 bytes.workspace = true
 futures.workspace = true

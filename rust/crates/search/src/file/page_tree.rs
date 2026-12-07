@@ -348,6 +348,8 @@ impl TreeReader {
             packed: format >= super::PACKED_FORMAT_VERSION, memory }
     }
 
+    pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+
     /// The root page, read whole and kept by the tree that opens it rather than by the page cache.
     pub async fn root(&self, root: RootSpan) -> Result<RecordBatch> {
         let range = root.range()?;
