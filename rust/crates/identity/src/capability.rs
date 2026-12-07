@@ -406,7 +406,7 @@ impl Chain {
         let mut parent = [0; 32];
         let mut ceiling = &root.definition.maximum_scope;
         let mut expiry = i64::MAX;
-        let mut delegate = None;
+        let mut delegate: Option<&PublicKey> = None;
         for (index, link) in self.links.iter().enumerate() {
             // Both scopes carry the same right to discover roots, independent of the database's birth key.
             let discover = matches!((target, ceiling, &link.scope), (Target::GrantRoots, Scope::FeedKey { .. }, Scope::DatabaseId { .. }));
