@@ -5,7 +5,6 @@ use std::{
     time::Duration,
 };
 
-use futures::{StreamExt, stream};
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_store::{Tag, directory::Millis};
 use rtdb_value::error::Result;
@@ -19,7 +18,6 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     lifecycle::DueTimers,
     membership::Membership,
-    peer::{Answer, Dialer, Request},
     registers::{due::{DueRepairPage, DueShard, DueWork, REPAIR_PAGE, ShardMap}, ring_position},
 };
 
@@ -28,37 +26,9 @@ type ShardIndex = BTreeMap<String, Vec<(DueShard, bool, Option<u64>)>>;
 impl DueTimers {
     pub(crate) async fn run(
         &self, every: Duration, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, membership: &Arc<Membership>,
-        dialer: &Dialer, cancellation: CancellationToken,
+        cancellation: CancellationToken,
     ) {
-        cancellation.run_until_cancelled(async {
-            tokio::join!(
-                self.own_shards(every, monotonic, Arc::clone(&wall), membership),
-                self.relay_notices(wall.as_ref(), membership, dialer),
-            );
-        }).await;
-    }
-
-    async fn relay_notices(&self, wall: &dyn WallClock, membership: &Membership, dialer: &Dialer) {
-        let notices = self.registers.timer_notices();
-        let Some(mut outbound) = notices.outbound() else { return; };
-        let messages = stream::poll_fn(|cx| outbound.poll_recv(cx));
-        messages.for_each_concurrent(16, |(work, armed)| async move {
-            if work.marker.pool != self.pool { return; }
-            let Some(view) = membership.pool(&self.pool) else { return; };
-            let Some(owner) = view.background_owner(&work.shard().rank_key(&self.pool), crate::wall_millis(wall)) else { return; };
-            let key = work.key();
-            if owner.key.node == self.me.node {
-                let _ = self.registers.receive_timer_notice(&self.pool, &key, armed);
-                return;
-            }
-            let request = Request::TimerChanged { key, armed };
-            let result = tokio::time::timeout(Duration::from_secs(2), dialer.request(owner.record.addr(), &request)).await;
-            if !matches!(result, Ok(Ok((Answer::Done, _, peer))) if peer.node.to_string() == owner.key.node.as_str()
-                && peer.scope.pool() == self.pool.as_str())
-            {
-                tracing::debug!(shard = work.shard().as_str(), "Timer notice left for repair");
-            }
-        }).await;
+        cancellation.run_until_cancelled(self.own_shards(every, monotonic, wall, membership)).await;
     }
 
     pub(crate) async fn own_shards(&self, every: Duration, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, membership: &Arc<Membership>) {

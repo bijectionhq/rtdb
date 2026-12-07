@@ -345,7 +345,6 @@ pub struct Agent {
     disposal: Arc<DisposalRunner>,
     mover: Mover,
     due_timers: DueTimers,
-    timer_dialer: crate::peer::Dialer,
     timers_every: Duration,
     audit_every: Duration,
     /// Cancelled when the node must exit: drained, or certificate expired.
@@ -413,7 +412,7 @@ impl Agent {
         let mover = Mover::new(identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
         let cell = residency.cell();
         let control = crate::control::ControlDisposal {
-            registers: cell.registers().clone(), dialer: timer_dialer.clone(), wall: Arc::clone(&wall),
+            registers: cell.registers().clone(), dialer: timer_dialer, wall: Arc::clone(&wall),
         };
         let due_timers = cell.due_timers_as(presence.key(), 64, retries, Some(control));
         let agent = Arc::new(Self {
@@ -425,7 +424,6 @@ impl Agent {
             disposal,
             mover,
             due_timers,
-            timer_dialer,
             timers_every: options.timers_every,
             audit_every: options.collection_every,
             exit,
@@ -455,7 +453,6 @@ impl Agent {
                 Arc::clone(&self.monotonic),
                 Arc::clone(&self.wall),
                 self.presence.membership(),
-                &self.timer_dialer,
                 cancellation.clone(),
             ),
             self.run_writer_tick(cancellation.clone()),

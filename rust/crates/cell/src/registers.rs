@@ -16,7 +16,6 @@ use rtdb_store::directory::registers::{cas, cas_at, component, decode_at, encode
 use sha2::{Digest, Sha256};
 
 pub mod due;
-pub(crate) mod timer_notices;
 
 /// The ring position of any key: the first eight bytes of its SHA-256, as sixteen hex digits. Members sit at the
 /// position of their rank id, a database at the position of its id, a timer prefix at its own.
@@ -30,7 +29,7 @@ pub fn ring_position(key: &str) -> String {
 pub struct Registers {
     shared: SharedRegisters,
     timer_maps: Arc<due::ShardMaps>,
-    timer_notices: Arc<timer_notices::TimerNotices>,
+    timer_notices: Arc<crate::due_runner::LocalTimerNotices>,
 }
 
 impl Registers {
@@ -48,15 +47,7 @@ impl Registers {
         due::DueRegisters { store: self.shared.objects(), maps: &self.timer_maps, notices: &self.timer_notices }
     }
 
-    pub(crate) fn timer_notices(&self) -> &timer_notices::TimerNotices { &self.timer_notices }
-
-    pub fn receive_timer_notice(&self, pool: &rtdb_store::directory::Pool, key: &str, armed: bool) -> rtdb_value::error::Result<()> {
-        let work = due::DueWork::from_notice(pool, key)?;
-        if !self.timer_notices.deliver(work, armed) && armed {
-            self.timer_notices.topology().notify_one();
-        }
-        Ok(())
-    }
+    pub(crate) fn timer_notices(&self) -> &crate::due_runner::LocalTimerNotices { &self.timer_notices }
 }
 
 #[cfg(test)]

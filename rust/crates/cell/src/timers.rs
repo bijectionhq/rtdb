@@ -695,8 +695,7 @@ mod tests {
             let recovered = DueMarker::of_db(pool.clone(), 150, DueKind::Erasure, Db(uuid::Uuid::from_u128(1)));
             let armed = DueMarker::of_db(pool.clone(), 80, DueKind::Erasure, Db(uuid::Uuid::from_u128(2)));
             let cancelled = DueMarker::of_db(pool.clone(), 90, DueKind::Erasure, Db(uuid::Uuid::from_u128(3)));
-            let writer = Registers::new(store);
-            let timers = writer.timers();
+            let timers = registers.timers();
             timers.arm(&recovered, "writer").await.unwrap();
             let requests = Arc::new(ErasesOnly::default());
             let runner = DueTimers {
@@ -709,14 +708,9 @@ mod tests {
             effects.monotonic().sleep(Duration::from_millis(1)).await;
             effects.monotonic().yield_now().await;
 
-            let mut relay = writer.timer_notices().outbound().unwrap();
             timers.arm(&armed, "writer").await.unwrap();
             timers.arm(&cancelled, "writer").await.unwrap();
             timers.clear(&cancelled).await.unwrap();
-            for _ in 0..3 {
-                let (work, armed) = relay.try_recv().unwrap();
-                registers.receive_timer_notice(&pool, &work.key(), armed).unwrap();
-            }
             effects.monotonic().sleep(Duration::from_millis(78)).await;
             assert!(requests.erased.lock().is_empty());
             effects.monotonic().sleep(Duration::from_millis(1)).await;

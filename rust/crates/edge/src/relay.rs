@@ -86,10 +86,6 @@ impl Handler for NodeHandler {
                     AnomalyCategory::Unavailable, "rtdb.edge/adapter-relay", "This member cannot relay Flight",
                 ))
             }
-            Request::TimerChanged { key, armed } => {
-                let cell = self.node.cell();
-                done(cell.registers().receive_timer_notice(cell.pool(), &key, armed))
-            }
             Request::RootsRotated { version, .. } => {
                 (self.roots_rotated)(version);
                 Answer::Done

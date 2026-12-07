@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use parking_lot::Mutex;
 
-use super::timer_notices::TimerNotices;
+use crate::due_runner::LocalTimerNotices;
 
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -284,21 +284,6 @@ impl DueWork {
 
     pub(crate) fn shard(&self) -> &DueShard { &self.shard }
 
-    pub(crate) fn from_notice(pool: &Pool, key: &str) -> Result<Self> {
-        let prefix = format!("due/{pool}/queue/");
-        let (shard, _) = key.strip_prefix(&prefix).and_then(|suffix| suffix.split_once('/'))
-            .ok_or_else(|| invalid_key(key))?;
-        if !(ROOT_BITS..=MAX_SHARD_BITS).contains(&shard.len()) || !shard.bytes().all(|bit| matches!(bit, b'0' | b'1')) {
-            return Err(invalid_key(key));
-        }
-        let work = Self::parse(pool, &DueShard(shard.to_owned()), key)?;
-        let hash = work.marker.hash();
-        if shard.bytes().enumerate().any(|(i, value)| value - b'0' != ((hash >> (63 - i)) & 1) as u8) {
-            return Err(invalid_key(key));
-        }
-        Ok(work)
-    }
-
     fn parse(pool: &Pool, shard: &DueShard, key: &str) -> Result<Self> {
         let prefix = queue_prefix(pool, shard);
         let suffix = key.strip_prefix(&prefix).ok_or_else(|| invalid_key(key))?;
@@ -400,7 +385,7 @@ impl ShardSummary {
 pub struct DueRegisters<'a> {
     pub(super) store: &'a RegisterObjects,
     pub(super) maps: &'a ShardMaps,
-    pub(super) notices: &'a TimerNotices,
+    pub(super) notices: &'a LocalTimerNotices,
 }
 
 pub(crate) const REPAIR_PAGE: usize = 128;

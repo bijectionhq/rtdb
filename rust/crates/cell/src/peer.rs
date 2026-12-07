@@ -109,7 +109,6 @@ pub enum Request {
     Admin(crate::admin::Request),
     /// The control process wakes a node's pool feed consumer after publishing the version.
     RootsRotated { pool: rtdb_store::directory::Pool, version: u64 },
-    TimerChanged { key: String, armed: bool },
     DisposeRegisters { key: String },
     /// One adapter exchange relayed by a same-pool node with the proved key from its client TLS session.
     Adapter { proof: rtdb_crypto::ConnectionProof, client_addr: Option<std::net::SocketAddr> },
@@ -156,7 +155,6 @@ impl Answer {
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } => !own.is_control() && peer.scope.same_pool(own),
-        Request::TimerChanged { .. } => !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } | Request::ReadFootprintRoot { .. } =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::RootsRotated { pool, version } =>

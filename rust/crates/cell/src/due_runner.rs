@@ -28,7 +28,7 @@ use parking_lot::Mutex;
 use rtdb_effects::Monotonic;
 use rtdb_store::directory::{Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
-use tokio::sync::{Notify, Semaphore};
+use tokio::sync::{Notify, Semaphore, broadcast};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -71,6 +71,35 @@ impl TimerFailureCounters {
             .flat_map(|kind| FAILURE_BUCKETS.into_iter().map(move |phase| (kind, phase)))
             .zip(&self.totals)
             .map(|((kind, phase), total)| (kind.as_str(), phase, total.load(Ordering::Relaxed)))
+    }
+}
+
+/// In-process due-invitation notice hub owned by the node's due runner (no cross-node notice RPC).
+#[derive(Default)]
+pub(crate) struct LocalTimerNotices {
+    subscribers: Mutex<BTreeMap<(Pool, crate::registers::due::DueShard), broadcast::Sender<(crate::registers::due::DueWork, bool)>>>,
+    topology: Notify,
+}
+
+impl LocalTimerNotices {
+    pub(crate) fn topology(&self) -> &Notify { &self.topology }
+
+    pub(crate) fn subscribe(
+        &self, pool: &Pool, shard: &crate::registers::due::DueShard,
+    ) -> broadcast::Receiver<(crate::registers::due::DueWork, bool)> {
+        let mut subscribers = self.subscribers.lock();
+        subscribers.entry((pool.clone(), shard.clone())).or_insert_with(|| broadcast::channel(256).0).subscribe()
+    }
+
+    pub(crate) fn unsubscribe(&self, pool: &Pool, shard: &crate::registers::due::DueShard) {
+        self.subscribers.lock().remove(&(pool.clone(), shard.clone()));
+    }
+
+    pub(crate) fn emit(&self, work: crate::registers::due::DueWork, armed: bool) {
+        let subscribers = self.subscribers.lock();
+        if let Some(sender) = subscribers.get(&(work.marker.pool.clone(), work.shard().clone())) {
+            let _ = sender.send((work, armed));
+        }
     }
 }
 
