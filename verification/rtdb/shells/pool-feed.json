@@ -1,0 +1,26 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_feed.rs"
+      ],
+      "require": {
+        "a hole in retained entries refuses replay": "(?s)Err\\(ReadRangeError::CursorExpired\\s*\\{\\s*keeper_floor\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*span\\s*=\\s*ReplaySpan\\s*\\{\\s*to:\\s*Some\\(keeper_floor\\),\\s*limit:\\s*remaining\\s*\\};\\s*match\\s*self\\.source\\.replay\\(&cursor,\\s*&span\\)\\.await\\s*\\{\\s*Ok\\(ReplayOutcome::Page\\(page\\)\\)\\s*=>\\s*\\(page,\\s*true\\),\\s*Ok\\(ReplayOutcome::ReplayRefused\\s*\\{\\s*gap\\s*\\}\\)\\s*=>\\s*\\{.*?Err\\(ReadRangeError::CursorExpired\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*return\\s*Err\\(FeedPollError::MalformedFrame\\s*\\{.*?if\\s*stalled\\s*&&\\s*from_replay\\s*\\{\\s*return\\s*Err\\(FeedPollError::MalformedFrame",
+        "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently": "(?s)Ok\\(ReplayOutcome::ReplayRefused\\s*\\{\\s*gap\\s*\\}\\)\\s*=>\\s*\\{\\s*if\\s*!changes\\.is_empty\\(\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*return\\s*Ok\\(FeedPage\\s*\\{\\s*changes,\\s*position:\\s*pos,\\s*continuity:\\s*Continuity::Continuous,\\s*\\}\\);\\s*\\}\\s*return\\s*Ok\\(FeedPage\\s*\\{\\s*changes:\\s*Vec::new\\(\\),\\s*position:\\s*pos,\\s*continuity:\\s*Continuity::Reset\\s*\\{\\s*reason:\\s*ResetReason::Gap\\s*\\{\\s*range:\\s*gap\\.range,\\s*from:\\s*gap\\.from,\\s*to:\\s*gap\\.to,\\s*\\},\\s*\\},\\s*\\}\\);\\s*\\}",
+        "every selected head or lifecycle transition reaches the replay page": "(?s)fn\\s*decode_advances\\(\\s*interval:\\s*&FeedInterval,\\s*entries:\\s*Vec<KeeperAdvance>,\\s*out:\\s*&mut\\s*Vec<FeedChange>,\\s*\\)\\s*->\\s*std::result::Result<\\(\\),\\s*FeedPollError>\\s*\\{\\s*for\\s*adv\\s*in\\s*entries\\s*\\{\\s*if\\s*!interval\\.contains\\(&adv\\.feed_key\\)\\s*\\{\\s*continue;\\s*\\}(?:(?!\\bcontinue\\b|\\bbreak\\b).)*?let\\s*annex\\s*=\\s*HeadAnnex::decode\\(&adv\\.annex_bytes\\)\\.ok_or_else\\(\\|\\|\\s*\\{\\s*FeedPollError::MalformedFrame\\b(?:(?!\\bcontinue\\b|\\bbreak\\b).)*?let\\s*standing\\s*=\\s*Standing::decode\\(&annex\\.control\\)\\.map_err\\(\\|e\\|\\s*\\{\\s*FeedPollError::MalformedFrame\\b(?:(?!\\bcontinue\\b|\\bbreak\\b).)*?let\\s*kind\\s*=\\s*classify_head\\(&adv\\.head,\\s*&annex,\\s*&standing,\\s*adv\\.previous_fired_root\\);\\s*out\\.push\\(FeedChange\\s*\\{(?:(?!\\bcontinue\\b|\\bbreak\\b).)*?\\}\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}.*?pub\\s*async\\s*fn\\s*read_page\\b.*?decode_advances\\(interval,\\s*page\\.entries,\\s*&mut\\s*changes\\)\\?;"
+      },
+      "forbid": {
+        "a writer, keeper, or current head lookup in range replay": "\\.(current_head|snapshot_heads|watch_advances|watch_keeper_tail|wake)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/logkeeper_logs.rs"
+      ],
+      "require": {
+        "the pinned span refuses a position below its durable replay floor": "(?s)Err\\(Refusal::CursorExpired\\s*\\{\\s*floor\\s*\\}\\)\\s*=>\\s*\\{.*?return\\s*Err\\(ReadRangeError::CursorExpired\\s*\\{\\s*keeper_floor:\\s*encode_cursor_token\\(&floor,\\s*&floor_vec\\),\\s*\\}\\);\\s*\\}.*?async\\s*fn\\s*replay\\b.*?if\\s*to_bytes\\.is_empty\\(\\)\\s*\\{\\s*return\\s*Ok\\(ReplayOutcome::ReplayRefused\\s*\\{\\s*gap:\\s*ReplayGap\\b.*?let\\s*Some\\(route\\)\\s*=\\s*routing\\.routes\\.into_iter\\(\\)\\.find\\(\\|r\\|\\s*r\\.stream\\s*==\\s*after_cursor\\.stream\\)\\s*else\\s*\\{\\s*return\\s*Ok\\(ReplayOutcome::ReplayRefused\\s*\\{\\s*gap:\\s*ReplayGap\\b.*?log\\s*\\.replay_advances\\(\\s*&route\\.stream,\\s*routing\\.view,\\s*&route\\.owners,\\s*&range,\\s*&after_vec,\\s*&through_vec,\\s*None,\\s*span\\.limit,?\\s*\\)\\s*\\.await\\s*\\{\\s*Ok\\(page\\)\\s*=>\\s*page,\\s*Err\\(Refusal::CursorExpired\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Refusal::NotFound\\s*\\|\\s*Refusal::Corrupted\\)\\s*=>\\s*\\{\\s*return\\s*Ok\\(ReplayOutcome::ReplayRefused\\s*\\{\\s*gap:\\s*ReplayGap\\b",
+        "every replayed keeper advance reaches the replay page without skipping missing heads": "(?s)async\\s*fn\\s*replay\\b.*?for\\s*change\\s*in\\s*page\\.changes\\s*\\{(?:(?!\\bcontinue\\b|\\bbreak\\b).)*?let\\s*observed\\s*=\\s*match\\s*scoped_heads\\.read\\(&db\\)\\.await\\s*\\{\\s*Ok\\(obs\\)\\s*=>\\s*obs,\\s*Err\\(Refusal::NotFound\\)\\s*=>\\s*\\{\\s*return\\s*Ok\\(ReplayOutcome::ReplayRefused\\s*\\{\\s*gap:\\s*ReplayGap\\b(?:(?!\\bcontinue\\b|\\bbreak\\b).)*?entries\\.push\\(KeeperAdvance\\s*\\{"
+      }
+    }
+  ]
+}

@@ -497,7 +497,15 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             let db = DbRef { cell: self.cell_id.clone(), pool: self.own.clone(), db: change.db };
             let observed = match scoped_heads.read(&db).await {
                 Ok(obs) => obs,
-                Err(Refusal::NotFound) => continue,
+                Err(Refusal::NotFound) => {
+                    return Ok(ReplayOutcome::ReplayRefused {
+                        gap: ReplayGap {
+                            range: cursor.range_id.clone(),
+                            from: cursor.at.clone(),
+                            to: to_bytes.to_vec(),
+                        },
+                    });
+                }
                 Err(error) => return Err(ReadRangeError::Unavailable(error)),
             };
             let birth = observed

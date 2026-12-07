@@ -169,6 +169,80 @@ class ShellTests(unittest.TestCase):
             ("rtdb_log::log_error(error)",),
         )
 
+    def test_pool_feed_replays_losses_as_explicit_reset_and_never_skips_entries(self):
+        self.check_rejected_replacements(
+            "pool-feed",
+            "a hole in retained entries refuses replay",
+            "match self.source.replay(&cursor, &span).await {",
+            ("match self.source.replay(&RangeCursor { range_id: cursor.range_id.clone(), at: span.to.clone().unwrap_or_default() }, &span).await {",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "a hole in retained entries refuses replay",
+            "if stalled && from_replay {",
+            ("if false && from_replay {",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",
+            "if !changes.is_empty() {\n                                // Deliver continuous changes consumed prior to the gap first;\n                                // do not advance `cursor`, so the next read surfaces `Reset`.\n                                return Ok(FeedPage {\n                                    changes,\n                                    position: pos,\n                                    continuity: Continuity::Continuous,\n                                });\n                            }",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",
+            "continuity: Continuity::Reset {\n                                    reason: ResetReason::Gap {\n                                        range: gap.range,\n                                        from: gap.from,\n                                        to: gap.to,\n                                    },\n                                },",
+            ("continuity: Continuity::Continuous,",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "every selected head or lifecycle transition reaches the replay page",
+            "let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root);\n        out.push(FeedChange {",
+            ("let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root);\n        if matches!(kind, FeedChangeKind::RowDue { .. }) { continue; }\n        out.push(FeedChange {",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "every selected head or lifecycle transition reaches the replay page",
+            "decode_advances(interval, page.entries, &mut changes)?;",
+            ("let _ = (interval, page.entries);",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "the pinned span refuses a position below its durable replay floor",
+            "Err(Refusal::CursorExpired { .. } | Refusal::NotFound | Refusal::Corrupted) => {",
+            ("Err(Refusal::NotFound | Refusal::Corrupted) => {",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "the pinned span refuses a position below its durable replay floor",
+            "return Err(ReadRangeError::CursorExpired {\n                    keeper_floor: encode_cursor_token(&floor, &floor_vec),\n                });",
+            ("return Ok(RangePage { entries: Vec::new(), end: RangePageEnd::More { next_cursor: cursor.clone() } });",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "every replayed keeper advance reaches the replay page without skipping missing heads",
+            "Err(Refusal::NotFound) => {\n                    return Ok(ReplayOutcome::ReplayRefused {",
+            ("Err(Refusal::NotFound) => continue;\n                #[allow(unreachable_code)]\n                Err(Refusal::Corrupted) => {\n                    return Ok(ReplayOutcome::ReplayRefused {",),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = (ROOT / "rust/crates/cell/src/pool_feed.rs").read_text()
+            target = root / "rust/crates/cell/src/pool_feed.rs"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            mutated = source.replace(
+                "let read_result = self.source.read(&cursor, remaining).await;",
+                "let _ = self.source.current_head(&cursor);\n            let read_result = self.source.read(&cursor, remaining).await;",
+                1,
+            )
+            self.assertNotEqual(mutated, source)
+            target.write_text(mutated)
+            manifest = root / "pool-feed.json"
+            check = json.loads((RULES / "pool-feed.json").read_text())["checks"][0]
+            manifest.write_text(json.dumps({"checks": [{"paths": check["paths"], "forbid": check["forbid"]}]}))
+            failures = check_shell(root, manifest)
+            self.assertEqual(len(failures), 1, failures)
+            self.assertIn("forbidden a writer, keeper, or current head lookup in range replay", failures[0])
+
     def test_feed_hold_renewal_cannot_ignore_the_requested_deadline(self):
         self.check_rejected_replacements(
             "change-feed", "a later feed hold deadline is passed to the pin append",

@@ -1607,4 +1607,47 @@ mod tests {
             FeedEnd::MalformedFrame { detail: "corrupt".into() }
         );
     }
+
+    #[tokio::test]
+    async fn continuous_changes_before_gap_are_delivered_first_then_reset() {
+        let client_interval = interval(b"\x00", None);
+        let left = range_id(b"\x00", Some(b"\x80"), 1);
+        let right = range_id(b"\x80", None, 1);
+
+        let r_left = MockRange::new(1, vec![advance(b"\x10", 1, 1, 1)]);
+        let mut r_right = MockRange::new(1, vec![advance(b"\x90", 2, 2, 1)]);
+        r_right.live_floor = 10;
+        r_right.replay_floor = 8;
+
+        let mut map = BTreeMap::new();
+        map.insert(left.clone(), r_left);
+        map.insert(right.clone(), r_right);
+
+        let src = Arc::new(MockSource::new(vec![range_ref(&left, 1), range_ref(&right, 1)], map));
+        let feed = PoolFeed::new(src, Arc::new(Notify::new()));
+        let start_pos = FeedPosition::new(vec![cursor(&left, 1), cursor(&right, 2)]);
+
+        // First page delivers the continuous change consumed from `left` before hitting `right`'s
+        // replay refusal, without advancing `right`'s cursor.
+        let first = feed.read_page(&client_interval, Some(&start_pos), 10).await.unwrap();
+        assert_eq!(first.continuity, Continuity::Continuous);
+        assert_eq!(first.changes.len(), 1);
+        assert_eq!(first.changes[0].source_seq, 1);
+        assert_eq!(first.position.cursors, vec![cursor(&left, 2), cursor(&right, 2)]);
+
+        // Second page has no continuous changes left on `left` and immediately surfaces `Reset`.
+        let second = feed.read_page(&client_interval, Some(&first.position), 10).await.unwrap();
+        assert!(second.changes.is_empty());
+        assert_eq!(
+            second.continuity,
+            Continuity::Reset {
+                reason: ResetReason::Gap {
+                    range: right.clone(),
+                    from: 2u64.to_be_bytes().to_vec(),
+                    to: 8u64.to_be_bytes().to_vec(),
+                }
+            }
+        );
+        assert_eq!(second.position.cursors, vec![cursor(&left, 2), cursor(&right, 2)]);
+    }
 }
