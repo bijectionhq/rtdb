@@ -137,7 +137,7 @@
     {
       "paths": [
         "rust/crates/cell/src/control.rs",
-        "rust/crates/multi/src/control.rs"
+        "rust/crates/host/src/control.rs"
       ],
       "forbid": {
         "control does not poll a serial disposal queue": "run_register_disposal|dispose_register_page|sleep\\(EDGE_TTL\\)"

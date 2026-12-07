@@ -1378,8 +1378,8 @@ def main():
         "rust/crates/cell/src/agent/pool_acts.rs",
         "rust/crates/cell/src/agent/residency.rs",
         "rust/crates/cell/src/due_runner.rs",
-        "rust/crates/multi/src/control.rs",
-        "rust/crates/multi/src/process.rs",
+        "rust/crates/host/src/control.rs",
+        "rust/crates/host/src/process.rs",
         "rust/crates/query/src/context.rs",
     ))
     if args.openjml:

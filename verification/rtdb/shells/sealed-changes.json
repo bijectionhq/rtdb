@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/multi/src/process.rs"
+        "rust/crates/host/src/process.rs"
       ],
       "require": {
         "production node attaches sealed changes reader from the configured writer storage": "let\\s+databases\\s+=\\s+rtdb_cell::databases::writer_databases\\([\\s\\S]*?\\);\\s+settings\\.heads\\.attach_sealed_changes_reader\\(rtdb_cell::head_access::SealedChangesReader::new\\(\\s*pool\\.clone\\(\\),\\s+databases\\.storage\\(\\)\\.clone\\(\\),?\\s*\\)\\);"

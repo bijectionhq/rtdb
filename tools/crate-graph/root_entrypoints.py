@@ -162,7 +162,7 @@ pub mod endpoint {
         "mod endpoint > struct Listener",
         "mod endpoint > impl Listener > fn open",
     ], actual
-    key = ("rtdb-host", "rust/crates/multi/src/lib.rs", "fn launch")
+    key = ("rtdb-host", "rust/crates/host/src/lib.rs", "fn launch")
     assert not list(violations([(key, 1, False)], {key: "Starts the server."}))
     assert list(violations([(key, 1, False)], {}))
     assert list(violations([(key, 1, True)], {key: "Starts the server."}))

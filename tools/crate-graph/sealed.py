@@ -93,7 +93,7 @@ def selftest():
         (
             'multi open_units call',
             'rtdb-multi',
-            'crates/multi/src/process.rs',
+            'crates/host/src/process.rs',
             'pub fn leak(opened: OpenedProvider) { let _ = opened.open_units(|u, _, _| Ok::<_, ()>(u)); }\n',
         ),
         (
@@ -105,7 +105,7 @@ def selftest():
         (
             'multi units.publish outside storage',
             'rtdb-multi',
-            'crates/multi/src/process.rs',
+            'crates/host/src/process.rs',
             'pub async fn raw_write(units: &T, key: &K, bytes: Bytes) { let _ = units.publish(key, bytes).await; }\n',
         ),
         (
@@ -123,7 +123,7 @@ def selftest():
         (
             'multi UnitSpace type reference outside storage',
             'rtdb-multi',
-            'crates/multi/src/process.rs',
+            'crates/host/src/process.rs',
             'use rtdb_blob::UnitSpace;\npub fn take(_: UnitSpace) {}\n',
         ),
         (
@@ -146,7 +146,7 @@ def selftest():
         (
             'multi #[cfg(feature = "testing")] helper',
             'rtdb-multi',
-            'crates/multi/src/process.rs',
+            'crates/host/src/process.rs',
             '#[cfg(feature = "testing")]\npub fn helper(opened: OpenedProvider) {\n    let (units, _) = opened.open_units(|u, _, _| Ok(u)).unwrap();\n    let _ = units.publish(&k, b);\n}\n',
             cg.PROD,
             (),
@@ -178,7 +178,7 @@ def selftest():
         (
             'comment mentioning UnitSpace and open_units outside storage',
             'rtdb-multi',
-            'crates/multi/src/process.rs',
+            'crates/host/src/process.rs',
             '// UnitSpace and open_units are sealed inside rtdb-unit-store; never call units.publish.\npub fn ok() {}\n',
             cg.PROD,
             (),

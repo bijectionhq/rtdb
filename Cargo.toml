@@ -82,7 +82,7 @@ rtdb-pgwire = { path = "rust/crates/pgwire" }
 rtdb-xtdb-wire = { path = "rust/crates/xtdb-wire" }
 rtdb-xtdb-import = { path = "rust/crates/xtdb-import" }
 rtdb-acceptance = { path = "rust/crates/acceptance" }
-rtdb-host = { path = "rust/crates/multi" }
+rtdb-host = { path = "rust/crates/host" }
 rtdb-cloud-identity = { path = "rust/crates/cloud-identity" }
 rtdb-metrics = { path = "rust/crates/metrics" }
 rtdb-native-api = { path = "rust/crates/native-api" }
