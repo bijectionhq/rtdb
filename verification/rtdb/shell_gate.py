@@ -1282,6 +1282,54 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_placed_row_is_deleted_at_its_place(self):
+        # RTDB.Writer.PlacedDelete laws and Controls.
+        shell = "placed-row-keys"
+        keying = "key_placed_delete keys a home or id-placed row as key_placed does, and a column-placed row as a delete at its named locality value, else only where the decision keyed it"
+        for law, original, replacement in (
+            ("delete_at pushes a DeletePlaced at the keyed iid",
+             "self.effects.push(Effect::DeletePlaced { table: table.clone(), id, iid, valid });",
+             "self.effects.push(Effect::Delete { table: table.clone(), id, valid });"),
+            (keying,
+             "let iid = match locality.and_then(|locality| rtdb_keys::lineage::RowIids::new(keys.table(table), class).of(id, Some(locality))) {",
+             "let iid = match locality.and_then(|_| Some(keys.table(table).of(id))) {"),
+            (keying,
+             "None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,",
+             "None => Some(keys.table(table).of(id)).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,"),
+            (keying, "self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;", ""),
+            ("a delete by _id keys without a locality value and a DeletePlaced with its row's, each deleting at the keyed iid, else by _id",
+             "Some(iid) => self.delete_at(table, row.id.clone(), iid, valid)?,",
+             "Some(_) => self.write(table, row.id.clone(), valid, None)?,"),
+            ("the buffer deletes a placed row at the iid it is given",
+             "self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,",
+             "self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid::default(), system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,"),
+            ("a placed delete never masks",
+             "Effect::Place { .. } | Effect::DeletePlaced { .. }\n        | Effect::CensusIndex { .. } => false,",
+             "Effect::Place { .. }\n        | Effect::CensusIndex { .. } => false,\n        Effect::DeletePlaced { .. } => true,"),
+            ("a placed delete commits beyond erasure",
+             "Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,",
+             "Effect::Place { .. } | Effect::CensusIndex { .. } => true,\n            Effect::DeletePlaced { .. } => false,"),
+            ("a share keeps a placed delete where its iid's prefix lies, a home table's at Home",
+             "Effect::EraseIid { table, iid } | Effect::DeletePlaced { table, iid, .. } => owns(",
+             "Effect::DeletePlaced { .. } => owns(Place::Home),\n                Effect::EraseIid { table, iid } => owns("),
+            ("a placed delete's row is a row the transaction writes",
+             "Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok(",
+             "Effect::DeletePlaced { .. } => None,\n            Effect::Delete { table, id, .. } => Some(Ok("),
+            ("a DeletePlaced is routed to the place of its row's iid at its locality value",
+             "iids.of(&row.id, Some(&row.locality))", "iids.of(&row.id, Some(&row.id))"),
+            ("a placed delete is row work, not home's alone",
+             "Op::Delete { .. } | Op::DeletePlaced { .. } | Op::Erase { .. }", "Op::Delete { .. } | Op::Erase { .. }"),
+            ("a placed delete never gates a grant",
+             "| Op::Delete { .. } | Op::DeletePlaced { .. }))", "| Op::Delete { .. }))"),
+            ("an appointment refuses a placed delete of its row as it refuses a delete",
+             "Op::DeletePlaced { table, rows, .. } if table == self.table && rows.iter().any(|row| &row.id == self.id) =>\n                    return Err(appointment_invalid()),\n",
+             ""),
+            ("a session delete of a row with a known locality value lowers to DeletePlaced, else to Delete by _id",
+             "_ => ops.push(Op::DeletePlaced { table: table.clone(), rows: vec![row], valid: Some(valid) }),",
+             "_ => ops.push(Op::Delete { table: table.clone(), ids: vec![row.id], valid: Some(valid) }),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_frame_payload_opens_only_at_its_version_line_address(self):
         shell = "frame-address"
         for law, original, replacement in (
