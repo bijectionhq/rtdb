@@ -2163,7 +2163,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass D reclaim decision kernel (coordinator; d32114ef7d, 16e14987a5)
 
-- status: todo
+- status: claimed RT-A 2026-12-07T21:36Z
 - files: `rust/crates/reclaim/src/{evidence,reach,removal,disposal,due,physical,history}.rs` (pure kernel, d2aee7a227).
 - obligation (Verus on the pure functions; Lean only where a sequence matters):
   1. `decide_object_removal` returns Delete only when no kept root reaches the object, with complete evidence; missing evidence aborts.
