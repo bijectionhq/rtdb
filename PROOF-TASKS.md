@@ -1266,7 +1266,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## A placed row is erased at its place
 
-- status: claimed RT-A 2026-12-07
+- status: written 68cc5e1be5
 - files: `rust/crates/tx/src/transact/candidate.rs` (`key_placed_erase`, `erase`, `erase_iids`, the `Op::Erase` and `Op::ErasePlaced` arms), `rust/crates/tx/src/transact/db_writer.rs` (`Reads::note_placed`, `Reads::entity_iid`, the `Effect::EraseIid` arm of `stage_over`), `rust/crates/tx/src/transact/session_ops.rs` (`session_ops`), `rust/crates/keys/src/lineage.rs` (`RowIids::of`), and the `ordered_effect_composition` Lean binding.
 - obligation: for every row of a table placed by a column other than `_id`, the iid an erase stages (`Effect::EraseIid`) is the iid its put staged (`TransactionBuffer::row_iid` over the put's cells), whether the erase names the row's locality value (`Op::ErasePlaced`) or follows a put of the same request (`Op::Erase` after `key_placed`); an erase by `_id` alone of such a row that no earlier write of the decision keyed is refused `rtdb.place/locality`; and a home table's or a table placed by id's erase still stages `Effect::Erase`, so at N = 1 every erase stages exactly as before.
 - maps-to: SHARD-v1 §7 (iid row) and §11 F5.
