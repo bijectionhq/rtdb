@@ -637,13 +637,15 @@ fn contains_uuid(field: &arrow_schema::Field) -> bool {
 }
 
 fn canonical_nullable_uuid(array: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
-    let bound = array.len().checked_mul(128).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
-    let mut reservation = memory.reserve(bound)?;
-    let cells = (0..array.len()).map(|index| Some((0, index))).collect::<Vec<_>>();
-    let column = rtdb_columnar::copy_nullable_cells(&[array.as_ref()], &cells)?;
-    drop(cells);
-    Arc::get_mut(&mut reservation).expect("UUID selection owns its reservation").shrink_to(column.get_array_memory_size())?;
-    rtdb_columnar::retain_array(column, &reservation)
+    use rtdb_columnar::builders::{FundedColumnBuilder, FundedFixedSizeBinaryBuilder};
+    let values = array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>()
+        .ok_or_else(|| Anomaly::incorrect("rtdb/array-layout", "Expected fixed-size UUID values"))?;
+    let credit = rtdb_budget::credit::Credit::new(memory);
+    let mut output = FundedFixedSizeBinaryBuilder::with_capacity(&credit, values.len(), 16)?;
+    for value in values.iter() {
+        output.append_option(value)?;
+    }
+    Ok(Arc::clone(output.finish()?.array()))
 }
 
 fn canonical_mutation_scalar(array: &dyn Array) -> bool {
@@ -1244,11 +1246,18 @@ impl SqlArguments {
         let count = self.row_count.checked_add(other.row_count).ok_or_else(overflow)?;
         let types: Vec<_> = self.types.iter().zip(other.types.iter()).map(|(left, right)| if left == right { left.clone() } else { left.join(right) }).collect();
         let chunk_count = self.chunks.len().checked_add(other.chunks.len()).ok_or_else(overflow)?;
-        let bytes = schema_bytes(&types)?.checked_add(chunk_count.checked_mul(128).ok_or_else(overflow)?).ok_or_else(overflow)?;
+        let capacity = chunk_count.max(self.chunks.capacity());
+        let width = std::mem::size_of::<(usize, Arc<ArgumentChunk>)>();
+        let bytes = schema_bytes(&types)?.checked_add(capacity.checked_mul(width).ok_or_else(overflow)?).ok_or_else(overflow)?;
         let reservation = self.memory.reserve(bytes)?;
+        let _scratch = self.memory.reserve(other.chunks.len().checked_mul(width).ok_or_else(overflow)?)?;
         let appended = other.chunks.iter().map(|(offset, chunk)| Ok((start.checked_add(*offset).ok_or_else(overflow)?, Arc::clone(chunk)))).collect::<Result<Vec<_>>>()?;
         // An unshared chunk list grows in place, so a statement appended to a buffer of many costs no copy of the rest.
-        Arc::make_mut(&mut self.chunks).extend(appended);
+        let chunks = Arc::make_mut(&mut self.chunks);
+        if chunks.capacity() < chunk_count {
+            chunks.reserve_exact(chunk_count - chunks.len());
+        }
+        chunks.extend(appended);
         if *self.types != types { self.types = Arc::new(types); }
         self.schema_reservation = reservation;
         self.row_count = count;

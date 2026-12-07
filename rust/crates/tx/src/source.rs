@@ -11,6 +11,7 @@ use bytes::{BufMut, Bytes};
 use prost::{Message, encoding::{WireType, encode_key, encode_varint, encoded_len_varint, key_len}};
 use rtdb_columnar::conform::{has_non_ordinal_dense_union, normalize_dense_union_ids};
 use rtdb_columnar::{ArrowCell, BatchBuilder, OwnedBatch, build_array, copy_array_refs, estimate_builder_bytes, estimate_builder_bytes_refs, estimate_read_value_bytes, from_field, read_value, struct_field_cell, to_field};
+use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity, try_push};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, envelope::{SourceBody, SourceMessage}};
 use {
@@ -377,7 +378,10 @@ impl SourceTransaction {
                     rows.checked_add(sql.capacity()).ok_or_else(overflow)?
                 }
                 Operation::Public(TxOp::SqlBytes { sql, arg_bytes }) => sql.capacity().checked_add(arg_bytes.as_slice().len()).ok_or_else(overflow)?,
-                Operation::Public(TxOp::DeleteDocs { ids, .. } | TxOp::EraseDocs { ids, .. }) => ids.ids().len().checked_mul(128).ok_or_else(overflow)?,
+                Operation::Public(TxOp::DeleteDocs { ids, .. } | TxOp::EraseDocs { ids, .. }) => ids.ids().iter().try_fold(0usize, |bytes, id| {
+                    bytes.checked_add(std::mem::size_of::<Value>())
+                        .and_then(|bytes| bytes.checked_add(id.retained_bytes())).ok_or_else(overflow)
+                })?,
                 Operation::Public(TxOp::FundedControl(control)) => control.retained_bytes()?,
                 Operation::Public(TxOp::FundedDeadline { .. } | TxOp::FundedClockSlot { .. }) => 0,
                 Operation::Public(TxOp::FootprintGrant(op)) => op.retained_bytes(),
@@ -941,11 +945,13 @@ fn write_document_column(
     prepare: impl FnOnce(Option<&BatchBuilder>, &mut Vec<Arc<MemoryReservation>>) -> Result<Vec<ArrayRef>>,
 ) -> Result<ArrayRef> {
     if !contains_fixed_size_list(field.data_type()) {
-        return arrays.column(alignment_bound, || {
-            let columns = prepare(None, &mut Vec::new())?;
-            let inputs = columns.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
-            arrow_select::concat::concat(&inputs).map_err(|error| invalid(error.to_string()))
-        });
+        let alignment = arrays.reserve_scratch(alignment_bound)?;
+        let columns = prepare(None, &mut Vec::new())?;
+        let inputs = columns.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
+        let combined = rtdb_columnar::kernel::concat_from_arrays(&inputs, alignment.budget())?;
+        drop((inputs, columns, alignment));
+        let array = Arc::clone(combined.array());
+        return arrays.column(array.get_array_memory_size(), || Ok(array));
     }
     let _aligned = arrays.reserve_scratch(alignment_bound)?;
     let mut scratch = Vec::new();
@@ -1144,16 +1150,18 @@ fn copy_document_floats(
     if !canonical_float_field(target) || !cells.iter().any(|cell| matches!(cell, Some(DocumentCell::Arrow { .. }))) {
         return Ok(None);
     }
-    let _inventory = memory.reserve(cells.len().checked_mul(128).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
     if cells.iter().any(|cell| matches!(cell, Some(DocumentCell::Arrow { cell, declared }) if !compatible_float_cell(*cell, *declared))) {
         return Ok(None);
     }
-    let values = cells.iter().filter_map(|cell| match cell {
-        Some(DocumentCell::Value(value)) => Some(value.as_ref()),
-        _ => None,
-    }).collect::<Vec<_>>();
-    let (values, _rows) = rtdb_columnar::copy_evaluated_cells(ty, values.len(), memory,
-        |row| values[row].retained_bytes(), |row| Ok(values[row].clone()))?;
+    let credit = Credit::new(memory);
+    let mut row_values = try_funded_vec_with_capacity(cells.len(), credit.allocator())?;
+    for cell in cells.iter().flatten() {
+        if let DocumentCell::Value(value) = cell {
+            row_values.push(value.as_ref());
+        }
+    }
+    let (values, _rows) = rtdb_columnar::copy_evaluated_cells(ty, row_values.len(), memory,
+        |row| row_values[row].retained_bytes(), |row| Ok(row_values[row].clone()))?;
     let mut next_row = 0;
     let picks = cells.iter().map(|cell| match cell {
         None => None,
@@ -1263,16 +1271,18 @@ fn gather_document_column(
     })) {
         return Ok(None);
     }
-    let _inventory = memory.reserve(cells.len().checked_mul(128).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
-    let mut sources = Vec::new();
-    let mut picks = Vec::with_capacity(cells.len());
+    let credit = Credit::new(memory);
+    let mut sources = try_funded_vec_with_capacity(cells.len(), credit.allocator())?;
+    let mut picks = try_funded_vec_with_capacity(cells.len(), credit.allocator())?;
     let mut previous = None;
     // copy_evaluated_cells clears packed null payloads when it joins multiple chunks.
     let packed_null_bytes = cells.len() <= 128;
     let row_values = || cells.iter().flatten().filter_map(|cell| match cell { DocumentCell::Value(value) => Some(value.as_ref()), _ => None });
     if row_values().next().is_some() {
         let reserve = memory.reserve(estimate_builder_bytes_refs(ty, row_values())?)?;
-        let array = rtdb_columnar::copy_array_refs(ty, &row_values().collect::<Vec<_>>())?;
+        let mut values = try_funded_vec_with_capacity(cells.len(), credit.allocator())?;
+        values.extend(row_values());
+        let array = rtdb_columnar::copy_array_refs(ty, &values)?;
         if !(0..array.len()).all(|row| canonical::selectable_cell(ArrowCell { field, array: array.as_ref(), row }, packed_null_bytes)) {
             return Ok(None);
         }
@@ -1302,7 +1312,8 @@ fn gather_document_column(
             }
         }
     }
-    let inputs = sources.iter().map(|(array, _)| array.as_ref()).collect::<Vec<_>>();
+    let mut inputs = try_funded_vec_with_capacity(sources.len(), credit.allocator())?;
+    inputs.extend(sources.iter().map(|(array, _)| array.as_ref()));
     let null = estimate_null_copy_cell_bytes(field)?;
     let bound = picks.iter().try_fold(4096usize, |size, pick| {
         let cell = match pick {
@@ -1348,11 +1359,18 @@ fn coalesce_submitted_numeric_lists(
         let offsets = column.as_list::<i32>().value_offsets();
         Some((rows.checked_add(column.len())?, children.checked_add(offsets.last()? - offsets.first()?)?))
     });
-    let Some((rows, children)) = counts else { return Ok(None); };
-    let selection_bound = rows.checked_add(children as usize).and_then(|cells| cells.checked_mul(128)).ok_or_else(overflow)?;
+    let Some((rows, _)) = counts else { return Ok(None); };
+    let credit = Credit::new(memory);
+    let mut inputs = try_funded_vec_with_capacity(columns.len(), credit.allocator())?;
+    inputs.extend(columns.iter().map(|column| column.as_ref()));
+    let mut picks = try_funded_vec_with_capacity(rows, credit.allocator())?;
+    for (page, column) in inputs.iter().enumerate() {
+        for row in 0..column.len() {
+            try_push(&mut picks, (page, row))?;
+        }
+    }
+    let selection_bound = rtdb_columnar::kernel::interleave_arrays_bound(&inputs, &picks)?;
     let selection = memory.reserve(selection_bound)?;
-    let inputs = columns.iter().map(|column| column.as_ref()).collect::<Vec<_>>();
-    let picks = inputs.iter().enumerate().flat_map(|(page, column)| (0..column.len()).map(move |row| (page, row))).collect::<Vec<_>>();
     let array = rtdb_columnar::copy_selected_cells(&inputs, &picks)?;
     drop(picks);
     drop(inputs);
@@ -1698,8 +1716,8 @@ fn write_arguments(
             single
         } else {
             // Replay uses IPC page boundaries for SQL error indices and single-page execution.
-            combined = arrow_select::concat::concat_batches(first.schema_ref(), pages).map_err(|error| invalid(error.to_string()))?;
-            &combined
+            combined = rtdb_columnar::kernel::concat_from_batches(first.schema_ref(), &pages, memory)?;
+            combined.as_record_batch()
         };
         let mut columns = page.columns().to_vec();
         if ordinal_unions {

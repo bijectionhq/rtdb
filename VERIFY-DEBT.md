@@ -2604,3 +2604,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(fold-persisted): fund concatenation of live event runs` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted --lib pending_runs_preserve_nested_intervals`.
 
 - Per commit: `refactor(resolve): fund alternating mutation document gathers` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-resolve --lib alternating_mutation_run`.
+
+- Per commit: `refactor(tx): bound source concatenation and fund transaction inventories` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-tx --lib delete_and_erase_replay_the_submitted_ids`.
