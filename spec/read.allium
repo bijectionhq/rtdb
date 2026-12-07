@@ -123,13 +123,41 @@ entity TypedFeedPage {
 
 entity EraseStatusAnswer {
     -- The state of the erase a typed submit recorded at a batch.
+    -- A pending answer carries the operational purge target, 24 hours after the erase, and the legal deadline, 30 days after it.
+    -- A purged answer carries a receipt built only from what the erase job recorded.
+    -- The receipt names one line per store surface: pages, log, objects, backups and derived files.
+    -- Each line states whether its copies are pending, deleted or punctured, with its counts and a 32-byte digest of the evidence it counts.
+    -- The log line is punctured only once every database the erase reached carries the puncture in its log.
+    -- The objects and backups lines are punctured only once every landing the job recorded has been judged.
+    -- The receipt lists the databases the erase reached, the issuing root first.
+    -- The receipt carries the key posture, the audit digest and the count of held copies the erase made in sys.held.
+    -- The held count is zero once the erase's batch is no longer retained.
+    -- The seal stays empty until a writer signing key reaches the status read.
     erased_at: history/Version
     covered: Boolean
     purged: Boolean
+    surface_count: Integer
+    root_first: Boolean
+    target_before_deadline: Boolean
 
     invariant PurgedOnlyOnceCovered {
-        -- Purged once the database's erase job covered the erase's position; pending, with its legal deadline, before.
+        -- Purged once the database's erase job covered the erase's position; pending, with its target and legal deadline, before.
         purged == covered
+    }
+
+    invariant EverySurfaceOnce {
+        -- A purged receipt names each of the five store surfaces exactly once.
+        not purged or surface_count == 5
+    }
+
+    invariant FamilyRootFirst {
+        -- The first database a receipt lists is the root that issued the erase.
+        not purged or root_first
+    }
+
+    invariant TargetBeforeDeadline {
+        -- The purge target never falls after the legal deadline.
+        target_before_deadline
     }
 }
 

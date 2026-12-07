@@ -1774,17 +1774,32 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
 
     const ERASURE: &[u8] = &[0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0];
     let mut backend = TestBackend::new();
-    backend.erase_status = Some(EraseStatus::Pending { erased: cut(10), erase_by_micros: 1_051 });
+    backend.erase_status = Some(EraseStatus::Pending { erased: cut(10), target_micros: 86_400_000_051, erase_by_micros: 1_051 });
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
     assert_eq!(reply.database_id, BOUND.to_wire());
-    assert_eq!(reply.outcome, Some(Outcome::Pending(proto::ErasePending { erased: Some(cut(10)), erase_by_micros: 1_051 })));
+    assert_eq!(reply.outcome, Some(Outcome::Pending(proto::ErasePending {
+        erased: Some(cut(10)), erase_by_micros: 1_051, target_micros: 86_400_000_051,
+    })));
 
     let receipt = proto::PurgeReceipt {
         erasure: Bytes::from_static(ERASURE),
         erased: Some(cut(10)),
         purged_micros: 900,
-        objects_reaped: 2,
-        segments_trimmed: 1,
+        target_micros: 86_400_000_051,
+        deadline_micros: 2_592_000_000_051,
+        surfaces: vec![proto::SurfacePurge {
+            surface: proto::PurgeSurface::Pages as i32,
+            status: Some(proto::surface_purge::Status::Deleted(proto::Empty {})),
+            deleted_count: 2,
+            punctured_count: 0,
+            digest: Bytes::from_static(&[7; 32]),
+            settled_micros: None,
+        }],
+        key_posture: Bytes::from_static(&[8; 32]),
+        databases: vec![Bytes::from_static(&DATABASE)],
+        held: 1,
+        audit: Bytes::from_static(&[9; 32]),
+        seal: Bytes::new(),
     };
     backend.erase_status = Some(EraseStatus::Purged(receipt.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();

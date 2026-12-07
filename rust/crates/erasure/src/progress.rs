@@ -30,6 +30,32 @@ pub enum EraseProgress {
     Landed { landing: String },
     /// A later pass's keeper witness judged the earlier unjudged landing `landing`.
     Judged { landing: String },
+    /// A pass whose audit passed patched `patched` files, punctured `punctured` objects and `sketch_pages` sketch
+    /// pages of an erased table.
+    Swept { patched: u64, punctured: u64, sketch_pages: u64 },
+}
+
+/// What the erase job recorded for one erase, read from its progress records at once.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EraseEvidence {
+    /// The newest root through which each database was covered.
+    pub covered: BTreeMap<Uuid, u64>,
+    /// The digest names of the objects the audit read clean.
+    pub audited: BTreeSet<String>,
+    /// The files patched, objects punctured and sketch pages punctured, the largest any pass recorded.
+    pub patched: u64,
+    pub punctured: u64,
+    pub sketch_pages: u64,
+    /// The puncture landings recorded without a keeper witness, and those a later witness judged.
+    pub landed: BTreeSet<String>,
+    pub judged: BTreeSet<String>,
+}
+
+impl EraseEvidence {
+    /// Whether every landing recorded without a witness was judged since.
+    pub fn landings_judged(&self) -> bool {
+        self.landed.is_subset(&self.judged)
+    }
 }
 
 fn fault(message: impl std::fmt::Display) -> Anomaly {
@@ -131,6 +157,29 @@ impl<'a> EraseProgressRecords<'a> {
             if let EraseProgress::Covered { db, through } = record {
                 let entry = out.entry(Uuid::from_bytes(db)).or_default();
                 *entry = (*entry).max(through);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Every fact the erase job recorded for `(issuer, position)`, from one verified read.
+    pub async fn evidence(&self, issuer: Uuid, position: u64) -> Result<EraseEvidence> {
+        let mut out = EraseEvidence::default();
+        for record in self.read_all(issuer, position).await? {
+            match record {
+                EraseProgress::Covered { db, through } => {
+                    let entry = out.covered.entry(Uuid::from_bytes(db)).or_default();
+                    *entry = (*entry).max(through);
+                }
+                EraseProgress::Audited { object } => { out.audited.insert(object); }
+                EraseProgress::Landed { landing } => { out.landed.insert(landing); }
+                EraseProgress::Judged { landing } => { out.judged.insert(landing); }
+                EraseProgress::Swept { patched, punctured, sketch_pages } => {
+                    // A retried pass records again what it swept; the largest sweep stands for the erase.
+                    out.patched = out.patched.max(patched);
+                    out.punctured = out.punctured.max(punctured);
+                    out.sketch_pages = out.sketch_pages.max(sketch_pages);
+                }
             }
         }
         Ok(out)

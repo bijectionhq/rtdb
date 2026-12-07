@@ -48,7 +48,7 @@ mod adapter;
 pub mod desk;
 pub mod pool_heads;
 pub mod receipt_step;
-pub use adapter::{AdapterLifecycle, ErasureState};
+pub use adapter::{AdapterLifecycle, ErasureState, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
 pub(crate) mod create;
 pub use create::Planned;
 mod drop;

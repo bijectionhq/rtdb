@@ -604,6 +604,12 @@ impl Collector {
                 outcome.audit = Some(audit);
             }
             if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
+                // The purge receipt counts each surface's work from these records.
+                if outcome.patched + outcome.punctured + outcome.sketch_pages > 0 {
+                    crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain).write(issuer, position, &crate::progress::EraseProgress::Swept {
+                        patched: outcome.patched as u64, punctured: outcome.punctured as u64, sketch_pages: outcome.sketch_pages as u64,
+                    }).await?;
+                }
                 record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached).await?;
                 if let Some(request) = entry.predicate {
                     plan.spend_predicate_key(issuer, position, &entry, request, &members).await?;

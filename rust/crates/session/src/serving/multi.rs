@@ -870,10 +870,30 @@ impl AdapterLifecycle for Attachment {
                 false => self.storage.batch_time(&head, position).await?,
             };
             let erased = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(current.basis.database_id(), position), system_time: time };
-            self.handle.erase_status(erased, current.system_time).await
+            let held = self.erase_held(&head, position).await?;
+            self.handle.erase_status(erased, current.system_time, held).await
         }).await
     }
 
+}
+
+impl Attachment {
+    /// The `sys.held` copies the batch at `position` put, or none once that batch is no longer retained.
+    async fn erase_held(&self, head: &CapturedHead, position: u64) -> Result<Option<u64>> {
+        let request = crate::feeds::AdapterChangesRequest {
+            table: rtdb_tx::typed::model::held_table().table.table_ref(),
+            ranges: Vec::new(),
+            after: position - 1,
+            through: Some(position),
+            scope: None,
+        };
+        Ok(match crate::feeds::read_adapter_changes(head, &self.storage, &request).await? {
+            crate::feeds::AdapterChanges::Touches { touches, .. } => Some(
+                touches.iter().filter(|touch| touch.at == position && matches!(touch.change, crate::feeds::AdapterChange::Put { .. })).count() as u64,
+            ),
+            crate::feeds::AdapterChanges::Restored { .. } | crate::feeds::AdapterChanges::Expired { .. } => None,
+        })
+    }
 }
 
 impl LifecyclePort<'_> {

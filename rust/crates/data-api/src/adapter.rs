@@ -339,17 +339,54 @@ impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase {
             time_micros: Some(erased.system_time.0),
         };
         Ok(match state {
-            rtdb_cell::ErasureState::Pending { erased, erase_by } => {
-                EraseStatus::Pending { erased: cut(erased), erase_by_micros: erase_by.0 }
+            rtdb_cell::ErasureState::Pending { erased, target, erase_by } => {
+                EraseStatus::Pending { erased: cut(erased), target_micros: target.0, erase_by_micros: erase_by.0 }
             }
-            rtdb_cell::ErasureState::Purged { erased, observed } => EraseStatus::Purged(proto::PurgeReceipt {
-                erasure: request.erasure.clone(),
-                erased: Some(cut(erased)),
-                purged_micros: observed.0,
-                objects_reaped: 0,
-                segments_trimmed: 0,
-            }),
+            rtdb_cell::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
+                EraseStatus::Purged(purge_receipt(request.erasure.clone(), cut(erased), observed, target, erase_by, evidence))
+            }
         })
+    }
+}
+
+/// The receipt of a purged erase, from the evidence its erase job recorded. The seal stays empty: no writer signing
+/// key is reachable from the status read.
+pub(crate) fn purge_receipt(
+    erasure: bytes::Bytes, erased: proto::Cut, observed: rtdb_value::timestamp::Timestamp, target: rtdb_value::timestamp::Timestamp,
+    erase_by: rtdb_value::timestamp::Timestamp,
+    evidence: rtdb_cell::PurgeEvidence,
+) -> proto::PurgeReceipt {
+    use proto::surface_purge::Status;
+    let surfaces = evidence.surfaces.into_iter().map(|line| proto::SurfacePurge {
+        surface: match line.surface {
+            rtdb_cell::StoreSurface::Pages => proto::PurgeSurface::Pages,
+            rtdb_cell::StoreSurface::Log => proto::PurgeSurface::Log,
+            rtdb_cell::StoreSurface::Objects => proto::PurgeSurface::Objects,
+            rtdb_cell::StoreSurface::Backups => proto::PurgeSurface::Backups,
+            rtdb_cell::StoreSurface::Derived => proto::PurgeSurface::Derived,
+        } as i32,
+        status: Some(match line.state {
+            rtdb_cell::SurfaceState::Pending => Status::Pending(proto::Empty {}),
+            rtdb_cell::SurfaceState::Deleted => Status::Deleted(proto::Empty {}),
+            rtdb_cell::SurfaceState::Punctured => Status::Punctured(proto::Empty {}),
+        }),
+        deleted_count: line.deleted,
+        punctured_count: line.punctured,
+        digest: bytes::Bytes::copy_from_slice(&line.digest),
+        settled_micros: None,
+    }).collect();
+    proto::PurgeReceipt {
+        erasure,
+        erased: Some(erased),
+        purged_micros: observed.0,
+        target_micros: target.0,
+        deadline_micros: erase_by.0,
+        surfaces,
+        key_posture: bytes::Bytes::copy_from_slice(&evidence.key_posture),
+        databases: evidence.databases.iter().map(|id| bytes::Bytes::copy_from_slice(id.as_bytes())).collect(),
+        held: evidence.held.unwrap_or(0),
+        audit: bytes::Bytes::copy_from_slice(&evidence.audit),
+        seal: bytes::Bytes::new(),
     }
 }
 
@@ -1684,5 +1721,40 @@ mod tests {
         scoped.revoke();
         assert!(status.erase_status(proto::EraseStatusRequest::default()).await.is_err());
         assert_eq!(route.0.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_purge_receipt_carries_every_surface_its_bounds_and_the_family_root_first() {
+        use rtdb_cell::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
+        use rtdb_value::timestamp::Timestamp;
+        let (root, child) = (uuid::Uuid::from_bytes([1; 16]), uuid::Uuid::from_bytes([2; 16]));
+        let line = |surface, state, deleted, punctured| SurfaceLine { surface, state, deleted, punctured, digest: [surface as u8; 32] };
+        let evidence = PurgeEvidence {
+            surfaces: vec![
+                line(StoreSurface::Pages, SurfaceState::Deleted, 3, 0),
+                line(StoreSurface::Log, SurfaceState::Punctured, 0, 2),
+                line(StoreSurface::Objects, SurfaceState::Pending, 0, 4),
+                line(StoreSurface::Backups, SurfaceState::Pending, 0, 0),
+                line(StoreSurface::Derived, SurfaceState::Deleted, 1, 0),
+            ],
+            key_posture: [5; 32],
+            databases: vec![root, child],
+            held: None,
+            audit: [6; 32],
+        };
+        let erased = proto::Cut { database_id: bytes::Bytes::copy_from_slice(root.as_bytes()), position: 10, time_micros: Some(51) };
+        let receipt = purge_receipt(bytes::Bytes::from_static(&[0; 16]), erased.clone(), Timestamp(900), Timestamp(700), Timestamp(800), evidence);
+        assert_eq!((receipt.erased, receipt.purged_micros, receipt.target_micros, receipt.deadline_micros), (Some(erased), 900, 700, 800));
+        let surfaces: Vec<_> = receipt.surfaces.iter().map(|line| line.surface).collect();
+        assert_eq!(surfaces, [proto::PurgeSurface::Pages, proto::PurgeSurface::Log, proto::PurgeSurface::Objects,
+            proto::PurgeSurface::Backups, proto::PurgeSurface::Derived].map(|surface| surface as i32));
+        assert!(receipt.surfaces.iter().all(|line| line.digest.len() == 32 && line.settled_micros.is_none()));
+        assert!(matches!(receipt.surfaces[0].status, Some(proto::surface_purge::Status::Deleted(_))));
+        assert!(matches!(receipt.surfaces[1].status, Some(proto::surface_purge::Status::Punctured(_))));
+        assert!(matches!(receipt.surfaces[2].status, Some(proto::surface_purge::Status::Pending(_))));
+        assert_eq!((receipt.surfaces[0].deleted_count, receipt.surfaces[2].punctured_count), (3, 4));
+        assert_eq!(receipt.databases, vec![bytes::Bytes::copy_from_slice(root.as_bytes()), bytes::Bytes::copy_from_slice(child.as_bytes())]);
+        assert_eq!((receipt.key_posture.len(), receipt.audit.len(), receipt.held), (32, 32, 0));
+        assert!(receipt.seal.is_empty(), "no writer signing key reaches the status read");
     }
 }
