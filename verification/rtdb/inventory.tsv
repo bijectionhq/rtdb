@@ -227,6 +227,7 @@ rust/crates/query/src/settings/retained_position.rs	retained_control_position	ve
 rust/crates/reclaim/src/decision.rs	reclaim_kernel	verus	retire	r-w3-reclaim	input deleted at d2aee7a227; was: P25 retained source binding after classic replication removal	design	retired
 rust/crates/reclaim/src/erase.rs	erase_kernel	verus	retire	r-w7-erase	area erase_kernel deleted at d2aee7a227; was: RTDB.Erase	design	retired
 rust/crates/reclaim/src/history.rs	reclaim_kernel	verus	keep	pass-D	RTDB.Reclaim history-floor read refusal (d2aee7a227)	design	active
+rust/crates/reclaim/src/kernel_step.rs	reclaim_kernel_step	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D kernel step (b3217c23bf)	design	active
 rust/crates/replication/src/admission_step.rs	replica_admission	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 rust/crates/replication/src/catalog_cut.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/replication/src/catalog_cut.rs	certified_checkpoint	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
@@ -1596,6 +1597,14 @@ verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	-	verus	retire	r-
 verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	-	verus	retire	r-w3-reclaim	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
 verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
+verification/verus/reclaim_kernel_step/area.json	-	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D kernel step (b3217c23bf)	design	active
+verification/verus/reclaim_kernel_step/area.json	reclaim_kernel_step	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D kernel step (b3217c23bf)	design	active
+verification/verus/reclaim_kernel_step/laws.rs	-	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D kernel step (b3217c23bf)	design	active
+verification/verus/reclaim_kernel_step/laws.rs	reclaim_kernel_step	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D kernel step (b3217c23bf)	design	active
+verification/verus/reclaim_kernel_step/link_projection.rs	-	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D kernel step (b3217c23bf)	design	active
+verification/verus/reclaim_kernel_step/link_projection.rs	reclaim_kernel_step	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D kernel step (b3217c23bf)	design	active
+verification/verus/reclaim_kernel_step/proof.rs	-	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D kernel step (b3217c23bf)	design	active
+verification/verus/reclaim_kernel_step/proof.rs	reclaim_kernel_step	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D kernel step (b3217c23bf)	design	active
 verification/verus/recovered_writer_activation/README.md	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/area.json	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired

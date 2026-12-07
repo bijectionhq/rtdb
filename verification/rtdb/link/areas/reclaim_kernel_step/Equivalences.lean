@@ -1,0 +1,143 @@
+import RTDB.Link.Generated
+import RTDB.Reclaim.Kernel
+
+/-!
+Pass D kernel step (`rust/crates/reclaim/src/kernel_step.rs`, b3217c23bf) linked to `RTDB.Reclaim.Kernel`.
+
+`projects_known`, `compacts_through` and `hold_until` are the production contracts of `project_step`,
+`compact_through` and `retention_hold_step`. `removal_code`, `skips_code` and `lost_code` are the coded projections of
+`removal_step`, `skips_coverage_step` and `lost_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
+`disposal_step` is not linked: `verdictWith` decides over the whole `Evidence` (the ending's database, the keeper
+witness, the lineage's parent), which the kernel step receives already judged as `held` and booleans; its Verus
+contract `disposal_of` restates `verdictWith` clause for clause.
+-/
+
+namespace RTDB.Link.reclaim_kernel_step
+
+/-- `project_step` over the range count of the certified frames is `project`. -/
+theorem link_projects_known (after through certifiedPrefix : Nat) (frames : Nat → Bool) :
+    projects_known (after : Int) (through : Int) (certifiedPrefix : Int)
+        (RTDB.Reclaim.Kernel.countIn frames after through : Int) ↔
+      RTDB.Reclaim.Kernel.project ⟨certifiedPrefix, frames⟩ after through = .known := by
+  unfold projects_known RTDB.Reclaim.Kernel.project
+  by_cases hb : after < certifiedPrefix ∨ through < after
+  · rw [if_pos hb]
+    constructor
+    · intro h
+      exfalso
+      omega
+    · intro h
+      cases h
+  · rw [if_neg hb]
+    by_cases he : after = through
+    · rw [if_pos he]
+      constructor
+      · intro _
+        rfl
+      · intro _
+        omega
+    · rw [if_neg he]
+      by_cases hk : RTDB.Reclaim.Kernel.countIn frames after through = through - after
+      · rw [if_pos hk]
+        constructor
+        · intro _
+          rfl
+        · intro _
+          omega
+      · rw [if_neg hk]
+        constructor
+        · intro h
+          exfalso
+          omega
+        · intro h
+          cases h
+
+/-- `compact_through` is `compactThrough`: `saturating_sub(1)` is truncated subtraction. -/
+theorem link_compacts_through (retainedFrom puncturedThrough settledThrough : Nat) (pin : Option Nat) :
+    compacts_through (retainedFrom : Int) (puncturedThrough : Int) (settledThrough : Int)
+        (match pin with
+          | some held => some (held : Int)
+          | none => none) =
+      (RTDB.Reclaim.Kernel.compactThrough retainedFrom puncturedThrough settledThrough pin : Int) := by
+  cases pin <;>
+    simp only [compacts_through, RTDB.Reclaim.Kernel.compactThrough, RTDB.Reclaim.Kernel.compactFloor,
+      Nat.min_def] <;>
+    (repeat' split) <;>
+    omega
+
+/-- `retention_hold_step` on the deadline `retention_hold_active` passes (only a drop's) and the witness's lower bound
+is `retentionHoldActive`. -/
+theorem link_hold_until (ending : RTDB.Reclaim.Kernel.Ending) (tombstonePresent lineageDestroyed : Bool)
+    (witness : Option RTDB.Reclaim.Kernel.Witness) :
+    hold_until (RTDB.Reclaim.Kernel.disposeDue ending.kind) tombstonePresent lineageDestroyed
+        (witness.map RTDB.Reclaim.Kernel.Witness.lower) =
+      RTDB.Reclaim.Kernel.retentionHoldActive ending tombstonePresent lineageDestroyed witness := by
+  obtain ⟨database, endPosition, kind⟩ := ending
+  cases kind with
+  | dropped retainUntil =>
+    cases retainUntil with
+    | none =>
+      simp [hold_until, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive]
+    | some deadline =>
+      cases witness with
+      | none =>
+        cases tombstonePresent <;> cases lineageDestroyed <;>
+          simp [hold_until, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive,
+            RTDB.Reclaim.Kernel.lapsed]
+      | some w =>
+        by_cases hl : deadline ≤ w.lower <;> cases tombstonePresent <;> cases lineageDestroyed <;>
+          simp [hold_until, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive,
+            RTDB.Reclaim.Kernel.lapsed, hl]
+  | lost successor =>
+    simp [hold_until, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive]
+  | unborn =>
+    simp [hold_until, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive]
+  | unsealedFork inheritedCut =>
+    simp [hold_until, RTDB.Reclaim.Kernel.disposeDue, RTDB.Reclaim.Kernel.retentionHoldActive]
+
+/-- The coverage a `coverage_known` flag stands for. -/
+private def coverageOf (known : Bool) : RTDB.Reclaim.Kernel.Coverage :=
+  if known then .known else .unknown
+
+private def removed : Except Unit RTDB.Reclaim.Kernel.Removal → Int × Int
+  | .ok (.keep .unknownCoverage) => (0, 0)
+  | .ok (.keep .unsettledRetirement) => (1, 0)
+  | .ok (.keep (.reachableBy reader)) => (2, (reader : Int))
+  | .ok (.keep .liveClaim) => (3, 0)
+  | .ok .delete => (4, 0)
+  | .error _ => (5, 0)
+
+/-- `removal_step` on complete reachability evidence (the caller's `reach(..)?` aborts on missing evidence first) is
+`decideRemoval`. -/
+theorem link_removal_code (coverageKnown unsettled : Bool) (reached : Option Nat) (unrootedTail liveClaim : Bool) :
+    removal_code coverageKnown unsettled reached unrootedTail liveClaim =
+      removed (RTDB.Reclaim.Kernel.decideRemoval (Missing := Unit) (coverageOf coverageKnown) unsettled
+        (.ok reached) unrootedTail liveClaim) := by
+  cases coverageKnown <;> cases unsettled <;> cases reached <;> cases unrootedTail <;> cases liveClaim <;>
+    simp [removal_code, RTDB.Reclaim.Kernel.decideRemoval, removed, coverageOf]
+
+private def kindCode : RTDB.Reclaim.Kernel.EndingKind → Int
+  | .dropped _ => 0
+  | .lost _ => 1
+  | .unborn => 2
+  | .unsealedFork _ => 3
+
+private def cutOf : RTDB.Reclaim.Kernel.EndingKind → Nat
+  | .unsealedFork inheritedCut => inheritedCut
+  | _ => 0
+
+/-- `skips_coverage_step` is `endingSkipsCoverage`. -/
+theorem link_skips_code (ending : RTDB.Reclaim.Kernel.Ending) :
+    skips_code (kindCode ending.kind) ending.endPosition (cutOf ending.kind) ↔
+      RTDB.Reclaim.Kernel.endingSkipsCoverage ending = true := by
+  obtain ⟨database, endPosition, kind⟩ := ending
+  cases kind <;> simp [skips_code, kindCode, cutOf, RTDB.Reclaim.Kernel.endingSkipsCoverage]
+
+/-- `lost_step` is `Ending.lost`'s successor: a loss without a successor constructs no ending. -/
+theorem link_lost_code (database : RTDB.Reclaim.Kernel.Db) (endPosition : Nat) (successor : Option Nat) :
+    RTDB.Reclaim.Kernel.Ending.lost database endPosition successor =
+      (lost_code successor).map
+        (fun named => (⟨database, endPosition, .lost named⟩ : RTDB.Reclaim.Kernel.Ending)) := by
+  cases successor <;> rfl
+
+end RTDB.Link.reclaim_kernel_step

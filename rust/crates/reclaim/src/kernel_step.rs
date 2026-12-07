@@ -7,9 +7,169 @@
 //! [`crate::removal::claim_collectable`], [`crate::removal::rank_root_objects`]'s own-root withholding,
 //! [`crate::disposal::retention_hold_active`], [`crate::disposal::ending_skips_coverage`],
 //! [`crate::disposal::disposal_verdict`] and [`crate::evidence::CheckedEnding::lost`].
+//!
+//! `verification/verus/reclaim_kernel_step` mounts this file. Its contracts state the decisions of
+//! `RTDB.Reclaim.Kernel` (`project`, `compactThrough`, `retentionHoldActive`, `decideRemoval`, `endingSkipsCoverage`,
+//! `verdictWith`, `Ending.lost`); the spec functions below are ghost-only.
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// `project`: `(after, through]` is Known exactly when it starts at or above the certified prefix, is not reversed,
+/// and either is empty or every generation in it is certified (`covered` counts them).
+pub open spec fn projects_known(after: int, through: int, certified_prefix: int, covered: int) -> bool {
+    certified_prefix <= after && after <= through && (after == through || covered == through - after)
+}
+
+/// `compactThrough`: below the retained floor lowered to the pin, then capped by the punctured and settled
+/// generations.
+pub open spec fn compacts_through(retained_from: int, punctured_through: int, settled_through: int, pin: Option<int>) -> int {
+    let floor = match pin {
+        Some(held) => if held < retained_from { held } else { retained_from },
+        None => retained_from,
+    };
+    let below = if floor <= 0 { 0 } else { floor - 1 };
+    let capped = if punctured_through < below { punctured_through } else { below };
+    if settled_through < capped { settled_through } else { capped }
+}
+
+/// `retentionHoldActive` on a drop's deadline: a tombstone or a destroyed lineage releases it, and otherwise only a
+/// keeper-witnessed lower bound at or past the deadline lapses it.
+pub open spec fn hold_until(
+    drop_deadline: Option<i64>, tombstone_present: bool, lineage_destroyed: bool, witness_lower: Option<i64>,
+) -> Option<i64> {
+    match drop_deadline {
+        None => None,
+        Some(deadline) => if tombstone_present || lineage_destroyed {
+            None
+        } else {
+            match witness_lower {
+                Some(witnessed) => if deadline <= witnessed { None } else { Some(deadline) },
+                None => Some(deadline),
+            }
+        },
+    }
+}
+
+/// Own-root keep reasons are withheld only with both witnesses.
+pub open spec fn withholds_own_roots(final_retirement: bool, checked_ending: bool) -> bool {
+    final_retirement && checked_ending
+}
+
+/// `claim_collectable`: the end releases every claim; otherwise an older writer epoch (a fork child's birth epoch
+/// only once the child has a live root of its own) or a finished erase.
+pub open spec fn claim_released(ended: bool, claimant: ClaimStep, registered_epoch: u64, has_live_roots: bool) -> bool {
+    ended || match claimant {
+        ClaimStep::WriterEpoch(epoch) => epoch < registered_epoch && (epoch != 0 || has_live_roots),
+        ClaimStep::EraseJob { active } => !active,
+        ClaimStep::Held => false,
+    }
+}
+
+/// `decideRemoval` once reachability answered: Unknown is Keep, before anything else.
+pub open spec fn removal_of<R>(
+    coverage_known: bool, unsettled: bool, reached: Option<R>, unrooted_tail: bool, live_claim: bool,
+) -> Removal<R> {
+    if !coverage_known {
+        Removal::KeepUnknownCoverage
+    } else if unsettled {
+        Removal::KeepUnsettledRetirement
+    } else {
+        match reached {
+            Some(found) => Removal::KeepReached(found),
+            None => if live_claim || unrooted_tail { Removal::KeepLiveClaim } else { Removal::Delete },
+        }
+    }
+}
+
+/// `endingSkipsCoverage`: only Unborn and an UnsealedFork ended at its inherited cut.
+pub open spec fn skips_coverage<S>(ending: EndingStep<S>) -> bool {
+    match ending {
+        EndingStep::Unborn => true,
+        EndingStep::UnsealedFork { end_position: ended_at, inherited_cut: cut } => ended_at == cut,
+        EndingStep::Dropped => false,
+        EndingStep::Lost(_) => false,
+    }
+}
+
+/// `absentDrop`: a drop with nothing left to retire or sweep.
+pub open spec fn absent_drop<H, S>(facts: DisposalFacts<H, S>) -> bool {
+    &&& facts.ending is Dropped
+    &&& !facts.tombstone_present
+    &&& facts.predicates_resolved
+    &&& facts.coverage_known
+    &&& !facts.has_fork_staging_writers
+    &&& !facts.has_root_objects
+    &&& !facts.has_final_retirement
+    &&& !facts.has_root_register
+    &&& !facts.remaining_objects
+    &&& facts.progress_swept
+    &&& facts.ledger_swept
+    &&& !facts.lineage_holds
+}
+
+/// `swept`: tombstoned, resolved, covered unless skipped, and every prefix, register, root object, erase record and
+/// lineage hold clear.
+pub open spec fn swept_clear<H, S>(facts: DisposalFacts<H, S>) -> bool {
+    &&& facts.tombstone_present
+    &&& facts.predicates_resolved
+    &&& (facts.coverage_known || skips_coverage(facts.ending))
+    &&& !facts.has_root_objects
+    &&& !facts.has_root_register
+    &&& !facts.remaining_objects
+    &&& !facts.lineage_holds
+    &&& facts.progress_swept
+    &&& facts.ledger_swept
+}
+
+/// `retireStep`: a loss awaits its successor, every ending its predicates, and every ending that does not skip
+/// coverage its certified coverage; then one retire step serves every ending.
+pub open spec fn retire_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
+    if (facts.ending is Lost) && !facts.successor_rooted_or_ended {
+        Disposal::AwaitSuccessor(facts.ending->Lost_0)
+    } else if !facts.predicates_resolved {
+        Disposal::AwaitPredicates
+    } else if !facts.coverage_known && !skips_coverage(facts.ending) {
+        Disposal::AwaitCoverage
+    } else {
+        Disposal::Retire {
+            include_root_objects: facts.ending is Lost,
+            tombstone_names_parent: !((facts.ending is Lost) && facts.lineage_holds),
+        }
+    }
+}
+
+/// `verdictWith` over the hold the caller judged (`held`).
+pub open spec fn disposal_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
+    match facts.held {
+        Some(deadline) => Disposal::AwaitHeld(deadline),
+        None => if absent_drop(facts) {
+            Disposal::Gone
+        } else if !facts.tombstone_present && !facts.has_final_retirement {
+            retire_of(facts)
+        } else if facts.has_fork_staging_writers {
+            Disposal::AwaitForkStaging
+        } else if !facts.tombstone_present && facts.lineage_holds {
+            Disposal::AwaitLineage
+        } else if swept_clear(facts) {
+            Disposal::Gone
+        } else {
+            Disposal::Sweep
+        },
+    }
+}
+
+}
 
 /// Whether the generations `(after, through]` are certified, given the certified prefix and `covered`, the number of
 /// individually certified generations in that range (law 5). Below the prefix, or a reversed range, is uncertified.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == projects_known(after as int, through as int, certified_prefix as int, covered as int),
+))]
 pub fn project_step(after: u64, through: u64, certified_prefix: u64, covered: u64) -> bool {
     if after < certified_prefix || after > through {
         return false;
@@ -22,6 +182,10 @@ pub fn project_step(after: u64, through: u64, certified_prefix: u64, covered: u6
 
 /// The generation cert-compact folds through: below the retained floor, lowered to an active retention hold's pin,
 /// and never past the punctured or settled generations (law 7).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as int == compacts_through(retained_from as int, punctured_through as int, settled_through as int,
+        match pin { Some(held) => Some(held as int), None => None }),
+))]
 pub fn compact_through(retained_from: u64, punctured_through: u64, settled_through: u64, pin: Option<u64>) -> u64 {
     let floor = match pin {
         Some(pin) => if pin < retained_from { pin } else { retained_from },
@@ -34,6 +198,9 @@ pub fn compact_through(retained_from: u64, punctured_through: u64, settled_throu
 
 /// The retention hold still in force: only a drop's (`dropped_until`), released early by its tombstone or a
 /// whole-database destroy, and otherwise only once a keeper-witnessed lower bound reaches the deadline (law 7).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == hold_until(dropped_until, tombstone_present, lineage_destroyed, witness_lower),
+))]
 pub fn retention_hold_step(
     dropped_until: Option<i64>, tombstone_present: bool, lineage_destroyed: bool, witness_lower: Option<i64>,
 ) -> Option<i64> {
@@ -48,11 +215,17 @@ pub fn retention_hold_step(
 }
 
 /// A declared loss constructs an ending only with the successor its end names (law 8).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == successor,
+))]
 pub fn lost_step<S>(successor: Option<S>) -> Option<S> {
     successor
 }
 
 /// Own-root keep reasons are withheld only when the final retirement and a checked ending of this database both hold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == withholds_own_roots(has_final_retirement, ending_names_database),
+))]
 pub fn own_roots_withheld(has_final_retirement: bool, ending_names_database: bool) -> bool {
     has_final_retirement && ending_names_database
 }
@@ -71,6 +244,9 @@ pub enum ClaimStep {
 /// Whether one claim no longer protects its object: the database ended, its writer epoch is older than the
 /// registered one (epoch zero, a fork child's birth, only once the child has a live root of its own), or its erase
 /// left the ledger.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == claim_released(ended, claimant, registered_epoch, has_live_roots),
+))]
 pub fn claim_collectable_step(ended: bool, claimant: ClaimStep, registered_epoch: u64, has_live_roots: bool) -> bool {
     if ended {
         return true;
@@ -96,6 +272,9 @@ pub enum Removal<R> {
 /// Decides one candidate in the kernel's order: uncertified coverage keeps, then a root before the retirement's
 /// position, then a reader, then an unrooted log tail or a live claim; only then is it deleted (laws 1 and 5). The
 /// caller asks for `reached` only once coverage is known and the retirement is settled.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == removal_of(coverage_known, unsettled, reached, unrooted_tail, live_claim),
+))]
 pub fn removal_step<R>(
     coverage_known: bool, unsettled: bool, reached: Option<R>, unrooted_tail: bool, live_claim: bool,
 ) -> Removal<R> {
@@ -124,6 +303,9 @@ pub enum EndingStep<S> {
 }
 
 /// Only an unborn database and an unsealed fork that ended at its inherited cut skip coverage (law 6).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == skips_coverage(*ending),
+))]
 pub fn skips_coverage_step<S>(ending: &EndingStep<S>) -> bool {
     match ending {
         EndingStep::Unborn => true,
@@ -170,6 +352,9 @@ pub enum Disposal<H, S> {
 /// The disposal gate (laws 3, 5, 6, 7): a hold awaits; an already absent drop is gone; before any sweep one retire
 /// step serves every ending, after its successor, its predicates and (unless it skips it) its coverage; then the sweep
 /// runs until every prefix, register, root object, erase record and lineage hold is clear, and only then is it gone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == disposal_of(facts),
+))]
 pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
     if let Some(until) = facts.held {
         return Disposal::AwaitHeld(until);

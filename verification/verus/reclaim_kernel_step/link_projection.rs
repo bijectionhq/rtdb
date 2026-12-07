@@ -1,0 +1,79 @@
+// Projections of `removal_step`, `skips_coverage_step` and `lost_step` onto
+// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost}` for `verification/rtdb/link`
+// (`areas/reclaim_kernel_step`). `projects_known`, `compacts_through` and `hold_until` link directly from the
+// production contracts. A reader and a successor are projected to naturals, an ending to its kind code (0 dropped,
+// 1 lost, 2 unborn, 3 unsealed fork), its end position and its inherited cut.
+use crate::production::{EndingStep, Removal, lost_step, removal_step, skips_coverage_step};
+use vstd::prelude::*;
+
+verus! {
+
+/// `decideRemoval` on complete reachability evidence, coded: 0 unknown coverage, 1 unsettled retirement, 2 reached
+/// by the reader, 3 live claim, 4 delete.
+pub open spec fn removal_code(
+    coverage_known: bool, unsettled: bool, reached: Option<nat>, unrooted_tail: bool, live_claim: bool,
+) -> (int, int) {
+    if !coverage_known { (0, 0) }
+    else if unsettled { (1, 0) }
+    else {
+        match reached {
+            Some(reader) => (2, reader as int),
+            None => if unrooted_tail || live_claim { (3, 0) } else { (4, 0) },
+        }
+    }
+}
+
+/// `endingSkipsCoverage` over the ending's kind code, end position and inherited cut.
+pub open spec fn skips_code(kind: int, end_position: nat, inherited_cut: nat) -> bool {
+    if kind == 2 { true }
+    else if kind == 3 { end_position == inherited_cut }
+    else { false }
+}
+
+/// `Ending.lost`'s successor: a declared loss names the successor it was given, and none without one.
+pub open spec fn lost_code(successor: Option<nat>) -> Option<nat> {
+    successor
+}
+
+pub fn removal_projects_to_the_link(
+    coverage_known: bool, unsettled: bool, present: bool, reader: u64, unrooted_tail: bool, live_claim: bool,
+) {
+    let reached = if present { Some(reader) } else { None };
+    let step = removal_step(coverage_known, unsettled, reached, unrooted_tail, live_claim);
+    let ghost observed = match step {
+        Removal::KeepUnknownCoverage => (0int, 0int),
+        Removal::KeepUnsettledRetirement => (1int, 0int),
+        Removal::KeepReached(found) => (2int, found as int),
+        Removal::KeepLiveClaim => (3int, 0int),
+        Removal::Delete => (4int, 0int),
+    };
+    assert(observed == removal_code(coverage_known, unsettled, if present { Some(reader as nat) } else { None },
+        unrooted_tail, live_claim));
+}
+
+pub fn skips_coverage_projects_to_the_link(kind: u8, end_position: u64, inherited_cut: u64, successor: u64) {
+    let ending = if kind == 0 {
+        EndingStep::Dropped
+    } else if kind == 1 {
+        EndingStep::Lost(successor)
+    } else if kind == 2 {
+        EndingStep::Unborn
+    } else {
+        EndingStep::UnsealedFork { end_position, inherited_cut }
+    };
+    let skips = skips_coverage_step(&ending);
+    let ghost code: int = if kind == 0 { 0 } else if kind == 1 { 1 } else if kind == 2 { 2 } else { 3 };
+    assert(skips == skips_code(code, end_position as nat, inherited_cut as nat));
+}
+
+pub fn lost_projects_to_the_link(present: bool, successor: u64) {
+    let named = if present { Some(successor) } else { None };
+    let ending = lost_step(named);
+    let ghost observed: Option<nat> = match ending {
+        Some(named_successor) => Some(named_successor as nat),
+        None => None,
+    };
+    assert(observed == lost_code(if present { Some(successor as nat) } else { None }));
+}
+
+}

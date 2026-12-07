@@ -1,0 +1,526 @@
+{
+  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); own roots are withheld only with both witnesses; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a loss without a successor constructs no ending and retires only after its successor roots.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws",
+    "--verify-module",
+    "link_projection"
+  ],
+  "required_functions": {
+    "proof::production::project_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::compact_through": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::retention_hold_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::lost_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::own_roots_withheld": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::claim_collectable_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::removal_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::skips_coverage_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::disposal_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::laws::a_deletion_is_covered_settled_unreached_and_unclaimed": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_reader_keeps_the_object": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::own_roots_are_withheld_only_with_both_witnesses": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::one_witness_alone_withholds_nothing": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::gone_only_with_complete_evidence": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::gone_after_a_held_drop_needs_a_witnessed_lower_bound_at_its_deadline": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_gap_projects_unknown": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_range_below_the_certified_prefix_projects_unknown": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_reversed_range_projects_unknown": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_known_projection_is_gapless_at_or_above_the_prefix": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::unknown_coverage_is_kept": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_gapped_range_keeps_its_objects": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::unknown_coverage_never_retires_or_goes": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::only_unborn_and_an_unsealed_fork_at_its_cut_skip_coverage": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_drop_and_a_loss_never_skip_coverage": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::an_unsealed_fork_skips_coverage_only_at_its_inherited_cut": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::retire_and_gone_resolve_predicates_and_cover_every_ending": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_drop_on_uncertified_coverage_awaits_coverage": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::only_a_drop_deadline_holds": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_tombstone_or_a_destroyed_lineage_releases_the_hold": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_hold_without_a_keeper_witness_is_kept": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_witnessed_lower_bound_below_the_deadline_keeps_the_hold": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_hold_lapses_only_on_a_witnessed_lower_bound_at_its_deadline": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_held_database_awaits_its_deadline": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::compaction_stays_below_an_active_pin": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_held_floor_keeps_its_projection_through_compaction": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::nothing_but_coverage_retirement_a_reader_or_a_claim_keeps_an_object": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_fork_birth_claim_holds_until_the_child_has_its_own_root": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_fork_birth_claim_is_released_by_the_child_s_own_root": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::the_end_releases_every_claim_and_only_it_releases_a_held_one": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_loss_without_a_successor_constructs_no_ending": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_loss_names_its_successor": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_loss_awaits_an_unrooted_successor": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_loss_retires_only_after_its_successor_roots_with_its_root_objects": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_lost_database_is_gone_only_once_tombstoned": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::link_projection::removal_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "proof::link_projection::skips_coverage_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "proof::link_projection::lost_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs"
+  },
+  "controls": {
+    "unknown_projected_to_known": {
+      "defect": "A range with an uncertified generation projects to Known (the data-deletion defect fixed in 16e14987a5).",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    covered == through - after\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "project_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_projected_to_known_and_contract": {
+      "defect": "A range with an uncertified generation projects to Known, and the contract says so.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    covered == through - after\n}",
+          "replace": "    true\n}"
+        },
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "(after == through || covered == through - after)",
+          "replace": "(after == through || true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_gap_projects_unknown",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_known_projection_is_gapless_at_or_above_the_prefix",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_gapped_range_keeps_its_objects",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "below_the_prefix_projected_to_known": {
+      "defect": "A range starting below the folded certified prefix, or reversed, projects to Known.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        return false;",
+          "replace": "        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "project_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_coverage_deleted": {
+      "defect": "Removal reads Unknown coverage as Known and deletes.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        return Removal::KeepUnknownCoverage;",
+          "replace": "        return Removal::Delete;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "removal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_coverage_gone": {
+      "defect": "An absent drop is Gone on Unknown coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        && facts.coverage_known\n        && !facts.has_fork_staging_writers",
+          "replace": "        && !facts.has_fork_staging_writers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "disposal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reached_object_deleted": {
+      "defect": "An object a kept root reaches is deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        return Removal::KeepReached(reader);",
+          "replace": "        return Removal::Delete;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "removal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unrooted_tail_deleted": {
+      "defect": "An unrooted log tail no longer keeps its object.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if unrooted_tail || live_claim {",
+          "replace": "    if live_claim {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "removal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_birth_claim_released_without_a_root": {
+      "defect": "A fork child's birth claim is released before the child has a live root of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        ClaimStep::WriterEpoch(0) => has_live_roots && 0 < registered_epoch,",
+          "replace": "        ClaimStep::WriterEpoch(0) => 0 < registered_epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "claim_collectable_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "own_roots_withheld_on_either_witness": {
+      "defect": "Own-root keep reasons are withheld on the final retirement or the checked ending alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    has_final_retirement && ending_names_database\n",
+          "replace": "    has_final_retirement || ending_names_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "own_roots_withheld",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "own_roots_withheld_on_either_witness_and_contract": {
+      "defect": "Own-root keep reasons are withheld on either witness alone, and the contract says so.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    has_final_retirement && ending_names_database\n",
+          "replace": "    has_final_retirement || ending_names_database\n"
+        },
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    final_retirement && checked_ending\n",
+          "replace": "    final_retirement || checked_ending\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "own_roots_are_withheld_only_with_both_witnesses",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "one_witness_alone_withholds_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "hold_lapses_on_local_time": {
+      "defect": "A drop's hold lapses with no keeper witness, as a judgement on the local clock would.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        _ => Some(until),",
+          "replace": "        _ => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "retention_hold_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_lapses_on_local_time_and_contract": {
+      "defect": "A drop's hold lapses with no keeper witness, and the contract says so: Gone with a lapsed hold judged on local time.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        _ => Some(until),",
+          "replace": "        _ => None,"
+        },
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "                None => Some(deadline),",
+          "replace": "                None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_hold_without_a_keeper_witness_is_kept",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_hold_lapses_only_on_a_witnessed_lower_bound_at_its_deadline",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "gone_after_a_held_drop_needs_a_witnessed_lower_bound_at_its_deadline",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "hold_lapses_on_the_upper_bound": {
+      "defect": "A witnessed bound short of the deadline (its upper bound past it) lapses the hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        Some(lower) if lower >= until => None,",
+          "replace": "        Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "retention_hold_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_lapses_on_the_upper_bound_and_contract": {
+      "defect": "A witnessed bound short of the deadline lapses the hold, and the contract says so: Gone with a hold lapsed on the upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        Some(lower) if lower >= until => None,",
+          "replace": "        Some(_) => None,"
+        },
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "                Some(witnessed) => if deadline <= witnessed { None } else { Some(deadline) },",
+          "replace": "                Some(witnessed) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_witnessed_lower_bound_below_the_deadline_keeps_the_hold",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_hold_lapses_only_on_a_witnessed_lower_bound_at_its_deadline",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "gone_after_a_held_drop_needs_a_witnessed_lower_bound_at_its_deadline",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "hold_survives_a_destroyed_lineage": {
+      "defect": "A whole-database destroy no longer releases the hold early.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if tombstone_present || lineage_destroyed {\n        return None;",
+          "replace": "    if tombstone_present {\n        return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "retention_hold_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "compaction_ignores_the_pin": {
+      "defect": "cert-compact folds past an active RH hold's pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        Some(pin) => if pin < retained_from { pin } else { retained_from },",
+          "replace": "        Some(_) => retained_from,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "compact_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "compaction_ignores_the_pin_and_contract": {
+      "defect": "cert-compact folds past an active RH hold's pin, and the contract says so.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        Some(pin) => if pin < retained_from { pin } else { retained_from },",
+          "replace": "        Some(_) => retained_from,"
+        },
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        Some(held) => if held < retained_from { held } else { retained_from },",
+          "replace": "        Some(held) => retained_from,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "compaction_stays_below_an_active_pin",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_held_floor_keeps_its_projection_through_compaction",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "gone_while_held": {
+      "defect": "A held database is Gone before its hold lapses.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        return Disposal::AwaitHeld(until);",
+          "replace": "        return Disposal::Gone;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "disposal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "gone_without_a_sweep": {
+      "defect": "A tombstoned database is Gone before its sweep is complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if !swept {\n        return Disposal::Sweep;\n    }\n    Disposal::Gone",
+          "replace": "    Disposal::Gone"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "disposal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_skips_coverage": {
+      "defect": "A dropped database skips coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        EndingStep::Dropped | EndingStep::Lost(_) => false,",
+          "replace": "        EndingStep::Dropped => true,\n        EndingStep::Lost(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "skips_coverage_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_skips_coverage_and_contract": {
+      "defect": "A dropped database skips coverage, and the contract says so: it retires on uncertified coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        EndingStep::Dropped | EndingStep::Lost(_) => false,",
+          "replace": "        EndingStep::Dropped => true,\n        EndingStep::Lost(_) => false,"
+        },
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        EndingStep::Dropped => false,",
+          "replace": "        EndingStep::Dropped => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "only_unborn_and_an_unsealed_fork_at_its_cut_skip_coverage",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_drop_and_a_loss_never_skip_coverage",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "a_drop_on_uncertified_coverage_awaits_coverage",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
+          "function": "skips_coverage_projects_to_the_link",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "loss_retires_without_its_root_objects": {
+      "defect": "A loss's retirement leaves its root objects out (the old loss-path disposal order).",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "            include_root_objects: is_loss,",
+          "replace": "            include_root_objects: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "disposal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

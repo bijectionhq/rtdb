@@ -207,5 +207,17 @@
     "verification/verus/membership_step/link_projection.rs": {
       "renew_code": "RTDB.Cell.Membership.renew"
     }
+  },
+  "reclaim_kernel_step": {
+    "rust/crates/reclaim/src/kernel_step.rs": {
+      "projects_known": "RTDB.Reclaim.Kernel.project",
+      "compacts_through": "RTDB.Reclaim.Kernel.compactThrough",
+      "hold_until": "RTDB.Reclaim.Kernel.retentionHoldActive"
+    },
+    "verification/verus/reclaim_kernel_step/link_projection.rs": {
+      "removal_code": "RTDB.Reclaim.Kernel.decideRemoval",
+      "skips_code": "RTDB.Reclaim.Kernel.endingSkipsCoverage",
+      "lost_code": "RTDB.Reclaim.Kernel.Ending.lost"
+    }
   }
 }

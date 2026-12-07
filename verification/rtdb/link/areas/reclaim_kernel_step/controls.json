@@ -1,0 +1,58 @@
+[
+  {
+    "name": "unknown_projected_to_known",
+    "theorem": "link_projects_known",
+    "file": "rust/crates/reclaim/src/kernel_step.rs",
+    "find": "(after == through || covered == through - after)",
+    "replace": "(after == through || true)"
+  },
+  {
+    "name": "below_the_prefix_projected_to_known",
+    "theorem": "link_projects_known",
+    "file": "rust/crates/reclaim/src/kernel_step.rs",
+    "find": "    certified_prefix <= after && after <= through && (",
+    "replace": "    after <= through && ("
+  },
+  {
+    "name": "compaction_ignores_the_pin",
+    "theorem": "link_compacts_through",
+    "file": "rust/crates/reclaim/src/kernel_step.rs",
+    "find": "        Some(held) => if held < retained_from { held } else { retained_from },",
+    "replace": "        Some(held) => retained_from,"
+  },
+  {
+    "name": "hold_lapses_without_a_keeper_witness",
+    "theorem": "link_hold_until",
+    "file": "rust/crates/reclaim/src/kernel_step.rs",
+    "find": "                None => Some(deadline),",
+    "replace": "                None => None,"
+  },
+  {
+    "name": "hold_survives_a_destroyed_lineage",
+    "theorem": "link_hold_until",
+    "file": "rust/crates/reclaim/src/kernel_step.rs",
+    "find": "        Some(deadline) => if tombstone_present || lineage_destroyed {",
+    "replace": "        Some(deadline) => if tombstone_present {"
+  },
+  {
+    "name": "unknown_coverage_deleted",
+    "theorem": "link_removal_code",
+    "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "find": "    if !coverage_known { (0, 0) }",
+    "replace": "    if false { (0, 0) }"
+  },
+  {
+    "name": "drop_skips_coverage",
+    "theorem": "link_skips_code",
+    "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "find": "    else { false }",
+    "replace": "    else { kind == 0 }"
+  },
+  {
+    "name": "loss_names_a_successor_it_was_not_given",
+    "theorem": "link_lost_code",
+    "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "find": "pub open spec fn lost_code(successor: Option<nat>) -> Option<nat> {\n    successor\n}",
+    "replace": "pub open spec fn lost_code(successor: Option<nat>) -> Option<nat> {\n    Some(0)\n}"
+  }
+]

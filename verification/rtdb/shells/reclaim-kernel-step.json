@@ -5,7 +5,7 @@
         "rust/crates/reclaim/src/kernel_step.rs"
       ],
       "forbid": {
-        "the kernel step imports no uuid, blob, value or budget type and walks no BTree collection": "^\\s*use\\s+(?!super::\\*;)|\\b(?:Uuid|ObjectKey|Timestamp|DatabaseId|BTreeMap|BTreeSet|rtdb_[a-z_]+|uuid::)|\\.range\\(",
+        "the kernel step imports no uuid, blob, value or budget type and walks no BTree collection": "^\\s*use\\s+(?!super::\\*;|vstd::prelude::\\*;$)|\\b(?:Uuid|ObjectKey|Timestamp|DatabaseId|BTreeMap|BTreeSet|rtdb_[a-z_]+|uuid::)|\\.range\\(",
         "the kernel step takes no closure": "\\|[a-z_][a-z0-9_]*(?:\\s*:[^|\\n]*)?\\|",
         "the kernel step never reads a local clock": "SystemTime|Instant|tokio::time|chrono",
         "the kernel step protects forks only by reachability": "\\b(?:has_live_children|has_forks|has_open_edges|is_fork|fork_protected)\\b"
