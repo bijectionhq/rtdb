@@ -25,7 +25,7 @@ use std::time::Duration;
 use rtdb_store::directory::{Db, Millis, Pool};
 use crate::records::DropRecord;
 use crate::registers::Registers;
-use crate::registers::due::{DueKind, DueMarker, DueShard, DueWork, SegmentSubject, SubjectMember};
+use crate::due_queue::{DueKind, DueMarker, DueShard, DueWork, SegmentSubject, SubjectMember};
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentGenesis, SegmentId, WriteError};
 use rtdb_log::{log_error, write_error};
 use rtdb_value::error::Result;

@@ -10,7 +10,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_store::directory::{Db, Pool};
-use crate::registers::due::DueKind;
+use crate::due_queue::DueKind;
 use crate::records::HistoryPolicy;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use logkeeper_contract::{

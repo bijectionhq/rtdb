@@ -1,6 +1,6 @@
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_store::directory::{Db, Pool};
-use crate::registers::due::{DueKind, DueMarker};
+use crate::due_queue::{DueKind, DueMarker};
 use crate::records::NameRecord;
 use rtdb_log::{deadline::RowDeadlineHead, log_error, restorable_floor::RestorableFloor, scoped_head::RecordedCut, write_error};
 use rtdb_log::log_address;

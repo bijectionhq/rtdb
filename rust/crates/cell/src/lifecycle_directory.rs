@@ -144,7 +144,7 @@ impl CellLifecycle {
 
     pub fn retry_pool(&self) -> &Pool { self.retries.pool() }
 
-    pub(crate) async fn expire_retry(&self, marker: &crate::registers::due::DueMarker) -> Result<()> {
+    pub(crate) async fn expire_retry(&self, marker: &crate::due_queue::DueMarker) -> Result<()> {
         self.retries.expire(marker).await
     }
 

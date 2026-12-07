@@ -5,7 +5,8 @@ use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{RowDeadlineHead, Row
 use rtdb_store::directory::{Cell, Db, Pool, obligations::RowDeadlineTimer};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use crate::registers::{Registers, due::{DueMarker, pacing_millis}};
+use crate::due_queue::{DueMarker, pacing_millis};
+use crate::registers::Registers;
 
 pub(super) async fn arm(registers: &Registers, pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<()> {
     let payload = serde_json::to_string(row).map_err(|error| invalid(error.to_string()))?;
@@ -807,7 +808,7 @@ mod tests {
         // (d) Cell due registers outside the fold contain ONLY the restored armed timers (no stale_above, no old fire_above_id).
         let mut due_ids = Vec::new();
         for marker in registers.timers().row_deadline_markers_of(&pool, db).await.unwrap() {
-            assert_eq!(marker.kind, crate::registers::due::DueKind::RowDeadline);
+            assert_eq!(marker.kind, crate::due_queue::DueKind::RowDeadline);
             let payload = registers.timers().marker_name(&marker).await.unwrap().expect("row deadline payload");
             let row_timer: RowDeadlineTimer = serde_json::from_str(&payload).unwrap();
             due_ids.push((row_timer.role, row_timer.at_micros, row_timer.event_id));

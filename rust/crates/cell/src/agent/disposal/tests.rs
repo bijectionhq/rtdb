@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::*;
 use crate::records::NameRecord;
 use crate::lifecycle_retries::{RetryId, RetryRecord, RetryTimer};
-use crate::registers::due::DueMarker;
+use crate::due_queue::DueMarker;
 
 struct TestDatabases(DomainStorage);
 
@@ -150,14 +150,20 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
             }
+            crate::records::ControlFamily::DueTimeIndex => {
+                assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
+                assert!(!has_family(&after, family, &db_str) && !has_family(&after, family, &retry.marker().id), "disposal left {family:?}");
+            }
+            crate::records::ControlFamily::DueItemState => {
+                assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
+                assert!(!has_family(&after, family, &db_str) && !has_family(&after, family, &retry.marker().id), "disposal left {family:?}");
+            }
             crate::records::ControlFamily::TerminalSealEvidence
             | crate::records::ControlFamily::QuarantineEvidence
             | crate::records::ControlFamily::Member
             | crate::records::ControlFamily::MembershipSnapshot
             | crate::records::ControlFamily::DueReport
-            | crate::records::ControlFamily::DueTimeIndex
             | crate::records::ControlFamily::DueShards
-            | crate::records::ControlFamily::DueItemState
             | crate::records::ControlFamily::RowDeadlinePages
             | crate::records::ControlFamily::SourceWatch
             | crate::records::ControlFamily::Receipt
@@ -167,10 +173,6 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | crate::records::ControlFamily::GrantRoots => {}
         }
     }
-    assert!(before.iter().any(|key| key.starts_with("due/") && key.contains("/queue/") && key.contains(&db_str)));
-    assert!(!after.iter().any(|key| key.starts_with("due/") && key.contains("/queue/") && (key.contains(&db_str) || key.contains(&retry.marker().id))));
-    assert!(before.iter().any(|key| key.starts_with("due/") && key.contains("/by-db/") && key.contains(&db_str)));
-    assert!(!after.iter().any(|key| key.starts_with("due/") && key.contains("/by-db/") && (key.contains(&db_str) || key.contains(&retry.marker().id))));
     for legacy in ["terminal/", "terminal-seal/", "masking-mark/"] {
         assert!(before.iter().any(|key| key.starts_with(legacy) && key.contains(&db_str)), "fixture did not produce {legacy}");
         assert!(!after.iter().any(|key| key.starts_with(legacy) && key.contains(&db_str)), "disposal left {legacy}");
@@ -190,7 +192,8 @@ mod drop_record_tests {
     use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
     use crate::control::RETRY_FOR;
     use crate::records::DropRecord;
-    use crate::registers::{Registers, due::DueKind};
+    use crate::due_queue::DueKind;
+    use crate::registers::Registers;
 
     struct UnreachableClock;
 
@@ -230,7 +233,7 @@ mod drop_record_tests {
         assert_eq!(collect_drop_record(&registers, &pool, db, next, &keeper_time).await.unwrap(),
             Some(next + DISPOSAL_RETRY_MS));
         assert_eq!(drops.dropped(&pool, db).await.unwrap(), Some(record));
-        let retire = crate::registers::due::DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+        let retire = crate::due_queue::DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
         assert!(!registers.timers().armed(&retire).await.unwrap());
 
         world.lock().unwrap().set_time(retain_through + 1);

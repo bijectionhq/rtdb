@@ -1106,7 +1106,7 @@ async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
 }
 
 async fn expire_retry_timers(api: &LifecycleApi, local: &Local, registers: &Registers, now: i64) -> usize {
-    use rtdb_cell::registers::due::DueKind;
+    use rtdb_cell::due_queue::DueKind;
     let pool = api.cell.retry_pool();
     let runner = local.node.lifecycle.due_timers_with_retries(100, Arc::clone(&api.cell));
     let timers = registers.timers();

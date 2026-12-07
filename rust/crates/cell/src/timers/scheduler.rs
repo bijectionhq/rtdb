@@ -18,7 +18,8 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     lifecycle::DueTimers,
     membership::Membership,
-    registers::{due::{DueRepairPage, DueShard, DueWork, REPAIR_PAGE, ShardMap}, ring_position},
+    due_queue::{DueRepairPage, DueShard, DueWork, REPAIR_PAGE, ShardMap},
+    registers::ring_position,
 };
 
 type ShardIndex = BTreeMap<String, Vec<(DueShard, bool, Option<u64>)>>;
@@ -253,7 +254,8 @@ async fn wait_for_deadline(next: Option<Millis>, monotonic: &dyn Monotonic, wall
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::registers::{Registers, due::{DueKind, DueMarker}};
+    use crate::due_queue::{DueKind, DueMarker};
+    use crate::registers::Registers;
     use rtdb_store::directory::{Db, Pool};
     use rtdb_testkit::memory_store::MemoryStore;
 

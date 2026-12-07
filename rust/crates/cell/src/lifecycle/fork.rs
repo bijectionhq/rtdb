@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use rtdb_store::directory::{Db, Millis};
-use crate::registers::due::{DueKind, DueMarker};
+use crate::due_queue::{DueKind, DueMarker};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalRecord};
 use rtdb_value::error::{Anomaly, AnomalyCategory, CUT_RETIRED, CUT_UNSEALABLE, Result};
 use rtdb_history::lineage::ForkFilter;

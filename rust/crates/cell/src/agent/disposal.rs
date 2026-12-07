@@ -6,7 +6,7 @@ use rtdb_store::directory::{Cell, Db, Domain, Millis, Pool, log_ended::LogEnded}
 use {rtdb_effects::WallClock, rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp}};
 use rtdb_writer::domain::DisposalStep;
 
-use crate::{databases::WriterDatabases, registers::{Registers, due::{DueKind, DueMarker}}, seam::{DisposalStorage, Fut}};
+use crate::{databases::WriterDatabases, due_queue::{DueKind, DueMarker}, registers::Registers, seam::{DisposalStorage, Fut}};
 
 pub(super) struct DisposalRunner {
     wall: Arc<dyn WallClock>,
@@ -181,7 +181,7 @@ fn disposal_retry_uses_the_collection_outcome() {
 #[cfg(test)]
 #[tokio::test]
 async fn completed_storage_disposal_retires_timers_and_marks() {
-    use crate::registers::due::DueMarker;
+    use crate::due_queue::DueMarker;
     use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
     use crate::records::{ParkedSeal, QuarantineRecord, QuarantineStatus};
     use rtdb_store::directory::registers::terminal::TerminalRegisters;

@@ -11,11 +11,8 @@
 
 use std::sync::Arc;
 
-use rtdb_store::{ObjectStore, directory::{Db, Registers as SharedRegisters, Tagged}};
-use rtdb_store::directory::registers::{cas_at, component, decode_at, encode_at, read_at};
+use rtdb_store::{ObjectStore, directory::Registers as SharedRegisters};
 use sha2::{Digest, Sha256};
-
-pub mod due;
 
 /// The ring position of any key: the first eight bytes of its SHA-256, as sixteen hex digits. Members sit at the
 /// position of their rank id, a database at the position of its id, a timer prefix at its own.
@@ -28,7 +25,7 @@ pub fn ring_position(key: &str) -> String {
 #[derive(Clone)]
 pub struct Registers {
     shared: SharedRegisters,
-    timer_maps: Arc<due::ShardMaps>,
+    timer_maps: Arc<crate::due_queue::ShardMaps>,
     timer_notices: Arc<crate::due_runner::LocalTimerNotices>,
 }
 
@@ -43,19 +40,9 @@ impl Registers {
         crate::records::ControlRecords::new(Arc::clone(self.shared.objects().store()))
     }
 
-    pub fn timers(&self) -> due::DueRegisters<'_> {
-        due::DueRegisters { store: self.shared.objects(), maps: &self.timer_maps, notices: &self.timer_notices }
+    pub fn timers(&self) -> crate::due_queue::DueRegisters<'_> {
+        crate::due_queue::DueRegisters { store: self.shared.objects(), maps: &self.timer_maps, notices: &self.timer_notices }
     }
 
     pub(crate) fn timer_notices(&self) -> &crate::due_runner::LocalTimerNotices { &self.timer_notices }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rtdb_testkit::memory_store::MemoryStore;
-
-    pub(super) fn registers() -> Registers { Registers::new(Arc::new(MemoryStore::default())) }
-
-    pub(super) fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
 }

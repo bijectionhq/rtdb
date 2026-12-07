@@ -13,7 +13,7 @@ use rtdb_history::lineage::ForkFilter;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};
 use rtdb_store::directory::{Db, Millis};
-use crate::registers::due::DueKind;
+use crate::due_queue::DueKind;
 use crate::records::SurvivingCut;
 use crate::records::WriterAdmission;
 use rtdb_store::directory::registers::terminal::TerminalCut;

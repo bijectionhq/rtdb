@@ -46,7 +46,7 @@ use crate::records::{
 pub(crate) const MIN_TICK: Duration = Duration::from_millis(100);
 
 const FAILURE_BUCKETS: [&str; 2] = ["backoff", "capped"];
-pub const TIMER_FAILURE_SERIES: usize = crate::registers::due::DueKind::ALL.len() * FAILURE_BUCKETS.len();
+pub const TIMER_FAILURE_SERIES: usize = crate::due_queue::DueKind::ALL.len() * FAILURE_BUCKETS.len();
 
 /// Owner-held failure counters for one node's timer runner.
 pub struct TimerFailureCounters {
@@ -60,13 +60,13 @@ impl Default for TimerFailureCounters {
 }
 
 impl TimerFailureCounters {
-    pub(crate) fn record(&self, kind: crate::registers::due::DueKind, attempt: u8) {
-        let bucket = usize::from(attempt >= crate::registers::due::CAPPED_ATTEMPT);
+    pub(crate) fn record(&self, kind: crate::due_queue::DueKind, attempt: u8) {
+        let bucket = usize::from(attempt >= crate::due_queue::CAPPED_ATTEMPT);
         self.totals[kind as usize * FAILURE_BUCKETS.len() + bucket].fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn totals(&self) -> impl Iterator<Item = (&'static str, &'static str, u64)> + '_ {
-        crate::registers::due::DueKind::ALL
+        crate::due_queue::DueKind::ALL
             .into_iter()
             .flat_map(|kind| FAILURE_BUCKETS.into_iter().map(move |phase| (kind, phase)))
             .zip(&self.totals)
@@ -77,7 +77,7 @@ impl TimerFailureCounters {
 /// In-process due-invitation notice hub owned by the node's due runner (no cross-node notice RPC).
 #[derive(Default)]
 pub(crate) struct LocalTimerNotices {
-    subscribers: Mutex<BTreeMap<(Pool, crate::registers::due::DueShard), broadcast::Sender<(crate::registers::due::DueWork, bool)>>>,
+    subscribers: Mutex<BTreeMap<(Pool, crate::due_queue::DueShard), broadcast::Sender<(crate::due_queue::DueWork, bool)>>>,
     topology: Notify,
 }
 
@@ -85,17 +85,17 @@ impl LocalTimerNotices {
     pub(crate) fn topology(&self) -> &Notify { &self.topology }
 
     pub(crate) fn subscribe(
-        &self, pool: &Pool, shard: &crate::registers::due::DueShard,
-    ) -> broadcast::Receiver<(crate::registers::due::DueWork, bool)> {
+        &self, pool: &Pool, shard: &crate::due_queue::DueShard,
+    ) -> broadcast::Receiver<(crate::due_queue::DueWork, bool)> {
         let mut subscribers = self.subscribers.lock();
         subscribers.entry((pool.clone(), shard.clone())).or_insert_with(|| broadcast::channel(256).0).subscribe()
     }
 
-    pub(crate) fn unsubscribe(&self, pool: &Pool, shard: &crate::registers::due::DueShard) {
+    pub(crate) fn unsubscribe(&self, pool: &Pool, shard: &crate::due_queue::DueShard) {
         self.subscribers.lock().remove(&(pool.clone(), shard.clone()));
     }
 
-    pub(crate) fn emit(&self, work: crate::registers::due::DueWork, armed: bool) {
+    pub(crate) fn emit(&self, work: crate::due_queue::DueWork, armed: bool) {
         let subscribers = self.subscribers.lock();
         if let Some(sender) = subscribers.get(&(work.marker.pool.clone(), work.shard().clone())) {
             let _ = sender.send((work, armed));
@@ -982,12 +982,12 @@ mod tests {
 
     #[test]
     fn timer_failure_counters_are_owner_held_and_isolated() {
-        use crate::registers::due::DueKind;
+        use crate::due_queue::DueKind;
 
         let first = TimerFailureCounters::default();
         let second = TimerFailureCounters::default();
         first.record(DueKind::Erasure, 1);
-        first.record(DueKind::Erasure, crate::registers::due::CAPPED_ATTEMPT);
+        first.record(DueKind::Erasure, crate::due_queue::CAPPED_ATTEMPT);
         let first_erasure: Vec<_> = first.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
         let second_erasure: Vec<_> = second.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
         assert_eq!(first_erasure, vec![("erasure", "backoff", 1), ("erasure", "capped", 1)]);

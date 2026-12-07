@@ -75,7 +75,7 @@ pub(crate) struct ControlDisposal {
 }
 
 impl ControlDisposal {
-    pub(crate) async fn retire(&self, marker: &crate::registers::due::DueMarker) -> Result<()> {
+    pub(crate) async fn retire(&self, marker: &crate::due_queue::DueMarker) -> Result<()> {
         let control = Pool::new(rtdb_identity::CONTROL_POOL);
         let rank_key = format!("{}/{}/{}", marker.pool, marker.subject(), marker.at);
         let now = crate::wall_millis(self.wall.as_ref());

@@ -25,7 +25,7 @@ use rtdb_tx::ingest::NoopSourceRuntime;
 use rtdb_store::directory::{Db, Millis, Pool, RegisterObjects};
 use rtdb_cell::registers::Registers;
 use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
-use rtdb_cell::registers::due::DueKind;
+use rtdb_cell::due_queue::DueKind;
 use rtdb_testkit::identity::FakeAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, PoolAddress, Standing, NodeSubject};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};

@@ -13,7 +13,7 @@ use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool};
 use rtdb_cell::registers::Registers;
 use crate::memory_store::MemoryStore;
 use crate::wall_millis;
-use rtdb_cell::registers::due::{DueKind, DueMarker};
+use rtdb_cell::due_queue::{DueKind, DueMarker};
 #[cfg(test)]
 use rtdb_cell::records::{MemberRecord, MemberRole};
 use rtdb_cell::records::SurvivingCut;

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use logkeeper_contract::{Head, HeadVersion, Refusal, SegmentRef};
 use rtdb_store::directory::{Db};
-use crate::registers::due::DueKind;
+use crate::due_queue::DueKind;
 use crate::records::{DropOrigin, DropRecord};
 use rtdb_log::{log_error, write_error};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};

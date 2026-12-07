@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 use super::{CellLifecycle, Outcome};
 use crate::records::{DiscardedBirth, DropOrigin, ForkDiscard, ForkDiscardFence, ForkDisposition, ForkSource, NamedRecord};
-use crate::registers::due::DueKind;
+use crate::due_queue::DueKind;
 
 pub(crate) fn fork_discard_order(cell: &Cell, child: Db, named: &NamedRecord) -> Result<ForkDiscard> {
     let owner = named.provisioned.as_ref().filter(|provisioned| provisioned.is_fork)

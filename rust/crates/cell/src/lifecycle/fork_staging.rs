@@ -5,7 +5,7 @@ use rtdb_store::directory::{Db, registers::{fork_staging::{ForkStagingPhase, Wri
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::registers::due::DueKind;
+use crate::due_queue::DueKind;
 use crate::timers::fresh_nonce;
 
 use super::{CellLifecycle, Outcome};

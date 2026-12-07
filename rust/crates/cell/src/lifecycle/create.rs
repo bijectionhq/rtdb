@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use rtdb_store::directory::Db;
-use crate::registers::due::DueKind;
+use crate::due_queue::DueKind;
 use logkeeper_contract::{Refusal, WriteError};
 use rtdb_log::{log_error, write_error};
 use rtdb_format::census::CensusRegister;

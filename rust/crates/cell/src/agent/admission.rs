@@ -379,7 +379,7 @@ fn fraction_used(used: usize, limit: usize) -> f64 {
 }
 
 /// The hashed storage prefix a database's objects sit under, for pacing.
-pub fn store_prefix(db: Uuid) -> u8 { crate::registers::due::due_prefix(&db.simple().to_string()) }
+pub fn store_prefix(db: Uuid) -> u8 { crate::due_queue::due_prefix(&db.simple().to_string()) }
 
 #[cfg(test)]
 mod tests {

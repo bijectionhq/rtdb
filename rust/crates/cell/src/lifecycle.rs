@@ -23,7 +23,7 @@ use crate::records::{HistoryPolicy, NameRecord};
 use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Tagged};
 use crate::registers::Registers;
 use rtdb_store::PutOutcome;
-use crate::registers::due::{DueKind, DueMarker};
+use crate::due_queue::{DueKind, DueMarker};
 use crate::records::{ParkedSeal, SurvivingCut};
 use crate::records::{ScopeRef, SuspensionRecord, WriterAdmission};
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};

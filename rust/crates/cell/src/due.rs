@@ -14,7 +14,7 @@ pub use rtdb_writer::due::{
 };
 
 use rtdb_store::directory::Millis;
-use crate::registers::due::DueKind;
+use crate::due_queue::DueKind;
 
 /// The cadence of the sampled erasure-verification sweep.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
