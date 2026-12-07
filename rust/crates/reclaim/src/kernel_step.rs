@@ -387,7 +387,7 @@ pub fn reach_step(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &
             }
             None => return None,
         }
-    }
+    };
 }
 
 /// The highest generation a declared loss must have certified: its durable point, which its checked loss evidence
