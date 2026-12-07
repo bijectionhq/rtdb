@@ -1,7 +1,6 @@
 //! The writer's side of the erase ledger (`rtdb_fold_persisted::ledger::erase_ledger`): the entry each erase owes is written before the
 //! erase is acknowledged, and a writer that stopped between the two writes it on its next pass.
 
-use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LedgerMark;

@@ -10,7 +10,6 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
     live::StagedWrite,
-    meta::FoldMetaView,
     persisted::{ReadKey, ReadSet},
 };
 use rtdb_keys::claims::ClaimVerifier;

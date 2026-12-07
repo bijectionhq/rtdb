@@ -1,4 +1,4 @@
-use rtdb_fold_persisted::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMeta;
 use std::sync::Arc;
 
 use super::read_capture::CapturedHead;
@@ -28,7 +28,7 @@ impl DatabaseHandle {
     }
 }
 
-fn require_plain_follower(meta: &impl FoldMetaView) -> Result<()> {
+fn require_plain_follower(meta: &FoldMeta) -> Result<()> {
     if meta.has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
     }

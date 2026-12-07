@@ -2721,7 +2721,6 @@ mod tests {
     #[tokio::test]
     async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
         use bytes::Bytes;
-        use rtdb_fold_persisted::meta::FoldMetaView as _;
         use rtdb_tx::adapter_request::{self as adapter, Value as AdapterValue};
         use crate::feeds::{AdapterRange, AdapterReadEvidence};
 

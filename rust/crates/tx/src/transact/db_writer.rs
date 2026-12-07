@@ -12,7 +12,7 @@ use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 pub(crate) use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
-use rtdb_fold_persisted::meta::{FoldMetaView, CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
+use rtdb_fold_persisted::meta::{CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
 pub use rtdb_fold_persisted::head::HeadState;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::live::TransactionBuffer;

@@ -8,7 +8,7 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaView};
+use rtdb_fold_persisted::meta::{FoldMeta};
 use rtdb_source_state::{
     ApplyStatus, Cursor, FrontierFixed, HaltedReason, Lane, MapperSpec, Mark, Position,
     RefusalCode, SourceBinding, SourceKindId, SourcePhase, UpstreamId,

@@ -1,4 +1,3 @@
-use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};

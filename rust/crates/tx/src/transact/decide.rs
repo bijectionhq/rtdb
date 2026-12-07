@@ -1,6 +1,5 @@
 //! One decision: the checks, guards and operations of a request, judged at a [`View`].
 
-use rtdb_fold_persisted::meta::FoldMetaView;
 use super::candidate::Candidate;
 use rtdb_format::event::StoredEvent;
 

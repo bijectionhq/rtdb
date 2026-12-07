@@ -3,7 +3,6 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
-use rtdb_fold_persisted::meta::FoldMetaView;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
 use rtdb_log::no_writer;

@@ -4,7 +4,7 @@ use rtdb_budget::{credit::Credit, memory::MemoryBudget};
 use rtdb_fold_persisted::{
     census::{self, CensusFold, FilteredBirthCensus},
     live::LiveTable,
-    meta::{FoldMeta, FoldMetaView},
+    meta::{FoldMeta},
 };
 use rtdb_format::event::written_basis;
 use rtdb_keys::lineage::LineageKeys;

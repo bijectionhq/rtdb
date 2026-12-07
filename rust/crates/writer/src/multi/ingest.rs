@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_core::erasure::ErasePredicate;
 use rtdb_fold_persisted::{
     ledger::erase_ledger::{self, PredicateResolver},
-    meta::{EraseRef, FoldMetaView, Reinstated, SourcePhase, source_rebound},
+    meta::{EraseRef, Reinstated, SourcePhase, source_rebound},
 };
 use rtdb_log::no_writer;
 use rtdb_source_state::{

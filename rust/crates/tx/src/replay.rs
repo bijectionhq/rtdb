@@ -7,7 +7,7 @@ use futures::StreamExt;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::meta::{FoldMetaView, FoldMeta, FoldMetaEffect, KeptFork, Restore};
+use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect, KeptFork, Restore};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;

@@ -1,7 +1,7 @@
 //! The tallies a candidate's row writes move: the counts of grouped constraints, kept as a row that the candidate
 //! reads by point lookup and rewrites once per record.
 
-use rtdb_fold_persisted::meta::{FoldMetaView, BranchTable, CountedGroup, GroupCount, GroupedCount, keeps_group_counts};
+use rtdb_fold_persisted::meta::{BranchTable, CountedGroup, GroupCount, GroupedCount, keeps_group_counts};
 use rtdb_fold_persisted::meta::group_counts_table;
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, time::Interval, timestamp::Timestamp, value::Value};
 

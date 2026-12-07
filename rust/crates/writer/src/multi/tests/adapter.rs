@@ -1,4 +1,3 @@
-use rtdb_fold_persisted::meta::FoldMetaView;
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::placed_roots::recovery::Won;

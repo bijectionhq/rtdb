@@ -1,6 +1,5 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
-use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
 use rtdb_store::ObjectRead;
 use std::sync::MutexGuard;

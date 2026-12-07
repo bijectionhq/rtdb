@@ -1,6 +1,5 @@
 //! The erase job: successors and punctures across the issuer and its descendants, with no database woken.
 
-use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;

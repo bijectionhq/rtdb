@@ -16,7 +16,7 @@ unchanged by the fold. A positional metadata lookup at the head reads every fold
 Production correspondence (`shells/global-stamp.json`):
 - `rust/crates/fold-persisted/src/meta/fold_meta.rs`: `FoldMeta::{apply, apply_global, lookup_basis, table}`
   (`apply`, `applyGlobal`, `lookupBasis`, `visible`).
-- `rust/crates/fold-persisted/src/meta/fold_meta/view.rs` (`definition`, `tables`, `custody_placements`),
+- `rust/crates/fold-persisted/src/meta/fold_meta.rs` (`definition`, `tables`),
   `custody.rs` (`custody_inventory`) and `fold-persisted/src/read.rs`: every positional lookup goes through
   `lookup_basis`.
 - The fold paths that stamp home's record at its version and the time it took: `tx/src/transact/state.rs` and

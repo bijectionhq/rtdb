@@ -1,7 +1,6 @@
 //! An external source ingested by the database's writer: each batch's rows, quarantine records,
 //! optional `FrontierFixed`, and cursor commit atomically in one record via `Request::Source`.
 
-use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_source_state::{
     Cursor, Evidence, EvidenceDetail, Frontier, FrontierFixed, HaltedReason, Lane, LaneCursor,
     Mark, PgSite, Position, RefusalCode, SourceKindId,

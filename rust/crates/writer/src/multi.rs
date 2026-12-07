@@ -8,7 +8,7 @@ use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect};
+use rtdb_fold_persisted::meta::{FoldMetaEffect};
 use logkeeper_contract::Lsn;
 use rtdb_unit_store::ObjectStore;
 use rtdb_tx::transact::{

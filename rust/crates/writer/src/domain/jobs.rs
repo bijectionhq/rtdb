@@ -10,7 +10,6 @@
 //! Each job's output is a publication of its own, sealed under a new keyring of the root's fork family; the worker
 //! records the output's object names in that keyring before it hands the `Publish` to the writer.
 
-use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::{Arc, Mutex};
 
 use rtdb_format::PublishRecord;

@@ -13,7 +13,7 @@ use bytes::Bytes;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{
     live::StagedWrite,
-    meta::{FoldMeta, FoldMetaEffect, FoldMetaView},
+    meta::{FoldMeta, FoldMetaEffect},
     persisted::{ReadKey, ReadSet},
 };
 use rtdb_keys::claims::ClaimVerifier;

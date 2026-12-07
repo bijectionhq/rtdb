@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use rtdb_fold_persisted::meta::{FoldMetaView as _, RestoreCoverage};
+use rtdb_fold_persisted::meta::{RestoreCoverage};
 use rtdb_fold_persisted::row_deadlines::{FiredPosition, FiredRow, RowAddress, RowDeadlineIndex};
 use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots, row::{Armed, FiredPending}}, scoped_head::HeadObservation};
 use rtdb_store::directory::registers::suspension::WriterAdmission;

@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/view.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
         "positional definition and table lookups go through lookup_basis": "self\\.definitions\\.definition\\(table,\\s*self\\.lookup_basis\\(basis\\)\\)[\\s\\S]*?self\\.definitions\\.tables\\(self\\.lookup_basis\\(basis\\)\\)"

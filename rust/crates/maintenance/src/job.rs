@@ -1,4 +1,3 @@
-use rtdb_fold_persisted::meta::FoldMetaView;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_columnar::object_keys::TrieKey;

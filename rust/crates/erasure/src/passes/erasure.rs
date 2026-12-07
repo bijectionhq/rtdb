@@ -15,7 +15,6 @@ pub(crate) mod patch;
 pub(crate) mod plan;
 mod swap;
 
-use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_store::ObjectStore as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 

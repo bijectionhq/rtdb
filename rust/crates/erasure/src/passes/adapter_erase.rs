@@ -32,7 +32,6 @@
 //! only the rows this database holds.
 
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::meta::FoldMetaView;
 use std::collections::BTreeSet;
 
 use rtdb_format::event::StoredOperation;

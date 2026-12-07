@@ -6,9 +6,9 @@ type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
-    rtdb_budget::kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId},
+    rtdb_budget::kernel::{Cut as KernelCut, EraseBy, ForkEdge as KernelEdge, DatabaseId, LineageId},
 };
-use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, Frontier, FrontierFixed, HaltedReason, MapperSpec, RefusalPolicy, SourceKindId, SourceRegister, UpstreamId}};
+use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, Frontier, FrontierFixed, HaltedReason, MapperSpec, PendingRelease, Position, RefusalPolicy, SourceKindId, SourceRegister, UpstreamId}};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::{ForkPins, PinnedRoot};
 
@@ -26,8 +26,6 @@ mod schema;
 mod scoped_hold;
 mod shard_placement;
 mod source;
-mod view;
-pub use view::FoldMetaView;
 pub use addresses::Addresses;
 pub(crate) use erasure::Erasure;
 pub use fork_child::fork_depth_overflow;
@@ -49,9 +47,9 @@ pub use source::{
     EraseRef, Reinstated, SourcePhase, rebound as source_rebound,
 };
 pub use scoped_hold::scoped_publication_version;
-use crate::scoped_hold::ScopedHoldCommand;
+use crate::scoped_hold::{ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
-use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold};
+use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow};
 use scoped_hold::HeldScope;
 use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
 
@@ -901,6 +899,114 @@ impl FoldMeta {
     pub fn declares_accelerators(&self, table: &TableRef) -> bool {
         self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.ranked_indexes.is_empty())
     }
+
+    pub fn ancestors(&self) -> &[Ancestor] { self.lineage.ancestors() }
+
+    pub fn birth_edge(&self) -> Option<KernelEdge> { self.lineage.birth_edge() }
+
+    pub fn check_feed_resume(&self, after: u64) -> Result<()> { self.lineage.check_feed_resume(after) }
+
+    pub fn fork_edge(&self) -> Option<KernelEdge> { self.lineage.edge() }
+
+    pub fn feed_bound(&self, after: u64, upper: u64) -> Result<crate::read::FeedBound> {
+        self.lineage.feed_bound(after, upper)
+    }
+
+    pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore { self.lineage.feed_restore(after, upper) }
+
+    pub fn fork_caps(&self) -> &[ForkCap] { self.lineage.fork_caps() }
+
+    pub fn fork_depth(&self) -> u32 { self.lineage.fork_depth() }
+
+    pub fn lineage_id(&self) -> LineageId { self.lineage.id() }
+
+    pub fn inherited_cap(&self, capped_at: Version) -> Option<Timestamp> { self.lineage.inherited_cap(capped_at) }
+
+    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.lineage.kept_name(child) }
+
+    pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.lineage.restore_coverage(floor) }
+
+    pub fn restores(&self) -> &[Restore] { self.lineage.restores() }
+
+    pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.lineage.succeeds_loss() }
+
+    pub fn changed_catalog(&self) -> Option<Basis> { self.definitions.changed_catalog() }
+
+    pub fn defined_at(&self, table: &TableRef) -> Option<Basis> { self.definitions.defined_at(table) }
+
+    pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
+        self.definitions.definition(table, self.lookup_basis(basis))
+    }
+
+    pub fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> {
+        self.definitions.definition_at(table, time)
+    }
+
+    pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {
+        self.definitions.group_count_epoch(table, constraint)
+    }
+
+    pub fn has_visibility_history(&self) -> bool { self.definitions.has_visibility_history() }
+
+    pub fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
+        self.definitions.tables(self.lookup_basis(basis))
+    }
+
+    pub fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
+        self.definitions.tables_at(time)
+    }
+
+    pub fn explain_missing_key(&self, erased: bool) -> Result<Absence> {
+        missing_key::explain_missing_key(erased)
+    }
+
+    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
+
+    pub fn fork_pins(&self) -> impl Iterator<Item = ([u8; 16], PinnedRoot)> + '_ { self.lineage.fork_pins.fork_pins() }
+
+    pub fn history_window(&self) -> Duration { self.retention.history_window() }
+
+    pub fn live_scoped_hold_floor(&self, witnessed: Option<Timestamp>) -> Option<Timestamp> {
+        self.retention.live_scoped_hold_floor(witnessed)
+    }
+
+    pub fn oldest_scoped_hold_basis(&self) -> Option<u64> { self.retention.oldest_scoped_hold_basis() }
+
+    pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> { self.retention.oldest_scoped_hold_floor() }
+
+    pub fn readable_window(&self) -> Duration { self.retention.readable_window() }
+
+    pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
+        self.retention.scoped_hold(id, owner)
+    }
+
+    pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> { self.erasure.earliest_erase_by(position) }
+
+    pub fn erase_by(&self, position: u64) -> EraseBy { self.erasure.erase_by(position) }
+
+    pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.erasure.applied_erase_mask(ancestor) }
+
+    pub fn source_cursor(&self) -> Option<&Cursor> { self.source.cursor() }
+
+    pub fn source_frontier(&self) -> Option<&Frontier> { self.source.frontier() }
+
+    pub fn source_phase(&self, position: &Position) -> Result<SourcePhase> { self.source.phase(position) }
+
+    pub fn source_reinstated(&self, table: &TableRef, iid: Iid) -> Option<&BTreeSet<EraseRef>> {
+        self.source.reinstated(table, iid)
+    }
+
+    pub fn source_replay_below(&self, upstream: &UpstreamId) -> Option<&Cursor> {
+        self.source.replay_below(upstream)
+    }
+
+    pub fn source_pending_releases(&self) -> &BTreeMap<u64, PendingRelease> {
+        self.source.pending_releases()
+    }
+
+    pub fn source_final_lease_release(&self) -> Option<PendingRelease> {
+        self.source.final_lease_release()
+    }
 }
 
 /// Maps serialize as a sequence of `(key, value)` pairs.
@@ -1295,10 +1401,10 @@ mod tests {
         assert_eq!(defined.definitions().defined_at(&table), Some(cut(7).basis));
         assert_eq!(defined.definitions().changed_catalog(), Some(cut(7).basis));
         assert!(defined.table(&table).is_some(), "the head sees every global record folded");
-        assert!(FoldMetaView::definition(&defined, &table, cut(2).basis).is_some());
-        assert_eq!(FoldMetaView::tables(&defined, cut(2).basis).count(), 1);
-        assert!(FoldMetaView::definition(&defined, &table, cut(6).basis).is_none(), "a version below home's does not");
-        assert!(FoldMetaView::definition(&defined, &table, cut(7).basis).is_some());
+        assert!(defined.definition(&table, cut(2).basis).is_some());
+        assert_eq!(defined.tables(cut(2).basis).count(), 1);
+        assert!(defined.definition(&table, cut(6).basis).is_none(), "a version below home's does not");
+        assert!(defined.definition(&table, cut(7).basis).is_some());
         Ok(())
     }
 
@@ -1319,7 +1425,7 @@ mod tests {
         let global = at.apply_global(effect, 5, cut(5).system_time)?;
         assert_eq!(bytes(&global), bytes(&applied));
         assert_eq!(global.definitions().tables, applied.definitions().tables);
-        assert_eq!(FoldMetaView::definition(&applied, &table, applied.head().basis),
+        assert_eq!(applied.definition(&table, applied.head().basis),
             applied.definitions().definition(&table, applied.head().basis), "home's lookups read as before");
         Ok(())
     }

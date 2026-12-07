@@ -1,7 +1,6 @@
 //! The `xt` catalog tables a decision writes as ordinary rows, in the same staged write as the
 //! change they describe. Queries read them like any table; nothing synthesises them at a cut.
 
-use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_fold_persisted::snapshot::Snapshot;
 
 use rtdb_fold_persisted::live::TransactionBuffer;

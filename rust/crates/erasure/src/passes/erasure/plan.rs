@@ -1,4 +1,3 @@
-use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_reclaim::collection::{BirthPages, BranchWalk, disposal::Disposal};
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;

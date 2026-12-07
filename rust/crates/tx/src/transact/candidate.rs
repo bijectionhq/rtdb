@@ -3,7 +3,6 @@
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{Effect, FoldMeta, FoldMetaEffect, PlacedWrite, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
-use rtdb_fold_persisted::meta::FoldMetaView;
 use super::*;
 
 mod tally;

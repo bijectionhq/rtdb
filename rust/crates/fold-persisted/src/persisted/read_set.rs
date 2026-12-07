@@ -591,7 +591,7 @@ pub async fn rebuild_census(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     cut: Cut, register: rtdb_format::census::CensusRegister,
 ) -> Result<crate::census::CensusFold> {
-    use crate::{census, meta::FoldMetaView};
+    use crate::{census};
 
     let masks = crate::read::masks(head);
     let head = head.with_lineage_erasures(masks);
@@ -647,7 +647,6 @@ pub async fn rebuild_census(
 pub async fn folded_row_deadlines(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
 ) -> Result<BTreeMap<crate::row_deadlines::RowAddress, BTreeMap<String, rtdb_log::deadline::row::Armed>>> {
-    use crate::meta::FoldMetaView;
     use crate::row_deadlines::{FoldedRowDeadline, ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, row_deadlines_table};
 
     let table = row_deadlines_table();
