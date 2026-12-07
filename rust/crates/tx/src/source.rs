@@ -975,7 +975,7 @@ fn merge_document_fields(left: &Field, right: &Field) -> Result<Option<Field>> {
 
 fn document_relayout_type(field: &Field) -> Result<Option<LogicalType>> {
     fn supported_field(field: &Field) -> bool {
-        crate::values::compatible_document_metadata(field) && match field.data_type() {
+        rtdb_columnar::documents::compatible_document_metadata(field) && match field.data_type() {
             DataType::Struct(fields) => fields.iter().all(|field| supported_field(field)),
             DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
             | DataType::RunEndEncoded(_, field) => supported_field(field),
