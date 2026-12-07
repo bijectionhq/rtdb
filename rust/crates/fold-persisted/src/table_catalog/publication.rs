@@ -22,8 +22,6 @@ pub enum Decision {
     InvalidErasurePosition { erase: Version, applying: Version, catalog: Version },
     ErasedSincePlan(Version),
     TaintedInput { name: ObjectName, erase: Version },
-    /// An output's custody index excludes a group its publication's filter set does not name.
-    UnbackedCustodyExclusion(ObjectName),
     MarkerAboveFloor,
     FloorBeyondCut { floor: Version, at: Version },
     IncompleteBelow(ObjectName),

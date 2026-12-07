@@ -1024,7 +1024,6 @@ async fn carry_ordered_packs(head: &HeadState, record: PublishRecord) -> Result<
         let file = &tries.files()[index];
         takes_l0 |= file.class == rtdb_format::trie::FileClass::L0;
         if (file.class != rtdb_format::trie::FileClass::L0 && (file.level != 1 || file.class != rtdb_format::trie::FileClass::Current))
-            || tries.revoked()[index]
             || head.meta.inherited_cap(tries.capped_at()[index]).is_some()
         {
             return Ok(record);

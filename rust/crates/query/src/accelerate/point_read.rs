@@ -43,7 +43,6 @@ impl PointRead<'_> {
             }
         }
         let Some(mut rows) = resolved else { return Ok(PointOutcome::Declined); };
-        if rows.iter().any(|row| self.verifier.maybe_revoked(row)) { return Ok(PointOutcome::Declined); }
         // Every version older than a visible erased one is erased too, so a visible version at or below its iid's `t_e`
         // leaves the entity absent at this cut, whichever path resolved it.
         rows.retain(|row| !self.verifier.erased(row));

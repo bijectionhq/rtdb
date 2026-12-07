@@ -36,7 +36,7 @@ impl PageStore {
         let page: TablePage = decode(&bytes)?;
         let mut cat = TableCat {
             leaves: OrdMap::new(), flushed: slot.scalars.flushed, last_write: slot.scalars.last_write,
-            last_erase: slot.scalars.last_erase, revocations: slot.revocations.clone(), floor: slot.scalars.floor,
+            last_erase: slot.scalars.last_erase, floor: slot.scalars.floor,
             retired: slot.scalars.retired,
         };
         let mut leaves = OrdMap::new();

@@ -817,23 +817,22 @@ impl Committed {
                 self.install_restore_census(version, restored)?;
             }
             Record::CensusRegister { .. } => self.install_edited_census(version)?,
-            Record::LineageMask { erases, revocations, .. } => self.install_masked_census(version, erases, revocations)?,
+            Record::LineageMask { erases, .. } => self.install_masked_census(version, erases)?,
             _ => {}
         }
         Ok(())
     }
 
-    /// Folds home's transaction `tx`'s metadata effects that address no table (definitions, custody) at home's cut, the
+    /// Folds home's transaction `tx`'s metadata effects that address no table at home's cut, the
     /// global record's `version` and the time it took, and the placement classes it declares, as a shard applies a
     /// global record.
     fn fold_global_effects(&mut self, version: Version, tx: &crate::transact::ResolvedTransact) -> Result<()> {
         let time = tx.receipt().system_time;
-        let commit_ts = tx.commit_ts();
         for effect in tx.effects() {
             if let Effect::Meta(change) = effect
                 && change.addressed_table().is_none()
             {
-                self.transactions.fold_global(change.clone(), version.0, time, commit_ts)?;
+                self.transactions.fold_global(change.clone(), version.0, time)?;
             }
         }
         self.transactions.fold_declared_placements(tx)?;
@@ -1070,10 +1069,10 @@ impl Committed {
         self.transactions.rebase(self.transactions.head().clone().with_edited_census(version.0, census))
     }
 
-    fn install_masked_census(&mut self, version: Version, erases: &[([u8; 16], u64)], revocations: &[([u8; 16], u64)]) -> Result<()> {
+    fn install_masked_census(&mut self, version: Version, erases: &[([u8; 16], u64)]) -> Result<()> {
         let (_, census) = self.prepared_census.take().filter(|(prepared, _)| *prepared == version)
             .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))?;
-        let head = self.transactions.head().clone().with_folded_lineage_mask(erases, revocations, census);
+        let head = self.transactions.head().clone().with_folded_lineage_mask(erases, census);
         self.transactions.rebase(head)
     }
 
@@ -1318,8 +1317,8 @@ impl Committed {
             Record::Beacon => {}
             // It folds nothing: its masking class alone is what it carries.
             Record::Punctured { .. } => {}
-            Record::LineageMask { erases, revocations, .. } => {
-                if !self.rooted(frame_version) { self.install_masked_census(frame_version, erases, revocations)?; }
+            Record::LineageMask { erases, .. } => {
+                if !self.rooted(frame_version) { self.install_masked_census(frame_version, erases)?; }
             }
             Record::HistoryWindow { micros } => {
                 if !self.rooted(frame_version) {

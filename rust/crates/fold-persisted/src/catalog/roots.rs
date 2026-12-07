@@ -307,7 +307,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use crate::pages::PageCache;
     use rtdb_value::coord::TimedCut as Cut;
-    use crate::meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits};
+    use crate::meta::{BranchTable, FoldMetaEffect, FoldMetaLimits};
     use rtdb_testkit::memory_store::MemoryStore;
     use {rtdb_budget::memory::MemoryBudget, rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
 
@@ -361,7 +361,6 @@ mod tests {
         let admission = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
         FoldMeta::new(*PARENT.as_bytes()).admit_schemas(admission, &inventory).unwrap().advance(cut(1, 100)).unwrap()
             .apply(define(1)).unwrap()
-            .apply(FoldMetaEffect::CreateCustodyGroup { group: GROUP }).unwrap()
             .advance(cut(2, 200)).unwrap()
             .apply(define(2)).unwrap()
     }
@@ -375,7 +374,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_fork_child_opens_with_its_parents_definitions_and_custody_at_the_pin() {
+    async fn a_fork_child_opens_with_its_parents_definitions_at_the_pin() {
         let catalogs = catalogs();
         let parent = parent_meta();
         let pin = pinned(&catalogs, &parent).await;
@@ -385,7 +384,6 @@ mod tests {
         assert_eq!(meta.definitions().definition_at(&table(), Timestamp(150)).map(|definition| definition.generation), Some(1),
             "a read before the fork resolves the definition the parent had then");
         assert_eq!(meta.table(&table()).map(|definition| definition.generation), Some(2));
-        assert_eq!(meta.custody().group_at(GROUP, Timestamp(200)), Some(CustodyGroupAt::Live));
         assert_eq!(meta.admitted_schemas(), parent.admitted_schemas());
     }
 

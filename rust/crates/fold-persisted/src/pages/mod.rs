@@ -7,4 +7,4 @@ pub use pages::{AbsorbedSketches, BoundedCatalog, CatalogChanges, CatalogDelta, 
 pub use pages::read::{DEFAULT_SKETCH_FETCHES, PageCache, reachable_index_pages, reachable_pages};
 pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, TableCat, TableRetirement};
 pub use successors::{NoSuccessors, Successors};
-pub use taint::{OwedNotice, Revocation, Taint};
+pub use taint::{OwedNotice, Taint};

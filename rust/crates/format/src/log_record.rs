@@ -119,11 +119,10 @@ pub enum Record {
         issuer: Uuid,
         erase: Version,
     },
-    /// Inherited erasure or custody revocation masks from ancestors that have taken effect on this database's fold
+    /// Inherited erasure masks from ancestors that have taken effect on this database's fold
     /// and logical census, advancing its head version as an ordered erase effect. Masking.
     LineageMask {
         erases: Vec<([u8; 16], u64)>,
-        revocations: Vec<([u8; 16], u64)>,
         census: Vec<PersistedCensus>,
     },
     /// From here on, compaction keeps the versions superseded within the last `micros` of system time in the current

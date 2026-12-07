@@ -17,10 +17,8 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timest
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
-use crate::custody_release::CustodyGroupId;
-
 use super::{
-    Defined, Definitions, FoldMeta, ForkCap, Head, Map, custody::{Custody, CustodyGroup}, lineage::Lineage,
+    Defined, Definitions, FoldMeta, ForkCap, Head, Map, lineage::Lineage,
 };
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
@@ -106,7 +104,6 @@ impl FoldMeta {
             head: Head { cut: head, witnessed_lo },
             lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: mut fork_caps, restores: mut restores, evicted_restore: mut evicted_restore, kept_names: mut kept_names, fork_pins },
             definitions: Definitions { tables: definitions, changed: _ },
-            custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor },
             retention,
             admitted,
             erasure,
@@ -116,7 +113,6 @@ impl FoldMeta {
             census_registers,
             filtered_birth_census,
             limits,
-            read_masks: _,
         } = pinned;
         // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
         let source = source.rewind(head.basis.database_id(), at)?;
@@ -124,9 +120,6 @@ impl FoldMeta {
             let history = history.iter().filter(|defined| defined.set_by(cap)).cloned().collect::<Vec<_>>();
             (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
         }).collect::<Map<_, _>>();
-        let custody = custody.iter()
-            .filter_map(|(group, record)| Some((*group, Arc::new(record.restored_at(position, cap)?))))
-            .collect::<Map<_, _>>();
         restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });
         if restores.len() > MAX_RESTORES {
             let evicted = restores.remove(0);
@@ -143,13 +136,11 @@ impl FoldMeta {
             head: Head { cut: head, witnessed_lo },
             lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names, fork_pins },
             definitions: Definitions { tables: definitions, changed: Some(head.basis) },
-            custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor },
             retention,
             admitted,
             erasure,
             source,
             limits,
-            read_masks: super::ReadMaskMemo::default(),
             shard_placement,
             census,
             census_registers,
@@ -173,7 +164,6 @@ impl FoldMeta {
             let changed = super::Basis::new(self.head.cut.basis.database_id(), at);
             restored.definitions = Definitions { tables: definitions, changed: Some(changed) };
         }
-        restored.custody.groups = custody_restored_at(&self.custody.groups, position, cap);
         let lineage = &mut restored.lineage;
         let child = kept.as_ref().map(|kept| kept.child);
         lineage.restores.push(Restore { position, cap, at, through, root, kept: child, scope_change, previous_marker });
@@ -187,7 +177,6 @@ impl FoldMeta {
         if let Some(KeptFork { child, name }) = kept {
             lineage.kept_names.insert(child, name);
         }
-        restored.read_masks = super::ReadMaskMemo::default();
         restored
     }
 }
@@ -198,13 +187,6 @@ fn definitions_set_by(definitions: &Map<TableRef, Arc<Vec<Defined>>>, cap: Times
         let history = history.iter().filter(|defined| defined.set_by(cap)).cloned().collect::<Vec<_>>();
         (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
     }).collect()
-}
-
-/// Each custody group as a restore to the cut `(position, cap)` leaves it ([`CustodyGroup::restored_at`]).
-fn custody_restored_at(
-    groups: &Map<CustodyGroupId, Arc<CustodyGroup>>, position: u64, cap: Timestamp,
-) -> Map<CustodyGroupId, Arc<CustodyGroup>> {
-    groups.iter().filter_map(|(group, record)| Some((*group, Arc::new(record.restored_at(position, cap)?)))).collect()
 }
 
 impl Lineage {
@@ -499,28 +481,6 @@ mod tests {
         Ok(())
     }
 
-
-    #[test]
-    fn a_revocation_after_the_restores_time_stays_in_force_and_a_group_created_after_it_is_gone() -> Result<()> {
-        use crate::meta::fold_meta::{CustodyGroupAt, FoldMetaEffect};
-        let cut = |position, time| Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) };
-        let (revoked, created_late) = ([5; 16], [6; 16]);
-        let meta = at(1, 100).apply(FoldMetaEffect::CreateCustodyGroup { group: revoked })?
-            .advance(cut(5, 500))?
-            .apply(FoldMetaEffect::RevokeCustodyGroup { group: revoked })?
-            .apply(FoldMetaEffect::CreateCustodyGroup { group: created_late })?
-            .advance(cut(9, 900))?;
-        let restored = meta.restored(restore(300))?;
-        for time in [500, 900, 901, 10_000] {
-            assert!(matches!(restored.custody().group_at(revoked, Timestamp(time)), Some(CustodyGroupAt::Revoked(_))),
-                "the group revoked after the restore's time reads revoked at {time}");
-        }
-        assert_eq!(restored.custody().latest_revocation(), meta.custody().latest_revocation());
-        for time in [300, 500, 10_000] {
-            assert_eq!(restored.custody().group_at(created_late, Timestamp(time)), None);
-        }
-        Ok(())
-    }
 
     #[test]
     fn nested_restores_chain_predecessor_markers_and_refuse_undone_intervals() -> Result<()> {

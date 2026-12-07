@@ -18,8 +18,6 @@ pub(crate) struct Erasure {
     pub(super) closed_through: Option<u64>,
     /// Highest ancestor erase ledger position acknowledged on this database's fold, by ancestor database id.
     pub(super) applied_lineage_erases: Map<[u8; 16], u64>,
-    /// Highest ancestor custody revocation position acknowledged on this database's fold, by ancestor database id.
-    pub(super) applied_lineage_revocations: Map<[u8; 16], u64>,
 }
 
 impl FoldMeta {
@@ -31,16 +29,12 @@ impl FoldMeta {
         Ok(next)
     }
 
-    /// Monotonically records ancestor erase and custody revocation ledger positions that have taken effect on this
+    /// Monotonically records ancestor erase ledger positions that have taken effect on this
     /// fold's head and logical census.
-    pub fn record_lineage_masks(&self, erases: &[([u8; 16], u64)], revocations: &[([u8; 16], u64)]) -> Self {
+    pub fn record_lineage_masks(&self, erases: &[([u8; 16], u64)]) -> Self {
         let mut next = self.clone();
         for &(database, position) in erases {
             next.erasure.applied_lineage_erases = next.erasure.applied_lineage_erases.clone()
-                .update_with(database, position, std::cmp::max);
-        }
-        for &(database, position) in revocations {
-            next.erasure.applied_lineage_revocations = next.erasure.applied_lineage_revocations.clone()
                 .update_with(database, position, std::cmp::max);
         }
         next
@@ -90,10 +84,6 @@ impl Erasure {
 
     pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> {
         self.applied_lineage_erases.get(&ancestor).copied()
-    }
-
-    pub fn applied_revocation_mask(&self, ancestor: [u8; 16]) -> Option<u64> {
-        self.applied_lineage_revocations.get(&ancestor).copied()
     }
 }
 

@@ -84,13 +84,6 @@ impl ScanVerifier<'_> {
             .is_some_and(|masks| masks.erases(row.version.iid, row.version.system_from, row.version.ordinal()))
     }
 
-    /// Whether a revoked custody group may have placed `row`'s version. A revocation hides that version alone, so the
-    /// entity's older version may be the visible one, which only the full scan resolves.
-    pub(super) fn maybe_revoked(&self, row: &crate::ResolvedSearchRow) -> bool {
-        self.partition.lineage_erasures().table(&self.scan.table.name.table)
-            .is_some_and(|masks| masks.revokes_at(row.version.iid, row.version.system_from))
-    }
-
     fn within_pushdowns(&self, iid: Iid) -> bool {
         self.pushdowns.as_ref().is_none_or(|pushdowns| pushdowns.iid_matches(&self.scan.columns, iid, self.canonical_entity_iids))
     }

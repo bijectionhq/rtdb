@@ -6,12 +6,6 @@
       ],
       "require": {
         "Define routes only to definitions": "^ {12}FoldMetaEffect::Define\\s+\\{\\s+table,\\s+definition\\s+\\}\\s+=>\\s+\\{\\s+self\\.definitions\\.define\\(table,\\s+definition,\\s+head,\\s+floor,\\s+self\\.limits\\.definitions_per_table\\)\\?;\\s+\\}$",
-        "CreateCustodyGroup routes only to custody": "^ {12}FoldMetaEffect::CreateCustodyGroup\\s+\\{\\s+group\\s+\\}\\s+=>\\s+self\\.custody\\.create_group\\(group,\\s+head\\)\\?,$",
-        "RevokeCustodyGroup routes only to custody": "^ {12}FoldMetaEffect::RevokeCustodyGroup\\s+\\{\\s+group\\s+\\}\\s+=>\\s+self\\.custody\\.revoke_group\\(group,\\s+head\\)\\?,$",
-        "ReserveCustodyPlacement routes only to custody": "^ {12}FoldMetaEffect::ReserveCustodyPlacement\\s+\\{\\s+group,\\s+reservation\\s+\\}\\s+=>\\s+\\{\\s+self\\.custody\\.reserve\\(group,\\s+reservation\\.address\\(addressed\\(\\)\\?\\)\\?,\\s+head\\.basis\\)\\?;\\s+\\}$",
-        "ActivateCustodyOccurrence routes only to custody": "^ {12}FoldMetaEffect::ActivateCustodyOccurrence\\s+\\{\\s+group,\\s+occurrence\\s+\\}\\s+=>\\s+\\{\\s+self\\.custody\\.activate\\(group,\\s+occurrence\\.address\\(addressed\\(\\)\\?\\)\\?,\\s+None,\\s+head\\)\\?;\\s+\\}$",
-        "ActivateDerivedCustodyOccurrence routes only to custody": "^ {12}FoldMetaEffect::ActivateDerivedCustodyOccurrence\\s+\\{\\s+group,\\s+occurrence,\\s+reservation\\s+\\}\\s+=>\\s+\\{\\s+self\\.custody\\.activate\\(group,\\s+occurrence\\.address\\(addressed\\(\\)\\?\\)\\?,\\s+Some\\(reservation\\),\\s+head\\)\\?;\\s+\\}$",
-        "CustodyRelease routes only to custody": "^ {12}FoldMetaEffect::CustodyRelease\\(release\\)\\s+=>\\s+self\\.custody\\.apply_release\\(release,\\s+head\\)\\?,$",
         "ScopedHold routes only to retention": "^ {12}FoldMetaEffect::ScopedHold\\s+\\{\\s+command,\\s+observed_at,\\s+floor\\s+\\}\\s+=>\\s+self\\.retention\\.apply_scoped\\(command,\\s+observed_at,\\s+floor,\\s+addresses\\)\\?,$",
         "SetHistoryWindow routes only to retention": "^ {12}FoldMetaEffect::SetHistoryWindow\\s+\\{\\s+micros\\s+\\}\\s+=>\\s+self\\.retention\\.set_window\\(micros\\)\\?,$",
         "ForkPinned routes only to lineage pins": "^ {12}FoldMetaEffect::ForkPinned\\s+\\{\\s+child,\\s+pin\\s+\\}\\s+=>\\s+self\\.lineage\\.fork_pins\\.pin_fork\\(child,\\s+pin\\)\\?,$",
@@ -28,7 +22,7 @@
         "a witness folds the maximum lower bound": "fn\\s+witness\\(&mut\\s+self,\\s+lo:\\s+Timestamp\\)\\s+\\{\\s*self\\.witnessed_lo\\s+=\\s+Some\\(self\\.witnessed_lo\\.map_or\\(lo,\\s+\\|folded\\|\\s+folded\\.max\\(lo\\)\\)\\);\\s*\\}",
         "apply returns only the successful checked clone": "pub\\s+fn\\s+apply\\(&self,\\s+effect:\\s+FoldMetaEffect\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.apply_effect\\(effect,\\s+Timestamp::MIN,\\s+None\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
         "apply_above returns only the successful checked clone": "pub\\s+fn\\s+apply_above\\(&self,\\s+effect:\\s+FoldMetaEffect,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+&Addresses<'_>\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.apply_effect\\(effect,\\s+floor,\\s+Some\\(addresses\\)\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
-        "dispatch uses the current cut and returns after the effect": "fn\\s+apply_effect\\(&mut\\s+self,\\s+effect:\\s+FoldMetaEffect,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+Option<&Addresses<'_>>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+addressed\\s+=\\s+\\|\\|\\s+addresses\\.ok_or_else\\(unaddressed\\);\\s*let\\s+head\\s+=\\s+self\\.head\\.cut;\\s*let\\s+own\\s+=\\s+head\\.basis\\.database_id\\(\\);\\s*match\\s+effect\\s+\\{[\\s\\S]*?^ {8}\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
+        "dispatch uses the current cut and returns after the effect": "fn\\s+apply_effect\\(&mut\\s+self,\\s+effect:\\s+FoldMetaEffect,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+Option<&Addresses<'_>>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+head\\s+=\\s+self\\.head\\.cut;\\s*let\\s+own\\s+=\\s+head\\.basis\\.database_id\\(\\);\\s*match\\s+effect\\s+\\{[\\s\\S]*?^ {8}\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {

@@ -6,7 +6,7 @@
       ],
       "require": {
         "the capture admits erase positions through the seen head": "let\\s+Some\\(erase\\)\\s*=\\s*head\\.catalog\\.last_erase\\(table\\)\\.filter\\(\\|erase\\|\\s*erase\\.0\\s*>\\s*cut\\.basis\\.position\\(\\)\\)\\s*else\\s*\\{\\s*continue;\\s*\\};\\s*if\\s+masks\\.hold_erase_at\\(head\\.meta\\.ancestors\\(\\),\\s*erase\\.0\\)\\s*\\{\\s*continue;\\s*\\}",
-        "initial capture masks the snapshot using the admitted erases": "let\\s+masks\\s*=\\s*read_masks\\(snapshot\\.lineage_erasures\\(\\),\\s*&meta,\\s*snapshot\\.shared_table_catalog\\(\\)\\);[\\s\\S]*?let\\s+snapshot\\s*=\\s*snapshot\\.with_lineage_erasures\\(masks\\)\\.with_label_columns\\(label_columns\\);",
+        "initial capture masks the snapshot using the admitted erases": "let\\s+masks\\s*=\\s*Arc::clone\\(snapshot\\.lineage_erasures\\(\\)\\);[\\s\\S]*?let\\s+snapshot\\s*=\\s*snapshot\\.with_lineage_erasures\\(masks\\)\\.with_label_columns\\(label_columns\\);",
         "reopened reads get the same captured erases": "pub\\s+async\\s+fn\\s+open\\(head:\\s*&HeadState,\\s*cut:\\s*Cut,\\s*tables:\\s*&\\[TableRef\\]\\)\\s*->\\s*Result<Read>\\s*\\{\\s*check_erasure_pending\\(head,\\s*cut,\\s*tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?,\\s*None,\\s*cut\\)\\s*\\}"
       }
     },

@@ -7,7 +7,7 @@ pub mod policy;
 pub mod predicate;
 
 pub use ledger_mark::{LedgerMark, PublicationAdmission, admit_publication};
-pub use mask::{EraseMark, ErasedIids, ErasedSubjects, LineageErasures, MissingPage, RevokedVersion};
+pub use mask::{EraseMark, ErasedIids, ErasedSubjects, LineageErasures, MissingPage};
 pub use policy::{
     ERASE_REWRITE_BOUND, ERASED_SINCE_BASIS, EraseBasis, EraseHead, EraseInflight, ErasurePolicy,
     INVALID_ERASE_INFLIGHT, LEGAL_ERASURE_BOUND, VALID_TIME_GRAIN_MICROS, require_within,

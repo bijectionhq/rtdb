@@ -114,16 +114,9 @@ impl DatabaseFiles {
     ) -> Result<()> {
         persisted::visit_full_trie_events(&self.0, memory, cancellation, slug, trie, visit).await
     }
-
-    pub(crate) async fn lookup_custody<T>(
-        &self, head: &HeadState, admission: &mut Admission, first: BTreeSet<ReadKey>,
-        query: impl FnMut(&ReadSet) -> Result<rtdb_tx::transact::Lookup<T>>,
-    ) -> Result<T> {
-        rtdb_tx::transact::read_until(head, &self.0, admission, first, query).await.map(|(found, _)| found)
-    }
 }
 
-/// Entity histories retained for a feed or a custody lookup.
+/// Entity histories retained for a feed.
 pub struct PointHistories(ReadSet);
 
 impl PointHistories {

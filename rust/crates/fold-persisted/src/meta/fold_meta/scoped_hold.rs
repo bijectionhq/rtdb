@@ -7,7 +7,6 @@ use rtdb_value::id::{EntityId, TableRef};
 
 use super::{Addresses, FoldMeta, Visibility, retention::Retention};
 use rtdb_format::event::written_basis;
-use rtdb_format::custody_group;
 
 const MAX_DATABASE_HOLDS: usize = 256;
 const MAX_SCOPE_HOLDS: usize = 32;
@@ -90,11 +89,8 @@ impl FoldMeta {
     }
 
     fn check_scoped_publication(&self, hold: &ScopedHold, publication: Option<&StoredEvent>) -> Result<()> {
-        if self.custody.latest_revocation.is_some_and(|revoked| revoked > hold.basis) {
-            return Err(unavailable());
-        }
         let row = publication.filter(|row| row.iid == hold.publication.iid).ok_or_else(unavailable)?;
-        if written_basis(row) != Some(hold.publication_written) || custody_group(row).is_some() {
+        if written_basis(row) != Some(hold.publication_written) {
             return Err(unavailable());
         }
         Ok(())

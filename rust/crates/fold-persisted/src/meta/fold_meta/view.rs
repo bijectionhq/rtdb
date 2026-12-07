@@ -3,18 +3,16 @@ use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
 use super::{
-    Absence, Addresses, BranchTable, CustodyPlacementEntry, CustodyReservation, EraseRef, FeedRestore,
-    FoldMeta, ForkCap, Restore, RestoreCoverage, SourcePhase,
+    Absence, BranchTable, EraseRef, FeedRestore, FoldMeta, ForkCap, Restore, RestoreCoverage, SourcePhase,
 };
 use {
-    rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
+    rtdb_value::{id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     crate::read::FeedBound,
     rtdb_budget::kernel::{ForkEdge, LineageId, EraseBy},
     rtdb_fold_core::ancestry::Ancestor,
     crate::scoped_hold::ScopedHold,
     rtdb_source_state::{Cursor, Frontier, PendingRelease, Position, UpstreamId},
 };
-use crate::custody_release::{CustodyCarrierAuthority, CustodyGroupId, CustodyReleaseRegistration, CustodyResponsePart};
 
 /// Read operations over the metadata of one folded cut.
 pub trait FoldMetaView {
@@ -46,24 +44,7 @@ pub trait FoldMetaView {
     fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)>;
     fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)>;
 
-    fn check_custody_reservation(&self, group: CustodyGroupId, reservation: &CustodyReservation) -> Result<bool>;
-    fn explain_missing_key(&self, erased: bool, group: Option<CustodyGroupId>) -> Result<Absence>;
-    fn custody_group_live(&self, group: CustodyGroupId) -> Result<bool>;
-    fn has_custody_address(&self, table: &TableRef, id: &EntityId, addresses: &Addresses<'_>) -> bool;
-    fn has_custody_groups(&self) -> bool;
-    fn has_custody_relation(&self, table: &TableRef, addresses: &Addresses<'_>) -> bool;
-    fn latest_custody_revocation(&self) -> Option<Basis>;
-    fn custody_origin(&self, group: CustodyGroupId) -> Option<[u8; 16]>;
-    fn custody_origins(&self) -> impl Iterator<Item = (CustodyGroupId, [u8; 16])> + '_;
-    fn custody_placements(&self, at: Basis) -> impl Iterator<Item = CustodyPlacementEntry<'_>> + '_;
-    fn promoted_custody_registrations(
-        &self, authority: CustodyCarrierAuthority, part: CustodyResponsePart,
-        contributors: &BTreeSet<(CustodyGroupId, [u8; 32])>,
-    ) -> Result<Vec<CustodyReleaseRegistration>>;
-    fn custody_releases_drained(&self, group: CustodyGroupId) -> bool;
-    fn custody_revocation(&self, group: CustodyGroupId) -> Option<Basis>;
-    fn custody_revocations(&self) -> impl Iterator<Item = (CustodyGroupId, Basis)> + '_;
-    fn revoked_custody_positions(&self) -> impl Iterator<Item = (CustodyGroupId, Version)> + '_;
+    fn explain_missing_key(&self, erased: bool) -> Result<Absence>;
 
     fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot>;
     fn fork_pins(&self) -> impl Iterator<Item = ([u8; 16], PinnedRoot)> + '_;
@@ -77,7 +58,6 @@ pub trait FoldMetaView {
     fn earliest_erase_by(&self, position: u64) -> Option<Timestamp>;
     fn erase_by(&self, position: u64) -> EraseBy;
     fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64>;
-    fn applied_revocation_mask(&self, ancestor: [u8; 16]) -> Option<u64>;
 
     fn source_cursor(&self) -> Option<&Cursor>;
     fn source_frontier(&self) -> Option<&Frontier>;
@@ -151,51 +131,8 @@ impl FoldMetaView for FoldMeta {
         self.definitions.tables_at(time)
     }
 
-    fn check_custody_reservation(&self, group: CustodyGroupId, reservation: &CustodyReservation) -> Result<bool> {
-        self.custody.check_reservation(group, reservation)
-    }
-
-    fn explain_missing_key(&self, erased: bool, group: Option<CustodyGroupId>) -> Result<Absence> {
-        self.custody.explain_missing_key(erased, group)
-    }
-
-    fn custody_group_live(&self, group: CustodyGroupId) -> Result<bool> { self.custody.group_live(group) }
-
-    fn has_custody_address(&self, table: &TableRef, id: &EntityId, addresses: &Addresses<'_>) -> bool {
-        self.custody.has_address(table, id, addresses)
-    }
-
-    fn has_custody_groups(&self) -> bool { self.custody.has_groups() }
-
-    fn has_custody_relation(&self, table: &TableRef, addresses: &Addresses<'_>) -> bool {
-        self.custody.has_relation(table, addresses)
-    }
-
-    fn latest_custody_revocation(&self) -> Option<Basis> { self.custody.latest_revocation() }
-
-    fn custody_origin(&self, group: CustodyGroupId) -> Option<[u8; 16]> { self.custody.origin(group) }
-
-    fn custody_origins(&self) -> impl Iterator<Item = (CustodyGroupId, [u8; 16])> + '_ { self.custody.origins() }
-
-    fn custody_placements(&self, at: Basis) -> impl Iterator<Item = CustodyPlacementEntry<'_>> + '_ {
-        self.custody.placements(self.lookup_basis(at))
-    }
-
-    fn promoted_custody_registrations(
-        &self, authority: CustodyCarrierAuthority, part: CustodyResponsePart,
-        contributors: &BTreeSet<(CustodyGroupId, [u8; 32])>,
-    ) -> Result<Vec<CustodyReleaseRegistration>> {
-        self.custody.promoted_registrations(authority, part, contributors)
-    }
-
-    fn custody_releases_drained(&self, group: CustodyGroupId) -> bool { self.custody.releases_drained(group) }
-
-    fn custody_revocation(&self, group: CustodyGroupId) -> Option<Basis> { self.custody.revocation(group) }
-
-    fn custody_revocations(&self) -> impl Iterator<Item = (CustodyGroupId, Basis)> + '_ { self.custody.revocations() }
-
-    fn revoked_custody_positions(&self) -> impl Iterator<Item = (CustodyGroupId, Version)> + '_ {
-        self.custody.revoked_positions()
+    fn explain_missing_key(&self, erased: bool) -> Result<Absence> {
+        super::missing_key::explain_missing_key(erased)
     }
 
     fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
@@ -221,10 +158,6 @@ impl FoldMetaView for FoldMeta {
     fn erase_by(&self, position: u64) -> EraseBy { self.erasure.erase_by(position) }
 
     fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.erasure.applied_erase_mask(ancestor) }
-
-    fn applied_revocation_mask(&self, ancestor: [u8; 16]) -> Option<u64> {
-        self.erasure.applied_revocation_mask(ancestor)
-    }
 
     fn source_cursor(&self) -> Option<&Cursor> { self.source.cursor() }
 

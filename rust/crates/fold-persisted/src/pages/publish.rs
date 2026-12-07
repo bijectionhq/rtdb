@@ -9,8 +9,7 @@ use crate::table_catalog::Decision;
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 
-use rtdb_fold_core::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, exclusion_backed_by_plan, input_available, output_excludes_revoked_group, revocation_carried, revocation_witness_covers_input};
-use super::Revocation;
+use rtdb_fold_core::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
 
 /// When a file was admitted, the lowest position of the rows it may hold, the database id whose catalog admitted it,
 /// and, once an applied publication consumed it, when it stopped being live.
@@ -22,21 +21,12 @@ pub struct Life {
     pub first: Version,
     /// A catalog that reads a file another database id admitted has inherited it.
     pub producer: DatabaseId,
-    /// For a file whose publication carried an input's revocation taint: that input's revocation position, which a
-    /// revocation judges the file by in place of its admission.
-    pub(super) carried: Option<Version>,
 }
 
 impl Life {
     /// The position the file was admitted at in `own`'s log. An inherited file's admission is a position in an
     /// ancestor's log, which can lie above where `own`'s began, though the file was live from its start.
     pub fn admitted_in(&self, own: DatabaseId) -> Version { if self.producer == own { self.admitted } else { Version(0) } }
-
-    /// The position a custody revocation judges the file by in `own`'s log: its admission, or the position of the
-    /// input whose revocation taint its publication carried.
-    pub fn revocation_admitted_in(&self, own: DatabaseId) -> Version {
-        if self.producer == own { self.carried.unwrap_or(self.admitted) } else { Version(0) }
-    }
 }
 
 /// A live file: the descriptor it was published with, and the catalog's view of it, projected from that descriptor.
@@ -71,7 +61,7 @@ impl Leaf {
     pub fn is_empty(&self) -> bool { self.live.is_empty() && self.life.is_empty() }
 }
 
-/// `TableCat := { live, life, flushed, last_write, last_erase, revocations, floor, retired }`, with `live` and `life`
+/// `TableCat := { live, life, flushed, last_write, last_erase, floor, retired }`, with `live` and `life`
 /// partitioned into leaves by IID partition prefix.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCat {
@@ -79,8 +69,6 @@ pub struct TableCat {
     pub flushed: Version,
     pub last_write: Version,
     pub last_erase: Option<Version>,
-    /// The custody revocations that still taint a live file, oldest first.
-    pub revocations: Vec<Revocation>,
     pub floor: Version,
     pub retired: Option<TableRetirement>,
 }
@@ -98,8 +86,6 @@ pub enum CatalogEvent {
     BatchTouch { tables: Vec<TableRef>, at: Version },
     /// Steps a table's `last_erase`; only [`super::Taint`]'s constructors build one.
     Erase(super::Taint),
-    /// Taints, in every table, the files a custody revocation reaches; only [`Revocation::of`] builds one.
-    Revoke(Revocation),
     /// Advances the ordered cursor without changing any table.
     Advance,
     /// Drops the column sketches of the tables a `SketchesDropped` names by oid.
@@ -117,7 +103,7 @@ impl CatalogEvent {
             Self::BatchTouch { tables, .. } => tables.iter().collect(),
             Self::Erase(taint) => vec![taint.table()],
             Self::TableFloor { table, .. } => vec![table],
-            Self::Removed(_) | Self::Advance | Self::Floor(_) | Self::DropSketches(_) | Self::Revoke(_) => Vec::new(),
+            Self::Removed(_) | Self::Advance | Self::Floor(_) | Self::DropSketches(_) => Vec::new(),
         }
     }
 }
@@ -139,24 +125,6 @@ impl TableCat {
     /// Files consumed by a publication but not yet `Removed`: the second term of CB-4's bound.
     pub fn retiring(&self) -> usize { self.life().filter(|(_, life)| life.removed.is_some()).count() }
 
-    /// The revocation that taints live file `name` in the catalog of `own`, the oldest where several do.
-    pub fn revoked_by(&self, name: &ObjectName, own: DatabaseId) -> Option<&Revocation> {
-        let (live, life) = (self.live_entry(name)?, self.life_of(name)?);
-        self.revocations.iter().find(|revocation| revocation.taints(life.revocation_admitted_in(own), live.descriptor()))
-    }
-
-    /// `revocations` less those that taint no live file in the catalog of `own`.
-    pub fn outstanding(&self, revocations: &[Revocation], own: DatabaseId) -> Vec<Revocation> {
-        revocations.iter().filter(|revocation| self.live_files().any(|live| {
-            self.life_of(&live.meta().object.name).is_some_and(|life| revocation.taints(life.revocation_admitted_in(own), live.descriptor()))
-        })).copied().collect()
-    }
-
-    /// The custody groups the table's live files may hold rows of: the join of their indexes.
-    pub fn custody(&self) -> rtdb_format::CustodyIndex {
-        self.live_files().fold(rtdb_format::CustodyIndex::none(), |index, file| index.join(rtdb_format::CustodyIndex::of_file(file.descriptor())))
-    }
-
     /// The decision on `record` at `at` in the catalog of `own`: a derived publication's by `decide_derived`, any
     /// other's by `decide_files`.
     pub fn decide(&self, at: Version, own: DatabaseId, record: &PublishRecord) -> Decision {
@@ -167,9 +135,7 @@ impl TableCat {
     /// name the catalog knows; it is already applied once no live trie records a file of a definition version it retires
     /// and every derived file it adds is recorded on its trie.
     /// One that adds files is refused, as a data file would be, if it was planned before the table's latest erase or adds
-    /// to a trie admitted before it without a witness to the erasure it masked. A trie a custody revocation taints is
-    /// refused even with an erase witness, since the trie still
-    /// holds the revoked group's clear columns.
+    /// to a trie admitted before it without a witness to the erasure it masked.
     fn decide_derived(&self, at: Version, own: DatabaseId, record: &PublishRecord) -> Decision {
         if self.retired.is_some() { return Decision::TableRetired; }
         let mut extended = Vec::with_capacity(record.derivations().len());
@@ -204,12 +170,6 @@ impl TableCat {
             {
                 return Decision::TaintedInput { name, erase };
             }
-        }
-        let adds = |derivation: &rtdb_format::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, _)| !recorded(live, *name));
-        if let Some((name, revocation)) = extended.iter().filter(|&&(derivation, live)| adds(derivation, live))
-            .find_map(|(derivation, _)| self.revoked_by(&derivation.trie(), own).map(|revocation| (derivation.trie(), revocation.at())))
-        {
-            return Decision::TaintedInput { name, erase: revocation };
         }
         if let Some(&name) = fresh.iter().find(|&&name| self.life_of(&name).is_some() || self.live_files().any(|live| recorded(live, name))) {
             return Decision::OutputNotFresh(name);
@@ -259,7 +219,6 @@ impl TableCat {
                 return Decision::TaintedInput { name, erase };
             }
         }
-        if let Err(refusal) = self.revocation_carry(own, record) { return refusal; }
         if let Some(prune) = p.drop_markers_below {
             if !can_close_below(prune.0, self.floor.0, self.flushed.0) { return Decision::MarkerAboveFloor; }
             if let Some(name) = self.live().filter(|file| !p.inputs.contains(&file.object.name) && self.might_cover_below(file, prune))
@@ -271,41 +230,6 @@ impl TableCat {
         Decision::Applied
     }
 
-    /// What `record` does with each custody revocation tainting one of its inputs in the catalog of `own`.
-    /// It clears one only if planned at or after the revocation with every output's index excluding the group: a
-    /// measured list without it, or an index past its bound whose exclusion of it the plan's filter set backs.
-    /// It carries one, its outputs judged by the input's revocation position, only if planned at or after the revocation
-    /// with a full filter set that leaves the group out, as a plan keeps the newest revocations past the bound.
-    /// Any other is refused, as is an output whose index excludes a group the filter set does not name; an accepted
-    /// record yields the lowest revocation position it carries.
-    fn revocation_carry(&self, own: DatabaseId, record: &PublishRecord) -> std::result::Result<Option<Version>, Decision> {
-        let p = record.publication();
-        let filtered = record.filtered_custody();
-        let full = filtered.len() == rtdb_format::CUSTODY_INDEX_GROUPS;
-        let outputs: Vec<rtdb_format::CustodyIndex> = record.wire().outputs.iter().map(rtdb_format::CustodyIndex::of_file).collect();
-        if let Some((output, _)) = p.outputs.iter().zip(&outputs).find(|(_, index)| {
-            index.excluded().is_some_and(|excluded| !excluded.iter().all(|group| exclusion_backed_by_plan(true, filtered.contains(group))))
-        }) {
-            return Err(Decision::UnbackedCustodyExclusion(output.name));
-        }
-        let excluded = |group: &rtdb_format::CustodyGroup| outputs.iter()
-            .all(|index| output_excludes_revoked_group(index.listed().is_some(), index.may_hold(group), filtered.contains(group)));
-        let mut carried: Option<Version> = None;
-        for name in &p.inputs {
-            let (Some(live), Some(life)) = (self.live_entry(name), self.life_of(name)) else { continue };
-            let position = life.revocation_admitted_in(own);
-            for revocation in self.revocations.iter().filter(|revocation| revocation.taints(position, live.descriptor())) {
-                let (base, revoked, group) = (p.base.0, revocation.at().0, revocation.group());
-                if revocation_witness_covers_input(base, revoked, !excluded(group)) { continue; }
-                if !revocation_carried(base, revoked, full, filtered.contains(group)) {
-                    return Err(Decision::TaintedInput { name: *name, erase: revocation.at() });
-                }
-                carried = Some(carried.map_or(position, |lowest| lowest.min(position)));
-            }
-        }
-        Ok(carried)
-    }
-
     /// Applies `record` at `at` in the catalog of `own`, which admits each of its outputs.
     pub fn publish(&self, at: Version, own: DatabaseId, record: &PublishRecord) -> std::result::Result<Self, CatalogRefusal> {
         let p = record.publication();
@@ -314,7 +238,6 @@ impl TableCat {
             other => return Err(CatalogRefusal(other)),
         }
         if record.is_derived() { return Ok(self.derive(record)); }
-        let carried = self.revocation_carry(own, record).map_err(CatalogRefusal)?;
         let first = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first)
             .chain(p.tail.map(|(lo, _)| Version(lo.0.saturating_add(1)))).min().unwrap_or(at);
         let mut next = self.clone();
@@ -326,11 +249,10 @@ impl TableCat {
         }
         for (file, descriptor) in record.files().iter().zip(&record.wire().outputs) {
             let leaf = Arc::make_mut(next.leaves.entry(file.part.clone()).or_default());
-            leaf.life.insert(file.object.name, Life { admitted: at, removed: None, first, producer: own, carried });
+            leaf.life.insert(file.object.name, Life { admitted: at, removed: None, first, producer: own });
             leaf.live.insert(file.object.name, LiveFile { meta: file.clone(), descriptor: Arc::new(descriptor.clone()) });
         }
         if let Some((_, hi)) = p.tail { next.flushed = hi; }
-        next.revocations = next.outstanding(&self.revocations, own);
         Ok(next)
     }
 
@@ -341,9 +263,8 @@ impl TableCat {
     /// catalog would taint though the file holds no row of this shard's places.
     ///
     /// A file an erase of the giver still taints there keeps admission 0 here, so it stays tainted against the later of
-    /// the two catalogs' erases until a rewrite witnesses it. A file a custody revocation taints there is judged by
-    /// revocation position 0, and the giver's revocations join this catalog's. This catalog's scalars stay its own: the
-    /// giver's unflushed tail comes over as `Adopted`, not through these files.
+    /// the two catalogs' erases until a rewrite witnesses it. This catalog's scalars stay its own: the giver's unflushed
+    /// tail comes over as `Adopted`, not through these files.
     /// Refuses `AlreadyApplied` when every file is already re-admitted, so a replayed step changes nothing.
     pub fn readmit(&self, at: Version, own: DatabaseId, giver: &TableCat, giver_id: DatabaseId) -> std::result::Result<Self, CatalogRefusal> {
         if self.retired.is_some() { return Err(CatalogRefusal(Decision::TableRetired)); }
@@ -361,19 +282,13 @@ impl TableCat {
             let name = file.meta().object.name;
             let erased = giver.last_erase
                 .is_some_and(|erase| !erase_witness_covers_input(life.admitted_in(giver_id).0, erase.0, None));
-            let revoked = giver.revoked_by(&name, giver_id).is_some();
             let leaf = Arc::make_mut(next.leaves.entry(file.meta().part.clone()).or_default());
             leaf.life.insert(name, Life {
                 admitted: if erased { Version(0) } else { at }, removed: None, first: life.first, producer: own,
-                carried: revoked.then_some(Version(0)),
             });
             leaf.live.insert(name, file.clone());
         }
         next.last_erase = self.last_erase.max(giver.last_erase);
-        let mut revocations = self.revocations.clone();
-        revocations.extend(giver.revocations.iter().filter(|revocation| !self.revocations.contains(revocation)));
-        revocations.sort_by_key(|revocation| revocation.at());
-        next.revocations = next.outstanding(&revocations, own);
         Ok(next)
     }
 
@@ -433,7 +348,6 @@ impl TableCat {
             }
         }
         next.retired = Some(retirement);
-        next.revocations.clear();
         next
     }
 

@@ -6,7 +6,7 @@ pub(crate) use fold::{CensusSummary, Row, RowId};
 pub use timeline::RowTimeline;
 use timeline::Contribution;
 
-use rtdb_format::{CUSTODY_GROUP_COLUMN, SystemColumn, census::CensusRegister};
+use rtdb_format::{SystemColumn, census::CensusRegister};
 use rtdb_value::canonical_size::{document_bytes, value_bytes};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
@@ -337,9 +337,7 @@ pub fn measure(
     let index_bytes = index_bytes(table, definition, &cells, key_bytes)?;
     cells.remove("_id");
     let value_bytes = {
-        for column in [SystemColumn::WrittenBasis.name(), CUSTODY_GROUP_COLUMN] {
-            cells.remove(column);
-        }
+        cells.remove(SystemColumn::WrittenBasis.name());
         cells.retain(|_, value| !matches!(value, Value::Undefined));
         document_bytes(&cells)?
     };

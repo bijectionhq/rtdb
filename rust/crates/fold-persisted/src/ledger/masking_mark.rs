@@ -1,4 +1,4 @@
-//! Masking marks track acknowledged erase and revocation positions per database.
+//! Masking marks track acknowledged erase positions per database.
 
 use rtdb_store::directory::{
     Db, RegisterObjects, Tagged,
@@ -7,25 +7,22 @@ use rtdb_store::directory::{
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
-/// `masking-mark/<domain>/<db>`: the newest position of each of a database's erase ledgers, which a descendant reads
-/// in place of listing them. Its writer advances it before acknowledging the erase or revocation at that position, so
+/// `masking-mark/<domain>/<db>`: the newest position of a database's erase ledger, which a descendant reads
+/// in place of listing it. Its writer advances it before acknowledging the erase at that position, so
 /// a ledger listing that ends past the mark holds only what was never acknowledged.
 ///
-/// Wire shape (format 1): `{"erase": <position> | null, "revocation": <position> | null}`, positions as the ledgers
-/// name their entries and records.
+/// Wire shape: `{"erase": <position> | null}`, position as the ledger names its entries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MaskingMark {
     /// The newest entry of the database's erase ledger.
     pub erase: Option<u64>,
-    /// The newest custody revocation record of the database.
-    pub revocation: Option<u64>,
 }
 
 impl MaskingMark {
-    /// The newer of each position of `self` and `other`.
+    /// The newer position of `self` and `other`.
     pub fn joined(self, other: Self) -> Self {
-        Self { erase: self.erase.max(other.erase), revocation: self.revocation.max(other.revocation) }
+        Self { erase: self.erase.max(other.erase) }
     }
 }
 
@@ -82,8 +79,8 @@ mod tests {
         let marks = MaskingMarkRegisters::new(registers.objects());
         let db = Db(uuid::Uuid::from_u128(1));
         assert_eq!(marks.masking_mark("blue", db).await.unwrap(), None);
-        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(7), revocation: None }).await.unwrap();
-        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(3), revocation: Some(5) }).await.unwrap();
-        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), revocation: Some(5) });
+        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(7) }).await.unwrap();
+        marks.advance_masking_mark("blue", db, MaskingMark { erase: Some(3) }).await.unwrap();
+        assert_eq!(marks.masking_mark("blue", db).await.unwrap().unwrap().value, MaskingMark { erase: Some(7) });
     }
 }

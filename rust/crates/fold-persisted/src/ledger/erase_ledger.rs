@@ -99,27 +99,11 @@ fn entries(domain: &str, issuer: Uuid) -> String {
     format!("data/{domain}/erase-ledger/{}", issuer.simple())
 }
 
-/// Every prefix `issuer`'s ledger lives under in `domain`: its entries and their pages, its revocation, predicate,
+/// Every prefix `issuer`'s ledger lives under in `domain`: its entries and their pages, its predicate,
 /// resolution and puncture records.
-pub fn prefixes(domain: &str, issuer: Uuid) -> [String; 6] {
-    [entries(domain, issuer), revocations(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
+pub fn prefixes(domain: &str, issuer: Uuid) -> [String; 5] {
+    [entries(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
         predicates(domain, issuer), resolved(domain, issuer), punctured_prefix(domain, issuer)]
-}
-
-/// The directory of `issuer`'s custody revocations in `domain`: one create-only record per position of its log that
-/// revoked a group, which a descendant reads by reference as it reads an entry.
-fn revocations(domain: &str, issuer: Uuid) -> String {
-    format!("data/{domain}/erase-ledger/revoked/{}", issuer.simple())
-}
-
-/// The custody groups one record of `issuer`'s log revoked.
-#[derive(Serialize, Deserialize)]
-struct Revocation {
-    groups: Vec<[u8; 16]>,
-}
-
-fn revocation_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/{position:016x}", revocations(domain, issuer)))?)
 }
 
 /// Passive: one read's re-read of its ancestors' masking past the marks its lineage erasures were read under. Each
@@ -129,7 +113,6 @@ pub struct AncestorRemask {
     pub marks: MaskingMarks,
     pub own: Uuid,
     pub ledgers: LedgerMark,
-    pub revocations: RevocationMark,
     pub limit: u64,
 }
 
@@ -150,22 +133,10 @@ impl AncestorRemask {
                     within(delta.subjects(), self.limit)?;
                 }
             }
-            let revoked = self.revocations.newest(db);
-            if mark.revocation > revoked {
-                moved = true;
-                let positions: Vec<u64> = revocations_listed(store, domain, db).await?.into_iter()
-                    .filter(|position| Some(*position) > revoked).collect();
-                for group in revoked_groups(store, domain, db, &positions).await? {
-                    delta.mask_revoked_group(group);
-                }
-            }
         }
         if !moved { return Ok(None); }
         let mut remasked = current.clone();
         remasked.extend_inherited(&delta);
-        for group in delta.revoked_groups() {
-            remasked.mask_revoked_group(*group);
-        }
         Ok(Some(Arc::new(remasked)))
     }
 }
@@ -178,33 +149,6 @@ pub enum AncestorMarks {
     /// Afresh: a flush cut's and a root's, so no object written holds a version an acknowledged erase hides, and a pass a
     /// due item drives, which nothing re-arms if it misses the masking it was armed for.
     Fresh,
-}
-
-/// Proof that `origin`'s custody revocations through `revocation` are recorded and visible to every reader: made only
-/// from a fresh read of `origin`'s masking mark, or, in a domain without marks, from its revocation records as listed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MaskedThrough {
-    origin: Uuid,
-    revocation: Option<u64>,
-}
-
-impl MaskedThrough {
-    pub fn origin(&self) -> Uuid { self.origin }
-
-    /// Whether a reader that meets a key `origin`'s revocation at `position` destroyed finds the revocation explaining it.
-    pub fn covers(&self, origin: Uuid, position: u64) -> bool {
-        self.origin == origin && self.revocation.is_some_and(|through| through >= position)
-    }
-
-    /// `origin`'s revocations as its masking mark names them, read afresh, or as its records list them where `marks` is
-    /// `None`.
-    pub async fn of(marks: Option<&MaskingMarks>, store: &dyn ObjectStore, domain: &str, origin: Uuid) -> Result<Self> {
-        let revocation = match marks {
-            Some(marks) => marks.fresh(origin).await?.revocation,
-            None => revocations_listed(store, domain, origin).await?.into_iter().max(),
-        };
-        Ok(Self { origin, revocation })
-    }
 }
 
 /// Passive: the masking marks of one domain's databases, in the directory's registers, each ancestor's held by this
@@ -249,9 +193,15 @@ impl MaskingMarks {
         MaskingMarkRegisters::new(self.registers.objects()).advance_masking_mark(&self.domain, Db(db), to).await
     }
 
-    pub async fn repair_revocations(&self, store: &dyn ObjectStore, db: Uuid) -> Result<()> {
-        let revocation = revocations_listed(store, &self.domain, db).await?.last().copied();
-        self.advance(db, MaskingMark { erase: None, revocation }).await
+    /// Whether some database of `ledgers` has a masking mark past the entry `ledgers` records of it: `own`'s mark read
+    /// afresh, each other's as leased.
+    pub async fn marked_past(&self, own: Uuid, ledgers: &LedgerMark) -> Result<bool> {
+        for (db, newest) in &ledgers.0 {
+            let db = Uuid::from_bytes(*db);
+            let mark = if db == own { self.read(db).await? } else { self.leased(db).await? };
+            if mark.erase > *newest { return Ok(true); }
+        }
+        Ok(false)
     }
 }
 
@@ -269,45 +219,6 @@ fn parse_simple_uuid(segment: &str, key: &ObjectKey) -> Result<Uuid> {
     }
     Uuid::try_parse(segment)
         .map_err(|_| corrupt(format!("Erase-ledger key {} has an invalid database id", key.as_str())))
-}
-
-/// The positions of `issuer`'s revocation records in `domain`, ascending.
-pub async fn revocations_listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
-    let prefix = revocations(domain, issuer);
-    let mut listed = Vec::new();
-    for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
-        let Some(tail) = object.key.as_str().strip_prefix(&prefix).and_then(|rest| rest.strip_prefix('/')) else {
-            return Err(corrupt(format!("Unexpected revocation key {}", object.key.as_str())));
-        };
-        if tail.contains('/') {
-            return Err(corrupt(format!("Unexpected extra segment in revocation key {}", object.key.as_str())));
-        }
-        listed.push(parse_hex_position(tail, &object.key)?);
-    }
-    listed.sort_unstable();
-    Ok(listed)
-}
-
-/// Records, through `sealing`, that `issuer`'s record at `position` revoked `groups`; create-only, so a retry, or a
-/// racing writer's record of the same fold, stands.
-pub async fn write_revocation(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, groups: Vec<[u8; 16]>) -> Result<()> {
-    let mut bytes = Vec::new();
-    ciborium::into_writer(&Revocation { groups }, &mut bytes).map_err(corrupt)?;
-    match put_unit(sealing, revocation_key(domain, issuer, position)?, Bytes::from(bytes)).await {
-        Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// Every custody group `issuer`'s revocation records at `positions` name.
-async fn revoked_groups(store: &dyn ObjectStore, domain: &str, issuer: Uuid, positions: &[u64]) -> Result<BTreeSet<[u8; 16]>> {
-    let mut groups = BTreeSet::new();
-    for position in positions {
-        let bytes = store.read_object(&revocation_key(domain, issuer, *position)?, ObjectRead::Whole).await?;
-        let Revocation { groups: revoked } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
-        groups.extend(revoked);
-    }
-    Ok(groups)
 }
 
 /// Where the erase job records, for each of `issuer`'s erases, that its keyring swap punctured, and under it each
@@ -650,8 +561,6 @@ pub async fn write(
 #[derive(Debug, Default)]
 pub struct LedgerReads {
     ledgers: BTreeMap<Uuid, (Option<u64>, LineageErasures)>,
-    /// Each ancestor's custody revocations, by its newest record: groups its rows of every fork read as absent.
-    revocations: BTreeMap<Uuid, (Option<u64>, BTreeSet<[u8; 16]>)>,
     current: Option<Arc<LineageErasures>>,
 }
 
@@ -671,15 +580,8 @@ impl LedgerReads {
         self.current.as_ref().map(|_| self.mark())
     }
 
-    /// The newest revocation record of each ancestor of the chain as of the last refresh, once the ledgers have been
-    /// read at all: a head masked under it has every ancestor revocation up to there.
-    pub fn revocation_mark(&self) -> Option<RevocationMark> {
-        self.current.as_ref().map(|_| RevocationMark(self.revocations.iter().map(|(db, (newest, _))| (*db, *newest)).collect()))
-    }
-
     /// Re-reads the ledgers of `chain`, the database and every database whose erase reaches it, every entry of each
-    /// whether it was issued before or after the fork, and the custody revocations of every database of `chain` but
-    /// `own`, whose own revocations its fold holds.
+    /// whether it was issued before or after the fork.
     /// Refuses `Overloaded{erase}`, keeping the erasures it last held, once the chain's erased iids cost more than
     /// `limit` bytes.
     /// `own` is the reading database, whose erases its own log folds; every other ledger's are inherited.
@@ -724,29 +626,15 @@ impl LedgerReads {
             }
             read.insert(*db, (newest, erased));
         }
-        let mut revoked = BTreeMap::new();
-        for db in chain.iter().filter(|db| **db != own) {
-            let cached = self.revocations.get(db).map(|(newest, _)| *newest);
-            if cached.is_some_and(|cached| masked.get(db).is_some_and(|mark| mark.revocation <= cached)) { continue; }
-            let positions = revocations_listed(store, domain, *db).await?;
-            let newest = positions.last().copied();
-            if self.revocations.get(db).is_some_and(|(cached, _)| *cached == newest) { continue; }
-            revoked.insert(*db, (newest, revoked_groups(store, domain, *db, &positions).await?));
-        }
-        let dropped = self.ledgers.keys().chain(self.revocations.keys()).any(|db| !chain.contains(db));
-        if self.current.is_some() && read.is_empty() && revoked.is_empty() && !dropped {
+        let dropped = self.ledgers.keys().any(|db| !chain.contains(db));
+        if self.current.is_some() && read.is_empty() && !dropped {
             return Ok(self.current());
         }
         let held = |db: &Uuid| read.get(db).or_else(|| self.ledgers.get(db)).map(|(_, erased)| erased.subjects()).unwrap_or(0);
         within(chain.iter().map(held).sum(), limit)?;
         self.ledgers.retain(|db, _| chain.contains(db));
         self.ledgers.extend(read);
-        self.revocations.retain(|db, _| chain.contains(db));
-        self.revocations.extend(revoked);
         let mut merged = LineageErasures::default();
-        for group in self.revocations.values().flat_map(|(_, groups)| groups) {
-            merged.mask_revoked_group(*group);
-        }
         for (db, (newest, erased)) in &self.ledgers {
             if *db == own {
                 merged.extend(erased);
@@ -811,43 +699,6 @@ async fn resolve_predicate(
 
 /// The fault of a database that has to resolve a predicate whose key is already destroyed.
 pub const PREDICATE_SPENT: &str = "rtdb.multi/erase-predicate-spent";
-
-/// The newest custody revocation record of each ancestor of a chain, apart from [`LedgerMark`], which marks erase
-/// entries for the jobs planned against them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RevocationMark(Vec<(Uuid, Option<u64>)>);
-
-impl RevocationMark {
-    /// The newest revocation record of `db` this mark records.
-    pub fn newest(&self, db: Uuid) -> Option<u64> {
-        self.0.iter().find(|(issuer, _)| *issuer == db).and_then(|(_, newest)| *newest)
-    }
-
-    /// Each ancestor database id recorded in this revocation mark.
-    pub fn databases(&self) -> impl Iterator<Item = Uuid> + '_ {
-        self.0.iter().map(|(issuer, _)| *issuer)
-    }
-
-    /// Whether some database of `ledgers` has a masking mark past the entry `ledgers` records of it, or past the
-    /// revocation record `self` records of it: `own`'s mark read afresh, each other's as leased.
-    pub async fn marked_past(&self, marks: &MaskingMarks, own: Uuid, ledgers: &LedgerMark) -> Result<bool> {
-        for (db, newest) in &ledgers.0 {
-            let db = Uuid::from_bytes(*db);
-            let mark = if db == own { marks.read(db).await? } else { marks.leased(db).await? };
-            let revoked = self.0.iter().find(|(issuer, _)| *issuer == db).map(|(_, newest)| *newest);
-            if mark.erase > *newest || revoked.is_some_and(|revoked| mark.revocation > revoked) { return Ok(true); }
-        }
-        Ok(false)
-    }
-
-    /// Whether some ancestor this mark names holds a revocation record newer than the mark records.
-    pub async fn overtaken(&self, store: &dyn ObjectStore, domain: &str) -> Result<bool> {
-        for (db, newest) in &self.0 {
-            if revocations_listed(store, domain, *db).await?.last().copied() > *newest { return Ok(true); }
-        }
-        Ok(false)
-    }
-}
 
 /// The newest entry of each ledger of `chain` now.
 pub async fn mark(store: &dyn ObjectStore, domain: &str, chain: &[Uuid]) -> Result<LedgerMark> {

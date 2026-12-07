@@ -354,9 +354,9 @@ impl HeadState {
     }
 
     pub fn with_folded_lineage_mask(
-        mut self, erases: &[([u8; 16], u64)], revocations: &[([u8; 16], u64)], census: crate::census::CensusFold,
+        mut self, erases: &[([u8; 16], u64)], census: crate::census::CensusFold,
     ) -> Self {
-        self.meta = Arc::new(self.meta.record_lineage_masks(erases, revocations).with_census_fold(census));
+        self.meta = Arc::new(self.meta.record_lineage_masks(erases).with_census_fold(census));
         self
     }
 
@@ -446,7 +446,7 @@ impl HeadState {
                 self.snapshot.table_catalog().table_of(record.publication().table_oid).cloned().into_iter().collect(),
             CatalogEvent::Removed(_) => self.catalog.tables().cloned().collect(),
             CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. }
-            | CatalogEvent::Advance | CatalogEvent::DropSketches(_) | CatalogEvent::Revoke(_) => Vec::new(),
+            | CatalogEvent::Advance | CatalogEvent::DropSketches(_) => Vec::new(),
         }
     }
 
@@ -545,15 +545,6 @@ impl HeadState {
             // Whether or not this replica can read the table's sketches, so that every replica names the same pages.
             CatalogEvent::Erase(taint) if catalog.table_catalog().metadata(taint.table()).is_some() =>
                 catalog.with_table_catalog(Arc::new(catalog.table_catalog().without_sketches(taint.table()))),
-            CatalogEvent::Revoke(revocation) => {
-                let registry = catalog.table_catalog();
-                let reached: Vec<TableRef> = catalog.custody_tables(revocation.group())
-                    .filter(|table| registry.metadata(table).is_some()).cloned().collect();
-                if reached.is_empty() { catalog } else {
-                    let registry = reached.iter().fold(registry.as_ref().clone(), |registry, table| registry.without_sketches(table));
-                    catalog.with_table_catalog(Arc::new(registry))
-                }
-            }
             CatalogEvent::DropSketches(tables) => {
                 let mut registry = catalog.table_catalog().as_ref().clone();
                 for dropped in tables {

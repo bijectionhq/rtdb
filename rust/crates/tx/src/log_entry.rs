@@ -353,14 +353,10 @@ fn effect_masks(effect: &Effect) -> bool {
 
 fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
     match change {
-        FoldMetaEffect::RevokeCustodyGroup { .. } => true,
-        FoldMetaEffect::CustodyRelease(_) => false,
         FoldMetaEffect::SetHistoryWindow { .. } => false,
         // A cut below the head reads the definitions in force at its own system time.
         FoldMetaEffect::Define { .. } => false,
-        FoldMetaEffect::CreateCustodyGroup { .. } | FoldMetaEffect::ReserveCustodyPlacement { .. }
-        | FoldMetaEffect::ActivateCustodyOccurrence { .. } | FoldMetaEffect::ActivateDerivedCustodyOccurrence { .. }
-        | FoldMetaEffect::ScopedHold { .. } => false,
+        FoldMetaEffect::ScopedHold { .. } => false,
         FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,
         FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. } | FoldMetaEffect::Witnessed { .. } => false,
         FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. } | FoldMetaEffect::UnbindSource => false,
@@ -506,17 +502,15 @@ mod tests {
     }
 
     #[test]
-    fn erases_and_custody_revocations_mask_older_cuts_and_row_writes_and_floor_raises_do_not() {
+    fn erases_mask_older_cuts_and_row_writes_and_floor_raises_do_not() {
         use rtdb_value::{id::{EntityId, TableRef}, time::Interval};
         let table = TableRef::new("public", "notes");
         let id = EntityId::Integer(1);
 
         assert!(effect_masks(&Effect::Erase { table: table.clone(), id: id.clone() }));
-        assert!(effect_masks(&Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })));
         assert!(!effect_masks(&Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: rtdb_value::id::Iid([7; 16]), valid: Interval::ALL }),
             "a placed delete is a row write, as a delete is");
         assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
-        assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })));
         assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::SetHistoryWindow { micros: 5 })));
 
         for record in [Record::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] },
@@ -527,7 +521,7 @@ mod tests {
         }
         assert!(masking(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }).unwrap(), "a puncture is masking");
         let lineage_mask = Record::LineageMask {
-            erases: vec![([1; 16], 4)], revocations: vec![([2; 16], 7)],
+            erases: vec![([1; 16], 4)],
             census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
         };
         assert!(masking(&lineage_mask).unwrap(), "a lineage mask is masking");

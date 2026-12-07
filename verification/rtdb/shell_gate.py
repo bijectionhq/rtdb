@@ -684,8 +684,8 @@ class ShellTests(unittest.TestCase):
             (replica, push, "let _ = child;"),
             (replica, push, push.replace("Restore { position,", "Restore { position: position.min(self.head.cut.basis.position()),")),
             (replica, "        if lineage.restores.len() > MAX_RESTORES {", "        if false {"),
-            (replica, "        restored.read_masks = super::ReadMaskMemo::default();\n",
-             "        restored.lineage.fork_caps.push(ForkCap { at, position, system_time: cap });\n        restored.read_masks = super::ReadMaskMemo::default();\n"),
+            (replica, "        restored\n    }",
+             "        restored.lineage.fork_caps.push(ForkCap { at, position, system_time: cap });\n        restored\n    }"),
             ("home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork",
              "        if restores.len() > MAX_RESTORES {", "        if false {"),
             ("a version strictly inside a kept or evicted restore's undone interval is undone, newest first, and the last marker chains",
@@ -709,16 +709,16 @@ class ShellTests(unittest.TestCase):
             ("the head's table lookup goes through lookup_basis",
              "self.definitions.definition(table, self.lookup_basis(self.head.cut.basis))",
              "self.definitions.definition(table, self.head.cut.basis)"),
-            ("positional definition, table and custody lookups go through lookup_basis",
+            ("positional definition and table lookups go through lookup_basis",
              "self.definitions.tables(self.lookup_basis(basis))", "self.definitions.tables(basis)"),
-            ("a replica restore takes custody back to home's position and cap and changes the catalog at the restore's version",
-             "custody_restored_at(&self.custody.groups, position, cap)",
-             "custody_restored_at(&self.custody.groups, position.min(self.head.cut.basis.position()), cap)"),
+            ("a replica restore takes definitions back to home's cap and changes the catalog at the restore's version",
+             "definitions_set_by(&self.definitions.tables, cap)",
+             "self.definitions.tables.clone()"),
             ("the speculative head folds a global effect at home's version and time, durable and staged",
-             "let mut next = meta.apply_global(effect.clone(), version, time)?;", "let mut next = meta.apply(effect.clone())?;"),
+             "meta.apply_global(effect.clone(), version, time).map(Arc::new)", "meta.apply(effect.clone()).map(Arc::new)"),
             ("a replay folds a global transaction's table-free effects at its version and the time it took",
-             "self.transactions.fold_global(change.clone(), version.0, time, commit_ts)?;",
-             "self.transactions.fold_global(change.clone(), self.transactions.head().cut().basis.position(), time, commit_ts)?;"),
+             "self.transactions.fold_global(change.clone(), version.0, time)?;",
+             "self.transactions.fold_global(change.clone(), self.transactions.head().cut().basis.position(), time)?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1183,13 +1183,13 @@ class ShellTests(unittest.TestCase):
     def test_merge_readmission_keeps_producer_relative_erase_checks_sound(self):
         shell = "merge-readmission"
         readmitted = ("re-admission inserts each giver file live as this catalog's own, admitted at 0 where the giver's erase "
-                      "taints it and at the merge otherwise, first unchanged, carried 0 where a giver revocation taints it")
+                      "taints it and at the merge otherwise, first unchanged")
         for law, original, replacement in (
             (readmitted, "first: life.first, producer: own,", "first: life.first, producer: giver_id,"),
             (readmitted, "admitted: if erased { Version(0) } else { at },", "admitted: at,"),
-            ("the merged last erase is the later of the two and its revocations the union less those tainting no live file",
-             "revocations.extend(giver.revocations.iter().filter(|revocation| !self.revocations.contains(revocation)));",
-             "revocations.extend(Vec::<Revocation>::new());"),
+            ("the merged last erase is the later of the two",
+             "next.last_erase = self.last_erase.max(giver.last_erase);",
+             "next.last_erase = self.last_erase;"),
             ("re-admission refuses a retired table, an empty giver, a replay and a known name",
              "if given.iter().all(|&(file, _)| readmitted(file))", "if given.iter().all(|&(file, _)| readmitted(file) && false)"),
         ):
@@ -2017,8 +2017,7 @@ class ShellTests(unittest.TestCase):
     def test_inherited_rewind_cannot_reset_the_birth_edge_caps_or_erasure_state(self):
         lineage = ("lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, "
                    "ancestors, caps: fork_caps,")
-        erasure = ("admitted,\n            erasure,\n            source,\n            limits,\n"
-                   "            read_masks: super::ReadMaskMemo::default(),")
+        erasure = ("admitted,\n            erasure,\n            source,\n            limits,")
         law = "rewind keeps the existing birth edge caps and erasure state"
         self.check_rejected_replacements(
             "inherited-restore", law, lineage,

@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(format,fold,maintenance,query,tx,writer,cell,multi): complete X13 custody exit across fold metadata, catalog pages, erase ledger, and log.proto` (ax-exit). Built: no. Run `cargo test --locked -p rtdb-format`, `cargo test --locked -p rtdb-fold-core`, `cargo test --locked -p rtdb-fold-persisted`, `cargo test --locked -p rtdb-maintenance`, `cargo test --locked -p rtdb-query`, `cargo test --locked -p rtdb-tx`, `cargo test --locked -p rtdb-writer`, `cargo test --locked -p rtdb-cell`, and `cargo check --locked -p rtdb-multi -p rtdb-erasure -p rtdb-session -p rtdb-adapter-server -p rtdb-flight-sql --all-targets`. Verify `verification/verus/catalog_publish` (7 controls over `publish_step.rs`).
+
 - `refactor(keys,unit-store,writer,erasure): delete CustodyVault, CustodyKeys, Context::CustodyValue, and plaintext CustodyTag; add narrow ErasePredicateKeys` (ax-exit). Built: no. From `rust/`, run `cargo test --locked -p rtdb-keys`, `cargo test --locked -p rtdb-unit-store crypt::predicate_keys plaintext_cache unit_store`, `cargo test --locked -p rtdb-erasure`, `cargo test --locked -p rtdb-writer erase_predicate`, and `cargo check --locked -p rtdb-fold-persisted --all-targets`.
 
 - `fix(unit-store,erasure,verification): refuse foreign-database CollectionKey at decode and check database before collection deletion` (lx-storage). Built: no. From `rust/`, run `cargo test --locked -p rtdb-unit-store --lib collection`, `cargo test --locked -p rtdb-erasure settle_retired_objects_refuses_foreign_database_records_and_objects`.

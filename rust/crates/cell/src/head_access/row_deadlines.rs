@@ -308,7 +308,6 @@ async fn row_is_visible(
             }
             if rtdb_fold_persisted::snapshot::hides_stored_event(&masks, &row.table, event)
                 || seen_erase.covers(event)
-                || rtdb_format::custody_group(event).is_some()
             {
                 continue;
             }

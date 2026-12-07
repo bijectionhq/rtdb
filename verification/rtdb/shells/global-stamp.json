@@ -15,15 +15,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta/view.rs"
       ],
       "require": {
-        "positional definition, table and custody lookups go through lookup_basis": "self\\.definitions\\.definition\\(table,\\s*self\\.lookup_basis\\(basis\\)\\)[\\s\\S]*?self\\.definitions\\.tables\\(self\\.lookup_basis\\(basis\\)\\)[\\s\\S]*?self\\.custody\\.placements\\(self\\.lookup_basis\\(at\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta/custody.rs"
-      ],
-      "require": {
-        "a custody inventory at the head goes through lookup_basis": "pub\\s*fn\\s*custody_inventory\\(&self,\\s*group:\\s*CustodyGroupId\\)\\s*->\\s*Option<CustodyInventory>\\s*\\{\\s*self\\.custody\\.groups\\.get\\(&group\\)\\?\\.inventory\\(group,\\s*self\\.lookup_basis\\(self\\.head\\.cut\\.basis\\)\\)"
+        "positional definition and table lookups go through lookup_basis": "self\\.definitions\\.definition\\(table,\\s*self\\.lookup_basis\\(basis\\)\\)[\\s\\S]*?self\\.definitions\\.tables\\(self\\.lookup_basis\\(basis\\)\\)"
       }
     },
     {
@@ -39,7 +31,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta/restore.rs"
       ],
       "require": {
-        "a replica restore takes custody back to home's position and cap and changes the catalog at the restore's version": "pub\\s*fn\\s*restored_global_replica\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*changed\\s*=\\s*super::Basis::new\\(self\\.head\\.cut\\.basis\\.database_id\\(\\),\\s*at\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?restored\\.custody\\.groups\\s*=\\s*custody_restored_at\\(&self\\.custody\\.groups,\\s*position,\\s*cap\\);"
+        "a replica restore takes definitions back to home's cap and changes the catalog at the restore's version": "pub\\s*fn\\s*restored_global_replica\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*definitions\\s*=\\s*definitions_set_by\\(&self\\.definitions\\.tables,\\s*cap\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*changed\\s*=\\s*super::Basis::new\\(self\\.head\\.cut\\.basis\\.database_id\\(\\),\\s*at\\);"
       }
     },
     {
@@ -47,7 +39,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "the durable state folds a global effect at home's version and time": "pub\\s*fn\\s*fold_global\\(&mut\\s*self,\\s*effect:\\s*FoldMetaEffect,\\s*version:\\s*u64,\\s*time:\\s*Timestamp,\\s*commit_ts:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s*mut\\s*meta\\s*=\\s*self\\.head\\.meta\\.apply_global\\(effect\\.clone\\(\\),\\s*version,\\s*time\\)\\?;"
+        "the durable state folds a global effect at home's version and time": "pub\\s*fn\\s*fold_global\\(&mut\\s*self,\\s*effect:\\s*FoldMetaEffect,\\s*version:\\s*u64,\\s*time:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s*meta\\s*=\\s*self\\.head\\.meta\\.apply_global\\(effect,\\s*version,\\s*time\\)\\?;"
       }
     },
     {
@@ -55,7 +47,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "the speculative head folds a global effect at home's version and time, durable and staged": "pub\\(crate\\)\\s*fn\\s*fold_global\\(&mut\\s*self,\\s*effect:\\s*FoldMetaEffect,\\s*version:\\s*u64,\\s*time:\\s*Timestamp,\\s*commit_ts:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.durable\\.fold_global\\(effect\\.clone\\(\\),\\s*version,\\s*time,\\s*commit_ts\\)\\?;\\s*self\\.update_staged_meta\\(\\|meta\\|\\s*\\{\\s*let\\s*mut\\s*next\\s*=\\s*meta\\.apply_global\\(effect\\.clone\\(\\),\\s*version,\\s*time\\)\\?;"
+        "the speculative head folds a global effect at home's version and time, durable and staged": "pub\\(crate\\)\\s*fn\\s*fold_global\\(&mut\\s*self,\\s*effect:\\s*FoldMetaEffect,\\s*version:\\s*u64,\\s*time:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.durable\\.fold_global\\(effect\\.clone\\(\\),\\s*version,\\s*time\\)\\?;\\s*self\\.update_staged_meta\\(\\|meta\\|\\s*meta\\.apply_global\\(effect\\.clone\\(\\),\\s*version,\\s*time\\)\\.map\\(Arc::new\\)\\)"
       }
     },
     {
@@ -63,7 +55,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay folds a global transaction's table-free effects at its version and the time it took": "fn\\s*fold_global_effects\\(&mut\\s*self,\\s*version:\\s*Version,\\s*tx:\\s*&crate::transact::ResolvedTransact\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.transactions\\.fold_global\\(change\\.clone\\(\\),\\s*version\\.0,\\s*time,\\s*commit_ts\\)\\?;"
+        "a replay folds a global transaction's table-free effects at its version and the time it took": "fn\\s*fold_global_effects\\(&mut\\s*self,\\s*version:\\s*Version,\\s*tx:\\s*&crate::transact::ResolvedTransact\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.transactions\\.fold_global\\(change\\.clone\\(\\),\\s*version\\.0,\\s*time\\)\\?;"
       }
     }
   ]

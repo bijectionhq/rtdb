@@ -77,7 +77,6 @@ impl CensusFold {
         self.advance_timeline(at)?;
         let system_from = event.system_from;
         let ordinal = event.header().ordinal();
-        let custody_group = rtdb_format::custody_group(&event);
         match event.operation {
             StoredOperation::Put(cells) => {
                 use rtdb_value::value::Value;
@@ -95,7 +94,7 @@ impl CensusFold {
                     _ => 0,
                 };
                 let (key, size) = super::measure(table, definition, cells)?;
-                let contribution = Contribution { size, counter, system_from, ordinal, custody_group };
+                let contribution = Contribution { size, counter, system_from, ordinal };
                 self.put_version(id, &key, counter_slots, event.valid_time, contribution)
             }
             StoredOperation::Delete => self.delete_at(id, at, event.valid_time),
@@ -150,7 +149,7 @@ impl CensusFold {
 
     pub fn put(&mut self, id: RowId, key: &[u8], at: Timestamp, valid: Interval, size: RowSize) -> Result<()> {
         self.advance(at)?;
-        let contribution = Contribution { size, counter: 0, system_from: at, ordinal: 0, custody_group: None };
+        let contribution = Contribution { size, counter: 0, system_from: at, ordinal: 0 };
         self.put_version(id, key, Vec::new(), valid, contribution)
     }
 
@@ -188,18 +187,6 @@ impl CensusFold {
         Ok(())
     }
 
-    pub fn revoke_custody_group(&mut self, group: [u8; 16]) -> Result<()> {
-        let ids: Vec<RowId> = self.rows.keys().copied().collect();
-        for id in ids {
-            let Some(old) = self.rows.get(&id).cloned() else { continue; };
-            let mut next = old.clone();
-            if next.timeline.revoke_custody_group(group) {
-                self.replace(id, Some(&old), next, self.moment_time)?;
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) fn apply_masks<'a>(
         &mut self, at: Timestamp, keys: &rtdb_keys::lineage::LineageKeys, tables: impl Iterator<Item = &'a TableRef>,
         erasures: &rtdb_fold_core::erasure::LineageErasures,
@@ -217,9 +204,6 @@ impl CensusFold {
                 }
             }
         }
-        for &group in erasures.revoked_groups() {
-            self.revoke_custody_group(group)?;
-        }
         Ok(())
     }
 
@@ -228,8 +212,6 @@ impl CensusFold {
         erasures: &rtdb_fold_core::erasure::LineageErasures,
     ) -> Result<Aggregate> {
         let mut totals = self.aggregate.clone();
-        let revoked_groups = erasures.revoked_groups();
-        let mut excluded = std::collections::BTreeSet::new();
         for table in tables {
             let Some(erased) = erasures.table(table) else { continue; };
             let table_id = super::table_id(keys, table);
@@ -237,15 +219,7 @@ impl CensusFold {
                 let id = (table_id, iid);
                 if let Some(row) = self.rows.get(&id)
                     && row.timeline.covered_by(mark)
-                    && (revoked_groups.is_empty() || excluded.insert(id))
                 {
-                    totals.replace_in(row.bucket, &row.counter_slots, row.timeline.contribution(), None, self.moment_time)?;
-                }
-            }
-        }
-        if !revoked_groups.is_empty() {
-            for (&id, row) in &self.rows {
-                if row.timeline.in_revoked_group(revoked_groups) && excluded.insert(id) {
                     totals.replace_in(row.bucket, &row.counter_slots, row.timeline.contribution(), None, self.moment_time)?;
                 }
             }

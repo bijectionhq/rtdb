@@ -1,14 +1,11 @@
-//! The only ways to taint files for a rewrite: an erase steps a table's `last_erase`, which taints the files admitted
-//! before it, and a custody revocation taints only the files admitted before it whose custody index may hold its group.
-//! An erase's taints come with the erase ledger entry they owe; a revocation needs none, because its rewrite masks no
-//! subject, and is built only where the fold records it.
+//! The one way to taint files for a rewrite: an erase steps a table's `last_erase`, which taints the files admitted
+//! before it. Its taints come with the erase ledger entry they owe.
 
 use std::collections::BTreeSet;
 
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
+use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
 
 use super::CatalogEvent;
-use crate::root_metadata::CustodyRevocations;
 
 /// One table's step of `last_erase` to `at`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,45 +57,11 @@ impl Taint {
         let taints = tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect();
         (taints, Some(OwedNotice { at, t_e, erased, scoped: Vec::new() }))
     }
-
-}
-
-/// A custody revocation at `at` of `group`, which taints each file admitted before it whose custody index may hold the
-/// group: its protected versions' clear columns stay readable there until a rewrite writes them as deletes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Revocation {
-    at: Version,
-    group: [u8; 16],
-}
-
-impl Revocation {
-    pub fn at(&self) -> Version { self.at }
-    pub fn group(&self) -> &[u8; 16] { &self.group }
-
-    /// The revocation of `group` at `at`, where `meta` records it there; none where it records an earlier one, which
-    /// tainted the files then.
-    pub fn of(meta: &impl CustodyRevocations, group: [u8; 16], at: Version) -> Result<Option<CatalogEvent>> {
-        match meta.revoked_at(group) {
-            Some(revoked) if revoked == at => Ok(Some(CatalogEvent::Revoke(Revocation { at, group }))),
-            Some(revoked) if revoked < at => Ok(None),
-            _ => Err(Anomaly::fault("rtdb.index/revocation-taint", "The fold records no revocation of the custody group here")),
-        }
-    }
-
-    /// Whether this revocation taints a file admitted at `admitted` whose descriptor is `file`.
-    pub fn taints(&self, admitted: Version, file: &rtdb_format::log::proto::publication::File) -> bool {
-        rtdb_fold_core::publish_step::revocation_taints_input(admitted.0, self.at.0,
-            rtdb_format::CustodyIndex::of_file(file).may_hold(&self.group))
-    }
-
-    /// Restores a revocation a catalog page recorded.
-    pub(super) fn recorded(at: Version, group: [u8; 16]) -> Self { Self { at, group } }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meta::FoldMeta;
 
     #[test]
     fn an_erase_taints_each_table_it_erased_from_once_and_owes_the_notice_naming_its_rows() {
@@ -112,11 +75,5 @@ mod tests {
         let scoped = OwedNotice::with_scoped(None, Version(8), Timestamp(80), vec![table.clone()]).unwrap();
         assert_eq!((scoped.erased(), scoped.scoped()), (&[][..], &[table][..]), "an erase of no row here owes an entry naming its table");
         assert_eq!(OwedNotice::with_scoped(None, Version(8), Timestamp(80), Vec::new()), None);
-    }
-
-    #[test]
-    fn a_revocation_taints_only_where_the_fold_records_the_group_revoked() {
-        let meta = FoldMeta::new([1; 16]);
-        assert!(Revocation::of(&meta, [5; 16], Version(3)).is_err());
     }
 }

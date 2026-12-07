@@ -132,11 +132,11 @@ impl ErasureView<'_> {
     /// key they do not explain.
     pub(super) fn masked(&self, head: &HeadState) -> HeadState {
         let head = head.with_lineage_erasures(self.database.ledger_reads.current());
-        let (Some(marks), Some(ledgers), Some(revocations)) =
-            (self.database.options.domain_storage.masking_marks(), self.database.ledger_reads.read_mark(), self.database.ledger_reads.revocation_mark())
+        let (Some(marks), Some(ledgers)) =
+            (self.database.options.domain_storage.masking_marks(), self.database.ledger_reads.read_mark())
         else { return head };
         head.with_remask(Arc::new(rtdb_fold_persisted::ledger::erase_ledger::AncestorRemask {
-            store: Arc::clone(&self.database.store), marks, own: self.database.options.database, ledgers, revocations,
+            store: Arc::clone(&self.database.store), marks, own: self.database.options.database, ledgers,
             limit: self.database.options.erase_ledger_bytes,
         }))
     }

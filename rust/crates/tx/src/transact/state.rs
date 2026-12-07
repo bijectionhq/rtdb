@@ -240,12 +240,8 @@ impl TransactState {
     /// Folds the metadata effect of home's global record at `version` on a shard other than home (SHARD-v1 V6), stamped
     /// at home's cut, `version` and `time`, the system time home's record took
     /// ([`rtdb_fold_persisted::meta::FoldMeta::apply_global`]).
-    pub fn fold_global(&mut self, effect: FoldMetaEffect, version: u64, time: Timestamp, commit_ts: Timestamp) -> Result<()> {
-        let mut meta = self.head.meta.apply_global(effect.clone(), version, time)?;
-        if let FoldMetaEffect::RevokeCustodyGroup { group } = effect {
-            meta.census_fold_mut().advance_moment_time(commit_ts);
-            meta.census_fold_mut().revoke_custody_group(group)?;
-        }
+    pub fn fold_global(&mut self, effect: FoldMetaEffect, version: u64, time: Timestamp) -> Result<()> {
+        let meta = self.head.meta.apply_global(effect, version, time)?;
         self.head = HeadState { meta: Arc::new(meta), ..self.head.clone() };
         Ok(())
     }
@@ -408,7 +404,6 @@ impl TransactState {
             {
                 continue;
             }
-            if matches!(event, CatalogEvent::Revoke(_)) && self.head.catalog.at() > at { continue; }
             self.head = self.head.step(at, &event)?;
         }
         if owed.is_some() { self.owed_notice = owed; }

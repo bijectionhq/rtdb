@@ -59,7 +59,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     lineage::open_edge(storage.store().as_ref(), db.0, child, 0, None).await.unwrap();
     registers.control_records().claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
     shared.named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
-    MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, MaskingMark { erase: Some(1), revocation: None }).await.unwrap();
+    MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, MaskingMark { erase: Some(1) }).await.unwrap();
     let parked_seal_key = registers.control_records().parked_seal_key(&cell, db).unwrap().into_string();
     registers.control_records().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
     shared.quarantines().record(&cell, db, &quarantine).await.unwrap();

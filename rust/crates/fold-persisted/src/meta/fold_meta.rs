@@ -1,4 +1,4 @@
-use std::{any::Any, collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 /// Persistent ordered map: cloning is O(1) and an insert through a shared clone copies only the path to the changed
 /// leaf. Internal to this module; no signature exposes it.
@@ -13,9 +13,6 @@ use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::{ForkPins, PinnedRoot};
 
 mod addresses;
-mod custody;
-mod custody_placement;
-mod custody_release;
 mod definitions;
 mod erasure;
 mod fork_child;
@@ -34,7 +31,7 @@ pub use view::FoldMetaView;
 pub use addresses::Addresses;
 pub(crate) use erasure::Erasure;
 pub use fork_child::fork_depth_overflow;
-pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
+pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
 pub use pins::HeldPin;
 pub use shard_placement::{
     OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, ShardPlacement, VersionLease, lease_effect, place_effect, prepare_effect,
@@ -42,17 +39,11 @@ pub use shard_placement::{
 };
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
-pub use custody::{CustodyGroupAt, CustodyInventory};
-pub(crate) use custody::Custody;
 pub(crate) use lineage::Lineage;
 pub(crate) use definitions::Definitions;
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 pub(crate) use source::Source;
 pub(crate) use retention::Retention;
-pub use custody_placement::{
-    CustodyAddress, CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation,
-    PlacedOccurrence, ReservationRequest,
-};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use source::{
     EraseRef, Reinstated, SourcePhase, rebound as source_rebound,
@@ -63,7 +54,6 @@ use crate::scoped_hold::ScopedHoldCommand;
 use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold};
 use scoped_hold::HeldScope;
 use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
-use crate::custody_release::{CustodyGroupId, CustodyRelease};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexDefinition {
@@ -330,12 +320,6 @@ impl Default for FoldMetaLimits {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum FoldMetaEffect {
     Define { table: TableRef, definition: BranchTable },
-    CreateCustodyGroup { group: CustodyGroupId },
-    RevokeCustodyGroup { group: CustodyGroupId },
-    ReserveCustodyPlacement { group: CustodyGroupId, reservation: ReservationRequest },
-    ActivateCustodyOccurrence { group: CustodyGroupId, occurrence: PlacedOccurrence },
-    ActivateDerivedCustodyOccurrence { group: CustodyGroupId, occurrence: PlacedOccurrence, reservation: DerivedCustodyReservation },
-    CustodyRelease(CustodyRelease),
     /// `floor` is the history floor when the hold was decided, which bounds from below the system time its basis reads.
     ScopedHold { command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp },
     /// Sets the database's history window; logged as a `HistoryWindow` record, never in a transaction.
@@ -413,10 +397,6 @@ impl FoldMetaEffect {
     /// The table of the row this effect names by its id, which folding it keys into an oid and an iid.
     pub fn addressed_table(&self) -> Option<&TableRef> {
         match self {
-            Self::ReserveCustodyPlacement { reservation, .. } => Some(&reservation.target.table),
-            Self::ActivateCustodyOccurrence { occurrence, .. } | Self::ActivateDerivedCustodyOccurrence { occurrence, .. } => {
-                Some(&occurrence.target.table)
-            }
             Self::ScopedHold { command: ScopedHoldCommand::Retain(hold), .. } => Some(&hold.publication.table),
             _ => None,
         }
@@ -475,12 +455,6 @@ impl crate::root_metadata::RootMetadata for FoldMeta {
     fn with_census(self, census: crate::census::CensusFold) -> Self { self.with_census_fold(census) }
 }
 
-impl crate::root_metadata::CustodyRevocations for FoldMeta {
-    fn revoked_at(&self, group: CustodyGroupId) -> Option<rtdb_value::coord::Version> {
-        self.custody().revoked_positions().find(|(revoked, _)| *revoked == group).map(|(_, at)| at)
-    }
-}
-
 impl NamedMeta {
     pub fn is_empty(&self) -> bool {
         self.definitions.is_empty() && self.pins.is_empty() && self.kept_names.is_empty()
@@ -510,15 +484,13 @@ pub struct CensusRegisterAt {
     pub register: rtdb_format::census::CensusRegister,
 }
 
-/// The bounded non-row state a writer folds alongside its rows: table definitions, custody, store-writer epoch,
-/// scoped holds, fork edge and lineage.
+/// The bounded non-row state a writer folds alongside its rows: table definitions, scoped holds, fork edge and lineage.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(try_from = "FoldMetaWire", into = "FoldMetaWire")]
 pub struct FoldMeta {
     head: Head,
     lineage: Lineage,
     definitions: Definitions,
-    custody: Custody,
     retention: Retention,
     admitted: AdmittedSchemas,
     erasure: Erasure,
@@ -529,8 +501,6 @@ pub struct FoldMeta {
     filtered_birth_census: Option<Arc<crate::census::FilteredBirthCensus>>,
     #[serde(skip)]
     limits: FoldMetaLimits,
-    #[serde(skip)]
-    read_masks: ReadMaskMemo,
 }
 
 /// FoldMeta as it is encoded in a root, field for field, so that its CBOR bytes do not depend on how FoldMeta groups
@@ -541,11 +511,6 @@ struct FoldMetaWire {
     lineage: LineageId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     edge: Option<ForkEdge>,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    custody: Map<CustodyGroupId, Arc<custody::CustodyGroup>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    latest_custody_revocation: Option<Basis>,
-    placement_floor: CustodyPlacementId,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     scoped_holds: Map<([u8; 32], [u8; 16]), HeldScope>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -582,15 +547,13 @@ struct FoldMetaWire {
     filtered_birth_census: Option<Arc<crate::census::FilteredBirthCensus>>,
     #[serde(with = "entries")]
     applied_lineage_erases: Map<[u8; 16], u64>,
-    #[serde(with = "entries")]
-    applied_lineage_revocations: Map<[u8; 16], u64>,
 }
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, .. }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, window_micros: history_window_micros, .. }, admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { register: source }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
+        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, .. }, definitions: Definitions { changed: changed_catalog, .. }, retention: Retention { scoped: scoped_holds, window_micros: history_window_micros, .. }, admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases }, source: Source { register: source }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
         let admitted_schemas = admitted.encode_bytes().unwrap_or_default();
-        Self { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census: census.summary(), census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations }
+        Self { head, lineage, edge, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census: census.summary(), census_registers, filtered_birth_census, applied_lineage_erases }
     }
 }
 
@@ -598,7 +561,7 @@ impl TryFrom<FoldMetaWire> for FoldMeta {
     type Error = Anomaly;
 
     fn try_from(wire: FoldMetaWire) -> Result<Self> {
-        let FoldMetaWire { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census, census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations } = wire;
+        let FoldMetaWire { head, lineage, edge, scoped_holds, admitted_schemas, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, changed_catalog, shard_placement, census, census_registers, filtered_birth_census, applied_lineage_erases } = wire;
         let admitted = AdmittedSchemas::decode_bytes(&admitted_schemas)?;
         let census: crate::census::CensusFold = census.into();
         if census_registers.is_empty()
@@ -607,46 +570,24 @@ impl TryFrom<FoldMetaWire> for FoldMeta {
         {
             return Err(Anomaly::fault("rtdb.census/register-mismatch", "The census register history does not match the active fold"));
         }
-        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, kept_names: Default::default() }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), window_micros: history_window_micros }, admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { register: source }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default(), read_masks: Default::default() })
+        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, kept_names: Default::default() }, retention: Retention { scoped: scoped_holds, pins: Default::default(), window_micros: history_window_micros }, admitted, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases }, source: Source { register: source }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default() })
     }
-}
-
-/// A reader's masks for one metadata version, built only if it reads through a custody revocation.
-#[derive(Default)]
-struct ReadMaskMemo(parking_lot::Mutex<Option<Box<dyn Any + Send + Sync>>>);
-
-impl Clone for ReadMaskMemo {
-    fn clone(&self) -> Self { Self::default() }
-}
-
-impl std::fmt::Debug for ReadMaskMemo {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("ReadMaskMemo") }
 }
 
 impl FoldMeta {
-    /// Retains a read's mask cache with this metadata version and clears it on a metadata clone.
-    pub fn memoize_read_masks<T: Any + Send + Sync, R>(&self, update: impl FnOnce(Option<&T>) -> (Option<T>, R)) -> R {
-        let mut masks = self.read_masks.0.lock();
-        let (updated, result) = update(masks.as_deref().and_then(|previous| previous.downcast_ref()));
-        if let Some(updated) = updated {
-            *masks = Some(Box::new(updated));
-        }
-        result
-    }
-
     pub fn new(database_id: [u8; 16]) -> Self {
         let register = rtdb_format::census::CensusRegister::ungrouped();
         Self {
             head: Head { cut: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN }, witnessed_lo: None },
             lineage: Lineage::genesis(database_id),
-            definitions: Definitions::default(), custody: Custody::default(),
+            definitions: Definitions::default(),
             retention: Retention::default(),
             admitted: AdmittedSchemas::default(), erasure: Erasure::default(), source: Source::default(),
             shard_placement: ShardPlacement::default(),
             census: Arc::new(crate::census::CensusFold::empty(register.clone())),
             census_registers: Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register }]),
             filtered_birth_census: None,
-            limits: FoldMetaLimits::default(), read_masks: ReadMaskMemo::default(),
+            limits: FoldMetaLimits::default(),
         }
     }
 
@@ -682,7 +623,6 @@ impl FoldMeta {
     pub(crate) fn erasure(&self) -> &Erasure { &self.erasure }
     pub(crate) fn definitions(&self) -> &Definitions { &self.definitions }
     pub(crate) fn retention(&self) -> &Retention { &self.retention }
-    pub(crate) fn custody(&self) -> &Custody { &self.custody }
     pub(crate) fn source(&self) -> &Source { &self.source }
 
     pub fn admitted_schemas(&self) -> &AdmittedSchemas { &self.admitted }
@@ -772,7 +712,6 @@ impl FoldMeta {
             .chain(parent_meta.lineage.ancestors.iter().copied())
             .collect();
         self.erasure.applied_lineage_erases = parent_meta.erasure.applied_lineage_erases.clone();
-        self.erasure.applied_lineage_revocations = parent_meta.erasure.applied_lineage_revocations.clone();
         self
     }
 
@@ -849,25 +788,12 @@ impl FoldMeta {
     /// Hands `effect` to the sub-fold it changes. `Witnessed` alone changes two, the head and the retention, which
     /// drops the pins the new bound expires; both land in the one value this call returns.
     fn apply_effect(&mut self, effect: FoldMetaEffect, floor: Timestamp, addresses: Option<&Addresses<'_>>) -> Result<()> {
-        let addressed = || addresses.ok_or_else(unaddressed);
         let head = self.head.cut;
         let own = head.basis.database_id();
         match effect {
             FoldMetaEffect::Define { table, definition } => {
                 self.definitions.define(table, definition, head, floor, self.limits.definitions_per_table)?;
             }
-            FoldMetaEffect::CreateCustodyGroup { group } => self.custody.create_group(group, head)?,
-            FoldMetaEffect::RevokeCustodyGroup { group } => self.custody.revoke_group(group, head)?,
-            FoldMetaEffect::ReserveCustodyPlacement { group, reservation } => {
-                self.custody.reserve(group, reservation.address(addressed()?)?, head.basis)?;
-            }
-            FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence } => {
-                self.custody.activate(group, occurrence.address(addressed()?)?, None, head)?;
-            }
-            FoldMetaEffect::ActivateDerivedCustodyOccurrence { group, occurrence, reservation } => {
-                self.custody.activate(group, occurrence.address(addressed()?)?, Some(reservation), head)?;
-            }
-            FoldMetaEffect::CustodyRelease(release) => self.custody.apply_release(release, head)?,
             FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.retention.apply_scoped(command, observed_at, floor, addresses)?,
             FoldMetaEffect::SetHistoryWindow { micros } => self.retention.set_window(micros)?,
             FoldMetaEffect::ForkPinned { child, pin } => self.lineage.fork_pins.pin_fork(child, pin)?,
@@ -1001,19 +927,6 @@ fn unaddressed() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn fold_metadata_without_the_placement_floor_is_refused() {
-        let meta = super::FoldMeta::new([1; 16]);
-        let mut bytes = Vec::new();
-        ciborium::into_writer(&meta, &mut bytes).unwrap();
-        let mut wire: ciborium::Value = ciborium::from_reader(bytes.as_slice()).unwrap();
-        let ciborium::Value::Map(fields) = &mut wire else { panic!("fold metadata encodes a map") };
-        fields.retain(|(key, _)| key.as_text() != Some("placement_floor"));
-        bytes.clear();
-        ciborium::into_writer(&wire, &mut bytes).unwrap();
-        assert!(ciborium::from_reader::<super::FoldMeta, _>(bytes.as_slice()).is_err());
-    }
-
     use super::*;
     use rtdb_value::{id::EntityId, logical::LogicalType};
 
@@ -1188,32 +1101,16 @@ mod tests {
     }
 
     #[test]
-    fn a_custody_group_change_after_a_read_does_not_reach_it() -> Result<()> {
-        let (early, late) = ([1; 16], [2; 16]);
-        let meta = FoldMeta::new([1; 16]).advance(timed(1, 100))?
-            .apply(FoldMetaEffect::CreateCustodyGroup { group: early })?
-            .advance(timed(2, 300))?
-            .apply(FoldMetaEffect::RevokeCustodyGroup { group: early })?
-            .apply(FoldMetaEffect::CreateCustodyGroup { group: late })?;
-        assert_eq!(meta.custody().group_at(early, Timestamp(200)), Some(CustodyGroupAt::Live));
-        assert_eq!(meta.custody().group_at(early, Timestamp(300)), Some(CustodyGroupAt::Revoked(timed(2, 300).basis)));
-        assert_eq!(meta.custody().group_at(late, Timestamp(200)), None);
-        assert!(meta.custody().has_groups_at_time(Timestamp(200)));
-        assert!(!meta.custody().has_groups_at_time(Timestamp(99)));
-        Ok(())
-    }
-
-    #[test]
     fn the_root_encoding_keeps_the_field_order() -> Result<()> {
-        let meta = FoldMeta::new([1; 16]).advance(timed(1, 100))?.apply(FoldMetaEffect::CreateCustodyGroup { group: [1; 16] })?;
+        let meta = FoldMeta::new([1; 16]).advance(timed(1, 100))?;
         let mut bytes = Vec::new();
         ciborium::into_writer(&meta, &mut bytes).unwrap();
         let ciborium::Value::Map(entries) = ciborium::from_reader::<ciborium::Value, _>(bytes.as_slice()).unwrap() else { panic!("FoldMeta encodes as a map") };
         let keys: Vec<_> = entries.iter().map(|(key, _)| key.as_text().unwrap().to_owned()).collect();
         assert_eq!(keys, [
-            "head", "lineage", "custody", "placement_floor", "changed_catalog",
+            "head", "lineage", "changed_catalog",
             "census", "census_registers", "filtered_birth_census",
-            "applied_lineage_erases", "applied_lineage_revocations",
+            "applied_lineage_erases",
         ]);
         Ok(())
     }
@@ -1263,32 +1160,20 @@ mod tests {
 
     #[test]
     fn encoded_fold_metadata_holds_no_natural_id_and_no_table_name() -> Result<()> {
-        let secrets = TableRef::new("public", "patient_secrets");
         let publications = TableRef::new("public", "press_releases");
-        let secret = EntityId::String("patient-4711-record".into());
         let publication = EntityId::String("release-2026-ward-b".into());
-        let catalog = crate::table_catalog::TableCatalog::default().with_entries_for([secrets.clone(), publications.clone()])?;
+        let catalog = crate::table_catalog::TableCatalog::default().with_entries_for([publications.clone()])?;
         let key = rtdb_testkit::keys::lineage_keys();
         let addresses = Addresses::new(&catalog, &key);
-        let group = [5; 16];
         let meta = FoldMeta::new([1; 16]).advance(cut(1))?
-            .apply(FoldMetaEffect::CreateCustodyGroup { group })?
-            .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence: PlacedOccurrence {
-                placement_id: [4; 16], target: CustodyTarget { table: secrets.clone(), id: secret.clone(), valid: rtdb_value::time::Interval::ALL },
-                written: Basis::new([1; 16], 1), written_at: Timestamp(1), receipt_key: Vec::new(), ordinal: 0, carrier_sha256: [1; 32], envelope_sha256: [2; 32],
-                reservation: None, link_sha256: None,
-            } }, Timestamp::MIN, &addresses)?
             .apply_above(FoldMetaEffect::ScopedHold {
                 command: ScopedHoldCommand::Retain(hold_request(publications.clone(), publication.clone())),
                 observed_at: Timestamp(1), floor: Timestamp::MIN,
             }, Timestamp::MIN, &addresses)?;
-        assert!(meta.custody().has_address(&secrets, &secret, &addresses), "the folded target still matches the row it names");
-        assert!(meta.custody().has_relation(&secrets, &addresses));
-        assert!(!meta.custody().has_relation(&publications, &addresses));
         let mut encoded = Vec::new();
         ciborium::into_writer(&meta, &mut encoded).unwrap();
         let holds = |needle: &str| encoded.windows(needle.len()).any(|window| window == needle.as_bytes());
-        for needle in ["patient-4711-record", "release-2026-ward-b", "patient_secrets", "press_releases"] {
+        for needle in ["release-2026-ward-b", "press_releases"] {
             assert!(!holds(needle), "the encoded fold metadata holds {needle}");
         }
         Ok(())
@@ -1338,25 +1223,21 @@ mod tests {
     fn lineage_mask_positions_advance_monotonically_and_require_encoding_fields() {
         let ancestor = [7u8; 16];
         let meta = FoldMeta::new([1; 16])
-            .record_lineage_masks(&[(ancestor, 5)], &[(ancestor, 8)])
-            .record_lineage_masks(&[(ancestor, 3)], &[(ancestor, 10)]);
+            .record_lineage_masks(&[(ancestor, 5)])
+            .record_lineage_masks(&[(ancestor, 3)]);
         assert_eq!(meta.applied_erase_mask(ancestor), Some(5));
-        assert_eq!(meta.applied_revocation_mask(ancestor), Some(10));
 
         let mut bytes = Vec::new();
         ciborium::into_writer(&meta, &mut bytes).unwrap();
         let decoded: FoldMeta = ciborium::from_reader(bytes.as_slice()).unwrap();
         assert_eq!(decoded.applied_erase_mask(ancestor), Some(5));
-        assert_eq!(decoded.applied_revocation_mask(ancestor), Some(10));
 
-        for missing in ["applied_lineage_erases", "applied_lineage_revocations"] {
-            let mut wire: ciborium::Value = ciborium::from_reader(bytes.as_slice()).unwrap();
-            let ciborium::Value::Map(fields) = &mut wire else { panic!("fold metadata encodes a map") };
-            fields.retain(|(key, _)| key.as_text() != Some(missing));
-            let mut truncated = Vec::new();
-            ciborium::into_writer(&wire, &mut truncated).unwrap();
-            assert!(ciborium::from_reader::<FoldMeta, _>(truncated.as_slice()).is_err(), "missing {missing} must be refused");
-        }
+        let mut wire: ciborium::Value = ciborium::from_reader(bytes.as_slice()).unwrap();
+        let ciborium::Value::Map(fields) = &mut wire else { panic!("fold metadata encodes a map") };
+        fields.retain(|(key, _)| key.as_text() != Some("applied_lineage_erases"));
+        let mut truncated = Vec::new();
+        ciborium::into_writer(&wire, &mut truncated).unwrap();
+        assert!(ciborium::from_reader::<FoldMeta, _>(truncated.as_slice()).is_err(), "missing applied_lineage_erases must be refused");
     }
 
     #[test]
@@ -1396,7 +1277,6 @@ mod tests {
     #[test]
     fn a_global_record_is_stamped_at_home_s_version_and_seen_at_the_shard_s_head() -> Result<()> {
         let table = TableRef::new("public", "t");
-        let group = [3; 16];
         let shard = FoldMeta::new([1; 16]).advance(cut(2))?;
         let define = FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() };
         let defined = shard.apply_global(define, 7, Timestamp(70))?;
@@ -1408,14 +1288,6 @@ mod tests {
         assert_eq!(FoldMetaView::tables(&defined, cut(2).basis).count(), 1);
         assert!(FoldMetaView::definition(&defined, &table, cut(6).basis).is_none(), "a version below home's does not");
         assert!(FoldMetaView::definition(&defined, &table, cut(7).basis).is_some());
-
-        let created = defined.apply_global(FoldMetaEffect::CreateCustodyGroup { group }, 8, Timestamp(80))?;
-        let revoked = created.apply_global(FoldMetaEffect::RevokeCustodyGroup { group }, 9, Timestamp(90))?;
-        assert_eq!(revoked.head(), cut(2));
-        assert_eq!(FoldMetaView::custody_revocations(&revoked).collect::<Vec<_>>(), [(group, cut(9).basis)]);
-        assert_eq!(FoldMetaView::latest_custody_revocation(&revoked), Some(cut(9).basis));
-        assert_eq!(revoked.custody_inventory(group).and_then(|inventory| inventory.revoked_at), Some(cut(9).basis),
-            "the head's inventory holds the revocation above the shard's own cut");
         Ok(())
     }
 
@@ -1424,52 +1296,35 @@ mod tests {
     #[test]
     fn a_global_record_at_the_head_s_cut_folds_as_home_folds_it() -> Result<()> {
         let table = TableRef::new("public", "t");
-        let group = [3; 16];
         let bytes = |meta: &FoldMeta| {
             let mut bytes = Vec::new();
             ciborium::into_writer(meta, &mut bytes).unwrap();
             bytes
         };
-        let mut home = FoldMeta::new([1; 16]).advance(cut(4))?;
-        let mut position = 4;
-        for effect in [
-            FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() },
-            FoldMetaEffect::CreateCustodyGroup { group },
-            FoldMetaEffect::RevokeCustodyGroup { group },
-        ] {
-            position += 1;
-            let at = home.advance(cut(position))?;
-            let applied = at.apply(effect.clone())?;
-            let global = at.apply_global(effect, position, cut(position).system_time)?;
-            assert_eq!(bytes(&global), bytes(&applied));
-            assert_eq!(global.definitions().tables, applied.definitions().tables);
-            assert_eq!(FoldMetaView::definition(&applied, &table, applied.head().basis),
-                applied.definitions().definition(&table, applied.head().basis), "home's lookups read as before");
-            let inventory = |inventory: Option<CustodyInventory>| inventory.map(|inventory| (inventory.sha256, inventory.revoked_at));
-            assert_eq!(inventory(applied.custody_inventory(group)),
-                inventory(applied.custody.groups.get(&group).and_then(|record| record.inventory(group, applied.head().basis))));
-            home = applied;
-        }
+        let home = FoldMeta::new([1; 16]).advance(cut(4))?;
+        let effect = FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() };
+        let at = home.advance(cut(5))?;
+        let applied = at.apply(effect.clone())?;
+        let global = at.apply_global(effect, 5, cut(5).system_time)?;
+        assert_eq!(bytes(&global), bytes(&applied));
+        assert_eq!(global.definitions().tables, applied.definitions().tables);
+        assert_eq!(FoldMetaView::definition(&applied, &table, applied.head().basis),
+            applied.definitions().definition(&table, applied.head().basis), "home's lookups read as before");
         Ok(())
     }
 
     /// SHARD-v1 V6, §8: a shard idle since before a restore's cap takes its global replica back to home's cut, its
-    /// records stamped at home's versions: a custody group home created at or below the restored batch stays, one
-    /// created above it goes, and the catalog the restore changes is changed at the restore's own version.
+    /// records stamped at home's versions, and the catalog the restore changes is changed at the restore's own version.
     #[test]
     fn an_idle_shard_restores_its_global_replica_to_home_s_cut() -> Result<()> {
         let table = TableRef::new("public", "t");
         let shard = FoldMeta::new([1; 16]).advance(cut(2))?;
-        let kept = shard.apply_global(FoldMetaEffect::CreateCustodyGroup { group: [3; 16] }, 3, Timestamp(3))?;
-        let gone = kept.apply_global(FoldMetaEffect::CreateCustodyGroup { group: [4; 16] }, 5, Timestamp(5))?;
         let define = FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() };
-        let defined = gone.apply_global(define, 6, Timestamp(6))?;
+        let defined = shard.apply_global(define, 6, Timestamp(6))?;
         let restored = defined.restored_global_replica(RestoreRecord {
             position: 4, cap: Timestamp(4), at: 9, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
         });
         assert_eq!(restored.head(), cut(2), "the shard's own cut stays");
-        assert!(FoldMetaView::custody_group_live(&restored, [3; 16])?, "created at home's 3, at or below the restored batch");
-        assert!(FoldMetaView::custody_group_live(&restored, [4; 16]).is_err(), "created at home's 5, above it");
         assert_eq!(restored.definitions().defined_at(&table), None);
         assert_eq!(restored.definitions().changed_catalog(), Some(cut(9).basis));
         Ok(())

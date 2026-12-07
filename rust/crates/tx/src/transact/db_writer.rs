@@ -532,11 +532,6 @@ fn stage_over(
             }
         }
     }
-    for effect in effects {
-        if let Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group }) = effect {
-            meta.census_fold_mut().revoke_custody_group(*group)?;
-        }
-    }
     Ok(Staged { write: Arc::new(write), meta: Arc::new(meta) })
 }
 

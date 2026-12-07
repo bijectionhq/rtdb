@@ -8,14 +8,8 @@
 //! 2. definitions, resolved as of the cut;
 //! 3. the fork and restore caps, which the root's file view carries per file;
 //! 4. lineage erasures;
-//! 5. custody revocation: each version a revoked group placed reads as absent, by the system time and valid time it
-//!    was written with, and so does every protected version whose group cell names a revoked group, placed or not; a
-//!    later version of the same entity written outside the group stays visible;
-//! 6. the missing-key law: a page whose key is lost reads as absent only where the masks of this read hide every
+//! 5. the missing-key law: a page whose key is lost reads as absent only where the masks of this read hide every
 //!    version it may hold, and refuses `rtdb/unit-unreadable` otherwise.
-//!
-//! The masks of filters 4 and 5 are one [`LineageErasures`], built once per fold-metadata version, erase set and table
-//! catalog, and shared by every read over them.
 
 pub mod capture;
 pub mod partition_share;
@@ -23,7 +17,7 @@ pub mod selector;
 pub use capture::{AdmittedCut, DatabaseCapture, NonEmpty, Partition, basis_for_window, temporal_basis_for, temporal_basis_for_read};
 pub use selector::{ReadPoint, ReadSelector};
 
-use std::{collections::BTreeSet, ops::Deref, sync::Arc};
+use std::{ops::Deref, sync::Arc};
 
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
@@ -34,8 +28,7 @@ use crate::live::StagedWrite;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::TimedCut as Cut;
 use crate::meta::{BranchTable, FoldMeta, FoldMetaView, UNIT_UNREADABLE};
-use crate::table_catalog::TableCatalog;
-use rtdb_fold_core::erasure::{LineageErasures, MissingPage, RevokedVersion};
+use rtdb_fold_core::erasure::{LineageErasures, MissingPage};
 
 /// What one change-feed page over `(after, upper]` reports of the restores: the marker it delivers ahead of any
 /// batch, and the position it reads through. A page stops at the next restore's `position`, recorded as `stop`, so
@@ -81,7 +74,7 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
             (snapshot.with_staged(suffix.writes)?, Arc::clone(suffix.meta))
         }
     };
-    let masks = read_masks(snapshot.lineage_erasures(), &meta, snapshot.shared_table_catalog());
+    let masks = Arc::clone(snapshot.lineage_erasures());
     let label_columns = meta
         .tables_at(cut.system_time)
         .filter_map(|(table, definition)| {
@@ -149,10 +142,9 @@ pub fn with_own_writes_over(part: &Read, buffer: &TransactionBuffer<Snapshot>) -
     Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&part.head.catalog), meta: Arc::clone(&part.head.meta) }, cut: part.cut })
 }
 
-/// The masks of filters 4 and 5 a read of `root` applies at any cut: its lineage erasures with every custody revocation
-/// of its fold metadata, for a path that reads events from `root` without a [`Read`].
+/// The lineage erasure masks a read of `root` applies at any cut, for a path that reads events from `root` without a [`Read`].
 pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
-    read_masks(root.snapshot.lineage_erasures(), &root.meta, root.snapshot.shared_table_catalog())
+    Arc::clone(root.snapshot.lineage_erasures())
 }
 
 impl Read {
@@ -222,7 +214,7 @@ pub async fn explain_missing_page_remasked(snapshot: &Snapshot, table: &TableRef
 }
 
 fn missing_page(table: &TableRef) -> Anomaly {
-    Anomaly::fault(UNIT_UNREADABLE, format!("A page of {table} lost its key and its erases and revocations do not mask every version it may hold"))
+    Anomaly::fault(UNIT_UNREADABLE, format!("A page of {table} lost its key and its erases do not mask every version it may hold"))
 }
 
 /// Refuses `rtdb/history-window` for a cut below `floor`, the oldest system time from which the files still hold
@@ -232,51 +224,13 @@ pub fn within_floor(cut: Cut, floor: Timestamp) -> Result<()> {
     Err(history_window(floor))
 }
 
-struct BuiltMasks {
-    erased: Arc<LineageErasures>,
-    catalog: Arc<TableCatalog>,
-    masks: Arc<LineageErasures>,
-}
-
-fn read_masks(erased: &Arc<LineageErasures>, meta: &FoldMeta, catalog: &Arc<TableCatalog>) -> Arc<LineageErasures> {
-    if meta.custody().revocations().next().is_none() { return Arc::clone(erased); }
-    meta.memoize_read_masks(|built: Option<&BuiltMasks>| {
-        if let Some(built) = built.filter(|built| Arc::ptr_eq(&built.erased, erased) && Arc::ptr_eq(&built.catalog, catalog)) {
-            return (None, Arc::clone(&built.masks));
-        }
-        let masks = Arc::new(revoked_masks(erased, meta, catalog));
-        let built = BuiltMasks { erased: Arc::clone(erased), catalog: Arc::clone(catalog), masks: Arc::clone(&masks) };
-        (Some(built), masks)
-    })
-}
-
-/// `erased`, with every version a revoked custody group placed.
-/// A revocation applies at every cut, so every placement the fold holds is masked, whatever the read's cut: one above
-/// the cut is beyond the read's system time already.
-fn revoked_masks(erased: &LineageErasures, meta: &FoldMeta, catalog: &TableCatalog) -> LineageErasures {
-    let revoked = meta.custody().revocations().map(|(group, _)| group).collect::<BTreeSet<_>>();
-    let mut masks = erased.clone();
-    for group in &revoked { masks.mask_revoked_group(*group); }
-    let mut tables = None;
-    for entry in meta.custody().placements(meta.lookup_basis(meta.head().basis)).filter(|entry| revoked.contains(&entry.group)) {
-        let Some(occurrence) = entry.occurrence else { continue };
-        let tables = tables.get_or_insert_with(|| catalog.tables_by_oid());
-        let Some(table) = tables.get(&occurrence.target.table) else { continue };
-        masks.mask_revoked(table, occurrence.target.iid,
-            RevokedVersion { system_from: occurrence.written_at, valid: occurrence.target.valid });
-    }
-    masks
-}
-
 #[cfg(test)]
 mod tests {
-    use rtdb_format::event::{StoredEvent, StoredOperation};
-    use crate::snapshot::hides_stored_event;
     use rtdb_value::error::HISTORY_WINDOW;
     use std::collections::BTreeMap;
 
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_unit_store::{ObjectStore};
+    use rtdb_unit_store::ObjectStore;
     use {rtdb_value::{id::Iid, coord::Cut as Basis}, rtdb_budget::kernel::DatabaseId};
 
     use super::*;
@@ -290,25 +244,6 @@ mod tests {
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
-
-    #[test]
-    fn a_version_naming_a_revoked_group_is_hidden_whether_or_not_a_placement_records_it() {
-        use rtdb_value::{ordered::StructFields, value::Value};
-        let docs = TableRef::new("public", "docs");
-        let version = |group: Option<[u8; 16]>, operation: fn(StructFields<Value>) -> StoredOperation| StoredEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10),
-            valid_time: rtdb_value::time::Interval::ALL, recency: None,
-            operation: operation(StructFields::from_iter(group.map(|group| {
-                (rtdb_format::CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec()))
-            }))),
-        };
-        let mut masks = LineageErasures::default();
-        masks.mask_revoked_group([5; 16]);
-        assert!(hides_stored_event(&masks, &docs, &version(Some([5; 16]), StoredOperation::Put)));
-        assert!(!hides_stored_event(&masks, &docs, &version(Some([6; 16]), StoredOperation::Put)), "another group");
-        assert!(!hides_stored_event(&masks, &docs, &version(None, StoredOperation::Put)), "an unprotected version");
-        assert!(masks.is_empty(), "a revoked group is no erase a merge or a flush materialises");
-    }
 
     #[test]
     fn a_cut_below_the_floor_is_refused_history_window() {
@@ -371,63 +306,5 @@ mod tests {
             "the erase masks only some of the page's versions, and a lost key forbids decrypting the rest");
         assert_eq!(read.explain_missing_page(&TableRef::new("public", "notes"), &page(5, 5, (10, 20))).unwrap_err().code,
             UNIT_UNREADABLE, "an erase names its table");
-    }
-
-    /// A root whose fold placed one protected version of `docs` at system time 100 in group `[5; 16]`, then revoked
-    /// the group at 300.
-    fn revoked_root() -> Result<(HeadState, Iid)> {
-        use rtdb_value::{id::EntityId, time::Interval};
-        use sha2::{Digest, Sha256};
-        use crate::live::LiveIndex;
-        use crate::meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
-        use crate::table_catalog::TableCatalog;
-        let catalog = TableCatalog::default().with_entries_for([docs()])?;
-        let keys = rtdb_testkit::keys::lineage_keys();
-        let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
-        let group = [5; 16];
-        let meta = FoldMeta::new([7; 16]).advance(timed(1, 100))?
-            .apply(FoldMetaEffect::CreateCustodyGroup { group })?
-            .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence: PlacedOccurrence {
-                placement_id: [4; 16], target: CustodyTarget { table: docs(), id: EntityId::Integer(1), valid: Interval::from_micros(0, 1000)? },
-                written: Basis::new([7; 16], 1), written_at: Timestamp(100), receipt_key: vec![9; 16], ordinal: 1,
-                carrier_sha256: [1; 32], envelope_sha256: Sha256::digest(b"sealed").into(), reservation: None, link_sha256: None,
-            } }, Timestamp::MIN, &Addresses::new(&catalog, &keys))?
-            .advance(timed(2, 300))?
-            .apply(FoldMetaEffect::RevokeCustodyGroup { group })?;
-        let empty = head();
-        let live = LiveIndex::new(Some(rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(2), system_time: Timestamp(300) }), Default::default());
-        let snapshot = Snapshot::new(Arc::default(), Arc::new(catalog), Arc::new(live), keys.clone());
-        let iid = keys.table(&docs()).of(&EntityId::Integer(1));
-        Ok((HeadState { snapshot, catalog: empty.catalog, meta: Arc::new(meta) }, iid))
-    }
-
-    #[test]
-    fn a_revoked_group_hides_its_own_version_and_not_a_later_version_of_the_entity() -> Result<()> {
-        use rtdb_value::time::Interval;
-        let (root, iid) = revoked_root()?;
-        let read = read(&root, None, root.cut())?;
-        let masks = read.lineage_erasures();
-        let placed = Interval::from_micros(0, 1000)?;
-        assert!(masks.hides(&docs(), iid, Timestamp(100), 0, placed), "the version the revoked group placed");
-        assert!(!masks.hides(&docs(), iid, Timestamp(200), 0, placed), "a later version written outside the group");
-        assert!(!masks.hides(&docs(), iid, Timestamp(50), 0, placed), "an earlier version written outside the group");
-        assert!(masks.by_mark(&docs()).is_empty(), "a revocation erases nothing");
-        Ok(())
-    }
-
-    #[test]
-    fn the_masks_are_built_once_across_many_reads_of_one_fold_version() -> Result<()> {
-        let (root, _) = revoked_root()?;
-        let first = read(&root, None, root.cut())?;
-        let built = root.meta.memoize_read_masks(|built: Option<&BuiltMasks>| (None, built.map(|built| Arc::clone(&built.masks))))
-            .expect("the first read builds the masks");
-        assert!(Arc::ptr_eq(first.lineage_erasures(), &built));
-        for _ in 0..64 {
-            let again = read(&root, None, root.cut())?;
-            assert!(Arc::ptr_eq(again.lineage_erasures(), &built), "a later read shares the masks the first built");
-        }
-        let erased = root.with_lineage_erasures(Arc::new(LineageErasures::default()));
-        assert!(!Arc::ptr_eq(read(&erased, None, erased.cut())?.lineage_erasures(), &built), "another erase set rebuilds them");
-        Ok(())
     }
 }

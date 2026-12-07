@@ -19,15 +19,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
-      ],
-      "require": {
-        "a revocation mark covers only its own origin and earlier positions": "self\\.origin == origin && self\\.revocation\\.is_some_and\\(\\|through\\| through >= position\\)",
-        "the masking proof is from a fresh mark or durable listed revocation": "let revocation = match marks \\{\\s*Some\\(marks\\) => marks\\.fresh\\(origin\\)\\.await\\?\\.revocation,\\s*None => revocations_listed\\(store, domain, origin\\)\\.await\\?\\.into_iter\\(\\)\\.max\\(\\),\\s*\\};\\s*Ok\\(Self \\{ origin, revocation \\}\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
@@ -43,7 +34,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta/missing_key.rs"
       ],
       "require": {
-        "an unexplained missing key is a fault": "if erased \\{ return Ok\\(Absence::Erased\\); \\}\\s*if group\\.is_some_and\\(\\|group\\| self\\.revocation\\(group\\)\\.is_some\\(\\)\\) \\{ return Ok\\(Absence::Revoked\\); \\}\\s*Err\\(unit_unreadable\\(\\)\\)"
+        "an unexplained missing key is a fault": "if erased \\{ return Ok\\(Absence::Erased\\); \\}\\s*Err\\(unit_unreadable\\(\\)\\)"
       }
     }
   ]

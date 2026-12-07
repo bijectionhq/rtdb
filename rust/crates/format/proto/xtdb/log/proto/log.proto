@@ -132,26 +132,15 @@ message Publication {
         uint64 newest = 2;
     }
 
-    // Every custody group whose protected rows the file holds, each 16 bytes, ascending and at most
-    // `rtdb_format::CUSTODY_INDEX_GROUPS` of them.
-    message CustodyGroups {
-        repeated bytes groups = 1;
-    }
-
     message Summary {
         TrieMetadata metadata = 1;
         // The first `rtdb_format::IID_PREFIX_BYTES` of the file's lowest and highest iid: a catalog holds no full iid.
         bytes first_iid = 2;
         bytes last_iid = 3;
-        reserved 4;
-        reserved recency_upper;
+        reserved 4, 7, 8;
+        reserved recency_upper, custody, custody_excluding;
         bool may_hold_erase = 5;
         PositionRange positions = 6;
-        // Unset for a file that may hold rows of any custody group: past the listed bound, or written without an index.
-        CustodyGroups custody = 7;
-        // Set only where `custody` is unset, and never empty: the groups the file's writer filtered out, each the
-        // group of a revocation its publication's `filtered_custody` names, which the file holds no row of.
-        CustodyGroups custody_excluding = 8;
     }
 
     message File {
@@ -197,8 +186,8 @@ message Publication {
     repeated DerivedRetirement retirements = 9;
     // The compaction horizon, in microseconds: versions superseded at or before it are dropped.
     int64 horizon = 10;
-    // The custody groups the plan masked whose revocations still tainted an input: an output may exclude only these.
-    CustodyGroups filtered_custody = 12;
+    reserved 12;
+    reserved filtered_custody;
     // The latest table erase a rebuilt ordered index masks over its followed trie views.
     uint64 ordered_index_erase = 1000;
 }

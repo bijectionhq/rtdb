@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::kernel::ForkEdge};
 
-use super::{CensusRegisterAt, Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, Head, Map, custody::Custody, lineage::Lineage, retention::Retention};
+use super::{CensusRegisterAt, Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, Head, Map, lineage::Lineage, retention::Retention};
 
 impl FoldMeta {
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
@@ -19,8 +19,6 @@ impl FoldMeta {
             }).collect();
             (table.clone(), Arc::new(history))
         }).collect();
-        next.custody.groups = self.custody.groups.iter()
-            .map(|(group, record)| (*group, Arc::new(record.in_child(database)))).collect();
         next
     }
 
@@ -62,11 +60,6 @@ impl FoldMeta {
                 tables: definitions, // (1)
                 changed: _, // (2)
             },
-            custody: Custody {
-                groups: custody, // (1)
-                latest_revocation: _, // (2)
-                placement_floor, // (1)
-            },
             retention: Retention {
                 scoped: _, // (2)
                 pins: _, // (2)
@@ -80,7 +73,6 @@ impl FoldMeta {
             census_registers, // (1)
             filtered_birth_census: _, // (2)
             limits: _, // (2)
-            read_masks: _, // (2)
         } = parent;
         let fork_depth = fork_depth.checked_add(1).ok_or_else(fork_depth_overflow)?;
         if head.basis.position() > at {
@@ -104,13 +96,6 @@ impl FoldMeta {
             }).collect::<Vec<_>>();
             (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
         }).collect::<Map<_, _>>();
-        let custody = custody.iter().filter_map(|(group, record)| {
-            let record = match cap {
-                Some(cap) => record.in_child_at(child, cap.position, cap.system_time)?,
-                None => record.in_child(child),
-            };
-            Some((*group, Arc::new(record)))
-        }).collect::<Map<_, _>>();
         let census_cutoff = cut.map_or(at, |cut| cut.basis.position());
         let mut census_registers: Vec<_> = census_registers.iter()
             .filter(|entry| entry.at <= census_cutoff)
@@ -132,7 +117,6 @@ impl FoldMeta {
         let meta = FoldMeta {
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
             definitions: Definitions { tables: definitions, changed: None },
-            custody: Custody { groups: custody, placement_floor: *placement_floor, ..Custody::default() },
             admitted: admitted.clone(),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
             source: source.fork_for_child(),
@@ -151,17 +135,15 @@ pub fn fork_depth_overflow() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use {
-        rtdb_value::{id::{EntityId, TableRef}, time::Interval, timestamp::Timestamp, coord::Version},
+        rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version},
         rtdb_budget::kernel::{Cut as KernelCut, DatabaseId, LineageId},
     };
 
     use super::*;
-    use crate::meta::fold_meta::ForkCap;
-    use crate::meta::fold_meta::{Addresses, BranchTable, CustodyGroupAt, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
+    use crate::meta::fold_meta::{BranchTable, FoldMetaEffect, ForkCap};
 
     const PARENT: [u8; 16] = [1; 16];
     const CHILD: [u8; 16] = [2; 16];
-    const PLACEMENT: [u8; 16] = [4; 16];
 
     fn timed(position: u64, time: i64) -> Cut {
         Cut { basis: Basis::new(PARENT, position), system_time: Timestamp(time) }
@@ -173,23 +155,12 @@ mod tests {
 
     fn parent() -> Result<FoldMeta> {
         let table = TableRef::new("public", "docs");
-        let secrets = TableRef::new("public", "secrets");
-        let catalog = crate::table_catalog::TableCatalog::default().with_entries_for([secrets.clone()])?;
-        let key = rtdb_testkit::keys::lineage_keys();
         let inventory = crate::catalog::roots::host_inventory();
         let admission = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory)?.unwrap();
         FoldMeta::new(PARENT).advance(timed(1, 100))?
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { generation: 1, ..BranchTable::default() } })?
-            .apply(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })?
-            .apply(FoldMetaEffect::CreateCustodyGroup { group: [6; 16] })?
-            .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group: [5; 16], occurrence: PlacedOccurrence {
-                placement_id: PLACEMENT, target: CustodyTarget { table: secrets, id: EntityId::Integer(1), valid: Interval::ALL },
-                written: Basis::new(PARENT, 1), written_at: Timestamp(100), receipt_key: Vec::new(), ordinal: 0, carrier_sha256: [1; 32], envelope_sha256: [2; 32],
-                reservation: None, link_sha256: None,
-            } }, Timestamp::MIN, &Addresses::new(&catalog, &key))?
             .advance(timed(2, 200))?
             .apply(FoldMetaEffect::Define { table, definition: BranchTable { generation: 2, ..BranchTable::default() } })?
-            .apply(FoldMetaEffect::RevokeCustodyGroup { group: [6; 16] })?
             .apply(FoldMetaEffect::SetHistoryWindow { micros: 5 })?
             .apply(FoldMetaEffect::ForkPinned { child: [9; 16], pin: rtdb_history::lineage::fork_pins::PinnedRoot { at: 1, root: [3; 32] } })?
             .admit_schemas(admission, &inventory)?
@@ -241,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_child_carries_the_parents_definitions_custody_floors_and_window_and_starts_its_own_writer_epoch_fresh() -> Result<()> {
+    fn a_fork_child_carries_the_parents_definitions_floors_and_window_and_starts_its_own_writer_epoch_fresh() -> Result<()> {
         let parent = parent()?;
         let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
         let table = TableRef::new("public", "docs");
@@ -252,38 +223,14 @@ mod tests {
         assert_eq!(child.table(&table).map(|definition| definition.generation), Some(2));
         assert_eq!(child.definitions().definition(&table, Basis::new(CHILD, 1)).map(|definition| definition.generation), Some(1));
         assert_eq!(child.definitions().defined_at(&table), Some(Basis::new(CHILD, 2)));
-        assert_eq!(child.custody().group_at([5; 16], Timestamp(300)), Some(CustodyGroupAt::Live));
-        assert_eq!(child.custody().group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Revoked(Basis::new(CHILD, 2))));
-        assert_eq!(child.custody().group_at([6; 16], Timestamp(150)), Some(CustodyGroupAt::Live));
-        assert_eq!(child.custody().revocations().collect::<Vec<_>>(), [([6; 16], Basis::new(CHILD, 2))]);
         assert_eq!(child.admitted_schemas(), parent.admitted_schemas());
         assert_eq!(child.retention().history_window(), std::time::Duration::from_micros(5));
         assert_eq!(child.lineage().edge(), Some(lineage(3)));
         assert_eq!(child.lineage().id(), LineageId(PARENT), "a fork child joins its parent's fork family");
         assert_eq!(child.lineage().ancestors(), [rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 3 }]);
 
-        let placed = child.custody_placement_at([5; 16], PLACEMENT, child.head().basis)?.and_then(|entry| entry.occurrence);
-        assert_eq!(placed.map(|occurrence| occurrence.written), Some(Basis::new(PARENT, 1)),
-            "an inherited placement keeps the basis its protected row names, and the child's cut reaches it");
-        assert_eq!(child.custody_inventory([5; 16]).map(|inventory| inventory.placements), Some(1));
-
         assert_eq!(child.lineage.fork_pins.fork_pins().count(), 0);
-        assert_eq!(child.custody().latest_revocation(), None);
         assert_eq!(child.definitions().changed_catalog(), None);
-        Ok(())
-    }
-
-    #[test]
-    fn a_fork_child_keys_inherited_custody_by_its_origin_and_its_own_by_itself() -> Result<()> {
-        let parent = parent()?;
-        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?
-            .advance(Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) })?
-            .apply(FoldMetaEffect::CreateCustodyGroup { group: [7; 16] })?
-            .apply(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })?;
-        assert_eq!(child.custody().origin([5; 16]), Some(PARENT));
-        assert_eq!(child.custody().origin([7; 16]), Some(CHILD));
-        assert_eq!(child.revoked_inherited_custody().collect::<Vec<_>>(), [[5; 16], [6; 16]]);
-        assert_eq!(parent.custody().group_at([5; 16], Timestamp(300)), Some(CustodyGroupAt::Live), "the parent's fold is its own");
         Ok(())
     }
 
@@ -313,14 +260,13 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_at_a_cut_below_its_root_takes_definitions_and_custody_as_of_the_cut_and_caps_what_it_inherits() -> Result<()> {
+    fn a_fork_at_a_cut_below_its_root_takes_definitions_as_of_the_cut_and_caps_what_it_inherits() -> Result<()> {
         let parent = parent()?;
         let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?;
         let table = TableRef::new("public", "docs");
 
         assert_eq!(child.head(), Cut { basis: Basis::new(CHILD, 3), system_time: Timestamp(300) }, "the child continues from the root");
         assert_eq!(child.table(&table).map(|definition| definition.generation), Some(1), "a DDL after the cut does not reach the child");
-        assert_eq!(child.custody().group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Live), "a revocation after the cut does not either");
         assert_eq!(child.lineage().fork_caps(), [ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]);
         assert_eq!(child.lineage().inherited_cap(Version(3)), Some(Timestamp(150)), "a file the root holds is capped at the cut");
         assert_eq!(child.lineage().inherited_cap(Version(4)), None, "a file the child admits is its own");
@@ -331,42 +277,6 @@ mod tests {
         assert_eq!(materialized.lineage().fork_depth(), 0, "materializing through the birth edge resets fork depth to zero");
         assert_eq!(materialized.lineage().edge(), None);
         assert_eq!(materialized.lineage().birth_edge(), Some(lineage(3)));
-        Ok(())
-    }
-
-    /// A parent whose group `[5; 16]` gets its original placement at position 2, after the cut at position 1.
-    fn placed_after_the_cut() -> Result<FoldMeta> {
-        let secrets = TableRef::new("public", "secrets");
-        let catalog = crate::table_catalog::TableCatalog::default().with_entries_for([secrets.clone()])?;
-        let key = rtdb_testkit::keys::lineage_keys();
-        FoldMeta::new(PARENT).advance(timed(1, 100))?
-            .apply(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })?
-            .advance(timed(2, 200))?
-            .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group: [5; 16], occurrence: PlacedOccurrence {
-                placement_id: PLACEMENT, target: CustodyTarget { table: secrets, id: EntityId::Integer(1), valid: Interval::ALL },
-                written: Basis::new(PARENT, 2), written_at: Timestamp(200), receipt_key: Vec::new(), ordinal: 0, carrier_sha256: [1; 32], envelope_sha256: [2; 32],
-                reservation: None, link_sha256: None,
-            } }, Timestamp::MIN, &Addresses::new(&catalog, &key))?
-            .advance(timed(3, 300))
-    }
-
-    #[test]
-    fn a_fork_at_a_cut_below_its_root_holds_only_the_custody_placements_made_by_the_cut() -> Result<()> {
-        let parent = placed_after_the_cut()?;
-        assert_eq!(parent.custody_inventory([5; 16]).map(|inventory| inventory.placements), Some(1));
-        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?;
-        assert_eq!(child.custody().placements(child.head().basis).count(), 0, "the placement after the cut is invisible to the child");
-        assert_eq!(child.custody_inventory([5; 16]).map(|inventory| inventory.placements), Some(0));
-        let whole = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
-        assert_eq!(whole.custody().placements(whole.head().basis).count(), 1, "a fork at its root holds every placement");
-        Ok(())
-    }
-
-    #[test]
-    fn a_restore_to_a_cut_holds_only_the_custody_placements_made_by_the_cut() -> Result<()> {
-        let restore = crate::meta::fold_meta::Restore { position: 1, cap: Timestamp(150), at: 4, through: 3, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
-        let restored = placed_after_the_cut()?.restored(restore)?;
-        assert_eq!(restored.custody().placements(restored.head().basis).count(), 0);
         Ok(())
     }
 
