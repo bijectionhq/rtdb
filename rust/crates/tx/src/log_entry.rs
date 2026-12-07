@@ -74,16 +74,18 @@ impl RecordLog for SegmentLog {
             if !matches!(entry.record, Record::Beacon) {
                 return Err(Anomaly::incorrect("rtdb.log/mixed-entry", "An entry cannot carry both sections and a legacy record"));
             }
+            let folds_witness = entry.sections
+                .section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME)
+                .is_none();
             let header = match restored_control_fields(lsn.0, &entry.sections)? {
                 Some(restore) => HeaderInput::Restored(restore),
                 None => HeaderInput::Continuing(ContinuingTime::Untimed),
             };
-            (entry.sections.encode()?, true, sections_masking(&entry.sections), header)
+            (entry.sections.encode()?, folds_witness, sections_masking(&entry.sections), header)
         } else {
             let masks = masking(&entry.record)?;
-            let folds_witness = !matches!(entry.record, Record::RootPublish(_));
             let header = HeaderInput::Continuing(frame_time(&entry.record)?);
-            (entry.record.encode()?, folds_witness, masks, header)
+            (entry.record.encode()?, true, masks, header)
         };
         let frame = self.frame(lsn, coordinates, entry.epoch, &payload, folds_witness, masks, header).await?;
         entry.witnessed = frame.witnessed.clone();
@@ -287,9 +289,6 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
             let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
             tx.effects().iter().any(effect_masks)
         }
-        Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
-        // Sketches feed planning's estimates, never a row a cut reads.
-        Record::SketchesDropped { .. } => false,
         Record::Beacon => false,
         // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
         // the log, and hides none of them.
@@ -382,8 +381,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
             let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
             tx.writes_beyond_erasure()
         }
-        Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. }
-        | Record::FlushCut { .. } | Record::Beacon | Record::SketchesDropped { .. } => false,
+        Record::Beacon => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => true,
         Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => false,
@@ -421,7 +419,7 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::log_record::BATCH_SEAL_BYTES;
+    use rtdb_fold_persisted::sections::BATCH_SEAL_BYTES;
     use rtdb_log::QuorumHead;
     use rtdb_value::coord::Version;
 
@@ -526,28 +524,17 @@ mod tests {
         assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
         assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::SetHistoryWindow { micros: 5 })));
 
-        fn wrap(record: Record) -> Entry<Record> {
-            Entry { epoch: WriterEpoch(1), record, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() }
+        for entry in [
+            section_entry(&rtdb_fold_persisted::sections::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),
+            section_entry(&rtdb_fold_persisted::sections::Removed { names: Vec::new() }),
+            section_entry(&root_publish()),
+        ] {
+            assert!(!sections_masking(&entry.sections), "{entry:?}");
         }
-        fn wrap_section<T: Schema>(section: &T) -> Entry<Record> {
-            Entry {
-                epoch: WriterEpoch(1),
-                record: Record::Beacon,
-                witnessed: Vec::new(),
-                fork: None,
-                sections: HistoryEntry::new(vec![rtdb_format::schema::Framed::encode(section).unwrap().into_untyped()]).unwrap(),
-                coordinates: FrameCoordinates::default(),
-            }
-        }
-        for record in [Record::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] },
-            Record::Removed { names: Vec::new() }, root_publish()]
-        {
-            assert!(!masking(&record).unwrap(), "{record:?}");
-        }
-        let window_entry = wrap_section(&rtdb_fold_persisted::sections::HistoryWindow { micros: 5 });
+        let window_entry = section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 5 });
         assert!(!sections_masking(&window_entry.sections));
         assert!(commits_beyond_erasure(&window_entry).unwrap());
-        let punctured_entry = wrap_section(&rtdb_fold_persisted::sections::Punctured {
+        let punctured_entry = section_entry(&rtdb_fold_persisted::sections::Punctured {
             issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: Version(3),
         });
         assert!(sections_masking(&punctured_entry.sections), "a puncture is masking");
@@ -671,8 +658,8 @@ mod tests {
             .unwrap_or(committed - 1);
         let floor_raises = [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
-            entry_of(Record::FlushCut { through_tx: Version(11), seal: [0; BATCH_SEAL_BYTES] }),
-            entry_of(root_publish()),
+            section_entry(&rtdb_fold_persisted::sections::FlushCut { through_tx: Version(11), seal: [0; BATCH_SEAL_BYTES] }),
+            section_entry(&root_publish()),
         ];
         let head = QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
         assert!(head.agrees_through(committed).unwrap());
@@ -688,8 +675,8 @@ mod tests {
         assert!(!head.agrees_through(committed).unwrap());
     }
 
-    fn root_publish() -> Record {
-        Record::RootPublish(rtdb_budget::kernel::RootPublish {
+    fn root_publish() -> rtdb_fold_persisted::sections::RootPublish {
+        rtdb_fold_persisted::sections::RootPublish(rtdb_budget::kernel::RootPublish {
             frontier: rtdb_value::coord::Version(1), through: rtdb_value::coord::Lsn(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
             t_through: rtdb_value::timestamp::Timestamp(4),
             reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,

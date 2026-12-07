@@ -25,7 +25,7 @@ use rtdb_store::ObjectRead;
 use std::{collections::BTreeSet, time::Duration};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use rtdb_format::log_record::Record;
+use rtdb_format::schema::Schema;
 use rtdb_format::census::CensusRegister;
 use crate::meta::MAX_HISTORY_WINDOW;
 use rtdb_unit_store::passthrough::Passthrough;
@@ -568,7 +568,7 @@ impl RootRef {
     }
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let root_publish = Record::RootPublish(self.root_publish.clone()).encode()?;
+        let root_publish = crate::sections::RootPublish(self.root_publish.clone()).encode()?;
         let mut bytes = Vec::with_capacity(53 + root_publish.len());
         bytes.extend_from_slice(&self.through.0.to_be_bytes());
         bytes.extend_from_slice(&self.last_masking.0.to_be_bytes());
@@ -584,9 +584,8 @@ impl RootRef {
         let through = Lsn(bytes.get_u64());
         let last_masking = Lsn(bytes.get_u64());
         let depth = bytes.get_u32();
-        let Record::RootPublish(root_publish) = Record::decode(bytes)? else {
-            return Err(malformed("a root names no publication"));
-        };
+        let root_publish = crate::sections::RootPublish::try_decode(bytes)
+            .map_err(|_| malformed("a root names no publication"))?.0;
         if last_masking > through {
             return Err(malformed("a root's last masking position is past its through"));
         }

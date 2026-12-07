@@ -14,7 +14,6 @@
 use std::time::Duration;
 use std::sync::Arc;
 
-use rtdb_format::log_record::Record;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::meta::{FoldMetaEffect};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
@@ -333,16 +332,16 @@ impl<'a> ForkHistory<'a> {
     }
 
     /// The newest retained `RootPublish` at or before `at`, and where it is in the log.
-    fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, &'a RootPublish)> {
+    fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, RootPublish)> {
         let state = self.database.state();
         let fits = |through: u64| at.is_none_or(|at| through <= at);
-        let retained = state.records.iter().enumerate().filter_map(|(offset, record)| match record {
-            Record::RootPublish(root_publish) => Some((Lsn(state.floor.0 + offset as u64), root_publish)),
-            _ => None,
+        let retained = state.entry_sections.iter().enumerate().filter_map(|(offset, sections)| {
+            sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>().ok().flatten()
+                .map(|root_publish| (Lsn(state.floor.0 + offset as u64), root_publish.0))
         });
         let recovery = state.root_publishes.iter()
             .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
-            .map(|root_published| (root_published.at, &root_published.root_publish));
+            .map(|root_published| (root_published.at, root_published.root_publish.clone()));
         retained.chain(recovery)
             .filter(|(lsn, root_publish)| *lsn >= state.log_floor && fits(root_publish.through.0))
             .max_by_key(|(lsn, root_publish)| (root_publish.through.0, *lsn))

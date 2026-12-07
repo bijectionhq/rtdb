@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use rtdb_format::log_record::Record;
 use crate::catalog::{BoundedCatalog, CatalogEvent, root_name};
 use crate::head::HeadState;
 use crate::live::LiveIndex;
@@ -129,6 +128,11 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::LineageMask>().expect("unique schema family");
     inventory.add::<crate::sections::CensusRegisterEdit>().expect("unique schema family");
     inventory.add::<crate::sections::CensusSnapshot>().expect("unique schema family");
+    inventory.add::<crate::sections::CatalogPublish>().expect("unique schema family");
+    inventory.add::<crate::sections::RootPublish>().expect("unique schema family");
+    inventory.add::<crate::sections::Removed>().expect("unique schema family");
+    inventory.add::<crate::sections::FlushCut>().expect("unique schema family");
+    inventory.add::<crate::sections::SketchesDropped>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceSection>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceRegister>().expect("unique schema family");
     inventory
@@ -283,14 +287,18 @@ pub fn root(database: Uuid, root_publish: &RootPublish) -> ObjectRef {
     ObjectRef { name: root_name(database_id(database), root_publish.through), digest: root_publish.root }
 }
 
-/// The catalog event a log record folds, if any.
-pub fn catalog_event(record: &Record) -> Option<CatalogEvent> {
-    match record {
-        Record::Publish(publish) => Some(CatalogEvent::Publish(publish.clone())),
-        Record::Removed { names } => Some(CatalogEvent::Removed(names.clone())),
-        Record::SketchesDropped { tables } => Some(CatalogEvent::DropSketches(tables.clone())),
-        _ => None,
+/// The catalog event an entry's sections fold, if any.
+pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEvent>> {
+    if let Some(publish) = sections.decode_section::<crate::sections::CatalogPublish>()? {
+        return Ok(Some(CatalogEvent::Publish(publish.0)));
     }
+    if let Some(removed) = sections.decode_section::<crate::sections::Removed>()? {
+        return Ok(Some(CatalogEvent::Removed(removed.names)));
+    }
+    if let Some(dropped) = sections.decode_section::<crate::sections::SketchesDropped>()? {
+        return Ok(Some(CatalogEvent::DropSketches(dropped.tables)));
+    }
+    Ok(None)
 }
 
 /// Writes the catalog pages named since `since`, its sketch pages first, ending with the top page named for the cut

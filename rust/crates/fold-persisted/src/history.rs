@@ -8,7 +8,10 @@ use rtdb_history::{
     admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory},
     lineage::{ForkMaterialized, ForkPinned, ForkReleased, Restored, fork_pins::{ForkPins, PinnedRoot}},
 };
-use crate::sections::{HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask, Punctured};
+use crate::sections::{
+    CatalogPublish, FlushCut, HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask,
+    Punctured, Removed, RootPublish, SketchesDropped,
+};
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
@@ -28,6 +31,8 @@ pub struct IndexHead {
     punctured: Vec<Punctured>,
     applied_lineage_erases: imbl::OrdMap<[u8; 16], u64>,
     last_restore_marker: Option<u64>,
+    pending_flush_cut: Option<FlushCut>,
+    last_root_publish: Option<rtdb_budget::kernel::RootPublish>,
 }
 
 #[derive(Clone, Debug)]
@@ -47,6 +52,11 @@ enum IndexFamily {
     HistoryWindow(HistoryWindow),
     Punctured(Punctured),
     LineageMask(LineageMask),
+    CatalogPublish(CatalogPublish),
+    RootPublish(RootPublish),
+    Removed(Removed),
+    FlushCut(FlushCut),
+    SketchesDropped(SketchesDropped),
 }
 
 impl IndexFamily {
@@ -62,6 +72,11 @@ impl IndexFamily {
             HistoryWindow::NAME => Ok(Some(Self::HistoryWindow(section.decode()?))),
             Punctured::NAME => Ok(Some(Self::Punctured(section.decode()?))),
             LineageMask::NAME => Ok(Some(Self::LineageMask(section.decode()?))),
+            CatalogPublish::NAME => Ok(Some(Self::CatalogPublish(section.decode()?))),
+            RootPublish::NAME => Ok(Some(Self::RootPublish(section.decode()?))),
+            Removed::NAME => Ok(Some(Self::Removed(section.decode()?))),
+            FlushCut::NAME => Ok(Some(Self::FlushCut(section.decode()?))),
+            SketchesDropped::NAME => Ok(Some(Self::SketchesDropped(section.decode()?))),
             _ => Ok(None),
         }
     }
@@ -79,6 +94,11 @@ impl IndexHead {
         HistoryWindow::NAME,
         Punctured::NAME,
         LineageMask::NAME,
+        CatalogPublish::NAME,
+        RootPublish::NAME,
+        Removed::NAME,
+        FlushCut::NAME,
+        SketchesDropped::NAME,
     ];
     const SNAPSHOTS: &[&str] = &[<AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT];
 
@@ -101,6 +121,10 @@ impl IndexHead {
     pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> {
         self.applied_lineage_erases.get(&ancestor).copied()
     }
+
+    pub fn pending_flush_cut(&self) -> Option<FlushCut> { self.pending_flush_cut }
+
+    pub fn last_root_publish(&self) -> Option<&rtdb_budget::kernel::RootPublish> { self.last_root_publish.as_ref() }
 
     fn fold(&mut self, record: IndexFamily, inventory: &SchemaInventory) -> Result<()> {
         match record {
@@ -172,6 +196,14 @@ impl IndexHead {
                     }
                 }
             }
+            IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_) => {}
+            IndexFamily::FlushCut(cut) => {
+                self.pending_flush_cut = Some(cut);
+            }
+            IndexFamily::RootPublish(root) => {
+                self.pending_flush_cut = None;
+                self.last_root_publish = Some(root.0);
+            }
         }
         Ok(())
     }
@@ -191,6 +223,8 @@ impl IndexHead {
             punctured: Vec::new(),
             applied_lineage_erases: imbl::OrdMap::new(),
             last_restore_marker: None,
+            pending_flush_cut: None,
+            last_root_publish: None,
         })
     }
 }
@@ -208,6 +242,8 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
             punctured: Vec::new(),
             applied_lineage_erases: imbl::OrdMap::new(),
             last_restore_marker: None,
+            pending_flush_cut: None,
+            last_root_publish: None,
         });
         Ok(Self { index, rest })
     }

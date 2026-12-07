@@ -14,7 +14,7 @@
 //! request/reply pairs, one at a time.
 
 use async_trait::async_trait;
-use rtdb_format::{PublishRecord, log_record::Record};
+use rtdb_format::{PublishRecord, schema::Schema};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -165,7 +165,9 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
             },
         };
         let reply = match builder.build(&request, cancellation).await {
-            Ok(Some(record)) => WireReply::Built(Record::Publish(record.planned_under(&request.ledger.0)?).encode()?),
+            Ok(Some(record)) => WireReply::Built(
+                rtdb_fold_persisted::sections::CatalogPublish(record.planned_under(&request.ledger.0)?).encode()?,
+            ),
             Ok(None) => WireReply::NotOffered,
             Err(error) => WireReply::Failed(error),
         };
@@ -178,10 +180,11 @@ pub async fn request_job<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, requ
     write_frame(stream, &serde_json::to_vec(request).map_err(malformed)?).await?;
     let bytes = read_frame(stream).await?.ok_or_else(|| lost("The worker closed the connection before replying"))?;
     match serde_json::from_slice::<WireReply>(&bytes).map_err(malformed)? {
-        WireReply::Built(bytes) => match Record::decode(&bytes)? {
-            Record::Publish(record) => Ok(JobReply::Built(record)),
-            _ => Err(malformed("A job reply holds a record other than a Publish")),
-        },
+        WireReply::Built(bytes) => {
+            let record = rtdb_fold_persisted::sections::CatalogPublish::try_decode(&bytes)
+                .map_err(|_| malformed("A job reply holds a record other than a Publish"))?.0;
+            Ok(JobReply::Built(record))
+        }
         WireReply::NotOffered => Ok(JobReply::NotOffered),
         WireReply::Failed(error) => Err(error),
     }

@@ -1,7 +1,7 @@
 use super::*;
 use rtdb_columnar::object_keys::ObjectKind;
+use rtdb_value::coord::Cut as Basis;
 use uuid::Uuid;
-use {rtdb_value::{timestamp::Timestamp, coord::{Cut as Basis, Version}}, rtdb_budget::kernel::{DatabaseId, ObjectRef}};
 
 fn object(kind: ObjectKind) -> ObjectId {
     ObjectId {
@@ -20,13 +20,8 @@ fn record_kinds_round_trip_with_fixed_tags() {
             payload: vec![2, 4, 8],
             objects: vec![object(ObjectKind::File)],
         },
-        Record::publish(&publication(), files()).unwrap(),
-        Record::RootPublish(root_publish()),
-        Record::Removed { names: vec![name(1), name(2)] },
-        Record::FlushCut { through_tx: rtdb_value::coord::Version(u64::MAX), seal: [12; BATCH_SEAL_BYTES] },
-        Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
     ];
-    let fields = [1u32, 21, 22, 23, 31, 38];
+    let fields = [1u32];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
@@ -69,69 +64,6 @@ fn the_old_restore_record_tag_is_refused() {
 }
 
 #[test]
-fn a_publish_adding_a_derived_file_with_no_planned_mark_is_refused() {
-    use crate::log::proto::{ArtefactRecord, publication};
-    let derived = publication::DerivedFile {
-        object: Some(publication::PhysicalObject { sealed: None, name: Some(name(40).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
-        metadata: Some(ArtefactRecord { kind: Some("entity-history".into()), ..Default::default() }),
-        planned: None,
-    };
-    let unplanned = crate::derived_publication(1, Version(6), vec![(name(7), vec![derived])]).unwrap();
-    assert!(Record::Publish(unplanned.clone()).encode().is_err(), "a writer never appends a derived file with no mark");
-
-    let mut format87 = RECORD_HEADER.to_vec();
-    prost::encoding::message::encode(21, &crate::log::proto::Publication::from(&unplanned), &mut format87);
-    assert!(Record::decode(&format87).is_err(), "an erase could not tell such a file from one built after it");
-
-    let planned = Record::Publish(unplanned.planned_under(&[([3; 16], Some(5)), ([4; 16], None)]).unwrap());
-    assert_eq!(Record::decode(&planned.encode().unwrap()).unwrap(), planned);
-    let Record::Publish(record) = planned else { unreachable!() };
-    let (_, file) = &record.derivations()[0].artefacts()[0];
-    assert!(!file.planned_before([3; 16], 5) && file.planned_before([3; 16], 6), "planned at entry 5, before entry 6");
-    assert!(file.planned_before([4; 16], 0), "planned before any entry of a ledger it saw empty");
-    assert!(file.planned_before([5; 16], 0), "planned before any entry of a ledger it did not read");
-}
-
-fn name(seq: u64) -> kernel::ObjectName {
-    kernel::ObjectName { database_id: DatabaseId([9; 32]), seq }
-}
-
-fn publication() -> kernel::Publication {
-    kernel::Publication {
-        table_oid: 1,
-        base: rtdb_value::coord::Lsn(3),
-        inputs: vec![],
-        tail: Some((Version(3), Version(8))),
-        outputs: vec![ObjectRef { name: name(4), digest: [5; 32] }],
-        drop_markers_below: None,
-        absorbs_erase: Some(Version(2)), horizon: None,
-    }
-}
-
-fn files() -> Vec<crate::log::proto::publication::File> {
-    use crate::log::proto::publication;
-    vec![publication::File {
-        data: Some(publication::PhysicalObject { sealed: None, name: Some(name(4).into()), sha256: Some(vec![5; 32]), length: Some(16), version: None }),
-        trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::coord::Version(8)).unwrap().to_string()),
-        ..Default::default()
-    }]
-}
-
-fn root_publish() -> kernel::RootPublish {
-    kernel::RootPublish {
-        frontier: rtdb_value::coord::Version(8),
-        through: rtdb_value::coord::Lsn(8),
-        root: [1; 32],
-        codec: 2,
-        chain: [3; 32],
-        fold: [4; 32],
-        t_through: Timestamp(-5),
-        reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
-        writer_history_floor: 0,
-    }
-}
-
-#[test]
 fn a_format_237_store_purge_record_is_refused() {
     let mut floor = Vec::new();
     prost::encoding::bytes::encode(1, &Basis::new([0xab; 16], 8).to_bytes().to_vec(), &mut floor);
@@ -153,7 +85,7 @@ fn a_flush_cut_carrying_a_format_88_seal_is_refused() {
 
 #[test]
 fn malformed_record_envelopes_are_refused() {
-    let mut bytes = Record::Removed { names: vec![name(1)] }.encode().unwrap();
+    let mut bytes = Record::Tx { payload: vec![1, 2], objects: vec![object(ObjectKind::File)] }.encode().unwrap();
     for end in 1..bytes.len() {
         assert!(Record::decode(&bytes[..end]).is_err());
     }
@@ -181,9 +113,6 @@ fn malformed_record_envelopes_are_refused() {
     let mut missing_floor_basis = RECORD_HEADER.to_vec();
     missing_floor_basis.extend_from_slice(&[0x7a, 0]);
     assert!(Record::decode(&missing_floor_basis).is_err());
-    let mut reversed_tail = publication();
-    reversed_tail.tail = Some((Version(8), Version(3)));
-    assert!(Record::publish(&reversed_tail, files()).is_err());
 }
 
 #[test]
@@ -194,7 +123,7 @@ fn a_beacon_has_no_body() {
 
 #[test]
 fn a_record_of_a_retired_tag_is_refused_without_a_kind() {
-    for field in [2u32, 3, 6, 9, 10, 11, 12, 13, 14, 20, 25, 27, 30, 36, 37, 42, 52, 55] {
+    for field in [2u32, 3, 6, 9, 10, 11, 12, 13, 14, 20, 21, 22, 23, 25, 27, 30, 31, 36, 37, 38, 42, 52, 55] {
         let mut retired = RECORD_HEADER.to_vec();
         prost::encoding::encode_key(field, prost::encoding::WireType::LengthDelimited, &mut retired);
         retired.push(0);
@@ -318,11 +247,6 @@ fn a_records_scope_is_derived_from_its_kind() {
     use shard::{RecordScope::{Global, Stream}, ShardRecord};
     let cases = [
         (Record::Tx { payload: vec![], objects: vec![] }, Stream),
-        (Record::publish(&publication(), files()).unwrap(), Stream),
-        (Record::RootPublish(root_publish()), Stream),
-        (Record::Removed { names: vec![name(1)] }, Stream),
-        (Record::FlushCut { through_tx: rtdb_value::coord::Version(1), seal: [0; BATCH_SEAL_BYTES] }, Stream),
-        (Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 1 }] }, Stream),
         (Record::Beacon, Stream),
     ];
     for (record, scope) in cases {

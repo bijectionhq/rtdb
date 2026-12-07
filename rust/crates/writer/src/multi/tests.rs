@@ -232,7 +232,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         DATABASE,
     );
     let uploaded = upload.upload().await.unwrap();
-    let [Record::Publish(record)] = uploaded.publications.as_slice() else {
+    let [record] = uploaded.publications.as_slice() else {
         panic!("expected one batch-time publication");
     };
     assert_eq!(head.with_staged_allocations().unwrap().published_table(record).unwrap(), &TableRef::new("rtdb", "batches"));

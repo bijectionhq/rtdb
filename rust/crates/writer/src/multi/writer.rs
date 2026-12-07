@@ -671,14 +671,21 @@ impl Authority {
         let append = if writes.iter().any(|write| matches!(write.entry.record, Record::Tx { .. })) {
             LogAppend::Transaction
         } else {
-            match &writes[0].entry.record {
-                Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::FlushCut { .. }
-                | Record::SketchesDropped { .. } => LogAppend::Flush,
-                _ if writes[0].entry.sections.section(<rtdb_history::lineage::ForkReleased as rtdb_format::schema::Schema>::NAME).is_some()
-                    || writes[0].entry.sections.section(<rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_format::schema::Schema>::NAME).is_some()
-                    || writes[0].entry.sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some()
-                    => LogAppend::Settlement,
-                _ => LogAppend::Control,
+            let sections = &writes[0].entry.sections;
+            if sections.section(<rtdb_fold_persisted::sections::CatalogPublish as rtdb_format::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::RootPublish as rtdb_format::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::Removed as rtdb_format::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::FlushCut as rtdb_format::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::SketchesDropped as rtdb_format::schema::Schema>::NAME).is_some()
+            {
+                LogAppend::Flush
+            } else if sections.section(<rtdb_history::lineage::ForkReleased as rtdb_format::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_format::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some()
+            {
+                LogAppend::Settlement
+            } else {
+                LogAppend::Control
             }
         };
         let bytes = charges.iter().sum::<u64>().saturating_add(reserve);
@@ -1754,10 +1761,16 @@ impl Writes<'_> {
         let through = Lsn(cut.through);
         let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
         let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.sections));
-        let writer_history_floor = writes.iter().filter_map(|write| match &write.entry.record {
-            Record::RootPublish(root) => Some(root.writer_history_floor),
-            _ => None,
-        }).max().unwrap_or(0);
+        let writer_history_floor = writes.iter()
+            .filter_map(|write| {
+                write.entry.sections
+                    .decode_section::<rtdb_fold_persisted::sections::RootPublish>()
+                    .ok()
+                    .flatten()
+                    .map(|root| root.0.writer_history_floor)
+            })
+            .max()
+            .unwrap_or(0);
         if self.database.seat.health.prefix().is_none() {
             self.database.catch_up(through).await?;
         }
@@ -1950,11 +1963,12 @@ impl Writes<'_> {
             let logical = stream.version(Lsn(position))?.0;
             let recovered = match record {
                 Record::Tx { payload, .. } => Some(writer.pipeline.recover(logical, payload)),
-                Record::RootPublish(root) => {
-                    writer.pipeline.compact_writer_history(root.writer_history_floor)?;
-                    None
-                }
                 record => {
+                    if let Some(root) = state.entry_sections[offset]
+                        .decode_section::<rtdb_fold_persisted::sections::RootPublish>()?
+                    {
+                        writer.pipeline.compact_writer_history(root.0.writer_history_floor)?;
+                    }
                     if let Some(effect) = control_effect(record, logical) {
                         writer.pipeline.fold_control(effect)?;
                     }
@@ -2280,6 +2294,21 @@ impl Writes<'_> {
             self.withdraw_writer();
         }
         super::segment_log_error(error)
+    }
+
+    /// Appends consecutive section entries as one acknowledged group and reports the position of the last.
+    pub(super) async fn append_section_group(
+        &mut self, writer_epoch: AppendAuthority, entries: Vec<rtdb_history::Entry>,
+    ) -> Result<Lsn> {
+        let mut writes = Vec::with_capacity(entries.len());
+        for sections in entries {
+            let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
+            write.entry.sections = sections;
+            writes.push(write);
+        }
+        let last = writes.last().map(|write| write.at).ok_or_else(no_writer)?;
+        self.commit_group(writer_epoch, writes).await?;
+        Ok(last)
     }
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.

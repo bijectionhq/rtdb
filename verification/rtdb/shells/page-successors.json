@@ -115,7 +115,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "the writer stamps every job and checks every ledger as its last pre-append await": "let\\s+\\(record, planned\\)\\s+=\\s+request\\.into_planned\\(\\)\\?;[\\s\\S]*?let\\s+resident\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.make_event_resident\\(\\&event\\)\\.await\\?;[\\s\\S]*?CollectionRecords::new\\(self\\.database\\.store\\.as_ref\\(\\)\\)\\.claim_log_tail\\(self\\.database\\.options\\.database,\\s+at\\.0,\\s+\\&published_keys\\(\\&record\\)\\?\\)\\.await\\?;\\s+let\\s+ancestors\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.ancestors\\(\\)\\.iter\\(\\)\\s+\\.map\\(\\|ancestor\\|\\s+uuid::Uuid::from_bytes\\(ancestor\\.database_id\\)\\)\\.collect\\(\\);\\s+if\\s+self\\.database\\.options\\.domain_storage\\.ledger_overtaken\\(self\\.database\\.options\\.database,\\s+ancestors,\\s+\\&planned\\)\\.await\\?\\s+\\{\\s+return\\s+Err\\(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal\\(\\)\\);\\s+\\}\\s+self\\.database\\.writes\\(\\)\\.append_group\\(writer_epoch,\\s+vec!\\[Record::Publish\\(record\\)\\]\\)\\.await\\?;\\s+self\\.database\\.erasure_work\\(\\)\\.masked_under\\(\\&planned\\);"
+        "the writer stamps every job and checks every ledger as its last pre-append await": "let\\s+\\(record, planned\\)\\s+=\\s+request\\.into_planned\\(\\)\\?;[\\s\\S]*?let\\s+resident\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.make_event_resident\\(\\&event\\)\\.await\\?;[\\s\\S]*?CollectionRecords::new\\(self\\.database\\.store\\.as_ref\\(\\)\\)\\.claim_log_tail\\(self\\.database\\.options\\.database,\\s+at\\.0,\\s+\\&published_keys\\(\\&record\\)\\?\\)\\.await\\?;\\s+let\\s+ancestors\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.ancestors\\(\\)\\.iter\\(\\)\\s+\\.map\\(\\|ancestor\\|\\s+uuid::Uuid::from_bytes\\(ancestor\\.database_id\\)\\)\\.collect\\(\\);\\s+if\\s+self\\.database\\.options\\.domain_storage\\.ledger_overtaken\\(self\\.database\\.options\\.database,\\s+ancestors,\\s+\\&planned\\)\\.await\\?\\s+\\{\\s+return\\s+Err\\(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal\\(\\)\\);\\s+\\}\\s+let\\s+sections\\s+=\\s+rtdb_history::Entry::single\\(\\&rtdb_fold_persisted::sections::CatalogPublish\\(record\\)\\)\\?;\\s+self\\.database\\.writes\\(\\)\\.append_section_group\\(writer_epoch,\\s+vec!\\[sections\\]\\)\\.await\\?;\\s+self\\.database\\.erasure_work\\(\\)\\.masked_under\\(\\&planned\\);"
       }
     },
     {
@@ -128,10 +128,10 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire.rs"
+        "rust/crates/fold-persisted/src/sections/catalog.rs"
       ],
       "require": {
-        "both log encoding and decoding refuse unmarked derivations": "Publish\\(record\\)\\s+=>\\s+\\{\\s+record\\.check_planned\\(\\)\\?;\\s+Kind::Publish\\(record\\.into\\(\\)\\)\\s+\\}[\\s\\S]*?Kind::Publish\\(publication\\)\\s+=>\\s+\\{\\s+let\\s+record:\\s+crate::PublishRecord\\s+=\\s+publication\\.try_into\\(\\)\\?;\\s+record\\.check_planned\\(\\)\\?;\\s+Self::Publish\\(record\\)\\s+\\}"
+        "both log encoding and decoding refuse unmarked derivations": "fn\\s+encode\\(\\&self\\)\\s+\\->\\s+Result<Vec<u8>>\\s+\\{\\s+self\\.0\\.check_planned\\(\\)\\?;\\s+let\\s+wire\\s+=\\s+rtdb_format::log::proto::Publication::from\\(\\&self\\.0\\);[\\s\\S]*?let\\s+record:\\s+PublishRecord\\s+=\\s+wire\\.try_into\\(\\)\\?;\\s+record\\.check_planned\\(\\)\\?;\\s+Ok\\(Self\\(record\\)\\)"
       }
     },
     {

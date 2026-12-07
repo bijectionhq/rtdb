@@ -1,5 +1,8 @@
 //! Owner-defined persisted history sections folded by `rtdb-fold-persisted`.
 
+pub mod catalog;
+pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FlushCut, Removed, RootPublish, SketchesDropped};
+
 use std::collections::BTreeSet;
 
 use prost::Message;

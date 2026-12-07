@@ -177,7 +177,7 @@ pub(crate) struct CutUpload {
 /// under.
 pub(crate) struct UploadedCut {
     pub(super) frontier: u64,
-    pub(super) publications: Vec<Record>,
+    pub(super) publications: Vec<PublishRecord>,
     pub(super) keys: Vec<Arc<PublicationKeys>>,
 }
 
@@ -210,7 +210,7 @@ impl CutUpload {
             let records = flush_cut(&self.frozen, tx_through, &self.catalog, &stores, &self.memory, self.seed).await?;
             let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
             CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.frontier, &keys).await?;
-            records.into_iter().map(Record::Publish).collect()
+            records
         };
         Ok(UploadedCut { frontier: self.frontier, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
     }
@@ -236,7 +236,7 @@ impl WriterCore {
     }
 }
 
-const _: () = assert!(rtdb_format::log_record::BATCH_SEAL_BYTES == logkeeper_contract::BATCH_SEAL_BYTES);
+const _: () = assert!(rtdb_fold_persisted::sections::BATCH_SEAL_BYTES == logkeeper_contract::BATCH_SEAL_BYTES);
 
 impl FlushWriter<'_> {
     /// Decides a worker's reply to `request` and appends it through the write pipeline when the catalog applies it.
@@ -328,7 +328,8 @@ impl FlushWriter<'_> {
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
             let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?;
             let seal = self.seal_tip(writer_epoch).await?;
-            self.database.writes().append_group(writer_epoch, vec![Record::FlushCut { through_tx: Version(position), seal }]).await?;
+            let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::FlushCut { through_tx: Version(position), seal })?;
+            self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         }
         self.cut_upload().await.map(Some)
     }
@@ -368,25 +369,22 @@ impl FlushWriter<'_> {
         let catalog = &state.transactions.head().catalog;
         let at = state.stream.version(next(state.head)?)?;
         let absorbed: BTreeMap<u32, Version> = uploaded.publications.iter()
-            .filter_map(|record| match record {
-                Record::Publish(record) => match catalog.decide(at, record) {
-                    Decision::ErasedSincePlan(erase) => Some((record.publication().table_oid, erase)),
-                    _ => None,
-                },
+            .filter_map(|record| match catalog.decide(at, record) {
+                Decision::ErasedSincePlan(erase) => Some((record.publication().table_oid, erase)),
                 _ => None,
             })
             .collect();
         if absorbed.is_empty() { return Ok(uploaded); }
         let reuploaded = self.cut_upload().await?.upload().await?;
         let publications = reuploaded.publications.into_iter()
-            .map(|record| match record {
-                Record::Publish(record) if absorbed.contains_key(&record.publication().table_oid) => {
-                    let erase = absorbed[&record.publication().table_oid];
+            .map(|record| {
+                if let Some(&erase) = absorbed.get(&record.publication().table_oid) {
                     let outputs = record.wire().outputs.clone();
                     let publication = rtdb_budget::kernel::Publication { absorbs_erase: Some(erase), ..record.into_parts().0 };
-                    PublishRecord::new(&publication, outputs).map(Record::Publish)
+                    PublishRecord::new(&publication, outputs)
+                } else {
+                    Ok(record)
                 }
-                other => Ok(other),
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(UploadedCut { publications, ..reuploaded })
@@ -394,7 +392,7 @@ impl FlushWriter<'_> {
 
     /// This writer's committed seal over the committed tip, which a new cut covers. A writer that has appended nothing to
     /// its own segment can seal no tip of it, so it appends a `Beacon` there first.
-    async fn seal_tip(&mut self, writer_epoch: AppendAuthority) -> Result<[u8; rtdb_format::log_record::BATCH_SEAL_BYTES]> {
+    async fn seal_tip(&mut self, writer_epoch: AppendAuthority) -> Result<[u8; rtdb_fold_persisted::sections::BATCH_SEAL_BYTES]> {
         let base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.base;
         if self.database.state().head < base {
             self.database.writes().append_group(writer_epoch, vec![Record::Beacon]).await?;
@@ -402,7 +400,7 @@ impl FlushWriter<'_> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let seal = seat.writer.committed_seal(self.database.state().head).await
             .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
-        let mut bytes = Vec::with_capacity(rtdb_format::log_record::BATCH_SEAL_BYTES);
+        let mut bytes = Vec::with_capacity(rtdb_fold_persisted::sections::BATCH_SEAL_BYTES);
         seal.put(&mut bytes);
         bytes.try_into().map_err(|_| Anomaly::fault("rtdb/flush", "A batch seal is not a flush cut seal's size"))
     }
@@ -418,7 +416,10 @@ impl FlushWriter<'_> {
             keys.publish().await?;
         }
         if !uploaded.publications.is_empty() {
-            self.database.writes().append_group(writer_epoch, uploaded.publications).await?;
+            let entries = uploaded.publications.into_iter()
+                .map(|record| rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record)))
+                .collect::<Result<Vec<_>>>()?;
+            self.database.writes().append_section_group(writer_epoch, entries).await?;
         }
         let root_published = self.publish_root(writer_epoch, RootCut::Flush { through: Version(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
         self.drop_covered_segments(writer_epoch).await?;
@@ -454,7 +455,8 @@ impl FlushWriter<'_> {
         self.database.erasure_work().refresh_ledgers_now().await?;
         let tables = self.database.state().transactions.head().catalog.sketch_drops(&self.database.ledger_reads.current());
         if tables.is_empty() { return Ok(false) }
-        self.database.writes().append_group(writer_epoch, vec![Record::SketchesDropped { tables }]).await?;
+        let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::SketchesDropped { tables })?;
+        self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         Ok(true)
     }
 
@@ -523,7 +525,8 @@ impl FlushWriter<'_> {
         if !self.database.state().transactions.head().catalog.sketch_drops(&self.database.ledger_reads.current()).is_empty() {
             return Ok(None);
         }
-        let root_published = self.database.writes().append_group(writer_epoch, vec![Record::RootPublish(root_publish)]).await?;
+        let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root_publish))?;
+        let root_published = self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         // The root is registered and published; an erase it escaped is run for it here. A failure re-arms the issuer's
         // job as a due item, so it does not fail the publish.
         if let Err(error) = self.database.erasure_work().cover_unrooted().await {
@@ -599,7 +602,8 @@ impl FlushWriter<'_> {
             if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {
                 return Err(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal());
             }
-            self.database.writes().append_group(writer_epoch, vec![Record::Publish(record)]).await?;
+            let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record))?;
+            self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
             self.database.erasure_work().masked_under(&planned);
             // With no rows to flush, nothing else would name the publication in a root.
             if let Err(error) = self.publish_catalog(writer_epoch).await {

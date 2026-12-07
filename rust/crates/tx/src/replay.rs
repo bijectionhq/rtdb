@@ -524,14 +524,15 @@ impl Committed {
             Ok((entry, charge, rtdb_log::segment_log::commitment::frame_evidence(bytes)?.0))
         }).await
             .map_err(|error| ReplayError::failed(error, None))?;
-        let root = decoded.iter().rev().find_map(|decoded| match &decoded.entry.0.record {
-            Record::RootPublish(root_publish) => Some(RootPublished {
-                at: decoded.at,
-                root_publish: root_publish.clone(),
-                root: rtdb_fold_persisted::catalog::roots::root(db_log.database, root_publish),
-            }),
-            _ => None,
-        });
+        let root = decoded.iter().rev().find_map(|decoded| {
+            decoded.entry.0.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()
+                .transpose()
+                .map(|result| result.map(|root_publish| RootPublished {
+                    at: decoded.at,
+                    root: rtdb_fold_persisted::catalog::roots::root(db_log.database, &root_publish.0),
+                    root_publish: root_publish.0,
+                }))
+        }).transpose().map_err(|error| ReplayError::failed(error, None))?;
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
         // after that root's position.
         let forked = decoded.first().filter(|first| first.at == floor).and_then(|first| first.entry.0.fork)
@@ -1034,7 +1035,7 @@ impl Committed {
                 self.prepared_census = Some((version, census));
             }
         }
-        if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.record) {
+        if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.sections)? {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
             self.transactions.rebase(resident)?;
@@ -1051,17 +1052,18 @@ impl Committed {
                 self.transactions.rebase(localized)?;
             }
         }
+        let root_publish = entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()?;
         // Home's root on its multiplexed log is the root of roots: the other shards' roots it lists were written by those
         // shards and never folded from home's stream, so they are read from the published top page ahead of the
         // synchronous apply, which then checks the whole image against it (SHARD-v1 §8 "Root of roots").
         if self.multiplexed
-            && let Record::RootPublish(root_publish) = &entry.record
+            && let Some(root_publish) = root_publish.as_ref()
             && self.folds(entry.coordinates.stream) == Folds::All
             && !self.rooted_catalog(lsn)
         {
             let head = self.transactions.head().clone();
             let published = ObjectRef {
-                name: rtdb_fold_persisted::catalog::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root,
+                name: rtdb_fold_persisted::catalog::root_name(head.catalog.database_id(), root_publish.0.through), digest: root_publish.0.root,
             };
             let listed = head.catalog.install_listed(published).await?;
             if listed.shard_roots() != head.catalog.shard_roots() {
@@ -1086,9 +1088,9 @@ impl Committed {
                 self.transactions.rebase(readmitted)?;
             }
         }
-        if let Record::RootPublish(root_publish) = &entry.record && self.transactions.head().catalog.adopts_sketches() {
+        if let Some(root_publish) = root_publish.as_ref() && self.transactions.head().catalog.adopts_sketches() {
             let head = self.transactions.head();
-            let root = ObjectRef { name: rtdb_fold_persisted::catalog::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root };
+            let root = ObjectRef { name: rtdb_fold_persisted::catalog::root_name(head.catalog.database_id(), root_publish.0.through), digest: root_publish.0.root };
             let adopted = head.with_adopted_sketches(root).await?;
             self.transactions.rebase(adopted)?;
         }
@@ -1342,6 +1344,129 @@ impl Committed {
                 <rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME => {
                     let _: rtdb_fold_persisted::sections::CensusSnapshot = section.decode()?;
                 }
+                <rtdb_fold_persisted::sections::CatalogPublish as rtdb_format::schema::Schema>::NAME => {
+                    let publication = section.decode::<rtdb_fold_persisted::sections::CatalogPublish>()?.0;
+                    if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &CatalogEvent::Publish(publication.clone()))? {
+                        if publication.publication().horizon.is_some_and(|horizon| horizon > self.compaction_horizon()) {
+                            return Err(invalid("A publication drops versions a hold or the history floor still keeps"));
+                        }
+                        self.step_catalog(frame_version, CatalogEvent::Publish(publication))?;
+                    }
+                }
+                <rtdb_fold_persisted::sections::Removed as rtdb_format::schema::Schema>::NAME => {
+                    let removed: rtdb_fold_persisted::sections::Removed = section.decode()?;
+                    let event = CatalogEvent::Removed(removed.names);
+                    if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &event)? {
+                        self.step_catalog(frame_version, event)?;
+                    }
+                }
+                <rtdb_fold_persisted::sections::SketchesDropped as rtdb_format::schema::Schema>::NAME => {
+                    let dropped: rtdb_fold_persisted::sections::SketchesDropped = section.decode()?;
+                    let event = CatalogEvent::DropSketches(dropped.tables);
+                    if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &event)? {
+                        self.step_catalog(frame_version, event)?;
+                    }
+                }
+                <rtdb_fold_persisted::sections::FlushCut as rtdb_format::schema::Schema>::NAME => {
+                    let rtdb_fold_persisted::sections::FlushCut { through_tx, seal } = section.decode()?;
+                    let position = frame_version.0;
+                    // The opened flush root's own cut, whose root covers the tip this record follows.
+                    let own = self.opened_before_publish && self.rooted_through().is_some_and(|through| through + 1 == position);
+                    self.opened_before_publish &= own;
+                    if !own && !self.rooted(frame_version) {
+                        let hi = self.transactions.head().live().latest_completed_tx()
+                            .filter(|hi| u64::try_from(hi.tx_id.0).ok() == Some(through_tx.0))
+                            .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
+                        if self.cut.is_some() {
+                            return Err(invalid("A flush cut begins while another is unpublished"));
+                        }
+                        let seal = logkeeper_contract::BatchSeal::decode(&seal).ok_or_else(|| invalid("A flush cut's seal does not decode"))?;
+                        if next(seal.last)? != lsn {
+                            return Err(invalid("A flush cut's seal is not over the tip it follows"));
+                        }
+                        let head = self.transactions.head().seal_live();
+                        self.cut = Some(PendingCut { at: position, hi, meta: Arc::clone(&head.meta), seal });
+                        self.transactions.rebase(head)?;
+                    }
+                }
+                <rtdb_fold_persisted::sections::RootPublish as rtdb_format::schema::Schema>::NAME => {
+                    let root_publish = section.decode::<rtdb_fold_persisted::sections::RootPublish>()?.0;
+                    // The opened flush root's own `RootPublish` is folded into the state it opened.
+                    let own = std::mem::take(&mut self.opened_before_publish)
+                        && self.root.as_ref().is_some_and(|root| root.names_root_of(&root_publish));
+                    if !self.rooted_catalog(lsn) && !own {
+                        // A re-publication names the newest root again, whose own publication the head has since folded.
+                        let republished = self.root_publishes.as_ref().is_some_and(|(_, newest)| newest.names_root_of(&root_publish));
+                        // A data root is the state at its cut's tip: the catalog with the cut's publications, and the fold
+                        // metadata frozen there. A catalog-only root is the state after the record before its publication.
+                        let cut = self.cut.as_ref().filter(|cut| !republished && root_publish.frontier.0 == cut.through()).cloned();
+                        if !republished && cut.is_none() && root_publish.through.0 != lsn.0 - 1 {
+                            return Err(invalid("The publication names a position other than the one its root covers"));
+                        }
+                        if root_publish.frontier != self.version_at(Lsn(root_publish.through.0))? {
+                            return Err(invalid("The publication's frontier is not the version of the record its root covers"));
+                        }
+                        // The floor trails the root by the window its own image folded, which is what a replica opening
+                        // from it reads.
+                        let (mut image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
+                            (Some(root), _) if self.names_newest_root()? => {
+                                let meta = root.fold_meta::<FoldMeta>()?.ok_or_else(|| invalid("The re-published root records no fold metadata"))?;
+                                ((**root).clone(), meta.readable_window())
+                            }
+                            (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
+                            (None, cut) => {
+                                let head = self.transactions.head();
+                                let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref())
+                                    .compact_writer_history(root_publish.writer_history_floor)?;
+                                (head.catalog.with_fold_meta(&meta)?, meta.readable_window())
+                            }
+                        };
+                        // An image naming a sketch page the root does not name as it does has no digest, and differs.
+                        if image.top_digest().ok() != Some(root_publish.root) || image.fold_digest().ok() != Some(root_publish.fold) {
+                            return Err(invalid("The publication names a catalog root other than the applied one"));
+                        }
+                        if let Some((_, newest)) = self.root_publishes.as_ref().filter(|_| republished)
+                            && (newest.root_publish.t_through != root_publish.t_through
+                                || newest.root_publish.reader_lease_floor != root_publish.reader_lease_floor
+                                || newest.root_publish.writer_history_floor != root_publish.writer_history_floor)
+                        {
+                            return Err(invalid("The re-publication changes its root’s system time or reader lease floor"));
+                        }
+                        if !self.transactions.head().live().tables_through(rtdb_value::position::TxId(i64::try_from(root_publish.frontier.0)
+                            .map_err(|_| invalid("A published position exceeds the transaction id range"))?)).is_empty()
+                        {
+                            return Err(invalid("The published root covers live rows no file it names holds"));
+                        }
+                        if cut.is_some() {
+                            self.cut = None;
+                        }
+                        let newest = RootPublished {
+                            at: lsn,
+                            root: ObjectRef { name: rtdb_fold_persisted::catalog::root_name(image.database_id(), root_publish.through), digest: root_publish.root },
+                            root_publish: root_publish.clone(),
+                        };
+                        // The head goes on from the published image, so the pages it names next follow the ones this root wrote,
+                        // with the root's own publication folded into it.
+                        // The floor goes on from the head's, which a re-published root's own image may trail.
+                        image.release_stored_bodies();
+                        let image = Arc::new(image);
+                        let head = self.transactions.head().clone();
+                        let floor = FoldImage { readable_from: head.catalog.fold().readable_from, ..image.fold().clone() };
+                        let mut unpinned = floor.clone();
+                        unpinned.fold_publish(root_publish.t_through, window, None);
+                        if root_publish.reader_lease_floor > unpinned.read_floor() {
+                            return Err(invalid("The published reader lease floor exceeds the history floor"));
+                        }
+                        let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, head.meta.oldest_pin());
+                        let meta = Arc::new(head.meta.compact_writer_history(root_publish.writer_history_floor)?);
+                        self.transactions.rebase(HeadState { catalog: Arc::new(catalog), meta, ..head })?;
+                        self.root_catalog = Some(image);
+                        self.root_publishes = Some(match self.root_publishes.take() {
+                            Some((_, current)) => (Some(current), newest),
+                            None => (None, newest),
+                        });
+                    }
+                }
                 family => return Err(invalid(&format!("Unclaimed section family {family}"))),
             }
         }
@@ -1388,123 +1513,6 @@ impl Committed {
                 let record = TransactionRecord::decode(payload)?;
                 if !self.rooted(frame_version) {
                     receipt = self.transactions.apply(frame_version.0, record)?;
-                }
-            }
-            Record::Publish(publication) => {
-                if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &CatalogEvent::Publish(publication.clone()))? {
-                    if publication.publication().horizon.is_some_and(|horizon| horizon > self.compaction_horizon()) {
-                        return Err(invalid("A publication drops versions a hold or the history floor still keeps"));
-                    }
-                    self.step_catalog(frame_version, CatalogEvent::Publish(publication.clone()))?;
-                }
-            }
-            Record::Removed { names } => {
-                if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &CatalogEvent::Removed(names.clone()))? {
-                    self.step_catalog(frame_version, CatalogEvent::Removed(names.clone()))?;
-                }
-            }
-            Record::SketchesDropped { tables } => {
-                let event = CatalogEvent::DropSketches(tables.clone());
-                if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &event)? {
-                    self.step_catalog(frame_version, event)?;
-                }
-            }
-            Record::FlushCut { through_tx, seal } => {
-                let position = frame_version.0;
-                // The opened flush root's own cut, whose root covers the tip this record follows.
-                let own = self.opened_before_publish && self.rooted_through().is_some_and(|through| through + 1 == position);
-                self.opened_before_publish &= own;
-                if !own && !self.rooted(frame_version) {
-                    let hi = self.transactions.head().live().latest_completed_tx()
-                        .filter(|hi| u64::try_from(hi.tx_id.0).ok() == Some(through_tx.0))
-                        .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
-                    if self.cut.is_some() {
-                        return Err(invalid("A flush cut begins while another is unpublished"));
-                    }
-                    let seal = logkeeper_contract::BatchSeal::decode(seal).ok_or_else(|| invalid("A flush cut's seal does not decode"))?;
-                    if next(seal.last)? != lsn {
-                        return Err(invalid("A flush cut's seal is not over the tip it follows"));
-                    }
-                    let head = self.transactions.head().seal_live();
-                    self.cut = Some(PendingCut { at: position, hi, meta: Arc::clone(&head.meta), seal });
-                    self.transactions.rebase(head)?;
-                }
-            }
-            Record::RootPublish(root_publish) => {
-                // The opened flush root's own `RootPublish` is folded into the state it opened.
-                let own = std::mem::take(&mut self.opened_before_publish)
-                    && self.root.as_ref().is_some_and(|root| root.names_root_of(root_publish));
-                if !self.rooted_catalog(lsn) && !own {
-                    // A re-publication names the newest root again, whose own publication the head has since folded.
-                    let republished = self.root_publishes.as_ref().is_some_and(|(_, newest)| newest.names_root_of(root_publish));
-                    // A data root is the state at its cut's tip: the catalog with the cut's publications, and the fold
-                    // metadata frozen there. A catalog-only root is the state after the record before its publication.
-                    let cut = self.cut.as_ref().filter(|cut| !republished && root_publish.frontier.0 == cut.through()).cloned();
-                    if !republished && cut.is_none() && root_publish.through.0 != lsn.0 - 1 {
-                        return Err(invalid("The publication names a position other than the one its root covers"));
-                    }
-                    if root_publish.frontier != self.version_at(Lsn(root_publish.through.0))? {
-                        return Err(invalid("The publication's frontier is not the version of the record its root covers"));
-                    }
-                    // The floor trails the root by the window its own image folded, which is what a replica opening
-                    // from it reads.
-                    let (mut image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
-                        (Some(root), _) if self.names_newest_root()? => {
-                            let meta = root.fold_meta::<FoldMeta>()?.ok_or_else(|| invalid("The re-published root records no fold metadata"))?;
-                            ((**root).clone(), meta.readable_window())
-                        }
-                        (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
-                        (None, cut) => {
-                            let head = self.transactions.head();
-                            let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref())
-                                .compact_writer_history(root_publish.writer_history_floor)?;
-                            (head.catalog.with_fold_meta(&meta)?, meta.readable_window())
-                        }
-                    };
-                    // An image naming a sketch page the root does not name as it does has no digest, and differs.
-                    if image.top_digest().ok() != Some(root_publish.root) || image.fold_digest().ok() != Some(root_publish.fold) {
-                        return Err(invalid("The publication names a catalog root other than the applied one"));
-                    }
-                    if let Some((_, newest)) = self.root_publishes.as_ref().filter(|_| republished)
-                        && (newest.root_publish.t_through != root_publish.t_through
-                            || newest.root_publish.reader_lease_floor != root_publish.reader_lease_floor
-                            || newest.root_publish.writer_history_floor != root_publish.writer_history_floor)
-                    {
-                        return Err(invalid("The re-publication changes its root’s system time or reader lease floor"));
-                    }
-                    if !self.transactions.head().live().tables_through(rtdb_value::position::TxId(i64::try_from(root_publish.frontier.0)
-                        .map_err(|_| invalid("A published position exceeds the transaction id range"))?)).is_empty()
-                    {
-                        return Err(invalid("The published root covers live rows no file it names holds"));
-                    }
-                    if cut.is_some() {
-                        self.cut = None;
-                    }
-                    let newest = RootPublished {
-                        at: lsn,
-                        root_publish: root_publish.clone(),
-                        root: ObjectRef { name: rtdb_fold_persisted::catalog::root_name(image.database_id(), root_publish.through), digest: root_publish.root },
-                    };
-                    // The head goes on from the published image, so the pages it names next follow the ones this root wrote,
-                    // with the root's own publication folded into it.
-                    // The floor goes on from the head's, which a re-published root's own image may trail.
-                    image.release_stored_bodies();
-                    let image = Arc::new(image);
-                    let head = self.transactions.head().clone();
-                    let floor = FoldImage { readable_from: head.catalog.fold().readable_from, ..image.fold().clone() };
-                    let mut unpinned = floor.clone();
-                    unpinned.fold_publish(root_publish.t_through, window, None);
-                    if root_publish.reader_lease_floor > unpinned.read_floor() {
-                        return Err(invalid("The published reader lease floor exceeds the history floor"));
-                    }
-                    let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, head.meta.oldest_pin());
-                    let meta = Arc::new(head.meta.compact_writer_history(root_publish.writer_history_floor)?);
-                    self.transactions.rebase(HeadState { catalog: Arc::new(catalog), meta, ..head })?;
-                    self.root_catalog = Some(image);
-                    self.root_publishes = Some(match self.root_publishes.take() {
-                        Some((_, current)) => (Some(current), newest),
-                        None => (None, newest),
-                    });
                 }
             }
         }

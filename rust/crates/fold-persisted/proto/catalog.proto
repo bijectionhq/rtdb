@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// Files a flush or compaction added to one table's catalog, carrying the encoded
+// `rtdb_format::log::proto::Publication` payload.
+message CatalogPublish {
+  optional bytes publication = 1;
+}
+
+// A catalog root covering every position through `through`.
+message RootPublish {
+  optional uint64 through = 1;
+  optional bytes root = 2;
+  optional uint64 codec = 3;
+  optional bytes chain = 4;
+  optional bytes fold = 5;
+  optional sint64 t_through = 6;
+  optional sint64 reader_lease_floor = 7;
+  optional uint64 writer_history_floor = 8;
+  optional uint64 frontier = 9;
+}
+
+message RemovedObject {
+  optional bytes database_id = 1;
+  optional uint64 sequence = 2;
+}
+
+// Files garbage collection deleted.
+message Removed {
+  repeated RemovedObject names = 1;
+}
+
+// Freezes the live index through `through_tx` with the writer's committed seal over the tip.
+message FlushCut {
+  optional uint64 through_tx = 1;
+  optional bytes seal = 2;
+}
+
+message DroppedSketches {
+  optional uint32 oid = 1;
+  optional sint64 through = 2;
+}
+
+// Drops column sketches per table through the erased timestamp.
+message SketchesDropped {
+  repeated DroppedSketches tables = 1;
+}

@@ -29,12 +29,20 @@ impl Entry {
         Ok(Self { sections })
     }
 
+    pub fn single<T: Schema>(value: &T) -> Result<Self> {
+        Self::new(vec![Framed::encode(value)?.into_untyped()])
+    }
+
     pub fn sections(&self) -> &[Section] { &self.sections }
 
     pub fn is_empty(&self) -> bool { self.sections.is_empty() }
 
     pub fn section(&self, family: &str) -> Option<&Section> {
         self.sections.iter().find(|section| section.family() == family)
+    }
+
+    pub fn decode_section<T: Schema>(&self) -> Result<Option<T>> {
+        self.section(T::NAME).map(Section::decode).transpose()
     }
 }
 

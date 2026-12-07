@@ -2148,10 +2148,9 @@ async fn a_cut_whose_root_never_publishes_leaves_its_upload_to_collection() {
     let writer_epoch = first.authority().unwrap();
     let upload = first.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let abandoned = upload.upload().await.unwrap();
-    let files = abandoned.publications.iter().map(|record| match record {
-        Record::Publish(record) => flush::published_keys(record).unwrap(),
-        other => panic!("{other:?}"),
-    }).collect::<Vec<_>>().concat();
+    let files = abandoned.publications.iter()
+        .map(|record| flush::published_keys(record).unwrap())
+        .collect::<Vec<_>>().concat();
     assert!(!files.is_empty());
     drop(first);
 
