@@ -196,8 +196,8 @@ pub enum ReplayError {
 
 impl ReplayError {
     fn failed(error: Anomaly, resume: Option<Committed>) -> Self {
-        // A state with no records was never seeded from the log.
-        let resume = resume.filter(|state| !state.records.is_empty()).map(Box::new);
+        // A state with no records and no cold root was never seeded from the log.
+        let resume = resume.filter(|state| !state.records.is_empty() || state.root.is_some()).map(Box::new);
         Self::Failed { error, resume }
     }
 }

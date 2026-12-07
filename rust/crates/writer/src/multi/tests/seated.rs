@@ -2119,6 +2119,26 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
 }
 
 #[tokio::test]
+async fn a_fenced_empty_post_birth_segment_still_withdraws_its_writer_while_keeping_its_cold_root_prefix() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut database = wake(&cell, &handle, cold).await;
+    let parked = database.seat_lifecycle().park_cold().await.unwrap();
+    let cold = database.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let mut database = wake(&cell, &handle, cold).await;
+    handle.maintenance.fence(&segment(&handle).await).await.unwrap();
+
+    let refused = database.apply_transaction(&put(1, 1, "fenced")).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/writer-fenced");
+    assert!(database.write_state.writer.is_none());
+    assert!(database.seat.epoch.is_none());
+    assert!(database.seat.health.ready().is_some(), "a cold-root prefix survives a fenced replay");
+    assert_eq!(database.apply_transaction(&put(1, 1, "after")).await.unwrap_err().code, "rtdb/no-writer");
+    assert!(database.seat_status().needs_reseal());
+}
+
+#[tokio::test]
 async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried() {
     use rtdb_maintenance::gc::writer_incidents::writer_equivocated;
     let cell = Cell::new();

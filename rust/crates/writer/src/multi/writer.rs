@@ -203,7 +203,11 @@ impl MultiDatabase {
         request: &Transact,
         order: TransactionOrder<'_>,
     ) -> Result<Receipt> {
-        self.refresh().await?;
+        if request.validates_only() {
+            self.refresh().await?;
+        } else {
+            self.refresh_for_write().await?;
+        }
         self.require_transaction_order(order).await?;
         let scope = order.scope();
         let claims = self
@@ -2179,6 +2183,7 @@ impl Writes<'_> {
         // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
         // position."
         let definite = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::Ended { split: true, .. }) | AttemptError::BeforeAppend(_));
+        let expired = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired));
         let anomaly = match error {
             AttemptError::SegmentLog(
                 error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::Ended { .. }),
@@ -2194,11 +2199,26 @@ impl Writes<'_> {
         if pressure || self.database.db_log.quota_bytes().is_some() && anomaly.code == "rtdb/log-full" {
             self.note_flush_pressure();
         }
+        let local_expired_reset = expired
+            && self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
+            && self.database.seat.health.prefix().is_some_and(|state| state.transactions.recover_pending().is_none());
+        let stream = local_expired_reset
+            .then(|| self.database.seat.health.prefix().map(|state| state.stream))
+            .flatten();
         if let Some(writer) = &mut self.database.write_state.writer {
             tracing::debug!(database = %self.database.options.database, epoch = ?writer.writer_epoch.epoch,
                 refusal = %anomaly.code, "Recovering the log writer after an interrupted write");
             writer.pipeline.withdraw();
-            writer.recovering = true;
+            let resumed = stream.and_then(|stream| {
+                writer.pipeline.resume().ok()?;
+                let acknowledged = writer.acknowledged;
+                let decided = Version(writer.pipeline.decided_through()).max(stream.version(acknowledged).ok()?);
+                let next_lsn = next(acknowledged).ok()?.max(next(stream.own_lsn(decided).ok()?).ok()?);
+                writer.sequencer.resume(decided);
+                writer.next = next_lsn;
+                Some(())
+            });
+            writer.recovering = resumed.is_none();
         }
         if pressure || definite { anomaly } else { interrupted(anomaly) }
     }

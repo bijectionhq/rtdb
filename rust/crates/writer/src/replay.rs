@@ -1,6 +1,6 @@
 //! Schedule replay under the writer's I/O class and install or withdraw the applied prefix.
 
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{Head, Lsn};
 use rtdb_unit_store::{IoClass, IoRegion};
 use rtdb_tx::replay::{Committed, ReplayError};
 use rtdb_value::error::{Anomaly, Result};
@@ -29,6 +29,53 @@ impl MultiDatabase {
         }
         Ok(())
         }).await
+    }
+
+    /// Refreshes before a mutating serial transaction.
+    ///
+    /// When an active, non-recovering writer sits on an empty segment that keepers report fenced
+    /// while the head register still names that segment, `Query` cannot distinguish keeper expiry
+    /// (`Slot::Tombstone`) from a successor's pre-CAS fence: keep the writer installed so the
+    /// upcoming append settles the cause (`Definite(Expired)` refuses `rtdb/segment-expired`
+    /// without withdrawing the writer; `Definite(Fenced)` withdraws it).
+    pub(crate) async fn refresh_for_write(&mut self) -> Result<()> {
+        Box::pin(async move {
+        if self.write_state.writer.as_ref().is_none_or(|writer| writer.recovering) {
+            return self.refresh().await;
+        }
+        if self.db_log.seat().is_none() && self.seat.health.ready().is_some() {
+            return self.erasure_work().refresh_ledgers().await;
+        }
+        match self.replay(None).await {
+            Err(error) if error.code == "rtdb/writer-fenced" && self.seat.health.prefix().is_some() => {
+                if !self.seat_holds_empty_head().await {
+                    self.seat.epoch = None;
+                    self.writes().withdraw_writer();
+                }
+            }
+            replayed => replayed?,
+        }
+        self.erasure_work().refresh_ledgers().await?;
+        if self.write_state.writer.as_ref().is_some_and(|writer| self.state().epoch > writer.writer_epoch.epoch) {
+            self.seat.epoch = None;
+            self.writes().withdraw_writer();
+        }
+        Ok(())
+        }).await
+    }
+
+    /// Whether the head register still names this seat's current segment and nothing was applied on it yet.
+    async fn seat_holds_empty_head(&self) -> bool {
+        let Some(seat) = self.db_log.seat() else { return false };
+        let Some(state) = self.seat.health.prefix() else { return false };
+        let segment = seat.segment();
+        if state.head >= segment.genesis.base {
+            return false;
+        }
+        matches!(
+            seat.log.head().await,
+            Ok(head) if matches!(head.value, Head::Hot { segment: id, .. } if id == segment.id)
+        )
     }
 
     pub(super) async fn catch_up(&mut self, end: Lsn) -> Result<()> {
