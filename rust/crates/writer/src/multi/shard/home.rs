@@ -800,7 +800,7 @@ impl Home {
         if let Some(last) = grants.last() {
             state.sequencer.took(last.last());
         }
-        if let Some(time) = grants.iter().rev().find_map(|grant| grant.time.ok().or(grant.fallback.and_then(Result::ok))).filter(|_| timed) {
+        if let Some(time) = grants.iter().rev().find_map(|grant| grant.time.ok().or(grant.fallback.and_then(|time| time.ok()))).filter(|_| timed) {
             state.previous = Some(time);
         }
         let outstanding = state.outstanding.entry(seat.shard).or_default();
@@ -868,7 +868,9 @@ impl Home {
 
     /// Checks each queued batch in arrival order, appends every accepted frame as one group in version order, and
     /// answers each batch. Home's own batch that lies above a begun global record outside the group is deferred.
-    async fn append_group(&self, queued: Vec<Queued>) {
+    // Boxed: `lead` spawns itself through here, and the boxed future's `Send` breaks the cycle in that proof.
+    fn append_group(&self, queued: Vec<Queued>) -> futures::future::BoxFuture<'_, ()> {
+        Box::pin(async move {
         let mut accepted = Vec::with_capacity(queued.len());
         // Whether each accepted batch is one home appends on its shard's behalf (SHARD-v1 §6.8).
         let mut behalf: Vec<bool> = Vec::with_capacity(queued.len());
@@ -1093,6 +1095,7 @@ impl Home {
             drop(reply.send(Ok(bound)));
         }
         self.resume_deferred(resumed);
+    })
     }
 
     /// Requeues home's deferred submissions once a begun global record they waited on was appended or released; the

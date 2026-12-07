@@ -199,7 +199,7 @@ impl CatalogFlush {
             Some((version, lsn)) => (version.max(writer.applied_through()), Lsn(lsn.0)),
             None => (writer.applied_through(), Lsn(0)),
         };
-        let catalog = head.catalog.with_fold_meta(&head.meta)?.with_frontier(frontier, through);
+        let catalog = head.catalog.with_fold_meta(head.meta.as_ref())?.with_frontier(frontier, through);
         let since = self.since(shard, &catalog);
         let publication = self.publications.publication();
         let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;

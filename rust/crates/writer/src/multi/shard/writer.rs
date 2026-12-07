@@ -729,7 +729,7 @@ impl ShardWriter {
                 (None, None) => claims,
             };
             let memory = Arc::clone(self.pipeline.durable().memory());
-            let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, &self.buffers);
+            let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
             let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, request, &mut admission,
                 |pipeline, reads: &ReadSet| match &ready.kind {
                     Kind::Plain | Kind::Granted { .. } => pipeline.decide(grant.frame(), request, reads, floor, FEATURES, claims),

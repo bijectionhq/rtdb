@@ -122,7 +122,7 @@ impl Home {
     /// refused [`SHARD_LEASE_DUE`] and a renewal covering it starts.
     pub(super) fn check_lease(&self, state: &mut HomeState, grants: &[super::super::super::sequencer::Grant]) -> Result<()> {
         let Some(last) = grants.iter().map(|grant| grant.last()).max() else { return Ok(()) };
-        let time = grants.iter().filter_map(|grant| grant.time.ok().or(grant.fallback.and_then(Result::ok))).max()
+        let time = grants.iter().filter_map(|grant| grant.time.ok().or(grant.fallback.and_then(|time| time.ok()))).max()
             .unwrap_or(Timestamp::MIN);
         match state.own.lease {
             Some(lease) if last <= lease.through && time <= lease.time => {

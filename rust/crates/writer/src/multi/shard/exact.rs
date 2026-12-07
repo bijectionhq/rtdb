@@ -104,9 +104,13 @@ pub async fn fold_exact(
         })
         .collect();
     let reads_unwritten = |version: Version| undone.iter().any(|(position, at)| *position < version.0 && version < *at);
-    let mut globals = globals.iter().filter(|global| global.version <= v).peekable();
+    // Collected before the folds await: a filtering iterator held across an await keeps the future from being `Send`
+    // for every lifetime (rustc's higher-ranked auto-trait check), which a spawned shard writer needs.
+    let globals: Vec<&GlobalRecord> = globals.iter().filter(|global| global.version <= v).collect();
+    let mut globals = globals.into_iter().peekable();
+    let frames: Vec<&CommittedFrame> = frames.iter().filter(|frame| folds_at(frame) <= v).collect();
     // A cross-shard share folds at its slot's version (SHARD-v1 §6), however late its `Apply` landed.
-    for frame in frames.iter().filter(|frame| folds_at(frame) <= v) {
+    for frame in frames {
         while let Some(global) = globals.next_if(|global| global.version < frame.version) {
             fold_global(state, global, own).await?;
         }

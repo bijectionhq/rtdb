@@ -25,7 +25,7 @@ use tokio::sync::{Notify, oneshot};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
-    meta::{PlacedRange, ShardPlacement},
+    meta::{FoldMetaView, PlacedRange, ShardPlacement},
     pages::{BoundedCatalog, ShardRoot, catalog_id},
     table_catalog::{Limits, UnpublishedBudget},
 };
