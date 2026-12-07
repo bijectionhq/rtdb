@@ -1172,6 +1172,9 @@ async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled(
     rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &image).await.unwrap();
     let child = parent.sibling(CHILD);
     let observed = child.adopt_fork(image.root, basis).await.unwrap();
+    let lineage = cell.store.as_ref();
+    rtdb_unit_store::crypt::lineage::close_edge(lineage, DATABASE, CHILD).await.unwrap();
+    assert!(rtdb_unit_store::crypt::lineage::birth_root_reference(lineage, DATABASE, CHILD).await.unwrap().is_some());
     cell.store.disable_row_reads();
 
     let reader = cell.storage.recorded_reader_at_head(child, observed).await.unwrap();

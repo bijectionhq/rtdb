@@ -831,6 +831,9 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
         return Err(Anomaly::incorrect("rtdb/birth-root", "Only a birth root, a fork child's or an empty database's, is written before its head"));
     };
     record_birth(store, child, &root).await?;
+    if let ColdRoot::Fork(fork) = &root && fork.shared.is_some() && fork.catalog_owner() == child {
+        rtdb_unit_store::crypt::lineage::reference_birth_root(store, fork.parent, child, fork.at, fork.root).await?;
+    }
     match (root.lost(), &root) {
         (Some(lost), _) => rtdb_unit_store::crypt::lineage::record_child(store, lost, child, rtdb_unit_store::crypt::lineage::Birth::DeclaredLoss).await?,
         (None, ColdRoot::Fork(fork)) => {
