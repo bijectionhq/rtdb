@@ -122,6 +122,7 @@ impl SeatLifecycle<'_> {
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned<Head>> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         self.database.seat.seating.held().ok_or_else(no_writer)?;
+        let published = (parked.root.root_publish.through.0, parked.root.root_publish.root);
         let version = super::seat::seat_version(&seat).await?;
         let writer_epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(version.0) };
         match seat.log.seal_parked(version, parked.root.park(parked.chain)?, parked.recorded).await {
@@ -136,6 +137,7 @@ impl SeatLifecycle<'_> {
                     .ok_or_else(|| Anomaly::fault("rtdb/park-head", "A park's seal installed no Cold head"))?;
                 put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await?;
                 self.database.certify_parked_checkpoint(own, &seat.log, &image).await?;
+                self.database.flush_read().register_parked_root(own, published, &head).await?;
                 Ok(head)
             }
             Err(WriteError::Definite(Refusal::TailBeyondRoot { .. })) => Err(tail_moving()),

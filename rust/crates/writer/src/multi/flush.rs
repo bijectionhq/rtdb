@@ -925,6 +925,21 @@ impl FlushRead<'_> {
         };
         rtdb_unit_store::root_registry::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, roots, pending, pins, archive_floor).await
     }
+
+    /// Promotes the committed parked root `published` into the root registry as the sole live root and clears any
+    /// pending entry, so collection can retire the pre-park root's superseded catalog pages while parked.
+    pub(super) async fn register_parked_root(
+        &self, writer_epoch: AppendAuthority, published: (u64, [u8; 32]), head: &Versioned<Head>,
+    ) -> Result<()> {
+        let pins = self.database.state().transactions.head().meta.fork_pins()
+            .map(|(child, pin)| RegisteredPin { child: uuid::Uuid::from_bytes(child), root: (pin.at, pin.root) })
+            .collect();
+        let archive_floor = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?.position;
+        rtdb_unit_store::root_registry::register_roots(
+            self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0,
+            [published], None, pins, archive_floor,
+        ).await
+    }
 }
 
 impl FlushRead<'_> {
