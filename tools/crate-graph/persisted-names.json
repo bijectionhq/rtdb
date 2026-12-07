@@ -72,6 +72,8 @@
    "rtdb.census/head-changing",
    "rtdb.census/incomplete-inventory",
    "rtdb.census/register",
+   "rtdb.census/register-mismatch",
+   "rtdb.census/totals-out-of-range",
    "rtdb.clock/challenge",
    "rtdb.clock/decision-late",
    "rtdb.clock/funded-control",

@@ -6,6 +6,7 @@
 pub mod artefact;
 pub mod artefact_contracts;
 pub mod catalog;
+pub mod census;
 pub mod cow_tree;
 pub mod exact_mirror;
 pub mod head;

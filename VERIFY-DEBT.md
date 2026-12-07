@@ -44,6 +44,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(fold): define checked census aggregate transitions` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted census::tests`.
+
 - `feat(adapter): declare census groups at database birth` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-format census_register`, `cargo test --locked -p rtdb-fold-persisted census_register`, `cargo test --locked -p rtdb-adapter-server create_records_the_census_register` and `cargo test --locked -p rtdb-writer a_filtered_fork_re_roots_and_keeps_its_cut_rows`.
 
 - `fix(adapter): bind census replacements to the recorded cut and suspension` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell logical_census`, `cargo test --locked -p rtdb-adapter-server footprint_grant_admits_only_retained_footprint_within_its_database` and `cargo test --locked -p rtdb-format predates_census_replacement_evidence`.

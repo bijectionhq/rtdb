@@ -1,0 +1,101 @@
+use std::collections::BTreeMap;
+
+use rtdb_format::census::CensusGroup;
+
+use super::*;
+
+fn register(version: u32) -> CensusRegister {
+    CensusRegister::new(version, vec![
+        CensusGroup { name: "data".into(), prefix: b"d/".to_vec() },
+        CensusGroup { name: "search".into(), prefix: b"s/".to_vec() },
+    ]).unwrap()
+}
+
+fn row(key: &[u8], value: &[u8], index_bytes: u64) -> RowSize {
+    RowSize { key_bytes: key.len() as u64, value_bytes: value.len() as u64, index_bytes }
+}
+
+fn recount(rows: &BTreeMap<&[u8], RowSize>, prefix: Option<&[u8]>) -> Totals {
+    rows.iter().filter(|(key, _)| match prefix {
+        Some(prefix) => key.starts_with(prefix),
+        None => !key.starts_with(b"d/") && !key.starts_with(b"s/"),
+    }).fold(Totals::default(), |mut total, (_, size)| {
+        total.live_keys += 1;
+        total.logical_key_bytes += size.key_bytes;
+        total.logical_value_bytes += size.value_bytes;
+        total.index_bytes += size.index_bytes;
+        total
+    })
+}
+
+fn assert_recount(aggregate: &Aggregate, rows: &BTreeMap<&[u8], RowSize>) {
+    assert_eq!(aggregate.groups().collect::<Vec<_>>(), vec![
+        ("data", recount(rows, Some(b"d/"))),
+        ("search", recount(rows, Some(b"s/"))),
+    ]);
+    assert_eq!(aggregate.ungrouped(), recount(rows, None));
+}
+
+#[test]
+fn census_replacements_match_a_recount_of_grouped_and_ungrouped_keys() -> Result<()> {
+    let mut aggregate = Aggregate::empty(register(1));
+    let mut rows = BTreeMap::new();
+    assert_recount(&aggregate, &rows);
+    for (key, after) in [
+        (&b"d/a"[..], Some(row(b"d/a", b"first", 3))),
+        (&b"d/a"[..], Some(row(b"d/a", b"second", 1))),
+        (&b"s/b"[..], Some(row(b"s/b", b"indexed", 7))),
+        (&b"other"[..], Some(row(b"other", b"retained", 2))),
+        (&b"d/a"[..], None),
+        (&b"s/b"[..], None),
+    ] {
+        let before = match after {
+            Some(size) => rows.insert(key, size),
+            None => rows.remove(key),
+        };
+        aggregate.replace(key, before, after)?;
+        assert_recount(&aggregate, &rows);
+    }
+    Ok(())
+}
+
+#[test]
+fn merged_census_shards_match_a_recount_of_the_disjoint_union() -> Result<()> {
+    let mut rows = BTreeMap::new();
+    let mut merged = Aggregate::empty(register(1));
+    for shard in [
+        &[(&b"d/one"[..], b"one".as_slice(), 5), (b"other", b"outside", 0)][..],
+        &[(b"d/two", b"two", 3), (b"s/three", b"three", 17)],
+    ] {
+        let mut aggregate = Aggregate::empty(register(1));
+        for &(key, value, index) in shard {
+            let size = row(key, value, index);
+            rows.insert(key, size);
+            aggregate.replace(key, None, Some(size))?;
+        }
+        merged.merge(&aggregate)?;
+        assert_recount(&merged, &rows);
+    }
+    let before = merged.clone();
+    assert!(merged.merge(&Aggregate::empty(register(2))).is_err());
+    assert_eq!(merged, before);
+    Ok(())
+}
+
+#[test]
+fn a_census_counter_refuses_overflow_and_underflow_without_changing_the_totals() -> Result<()> {
+    let mut aggregate = Aggregate::empty(register(1));
+    let large = RowSize { key_bytes: u64::MAX, value_bytes: 0, index_bytes: 0 };
+    let small = row(b"s/key", b"value", 1);
+    aggregate.replace(b"s/large", None, Some(large))?;
+    let before = aggregate.clone();
+    assert!(aggregate.replace(b"s/key", None, Some(small)).is_err());
+    assert!(aggregate.replace(b"d/missing", Some(small), None).is_err());
+    assert_eq!(aggregate, before);
+    let mut shard = Aggregate::empty(register(1));
+    shard.replace(b"d/key", None, Some(small))?;
+    shard.replace(b"s/key", None, Some(small))?;
+    assert!(aggregate.merge(&shard).is_err());
+    assert_eq!(aggregate, before);
+    Ok(())
+}
