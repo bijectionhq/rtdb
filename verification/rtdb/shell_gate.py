@@ -688,6 +688,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_follower_s_replay_folds_no_witness_a_writer_of_shards_does_not(self):
+        shell = "aligned-switch"
+        for law, original, replacement in (
+            ("a replay folds a frame's witness into its fold metadata only below the first position it reads multiplexed",
+             "if self.multiplexed_from.is_none_or(|from| lsn < from) {", "if true {"),
+            ("the switch records every retained applied frame on home's stream at its aligned version, then reads multiplexed",
+             "        self.multiplexed_from = Some(lsn);\n", "        self.multiplexed_from = Some(Lsn(first));\n"),
+            ("a replay read multiplexed from its opening marks the log's start",
+             "        self.multiplexed_from.get_or_insert(Lsn(0));\n", ""),
+            ("an opened replay retaining a multiplexing frame turns multiplexed at its position",
+             "            state.multiplexed_from = Some(first.at);\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
         writer = "pub fn lookup_by_writer_key(\n    snapshot: Option<&PoolSnapshotRecord>,\n    max_staleness_millis: i64,\n    writer_key: [u8; 32],\n    now_millis: i64,\n) -> MemberStatus {\n    let Some(snap) = snapshot.filter(|s| is_snapshot_fresh(s.updated_at_millis, now_millis, max_staleness_millis)) else {\n        return MemberStatus::Unknown;"
