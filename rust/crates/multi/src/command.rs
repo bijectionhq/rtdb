@@ -286,7 +286,8 @@ pub async fn registers(spec: &str, clock: &'static dyn rtdb_budget::runtime::Hos
 /// `--registers`: `file:PATH` (a directory, for development) or `s3://BUCKET[/PREFIX]` (conditional puts).
 pub async fn register_store(spec: &str, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<Arc<dyn ObjectStore>> {
     if let Some(path) = spec.strip_prefix("file:") {
-        return Ok(Arc::new(rtdb_store_fs::LocalStore::open(Path::new(path), clock)?));
+        let _ = clock;
+        return Ok(Arc::new(rtdb_store_fs::LocalStore::open(Path::new(path), Arc::clone(crate::host_effects::os_effects().monotonic()))?));
     }
     if let Some(location) = spec.strip_prefix("s3://") {
         let (bucket, root) = location.split_once('/').unwrap_or((location, ""));

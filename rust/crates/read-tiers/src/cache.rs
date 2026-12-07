@@ -17,10 +17,8 @@ use rtdb_blob::{
     key::ObjectKey,
     read_reservation::RetainedBytes,
 };
-use rtdb_budget::{
-    memory::{MemoryBudget, MemoryReservation},
-    runtime::HostClock,
-};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_effects::Monotonic;
 
 /// Opaque buffer-pool view key supplied by the index layer (Pass L §2, I01-50).
 /// Replaces storage's hardcoded `cache::View` enum so read tiers know nothing of index structures.
@@ -272,7 +270,7 @@ impl Lru {
 /// unit crate's plaintext tier (Pass L §2, §3.3, I01-49).
 /// A reservation that does not fit evicts the least recently used idle entries until it does.
 pub struct CacheBudget {
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
     memory: Arc<MemoryBudget>,
     lru: Mutex<Lru>,
     pools: AtomicU64,
@@ -281,13 +279,13 @@ pub struct CacheBudget {
 }
 
 impl CacheBudget {
-    pub fn new(limit: usize, clock: &'static dyn HostClock) -> Arc<Self> {
-        Self::with_clock(MemoryBudget::new(limit), clock)
+    pub fn new(limit: usize, monotonic: Arc<dyn Monotonic>) -> Arc<Self> {
+        Self::with_clock(MemoryBudget::new(limit), monotonic)
     }
 
-    pub fn with_clock(memory: Arc<MemoryBudget>, clock: &'static dyn HostClock) -> Arc<Self> {
+    pub fn with_clock(memory: Arc<MemoryBudget>, monotonic: Arc<dyn Monotonic>) -> Arc<Self> {
         Arc::new(Self {
-            clock,
+            monotonic,
             memory,
             lru: Mutex::new(Lru::new()),
             pools: AtomicU64::new(0),
@@ -296,8 +294,8 @@ impl CacheBudget {
         })
     }
 
-    pub fn clock(&self) -> &'static dyn HostClock {
-        self.clock
+    pub fn monotonic(&self) -> &Arc<dyn Monotonic> {
+        &self.monotonic
     }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> {

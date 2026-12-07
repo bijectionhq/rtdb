@@ -23,7 +23,8 @@ use rtdb_blob::{
     io_region::IoRegion,
     key::ObjectKey,
 };
-use rtdb_budget::{memory::MemoryBudget, runtime::HostClock};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_effects::Monotonic;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -346,7 +347,7 @@ impl Drop for Staged {
 
 /// Sealed-byte disk read tier shared across a node's domains (Pass L §3.3).
 pub struct DiskCache {
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
     maximum_bytes: u64,
     memory: Arc<MemoryBudget>,
     keeping: Option<(Arc<Shared>, DiskWriter)>,
@@ -364,9 +365,9 @@ impl DiskCache {
         root: impl AsRef<Path>,
         maximum_bytes: u64,
         memory: Arc<MemoryBudget>,
-        clock: &'static dyn HostClock,
+        monotonic: Arc<dyn Monotonic>,
     ) -> Result<Arc<Self>> {
-        Self::open_with(root, maximum_bytes, memory, Geometry::default(), clock)
+        Self::open_with(root, maximum_bytes, memory, Geometry::default(), monotonic)
     }
 
     pub fn open_with(
@@ -374,7 +375,7 @@ impl DiskCache {
         maximum_bytes: u64,
         memory: Arc<MemoryBudget>,
         geometry: Geometry,
-        clock: &'static dyn HostClock,
+        monotonic: Arc<dyn Monotonic>,
     ) -> Result<Arc<Self>> {
         if maximum_bytes == 0 {
             return Err(Error::Task("Disk cache capacity must be positive".into()));
@@ -412,7 +413,7 @@ impl DiskCache {
         };
 
         Ok(Arc::new(Self {
-            clock,
+            monotonic,
             maximum_bytes,
             memory,
             keeping,
@@ -426,8 +427,8 @@ impl DiskCache {
         }))
     }
 
-    pub fn clock(&self) -> &'static dyn HostClock {
-        self.clock
+    pub fn monotonic(&self) -> &Arc<dyn Monotonic> {
+        &self.monotonic
     }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> {

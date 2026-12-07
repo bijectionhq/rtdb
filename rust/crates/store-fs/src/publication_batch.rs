@@ -289,10 +289,9 @@ impl<'a> LocalPublicationBatch<'a> {
         let policy = self.store.apple_sync();
         if self.segmented {
             let store_segments = Arc::clone(self.store.segments());
-            let clock = self.store.clock();
             let bytes = std::mem::take(&mut self.segment_bytes);
             self.store.io_region().run(move || segments::publish(
-                &root, &store_segments, pending, bytes, policy, clock,
+                &root, &store_segments, pending, bytes, policy,
             )).await?;
             self.pending = Some(Vec::new());
             return Ok(());

@@ -60,7 +60,7 @@ pub async fn domain_storage(
     let domain = settings.domain.clone();
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
     let store: Arc<dyn ObjectStore> = match &settings.objects {
-        DomainObjects::Files(directory) => Arc::new(LocalStore::open(directory.join("objects").join(domain.as_str()), runtime_clock)?),
+        DomainObjects::Files(directory) => Arc::new(LocalStore::open(directory.join("objects").join(domain.as_str()), Arc::clone(crate::host_effects::os_effects().monotonic()))?),
         DomainObjects::S3 { bucket, prefix } => {
             let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
             let mut objects = rtdb_s3::S3Config::new(bucket.clone());

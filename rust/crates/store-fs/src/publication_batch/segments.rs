@@ -5,7 +5,6 @@ use std::{fs::{self, File}, io::Read, path::PathBuf};
 
 use bytes::Bytes;
 use rtdb_blob::{error::Error, error::Result, key::ObjectKey};
-use rtdb_budget::runtime::HostClock;
 use crate::{durability::{AppleSync, sync_file}, pack::write_buffered_pack};
 
 use crate::segments::{SegmentFile, Segments};
@@ -54,7 +53,6 @@ pub(super) fn publish(
     staged: Vec<StagedObject>,
     bytes: Vec<(ObjectKey, Bytes)>,
     policy: AppleSync,
-    _clock: &dyn HostClock,
 ) -> Result<()> {
     let _publishing = segments.publishing();
     let mut data = Vec::new();

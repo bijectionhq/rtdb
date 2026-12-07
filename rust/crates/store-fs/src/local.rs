@@ -20,7 +20,7 @@ use rtdb_store::{
     fork_upload::{ForkUpload, UploadFence, UploadOutcome},
 };
 use rtdb_store::ObjectStore as _;
-use rtdb_budget::runtime::HostClock;
+use rtdb_effects::{Monotonic, Tick};
 
 #[cfg(test)]
 use std::collections::BTreeMap;
@@ -30,7 +30,7 @@ use rtdb_store::{ExpectedObject, ObservedRead, sha256};
 use rtdb_testkit::memory_store::MemoryStore;
 
 pub struct LocalStore {
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
     root: Arc<PathBuf>,
     io: Arc<IoRegion>,
     mapped: Arc<parking_lot::Mutex<MappedObjects>>,
@@ -64,7 +64,7 @@ const MAPPED_OBJECT_LIMIT: usize = 512;
 struct MappedObjects {
     entries: HashMap<PathBuf, MappedObject>,
     clock: u64,
-    swept: Option<std::time::Instant>,
+    swept: Option<Tick>,
 }
 
 /// The least time between two checks of every mapped object's file.
@@ -118,7 +118,7 @@ impl AsRef<[u8]> for MappedSlice {
 }
 
 /// The object's current mapping and length; an empty object has no mapping.
-fn mapped_object(mapped: &parking_lot::Mutex<MappedObjects>, path: &Path, key: &ObjectKey, clock: &dyn HostClock)
+fn mapped_object(mapped: &parking_lot::Mutex<MappedObjects>, path: &Path, key: &ObjectKey, monotonic: &dyn Monotonic)
     -> Result<(Option<Arc<memmap2::Mmap>>, u64)> {
     let metadata = match fs::metadata(path) {
         Ok(metadata) => metadata,
@@ -131,7 +131,7 @@ fn mapped_object(mapped: &parking_lot::Mutex<MappedObjects>, path: &Path, key: &
     let identity = FileIdentity::of(&metadata);
     if identity.length == 0 { return Ok((None, 0)); }
     let hit = mapped.lock().get(path, identity);
-    sweep_mappings(mapped, clock);
+    sweep_mappings(mapped, monotonic);
     if let Some(map) = hit { return Ok((Some(map), identity.length)); }
 
     let file = open_object(path, key)?;
@@ -144,10 +144,10 @@ fn mapped_object(mapped: &parking_lot::Mutex<MappedObjects>, path: &Path, key: &
 }
 
 /// Releases, at most once per sweep interval, the mappings whose files were removed or replaced outside this store.
-fn sweep_mappings(mapped: &parking_lot::Mutex<MappedObjects>, clock: &dyn HostClock) {
+fn sweep_mappings(mapped: &parking_lot::Mutex<MappedObjects>, monotonic: &dyn Monotonic) {
     let held: Vec<(PathBuf, FileIdentity)> = {
         let mut objects = mapped.lock();
-        let now = clock.runtime_now();
+        let now = monotonic.now();
         let due = objects.swept.is_none_or(|swept| now.saturating_duration_since(swept) >= MAPPED_OBJECT_SWEEP);
         if due { objects.swept = Some(now); }
         if due { objects.entries.iter().map(|(path, entry)| (path.clone(), entry.identity)).collect() } else { Vec::new() }
@@ -190,11 +190,11 @@ impl LocalStore {
     pub(crate) fn io_region(&self) -> &Arc<IoRegion> { &self.io }
 
     /// Opens a store with an independent I/O region; its owner calls `close_and_wait` before runtime shutdown.
-    pub fn open(root: impl AsRef<Path>, clock: &'static dyn HostClock) -> Result<Self> {
-        Self::open_in(root, IoRegion::new(), clock)
+    pub fn open(root: impl AsRef<Path>, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
+        Self::open_in(root, IoRegion::new(), monotonic)
     }
     /// Shares a caller-owned I/O region with sibling stores; closing the region closes admission for every sibling.
-    pub fn open_in(root: impl AsRef<Path>, io: Arc<IoRegion>, clock: &'static dyn HostClock) -> Result<Self> {
+    pub fn open_in(root: impl AsRef<Path>, io: Arc<IoRegion>, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
         let selected = Arc::new(root.as_ref().to_path_buf());
         let _operation = io.admit_read(selected.clone(), ())?;
         let root = selected.as_path();
@@ -203,7 +203,7 @@ impl LocalStore {
         let mapped = root_mappings(&root);
         let segments = crate::segments::root_segments(&root);
         Ok(Self {
-            clock,
+            monotonic,
             root: Arc::new(root),
             io,
             mapped,
@@ -219,7 +219,6 @@ impl LocalStore {
     /// The durability policy used for local filesystem syncs on Apple platforms.
     pub fn apple_sync(&self) -> AppleSync { self.apple_sync }
     pub(crate) fn segments(&self) -> &Arc<crate::segments::Segments> { &self.segments }
-    pub(crate) fn clock(&self) -> &'static dyn HostClock { self.clock }
     /// Synchronizes an existing immutable object and its directory entries through the storage root.
     pub async fn sync_existing(&self, key: &ObjectKey) -> Result<()> {
         let apple_sync = self.apple_sync;
@@ -736,20 +735,20 @@ impl ReservedReads for LocalStore {
     async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
         let mapped = Arc::clone(&self.mapped);
-        let clock = self.clock;
+        let monotonic = Arc::clone(&self.monotonic);
         let segments = Arc::clone(&self.segments);
         self.io.read(self.root.clone(), (key.clone(), range), move |root, (key, range)| {
             check_key(key)?;
             let member = segments.with_member(key, |member| {
                 let within = checked_range(key, range.clone(), member.len())?;
-                let (map, _) = mapped_object(&mapped, &member.segment.path, key, clock)?;
+                let (map, _) = mapped_object(&mapped, &member.segment.path, key, monotonic.as_ref())?;
                 let start = member.entry.offset as usize;
                 Ok((map, start + within.start..start + within.end))
             })?;
             let (map, range) = match member {
                 Some(mapped) => mapped,
                 None => {
-                    let (map, length) = mapped_object(&mapped, &root.join(key.as_str()), key, clock)?;
+                    let (map, length) = mapped_object(&mapped, &root.join(key.as_str()), key, monotonic.as_ref())?;
                     (map, checked_range(key, range.clone(), length)?)
                 }
             };
@@ -824,7 +823,7 @@ mod mapping_tests {
     #[tokio::test]
     async fn a_claim_loses_to_the_same_bytes_where_a_publication_retries_over_them() {
         let location = tempfile::tempdir().unwrap();
-        let local = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let local = LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap();
         let memory = MemoryStore::default();
         for store in [&local as &dyn ObjectStore, &memory] {
             let key = ObjectKey::new("tables/t/data/claimed.arrow").unwrap();
@@ -840,8 +839,8 @@ mod mapping_tests {
     #[tokio::test]
     async fn a_tagged_replacement_has_one_winner_across_filesystem_openings() {
         let directory = tempfile::tempdir().unwrap();
-        let a = LocalStore::open(directory.path(), &rtdb_testkit::TestHostClock).unwrap();
-        let b = LocalStore::open(directory.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let a = LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap();
+        let b = LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap();
         let key = ObjectKey::new("route/c/orders").unwrap();
         let original = Bytes::from_static(b"first");
         assert!(a.get_tagged(&key).await.unwrap().is_none());
@@ -865,8 +864,8 @@ mod mapping_tests {
     async fn local_stores_carry_independent_apple_sync_policies() {
         let first_dir = tempfile::tempdir().unwrap();
         let second_dir = tempfile::tempdir().unwrap();
-        let full = LocalStore::open(first_dir.path(), &rtdb_testkit::TestHostClock).unwrap();
-        let fsync = LocalStore::open(second_dir.path(), &rtdb_testkit::TestHostClock).unwrap().with_apple_sync(AppleSync::Fsync);
+        let full = LocalStore::open(first_dir.path(), rtdb_testkit::monotonic()).unwrap();
+        let fsync = LocalStore::open(second_dir.path(), rtdb_testkit::monotonic()).unwrap().with_apple_sync(AppleSync::Fsync);
         assert_eq!(full.apple_sync(), AppleSync::Full);
         assert_eq!(fsync.apple_sync(), AppleSync::Fsync);
         let key = ObjectKey::new("tables/t/data/entry.arrow").unwrap();
@@ -881,7 +880,7 @@ mod mapping_tests {
     #[tokio::test]
     async fn a_local_file_reads_and_seeks_relative_to_its_object() {
         let location = tempfile::tempdir().unwrap();
-        let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let store = LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap();
         let key = ObjectKey::new("tables/t/data/entry.arrow").unwrap();
         store.put(&key, Bytes::from_static(b"0123456789")).await.unwrap();
         let local = store.local_file(&key).await.unwrap().unwrap();
@@ -904,7 +903,7 @@ mod mapping_tests {
     #[tokio::test]
     async fn segment_members_read_like_objects_of_their_own() {
         let location = tempfile::tempdir().unwrap();
-        let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let store = LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap();
         let loose = ObjectKey::new("tables/t/data/loose.arrow").unwrap();
         store.put(&loose, Bytes::from_static(b"loose")).await.unwrap();
         store.install_segment(members(&[("tables/t/data/l00-b01.arrow", b"0123456789"), ("blocks/b01.binpb", b"root")])).await.unwrap();
@@ -939,7 +938,7 @@ mod mapping_tests {
     #[tokio::test]
     async fn a_segment_member_keeps_its_bytes_against_later_writes() {
         let location = tempfile::tempdir().unwrap();
-        let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let store = LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap();
         store.install_segment(members(&[("blocks/b01.binpb", b"root")])).await.unwrap();
         let root = ObjectKey::new("blocks/b01.binpb").unwrap();
         store.put(&root, Bytes::from_static(b"root")).await.unwrap();
@@ -952,7 +951,7 @@ mod mapping_tests {
         assert_eq!(store.read_object(&root, ObjectRead::Whole).await.unwrap().as_ref(), b"root");
 
         let copy = tempfile::tempdir().unwrap();
-        let destination = LocalStore::open(copy.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let destination = LocalStore::open(copy.path(), rtdb_testkit::monotonic()).unwrap();
         store.copy_to(&root, &destination, &root).await.unwrap();
         assert_eq!(destination.read_object(&root, ObjectRead::Whole).await.unwrap().as_ref(), b"root");
         store.close_and_wait().await;
@@ -971,7 +970,7 @@ mod mapping_tests {
         let location = tempfile::tempdir().unwrap();
         let (data, root) = (ObjectKey::new("tables/t/data/l00-b01.arrow").unwrap(), ObjectKey::new("blocks/b01.binpb").unwrap());
         {
-            let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
+            let store = LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap();
             store.install_segment(members(&[(data.as_str(), b"data-bytes"), (root.as_str(), b"erased-root-bytes")])).await.unwrap();
             drop(store.get_reserved_scan_range(&data, 0..4, ReadReservation::new(4, ())).await.unwrap());
             store.delete(&root).await.unwrap();
@@ -985,7 +984,7 @@ mod mapping_tests {
         let on_disk = fs::read(&files[0]).unwrap();
         assert!(!on_disk.windows(17).any(|window| window == b"erased-root-bytes"), "a deleted member's bytes leave the disk");
 
-        let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let store = LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap();
         assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))), "a deleted member stays deleted after a restart");
         assert_eq!(store.read_object(&data, ObjectRead::Whole).await.unwrap().as_ref(), b"data-bytes");
         store.delete(&data).await.unwrap();
@@ -1011,7 +1010,7 @@ mod mapping_tests {
         write_segment(root, "cccc-0000000000000000.seg", &[("blocks/b03.binpb", b"stale")]);
         write_segment(root, "cccc-0000000000000001.seg", &[("blocks/b03.binpb", b"three")]);
         write_segment(root, "dddd-0000000000000000.seg", &[("blocks/b02.binpb", b"two")]);
-        let store = LocalStore::open(root, &rtdb_testkit::TestHostClock).unwrap();
+        let store = LocalStore::open(root, rtdb_testkit::monotonic()).unwrap();
         assert_eq!(store.read_object(&ObjectKey::new("blocks/b03.binpb").unwrap(), ObjectRead::Whole).await.unwrap().as_ref(), b"three");
         assert_eq!(store.list(None).await.unwrap().len(), 4);
         let names: Vec<_> = segment_files(root).iter().map(|path| path.file_name().unwrap().to_str().unwrap().to_owned()).collect();
@@ -1021,7 +1020,7 @@ mod mapping_tests {
         assert_eq!(store.read_object(&ObjectKey::new("blocks/b04.binpb").unwrap(), ObjectRead::Whole).await.unwrap().as_ref(), b"four");
         store.close_and_wait().await;
         drop(store);
-        let reopened = LocalStore::open(root, &rtdb_testkit::TestHostClock).unwrap();
+        let reopened = LocalStore::open(root, rtdb_testkit::monotonic()).unwrap();
         assert!(matches!(reopened.head(&ObjectKey::new("blocks/b01.binpb").unwrap()).await, Err(Error::MissingObject(_))),
             "a deleted key has no second copy to come back from");
         reopened.close_and_wait().await;
@@ -1032,7 +1031,7 @@ mod mapping_tests {
         let location = tempfile::tempdir().unwrap();
         write_segment(location.path(), "aaaa-0000000000000000.seg", &[("blocks/b01.binpb", b"root")]);
         write_segment(location.path(), "bbbb-0000000000000000.seg", &[("blocks/b01.binpb", b"other")]);
-        let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let store = LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap();
         assert!(matches!(store.read_object(&ObjectKey::new("blocks/b01.binpb").unwrap(), ObjectRead::Whole).await, Err(Error::Task(_))));
         assert_eq!(segment_files(location.path()).len(), 2, "nothing is removed when the copies disagree");
         store.close_and_wait().await;
@@ -1043,7 +1042,7 @@ mod mapping_tests {
         let location = tempfile::tempdir().unwrap();
         write_segment(location.path(), "aaaa-0000000000000000.seg", &[("blocks/b01.binpb", b"root"), ("blocks/b02.binpb", b"two")]);
         fs::write(location.path().join("~segments/aaaa-0000000000000001.seg"), b"torn").unwrap();
-        let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let store = LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap();
         store.delete(&ObjectKey::new("blocks/b01.binpb").unwrap()).await.unwrap();
         assert_eq!(store.read_object(&ObjectKey::new("blocks/b02.binpb").unwrap(), ObjectRead::Whole).await.unwrap().as_ref(), b"two");
         store.close_and_wait().await;
@@ -1052,7 +1051,7 @@ mod mapping_tests {
     #[tokio::test]
     async fn segment_files_are_not_objects() {
         let location = tempfile::tempdir().unwrap();
-        let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let store = LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap();
         store.install_segment(members(&[("blocks/b01.binpb", b"root")])).await.unwrap();
         let file = ObjectKey::new(format!("~segments/{}", segment_files(location.path())[0].file_name().unwrap().to_str().unwrap())).unwrap();
         assert!(matches!(store.read_object(&file, ObjectRead::Whole).await, Err(Error::InvalidKey(_))));
@@ -1071,7 +1070,7 @@ mod mapping_tests {
         fs::create_dir_all(location.path().join("~segments")).unwrap();
         let (encoded, _) = crate::pack::encode_pack(&members(&[("blocks/b01.binpb", b"root")]), Vec::new(), 0);
         fs::write(location.path().join("~segments/b01-0000000000000000.seg"), &encoded[..encoded.len() - 3]).unwrap();
-        let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let store = LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap();
         assert!(matches!(store.read_object(&ObjectKey::new("blocks/b01.binpb").unwrap(), ObjectRead::Whole).await, Err(Error::MissingObject(_))));
         assert!(store.list(None).await.unwrap().is_empty());
         store.close_and_wait().await;
@@ -1080,7 +1079,7 @@ mod mapping_tests {
     #[tokio::test]
     async fn removing_an_object_releases_its_mapping() {
         let location = tempfile::tempdir().unwrap();
-        let store = Arc::new(LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap());
+        let store = Arc::new(LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap());
         let pool = rtdb_unit_store::cache::BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock);
         let (kept, removed) = (ObjectKey::new("tables/t/data/kept.arrow").unwrap(), ObjectKey::new("tables/t/data/removed.arrow").unwrap());
         for key in [&kept, &removed] {
@@ -1090,7 +1089,7 @@ mod mapping_tests {
         assert_eq!(store.mapped.lock().entries.len(), 2);
         store.delete(&removed).await.unwrap();
         assert!(store.mapped.lock().entries.keys().all(|path| path.ends_with("kept.arrow")));
-        let sibling = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let sibling = LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap();
         sibling.delete(&kept).await.unwrap();
         assert!(store.mapped.lock().entries.is_empty(), "a store on the same root releases the mapping");
     }
@@ -1164,7 +1163,7 @@ mod provider_lanes {
         let mut waiting = Box::pin(child.admit_scheduled(1));
         assert!(poll_fn(|cx| Poll::Ready(waiting.as_mut().poll(cx).is_pending())).await);
         let directory = tempfile::tempdir().unwrap();
-        let store = LocalStore::open_in(directory.path(), peer, &rtdb_testkit::TestHostClock).unwrap();
+        let store = LocalStore::open_in(directory.path(), peer, rtdb_testkit::monotonic()).unwrap();
         let key = ObjectKey::new("peer-object").unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             let bytes = bytes::Bytes::from_static(b"peer data");

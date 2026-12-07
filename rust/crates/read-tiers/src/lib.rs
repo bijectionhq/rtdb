@@ -24,7 +24,7 @@ mod tests {
         net::SocketAddr,
         ops::Range,
         sync::Arc,
-        time::{Duration, Instant},
+        time::Duration,
     };
 
     use async_trait::async_trait;
@@ -38,22 +38,18 @@ mod tests {
         read_reservation::ReadReservation,
         store::BlobStore,
     };
-    use rtdb_budget::{memory::MemoryBudget, runtime::HostClock};
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
     use super::*;
-
-    struct TestClock;
-    impl HostClock for TestClock {
-        fn runtime_now(&self) -> Instant { Instant::now() }
-        fn unix_millis(&self) -> i64 { 1_700_000_000_000 }
-    }
 
     struct DummyView(Arc<rtdb_budget::memory::MemoryReservation>);
     impl Cached for DummyView {}
 
     #[test]
     fn unified_cache_budget_evicts_idle_views_to_admit_plaintext_charge() {
-        let budget = CacheBudget::new(1024, &TestClock);
+        let det = DeterministicEffects::new(Seed(1), FaultPlan::empty());
+        let budget = CacheBudget::new(1024, Arc::clone(det.effects().monotonic()));
         let key = ObjectKey::new("obj/1").unwrap();
         let charge = budget.reserve_in(budget.memory(), 700).unwrap();
         budget.insert(
@@ -94,11 +90,14 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn read_tiers_fills_verified_peer_copy_and_rejects_corrupt_peer_copy() {
+    #[test]
+    fn read_tiers_fills_verified_peer_copy_and_rejects_corrupt_peer_copy() {
+        let det = DeterministicEffects::new(Seed(2), FaultPlan::empty());
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
         let dir = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(16 << 20);
-        let cache = DiskCache::open(dir.path(), 4 << 20, Arc::clone(&memory), &TestClock).unwrap();
+        let cache = DiskCache::open(dir.path(), 4 << 20, Arc::clone(&memory), monotonic).unwrap();
         let ns = ObjectKey::new("ns").unwrap();
         let good_key = ObjectKey::new("unit/good").unwrap();
         let bad_key = ObjectKey::new("unit/bad").unwrap();
@@ -141,5 +140,6 @@ mod tests {
         tiers.forget(&good_key);
         assert_eq!(tiers.local(&good_key), None);
         cache.close_and_wait().await;
+        });
     }
 }
