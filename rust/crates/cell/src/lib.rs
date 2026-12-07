@@ -59,7 +59,7 @@ pub mod lifecycle;
 pub mod lifecycle_directory;
 pub mod lifecycle_retries;
 pub mod log_registers;
-pub use lifecycle::AdapterLifecycle;
+pub use lifecycle::{AdapterLifecycle, ErasureState};
 mod local_catalog;
 pub use local_catalog::{LocalAttachment, LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, OpenDatabases, PlacementAt, PlacementToken, Reopen};
 pub mod peer;

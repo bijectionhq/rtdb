@@ -1,5 +1,6 @@
-//! The touches the adapter's change feed selects from: each applied batch's writes and erases of a byte table's
-//! ranges, by position (`dev/doc/ordered-bytes-store.adoc`).
+//! The touches the adapter's change feed selects from: each applied batch's writes and erases of a typed table's rows,
+//! by position (`dev/architecture/transaction.md`). A put carries its stored cells and valid time, which the feed reads
+//! under the table's definition.
 //!
 //! A put names its position by its written basis; a delete or an erase by the batch its system time belongs to. An
 //! erase in the lineage's erase ledgers touches each key whose iid it names at the batch its admission time belongs to,
@@ -18,10 +19,8 @@ use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::retained_batches::FeedHistory;
 use rtdb_cell::database_handle::ordered_reads::{RangeErasures, SeenRangeErase};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_format::census::COUNTER_FIELD;
-use rtdb_tx::adapter_request::VALUE_CELL;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::TableRef, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
 
 use super::adapter_read::ADAPTER_READ_BYTES;
@@ -30,10 +29,10 @@ use super::adapter_read::ADAPTER_READ_BYTES;
 pub const ADAPTER_CHANGE_WINDOW: u64 = 1 << 16;
 
 /// What a key's touch did at its position.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum AdapterChange {
-    Put(Vec<u8>),
-    Counter(i64),
+    /// A put of the row version stored with these cells over `valid`.
+    Put { cells: StructFields<Value>, valid: Interval },
     Delete,
     /// An erase of `[key, end)`: of the key alone, or with no key and no end of the whole table.
     Erase { end: Option<Vec<u8>> },
@@ -42,7 +41,7 @@ pub enum AdapterChange {
 /// One key's touch at its position, with the feed kernel's admission of it: whether the reading scope may see this
 /// touch, and two facts of the key rather than of the touch, whether custody withholds it from that scope and the
 /// position of the key's latest erase within the page.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AdapterTouch {
     pub at: u64,
     pub key: Vec<u8>,
@@ -72,7 +71,7 @@ pub struct ExpiredRestore {
     pub cap_time: Option<Timestamp>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum AdapterChanges {
     /// The cursor is at or inside the undone interval `[cap, at)` of a restore; `cap_time` is the batch time at `cap`.
     Restored { cap: u64, at: u64, cap_time: Option<Timestamp> },
@@ -168,11 +167,7 @@ pub async fn read_adapter_changes_from_floor(
                 };
                 let (stamped, change) = match &event.operation {
                     StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted if hidden(event) => continue,
-                    StoredOperation::Put(cells) => (written(cells), match (cells.get(VALUE_CELL), cells.get(COUNTER_FIELD)) {
-                        (_, Some(Value::I64(counter))) => AdapterChange::Counter(*counter),
-                        (Some(Value::Binary(bytes)), _) => AdapterChange::Put(bytes.clone()),
-                        _ => continue,
-                    }),
+                    StoredOperation::Put(cells) => (written(cells), AdapterChange::Put { cells: cells.clone(), valid: event.valid_time }),
                     StoredOperation::Delete | StoredOperation::Redacted => (None, AdapterChange::Delete),
                     StoredOperation::Erase => (None, AdapterChange::Erase { end: erase_end() }),
                 };
@@ -192,7 +187,7 @@ pub async fn read_adapter_changes_from_floor(
                 let visible = match scope {
                     None => true,
                     Some(labels) => match &change {
-                        AdapterChange::Put(_) | AdapterChange::Counter(_) => readable(head, table, event, labels),
+                        AdapterChange::Put { .. } => readable(head, table, event, labels),
                         AdapterChange::Delete | AdapterChange::Erase { .. } => readable_before(head, table, events, event.system_from, labels),
                     },
                 };
@@ -224,11 +219,7 @@ pub async fn read_adapter_changes_from_floor(
                 let Some(event) = events.iter().find(|event| event.system_from <= t_e) else { continue };
                 if erasures.hides(event) { continue; }
                 let StoredOperation::Put(cells) = &event.operation else { continue };
-                let change = match (cells.get(VALUE_CELL), cells.get(COUNTER_FIELD)) {
-                    (_, Some(Value::I64(counter))) => AdapterChange::Counter(*counter),
-                    (Some(Value::Binary(bytes)), _) => AdapterChange::Put(bytes.clone()),
-                    _ => continue,
-                };
+                let change = AdapterChange::Put { cells: cells.clone(), valid: event.valid_time };
                 touches.push(AdapterTouch {
                     at, key: key.clone(), change, visible: scope.is_none_or(|labels| readable(head, table, event, labels)),
                     withheld, latest_erasure: latest_erasures.get(key.as_slice()).copied().flatten(),

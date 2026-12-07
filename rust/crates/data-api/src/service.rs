@@ -1,6 +1,6 @@
 //! Passive tonic HTTP/2 `tower::Service` for `rtdb.data.v1` (`/rtdb.data.v1.Data/*`).
 //!
-//! Dispatches `Read`, `Submit`, `Changes`, `ChangesMany`, `Erase`, `Hold`, `LogicalCensus`,
+//! Dispatches `Read`, `Submit`, `Changes`, `EraseStatus`, `Hold`, `LogicalCensus`,
 //! and `Capabilities` through one session-layer port (`DataPort`), rendering every error via
 //! `rtdb_wire::error_codec::status_from_anomaly` (`rtdb-error-bin` always present).
 
@@ -21,7 +21,7 @@ use tonic::{Request, Response, Status};
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use crate::decode::{DecodedChangesMany, DecodedDatabaseId};
+use crate::decode::DecodedDatabaseId;
 
 pub const DATA_SERVICE_NAME: &str = "rtdb.data.v1.Data";
 
@@ -36,7 +36,7 @@ pub fn data_capabilities() -> Capabilities {
         ],
         limits: Some(ServiceLimits {
             max_page_rows: 10_000,
-            max_change_groups: crate::decode::MAX_CHANGES_MANY_ENTRIES as u32,
+            max_change_groups: 1_024,
             max_wait_millis: 60_000,
             min_key_bytes: 1,
             max_key_bytes: 4_096,
@@ -52,8 +52,7 @@ pub trait DataPort: Send + Sync + 'static {
     async fn read(&self, database_id: DecodedDatabaseId, request: proto::ReadRequest) -> Result<proto::ReadReply>;
     async fn submit(&self, database_id: DecodedDatabaseId, request: proto::SubmitRequest) -> Result<proto::SubmitReply>;
     async fn changes(&self, database_id: DecodedDatabaseId, request: proto::ChangesRequest) -> Result<proto::ChangesReply>;
-    async fn changes_many(&self, request: DecodedChangesMany) -> Result<proto::ChangesManyReply>;
-    async fn erase(&self, database_id: DecodedDatabaseId, request: proto::EraseRequest) -> Result<proto::EraseReply>;
+    async fn erase_status(&self, database_id: DecodedDatabaseId, request: proto::EraseStatusRequest) -> Result<proto::EraseStatusReply>;
     async fn hold(&self, database_id: DecodedDatabaseId, request: proto::HoldRequest) -> Result<proto::HoldReply>;
     async fn logical_census(&self, database_id: DecodedDatabaseId, request: proto::LogicalCensusRequest) -> Result<proto::LogicalCensusReply>;
     fn capabilities(&self) -> Capabilities {
@@ -152,35 +151,17 @@ impl<P: DataPort> Service<http::Request<Body>> for DataService<P> {
                     Ok(grpc.unary(Method(port), req).await)
                 })
             }
-            "/rtdb.data.v1.Data/ChangesMany" => {
+            "/rtdb.data.v1.Data/EraseStatus" => {
                 struct Method<P>(Arc<P>);
-                impl<P: DataPort> UnaryService<proto::ChangesManyRequest> for Method<P> {
-                    type Response = proto::ChangesManyReply;
+                impl<P: DataPort> UnaryService<proto::EraseStatusRequest> for Method<P> {
+                    type Response = proto::EraseStatusReply;
                     type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::ChangesManyRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            let decoded = DecodedChangesMany::try_from(request.into_inner()).map_err(map_err)?;
-                            port.changes_many(decoded).await.map(Response::new).map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
-            }
-            "/rtdb.data.v1.Data/Erase" => {
-                struct Method<P>(Arc<P>);
-                impl<P: DataPort> UnaryService<proto::EraseRequest> for Method<P> {
-                    type Response = proto::EraseReply;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::EraseRequest>) -> Self::Future {
+                    fn call(&mut self, request: Request<proto::EraseStatusRequest>) -> Self::Future {
                         let port = Arc::clone(&self.0);
                         Box::pin(async move {
                             let body = request.into_inner();
                             let db = DecodedDatabaseId::from_wire(&body.database_id).map_err(map_err)?;
-                            port.erase(db, body).await.map(Response::new).map_err(map_err)
+                            port.erase_status(db, body).await.map(Response::new).map_err(map_err)
                         })
                     }
                 }
@@ -263,8 +244,7 @@ mod tests {
         async fn read(&self, _: DecodedDatabaseId, _: proto::ReadRequest) -> Result<proto::ReadReply> { Ok(proto::ReadReply::default()) }
         async fn submit(&self, _: DecodedDatabaseId, _: proto::SubmitRequest) -> Result<proto::SubmitReply> { Ok(proto::SubmitReply::default()) }
         async fn changes(&self, _: DecodedDatabaseId, _: proto::ChangesRequest) -> Result<proto::ChangesReply> { Ok(proto::ChangesReply::default()) }
-        async fn changes_many(&self, _: DecodedChangesMany) -> Result<proto::ChangesManyReply> { Ok(proto::ChangesManyReply::default()) }
-        async fn erase(&self, _: DecodedDatabaseId, _: proto::EraseRequest) -> Result<proto::EraseReply> { Ok(proto::EraseReply::default()) }
+        async fn erase_status(&self, _: DecodedDatabaseId, _: proto::EraseStatusRequest) -> Result<proto::EraseStatusReply> { Ok(proto::EraseStatusReply::default()) }
         async fn hold(&self, _: DecodedDatabaseId, _: proto::HoldRequest) -> Result<proto::HoldReply> { Ok(proto::HoldReply::default()) }
         async fn logical_census(&self, _: DecodedDatabaseId, _: proto::LogicalCensusRequest) -> Result<proto::LogicalCensusReply> { Ok(proto::LogicalCensusReply::default()) }
     }

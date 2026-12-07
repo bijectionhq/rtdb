@@ -47,7 +47,7 @@ pub mod acts;
 mod adapter;
 pub mod desk;
 pub mod receipt_step;
-pub use adapter::AdapterLifecycle;
+pub use adapter::{AdapterLifecycle, ErasureState};
 pub(crate) mod create;
 pub use create::Planned;
 mod drop;

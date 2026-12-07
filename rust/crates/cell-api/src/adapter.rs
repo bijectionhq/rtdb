@@ -82,7 +82,7 @@ pub fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_session::feed
         }),
         None => Restores::NoRestore(proto::Empty {}),
     };
-    Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(floor), restores: Some(restores), keeper_feed_floor: None })
+    Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(floor), restores: Some(restores) })
 }
 
 /// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.

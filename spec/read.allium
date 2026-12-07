@@ -1,6 +1,6 @@
 -- allium: 3
 -- Read subsystem: capture, basis, visibility (Snapshot, visible, names), continuations,
--- readiness verdicts, CandidatesNarrowResolution, Undone reads, changes_many, SHARD-v1 cross-shard reads,
+-- readiness verdicts, CandidatesNarrowResolution, Undone reads, typed-table reads and feed, SHARD-v1 cross-shard reads,
 -- and the read surface (CapturedRead, QueryContinuation, QueryClaim).
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 
@@ -82,15 +82,53 @@ entity ReadSession {
     }
 }
 
-entity ChangesManyBatch {
-    entry_count: Integer
-    max_entries: Integer
-    wait_until_micros: Integer
-    returned_entries: Integer
+entity TypedRead {
+    -- One adapter read of typed tables: every query answered at one cut over its table's visible rows.
+    cut: history/Version
+    query_count: Integer
+    expired_rows_answered: Integer
+    erased_versions_answered: Integer
 
-    invariant BoundedBatchSize {
-        -- Coordinator decision: changes_many admits at most 1024 entries per exchange.
-        entry_count <= max_entries and max_entries == 1024
+    invariant BoundedQueries {
+        query_count >= 1 and query_count <= 64
+    }
+
+    invariant ExpiredAndErasedReadAbsent {
+        -- A row whose _expires has passed at the cut, and a version an erase masked, reads as absent.
+        expired_rows_answered == 0 and erased_versions_answered == 0
+    }
+}
+
+entity TypedFeedPage {
+    -- One page of the typed change feed: each selected table's row changes in (after, through], by batch.
+    after: Integer
+    through: Integer
+    selection_count: Integer
+    erased_units_delivered: Integer
+
+    invariant BoundedSelections {
+        selection_count >= 1 and selection_count <= 64
+    }
+
+    invariant ForwardPage {
+        after <= through
+    }
+
+    invariant ErasedUnitsNeverDelivered {
+        -- An erased version reads as Erased; its units never reach a feed.
+        erased_units_delivered == 0
+    }
+}
+
+entity EraseStatusAnswer {
+    -- The state of the erase a typed submit recorded at a batch.
+    erased_at: history/Version
+    covered: Boolean
+    purged: Boolean
+
+    invariant PurgedOnlyOnceCovered {
+        -- Purged once the database's erase job covered the erase's position; pending, with its legal deadline, before.
+        purged == covered
     }
 }
 

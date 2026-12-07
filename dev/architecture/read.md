@@ -13,5 +13,8 @@ Stateless `QueryContinuation` tokens reopen the exact same basis, statement inst
 
 `RTDB.Read` defines `Snapshot`, `visible`, and `names` and imports no `RTDB.Query` item; `RTDB.Query` (owned by Pass I in `proof/RTDB/Query/`) imports `RTDB.Read` to evaluate bound plans, CTEs, aggregates, `ORDER BY`, `LEFT JOIN`, `RANK_ADMITTED_COUNT`, and `ENTITY_SORT_KEY`.
 Side indexes satisfy `CandidatesNarrowResolution`: candidate IIDs are a superset of visible matching rows at the cut, visibility is decided solely by cut resolution, and uncovered or damaged partitions fall back to exact scan.
-`changes_many` serves stateless bounded multi-database change waits (at most 1024 entries per exchange) through the same exact-cut read port.
+The adapter reads typed tables: 1 to 64 queries answered at one cut, each over its table read whole, its rows resolved against the table's definition there.
+A row whose `_expires` has passed at the cut, and a version an erase masked, reads as absent.
+The typed change feed delivers each selected table's row changes by batch under the table's definition at the head, matched against each selection's places and filter.
+`erase_status` answers whether the erase a typed submit recorded is purged: once the database's erase job covered its position, and otherwise pending with its legal deadline.
 Under SHARD-v1, multi-shard reads open only at one complete version and verify each shard reader's current epoch.

@@ -261,38 +261,6 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
             AdapterWriter::Peer(stream) => WriterTarget::Peer(stream),
         })
     }
-
-    async fn erase_preflight(
-        &self, name: &str, principal: &rtdb_auth::Principal, request: &rtdb_tx::adapter_erase::EraseRows,
-    ) -> Result<(rtdb_value::coord::DatabaseId, Result<rtdb_data_api::ErasePreflight>)> {
-        let agent = self.agent()?;
-        let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
-        Ok((db_id, agent.residency().preflight_erase(db_id, request).await))
-    }
-
-    async fn resident_reader(
-        &self, database_id: uuid::Uuid, principal: &rtdb_auth::Principal,
-    ) -> Result<rtdb_data_api::ResidentAttachment> {
-        use rtdb_auth::Right;
-        use rtdb_cell::agent::residency::ResidentReader;
-        let agent = self.agent()?;
-        let resident = agent.residency().resident_adapter_reader(
-            rtdb_value::lineage::LineageDbId(database_id),
-            principal.user_id(),
-            |name| principal.authorize_right(name, Right::Read).is_ok(),
-        ).await?;
-        Ok(match resident {
-            ResidentReader::Local(handle) => rtdb_data_api::ResidentAttachment::Local(
-                Arc::new(rtdb_session::serving::Attachment::new(handle, Arc::clone(&self.memory))),
-            ),
-            ResidentReader::NotResident { hint } => rtdb_data_api::ResidentAttachment::NotResident {
-                node: hint.as_ref().map(|route| route.node.clone()),
-                addr: hint.and_then(|route| route.addr),
-            },
-            ResidentReader::Gone(gone) => rtdb_data_api::ResidentAttachment::Gone(gone),
-            ResidentReader::Unauthorized => rtdb_data_api::ResidentAttachment::Unauthorized,
-        })
-    }
 }
 
 struct PoolPgwire(rtdb_pgwire::ServerHandle);

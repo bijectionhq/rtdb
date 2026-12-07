@@ -104,4 +104,17 @@ impl DatabaseHandle {
     pub async fn erase_rows(&self, request: EraseRows) -> Result<ErasedRows> {
         super::adapter_erase::erase_rows(&self.writes, request).await
     }
+
+    /// The state of the erase recorded at `erased`: purged once this database's erase job covered its position, and
+    /// otherwise owed by the legal bound from its commit time.
+    pub async fn erase_status(&self, erased: Cut, observed: Timestamp) -> Result<crate::lifecycle::ErasureState> {
+        use crate::lifecycle::ErasureState;
+        let site = self.writes.erase_site().await?;
+        let covered = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
+            .covered(site.database, erased.basis.position()).await?;
+        Ok(match covered.contains_key(&site.database) {
+            true => ErasureState::Purged { erased, observed },
+            false => ErasureState::Pending { erased, erase_by: rtdb_fold_core::erasure::legal_erase_by(erased.system_time) },
+        })
+    }
 }

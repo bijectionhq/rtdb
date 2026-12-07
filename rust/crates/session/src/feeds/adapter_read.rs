@@ -1,10 +1,10 @@
-//! The adapter's read of byte-table ranges at one admitted cut (`dev/doc/ordered-bytes-store.adoc`).
+//! The adapter's typed read (`dev/architecture/transaction.md`): each query's table read whole at one admitted cut,
+//! each row's versions visible there resolved against the table's definition, and the query answered over them.
 //!
-//! Each range is sought in key order at the cut, each key resolved to the `v` or `n` cell of its version visible there,
-//! until its page holds its limit. The lineage's erase ledgers apply as they do to every read: an erased key reads as
-//! absent.
+//! The lineage's erase ledgers apply as they do to every read: an erased version reads as absent. A row whose
+//! `_expires` has passed at the cut reads as absent.
 
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
@@ -13,40 +13,11 @@ use crate::{feeds::{AdapterChanges, AdapterChangesRequest}};
 use rtdb_format::event::StoredOperation;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek, adapter_read_cut};
+use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek};
 use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
-use rtdb_tx::adapter_request::Value as AdapterValue;
-use rtdb_format::census::COUNTER_FIELD;
-use rtdb_tx::adapter_request::VALUE_CELL;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, value::Value, coord::Cut as Basis};
-
-/// One requested page of a byte table's range `[start, end)`, unbounded above without an end: ascending, or descending
-/// with `reverse`, strictly past `after` in that direction, and at most `limit` rows, every row without one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AdapterRange {
-    pub table: TableRef,
-    pub start: Vec<u8>,
-    pub end: Option<Vec<u8>>,
-    pub after: Option<Vec<u8>>,
-    pub reverse: bool,
-    pub limit: Option<NonZeroUsize>,
-}
-
-impl AdapterRange {
-    /// The binary ids the page may return; `None` when the range, past `after`, holds none.
-    fn bounds(&self) -> Result<Option<TypedRange>> {
-        let mut lo = self.start.clone();
-        let mut hi = self.end.clone().filter(|end| !end.is_empty());
-        match (&self.after, self.reverse) {
-            (None, _) => {}
-            (Some(after), false) => lo = lo.max([after.as_slice(), &[0]].concat()),
-            (Some(after), true) => if hi.as_ref().is_none_or(|hi| after < hi) { hi = Some(after.clone()) },
-        }
-        if hi.as_ref().is_some_and(|hi| *hi <= lo) { return Ok(None); }
-        TypedRange::between(&EntityId::Binary(lo), hi.map(EntityId::Binary).as_ref()).map(Some)
-    }
-}
+use rtdb_tx::typed::{cells, model::{Row, TableDef, TableName, held_table}, query::{Answer, Query}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef, TypedRange}, time::Interval, value::Value, coord::Cut as Basis};
 
 /// Where a row's visible version was written: its position in this database's log, or with `database` the ancestor's
 /// id and its position in that ancestor's log for a version a fork inherited.
@@ -56,18 +27,10 @@ pub struct AdapterOrigin {
     pub position: u64,
 }
 
-pub type AdapterRow = (Vec<u8>, AdapterValue, AdapterOrigin);
+pub type AdapterRow = (Row, AdapterOrigin);
 
-/// One range's page: its live rows in the page's direction, and where rows remain past them, the key of its last row,
-/// which the next page resumes after.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AdapterPage {
-    pub rows: Vec<AdapterRow>,
-    pub resume: Option<Vec<u8>>,
-}
-
-/// The work of a read over one requested table: what a complete scan of it reads, from the catalog, `None` for a table
-/// whose ranges route through the store's key index; and what the read's seeks decoded.
+/// The work of a read over one table: what a complete scan of it reads, from the catalog, `None` for a table whose
+/// reads route through the store's key index; and what the read's seeks decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterWork {
     pub scan: Option<AdapterScanWork>,
@@ -81,14 +44,21 @@ pub struct AdapterScanWork {
     pub versions: Option<u64>,
 }
 
-/// The page of each requested range at one cut, with the census register in force there, and when asked for, the SHA-256
-/// of the stored frame committed at the cut's position (none at position zero, whose anchor is the genesis).
-/// `work` is read off the same view as the pages, for each requested table.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One query's answer, with the definition of the table it read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypedAnswer {
+    pub def: TableDef,
+    pub answer: Answer<AdapterRow>,
+}
+
+/// The answer of each query at one cut, with the census register in force there, and when asked for, the SHA-256 of
+/// the stored frame committed at the cut's position (none at position zero, whose anchor is the genesis).
+/// `work` is read off the same view as the answers, for each table read.
+#[derive(Clone, Debug, PartialEq)]
 pub struct AdapterRows {
     pub cut: Cut,
     pub register: rtdb_format::census::CensusRegister,
-    pub ranges: Vec<AdapterPage>,
+    pub answers: Vec<TypedAnswer>,
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
     pub work: BTreeMap<TableRef, AdapterWork>,
@@ -97,73 +67,106 @@ pub struct AdapterRows {
 /// The bytes one adapter read may fetch before it refuses `Overloaded`.
 pub const ADAPTER_READ_BYTES: u64 = 64 << 20;
 
-/// Reads `ranges` at the head, or at the applied position `at` within the history window.
-pub async fn read_adapter_ranges(
-    head: &CapturedHead, storage: &DatabaseFiles, ranges: &[AdapterRange], at: Option<u64>,
-) -> Result<AdapterRows> {
-    let cut = adapter_read_cut(head, storage, at).await?;
+pub const UNKNOWN_TABLE: &str = "rtdb/unknown-table";
+pub const INVALID_PREDICATE: &str = "rtdb.adapter/invalid-predicate";
+
+/// Answers `queries` at the head, or at the applied position `at` within the history window.
+pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>) -> Result<AdapterRows> {
+    let cut = rtdb_cell::database_handle::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let register = match at {
         Some(position) => head.census_register_at(position).clone(),
         None => head.census_register().clone(),
     };
-    read_adapter_ranges_at(head, storage, ranges, cut, register).await
+    read_typed_at(head, storage, queries, cut, register).await
 }
 
-pub(crate) async fn read_adapter_ranges_at(
-    head: &CapturedHead, storage: &DatabaseFiles, ranges: &[AdapterRange], cut: Cut,
+fn whole() -> Result<TypedRange> {
+    TypedRange::between(&EntityId::Binary(Vec::new()), None)
+}
+
+pub(crate) async fn read_typed_at(
+    head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
     register: rtdb_format::census::CensusRegister,
 ) -> Result<AdapterRows> {
-    let tables = ranges.iter().map(|range| range.table.clone()).collect::<BTreeSet<_>>();
-    let captured = OrderedRanges::open(head, storage, cut, &tables).await?;
-    let bounds = ranges.iter().map(AdapterRange::bounds).collect::<Result<Vec<_>>>()?;
+    let registry = cells::definitions();
+    let names: BTreeSet<TableName> = queries.iter().map(|query| query.predicate.table.clone()).collect();
+    let mut opened: BTreeSet<TableRef> = names.iter().map(TableName::table_ref).collect();
+    opened.insert(registry.clone());
+    let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
+    let all = whole()?;
+    let seek_all = || [OrderedSeek { range: &all, reverse: false, wanted: None }];
     let mut admission = ReadBudget::new(ADAPTER_READ_BYTES)?;
-    let mut found = vec![Vec::new(); ranges.len()];
+    let definitions = registered(&captured, &mut admission).await?;
+    let own = cut.basis.database_id();
+    let now = cut.system_time.0;
+    let mut rows: BTreeMap<TableName, Vec<AdapterRow>> = BTreeMap::new();
     let mut work = BTreeMap::new();
-    for table in tables {
-        let mut sought = Vec::new();
-        let mut seeks = Vec::new();
-        for (index, (range, bounds)) in ranges.iter().zip(&bounds).enumerate() {
-            let Some(bounds) = bounds.as_ref().filter(|_| range.table == table) else { continue };
-            sought.push(index);
-            seeks.push(OrderedSeek { range: bounds, reverse: range.reverse, wanted: range.limit.map(|limit| limit.get().saturating_add(1)) });
-        }
-        let seek = captured.seek(&table, &seeks, &mut admission).await?;
-        for (index, entries) in sought.into_iter().zip(seek.entries) { found[index] = entries; }
-        work.insert(table, AdapterWork {
+    for name in &names {
+        let def = definitions.get(name).ok_or_else(|| unknown_table(name))?;
+        let table = name.table_ref();
+        let seek = captured.seek(&table, &seek_all(), &mut admission).await?;
+        work.insert(table.clone(), AdapterWork {
             scan: seek.scan.map(|(files, versions)| AdapterScanWork { files, versions }),
             ordered_pages: seek.pages,
             ordered_versions: seek.versions,
         });
-    }
-    let own = cut.basis.database_id();
-    let mut read = Vec::with_capacity(ranges.len());
-    for (range, entries) in ranges.iter().zip(found) {
-        let mut rows = Vec::new();
-        for (id, events) in entries {
-            let EntityId::Binary(key) = id else { return Err(not_a_byte_table(&range.table)) };
-            let Some(version) = captured.visible(&range.table, &events) else { continue };
-            let StoredOperation::Put(cells) = &version.operation else { continue };
-            let origin = match written(cells) {
-                Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
-                None => AdapterOrigin { database: None, position: captured.written_at(version.system_from).await? },
-            };
-            rows.push((key, value(&range.table, cells)?, origin));
+        let mut table_rows = Vec::new();
+        for (id, events) in seek.entries.into_iter().next().unwrap_or_default() {
+            let EntityId::Binary(id) = id else { return Err(not_typed(name)) };
+            let mut covered = Vec::new();
+            for event in captured.history(&table, &events) {
+                let stored = match &event.operation {
+                    StoredOperation::Put(stored) => Some(stored),
+                    StoredOperation::Delete | StoredOperation::Redacted => None,
+                    StoredOperation::Erase => break,
+                };
+                let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
+                if let Some(stored) = stored {
+                    let origin = match written(stored) {
+                        Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
+                        None => AdapterOrigin { database: None, position: captured.written_at(event.system_from).await? },
+                    };
+                    for (from, to) in cells::uncovered(&covered, lo, hi) {
+                        let row = cells::row(def, &id, Interval::from_micros(from, to)?, stored)?;
+                        if row.expires.is_none_or(|expires| expires > now) {
+                            table_rows.push((row, origin));
+                        }
+                    }
+                }
+                cells::cover(&mut covered, lo, hi);
+            }
         }
-        read.push(page(rows, range.limit));
+        rows.insert(name.clone(), table_rows);
     }
-    Ok(AdapterRows { cut, register, ranges: read, frame_digest: None, exact_seal: None, work })
+    let answers = queries.iter().map(|query| {
+        let def = &definitions[&query.predicate.table];
+        query.check(def).map_err(|message| Anomaly::incorrect(INVALID_PREDICATE, message))?;
+        Ok(TypedAnswer { def: def.clone(), answer: query.answer(def, &rows[&query.predicate.table]) })
+    }).collect::<Result<Vec<_>>>()?;
+    Ok(AdapterRows { cut, register, answers, frame_digest: None, exact_seal: None, work })
 }
 
-/// The page of `rows`, which hold at most one row past `limit`: that row says the range continues past the page.
-fn page(mut rows: Vec<AdapterRow>, limit: Option<NonZeroUsize>) -> AdapterPage {
-    let resume = match limit {
-        Some(limit) if rows.len() > limit.get() => {
-            rows.truncate(limit.get());
-            rows.last().map(|(key, _, _)| key.clone())
-        }
-        _ => None,
-    };
-    AdapterPage { rows, resume }
+/// The typed tables defined at the captured cut, with the built-in `sys.held`.
+async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) -> Result<BTreeMap<TableName, TableDef>> {
+    let registry = cells::definitions();
+    let all = whole()?;
+    let mut definitions = BTreeMap::from([(held_table().table, held_table())]);
+    let seek = captured.seek(&registry, &[OrderedSeek { range: &all, reverse: false, wanted: None }], admission).await?;
+    for (_, events) in seek.entries.into_iter().next().unwrap_or_default() {
+        let Some(version) = captured.visible(&registry, &events) else { continue };
+        let StoredOperation::Put(stored) = &version.operation else { continue };
+        let def = cells::decode_definition(stored)?;
+        definitions.insert(def.table.clone(), def);
+    }
+    Ok(definitions)
+}
+
+/// The definition of `table` at the head, under which the typed change feed reads its rows.
+pub async fn read_definition(head: &CapturedHead, storage: &DatabaseFiles, table: &TableName) -> Result<TableDef> {
+    let cut = rtdb_cell::database_handle::ordered_reads::adapter_read_cut(head, storage, None).await?;
+    let captured = OrderedRanges::open(head, storage, cut, &BTreeSet::from([cells::definitions()])).await?;
+    let mut admission = ReadBudget::new(ADAPTER_READ_BYTES)?;
+    registered(&captured, &mut admission).await?.remove(table).ok_or_else(|| unknown_table(table))
 }
 
 /// The basis a version's batch stamped it with: the database and position that wrote it.
@@ -174,60 +177,15 @@ pub(super) fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Optio
     }
 }
 
-fn value(table: &TableRef, cells: &rtdb_value::ordered::StructFields<Value>) -> Result<AdapterValue> {
-    match (cells.get(VALUE_CELL), cells.get(COUNTER_FIELD)) {
-        (Some(Value::Binary(bytes)), None) => Ok(AdapterValue::Bytes(bytes.clone().into())),
-        (None, Some(Value::I64(counter))) => Ok(AdapterValue::Counter(*counter)),
-        _ => Err(not_a_byte_table(table)),
-    }
+pub(crate) fn unknown_table(table: &TableName) -> Anomaly {
+    Anomaly::new(AnomalyCategory::NotFound, UNKNOWN_TABLE, format!("No typed table {table} is defined"))
 }
 
-fn not_a_byte_table(table: &TableRef) -> Anomaly {
-    Anomaly::incorrect("rtdb.adapter/not-a-byte-table", format!("The table {table} holds a row that is not an adapter row"))
+fn not_typed(table: &TableName) -> Anomaly {
+    Anomaly::incorrect("rtdb.adapter/not-a-typed-table", format!("The table {table} holds a row whose id is not binary"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn range(start: &[u8], end: Option<&[u8]>, after: Option<&[u8]>, reverse: bool) -> AdapterRange {
-        AdapterRange {
-            table: TableRef::new("public", "bytes"), start: start.to_vec(), end: end.map(<[u8]>::to_vec),
-            after: after.map(<[u8]>::to_vec), reverse, limit: None,
-        }
-    }
-
-    #[test]
-    fn a_continuation_narrows_its_range_to_the_binary_ids_strictly_past_its_resume_key() {
-        fn binary(lo: &[u8], hi: Option<&[u8]>) -> Option<TypedRange> {
-            Some(TypedRange::between(&EntityId::Binary(lo.to_vec()), hi.map(|hi| EntityId::Binary(hi.to_vec())).as_ref()).unwrap())
-        }
-        let bounds = |range: AdapterRange| range.bounds().unwrap();
-        assert_eq!(bounds(range(b"b", Some(b"m"), None, false)), binary(b"b", Some(b"m")));
-        assert_eq!(bounds(range(b"b", Some(b""), None, false)), binary(b"b", None), "an empty end is no end");
-        assert_eq!(bounds(range(b"b", Some(b"m"), Some(b"d"), false)), binary(b"d\0", Some(b"m")), "the least key after d");
-        assert_eq!(bounds(range(b"b", Some(b"m"), Some(b"a"), false)), binary(b"b", Some(b"m")), "a resume key below the range");
-        assert_eq!(bounds(range(b"b", None, Some(b"d"), true)), binary(b"b", Some(b"d")), "descending, below d");
-        assert_eq!(bounds(range(b"b", Some(b"m"), Some(b"z"), true)), binary(b"b", Some(b"m")), "a resume key above the range");
-        assert_eq!(bounds(range(b"", None, Some(b""), true)), None, "no key lies below the empty key");
-        assert_eq!(bounds(range(b"m", Some(b"b"), None, false)), None, "an end at or below the start");
-        assert_eq!(bounds(range(b"b", Some(b"m"), Some(b"m"), false)), None, "a resume key at the end");
-    }
-
-    #[test]
-    fn a_page_past_its_limit_resumes_after_its_last_row() {
-        fn rows(keys: &[&[u8]]) -> Vec<AdapterRow> {
-            let origin = AdapterOrigin { database: None, position: 1 };
-            keys.iter().map(|key| (key.to_vec(), AdapterValue::Counter(1), origin)).collect()
-        }
-        let two = NonZeroUsize::new(2);
-        assert_eq!(page(rows(&[b"a", b"b", b"c"]), two), AdapterPage { rows: rows(&[b"a", b"b"]), resume: Some(b"b".to_vec()) });
-        assert_eq!(page(rows(&[b"a", b"b"]), two), AdapterPage { rows: rows(&[b"a", b"b"]), resume: None }, "a page that ends its range");
-        assert_eq!(page(rows(&[b"c", b"b", b"a"]), None), AdapterPage { rows: rows(&[b"c", b"b", b"a"]), resume: None });
-    }
-}
-
-/// Evidence requested with a byte-table read.
+/// Evidence requested with a typed read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdapterReadEvidence {
     None,
@@ -237,14 +195,18 @@ pub enum AdapterReadEvidence {
 
 #[async_trait]
 pub trait AdapterReader: Send + Sync {
-    /// The adapter's read of byte-table ranges at the head or at an applied position, with the plaintext view that
-    /// fences its delivery.
+    /// The adapter's typed queries at the head or at an applied position, with the plaintext view that fences their
+    /// delivery.
     async fn adapter_read(
-        &self, ranges: Vec<AdapterRange>, at: Option<u64>, evidence: AdapterReadEvidence, cancellation: &CancellationToken,
+        &self, queries: Vec<Query>, at: Option<u64>, evidence: AdapterReadEvidence, cancellation: &CancellationToken,
     ) -> Result<(AdapterRows, Arc<dyn AdapterReadDelivery>)>;
 
-    /// The touches of a byte table's ranges after a feed cursor, or the marker of the restore the cursor sits in.
+    /// The typed row changes of the selected tables after a feed cursor, or the marker of the restore the cursor sits
+    /// in.
     async fn adapter_changes(&self, request: AdapterChangesRequest, cancellation: &CancellationToken) -> Result<AdapterChanges>;
+
+    /// The definition of a typed table at the head; an undefined table is refused `UNKNOWN_TABLE`.
+    async fn adapter_definition(&self, table: &TableName, cancellation: &CancellationToken) -> Result<TableDef>;
 
     /// Waits until this database applies a position above `observed`, including one applied before the call.
     async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()>;

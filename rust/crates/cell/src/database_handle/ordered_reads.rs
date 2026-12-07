@@ -55,6 +55,19 @@ impl<'a> OrderedRanges<'a> {
         visible(events, self.cut.system_time, |event| rtdb_fold_persisted::snapshot::hides_stored_event(&self.erasures, table, event))
     }
 
+    /// The events of one entity's newest-first history a read at the cut sees: none an erase ledger hides, none an erase
+    /// in the history covers, none after the cut.
+    pub fn history<'e>(&self, table: &TableRef, events: &'e [StoredEvent]) -> Vec<&'e StoredEvent> {
+        let mut erased_from = SeenRangeErase::default();
+        for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
+            erased_from.observe(event);
+        }
+        events.iter()
+            .filter(|event| event.system_from <= self.cut.system_time)
+            .filter(|event| !rtdb_fold_persisted::snapshot::hides_stored_event(&self.erasures, table, event) && !erased_from.covers(event))
+            .collect()
+    }
+
     pub async fn written_at(&self, time: Timestamp) -> Result<u64> {
         rtdb_fold_persisted::persisted::batch_written_at(self.head.as_ref(), self.storage.engine_files(), time).await
     }

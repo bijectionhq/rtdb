@@ -744,9 +744,9 @@ impl FeedPort<'_> {
 #[async_trait]
 impl AdapterReader for Attachment {
     async fn adapter_read(
-        &self, ranges: Vec<crate::feeds::AdapterRange>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, cancellation: &CancellationToken,
+        &self, queries: Vec<rtdb_tx::typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_adapter_ranges_at};
+        use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(
                 self.handle.protected_answer(Arc::clone(&self.memory), |head, read_ctx| async move {
@@ -767,7 +767,7 @@ impl AdapterReader for Attachment {
                                 .map_or((None, None), |(digest, seal)| (Some(digest), Some(seal))),
                         }
                     };
-                    let rows = read_adapter_ranges_at(&head, &storage, &ranges, cut, register).await?;
+                    let rows = read_typed_at(&head, &storage, &queries, cut, register).await?;
                     Ok::<_, Anomaly>(crate::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
                 }),
             ).await.ok_or_else(interrupted)??;
@@ -781,6 +781,15 @@ impl AdapterReader for Attachment {
         self.serve(async {
             let head = self.current_head().await?;
             crate::feeds::read_adapter_changes(&head, &self.storage, &request).await
+        }).await
+    }
+
+    async fn adapter_definition(
+        &self, table: &rtdb_tx::typed::model::TableName, _cancellation: &CancellationToken,
+    ) -> Result<rtdb_tx::typed::model::TableDef> {
+        self.serve(async {
+            let head = self.current_head().await?;
+            crate::feeds::read_definition(&head, &self.storage, table).await
         }).await
     }
 
@@ -849,8 +858,20 @@ impl AdapterLifecycle for Attachment {
         self.serve(async { self.maintenance().release_pin(&name).await }).await
     }
 
-    async fn erase_rows(&self, request: rtdb_tx::adapter_erase::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_erase::ErasedRows> {
-        self.serve(async { self.handle.erase_rows(request).await }).await
+    async fn erase_status(&self, position: u64, _cancellation: &CancellationToken) -> Result<rtdb_cell::ErasureState> {
+        self.serve(async {
+            let head = self.current_head().await?;
+            let current = head.cut();
+            if position == 0 || position > current.basis.position() {
+                return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/unknown-erasure", "No erase is recorded at this position"));
+            }
+            let time = match position == current.basis.position() {
+                true => current.system_time,
+                false => self.storage.batch_time(&head, position).await?,
+            };
+            let erased = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(current.basis.database_id(), position), system_time: time };
+            self.handle.erase_status(erased, current.system_time).await
+        }).await
     }
 
 }
