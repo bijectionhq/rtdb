@@ -493,6 +493,13 @@ impl MultiDatabase {
         Ok(self.erasure().masked(state.transactions.head()))
     }
 
+    /// Sets the shards this database runs (SHARD-v1 §0): read when its seat wakes, and by
+    /// [`start_shards`](Self::start_shards), which refuses one shard. A database a node places runs one today.
+    pub fn with_shards(mut self, shards: std::num::NonZeroU32) -> Self {
+        self.options.shards = shards;
+        self
+    }
+
     /// The assigned follower's head of every shard (SHARD-v1 §4), home's first: at one shard home's alone, as
     /// [`Self::follower_head`]; across shards, beside home's, each shard home's placement gives places, folded from its
     /// root and its own stream's frames in home's multiplexed log through the follower's prefix. Each shard's replay
