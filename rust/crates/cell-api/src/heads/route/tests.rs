@@ -18,7 +18,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::records::NamedRecord;
 use rtdb_cell::records::NameRecord;
 use rtdb_cell::PoolLogs;
-use rtdb_store::directory::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_testkit::memory_store::MemoryStore;
 use crate::AdapterHeadsRoute;

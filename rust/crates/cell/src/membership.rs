@@ -9,7 +9,7 @@ use parking_lot::RwLock;
 use rtdb_effects::WallClock;
 use rtdb_unit_store::peer_cache::NodeId as CacheId;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
-use rtdb_store::directory::{Millis, NodeId, Pool};
+use rtdb_store::register::{Millis, NodeId, Pool};
 use crate::records::{ControlRecords, MemberRecord, PoolSnapshotRecord};
 use crate::registers::Registers;
 use crate::registers::ring_position;
@@ -603,11 +603,11 @@ mod tests {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let records = registers.control_records();
         let wall = rtdb_testkit::wall();
-        let edge = crate::routing::CellRouter::new(registers.clone(), rtdb_store::directory::Cell::new("c"),
+        let edge = crate::routing::CellRouter::new(registers.clone(), rtdb_store::register::Cell::new("c"),
             Duration::from_secs(60), None, Arc::clone(&wall));
         let membership = edge.membership();
         let pool = Pool::new("p");
-        let db = rtdb_store::directory::Db(uuid::Uuid::nil());
+        let db = rtdb_store::register::Db(uuid::Uuid::nil());
         let key = db.to_string();
         let now = wall.now().as_millis().max(0);
         let expires_at = now + 60_000;

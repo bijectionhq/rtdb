@@ -1,6 +1,6 @@
 use logkeeper_contract::{DbRef, FeedKey, Head, Predecessor, RetireUnborn, RetireUnbornOutcome, RootBasis, UnbornFenceReceipt};
 use rtdb_log::{log_error, write_error};
-use rtdb_store::{PutOutcome, directory::{Cell, Db, log_ended::{EndWitness, LogEnded}}};
+use rtdb_store::{PutOutcome, register::{Cell, Db}, directory::log_ended::{EndWitness, LogEnded}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 

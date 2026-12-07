@@ -1,11 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_effects::WallClock;
-use rtdb_store::{
-    Condition as StoreCondition, ObjectStore, PutOutcome,
-    directory::{Cell, Pool, RegisterObjects, Registers, Tagged},
-    register::{decode_envelope, encode_envelope},
-};
+use rtdb_store::{Condition as StoreCondition, ObjectStore, PutOutcome, register::{Cell, Pool, RegisterStore, Tagged, decode_envelope, encode_envelope}, directory::Registers};
 use crate::records::ControlFamily;
 use rtdb_trust::{
     admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin},
@@ -29,11 +25,11 @@ struct Snapshot {
 }
 
 pub struct GrantRootRegisters<'a> {
-    store: &'a RegisterObjects,
+    store: &'a RegisterStore,
 }
 
 impl<'a> GrantRootRegisters<'a> {
-    pub fn new(store: &'a RegisterObjects) -> Self {
+    pub fn new(store: &'a RegisterStore) -> Self {
         Self { store }
     }
 
@@ -311,7 +307,7 @@ mod tests {
 
     #[tokio::test]
     async fn root_set_format_refuses_the_previous_snapshot() {
-        let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
+        let store = RegisterStore::new(std::sync::Arc::new(MemoryStore::default()));
         let pool = Pool::new("p");
         let legacy = Snapshot { write_id: Uuid::new_v4(), roots: RootSet::genesis() };
         store

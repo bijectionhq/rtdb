@@ -20,7 +20,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_effects::WallClock;
-use rtdb_store::directory::{NodeId, Pool};
+use rtdb_store::register::{NodeId, Pool};
 use rtdb_store::{PutOutcome, Tag};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;

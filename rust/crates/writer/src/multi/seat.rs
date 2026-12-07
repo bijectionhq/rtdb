@@ -259,7 +259,7 @@ impl SeatLifecycle<'_> {
         let head_version = won.version.0;
         self.database.seat.grant = grant;
         self.database.seat.admission.suspension =
-            grant.to_admission(rtdb_store::directory::Db(self.database.options.database), head_version);
+            grant.to_admission(rtdb_store::register::Db(self.database.options.database), head_version);
         let opened = self.open_writer(won).await?;
         if let Some(reporter) = self.database.options.due_reporter.clone() {
             let (mut position, set) = self.database.erasure().due_report(false, crate::due::Disposition::Serving).await?;
@@ -284,7 +284,7 @@ impl SeatLifecycle<'_> {
         self.database.seat.grant = next;
         let epoch = self.database.seat.epoch.map_or(0, |a| a.epoch.0);
         self.database.seat.admission.suspension =
-            next.to_admission(rtdb_store::directory::Db(self.database.options.database), epoch);
+            next.to_admission(rtdb_store::register::Db(self.database.options.database), epoch);
         let through = self.database.state().head.0;
         Ok(super::Drained { through })
     }

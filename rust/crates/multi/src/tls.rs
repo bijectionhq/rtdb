@@ -111,7 +111,7 @@ mod grant_rotation_tests {
     use rtdb_cell::grant_roots::{GrantRoots, GrantRotations, GrantSource};
     use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
     use rtdb_trust::trust_roots::follower::TrustRootFollower;
-    use rtdb_store::directory::Pool;
+    use rtdb_store::register::Pool;
     use rtdb_cell::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
     use {rtdb_value::timestamp::Timestamp, rtdb_trust::capability::{AccessTarget, LabelCoverage, PoolSigner}};

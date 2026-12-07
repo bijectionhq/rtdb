@@ -2,7 +2,7 @@ use rtdb_log::scoped_head::RestoreTurn;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_writer::RecordedRestore;
 use sha2::{Digest, Sha256};
-use rtdb_store::directory::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Db, Pool};
 use crate::records::ScopeRef;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_value::error::{Anomaly, Result};

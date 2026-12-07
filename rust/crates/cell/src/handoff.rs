@@ -4,7 +4,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_store::directory::{Db, NodeId as MemberNode, Pool};
+use rtdb_store::register::{Db, NodeId as MemberNode, Pool};
 use rtdb_effects::WallClock;
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
@@ -88,9 +88,9 @@ mod tests {
             self.0.lock().push(request);
             let _ = write_frame(&mut stream, &Answer::Verdict(Verdict::Accept { scope: crate::wire::ServingScope {
                 r#ref: crate::records::ScopeRef {
-                    database_id: rtdb_store::directory::Db(uuid::Uuid::nil()), writer_epoch: 8,
+                    database_id: rtdb_store::register::Db(uuid::Uuid::nil()), writer_epoch: 8,
                 },
-                pool: rtdb_store::directory::Pool::new("p"), cell: rtdb_store::directory::Cell::new("c"),
+                pool: rtdb_store::register::Pool::new("p"), cell: rtdb_store::register::Cell::new("c"),
             } })).await;
         }
     }

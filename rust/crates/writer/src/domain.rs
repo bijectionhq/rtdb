@@ -8,7 +8,7 @@ use rtdb_store::ObjectStore as _;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_unit_store::crypt::{KeyService, database_keys::DatabaseKeys};
-use rtdb_store::directory::{Cell, Db, RegisterObjects, Registers};
+use rtdb_store::{register::{Cell, Db, RegisterStore}, directory::Registers};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore, read_tiers_for};
 use rtdb_unit_store::keyrings::{LeaseClock, UnitKeyrings};
@@ -131,7 +131,7 @@ pub struct DomainStorage {
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
     /// without it they list the ledgers on every read.
     masking_marks: Option<erase_ledger::MaskingMarks>,
-    row_deadline_store: Option<RegisterObjects>,
+    row_deadline_store: Option<RegisterStore>,
     census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
     terminal_retention_reader: Option<Arc<dyn TerminalRetentionReader>>,
     reclaim_registers: Registers,
@@ -261,7 +261,7 @@ impl DomainStorage {
         Self { reclaim_registers, ..self }
     }
 
-    pub fn fork_staging(&self, database: rtdb_store::directory::Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging> {
+    pub fn fork_staging(&self, database: rtdb_store::register::Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging> {
         rtdb_store::directory::registers::fork_staging::ForkStaging::new(self.reclaim_registers.objects(), self.domain.as_str(), database)
     }
 
@@ -270,11 +270,11 @@ impl DomainStorage {
     }
 
     /// The same domain, staging Amendment 7 row-deadline index pages in `objects`.
-    pub fn with_row_deadline_store(self, objects: RegisterObjects) -> Self {
+    pub fn with_row_deadline_store(self, objects: RegisterStore) -> Self {
         Self { row_deadline_store: Some(objects), ..self }
     }
 
-    pub(crate) fn row_deadline_store(&self) -> Option<&RegisterObjects> {
+    pub(crate) fn row_deadline_store(&self) -> Option<&RegisterStore> {
         self.row_deadline_store.as_ref()
     }
 

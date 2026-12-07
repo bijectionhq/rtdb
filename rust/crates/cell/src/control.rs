@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use futures::{StreamExt, stream};
 
-use rtdb_store::directory::{Cell, Db, Domain, Pool};
+use rtdb_store::register::{Cell, Db, Domain, Pool};
 use crate::registers::Registers;
 use rtdb_store::PutOutcome;
 use crate::records::{LossRecord, LossStage, NamedRecord};

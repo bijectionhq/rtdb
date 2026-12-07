@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use logkeeper_contract::Head;
 use rtdb_log::{KeeperTime, PoolLog, Verdict, WitnessedDeadline, log_error};
-use rtdb_store::directory::{Cell, Db, Domain, Millis, Pool, log_ended::LogEnded};
+use rtdb_store::{register::{Cell, Db, Domain, Millis, Pool}, directory::log_ended::LogEnded};
 use {rtdb_effects::WallClock, rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp}};
 use rtdb_writer::domain::DisposalStep;
 

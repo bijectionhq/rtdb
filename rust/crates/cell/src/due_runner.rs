@@ -26,7 +26,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_effects::Monotonic;
-use rtdb_store::directory::{Db, Pool};
+use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, Semaphore, broadcast};
 use tokio::time::Instant;

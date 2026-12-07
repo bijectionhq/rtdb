@@ -78,7 +78,7 @@ pub mod zone_peers;
 
 use logkeeper_contract::PoolId;
 use rtdb_log::PoolLog;
-use rtdb_store::directory::Pool;
+use rtdb_store::register::Pool;
 use rtdb_value::error::{Anomaly, Result};
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of

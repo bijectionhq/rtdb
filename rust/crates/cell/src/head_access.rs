@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
-use rtdb_store::directory::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Db, Pool};
 use crate::records::NameRecord;
 use crate::registers::Registers;
 use rtdb_store::directory::registers::{named::TenantAccess, suspension::{Resume, Suspension}, terminal::TerminalEvidence};

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use logkeeper_contract::Head;
 use rtdb_log::log_error;
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 
 use crate::{databases::WriterDatabases, lifecycle::CellLifecycle};
 use {

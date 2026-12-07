@@ -14,7 +14,7 @@ use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
-use rtdb_store::directory::{Cell, Db, RegisterObjects};
+use rtdb_store::register::{Cell, Db, RegisterStore};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
@@ -613,7 +613,7 @@ pub(super) struct Append {
 
 pub(super) struct Authority {
     db_log: SegmentLog,
-    row_deadline_store: Option<RegisterObjects>,
+    row_deadline_store: Option<RegisterStore>,
     census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     due_reporter: Option<Arc<dyn crate::due::DueReporter>>,

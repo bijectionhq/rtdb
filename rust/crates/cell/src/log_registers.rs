@@ -4,18 +4,18 @@ use bytes::Bytes;
 use rtdb_effects::Monotonic;
 use logkeeper::{Condition, HintStore, RegisterError, RegisterStore, Tag};
 use logkeeper_contract::BoxFuture;
-use rtdb_store::directory::{OUTCOME_UNKNOWN, RegisterObjects};
+use rtdb_store::register::OUTCOME_UNKNOWN;
 use rtdb_store::{Condition as RegisterCondition, PutOutcome};
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 
 /// The byte-store adapter for Logkeeper heads and keeper hints.
 pub struct LogRegisters {
-    objects: RegisterObjects,
+    objects: rtdb_store::register::RegisterStore,
     _monotonic: Arc<dyn Monotonic>,
 }
 
 impl LogRegisters {
-    pub fn new(objects: RegisterObjects, monotonic: Arc<dyn Monotonic>) -> Self { Self { objects, _monotonic: monotonic } }
+    pub fn new(objects: rtdb_store::register::RegisterStore, monotonic: Arc<dyn Monotonic>) -> Self { Self { objects, _monotonic: monotonic } }
 }
 
 fn keeper_tag(tag: rtdb_store::Tag) -> std::result::Result<Tag, RegisterError> {
@@ -60,7 +60,7 @@ impl rtdb_log::scoped_head::FeedKeyLookup for LogRegisters {
         Box::pin(async move {
             let id = rtdb_log::log_address::database(db);
             let records = crate::records::ControlRecords::new(Arc::clone(self.objects.store()));
-            let birth = records.named(&rtdb_store::directory::Cell::new(db.cell.as_str()), rtdb_store::directory::Db(id))
+            let birth = records.named(&rtdb_store::register::Cell::new(db.cell.as_str()), rtdb_store::register::Db(id))
                 .await.map_err(register_error)?;
             Ok(birth.map_or_else(|| id.as_bytes().to_vec(), |record| record.value.feed_key))
         })

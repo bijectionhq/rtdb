@@ -1,9 +1,6 @@
 //! Masking marks track acknowledged erase positions per database.
 
-use rtdb_store::directory::{
-    Db, RegisterObjects, Tagged,
-    registers::{cas, component, read},
-};
+use rtdb_store::{register::{Db, RegisterStore, Tagged}, directory::registers::{cas, component, read}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
@@ -28,11 +25,11 @@ impl MaskingMark {
 
 /// Passive single-writer register codec for `masking-mark/<domain>/<db>`.
 pub struct MaskingMarkRegisters<'a> {
-    store: &'a RegisterObjects,
+    store: &'a RegisterStore,
 }
 
 impl<'a> MaskingMarkRegisters<'a> {
-    pub fn new(store: &'a RegisterObjects) -> Self {
+    pub fn new(store: &'a RegisterStore) -> Self {
         Self { store }
     }
 

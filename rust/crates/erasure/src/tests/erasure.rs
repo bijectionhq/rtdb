@@ -1831,7 +1831,7 @@ async fn an_unsealed_fork_waits_for_predicate_resolution_before_disposal() {
 #[tokio::test]
 async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     use logkeeper_contract::{CellId, FeedKey, PoolId, RetireUnborn, Scope};
-    use rtdb_store::directory::{Db, log_ended::LogEnded};
+    use rtdb_store::{register::Db, directory::log_ended::LogEnded};
     use rtdb_unit_store::collection::{Claimant, CollectionRecords};
 
     use crate::passes::collection::DisposalProgress;
@@ -1967,10 +1967,9 @@ const TERMINAL_RETENTION_UNTIL: Timestamp = Timestamp(35 * 86_400_000_000 + 3_00
 
 async fn retained_end(
     cell: &Cell, db: Uuid, until: Timestamp,
-) -> (rtdb_log::PoolLog, rtdb_store::directory::Registers, rtdb_store::directory::Cell, logkeeper_contract::Head) {
+) -> (rtdb_log::PoolLog, rtdb_store::directory::Registers, rtdb_store::register::Cell, logkeeper_contract::Head) {
     use logkeeper_contract::{Next, Lsn};
-    use rtdb_store::directory::{Cell as CellName, Db, Pool, Registers, log_ended::LogEnded,
-        registers::terminal::{ScopedTerminalRecord, TerminalCut, TerminalDecision, TerminalRecord}};
+    use rtdb_store::{register::{Cell as CellName, Db, Pool}, directory::{Registers, log_ended::LogEnded, registers::terminal::{ScopedTerminalRecord, TerminalCut, TerminalDecision, TerminalRecord}}};
 
     let scope = rtdb_testkit::log_cell::LogCell::scope();
     let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone());
@@ -2005,12 +2004,12 @@ async fn terminal_retention_defers_disposal_but_resolves_a_later_predicate_erase
     let (pool, registers, cell_name, head) = retained_end(&cell, CHILD, until).await;
     struct TestTerminalRetention {
         registers: rtdb_store::directory::Registers,
-        cell: rtdb_store::directory::Cell,
+        cell: rtdb_store::register::Cell,
     }
     #[async_trait::async_trait]
     impl rtdb_writer::TerminalRetentionReader for TestTerminalRetention {
         async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool> {
-            Ok(self.registers.terminals().terminal(&self.cell, rtdb_store::directory::Db(database)).await?
+            Ok(self.registers.terminals().terminal(&self.cell, rtdb_store::register::Db(database)).await?
                 .is_some_and(|kept| kept.value.retain_until.is_some()
                     && kept.value.record.replay().is_some_and(|decision| decision.expected.position == through)))
         }

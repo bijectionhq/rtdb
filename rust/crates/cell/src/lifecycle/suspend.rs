@@ -1,6 +1,6 @@
 use logkeeper_contract::{Lsn, Refusal};
 use rtdb_log::log_error;
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 use rtdb_store::register::Tagged;
 use rtdb_store::PutOutcome;
 use crate::records::{Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord};

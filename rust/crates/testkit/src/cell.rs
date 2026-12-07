@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool};
+use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
 use rtdb_cell::registers::Registers;
 use crate::memory_store::MemoryStore;
 use crate::wall_millis;
@@ -725,7 +725,7 @@ impl ParkedStorage for FakeStorage {
 
 impl ForkStorage for FakeStorage {
     fn staging(&self, child: Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging> {
-        let registers = rtdb_store::directory::RegisterObjects::new(self.objects.clone());
+        let registers = rtdb_store::register::RegisterStore::new(self.objects.clone());
         rtdb_store::directory::registers::fork_staging::ForkStaging::new(&registers, "fixture", child)
     }
 

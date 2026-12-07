@@ -264,7 +264,7 @@ mod tests {
         use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node};
 
         use rtdb_cell::PoolLogs;
-        use rtdb_store::directory::Pool;
+        use rtdb_store::register::Pool;
 
         struct TestLogs(rtdb_log::PoolLog);
         impl PoolLogs for TestLogs {

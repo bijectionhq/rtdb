@@ -302,7 +302,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let effects = settings.effects;
     let lifecycle_acts = Arc::new(PoolActs::new(&settings.identity, Arc::clone(effects.wall()))?);
     let cell_lifecycle = Arc::new(CellLifecycle::new(
-        settings.registers.clone(), rtdb_store::directory::Cell::new(settings.identity.scope().cell.to_string()),
+        settings.registers.clone(), rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()),
         lifecycle_acts.clone(),
         LifecycleOptions {
             history_policy: settings.history_policy,
@@ -432,7 +432,7 @@ impl RunningNode {
 
 pub struct IngressSettings {
     pub wall: Arc<dyn rtdb_effects::WallClock>,
-    pub cell: rtdb_store::directory::Cell,
+    pub cell: rtdb_store::register::Cell,
     pub registers: rtdb_cell::registers::Registers,
     pub membership_client: MembershipClient,
     /// The client listeners: pgwire, and Flight SQL when the cell serves it. The edge treats them alike.

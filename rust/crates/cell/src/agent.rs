@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use logkeeper_contract::KeyDigest;
 use rtdb_effects::WallClock;
 use rtdb_identity::{NodeIdentity, Standing};
-use rtdb_store::directory::{Domain, NodeId as MemberNode, Pool};
+use rtdb_store::register::{Domain, NodeId as MemberNode, Pool};
 use rtdb_tx::ingest::SourceRuntime;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch::Receiver;
@@ -379,7 +379,7 @@ impl Agent {
             workers,
             worker_client_tls(&identity)?,
         ));
-        let cell_id = rtdb_store::directory::Cell::new(identity.scope().cell.to_string());
+        let cell_id = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
         let membership_client = crate::membership::MembershipClient::new(cell_id.as_str(), identity.trust().clone())?;
         let log = logs.pools.of(&pool)?;
         let disposal = Arc::new(DisposalRunner::new(

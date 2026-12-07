@@ -2,7 +2,7 @@ use logkeeper_contract::{DbRef, EndCause, Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}};
-use rtdb_store::directory::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::due_queue::{DueMarker, pacing_millis};
@@ -268,7 +268,7 @@ mod tests {
         let wall = Arc::clone(effects.wall());
         det.block_on(async move {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
-        use rtdb_store::directory::Cell;
+        use rtdb_store::register::Cell;
         use rtdb_testkit::{cell::FakeStorage, placed::TestCell};
         use rtdb_tx::adapter_request::{Key, Op, Submit};
         use rtdb_value::timestamp::Timestamp;
@@ -314,7 +314,7 @@ mod tests {
         let lifecycle = |pool: &Pool| CellLifecycle::new(
             registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
             ports.lifecycle_ports(), Options {
-                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
+                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
             }, Arc::clone(&monotonic), Arc::clone(&wall),
         ).unwrap();
@@ -519,7 +519,7 @@ mod tests {
         let lifecycle = CellLifecycle::new(
             registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
             ports.lifecycle_ports(), Options {
-                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
+                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
             }, Arc::clone(&monotonic), Arc::clone(&wall),
         ).unwrap();
@@ -709,7 +709,7 @@ mod tests {
         let lifecycle = CellLifecycle::new(
             registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
             ports.lifecycle_ports(), Options {
-                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
+                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
             }, Arc::clone(&monotonic), Arc::clone(&wall),
         ).unwrap();

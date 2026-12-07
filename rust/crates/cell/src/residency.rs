@@ -14,7 +14,7 @@ use std::sync::{
 };
 
 use parking_lot::Mutex;
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_writer::SeatGrant;
 

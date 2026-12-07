@@ -1,4 +1,4 @@
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 use crate::records::WriterAdmission;
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Versioned};
 use rtdb_log::{log_error, write_error};

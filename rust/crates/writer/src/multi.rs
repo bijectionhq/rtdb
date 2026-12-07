@@ -664,8 +664,8 @@ impl WriterCore {
         let Some(seat) = self.db_log.seat() else {
             return Ok(Timestamp::MIN);
         };
-        let cell = rtdb_store::directory::Cell::new(seat.log.db.cell.as_str());
-        let db = rtdb_store::directory::Db(self.options.database);
+        let cell = rtdb_store::register::Cell::new(seat.log.db.cell.as_str());
+        let db = rtdb_store::register::Db(self.options.database);
         Ok(reader.read(&cell, db).await?.map_or(Timestamp::MIN, Timestamp))
     }
 

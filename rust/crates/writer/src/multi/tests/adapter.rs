@@ -221,7 +221,7 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
 async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     use std::collections::BTreeMap;
     use std::sync::Mutex;
-    use rtdb_store::directory::{Cell as DirectoryCell, Db};
+    use rtdb_store::register::{Cell as DirectoryCell, Db};
 
     #[derive(Default)]
     struct TestCensusFence(Mutex<BTreeMap<(DirectoryCell, Db), i64>>);
@@ -1166,7 +1166,7 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
     use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-    use rtdb_store::directory::{Db, Pool, Registers};
+    use rtdb_store::{register::{Db, Pool}, directory::Registers};
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -1237,7 +1237,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, restored_deadline_event_id};
     use rtdb_log::deadline::{RowDeadlineHead, row::{Armed, Edit, Slot}};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-    use rtdb_store::directory::{Db, Pool, Registers};
+    use rtdb_store::{register::{Db, Pool}, directory::Registers};
     use std::sync::Mutex;
 
     #[derive(Default)]

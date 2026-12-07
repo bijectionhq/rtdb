@@ -9,10 +9,7 @@ use logkeeper_contract::KeyDigest;
 use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
 use rtdb_effects::WallClock;
-use rtdb_store::{
-    PutOutcome, Tag,
-    directory::{Cell, Db, Millis, Pool, Tagged},
-};
+use rtdb_store::{PutOutcome, Tag, register::{Cell, Db, Millis, Pool, Tagged}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::Outcome;
@@ -461,7 +458,7 @@ impl RouteControl {
 mod tests {
     use super::*;
     use crate::records::{MemberRole, PoolSnapshotRecord, RouteRecord};
-    use rtdb_store::directory::NodeId;
+    use rtdb_store::register::NodeId;
     use rtdb_testkit::memory_store::MemoryStore;
     use uuid::Uuid;
 

@@ -1,5 +1,5 @@
 use rtdb_log::segment_log::SeatedLog;
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 use super::grant::WriterAdmission;
 use rtdb_tx::request::RequestKind;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED};

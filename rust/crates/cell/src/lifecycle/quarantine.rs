@@ -1,6 +1,6 @@
 use logkeeper_contract::{BatchSeal, Head, Lsn, Predecessor, SegmentGenesis, SegmentRef};
 use rtdb_store::PutOutcome;
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 use crate::records::{QuarantineBound, QuarantineRecord, QuarantineStatus, quarantined};
 use rtdb_log::{log_error, write_error, segment_continuity::SegmentContinuation};
 use rtdb_value::error::{Anomaly, Result};

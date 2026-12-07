@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_store::directory::{Cell, Db, Domain, NodeId, Pool};
+use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
 use rtdb_store::register::{
     DEFAULT_CAS_BUDGET, GrantClass, Owner, Register, RegisterFamily, RegisterKey, RegisterPrefix,
     RegisterStore, ScopeKind, Tagged, UpdateAction, UpdateOutcome, WriteDiscipline,
@@ -336,7 +336,7 @@ impl RetryId {
         ControlFamily::LifecycleRetry.key(pool.as_str(), &[&self.principal, &self.key])
     }
 
-    pub fn fork_issued_at(&self) -> Result<rtdb_store::directory::Millis> {
+    pub fn fork_issued_at(&self) -> Result<rtdb_store::register::Millis> {
         self.key.get(..16).and_then(|prefix| i64::from_str_radix(prefix, 16).ok())
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/fork-retry-time", "A fork retry key begins with a Unix millisecond timestamp"))
     }
@@ -1031,7 +1031,7 @@ impl ControlRecords {
                 .read(&key)
                 .await?
                 .map(|recorded| recorded.value)
-                .ok_or_else(|| rtdb_store::directory::outcome_unknown("A recorded drop vanished; retry")),
+                .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, rtdb_store::register::OUTCOME_UNKNOWN, "A recorded drop vanished; retry")),
         }
     }
 

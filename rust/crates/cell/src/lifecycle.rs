@@ -20,7 +20,7 @@ use rtdb_effects::{Monotonic, Tick, WallClock};
 
 use parking_lot::Mutex;
 use crate::records::{HistoryPolicy, NameRecord};
-use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Tagged};
+use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool, Tagged};
 use crate::registers::Registers;
 use rtdb_store::PutOutcome;
 use crate::due_queue::{DueKind, DueMarker};

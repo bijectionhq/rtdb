@@ -119,8 +119,8 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let pool_feed = logs.pool_feed();
     let heads = rtdb_cell_api::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(),
-        Some((rtdb_store::directory::Pool::new(identity.scope().pool.to_string()), pool_feed)),
-        rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
+        Some((rtdb_store::register::Pool::new(identity.scope().pool.to_string()), pool_feed)),
+        rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
     ));
     let mut configuration = configuration.with_adapter_heads(Arc::new(rtdb_cell_api::heads::route::HeadsRoute(Arc::clone(&heads))));
     configuration.trust_roots = Some(heads.clone());

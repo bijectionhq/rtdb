@@ -2,7 +2,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
-use rtdb_store::directory::{Db, Pool};
+use rtdb_store::register::{Db, Pool};
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_effects::WallClock};
 
 use crate::{
@@ -88,7 +88,7 @@ impl crate::control::Acts for PoolActs {
 #[cfg(test)]
 #[test]
 fn the_control_target_is_pool_scoped_and_expires_with_its_lifecycle() {
-    use rtdb_store::directory::{Domain, NodeId};
+    use rtdb_store::register::{Domain, NodeId};
     use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node, pool, registers};
 
     let registers = registers();

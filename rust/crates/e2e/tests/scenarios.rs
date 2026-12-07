@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 use rtdb_cell::due_queue::{DueKind, DueMarker};
 use rtdb_cell::records::SurvivingCut;
 mod support;

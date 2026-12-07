@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crate::records::{HeldSuspension, Resume, ScopeRef, Suspension};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
-use rtdb_store::directory::{Cell, Db, Millis, Pool};
+use rtdb_store::register::{Cell, Db, Millis, Pool};
 use crate::records::{DropOrigin, ForkDiscard, SurvivingCut};
 use logkeeper_contract::KeyDigest;
 use rtdb_value::error::{Anomaly, Result};

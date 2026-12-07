@@ -161,7 +161,7 @@ fn names(predecessor: &Predecessor, image: &ColdImage) -> Option<bool> {
 mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{Lsn, Record};
-    use rtdb_store::directory::Pool;
+    use rtdb_store::register::Pool;
     use rtdb_testkit::{cell::{FakeStorage, SharedLog, wake_as}, memory_store::MemoryStore};
     use uuid::Uuid;
 

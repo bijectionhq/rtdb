@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_store::directory::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
 

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use rtdb_log::{FreshProbe, PoolLog, WeakFreshProbe};
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 
 /// Passive: the node's one probe per database, so that every fresh read of it on this node shares rounds. An entry
 /// lives as long as a reader or writer holds its probe.

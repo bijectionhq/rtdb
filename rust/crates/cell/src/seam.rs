@@ -12,7 +12,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_history::lineage::ForkFilter;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};
-use rtdb_store::directory::{Db, Millis};
+use rtdb_store::register::{Db, Millis};
 use crate::due_queue::DueKind;
 use crate::records::SurvivingCut;
 use crate::records::WriterAdmission;

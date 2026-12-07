@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use logkeeper_contract::{Head, HeadVersion, Refusal, SegmentRef};
-use rtdb_store::directory::{Db};
+use rtdb_store::register::Db;
 use crate::due_queue::DueKind;
 use crate::records::{DropOrigin, DropRecord};
 use rtdb_log::{log_error, write_error};

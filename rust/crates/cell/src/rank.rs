@@ -5,7 +5,7 @@
 use crate::records::MemberRecord;
 use crate::registers::ring_position;
 use rtdb_history::admission::AdmittedSchemas;
-use rtdb_store::directory::{Millis, NodeId};
+use rtdb_store::register::{Millis, NodeId};
 
 /// About eight: enough candidates to skip a few draining or expired members without a second listing.
 pub const K: usize = 8;

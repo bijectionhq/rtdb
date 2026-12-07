@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, RootBasis, SegmentId};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
-use rtdb_store::directory::{Cell, Db};
+use rtdb_store::register::{Cell, Db};
 use crate::registers::Registers;
 use crate::records::{LossStage, NamedRecord, ParkedSeal, TenantAccess};
 use crate::records::NameRecord;
@@ -156,7 +156,7 @@ pub async fn parked(
 
 pub struct Binding {
     pub db: Db,
-    pub pool: rtdb_store::directory::Pool,
+    pub pool: rtdb_store::register::Pool,
     pub feed_key: Vec<u8>,
 }
 
@@ -271,7 +271,7 @@ async fn birth_evidence(
 }
 
 pub async fn read(
-    logs: &dyn crate::PoolLogs, registers: &Registers, cell: &Cell, pool: &rtdb_store::directory::Pool, db: Db,
+    logs: &dyn crate::PoolLogs, registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db,
     writer_epoch: Option<u64>, history: Option<&SealHistory>,
 ) -> Result<ConfirmedHead> {
     let log = logs.of(pool)?;
@@ -314,7 +314,7 @@ pub async fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::directory::Pool;
+    use rtdb_store::register::Pool;
     use crate::records::{LossRecord, SurvivingCut};
 
     #[test]

@@ -12,7 +12,7 @@ use crate::protocol::proto::refusal::{
     Gone, GoneCause, LimitExceeded, LimitKind, Reason, Redirect, Rescope, Unsupported,
 };
 use rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, LaneCursor, MapperSpec, Mark, RefusalPolicy, SourceKindId, UpstreamId};
-use rtdb_store::directory::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell::registers::{Registers};
 use rtdb_store::{ObjectStore, PutOutcome};
 use rtdb_testkit::memory_store::MemoryStore;

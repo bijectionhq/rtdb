@@ -456,7 +456,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         CellLifecycle::new(
             registers.clone(), LifecycleLogs { pools: logs.clone(), parent_roots: None },
             storage, Options {
-                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
+                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
             }, rtdb_testkit::monotonic(), rtdb_testkit::wall(),
         ).unwrap()

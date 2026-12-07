@@ -1,6 +1,6 @@
 use logkeeper_contract::BatchSeal;
 use rtdb_log::DatabaseLog;
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 use rtdb_value::error::Result;
 
 use super::{WriterCore, admission::Admission, seat::Health};

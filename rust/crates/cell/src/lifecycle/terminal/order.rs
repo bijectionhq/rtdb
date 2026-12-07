@@ -3,7 +3,7 @@
 use rtdb_store::PutOutcome;
 use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, DbRef, EndCause, Ending, Head, Lsn, Next, PoolId,
     Refusal, Versioned, WriteError};
-use rtdb_store::directory::{Cell, Db, Pool, Tagged, registers::terminal::{Begin, ScopedTerminalRecord, TerminalCause, TerminalDecision, TerminalEvidence, TerminalRecord, TerminalRefusal}};
+use rtdb_store::{register::{Cell, Db, Pool, Tagged}, directory::registers::terminal::{Begin, ScopedTerminalRecord, TerminalCause, TerminalDecision, TerminalEvidence, TerminalRecord, TerminalRefusal}};
 use crate::records::ParkedSeal;
 use crate::registers::Registers;
 use rtdb_log::{
@@ -544,7 +544,7 @@ mod tests {
     #[tokio::test]
     async fn a_split_at_a_fence_only_cut_replays_the_verified_fence_and_requires_a_later_drop_for_disposal() {
         use rtdb_log::restorable_floor::RestorableFloor;
-        use rtdb_store::directory::Pool;
+        use rtdb_store::register::Pool;
         use crate::records::{NamedRecord, Provisioned, RetryId, TenantAccess};
 
         let (x, parked) = fence_only_park().await;

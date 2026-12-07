@@ -1,7 +1,7 @@
 //! The operator's admin API on the control process (`peer::Request::Admin`): its requests and their answers, as an
 //! operator writes them and the peer protocol carries them.
 
-use rtdb_store::directory::{Db, Pool};
+use rtdb_store::register::{Db, Pool};
 use serde::{Deserialize, Serialize};
 
 use crate::seam::RestorePoints;

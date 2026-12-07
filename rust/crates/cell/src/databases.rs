@@ -10,7 +10,7 @@ use std::sync::Arc;
 use rtdb_fold_persisted::placed_roots::{ColdImage};
 use rtdb_fold_persisted::placed_roots::ParentRoots;
 use rtdb_writer::{DomainStorage, WriterHandle};
-use rtdb_store::directory::{Cell, Domain, Pool};
+use rtdb_store::register::{Cell, Domain, Pool};
 use crate::registers::Registers;
 use crate::membership::Membership;
 use rtdb_identity::{NodeIdentity, PeerPolicy};
@@ -54,7 +54,7 @@ pub fn writer_databases(
     own_log: rtdb_log::PoolLog,
     membership: Arc<Membership>,
 ) -> Arc<dyn WriterDatabases> {
-    let node = rtdb_store::directory::NodeId::new(identity.node().to_string());
+    let node = rtdb_store::register::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(membership, pool.clone(), Arc::clone(&storage.options().wall));
     let cell = Cell::new(own_log.scope.cell.as_str());
     let storage = writer_storage(storage, registers, cell, pool, &node);
@@ -73,7 +73,7 @@ struct CellTerminalRetentionReader {
 #[async_trait::async_trait]
 impl rtdb_writer::TerminalRetentionReader for CellTerminalRetentionReader {
     async fn retains_terminal_root(&self, database: uuid::Uuid, through: u64) -> Result<bool> {
-        Ok(self.registers.shared().terminals().terminal(&self.cell, rtdb_store::directory::Db(database)).await?
+        Ok(self.registers.shared().terminals().terminal(&self.cell, rtdb_store::register::Db(database)).await?
             .is_some_and(|kept| kept.value.retain_until.is_some()
                 && kept.value.record.replay().is_some_and(|decision| decision.expected.position == through)))
     }
@@ -81,7 +81,7 @@ impl rtdb_writer::TerminalRetentionReader for CellTerminalRetentionReader {
 
 /// Installs the pool's Pass C due reporter, row-deadline object store, and control-plane readers in a writer's storage.
 pub fn writer_storage(
-    storage: DomainStorage, registers: &Registers, cell: Cell, pool: &Pool, node: &rtdb_store::directory::NodeId,
+    storage: DomainStorage, registers: &Registers, cell: Cell, pool: &Pool, node: &rtdb_store::register::NodeId,
 ) -> DomainStorage {
     let due_reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), node.as_str());
     storage.with_due_reporter(due_reporter)

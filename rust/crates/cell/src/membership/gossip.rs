@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use rtdb_effects::WallClock;
 use rtdb_identity::{Trust, Usage, PeerPolicy};
-use rtdb_store::{Tag, directory::{Millis, Pool}};
+use rtdb_store::{Tag, register::{Millis, Pool}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream};
@@ -158,7 +158,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let now = wall.now().as_millis().max(0);
         let target_record = MemberRecord {
-            node: rtdb_store::directory::NodeId::new(identity.node().to_string()),
+            node: rtdb_store::register::NodeId::new(identity.node().to_string()),
             instance: Default::default(),
             zone: "a".into(),
             role: MemberRole::Node {
@@ -178,7 +178,7 @@ mod tests {
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
         let members = std::iter::once(target_record.clone())
             .chain((0..512).map(|id| MemberRecord {
-                node: rtdb_store::directory::NodeId::new(format!("other-{id}")),
+                node: rtdb_store::register::NodeId::new(format!("other-{id}")),
                 ..target_record.clone()
             }))
             .collect();

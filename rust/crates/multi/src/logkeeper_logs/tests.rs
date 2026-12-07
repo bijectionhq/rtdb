@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{CellId, Head, KeyDigest, Lsn, NodeId as LogNode, Next, Record, Refusal, RootBasis, WriteError};
-use rtdb_store::directory::{Pool, RegisterObjects};
+use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_log::CellLimits;
 use rtdb_testkit::cell::wake_as;
@@ -27,7 +27,7 @@ impl logkeeper_proto::Objects for HintObjects {
 #[tokio::test]
 async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
     use logkeeper::{Condition, RegisterError, RegisterStore};
-    let heads = LogRegisters::new(RegisterObjects::new(Arc::new(MemoryStore::default())), rtdb_testkit::monotonic());
+    let heads = LogRegisters::new(rtdb_store::register::RegisterStore::new(Arc::new(MemoryStore::default())), rtdb_testkit::monotonic());
     let key = "head/pool/0a/00000000000000000000000000000007";
     assert_eq!(RegisterStore::get(&heads, key).await, Ok(None));
     let first = heads.put(key, Bytes::from_static(b"cold"), Condition::Absent).await.unwrap();
@@ -77,7 +77,7 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> logkeeper_proto::Keeper
 async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone() {
     use logkeeper_proto::{HintBucket, hint_members_key};
     let store = Arc::new(MemoryStore::default());
-    let objects = HintObjects(LogRegisters::new(RegisterObjects::new(store.clone()), rtdb_testkit::monotonic()));
+    let objects = HintObjects(LogRegisters::new(RegisterStore::new(store.clone()), rtdb_testkit::monotonic()));
     let now = u64::try_from(rtdb_testkit::wall().now().as_millis().max(0)).unwrap();
     let far = now + 60_000;
     let live = [hint(1, "a", far), hint(2, "b", far), hint(3, "c", far)];
@@ -85,9 +85,9 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
         logkeeper_proto::publish_hint(&objects, "cell", hint, now, &mut 0).await.unwrap();
     }
     logkeeper_proto::publish_hint(&objects, "other", &hint(9, "a", far), now, &mut 0).await.unwrap();
-    RegisterObjects::new(store.clone()).put_if("hint/cell/a/b/stray", bytes::Bytes::from_static(b"not a hint"), rtdb_store::Condition::Absent).await.unwrap();
+    RegisterStore::new(store.clone()).put_if("hint/cell/a/b/stray", bytes::Bytes::from_static(b"not a hint"), rtdb_store::Condition::Absent).await.unwrap();
 
-    let directory = directory_over(Arc::new(LogRegisters::new(RegisterObjects::new(store.clone()), rtdb_testkit::monotonic())));
+    let directory = directory_over(Arc::new(LogRegisters::new(RegisterStore::new(store.clone()), rtdb_testkit::monotonic())));
     let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms);
     let (cell, own) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
     let tier = rtdb_log::keeper::LogTier::new(
@@ -194,7 +194,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     from.seal(born.version, rtdb_cell::decide::moved_out((to.db.pool.clone(), to.db.db))).await.unwrap();
 
     let source = from.observe_head().await.unwrap();
-    let image = rtdb_cell::decide::moved_in(source.head.value.clone(), rtdb_store::directory::Db(database), &Pool::new("pool"), &Pool::new("other")).unwrap();
+    let image = rtdb_cell::decide::moved_in(source.head.value.clone(), rtdb_store::register::Db(database), &Pool::new("pool"), &Pool::new("other")).unwrap();
     let adopted = to.adopt_moved(image, &source, RecordedCut::default(), None).await.unwrap();
     assert_eq!(adopted.version.0, source.head.version.0 + 1);
 

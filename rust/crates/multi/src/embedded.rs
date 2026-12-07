@@ -9,7 +9,7 @@
 use rtdb_cell::peer::{Verdict, catalog_name};
 use rtdb_cell::wire::ServingScope;
 use rtdb_value::coord::DatabaseId;
-use rtdb_store::directory::Pool;
+use rtdb_store::register::Pool;
 use rtdb_cell::registers::Registers;
 use rtdb_cell::records::NameRecord;
 use rtdb_native_api::deployment::DeploymentLifecycle;

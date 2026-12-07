@@ -1,6 +1,6 @@
 use logkeeper_contract::Head;
 use rtdb_writer::Roll;
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 use crate::records::WriterAdmission;
 use rtdb_log::log_error;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};

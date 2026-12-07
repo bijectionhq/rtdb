@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use logkeeper_contract::{Head, HeadVersion, Lsn, Next, Refusal, Sealed, SegmentRef, Versioned};
 use rtdb_log::DatabaseLog;
-use rtdb_store::directory::{Cell, Db};
+use rtdb_store::register::{Cell, Db};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 
 use super::{AppendAuthority, fork::{ForkHistory, Forks}};
@@ -465,7 +465,7 @@ impl Forks<'_> {
     ) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
         use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, reconcile_restored_slots};
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
-        use rtdb_store::directory::Pool;
+        use rtdb_store::register::Pool;
 
         let Some(objects) = self.database.options.domain_storage.row_deadline_store() else { return Ok(None); };
         let RowDeadlineHead::Open(pre_roots) = log.read_row_deadline_head(base).await.map_err(log_anomaly)? else {
@@ -496,7 +496,7 @@ impl Forks<'_> {
     ) -> Result<()> {
         use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, armed_timers, reconcile_restored_slots};
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
-        use rtdb_store::directory::Pool;
+        use rtdb_store::register::Pool;
 
         let Some(objects) = self.database.options.domain_storage.row_deadline_store() else { return Ok(()); };
         let head = self.database.state().transactions.head();

@@ -592,7 +592,7 @@ impl Reclamation<'_> {
     async fn collect_retired(&self, db: Uuid, head: Option<&Versioned<Head>>) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        let keep_upload_tags = self.storage.fork_staging(rtdb_store::directory::Db(db))?.has_writers().await?;
+        let keep_upload_tags = self.storage.fork_staging(rtdb_store::register::Db(db))?.has_writers().await?;
         let records = collection.retirements(db).await?;
         let mut family = Reachability::of(self, db).await?;
         let mut collected = self.settle_records(&mut family, db, records, keep_upload_tags).await?;
@@ -1042,7 +1042,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         // The deadline worker must observe or fence every admitted upload before we delete objects or their tags.
-        if self.storage.fork_staging(rtdb_store::directory::Db(db_id))?.has_writers().await? {
+        if self.storage.fork_staging(rtdb_store::register::Db(db_id))?.has_writers().await? {
             return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
         collection.delete_root_register(db_id).await?;

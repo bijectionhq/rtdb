@@ -22,7 +22,7 @@ use logkeeper_contract::{
     SegmentKeys,
 };
 use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
-use rtdb_store::directory::{Pool, RegisterObjects};
+use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_store::ObjectStore;
 use rtdb_identity::NodeIdentity;
 use rtdb_effects::Effects;
@@ -62,7 +62,7 @@ pub(crate) struct LogkeeperLogs {
     parent_roots: Arc<ParentRoots>,
     transport: Arc<dyn Transport>,
     #[cfg(test)]
-    hint_registers: RegisterObjects,
+    hint_registers: RegisterStore,
     /// The pool this node writes, whose log places segments.
     own: PoolId,
 }
@@ -82,7 +82,7 @@ impl LogkeeperLogs {
         identity: &NodeIdentity, store: Arc<dyn ObjectStore>, limits: CellLimits, scale: Scale, zones: Zones,
         segment_keys: Arc<dyn SegmentKeys>, effects: &Effects,
     ) -> Result<Arc<Self>> {
-        let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterObjects::new(Arc::clone(&store)), Arc::clone(effects.monotonic())));
+        let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterStore::new(Arc::clone(&store)), Arc::clone(effects.monotonic())));
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
         let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
@@ -195,7 +195,7 @@ impl LogkeeperLogs {
                 (found == *digest).then_some(root)
             }));
         }
-        let hint_registers = RegisterObjects::new(store);
+        let hint_registers = RegisterStore::new(store);
         let heads = Arc::new(LogRegisters::new(hint_registers.clone(), Arc::clone(effects.monotonic())));
         let wall = Arc::clone(effects.wall());
         let tier = LogTier::new(

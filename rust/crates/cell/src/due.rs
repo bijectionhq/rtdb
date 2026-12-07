@@ -13,7 +13,7 @@ pub use rtdb_writer::due::{
     SourceDemand, derive, derive_from_reclaim,
 };
 
-use rtdb_store::directory::Millis;
+use rtdb_store::register::Millis;
 use crate::due_queue::DueKind;
 
 /// The cadence of the sampled erasure-verification sweep.

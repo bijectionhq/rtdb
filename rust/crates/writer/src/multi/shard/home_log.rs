@@ -162,8 +162,8 @@ impl HomeLog for SegmentHomeLog {
     async fn census_fence(&self) -> Result<Option<Timestamp>> {
         let Some(reader) = &self.census_fence_reader else { return Ok(None); };
         let Some(seat) = self.db_log.seat() else { return Ok(None); };
-        let cell = rtdb_store::directory::Cell::new(seat.log.db.cell.as_str());
-        let db = rtdb_store::directory::Db(self.db_log.database);
+        let cell = rtdb_store::register::Cell::new(seat.log.db.cell.as_str());
+        let db = rtdb_store::register::Db(self.db_log.database);
         Ok(reader.read(&cell, db).await?.map(Timestamp))
     }
 

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use rtdb_cell::routing::CellRouter;
 use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, serve};
-use rtdb_store::directory::{Cell, Db, NodeId, Pool};
+use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_testkit::{memory_store::MemoryStore, wall_millis};
 use rtdb_cell::records::{MemberRecord, MemberRole, PoolSnapshotRecord};

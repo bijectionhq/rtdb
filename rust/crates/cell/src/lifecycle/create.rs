@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 use crate::due_queue::DueKind;
 use logkeeper_contract::{Refusal, WriteError};
 use rtdb_log::{log_error, write_error};

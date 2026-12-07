@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{ObjectStore, PutOutcome, Tag, directory::{Db, Millis, RegisterObjects, Tagged}, fork_upload::{ForkUpload, UploadFence}};
+use crate::{ObjectStore, PutOutcome, Tag, fork_upload::{ForkUpload, UploadFence}, register::{Db, Millis, RegisterStore, Tagged}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::{cas_at, component, read_at};
@@ -112,12 +112,12 @@ impl WritingForkStaging {
 
 #[derive(Clone)]
 pub struct ForkStaging {
-    store: RegisterObjects,
+    store: RegisterStore,
     prefix: String,
 }
 
 impl ForkStaging {
-    pub fn new(store: &RegisterObjects, domain: &str, child: Db) -> Result<Self> {
+    pub fn new(store: &RegisterStore, domain: &str, child: Db) -> Result<Self> {
         component("domain", domain)?;
         Ok(Self { store: store.clone(), prefix: format!("placed-reclaim/{domain}/fork-staging/{child}/") })
     }

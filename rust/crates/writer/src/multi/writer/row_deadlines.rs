@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, WriteError};
 use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
 use rtdb_log::{DatabaseLog, deadline::{RowDeadlineAppend, RowDeadlineHead, row::{Refusal as SlotRefusal, Slots}}};
-use rtdb_store::directory::{Db, Pool};
+use rtdb_store::register::{Db, Pool};
 use crate::due::RowDeadlineDue;
 use rtdb_tx::{
     adapter::{BatchOutcome, SubmitFrame},

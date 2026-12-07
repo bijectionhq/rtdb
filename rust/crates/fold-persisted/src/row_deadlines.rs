@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::object_keys::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::{RowDeadlineRoots, row::{Armed, FiredPending, Slot, Slots}};
-use rtdb_store::{Condition, directory::{Db, Pool, RegisterObjects, registers::{decode_at, encode_at}}};
+use rtdb_store::{Condition, register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope}};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -49,13 +49,13 @@ pub enum FoldedRowDeadline {
 }
 
 pub fn row_deadline_slot_id(row: &RowAddress, role: &str) -> Result<EntityId> {
-    let key = encode_at(ROW_DEADLINE_INDEX_FORMAT, &FoldedSlotKey { row: row.clone(), role: role.to_owned() })?;
+    let key = encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &FoldedSlotKey { row: row.clone(), role: role.to_owned() })?;
     Ok(EntityId::Binary(key))
 }
 
 pub fn row_deadline_armed_cells(row: &RowAddress, role: &str, armed: Armed) -> Result<StructFields<Value>> {
     let id = row_deadline_slot_id(row, role)?;
-    let value = encode_at(ROW_DEADLINE_INDEX_FORMAT, &FoldedRowDeadline::Armed {
+    let value = encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &FoldedRowDeadline::Armed {
         row: row.clone(), role: role.to_owned(), armed,
     })?;
     Ok(StructFields::from([
@@ -66,7 +66,7 @@ pub fn row_deadline_armed_cells(row: &RowAddress, role: &str, armed: Armed) -> R
 
 pub fn row_deadline_cleared_cells(row: &RowAddress) -> Result<StructFields<Value>> {
     let id = row_deadline_slot_id(row, "")?;
-    let value = encode_at(ROW_DEADLINE_INDEX_FORMAT, &FoldedRowDeadline::Cleared(row.clone()))?;
+    let value = encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &FoldedRowDeadline::Cleared(row.clone()))?;
     Ok(StructFields::from([
         ("_id".to_owned(), id.as_value()),
         (ROW_DEADLINE_VALUE_COLUMN.to_owned(), Value::Binary(value)),
@@ -74,7 +74,7 @@ pub fn row_deadline_cleared_cells(row: &RowAddress) -> Result<StructFields<Value
 }
 
 pub fn decode_folded_row_deadline(bytes: &[u8]) -> Result<FoldedRowDeadline> {
-    decode_at(ROW_DEADLINE_INDEX_FORMAT, bytes)
+    decode_envelope(ROW_DEADLINE_INDEX_FORMAT, bytes)
 }
 
 /// Deterministic replacement event identity derived from an in-place restore marker `(restore_at, cap_position)`.
@@ -192,7 +192,7 @@ impl FiredRow {
 }
 
 struct DeadlinePages<'a> {
-    objects: &'a RegisterObjects,
+    objects: &'a RegisterStore,
     prefix: String,
     allocation: Uuid,
     next: AtomicU64,
@@ -270,7 +270,7 @@ pub struct RowDeadlineIndex<'a> {
 }
 
 impl<'a> RowDeadlineIndex<'a> {
-    pub fn new(objects: &'a RegisterObjects, memory: &'a Arc<MemoryBudget>, pool: &Pool, database: Db) -> Self {
+    pub fn new(objects: &'a RegisterStore, memory: &'a Arc<MemoryBudget>, pool: &Pool, database: Db) -> Self {
         let prefix = format!("due/{pool}/row-deadlines/{database}");
         Self {
             pages: DeadlinePages { objects, prefix, allocation: Uuid::new_v4(), next: AtomicU64::new(0) },
@@ -312,8 +312,8 @@ impl<'a> RowDeadlineIndex<'a> {
             let complete = rows.len() < PAGE;
             start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
             for row in rows {
-                let address: RowAddress = decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.key)?;
-                let slots: Slots = decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+                let address: RowAddress = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.key)?;
+                let slots: Slots = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
                 for (role, armed) in slots.armed() {
                     visit(RowDeadlineTimer {
                         table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
@@ -339,8 +339,8 @@ impl<'a> RowDeadlineIndex<'a> {
             let complete = rows.len() < PAGE;
             start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
             for row in rows {
-                let address: RowAddress = decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.key)?;
-                let slots: Slots = decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+                let address: RowAddress = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.key)?;
+                let slots: Slots = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
                 if !slots.is_empty() {
                     out.insert(address, slots);
                 }
@@ -357,7 +357,7 @@ impl<'a> RowDeadlineIndex<'a> {
     async fn read_slots(&self, root: &RootRef, key: &[u8]) -> Result<Slots> {
         let range = key.to_vec()..strictly_after(key.to_vec());
         let rows = cow_tree::scan(&self.pages, root, range, self.memory).await?;
-        rows.first().map_or_else(|| Ok(Slots::default()), |row| decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.value))
+        rows.first().map_or_else(|| Ok(Slots::default()), |row| decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value))
     }
 
     /// Builds both indexes for the changed rows. Readers see the new versions together when the head commits their roots.
@@ -382,9 +382,9 @@ impl<'a> RowDeadlineIndex<'a> {
             for (role, slot) in pending {
                 if previous.get(role) == Some(&slot) { continue; }
                 let fired = FiredRow { row: row.clone(), role: role.to_owned(), slot };
-                fired_edits.insert(fired.position().key(), Some(encode_at(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
+                fired_edits.insert(fired.position().key(), Some(encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
             }
-            let slots = (!next.is_empty()).then(|| encode_at(ROW_DEADLINE_INDEX_FORMAT, &next)).transpose()?;
+            let slots = (!next.is_empty()).then(|| encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &next)).transpose()?;
             slot_edits.insert(key, slots);
         }
         let slots = self.apply(roots.slots, base.as_ref(), slot_edits).await?;
@@ -407,7 +407,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let key = position.key();
         let rows = cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
         let Some(row) = rows.first() else { return Ok(None); };
-        let fired: FiredRow = decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+        let fired: FiredRow = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
         if fired.position() != position { return Err(invalid("The fired address differs from its indexed position")); }
         Ok(Some(fired))
     }
@@ -419,7 +419,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let Some(root) = self.pages.root(root).await? else { return Ok(()) };
         let range = after.map_or_else(Vec::new, |position| strictly_after(position.key()))..vec![255; 25];
         cow_tree::visit(&self.pages, &root, range, &|_| true, self.memory, |row| {
-            let fired: FiredRow = decode_at(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+            let fired: FiredRow = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
             if fired.position().key() != row.key { return Err(invalid("The fired address differs from its indexed position")); }
             visit(fired)
         }).await
@@ -440,7 +440,7 @@ impl<'a> RowDeadlineIndex<'a> {
     }
 }
 
-fn slot_key(row: &RowAddress) -> Result<Vec<u8>> { encode_at(ROW_DEADLINE_INDEX_FORMAT, row) }
+fn slot_key(row: &RowAddress) -> Result<Vec<u8>> { encode_envelope(ROW_DEADLINE_INDEX_FORMAT, row) }
 
 fn fired_position(fired: FiredPending) -> FiredPosition {
     FiredPosition { fired_at_micros: fired.fired_at_micros, event_id: fired.armed.event_id }
@@ -465,7 +465,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_cold_reader_lists_fired_slots_in_order_until_they_are_acknowledged_or_deleted() {
-        let objects = RegisterObjects::new(Arc::new(MemoryStore::default()));
+        let objects = RegisterStore::new(Arc::new(MemoryStore::default()));
         let memory = MemoryBudget::new(1 << 20);
         let pool = Pool::new("pool");
         let db = Db(Uuid::from_u128(1));
@@ -506,10 +506,10 @@ mod tests {
 
     #[test]
     fn a_deadline_index_entry_refuses_an_unknown_or_millisecond_format() {
-        let previous = encode_at(ROW_DEADLINE_INDEX_FORMAT - 1, &Slots::default()).unwrap();
-        assert_eq!(decode_at::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &previous).unwrap_err().code, "rtdb.directory/format-unsupported");
-        let encoded = encode_at(ROW_DEADLINE_INDEX_FORMAT + 1, &Slots::default()).unwrap();
-        assert_eq!(decode_at::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &encoded).unwrap_err().code, "rtdb.directory/format-unsupported");
+        let previous = encode_envelope(ROW_DEADLINE_INDEX_FORMAT - 1, &Slots::default()).unwrap();
+        assert_eq!(decode_envelope::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &previous).unwrap_err().code, "rtdb.directory/format-unsupported");
+        let encoded = encode_envelope(ROW_DEADLINE_INDEX_FORMAT + 1, &Slots::default()).unwrap();
+        assert_eq!(decode_envelope::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &encoded).unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 
     #[test]

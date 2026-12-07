@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rtdb_read_tiers::peer_cache::{NodeId, ZonePeers};
-use rtdb_store::directory::Pool;
+use rtdb_store::register::Pool;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 

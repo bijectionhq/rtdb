@@ -34,6 +34,55 @@ pub const OUTCOME_UNKNOWN: &str = "rtdb.directory/outcome-unknown";
 /// Anomaly code returned when a bounded CAS update exhausts its retry budget.
 pub const CONTENDED: &str = "rtdb.register/contended";
 
+/// Milliseconds since the Unix epoch, by the writer's or the reader's clock.
+pub type Millis = i64;
+/// Microseconds since the Unix epoch on the Store clock.
+pub type Micros = i64;
+
+macro_rules! scope_component {
+    ($(#[$meta:meta])* $name:ident) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(transparent)]
+        pub struct $name(pub String);
+
+        impl $name {
+            pub fn new(value: impl Into<String>) -> Self { Self(value.into()) }
+            pub fn as_str(&self) -> &str { &self.0 }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
+        }
+    };
+}
+
+scope_component!(
+    /// A pool: the unit of compute isolation and the scope of every [`ScopeKind::Pool`] register key.
+    Pool
+);
+scope_component!(
+    /// A cell: the scope of every [`ScopeKind::Cell`] register key.
+    Cell
+);
+scope_component!(
+    /// A storage domain: the unit of object and key isolation, and the scope of every [`ScopeKind::Domain`] key.
+    Domain
+);
+scope_component!(
+    /// A node id, as named by the node's certificate. Members are keyed by it, never by a key digest.
+    NodeId
+);
+
+/// A database id: one history, never reused, written as simple hex in register keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Db(pub uuid::Uuid);
+
+impl fmt::Display for Db {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.0.simple()) }
+}
+
 /// The `<owner>` key segment of a [`RegisterFamily`], constructible only via [`register_owner!`],
 /// which expands to the declaring crate's `CARGO_PKG_NAME`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -393,6 +442,9 @@ pub struct RegisterStore(Arc<dyn ObjectStore>);
 
 impl RegisterStore {
     pub fn new(store: Arc<dyn ObjectStore>) -> Self { Self(store) }
+
+    /// The byte store the registers live in.
+    pub fn store(&self) -> &Arc<dyn ObjectStore> { &self.0 }
 
     pub fn family<T>(&self, family: RegisterFamily) -> Register<T> {
         Register::new(self.clone(), family)

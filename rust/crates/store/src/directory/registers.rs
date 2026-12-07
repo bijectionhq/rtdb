@@ -1,12 +1,11 @@
-//! Register records shared with the writer and fold, and the common register envelope.
+//! Terminal and fork-staging register records, over the generic [`RegisterStore`].
 
-use std::fmt;
 use std::sync::Arc;
 
 use rtdb_value::error::{Anomaly, Result};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Serialize, de::DeserializeOwned};
 
-use crate::directory::RegisterObjects;
+use crate::register::{RegisterStore, Tagged, decode_envelope, encode_envelope};
 use crate::{Condition, PutOutcome, Tag};
 
 
@@ -17,103 +16,45 @@ pub mod terminal;
 pub const FORMAT: u32 = 1;
 const SEAL_REGISTER_FORMAT: u32 = 2;
 
-/// A database id: one history, never reused. The RTDB id `rtdb_log::log_address::db_ref` addresses Logkeeper by, as text in keys.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Db(pub uuid::Uuid);
-
-impl fmt::Display for Db {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.0.simple()) }
-}
-
-pub use crate::register::Tagged;
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Envelope<T> {
-    format: u32,
-    value: T,
-}
-
-#[cfg(test)]
-fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
-    encode_at(FORMAT, value)
-}
-
-pub fn encode_at<T: Serialize>(format: u32, value: &T) -> Result<Vec<u8>> {
-    serde_json::to_vec(&Envelope { format, value }).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))
-}
-
-#[cfg(test)]
-fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
-    decode_at(FORMAT, bytes)
-}
-
-pub fn decode_at<T: DeserializeOwned>(expected: u32, bytes: &[u8]) -> Result<T> {
-    #[derive(Deserialize)]
-    struct Format {
-        format: u32,
-    }
-    let format: Format = serde_json::from_slice(bytes).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
-    if format.format != expected {
-        return Err(Anomaly::incorrect("rtdb.directory/format-unsupported", format!("Register format {} is not readable here", format.format)));
-    }
-    let envelope: Envelope<T> = serde_json::from_slice(bytes).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
-    Ok(envelope.value)
-}
-
 pub fn component(what: &str, value: &str) -> Result<()> {
     if value.contains('/') {
         return Err(Anomaly::incorrect("rtdb.directory/key", format!("A {what} cannot contain '/'")));
     }
-    crate::directory::objects::check_component(value)
+    crate::register::check_component(value)
 }
 
-pub async fn read<T: DeserializeOwned>(store: &RegisterObjects, key: &str) -> Result<Option<Tagged<T>>> {
+pub async fn read<T: DeserializeOwned>(store: &RegisterStore, key: &str) -> Result<Option<Tagged<T>>> {
     read_at(store, key, FORMAT).await
 }
 
-pub async fn read_at<T: DeserializeOwned>(store: &RegisterObjects, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
+pub async fn read_at<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
     match store.get_tagged(key).await? {
         None => Ok(None),
-        Some((bytes, tag)) => Ok(Some(Tagged { value: decode_at(format, &bytes)?, tag })),
+        Some((bytes, tag)) => Ok(Some(Tagged { value: decode_envelope(format, &bytes)?, tag })),
     }
 }
 
-pub async fn cas<T: Serialize>(store: &RegisterObjects, key: &str, observed: Option<&Tag>, value: &T) -> Result<PutOutcome> {
+pub async fn cas<T: Serialize>(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<PutOutcome> {
     cas_at(store, key, observed, value, FORMAT).await
 }
 
-pub async fn cas_at<T: Serialize>(store: &RegisterObjects, key: &str, observed: Option<&Tag>, value: &T, format: u32) -> Result<PutOutcome> {
+pub async fn cas_at<T: Serialize>(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &T, format: u32) -> Result<PutOutcome> {
     let expect = observed.map_or(Condition::Absent, |tag| Condition::Matches(tag.clone()));
-    store.put_if(key, encode_at(format, value)?, expect).await
-}
-
-/// Every key under `prefix`, paging through the listing.
-pub async fn list_all(store: &RegisterObjects, prefix: &str) -> Result<Vec<String>> {
-    let mut keys = Vec::new();
-    let mut after: Option<String> = None;
-    loop {
-        let page = store.list(prefix, after.as_deref(), 1_000).await?;
-        let done = page.len() < 1_000;
-        after = page.last().cloned();
-        keys.extend(page);
-        if done { return Ok(keys); }
-    }
+    store.put_if(key, encode_envelope(format, value)?, expect).await
 }
 
 /// Shared records accessed by the cell, writer and fold.
 #[derive(Clone)]
 pub struct Registers {
-    store: RegisterObjects,
+    store: RegisterStore,
 }
 
 impl Registers {
-    pub fn new(store: Arc<dyn crate::ObjectStore>) -> Self { Self::on(RegisterObjects::new(store)) }
+    pub fn new(store: Arc<dyn crate::ObjectStore>) -> Self { Self::on(RegisterStore::new(store)) }
 
-    pub fn on(store: RegisterObjects) -> Self { Self { store } }
+    pub fn on(store: RegisterStore) -> Self { Self { store } }
 
-    pub fn objects(&self) -> &RegisterObjects { &self.store }
+    pub fn objects(&self) -> &RegisterStore { &self.store }
 
     pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {
         terminal::TerminalRegisters { store: &self.store }
@@ -124,6 +65,7 @@ impl Registers {
 mod tests {
     use super::*;
     use crate::memory::MemoryStore;
+    use crate::register::Db;
 
     pub(super) fn registers() -> Registers { Registers::new(Arc::new(MemoryStore::default())) }
 

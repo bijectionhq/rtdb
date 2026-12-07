@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 
 pub mod serve;
 
-pub use rtdb_store::directory::{Cell, Db, Pool};
+pub use rtdb_store::register::{Cell, Db, Pool};
 use crate::records::{DropOrigin, DropRecord, ForkDisposition, ForkName, ForkSource, NamedRecord, Provisioned, TenantAccess};
 use crate::lifecycle_retries::{ForkReceipt, LifecycleRetries, RetryId, RetryRecord};
 pub use crate::records::ScopeRef;

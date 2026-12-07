@@ -744,7 +744,7 @@ mod writer_scope {
     use rtdb_store::PutOutcome;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_cell::records::{Resume, ScopeRef, Suspension, SuspensionRecord};
-    use rtdb_store::directory::{Cell, Db, registers::terminal::TerminalCut};
+    use rtdb_store::{register::{Cell, Db}, directory::registers::terminal::TerminalCut};
     use rtdb_cell::registers::{Registers};
     use rtdb_testkit::placed::TestCell;
     use rtdb_value::timestamp::Timestamp;
@@ -1209,7 +1209,7 @@ mod erase {
 
     #[tokio::test]
     async fn while_suspended_a_call_naming_the_writer_epoch_is_suspended_and_an_erase_under_the_erase_authority_is_recorded() {
-        use rtdb_store::directory::Db;
+        use rtdb_store::register::Db;
         use rtdb_writer::{ScopeRef, SeatGrant, WriterAdmission};
         use rtdb_store::directory::registers::terminal::TerminalCut;
 

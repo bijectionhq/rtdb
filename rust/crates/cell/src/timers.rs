@@ -22,7 +22,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_store::directory::{Db, Millis, Pool};
+use rtdb_store::register::{Db, Millis, Pool};
 use crate::records::DropRecord;
 use crate::registers::Registers;
 use crate::due_queue::{DueKind, DueMarker, DueShard, DueWork, SegmentSubject, SubjectMember};
@@ -301,7 +301,7 @@ impl DueTimers {
     }
 
     /// The cell the runner's log is scoped to, as the directory names it: where `terminal/` registers live.
-    fn cell(&self) -> rtdb_store::directory::Cell { rtdb_store::directory::Cell::new(self.log.scope.cell.as_str()) }
+    fn cell(&self) -> rtdb_store::register::Cell { rtdb_store::register::Cell::new(self.log.scope.cell.as_str()) }
 
     /// Fires one marker from this pool and settles it when the act completes.
     /// A failed act leaves the marker eligible for retry.

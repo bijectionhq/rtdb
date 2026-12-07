@@ -2,7 +2,8 @@
 //! that names a successor, for the release of its roots.
 
 use logkeeper_contract::{EndCause, Head, Lsn, RetireUnborn, UnbornFenceReceipt};
-use crate::directory::{Cell, Db, Registers, registers::terminal::TerminalDropped};
+use crate::directory::{Registers, registers::terminal::TerminalDropped};
+use crate::register::{Cell, Db};
 use rtdb_log::lost_end::LostEnd;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -189,7 +190,7 @@ mod tests {
         let head = decided_head();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code, NOT_ENDED, "no register");
         registers.terminals().put_terminal(&cell, Db(db), None, &crate::directory::registers::terminal::ScopedTerminalRecord {
-            pool: crate::directory::Pool::new("p"), name: "orders".into(), record: TerminalRecord::Sealed(decision()), retain_until: None,
+            pool: crate::register::Pool::new("p"), name: "orders".into(), record: TerminalRecord::Sealed(decision()), retain_until: None,
         }).await.unwrap();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code, NOT_ENDED, "sealed, never dropped");
         let dropped = registers.terminals().drop_terminal(&cell, Db(db)).await.unwrap().expect("a sealed decision drops");

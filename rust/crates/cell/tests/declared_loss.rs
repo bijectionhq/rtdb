@@ -7,7 +7,7 @@ use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing};
 use rtdb_log::PoolLog;
 use rtdb_cell::records::NameRecord;
-use rtdb_store::directory::{Cell, Db, NodeId, Pool};
+use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::PutOutcome;
 use rtdb_testkit::cell::{FakeStorage, SharedLog, evidence, key, registers};
 

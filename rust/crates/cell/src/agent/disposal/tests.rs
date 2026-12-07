@@ -186,7 +186,7 @@ mod drop_record_tests {
     use logkeeper_contract::{BoxFuture, CellId, Clock, NodeId, NoRoots, PoolId, ReadResult, Refusal, Scope, Witnessed as KeeperWitnessed};
     use logkeeper_testkit::MemoryLog;
     use rtdb_log::{CellLimits, DatabaseLog, KeeperTime};
-    use rtdb_store::directory::{Db, Pool};
+    use rtdb_store::register::{Db, Pool};
     use rtdb_testkit::memory_store::MemoryStore;
 
     use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};

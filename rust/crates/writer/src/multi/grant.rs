@@ -10,7 +10,7 @@
 //!   quarantine in `Standing` and writes the create-only evidence record.
 
 use logkeeper_contract::DbRef;
-use rtdb_store::directory::{Db, registers::terminal::TerminalCut};
+use rtdb_store::{register::Db, directory::registers::terminal::TerminalCut};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result, SUSPENDED, WRITER_EPOCH_STALE};
 use serde::{Deserialize, Serialize};
 

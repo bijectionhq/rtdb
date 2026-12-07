@@ -5,7 +5,7 @@
 //! worker list.
 
 use parking_lot::RwLock;
-use rtdb_store::directory::NodeId;
+use rtdb_store::register::NodeId;
 
 use crate::records::{MemberRecord, PoolSnapshotRecord};
 pub use super::snapshot_step::{

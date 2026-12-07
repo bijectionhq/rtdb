@@ -52,17 +52,17 @@ pub fn parse_db_id(text: &str) -> Result<DatabaseId> {
 
 /// Refuses `pool` as a data pool when it is reserved: the control pool ([`CONTROL_POOL`]) or the keepers'
 /// ([`KEEPERS_POOL`]). No database lives in either.
-pub fn data_pool(pool: &str) -> Result<rtdb_store::directory::Pool> {
+pub fn data_pool(pool: &str) -> Result<rtdb_store::register::Pool> {
     if pool == CONTROL_POOL || pool == KEEPERS_POOL {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/reserved-pool",
             format!("{pool} is a reserved pool name, not a data pool")));
     }
-    Ok(rtdb_store::directory::Pool::new(pool))
+    Ok(rtdb_store::register::Pool::new(pool))
 }
 
 /// The pool this process's certificate names, which is the only pool it acts for. No database lives in the control
 /// pool or the keepers'. Database-serving processes use this check before advertising membership.
-pub fn own_pool(scope: &PoolAddress) -> Result<rtdb_store::directory::Pool> {
+pub fn own_pool(scope: &PoolAddress) -> Result<rtdb_store::register::Pool> {
     if scope.is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-certificate", "This process needs a data pool certificate, not the control pool's"));
     }
@@ -108,11 +108,11 @@ pub enum Request {
     /// An operator: one admin request to the control process (`control`).
     Admin(crate::admin::Request),
     /// The control process wakes a node's pool feed consumer after publishing the version.
-    RootsRotated { pool: rtdb_store::directory::Pool, version: u64 },
+    RootsRotated { pool: rtdb_store::register::Pool, version: u64 },
     DisposeRegisters { key: String },
     /// One adapter exchange relayed by a same-pool node with the proved key from its client TLS session.
     Adapter { proof: rtdb_crypto::ConnectionProof, client_addr: Option<std::net::SocketAddr> },
-    ReadFootprintRoot { pool: rtdb_store::directory::Pool },
+    ReadFootprintRoot { pool: rtdb_store::register::Pool },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -281,7 +281,7 @@ pub async fn serve(
         Some(Arc::new(config))
     } else { None };
     let gossip_slots = Arc::new(tokio::sync::Semaphore::new(64));
-    let pool = rtdb_store::directory::Pool::new(identity.scope().pool());
+    let pool = rtdb_store::register::Pool::new(identity.scope().pool());
     let tasks = TaskTracker::new();
     loop {
         let (tcp, _) = tokio::select! {
@@ -418,7 +418,7 @@ mod tests {
     #[test]
     fn only_same_pool_nodes_follow_a_lifecycle_redirect() {
         let own = PoolAddress::new("cell-a", "pool-b").unwrap();
-        let db = rtdb_store::directory::Db(uuid::Uuid::from_u128(7));
+        let db = rtdb_store::register::Db(uuid::Uuid::from_u128(7));
         let request = Request::Act(crate::wire::Act::DropBound { name: "orders".into(), db,
             origin: Default::default() });
         assert!(admits(&own, &certified("pool-b"), &request));
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn footprint_root_read_goes_from_any_data_pool_to_control() {
-        let request = Request::ReadFootprintRoot { pool: rtdb_store::directory::Pool::new("pool-b") };
+        let request = Request::ReadFootprintRoot { pool: rtdb_store::register::Pool::new("pool-b") };
         let control = certified(CONTROL_POOL).scope;
         let data = certified("pool-a");
         assert!(admits(&control, &data, &request));
@@ -462,7 +462,7 @@ mod tests {
     #[test]
     fn a_control_certificate_advertises_no_member() {
         assert!(own_pool(&PoolAddress::control("cell-a").unwrap()).is_err());
-        assert_eq!(own_pool(&PoolAddress::new("cell-a", "pool-a").unwrap()).unwrap(), rtdb_store::directory::Pool::new("pool-a"));
+        assert_eq!(own_pool(&PoolAddress::new("cell-a", "pool-a").unwrap()).unwrap(), rtdb_store::register::Pool::new("pool-a"));
     }
 
     #[test]
@@ -471,7 +471,7 @@ mod tests {
         for reserved in [CONTROL_POOL, KEEPERS_POOL] {
             assert_eq!(data_pool(reserved).unwrap_err().code, "rtdb.multi/reserved-pool", "{reserved}");
         }
-        assert_eq!(data_pool("keepers-a").unwrap(), rtdb_store::directory::Pool::new("keepers-a"));
+        assert_eq!(data_pool("keepers-a").unwrap(), rtdb_store::register::Pool::new("keepers-a"));
     }
 
     #[test]

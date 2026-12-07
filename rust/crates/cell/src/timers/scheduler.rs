@@ -6,7 +6,7 @@ use std::{
 };
 
 use rtdb_effects::{Monotonic, WallClock};
-use rtdb_store::{Tag, directory::Millis};
+use rtdb_store::{Tag, register::Millis};
 use rtdb_value::error::Result;
 use tokio::{
     sync::{Semaphore, broadcast},
@@ -256,7 +256,7 @@ mod tests {
     use super::*;
     use crate::due_queue::{DueKind, DueMarker};
     use crate::registers::Registers;
-    use rtdb_store::directory::{Db, Pool};
+    use rtdb_store::register::{Db, Pool};
     use rtdb_testkit::memory_store::MemoryStore;
 
     #[tokio::test]

@@ -12,17 +12,17 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
-use rtdb_store::directory::{Db, Millis, Pool, RegisterObjects, Tagged};
+use rtdb_store::register::{Db, Millis, Pool, RegisterStore, Tagged};
 use rtdb_store::register::{check_component, decode_envelope, encode_envelope};
 use rtdb_store::{Condition, PutOutcome, Tag, TaggedRead};
 
-async fn read_env<T: DeserializeOwned>(store: &RegisterObjects, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
+async fn read_env<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
     let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
     Ok(Some(Tagged { value: decode_envelope(format, &bytes)?, tag }))
 }
 
 async fn cas_env<T: Serialize>(
-    store: &RegisterObjects, key: &str, expected: Option<&Tag>, value: &T, format: u32,
+    store: &RegisterStore, key: &str, expected: Option<&Tag>, value: &T, format: u32,
 ) -> Result<PutOutcome> {
     let condition = expected.cloned().map_or(Condition::Absent, Condition::Matches);
     store.put_if(key, encode_envelope(format, value)?, condition).await
@@ -398,7 +398,7 @@ impl ShardSummary {
 }
 
 pub struct DueRegisters<'a> {
-    pub(super) store: &'a RegisterObjects,
+    pub(super) store: &'a RegisterStore,
     pub(super) maps: &'a ShardMaps,
     pub(super) notices: &'a LocalTimerNotices,
 }
@@ -909,7 +909,7 @@ mod tests {
 
     #[tokio::test]
     async fn settling_the_last_timer_deletes_its_index_and_a_stale_settle_spares_the_rearmed_timer() {
-        let store = RegisterObjects::new(Arc::new(MemoryStore::default()));
+        let store = RegisterStore::new(Arc::new(MemoryStore::default()));
         let maps = ShardMaps::default();
         let notices = LocalTimerNotices::default();
         let timers = DueRegisters { store: &store, maps: &maps, notices: &notices };
@@ -959,7 +959,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_shard_map_without_merge_fences_is_refused() {
-        let store = RegisterObjects::new(Arc::new(MemoryStore::default()));
+        let store = RegisterStore::new(Arc::new(MemoryStore::default()));
         let maps = ShardMaps::default();
         let notices = LocalTimerNotices::default();
         let timers = DueRegisters { store: &store, maps: &maps, notices: &notices };

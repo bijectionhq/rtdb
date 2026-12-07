@@ -1,4 +1,4 @@
-use rtdb_store::directory::{Db, registers::terminal::TerminalCut};
+use rtdb_store::{register::Db, directory::registers::terminal::TerminalCut};
 use rtdb_writer::{ScopeRef, WriterAdmission};
 use super::*;
 

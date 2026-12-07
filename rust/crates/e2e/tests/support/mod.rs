@@ -22,7 +22,7 @@ use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
 use rtdb_tx::ingest::NoopSourceRuntime;
-use rtdb_store::directory::{Db, Millis, Pool, RegisterObjects};
+use rtdb_store::register::{Db, Millis, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
 use rtdb_cell::due_queue::DueKind;
@@ -146,7 +146,7 @@ const ALLOCATION_LIMIT: usize = 512 << 20;
 pub struct Cell {
     keepers: MemoryKeepers,
     registers: Registers,
-    register_store: RegisterObjects,
+    register_store: rtdb_store::register::RegisterStore,
     authority: Arc<FakeAuthority>,
     /// The storage domain's objects: the S3 bucket every node of the pool opens.
     objects: Arc<MemoryStore>,
@@ -185,7 +185,7 @@ impl Cell {
             .in_cell(CellId::new(CELL).expect("a valid cell name"))
             .expect("fresh keepers take a cell");
         let objects: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let register_store = RegisterObjects::new(objects.clone());
+        let register_store = rtdb_store::register::RegisterStore::new(objects.clone());
         Self {
             keepers,
             registers: Registers::new(objects.clone()),
@@ -204,7 +204,7 @@ impl Cell {
     /// The directory the domain's key media live under.
     pub fn key_files(&self) -> &std::path::Path { &self.key_files.0 }
 
-    pub fn register_store(&self) -> &RegisterObjects { &self.register_store }
+    pub fn register_store(&self) -> &rtdb_store::register::RegisterStore { &self.register_store }
 
     /// The storage domain's object store, as S3 holds it.
     pub fn objects(&self) -> &Arc<MemoryStore> { &self.objects }
@@ -258,11 +258,11 @@ impl Cell {
         let placed = PlacedOptions { capabilities: None, flight_peer: None, exact_replicas: None, ..Default::default() };
         let effects = rtdb_host::host_effects::os_effects();
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, effects.clone())).await?;
-        let node_id = rtdb_store::directory::NodeId::new(identity.node().to_string());
+        let node_id = rtdb_store::register::NodeId::new(identity.node().to_string());
         let pool = Pool::new(options.pool.as_str());
         let workers = MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(effects.wall()));
         let (storage, keyrings) = self.domain_storage(&memory).await?;
-        let storage = writer_storage(storage, &self.registers, rtdb_store::directory::Cell::new(CELL), &pool, &node_id)
+        let storage = writer_storage(storage, &self.registers, rtdb_store::register::Cell::new(CELL), &pool, &node_id)
             .with_parent_roots(Arc::clone(&parent_roots));
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
@@ -505,7 +505,7 @@ impl PoolLogs for TierLogs {
 /// Logkeeper's head registers, `head/<pool>/<hh>/<db>`, beside the directory's own registers on the cell's registers
 /// store, as the host keeps them.
 struct HeadRegisters {
-    store: RegisterObjects,
+    store: rtdb_store::register::RegisterStore,
     cases: Arc<std::sync::Mutex<HeadCases>>,
 }
 
@@ -553,7 +553,7 @@ pub struct HeadCases {
 }
 
 fn register_error(error: Anomaly) -> RegisterError {
-    if error.code == rtdb_store::directory::OUTCOME_UNKNOWN {
+    if error.code == rtdb_store::register::OUTCOME_UNKNOWN {
         RegisterError::Ambiguous
     } else if error.category == AnomalyCategory::Busy {
         RegisterError::Busy

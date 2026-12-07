@@ -1,4 +1,4 @@
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 use crate::due_queue::DueKind;
 use rtdb_value::error::Result;
 

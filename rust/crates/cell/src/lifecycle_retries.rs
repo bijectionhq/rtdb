@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_store::directory::{Db, Millis, Pool, Tagged};
+use rtdb_store::register::{Db, Millis, Pool, Tagged};
 use crate::records::ControlFamily;
 use crate::due_queue::{DueKind, DueMarker};
 use crate::registers::Registers;

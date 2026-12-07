@@ -1,4 +1,4 @@
-use rtdb_store::directory::Db;
+use rtdb_store::register::Db;
 use crate::{Narrowing, ScopeRef, SeatGrant, WriterAdmission};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_value::error::{GONE, SUSPENDED, WRITER_EPOCH_STALE};
@@ -56,7 +56,7 @@ async fn a_call_bound_to_a_writer_epoch_is_suspended_while_suspended_and_gone_on
 fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_until_its_lease_expires() {
     use std::sync::atomic::Ordering::Relaxed;
     use std::time::Duration;
-    use rtdb_store::directory::RegisterObjects;
+    use rtdb_store::register::RegisterStore;
 
     let det = rtdb_effects::deterministic::DeterministicEffects::new(
         rtdb_effects::deterministic::Seed(0),
@@ -66,7 +66,7 @@ fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_u
     det.block_on(async move {
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let logs = cell.logs.with_storage(cell.storage.clone().with_row_deadline_store(RegisterObjects::new(cell.marks.clone())));
+        let logs = cell.logs.with_storage(cell.storage.clone().with_row_deadline_store(RegisterStore::new(cell.marks.clone())));
         let mut writer = logs.writer(DATABASE, 1).await.unwrap();
         let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
         let heads = super::seated::count_scope_heads(&mut writer);

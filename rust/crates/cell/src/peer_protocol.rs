@@ -4,7 +4,7 @@
 //! Replaces the single `peer::Request`/`peer::Answer` grab-bag and eliminates runtime answer-kind
 //! mismatches so each protocol carries its own closed request and answer types.
 
-use rtdb_store::directory::{Db, Pool};
+use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};

@@ -136,7 +136,7 @@ async fn publish_local_node(
     cancellation: &CancellationToken,
 ) -> Result<()> {
     let (running, registers) = (&started.running, &started.registers);
-    let node = rtdb_store::directory::NodeId::new(running.agent.node_id());
+    let node = rtdb_store::register::NodeId::new(running.agent.node_id());
     let peer = running.peer_address.to_string();
     let joined = async {
         loop {
@@ -219,7 +219,7 @@ const WORKER_CACHE_BYTES: u64 = 1 << 30;
 
 
 async fn ingress(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
-    let cell = rtdb_store::directory::Cell::new(arguments.required("cell")?);
+    let cell = rtdb_store::register::Cell::new(arguments.required("cell")?);
     let trust = std::fs::read(arguments.required("trust")?).map_err(io)?;
     let membership_client = rtdb_cell::membership::MembershipClient::from_pem(cell.as_str(), &trust)?;
     let registers = registers(arguments.required("registers")?, Arc::clone(effects.monotonic())).await?;
