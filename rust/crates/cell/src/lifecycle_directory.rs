@@ -21,8 +21,8 @@ use crate::wire::{Act, Acted, SuspensionRefusal};
 
 #[derive(Clone, Debug)]
 pub struct LifecycleOptions {
-    /// The pool a create places its database in. Without one, a create is refused `Unsupported{create.pool}`.
-    pub pool: Option<Pool>,
+    /// The pool a create places its database in and under which retry receipts live.
+    pub pool: Pool,
     /// Per-pool history window cap and default (Pass C §3.1, T6).
     pub history_policy: HistoryPolicy,
     /// How long a retry record answers its key.
@@ -31,9 +31,14 @@ pub struct LifecycleOptions {
     pub armed_by: String,
 }
 
-impl Default for LifecycleOptions {
-    fn default() -> Self {
-        Self { pool: None, history_policy: HistoryPolicy::default(), retry_for: RETRY_FOR, armed_by: "control".into() }
+impl LifecycleOptions {
+    pub fn for_pool(pool: Pool, armed_by: impl Into<String>) -> Self {
+        Self {
+            pool,
+            history_policy: HistoryPolicy::default(),
+            retry_for: RETRY_FOR,
+            armed_by: armed_by.into(),
+        }
     }
 }
 
@@ -54,10 +59,10 @@ impl Caller {
     }
 
     /// The pool a create places its database in.
-    fn create_pool(&self, options: &LifecycleOptions) -> Option<Pool> {
+    fn create_pool(&self, options: &LifecycleOptions) -> Pool {
         match self {
             Caller::Control => options.pool.clone(),
-            Caller::Pool(own) => Some(own.clone()),
+            Caller::Pool(own) => own.clone(),
         }
     }
 
@@ -133,8 +138,7 @@ pub struct CellLifecycle {
 
 impl CellLifecycle {
     pub fn new(registers: Registers, cell: Cell, acts: Arc<dyn Acts>, options: LifecycleOptions, wall: Arc<dyn WallClock>) -> Self {
-        let retry_pool = options.pool.clone().unwrap_or_else(|| Pool::new("control"));
-        let retries = LifecycleRetries::new(registers.clone(), retry_pool, Arc::clone(&acts), options.retry_for, options.armed_by.clone(), wall);
+        let retries = LifecycleRetries::new(registers.clone(), options.pool.clone(), Arc::clone(&acts), options.retry_for, options.armed_by.clone(), wall);
         Self { registers, cell, retries, acts, options }
     }
 
@@ -144,7 +148,7 @@ impl CellLifecycle {
         self.retries.expire(marker).await
     }
 
-    fn placement(&self, caller: &Caller) -> Option<Pool> {
+    fn placement(&self, caller: &Caller) -> Pool {
         caller.create_pool(&self.options)
     }
 

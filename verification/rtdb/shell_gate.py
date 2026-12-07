@@ -904,6 +904,26 @@ class ShellTests(unittest.TestCase):
              "&& existing.value.outcome.is_none()", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        forbid_check = next(
+            check for check in json.loads((RULES / "lifecycle-receipts.json").read_text())["checks"]
+            if "lifecycle admission never synthesizes a hardcoded control pool or armed_by" in check.get("forbid", {})
+        )
+        relative, = forbid_check["paths"]
+        source = (ROOT / relative).read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / relative
+            target.parent.mkdir(parents=True)
+            trial = root / "lifecycle-receipts.json"
+            trial.write_text(json.dumps({"checks": [{"paths": [relative], "forbid": forbid_check["forbid"]}]}))
+            target.write_text(source)
+            self.assertEqual(check_shell(root, trial), [])
+            for injected in ('Pool::new("control")', 'armed_by: "control"'):
+                with self.subTest(injected=injected):
+                    target.write_text(source + f"\n// {injected}\n")
+                    failures = check_shell(root, trial)
+                    self.assertEqual(len(failures), 1, failures)
+                    self.assertIn("forbidden lifecycle admission never synthesizes a hardcoded control pool or armed_by", failures[0])
 
     def test_a_restore_chain_page_is_linked_from_its_start_to_an_authenticated_end(self):
         shell = "restore-chain"

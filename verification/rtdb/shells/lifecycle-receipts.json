@@ -23,6 +23,14 @@
         "an outcome is recorded only on an unfinished receipt of the same request": "if\\s*existing\\.request_fingerprint\\s*!=\\s*fingerprint\\s*\\|\\|\\s*existing\\.outcome\\.is_some\\(\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}",
         "the cleanup deletes only an unfinished receipt of the same request": "pub\\s+async\\s+fn\\s+delete_unfinished_receipt\\([\\s\\S]*?if\\s+let\\s+Some\\(existing\\)\\s*=\\s*reg\\.read\\(&reg_key\\)\\.await\\?\\s*&&\\s*existing\\.value\\.request_fingerprint\\s*==\\s*fingerprint\\s*&&\\s*existing\\.value\\.outcome\\.is_none\\(\\)\\s*\\{\\s*reg\\.delete\\(&reg_key\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle_directory.rs"
+      ],
+      "forbid": {
+        "lifecycle admission never synthesizes a hardcoded control pool or armed_by": "Pool::new\\(\"control\"\\)|armed_by:\\s*\"control\""
+      }
     }
   ]
 }

@@ -421,7 +421,7 @@ impl CellLifecycle {
         &self, caller: &Caller, id: &RetryId, name: &str, birth: &Birth<'_>, source: Option<SourceDeclaration>,
         window_micros: Option<u64>, planned: Option<Planned>, fingerprint: &str,
     ) -> ServingResult<Outcome> {
-        let pool = self.placement(caller).ok_or_else(|| LifecycleRefusal::Unsupported("create.pool".into()))?;
+        let pool = self.placement(caller);
         crate::DatabaseName::parse(name)?;
         let window_secs = window_secs(window_micros)?;
         if let Some(secs) = window_secs { check_window(self.options.history_policy, Duration::from_secs(secs))?; }
@@ -856,7 +856,7 @@ mod tests {
 
     fn lifecycle(registers: Registers) -> CellLifecycle {
         CellLifecycle::new(registers, Cell::new("c"), Arc::new(NoActs),
-            LifecycleOptions::default(), rtdb_testkit::wall())
+            LifecycleOptions::for_pool(Pool::new("p"), "node-1"), rtdb_testkit::wall())
     }
 
     #[tokio::test]

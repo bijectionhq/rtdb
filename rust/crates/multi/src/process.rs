@@ -336,8 +336,10 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let cell_lifecycle = Arc::new(CellLifecycle::new(
         settings.registers.clone(), rtdb_store::directory::Cell::new(settings.identity.scope().cell.to_string()),
         lifecycle_acts.clone(),
-        LifecycleOptions { pool: Some(pool.clone()), history_policy: settings.history_policy,
-            armed_by: settings.identity.node().to_string(), ..LifecycleOptions::default() },
+        LifecycleOptions {
+            history_policy: settings.history_policy,
+            ..LifecycleOptions::for_pool(pool.clone(), settings.identity.node().to_string())
+        },
         Arc::clone(effects.wall()),
     ));
     let lifecycle = Arc::new(PoolLifecycle::new(Arc::clone(&cell_lifecycle), pool.clone()));

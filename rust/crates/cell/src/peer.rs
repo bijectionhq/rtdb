@@ -228,6 +228,24 @@ impl Dialer {
             .map_err(|_| unreachable(addr))??;
         Ok((answer, stream, peer))
     }
+
+    /// Sends one typed admin request and returns its typed [`crate::admin::Reply`].
+    pub async fn request_admin(&self, addr: &str, request: crate::admin::Request) -> Result<crate::admin::Reply> {
+        match self.request(addr, &Request::Admin(request)).await?.0 {
+            Answer::Admin(reply) => Ok(reply),
+            Answer::Refused(refusal) => Err(refusal),
+            other => Err(Anomaly::fault("rtdb.peer/protocol-mismatch", format!("Unexpected answer to admin request: {other:?}"))),
+        }
+    }
+
+    /// Sends one typed node-control request (`Move` or `Drain`) expecting `Answer::Done`.
+    pub async fn request_node_control(&self, addr: &str, request: Request) -> Result<()> {
+        match self.request(addr, &request).await?.0 {
+            Answer::Done => Ok(()),
+            Answer::Refused(refusal) => Err(refusal),
+            other => Err(Anomaly::fault("rtdb.peer/protocol-mismatch", format!("Unexpected answer to node-control request: {other:?}"))),
+        }
+    }
 }
 
 /// What a process does with one verified request.

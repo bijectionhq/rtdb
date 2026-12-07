@@ -116,7 +116,7 @@ impl Acts for Scripted {
     }
 }
 
-fn options() -> LifecycleOptions { LifecycleOptions { pool: Some(pool("p")), ..Default::default() } }
+fn options() -> LifecycleOptions { LifecycleOptions::for_pool(pool("p"), "test-node") }
 
 fn local(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>) {
     let (api, local, _) = local_with_storage(registers);

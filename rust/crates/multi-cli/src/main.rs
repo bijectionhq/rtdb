@@ -15,7 +15,7 @@ use std::time::Duration;
 use rtdb_cell::agent::AgentOptions;
 use rtdb_host::command::{Arguments, HELP, StartedNode, configuration, execution_memory, identity, io, local_process_arguments, peer_cache_port, registers, seconds, start_node, usage};
 use rtdb_edge::ingress::IngressOptions;
-use rtdb_cell::peer::{Answer, Dialer, Request, parse_db_id};
+use rtdb_cell::peer::{Dialer, Request, parse_db_id};
 use rtdb_host::process::{self, IngressSettings};
 use rtdb_host::worker::{WorkerSettings, run_worker};
 use rtdb_cell::zone_peers;
@@ -90,14 +90,20 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         "admin" => {
             let request = serde_json::from_str(arguments.required("request")?)
                 .map_err(|error| usage(format!("--request is not an admin request: {error}")))?;
-            operator(&arguments, &effects, "control", Request::Admin(request)).await
+            let reply = operator_dialer(&arguments, &effects).await?
+                .request_admin(arguments.required("control")?, request).await?;
+            print(&reply)
         }
         "move" => {
             let to = arguments.optional("to").map(str::to_owned);
             let db_id = parse_db_id(arguments.required("db-id")?)?;
-            operator(&arguments, &effects, "node", Request::Move { db_id, to }).await
+            operator_dialer(&arguments, &effects).await?
+                .request_node_control(arguments.required("node")?, Request::Move { db_id, to }).await
         }
-        "drain" => operator(&arguments, &effects, "node", Request::Drain).await,
+        "drain" => {
+            operator_dialer(&arguments, &effects).await?
+                .request_node_control(arguments.required("node")?, Request::Drain).await
+        }
         "source-credential" => source_credential(&arguments, effects.wall().as_ref()).await,
         "due-signing-key" => rtdb_host::command::due_signing_key(&arguments, &effects).await,
         _ => Err(usage(format!("Unknown command {command}"))),
@@ -233,20 +239,10 @@ async fn ingress(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Resu
     process::run_ingress(IngressSettings { cell, registers, membership_client, listeners, options, wall: Arc::clone(effects.wall()) }, cancel_on_signal()).await
 }
 
-/// `admin`, `move` and `drain`: one request to the process at `--<to>`, answered once.
-async fn operator(arguments: &Arguments, effects: &rtdb_effects::Effects, to: &str, request: Request) -> Result<()> {
+/// Builds an authenticated peer dialer for one operator command (`admin`, `move`, or `drain`).
+async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<Dialer> {
     let (identity, _standing, _renewal) = identity(arguments, effects).await?;
-    let dialer = Dialer::new(identity, rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))?;
-    match dialer.request(arguments.required(to)?, &request).await?.0 {
-        Answer::Done => Ok(()),
-        Answer::Admin(reply) => print(&reply),
-        Answer::Acted(acted) => print(&acted),
-        Answer::Refused(refusal) => Err(refusal),
-        Answer::Verdict(verdict) => Err(Anomaly::fault("rtdb.multi/operator", format!("Unexpected answer {verdict:?}"))),
-        Answer::AdapterReady | Answer::FootprintRoot(_) => {
-            Err(Anomaly::fault("rtdb.multi/operator", "Unexpected peer relay reply"))
-        }
-    }
+    Dialer::new(identity, rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))
 }
 
 fn print(answer: &impl serde::Serialize) -> Result<()> {
