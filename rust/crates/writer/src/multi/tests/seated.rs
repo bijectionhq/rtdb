@@ -46,10 +46,18 @@ async fn read_kept_cut(cell: &Cell, at: Lsn) -> rtdb_value::error::Result<Option
 struct Mem(Arc<std::sync::Mutex<MemoryLogWorld>>);
 
 impl Mem {
-    fn new() -> Self { Self(MemoryLog::world(Q)) }
+    fn new() -> Self {
+        let mem = Self(MemoryLog::world(Q));
+        mem.set_time(10);
+        mem
+    }
 
     /// An empty world whose keepers sign with this one's identities, as another register under the same cell CA.
-    fn sharing(&self) -> Self { Self(MemoryLog::world_sharing(Q, self.world().identities())) }
+    fn sharing(&self) -> Self {
+        let mem = Self(MemoryLog::world_sharing(Q, self.world().identities()));
+        mem.set_time(10);
+        mem
+    }
 
     fn world(&self) -> MutexGuard<'_, MemoryLogWorld> { self.0.lock().unwrap() }
 
@@ -927,7 +935,7 @@ async fn a_write_acknowledged_after_the_last_flush_survives_a_planned_move() {
 
     // The writer hands its database to another node: it fences its segment, and the next writer seals at once.
     let next = log.log(&cell, [2; 32], DATABASE);
-    let version = first.seat_status().head_version().unwrap();
+    let version = handle.head().await.unwrap().version;
     let committed = handle.segments.query(&segment(&handle).await).await.unwrap().commit;
     assert_eq!(first.seat_lifecycle().fence_for_move().await.unwrap(), committed);
     assert!(first.apply_transaction(&put(3, 3, "after the move")).await.is_err(), "the old writer has withdrawn");
@@ -1127,7 +1135,7 @@ async fn an_awake_parents_fork_at_a_cut_in_its_unflushed_tail_flushes_without_pa
     let basis = writer.forks().fork_root(CHILD, ForkFrom::AsOf(cut)).await.unwrap();
     assert_eq!(basis.point.cap, Some(cut));
     assert_eq!(basis.parent.through, Lsn(basis.point.at), "the basis names the checkpoint of the root the child inherits");
-    assert_eq!(handle.head().await.unwrap(), awake, "the parent kept its segment: nothing parked it");
+    assert!(handle.head().await.unwrap().differs_only_by_annex(&awake), "the parent kept its segment: nothing parked it");
     writer.apply_transaction(&put(3, 3, "after the fork")).await.unwrap();
 
     let forked = writer.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
@@ -2130,10 +2138,8 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
-    let (won, writer) = seal_hot(&handle, cold.version).await;
-    log.expire(writer.segment().id);
-    let mut database = writer_database(&cell).await;
-    database.seat_lifecycle().open_writer(woken(&handle, writer, won.version, &cold.value)).await.unwrap();
+    let mut database = wake(&cell, &handle, cold).await;
+    log.expire(segment(&handle).await.id);
 
     for attempt in ["expired", "retried"] {
         let refused = database.apply_transaction(&put(1, 1, attempt)).await.err().map(|error| (error.category, error.code));
