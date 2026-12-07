@@ -7,7 +7,10 @@ use rtdb_columnar::ArrowCell;
 use {rtdb_value::{logical::{ListKind, TimeUnit}, error::Result}, rtdb_budget::memory::MemoryBudget};
 
 use super::{MAX_DEPTH, STANDARD, TransitValue as T, invalid, stringable, value_to_transit};
-use crate::temporal_text::{TimestampText, date_text, interval_text, nanos, time_text, timestamp_text};
+use rtdb_value::temporal_text::{
+    TextDialect, date as date_text, format_iso_duration, interval as interval_text, nanos,
+    time_text, timestamp_with_dialect as timestamp_text,
+};
 
 /// Writes one Arrow cell in the Transit JSON representation used by PostgreSQL.
 pub fn write_arrow_json(output: &mut impl Write, cell: ArrowCell<'_>) -> Result<()> {
@@ -451,7 +454,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
                     if value == absent { bytes(output, b"null")?; }
                     else {
                         tagged(output, "time/zoned-date-time", false, depth + 2, |output| {
-                            json(output, &timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TimestampText::Iso)?)
+                            json(output, &timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::Iso8601)?)
                         })?;
                     }
                 }
@@ -479,11 +482,11 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
         (DataType::Timestamp(unit, timezone), None) => {
             let (value, unit) = temporal!(unit, TimestampSecondType, TimestampMillisecondType, TimestampMicrosecondType, TimestampNanosecondType);
             let tag = if timezone.is_some() { "time/zoned-date-time" } else { "time/date-time" };
-            (tag, timestamp_text(value, unit, timezone.as_deref(), TimestampText::Iso)?)
+            (tag, timestamp_text(value, unit, timezone.as_deref(), TextDialect::Iso8601)?)
         }
         (DataType::Duration(unit), None) => {
             let (value, unit) = temporal!(unit, DurationSecondType, DurationMillisecondType, DurationMicrosecondType, DurationNanosecondType);
-            ("time/duration", rtdb_java_date::format_iso_duration(nanos(value, unit)))
+            ("time/duration", format_iso_duration(nanos(value, unit)))
         }
         (DataType::Interval(arrow_schema::IntervalUnit::YearMonth), None) => ("xtdb/interval", interval_text(value!(IntervalYearMonthType), 0, 0)),
         (DataType::Interval(arrow_schema::IntervalUnit::DayTime), None) => {

@@ -572,7 +572,7 @@ async fn session_parameter_text(expression: &Expr, context: &EvalContext<'_>, al
     use std::ops::ControlFlow;
 
     let value = if let Expr::DurationLiteral(value) = expression {
-        allocation.reserve(rtdb_java_date::DurationLiteral::MAX_TEXT_LEN)?;
+        allocation.reserve(rtdb_value::temporal_text::DurationLiteral::MAX_TEXT_LEN)?;
         Value::Utf8(value.to_iso_string())
     } else {
         if let Expr::Parameter { index, .. } = expression

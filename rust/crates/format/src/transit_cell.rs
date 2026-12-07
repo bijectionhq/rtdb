@@ -2,8 +2,10 @@ use rtdb_value::ordered::StructFields;
 use num_bigint::BigInt;
 use rtdb_value::transit_value::{MAX_DEPTH, TransitValue as T};
 use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, value::Value};
-use rtdb_java_date::format_iso_duration;
-use crate::temporal_text::{TimestampText, date_text, interval_parts, interval_text, nanos, time_text, timestamp_text};
+use rtdb_value::temporal_text::{
+    TextDialect, date as date_text, format_iso_duration, interval as interval_text, interval_parts,
+    nanos, time_text, timestamp_with_dialect as timestamp_text,
+};
 
 /// Converts a logical cell into the typed Transit representation.
 /// The caller accounts for the output and temporary allocations.
@@ -46,7 +48,7 @@ fn cell(value: &Value, depth: usize) -> Result<T> {
         Value::Time { value, unit, .. } => tagged_text("time/time", time_text(nanos(*value, *unit), false)?),
         Value::Timestamp { value, unit, timezone } => tagged_text(
             if timezone.is_some() { "time/zoned-date-time" } else { "time/date-time" },
-            timestamp_text(*value, *unit, timezone.as_deref(), TimestampText::Iso)?,
+            timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601)?,
         ),
         Value::Duration { value, unit } => tagged_text("time/duration", format_iso_duration(nanos(*value, *unit))),
         value @ (Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. }) => {
@@ -60,7 +62,7 @@ fn cell(value: &Value, depth: usize) -> Result<T> {
         Value::TimestampTzRange { lower, upper } => {
             let bound = |value, absent| -> Result<T> {
                 if value == absent { return Ok(T::Null); }
-                Ok(tagged_text("time/zoned-date-time", timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TimestampText::Iso)?))
+                Ok(tagged_text("time/zoned-date-time", timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::Iso8601)?))
             };
             tagged("xtdb/tstz-range", T::Array(vec![bound(*lower, i64::MIN)?, bound(*upper, i64::MAX)?]))
         }

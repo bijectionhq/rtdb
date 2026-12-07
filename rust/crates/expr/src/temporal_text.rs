@@ -9,7 +9,7 @@ fn invalid_duration(text: &str) -> Anomaly {
 fn regex(pattern: &str) -> Result<Regex> { Regex::new(pattern).map_err(|error| Anomaly::fault("rtdb.expr/temporal-pattern", error.to_string())) }
 
 pub(crate) fn iso_duration(text: &str) -> Result<i128> {
-    rtdb_java_date::DurationLiteral::parse(text).map(rtdb_java_date::DurationLiteral::nanoseconds).map_err(|_| invalid_duration(text))
+    rtdb_value::temporal_text::DurationLiteral::parse(text).map(rtdb_value::temporal_text::DurationLiteral::nanoseconds).map_err(|_| invalid_duration(text))
 }
 
 pub(crate) fn duration(text: &str) -> Result<i64> {

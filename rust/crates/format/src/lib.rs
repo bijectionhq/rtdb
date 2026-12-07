@@ -27,7 +27,6 @@ pub mod run_index;
 mod statistics;
 pub use statistics::columns_for_event_page;
 mod publication;
-pub mod temporal_text;
 pub mod term_directory;
 pub mod transit;
 pub mod transaction_result;

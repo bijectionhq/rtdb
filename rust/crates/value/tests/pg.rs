@@ -2,11 +2,19 @@ use rtdb_value::ordered::StructFields;
 use rtdb_value::{logical::{LogicalType as L, RunEndWidth, ScalarType as S}, pg::PgType as P};
 
 #[test]
-fn information_schema_namespace_oids_match_pinned_test_pg_namespace() {
-    for (name, oid) in [("xtdb", 1376455703), ("information_schema", 1980112537), ("pg_catalog", 2125819141), ("public", 1106696632), ("xt", 683075021)] {
+fn information_schema_namespace_oids_are_deterministic_and_distinct() {
+    let names = ["information_schema", "pg_catalog", "public", "rtdb"];
+    let mut seen = std::collections::BTreeSet::new();
+    for name in names {
+        let oid = rtdb_value::pg::pg_name_oid(name);
+        assert!(oid >= 0, "{name}: {oid}");
         assert_eq!(rtdb_value::pg::pg_name_oid(name), oid);
+        assert!(seen.insert(oid), "collision for {name}");
     }
     assert_eq!(rtdb_value::pg::pg_table_oid(Some(42), &rtdb_value::id::TableRef::new("public", "docs")), 42);
+    let virtual_oid = rtdb_value::pg::pg_table_oid(None, &rtdb_value::id::TableRef::new("pg_catalog", "pg_class"));
+    assert!(virtual_oid >= 0);
+    assert_eq!(rtdb_value::pg::pg_table_oid(None, &rtdb_value::id::TableRef::new("pg_catalog", "pg_class")), virtual_oid);
 }
 
 #[test]

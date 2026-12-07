@@ -15,7 +15,7 @@ use arrow_schema::{
 };
 
 use super::{
-    ArrowCell, Format, PgType, SessionEnvironment, TimestampText, Write, date_binary, date_text,
+    ArrowCell, Format, PgType, SessionEnvironment, TextDialect, Write, date_binary, date_text,
     duration_text, interval_text, nanos, time_binary, time_text, timestamp_text, unsupported,
     write_bytes, write_range, write_timestamp,
 };
@@ -98,7 +98,7 @@ impl<'a> Temporal<'a> {
                 } else {
                     "xt:timestamp"
                 },
-                timestamp_text(value, unit, zone, TimestampText::Iso)?,
+                timestamp_text(value, unit, zone, TextDialect::Iso8601)?,
             ),
             Self::Duration(value) => ("xt:duration", duration_text(value)),
             Self::Interval(months, days, nanos) => {

@@ -1307,7 +1307,7 @@ mod tests {
         let timestamp = |timezone: &str| ScalarType::Timestamp { unit, timezone: Some(timezone.into()) };
         let schema = Schema::new(vec![field(0, timestamp(timezone))]).unwrap();
         let at = 1_730_611_800_000_000_i64;
-        let day = Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("P1DT0.0000019S").unwrap());
+        let day = Expr::DurationLiteral(rtdb_value::temporal_text::DurationLiteral::parse("P1DT0.0000019S").unwrap());
         let quarter_second = Expr::Literal(Value::Duration { value: 250, unit: rtdb_value::logical::TimeUnit::Millisecond });
         let now = Expr::Call { name: "now".into(), args: vec![], return_type: LogicalType::Scalar(timestamp("UTC")) };
         let now = rtdb_plan::bind_clock_timezone(now, Some(timezone)).unwrap();
@@ -1336,7 +1336,7 @@ mod tests {
         use rtdb_value::logical::TimeUnit;
 
         let memory = MemoryBudget::new(1 << 20);
-        let duration = Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("PT0.0000019S").unwrap());
+        let duration = Expr::DurationLiteral(rtdb_value::temporal_text::DurationLiteral::parse("PT0.0000019S").unwrap());
         for (unit, timezone) in [(TimeUnit::Second, None), (TimeUnit::Millisecond, Some("America/New_York".to_owned()))] {
             let source = field(0, ScalarType::Timestamp { unit, timezone: timezone.clone() });
             let schema = Schema::new(vec![source.clone()]).unwrap();

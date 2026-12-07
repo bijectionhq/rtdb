@@ -2,9 +2,11 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::temporal_text::{TimestampText, date_text, interval_text, nanos};
+use rtdb_value::temporal_text::{
+    TextDialect, date as date_text, format_iso_duration as duration_text, interval as interval_text,
+    nanos,
+};
 use rtdb_value::transit_value::TransitValue;
-use rtdb_java_date::format_iso_duration as duration_text;
 use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, pg::PgType, logical::TimeUnit, value::Value};
 use crate::{EncodedValue, binary::{PG_EPOCH_DAYS, PG_EPOCH_MICROS}, invalid, size_error};
 
@@ -112,7 +114,7 @@ fn write_timestamp(format: Format, value: i64, unit: TimeUnit, timezone: Option<
         let value = i64::try_from(micros).map_err(invalid)?.wrapping_sub(PG_EPOCH_MICROS);
         write_bytes(output, &value.to_be_bytes())
     } else {
-        let format = if environment.parameter("datestyle") == Some("iso8601") { TimestampText::Iso } else { TimestampText::Pg };
+        let format = if environment.parameter("datestyle") == Some("iso8601") { TextDialect::Iso8601 } else { TextDialect::Postgres };
         write_bytes(output, timestamp_text(value, unit, timezone.filter(|_| zoned), format)?.as_bytes())
     }
 }
@@ -160,7 +162,7 @@ fn write_range(lower: i64, upper: i64, output: &mut impl Write) -> Result<()> {
         if value == absent {
             Ok(String::new())
         } else {
-            timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TimestampText::Pg)
+            timestamp_text(value, TimeUnit::Microsecond, Some("UTC"), TextDialect::Postgres)
         }
     };
     let lower = bound(lower, i64::MIN)?;
@@ -330,7 +332,7 @@ fn write_quoted_array_text(output: &mut impl Write, text: &str) -> Result<()> {
 }
 
 fn interval_parts(value: &Value) -> Result<(i32, i32, i64)> {
-    rtdb_format::temporal_text::interval_parts(value).ok_or_else(|| incompatible(PgType::Interval, value))
+    rtdb_value::temporal_text::interval_parts(value).ok_or_else(|| incompatible(PgType::Interval, value))
 }
 fn decimal_text(value: &rtdb_value::decimal_text::DecimalValue) -> String { rtdb_value::decimal_text::decimal_text(value) }
 fn float_text(value: f64, single: Option<f32>) -> String {
@@ -368,7 +370,7 @@ fn scalar_text(value: &Value) -> Result<(&'static str, String)> {
         Value::Keyword(value) => ("xt:keyword", value.as_str().into()), Value::Uuid(value) => ("xt:uuid", uuid::Uuid::from_bytes(*value).to_string()),
         Value::DateDay(days) => ("xt:date", date_text(i64::from(*days))?), Value::DateMilli(value) => ("xt:date", date_text(value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => ("xt:time", time_text(nanos(*value, *unit), false)?),
-        Value::Timestamp { value, unit, timezone } => (if timezone.is_some() { "xt:timestamptz" } else { "xt:timestamp" }, timestamp_text(*value, *unit, timezone.as_deref(), TimestampText::Iso)?),
+        Value::Timestamp { value, unit, timezone } => (if timezone.is_some() { "xt:timestamptz" } else { "xt:timestamp" }, timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601)?),
         Value::Duration { value, unit } => ("xt:duration", duration_text(nanos(*value, *unit))),
         value @ (Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. }) => { let (months, days, nanos) = interval_parts(value)?; ("xt:interval", interval_text(months, days, nanos)) },
         _ => return Err(Anomaly::incorrect("xtdb/json-encode-error", "Value has no pinned JSON representation")),
@@ -410,11 +412,11 @@ fn contains_struct(value: &Value) -> bool {
 }
 
 fn time_text(value: i128, force_seconds: bool) -> Result<String> {
-    rtdb_format::temporal_text::time_text(value, force_seconds).map_err(translate_output_error)
+    rtdb_value::temporal_text::time_text(value, force_seconds).map_err(translate_output_error)
 }
 
-fn timestamp_text(value: i64, unit: TimeUnit, timezone: Option<&str>, format: TimestampText) -> Result<String> {
-    rtdb_format::temporal_text::timestamp_text(value, unit, timezone, format).map_err(translate_output_error)
+fn timestamp_text(value: i64, unit: TimeUnit, timezone: Option<&str>, dialect: TextDialect) -> Result<String> {
+    rtdb_value::temporal_text::timestamp_with_dialect(value, unit, timezone, dialect).map_err(translate_output_error)
 }
 
 fn translate_output_error(error: Anomaly) -> Anomaly {

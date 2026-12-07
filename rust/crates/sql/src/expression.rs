@@ -178,7 +178,7 @@ impl ExpressionBinder<'_, '_> {
                                 Expr::Literal(Value::Uri(text.clone()))
                             }
                             CustomStringLiteral::Keyword => Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::from_name(text.strip_prefix(':').unwrap_or(text)))),
-                            CustomStringLiteral::Duration => Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse(text)
+                            CustomStringLiteral::Duration => Expr::DurationLiteral(rtdb_value::temporal_text::DurationLiteral::parse(text)
                                 .map_err(|message| error(format!("Cannot parse duration: {text} - failed with message {message}")))?),
                         }
                     }

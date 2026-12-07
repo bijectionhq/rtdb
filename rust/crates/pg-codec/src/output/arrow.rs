@@ -9,7 +9,7 @@ use rtdb_value::logical::{ListKind, LogicalType};
 
 use super::{
     Anomaly, ArrayElement, EncodedValue, Format, MemoryBudget, MemoryReservation, PgType, Result,
-    SessionEnvironment, TimestampText, Value, Write, array_element_type, array_payload, date_binary,
+    SessionEnvironment, TextDialect, Value, Write, array_element_type, array_payload, date_binary,
     date_text, duration_text, encode, encode_value, float_text, interval_text, invalid, nanos,
     size_error, time_binary, time_text, timestamp_text, translate_output_error, unsupported,
     write_array_payload, write_bytes, write_error, write_integer, write_json, write_json_error, write_range,

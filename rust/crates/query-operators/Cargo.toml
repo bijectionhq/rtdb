@@ -31,7 +31,6 @@ rtdb-query-functions.workspace = true
 stacker.workspace = true
 
 [dev-dependencies]
-rtdb-java-date.workspace = true
 rtdb-testkit.workspace = true
 rtdb-session.workspace = true
 tokio.workspace = true

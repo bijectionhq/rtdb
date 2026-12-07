@@ -4,9 +4,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanPath, Schema, TableSource, UnaryOp,
     RegexFormView, RegexFormKind as F, RegexFormIter, RegexFormPairIter,
     RegexLiteralView, RegexLiteralKind as LiteralKind, RegexLiteralIter, RegexLiteralPairIter, RegexFieldIter};
-use {rtdb_budget::allocation::AllocationScope, rtdb_value::{id::Keyword, logical::{LogicalType, ScalarType}, error::Result, value::Value}};
-use rtdb_value::clojure_hash::{clojure_string_hasheq, clojure_symbol_hasheq};
-use rtdb_java_date::{CheckedIndex, ClojureKeyIndex, KeySemantics};
+use {rtdb_value::{id::Keyword, logical::{LogicalType, ScalarType}, error::Result, value::Value}};
 
 use serde::{Deserialize, Serialize};
 use rtdb_value::logical::TimeUnit;
@@ -434,30 +432,14 @@ fn join_conditions<'work>(
     joined(work, "[", &conditions, " ", "]")
 }
 
-enum ColumnName { Symbol, String }
-
-impl KeySemantics<&str> for ColumnName {
-    fn is_null(&self, _: &&str) -> bool { false }
-    fn hash(&mut self, name: &&str) -> Result<i32> {
-        Ok(match self { Self::Symbol => clojure_symbol_hasheq(None, name), Self::String => clojure_string_hasheq(name) })
-    }
-    fn equivalent(&mut self, left: &&str, right: &&str) -> Result<bool> { Ok(left == right) }
-}
-
 fn scan_names<'work>(fields: &[Field], work: &'work ExplainWork) -> Result<WorkValue<'work>> {
-    let scope = AllocationScope::new(&work.memory)?;
-    scope.reserve(fields.len().checked_mul(128).ok_or_else(size_error)?)?;
     let mut seen = BTreeSet::new();
-    let symbols = fields.iter().map(|field| field.name.as_str()).filter(|name| seen.insert(*name)).collect();
-    let CheckedIndex::Unique(symbols) = ClojureKeyIndex::checked_set(symbols, &mut ColumnName::Symbol, Some(&scope))? else {
-        return Err(invalid("explain-columns", "Scan column names must be unique"));
-    };
-    let names = symbols.entries().map(|(_, name)| *name).collect();
-    let CheckedIndex::Unique(names) = ClojureKeyIndex::checked_set(names, &mut ColumnName::String, Some(&scope))? else {
-        return Err(invalid("explain-columns", "Scan column names must be unique"));
-    };
     let mut result = ScratchVec::new(work);
-    for (_, name) in names.entries() { result.push(work.copy_text(name)?)?; }
+    for field in fields {
+        if seen.insert(field.name.as_str()) {
+            result.push(work.copy_text(field.name.as_str())?)?;
+        }
+    }
     strings(work, result)
 }
 
@@ -697,7 +679,7 @@ fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) 
     match expr {
         Expr::Literal(value) => literal(RegexLiteralView::new(value), work),
         Expr::DurationLiteral(value) => {
-            work.admit(rtdb_java_date::DurationLiteral::MAX_TEXT_LEN)?;
+            work.admit(rtdb_value::temporal_text::DurationLiteral::MAX_TEXT_LEN)?;
             work.pieces(&[RenderPiece::Text("#time/duration "), RenderPiece::JsonText(&value.to_iso_string())])
         }
         Expr::Column { id, .. } | Expr::Correlated { id, .. } => column(*id, columns, work),
@@ -967,7 +949,7 @@ fn render_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
 }
 
 fn temporal_literal_text(value: &Value) -> Result<String> {
-    use rtdb_java_date::temporal_text::{date, duration, interval, nanos, time, timestamp, timestamp_range};
+    use rtdb_value::temporal_text::{date, duration, interval, nanos, time, timestamp, timestamp_range};
 
     match value {
         Value::Date(value) => Ok(value.date().to_string()),

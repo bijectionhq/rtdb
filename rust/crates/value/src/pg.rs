@@ -1,5 +1,4 @@
-use crate::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, id::TableRef};
-use crate::clojure_hash::{clojure_string_hasheq, clojure_symbol_hasheq};
+use crate::{error::{Anomaly, Result}, hash::ValueHash, id::TableRef, logical::{ListKind, LogicalType, ScalarType, TimeUnit}};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -29,14 +28,14 @@ pub struct PgTypeDescriptor {
     pub output: Option<&'static str>,
 }
 
-/// Catalog OIDs for names use Clojure's string hasheq followed by Java's wrapping absolute value.
+/// Catalog OIDs for names derive deterministically from `ValueHash`.
 pub fn pg_name_oid(name: &str) -> i32 {
-    clojure_string_hasheq(name).wrapping_abs()
+    ValueHash::catalog_oid(&[name])
 }
 
-/// Persisted table OIDs take precedence; virtual tables use the Clojure symbol hash.
+/// Persisted table OIDs take precedence; virtual tables derive from `ValueHash`.
 pub fn pg_table_oid(allocated: Option<i32>, table: &TableRef) -> i32 {
-    allocated.unwrap_or_else(|| clojure_symbol_hasheq(Some(&table.schema), &table.table).wrapping_abs())
+    allocated.unwrap_or_else(|| ValueHash::catalog_oid(&[&table.schema, &table.table]))
 }
 
 impl PgType {

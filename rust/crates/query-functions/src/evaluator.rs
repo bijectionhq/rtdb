@@ -4061,7 +4061,7 @@ mod tests {
         let session = Session { timezone: "UTC", current_time: Instant::default() };
         for offset in [
             single_field_interval("1", "HOUR"), single_field_interval("1", "DAY"), Expr::Literal(Value::IntervalYearMonth(1)),
-            Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("PT1S").unwrap()),
+            Expr::DurationLiteral(rtdb_value::temporal_text::DurationLiteral::parse("PT1S").unwrap()),
         ] {
             let shifted = Expr::binary(BinaryOp::Add, zoned.expression(), offset);
             session_error(&Expr::binary(BinaryOp::Gt, shifted.clone(), zoned.expression()), &schema, &batch, session);
@@ -4082,7 +4082,7 @@ mod tests {
         let source = Field { data_type: LogicalType::Scalar(timestamp(TimeUnit::Millisecond)), ..field(0) };
         let boundary = typed_field(1, timestamp(TimeUnit::Microsecond));
         let shifted = Expr::binary(BinaryOp::Add, source.expression(),
-            Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("PT1S").unwrap()));
+            Expr::DurationLiteral(rtdb_value::temporal_text::DurationLiteral::parse("PT1S").unwrap()));
         let predicate = Expr::binary(BinaryOp::Gt, shifted, boundary.expression());
         let session = Session { timezone: "UTC", current_time: Instant::default() };
         let batch = |reaches_rescale: bool, reaches_shift: bool| {
@@ -4110,7 +4110,7 @@ mod tests {
         let nullable_bound = typed_field(1, ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: zone.clone() });
         let schema = Schema::new(vec![source.clone(), nullable_bound.clone()]).unwrap();
         let promoted = Expr::binary(BinaryOp::Add, source.expression(),
-            Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("PT1S").unwrap()));
+            Expr::DurationLiteral(rtdb_value::temporal_text::DurationLiteral::parse("PT1S").unwrap()));
         let bound = Expr::Literal(Value::Timestamp { value: i64::MAX, unit: TimeUnit::Microsecond, timezone: zone });
         let shifted_bound = Expr::binary(BinaryOp::Add, bound.clone(), Expr::Literal(Value::IntervalYearMonth(1)));
 

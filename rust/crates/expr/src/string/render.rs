@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 use arrow_array::Array;
-use rtdb_java_date::temporal_text::{date, duration, interval, nanos, time, timestamp, timestamp_range};
+use rtdb_value::temporal_text::{date, duration, format_iso_duration, interval, nanos, time, timestamp, timestamp_range};
 use rtdb_value::{error::{Anomaly, Result}, list_value::ListView, numeric_list::NumericCell, logical::TimeUnit, value::Value};
 use {crate::{admission::Admission, numeric::overflow, temporal::IntervalParts}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 
@@ -96,7 +96,7 @@ fn reader(value: &Value, depth: usize) -> Result<String> {
         Value::DateMilli(millis) => tagged("time/date", &date(millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => tagged("time/time", &time(nanos(*value, *unit))?),
         Value::Timestamp { value, unit, timezone } => tagged(if timezone.is_some() { "time/zoned-date-time" } else { "time/date-time" }, &timestamp(nanos(*value, *unit), timezone.as_deref())?),
-        Value::Duration { value, unit } => tagged("time/duration", &rtdb_java_date::format_iso_duration(nanos(*value, *unit))),
+        Value::Duration { value, unit } => tagged("time/duration", &format_iso_duration(nanos(*value, *unit))),
         value if IntervalParts::of(value).is_some() => {
             let parts = IntervalParts::of(value).ok_or_else(overflow)?;
             tagged("xt/interval", &interval(parts.months, parts.days, parts.nanos))

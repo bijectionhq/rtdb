@@ -4,7 +4,6 @@ pub mod rendezvous;
 pub mod calendar;
 #[cfg(feature = "arrow")]
 pub mod calendar_value;
-pub mod clojure_hash;
 pub mod coord;
 #[cfg(feature = "arrow")]
 pub mod decimal_arrow;
@@ -12,7 +11,9 @@ pub mod decimal_float;
 pub mod decimal_text;
 pub mod epoch_timestamp;
 pub mod error;
+pub mod extension;
 pub mod float_text;
+pub mod hash;
 pub mod id;
 pub mod instant_text;
 pub mod interval_step;
@@ -33,6 +34,7 @@ pub mod rights;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
 pub mod spatial_geometry;
+pub mod temporal_text;
 pub mod time;
 pub mod timestamp;
 pub mod transit_value;
