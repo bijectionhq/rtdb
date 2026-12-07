@@ -3987,6 +3987,38 @@ class ShellTests(unittest.TestCase):
             ),
         )
 
+    def test_sorted_run_stops_only_when_the_bound_cutoff_says_its_prefix_precedes_the_bound(self):
+        decision = "Ok(bound_cutoff::precedes(direction.descending, order, row_iid, bound_iid))"
+        self.check_rejected_replacements(
+            "sort-cutoff", "a sorted run stops only when the bound cutoff says its prefix precedes the bound",
+            decision, (
+                "Ok(bound.precedes(&key, Iid::MIN))",
+                "Ok(order == bound_cutoff::Comparison::Less || row_iid.is_some())",
+                "Ok(true)",
+            ),
+        )
+        self.check_forbidden_replacements(
+            "sort-cutoff", "a cutoff decision outside the bound cutoff",
+            decision, (
+                "Ok(bound.precedes(&key, Iid::from_slice(&[0; 16])?))",
+                "Ok(direction.compare_key(&key, bound.key()).is_le())",
+            ),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "the run consults its cutoff row only when the bound cutoff admits it",
+            "if !bound_cutoff::consults(", ("if false && !bound_cutoff::consults(", "if !consults("),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "only an _iid tail the bound cutoff accepts breaks key ties",
+            "if !bound_cutoff::iid_tie(direction.descending, tie.descending, is_iid) {",
+            ("if !is_iid {", "if !bound_cutoff::iid_tie(direction.descending, direction.descending, is_iid) {"),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "a sorted run stops early only when its prefix precedes the remaining bound",
+            "&& candidates.prefix_precedes(&self.plan, &self.key_columns, self.projected, limit, &bound)?",
+            ("&& !candidates.positions.is_empty()", "&& (limit > 0 || candidates.prefix_precedes(&self.plan, &self.key_columns, self.projected, limit, &bound)?)"),
+        )
+
     def test_empty_glob_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "matched no files"):

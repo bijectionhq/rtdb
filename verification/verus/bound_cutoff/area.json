@@ -1,0 +1,201 @@
+{
+  "summary": "A sorted run stops early only when its limit-th ordered row strictly precedes the remaining input's order bound.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::production::consults": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+    "proof::production::iid_tie": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+    "proof::production::iid_precedes": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+    "proof::production::precedes": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+    "proof::laws::an_equal_key_without_a_bound_iid_never_stops": "verification/verus/bound_cutoff/laws.rs",
+    "proof::laws::an_equal_key_without_a_tie_column_never_stops": "verification/verus/bound_cutoff/laws.rs",
+    "proof::laws::a_strictly_earlier_iid_stops_on_an_equal_key": "verification/verus/bound_cutoff/laws.rs",
+    "proof::laws::an_equal_or_later_iid_blocks_the_cutoff": "verification/verus/bound_cutoff/laws.rs",
+    "proof::laws::an_iid_bound_excludes_every_later_row_at_its_key": "verification/verus/bound_cutoff/laws.rs",
+    "proof::laws::a_later_key_never_stops": "verification/verus/bound_cutoff/laws.rs",
+    "proof::laws::an_earlier_key_always_stops": "verification/verus/bound_cutoff/laws.rs",
+    "proof::laws::a_short_run_never_consults": "verification/verus/bound_cutoff/laws.rs",
+    "proof::laws::a_misdirected_or_incomparable_key_never_consults": "verification/verus/bound_cutoff/laws.rs",
+    "proof::laws::a_misdirected_or_foreign_tie_column_never_breaks_ties": "verification/verus/bound_cutoff/laws.rs"
+  },
+  "controls": {
+    "unknown_bound_iid_is_earlier": {
+      "defect": "A bound without an `_iid` is treated as later than every row at its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "None => false,\n                Some(bound) => iid_precedes",
+          "replace": "None => true,\n                Some(bound) => iid_precedes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_bound_iid_is_earlier_with_weakened_contract": {
+      "defect": "The decision and its contract both stop on a key tie with a bound that has no `_iid`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "None => false,\n                Some(bound) => iid_precedes",
+          "replace": "None => true,\n                Some(bound) => iid_precedes"
+        },
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "None => false,\n                    Some(bound) => iid_before",
+          "replace": "None => true,\n                    Some(bound) => iid_before"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_cutoff/laws.rs",
+          "function": "an_equal_key_without_a_bound_iid_never_stops",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "equal_iid_is_earlier": {
+      "defect": "A cutoff row whose `_iid` equals the bound's is treated as strictly earlier.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "else { bound > row }",
+          "replace": "else { bound >= row }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "function": "iid_precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allows_key_ties": {
+      "defect": "A key tie stops the run when the sort has no `_iid` tie column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "match row_iid {\n            None => false,",
+          "replace": "match row_iid {\n            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allows_key_ties_with_weakened_contract": {
+      "defect": "The decision and its contract both stop on a key tie without a tie column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "match row_iid {\n            None => false,",
+          "replace": "match row_iid {\n            None => true,"
+        },
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "match row_iid {\n                None => false,",
+          "replace": "match row_iid {\n                None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_cutoff/laws.rs",
+          "function": "an_equal_key_without_a_tie_column_never_stops",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignores_short_runs": {
+      "defect": "The run consults a cutoff row it does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "limit >= 1 && limit <= ordered",
+          "replace": "limit >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "function": "consults",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignores_short_runs_with_weakened_contract": {
+      "defect": "The decision and its contract both consult a run shorter than the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "limit >= 1 && limit <= ordered",
+          "replace": "limit >= 1"
+        },
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "1 <= limit && limit <= ordered",
+          "replace": "1 <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_cutoff/laws.rs",
+          "function": "a_short_run_never_consults",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignores_tie_direction": {
+      "defect": "An `_iid` tie column in the opposite direction breaks key ties.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "iid_column && key_descending == tie_descending",
+          "replace": "iid_column"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "function": "iid_tie",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignores_tie_direction_with_weakened_contract": {
+      "defect": "The decision and its contract both accept a misdirected `_iid` tie column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "iid_column && key_descending == tie_descending",
+          "replace": "iid_column"
+        },
+        {
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "key_descending == tie_descending && iid_column",
+          "replace": "iid_column"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_cutoff/laws.rs",
+          "function": "a_misdirected_or_foreign_tie_column_never_breaks_ties",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -17,7 +17,7 @@ use rtdb_value::{
     zone::ZoneId,
 };
 
-use crate::sort::{sort_scratch_bytes, sort_size_error, stable_sort};
+use crate::sort::{bound_cutoff, sort_scratch_bytes, sort_size_error, stable_sort};
 
 use super::{
     BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, RunFile, RunReader, SortPlan, SortWork,
@@ -679,16 +679,16 @@ impl MemoryRun {
             return Ok(false);
         };
         let direction = Direction::new(key.descending, key.nulls_first);
-        if direction != bound.direction() {
-            return Ok(false);
-        }
         let key_type = &plan.schema.fields()[columns[0]].data_type;
-        if !is_bound_comparable_type(key_type) {
+        if !bound_cutoff::consults(
+            direction == bound.direction(),
+            is_bound_comparable_type(key_type),
+            limit,
+            self.order.len(),
+        ) {
             return Ok(false);
         }
-        let Some(&cutoff) = limit.checked_sub(1).and_then(|index| self.order.as_slice().get(index)) else {
-            return Ok(false);
-        };
+        let cutoff = self.order.as_slice()[limit - 1];
         let (source, row) = self.positions[cutoff];
         let batch = &self.batches[source].as_ref().expect("selected page still exists").batch;
         let _scratch = plan
@@ -697,21 +697,26 @@ impl MemoryRun {
             .reserve(key_bound(batch, columns, row, size_of::<Value>())?)?;
         let value = batch.columns[columns[0]].execution_value(row, projected)?;
         let key = OrderKey::from_value(&value, ZoneId::parse(plan.work.timezone())?)?;
-        let iid_column = match tail {
-            [] => return Ok(direction.compare_key(&key, bound.key()).is_lt()),
-            [tie] if tie.descending == direction.descending => columns[1],
+        let order = bound_cutoff::Comparison::from(direction.compare_key(&key, bound.key()));
+        let row_iid = match tail {
+            [] => None,
+            [tie] => {
+                let iid_column = columns[1];
+                let field = &plan.schema.fields()[iid_column];
+                let is_iid = field.name == rtdb_format::system_column::SystemColumn::Iid.name()
+                    && field.data_type == LogicalType::Scalar(ScalarType::FixedSizeBinary(16));
+                if !bound_cutoff::iid_tie(direction.descending, tie.descending, is_iid) {
+                    return Ok(false);
+                }
+                let Value::FixedSizeBinary(iid) = batch.columns[iid_column].execution_value(row, projected)? else {
+                    return Ok(false);
+                };
+                Some(u128::from_be_bytes(*Iid::from_slice(&iid)?.as_bytes()))
+            }
             _ => return Ok(false),
         };
-        let field = &plan.schema.fields()[iid_column];
-        if field.name != rtdb_format::system_column::SystemColumn::Iid.name()
-            || field.data_type != LogicalType::Scalar(ScalarType::FixedSizeBinary(16))
-        {
-            return Ok(false);
-        }
-        let Value::FixedSizeBinary(iid) = batch.columns[iid_column].execution_value(row, projected)? else {
-            return Ok(false);
-        };
-        Ok(bound.precedes(&key, Iid::from_slice(&iid)?))
+        let bound_iid = bound.iid().map(|iid| u128::from_be_bytes(*iid.as_bytes()));
+        Ok(bound_cutoff::precedes(direction.descending, order, row_iid, bound_iid))
     }
 
     fn next(

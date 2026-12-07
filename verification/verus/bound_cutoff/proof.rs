@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/query-operators/src/sort/rank_cutoff.rs"]
+#[path = "../../../rust/crates/query-operators/src/sort/bound_cutoff.rs"]
 mod production;
 
 mod laws;

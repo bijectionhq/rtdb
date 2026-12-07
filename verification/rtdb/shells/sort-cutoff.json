@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/query-operators/src/sort/batches.rs"
+      ],
+      "require": {
+        "a sorted run stops early only when its prefix precedes the remaining bound": "if let Some\\(bound\\) = remaining\\s*&& candidates\\.prefix_precedes\\(&self\\.plan, &self\\.key_columns, self\\.projected, limit, &bound\\)\\?\\s*\\{\\s*return Ok\\(Sorted::Memory\\(candidates\\)\\);",
+        "the run consults its cutoff row only when the bound cutoff admits it": "if !bound_cutoff::consults\\(\\s*direction == bound\\.direction\\(\\),\\s*is_bound_comparable_type\\(key_type\\),\\s*limit,\\s*self\\.order\\.len\\(\\),?\\s*\\)\\s*\\{\\s*return Ok\\(false\\);\\s*\\}\\s*let cutoff = self\\.order\\.as_slice\\(\\)\\[limit - 1\\];",
+        "only an _iid tail the bound cutoff accepts breaks key ties": "if !bound_cutoff::iid_tie\\(direction\\.descending, tie\\.descending, is_iid\\)\\s*\\{\\s*return Ok\\(false\\);\\s*\\}",
+        "a sorted run stops only when the bound cutoff says its prefix precedes the bound": "let order = bound_cutoff::Comparison::from\\(direction\\.compare_key\\(&key, bound\\.key\\(\\)\\)\\);(?s:.*?)Ok\\(bound_cutoff::precedes\\(direction\\.descending, order, row_iid, bound_iid\\)\\)\\s*\\}"
+      },
+      "forbid": {
+        "a cutoff decision outside the bound cutoff": "\\bbound\\.(?:precedes|compare_row)\\(|\\bcompare_key\\(&key, bound\\.key\\(\\)\\)\\.is_(?:lt|le)\\(\\)"
+      }
+    }
+  ]
+}
