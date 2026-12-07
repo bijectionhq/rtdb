@@ -3,7 +3,7 @@ use std::time::Duration;
 use logkeeper_contract::{Head, Lsn, Versioned};
 use rtdb_fold_persisted::{HeadState, meta::HeldPin, catalog::Decision};
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, JobRoot};
-use rtdb_store::directory::obligations::ObligationSet;
+use rtdb_writer::due::{Disposition, DueSet, ReportPosition};
 use crate::records::WriterAdmission;
 use rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp};
 use rtdb_writer::{DomainStorage, Restored};
@@ -58,8 +58,8 @@ impl DatabaseMaintenance<'_> {
         self.0.writes.release_pin(name).await
     }
 
-    pub async fn obligations(&self) -> Result<ObligationSet> {
-        self.0.writes.obligations().await
+    pub async fn due_report(&self, disposition: Disposition) -> Result<(ReportPosition, DueSet)> {
+        self.0.writes.due_report(disposition).await
     }
 
     pub async fn job_root(&self) -> Option<JobRoot> {

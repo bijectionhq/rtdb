@@ -35,8 +35,6 @@ mod erase_ledger;
 pub(crate) mod erasure;
 pub use adapter_submit::EraseSite;
 mod erase_predicate;
-mod obligations;
-mod obligation_sink;
 pub(crate) mod fork;
 pub mod adapter_submit;
 pub(crate) mod cut_evidence;
@@ -115,9 +113,7 @@ pub struct MultiOptions {
     pub units: rtdb_unit_store::unit_store::LineageStore,
     /// The storage domain, whose objects the database's erase ledger is named under.
     pub domain: String,
-    /// The control plane's due items, armed before each commit that changes the database's obligations is acknowledged.
-    pub obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
-    /// The writer's sole upward call to report its whole `DueSet` as of a `ReportPosition` (Pass C §1.4, T16).
+    /// The writer's sole upward call to report its whole `DueSet` as of a `ReportPosition` and arm row deadlines (Pass C §1.4, T16, Amendment 7).
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     /// The storage domain the database lives in, whose collection erases the ancestor copies its erases supersede.
     pub domain_storage: crate::domain::DomainStorage,

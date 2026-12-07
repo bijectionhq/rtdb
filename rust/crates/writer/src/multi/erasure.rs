@@ -3,7 +3,6 @@ use std::sync::Arc;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
 use super::{HeadState, WriterCore};
 
 pub struct ErasureView<'a> {
@@ -119,7 +118,7 @@ impl ErasureWork<'_> {
                 self.database.apply_lineage_masks().await?;
                 Ok(())
             }.await;
-            self.database.erasure().arm_obligations().await;
+            self.database.erasure().report_due().await;
             reclaimed
         }).await
     }
@@ -142,7 +141,7 @@ impl ErasureWork<'_> {
                 self.database.publish_exact_mirror();
                 Ok(())
             }.await;
-            self.database.erasure().arm_obligations().await;
+            self.database.erasure().report_due().await;
             finished
         }).await
     }
@@ -202,12 +201,72 @@ impl ErasureView<'_> {
         ))
     }
 
-    /// Arms an Erasure due item for `issuer`, due now: its erase job runs on the pool's next timer pass. Answers
-    /// whether the control plane holds it.
+    /// Derives this database's whole [`crate::due::DueSet`] at its folded head via Pass D's pure
+    /// [`rtdb_reclaim::due_items`] (`DueItem::{Erase, Collect, Dispose}`). Writes nothing and reads no clock.
+    pub async fn due_report(
+        &self,
+        root_moved: bool,
+        disposition: crate::due::Disposition,
+    ) -> Result<(crate::due::ReportPosition, crate::due::DueSet)> {
+        let state = self.database.state();
+        let through = state.stream.version(state.head)?.0;
+        let head_version = self.database.seat.epoch.map_or(0, |a| a.epoch.0);
+        let meta = &state.transactions.head().meta;
+        let database = self.database.options.database;
+        let owed_erases = meta
+            .earliest_erase_by(u64::MAX)
+            .map(|due| (database, due))
+            .into_iter()
+            .collect();
+        let evidence = rtdb_reclaim::DueEvidence {
+            database,
+            owed_erases,
+            collection_pending: root_moved,
+            ending: None,
+            disposal_remaining: false,
+        };
+        let extra = crate::due::DeriveInput {
+            earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
+            ..crate::due::DeriveInput::default()
+        };
+        let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);
+        Ok((crate::due::ReportPosition::sealed(head_version, through), set))
+    }
+
+    /// Reports this database's current [`crate::due::DueSet`] to Pass C's [`crate::due::DueReporter`].
+    /// A failure is logged as an incident rather than the caller's error: the commit is durable and
+    /// the next reclaim pass or control-plane tend reports again.
+    pub(super) async fn report_due(&self) {
+        let Some(reporter) = self.database.options.due_reporter.clone() else { return };
+        let reported = match self.due_report(false, crate::due::Disposition::Serving).await {
+            Ok((position, set)) => reporter.report(self.database.options.database, position, &set).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = reported {
+            tracing::error!(
+                metric = "rtdb_obligation_arm_failed", db_id = %self.database.options.database, %error,
+                "The control plane did not accept this database's due report",
+            );
+        }
+    }
+
+    /// Reports an immediate Erase due item for `issuer` through Pass C's [`crate::due::DueReporter`]
+    /// via [`rtdb_reclaim::due_items`]. Answers whether the control plane accepted it.
     pub(super) async fn arm_erasure(&self, issuer: Uuid) -> bool {
-        let Some(sink) = self.database.options.obligation_sink.clone() else { return false };
-        let set = ObligationSet { through: 0, obligations: vec![Obligation { due: rtdb_log::Due::Now, reason: ObligationReason::Erase }] };
-        match sink.arm(issuer, &set).await {
+        let Some(reporter) = self.database.options.due_reporter.clone() else { return false };
+        let evidence = rtdb_reclaim::DueEvidence {
+            database: issuer,
+            owed_erases: vec![(issuer, Timestamp(0))],
+            collection_pending: false,
+            ending: None,
+            disposal_remaining: false,
+        };
+        let set = crate::due::derive_from_reclaim(
+            &evidence,
+            &crate::due::DeriveInput::default(),
+            crate::due::Disposition::Serving,
+        );
+        match reporter.report(issuer, crate::due::ReportPosition::cover(0), &set).await {
             Ok(()) => true,
             Err(error) => {
                 tracing::error!(code = %error.code, %issuer, database = %self.database.options.database,

@@ -10,10 +10,10 @@ use std::time::Duration;
 pub use rtdb_writer::due::{
     AppDue, DeriveInput, Disposition, DueKey, DuePurpose, DueReporter, DueSet, EndDisposition,
     PendingRelease, Release, ReportApplied, ReportPosition, ReportStage, RowDeadlineDue,
-    SourceDemand, derive,
+    SourceDemand, derive, derive_from_reclaim,
 };
 
-use rtdb_store::directory::{Millis, obligations::{ObligationReason, Owing}};
+use rtdb_store::directory::Millis;
 use crate::registers::due::DueKind;
 
 /// The cadence of the sampled erasure-verification sweep.
@@ -26,75 +26,73 @@ pub struct Due {
     pub at: Millis,
 }
 
-fn pacing_millis(due: rtdb_log::Due) -> Millis {
-    match due {
-        rtdb_log::Due::Now => 0,
-        rtdb_log::Due::By(deadline) => deadline.pacing_millis(),
-    }
+fn pacing_millis(at_micros: Option<i64>) -> Millis {
+    at_micros.map_or(0, |micros| (micros / 1_000).max(0))
 }
 
-/// The timers `owing` calls for, earliest first.
-///
-/// - `Erasure`: now, while an erase is open, for its erase job.
-/// - `Sweep`: a sampled verification, `SWEEP_EVERY` after `now_millis`, while any erasure deadline is owed.
-/// - `Sweep`: now, while a revoked custody key's destroy or a Store closure scan step is owed; it wakes the database.
-/// - `Collect`: now, when the root moved, so that a pass deletes what the park's roots retired.
-/// - `Collect`: at each live pin's expiry, when the pin stops holding back collection.
-pub fn due(owing: &Owing, now_millis: Millis) -> Vec<Due> {
-    let mut due: Vec<Due> = owing.obligations.obligations.iter().map(|obligation| {
-        let at = pacing_millis(obligation.due);
-        match obligation.reason {
-            ObligationReason::Erase => Due { kind: DueKind::Erasure, at },
-            ObligationReason::Collect => Due { kind: DueKind::Collect, at },
+/// The commit-time pool due items derived from a whole [`DueSet`] without adding a sampled sweep.
+pub fn due_commit(set: &DueSet) -> Vec<Due> {
+    let mut items = Vec::new();
+    for purpose in &set.entries {
+        match purpose {
+            DuePurpose::Erase { due_at_micros } => {
+                items.push(Due { kind: DueKind::Erasure, at: pacing_millis(*due_at_micros) });
+            }
+            DuePurpose::Collect { due_at_micros } => {
+                items.push(Due { kind: DueKind::Collect, at: pacing_millis(*due_at_micros) });
+            }
+            DuePurpose::PinExpiry { at_micros } => {
+                items.push(Due { kind: DueKind::Collect, at: pacing_millis(Some(*at_micros)) });
+            }
+            DuePurpose::Dispose { at_micros } => {
+                items.push(Due { kind: DueKind::Dispose, at: pacing_millis(Some(*at_micros)) });
+            }
+            _ => {}
         }
-    }).collect();
-    if !due.is_empty() {
+    }
+    items.sort_by_key(|due| (due.at, due.kind));
+    items.dedup();
+    items
+}
+
+/// The timers a parked [`DueSet`] calls for, earliest first.
+///
+/// - `Erasure`: at the erase's due instant (or now), while an erase is open, for its erase job.
+/// - `Sweep`: a sampled verification, `SWEEP_EVERY` after `now_millis`, while any erasure is owed.
+/// - `Collect`: now when collection is pending, and at the earliest live pin's expiry.
+/// - `Dispose`: at the disposal instant when a dropped head still awaits disposal.
+pub fn due(set: &DueSet, now_millis: Millis) -> Vec<Due> {
+    let mut items = due_commit(set);
+    if set.entries.iter().any(|purpose| matches!(purpose, DuePurpose::Erase { .. })) {
         let millis = i64::try_from(SWEEP_EVERY.as_millis()).unwrap_or(i64::MAX);
-        due.push(Due { kind: DueKind::Sweep, at: now_millis.saturating_add(millis) });
+        items.push(Due { kind: DueKind::Sweep, at: now_millis.saturating_add(millis) });
     }
-    if owing.root_moved {
-        due.push(Due { kind: DueKind::Collect, at: 0 });
-    }
-    due.extend(owing.pin_expiries.iter().map(|deadline| Due { kind: DueKind::Collect, at: deadline.pacing_millis() }));
-    due.sort_by_key(|due| (due.at, due.kind));
-    due.dedup();
-    due
+    items.sort_by_key(|due| (due.at, due.kind));
+    items.dedup();
+    items
 }
 
 #[cfg(test)]
 mod tests {
-    use rtdb_log::WitnessedDeadline;
-    use rtdb_store::directory::obligations::{Obligation, ObligationSet};
-
     use super::*;
-
-    fn owing(obligations: Vec<Obligation>) -> Owing {
-        Owing {
-            obligations: ObligationSet { through: 7, obligations },
-            root_moved: false,
-            pin_expiries: Vec::new(),
-        }
-    }
 
     #[test]
     fn an_open_erase_owes_its_job_now_and_a_sampled_sweep_a_week_on() {
         let sweep_at = 100 + i64::try_from(SWEEP_EVERY.as_millis()).unwrap();
-        assert_eq!(due(&owing(vec![Obligation { due: rtdb_log::Due::Now, reason: ObligationReason::Erase }]), 100),
-            [Due { kind: DueKind::Erasure, at: 0 }, Due { kind: DueKind::Sweep, at: sweep_at }]);
-        assert!(due(&owing(Vec::new()), 100).is_empty(), "nothing owed arms nothing");
+        let set = DueSet::from_iter([DuePurpose::Erase { due_at_micros: None }]);
+        assert_eq!(due(&set, 100), [Due { kind: DueKind::Erasure, at: 0 }, Due { kind: DueKind::Sweep, at: sweep_at }]);
+        assert!(due(&DueSet::empty(), 100).is_empty(), "nothing owed arms nothing");
     }
 
     #[test]
     fn a_running_source_owes_no_timer_beside_collection_for_a_moved_root_and_pins() {
-        let owing = Owing {
-            root_moved: true,
-            pin_expiries: vec![WitnessedDeadline::from_micros(300_000), WitnessedDeadline::from_micros(100_000)],
-            ..owing(Vec::new())
-        };
-        assert_eq!(due(&owing, 50), [
+        let set = DueSet::from_iter([
+            DuePurpose::Collect { due_at_micros: None },
+            DuePurpose::PinExpiry { at_micros: 100_000 },
+        ]);
+        assert_eq!(due(&set, 50), [
             Due { kind: DueKind::Collect, at: 0 },
             Due { kind: DueKind::Collect, at: 100 },
-            Due { kind: DueKind::Collect, at: 300 },
         ]);
     }
 }

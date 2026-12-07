@@ -532,8 +532,9 @@ impl Forks<'_> {
                 Err(error) => return Err(write_anomaly(error)),
             }
         }
-        if let Some(sink) = &self.database.options.obligation_sink {
-            sink.reconcile_row_deadlines(self.database.options.database, &reconciled_timers).await?;
+        if let Some(reporter) = &self.database.options.due_reporter {
+            let armed: Vec<crate::due::RowDeadlineDue> = reconciled_timers.iter().map(crate::due::RowDeadlineDue::from).collect();
+            reporter.reconcile_row_deadlines(self.database.options.database, &armed).await?;
         }
         Ok(())
     }

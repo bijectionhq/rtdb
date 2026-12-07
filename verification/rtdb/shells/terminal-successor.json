@@ -119,7 +119,7 @@
         "rust/crates/writer/src/multi/park.rs"
       ],
       "require": {
-        "parking resolves and installs the time at the parked root cut": "let\\s+frame\\s+=\\s+self\\.database\\.write_view\\(\\)\\.adapter_frame_digest\\(through\\.0\\)\\.await\\?;\\s+let\\s+time\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.restore_cap_time\\(through\\.0\\)\\.await\\?;\\s+let\\s+recorded\\s+=\\s+RecordedCut::parked\\(time\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+frame\\);[\\s\\S]*?Ok\\(ColdParked\\s+\\{\\s+owing,\\s+root,\\s+chain:\\s+recovered,\\s+recorded\\s+\\}\\)[\\s\\S]*?match\\s+seat\\.log\\.seal_parked\\(version,\\s+parked\\.root\\.park\\(parked\\.chain\\)\\?,\\s+parked\\.recorded\\)\\.await\\s+\\{"
+        "parking resolves and installs the time at the parked root cut": "let\\s+frame\\s+=\\s+self\\.database\\.write_view\\(\\)\\.adapter_frame_digest\\(through\\.0\\)\\.await\\?;\\s+let\\s+time\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.restore_cap_time\\(through\\.0\\)\\.await\\?;\\s+let\\s+recorded\\s+=\\s+RecordedCut::parked\\(time\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+frame\\);[\\s\\S]*?Ok\\(ColdParked\\s+\\{\\s+due,\\s+root,\\s+chain:\\s+recovered,\\s+recorded\\s+\\}\\)[\\s\\S]*?match\\s+seat\\.log\\.seal_parked\\(version,\\s+parked\\.root\\.park\\(parked\\.chain\\)\\?,\\s+parked\\.recorded\\)\\.await\\s+\\{"
       }
     },
     {

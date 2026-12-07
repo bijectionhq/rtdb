@@ -428,6 +428,41 @@ impl DueRunner {
         Ok(outcome)
     }
 
+    /// Derives a [`DueSet`] from Pass D's pure [`rtdb_reclaim::due_items`] (`DueItem::{Erase, Collect, Dispose}`)
+    /// and applies it through [`Self::apply_report`].
+    pub async fn report_reclaim(
+        &self,
+        evidence: &rtdb_reclaim::DueEvidence,
+        position: ReportPosition,
+        extra: &crate::due::DeriveInput,
+        disposition: crate::due::Disposition,
+    ) -> Result<ApplyReportOutcome> {
+        let mut input = extra.clone();
+        for item in rtdb_reclaim::due_items(evidence) {
+            match item {
+                rtdb_reclaim::DueItem::Erase { due, .. } => {
+                    input.has_open_erase = true;
+                    input.erase_due_micros = Some(match input.erase_due_micros {
+                        Some(existing) => existing.min(due.0),
+                        None => due.0,
+                    });
+                }
+                rtdb_reclaim::DueItem::Collect { .. } => {
+                    input.needs_collect = true;
+                }
+                rtdb_reclaim::DueItem::Dispose { due, .. } => {
+                    let at = due.map_or(0, |ts| ts.0);
+                    input.dispose_at_micros = Some(match input.dispose_at_micros {
+                        Some(existing) => existing.min(at),
+                        None => at,
+                    });
+                }
+            }
+        }
+        let set = crate::due::derive(&input, disposition);
+        self.apply_report(Db(evidence.database), position, set).await
+    }
+
     /// Reconciles `source-watch/` projections from authoritative [`DueReportRecord`]s on startup
     /// or shard acquisition (T11a-I).
     pub async fn reconcile_projections(&self) -> Result<usize> {
@@ -684,6 +719,85 @@ impl DueReporter for DueRunner {
     }
 }
 
+/// Cell-side [`DueReporter`] installed on a node's `DomainStorage` (`cell::databases::writer_storage`).
+///
+/// Writes authoritative Pass C `due-report` / `source-watch` records into [`ControlRecords`], arms
+/// the pool's due queue markers for `DueTimers` pickup, and arms/reconciles Amendment 7 row deadlines.
+pub struct CellDueReporter {
+    registers: crate::registers::Registers,
+    pool: Pool,
+    armed_by: String,
+}
+
+impl CellDueReporter {
+    pub fn new(registers: crate::registers::Registers, pool: Pool, armed_by: impl Into<String>) -> Arc<Self> {
+        Arc::new(Self { registers, pool, armed_by: armed_by.into() })
+    }
+}
+
+impl std::fmt::Debug for CellDueReporter {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CellDueReporter")
+    }
+}
+
+impl DueReporter for CellDueReporter {
+    fn report<'a>(
+        &'a self,
+        database: Uuid,
+        position: ReportPosition,
+        set: &'a DueSet,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        let owned = set.clone();
+        Box::pin(async move {
+            let db = Db(database);
+            let records = self.registers.control_records();
+            match records.apply_due_report(&self.pool, db, position, owned.clone()).await? {
+                ApplyReportOutcome::Applied { record, superseded } => {
+                    records.project_source_watches(&self.pool, db, &record).await?;
+                    records.remove_superseded_source_watches(&self.pool, db, &superseded, record.position).await?;
+                }
+                ApplyReportOutcome::Ignored => {}
+                ApplyReportOutcome::Contended => {
+                    return Err(Anomaly::new(
+                        rtdb_value::error::AnomalyCategory::Busy,
+                        rtdb_store::register::CONTENDED,
+                        "Due report record CAS contended",
+                    ));
+                }
+            }
+            let owed: Vec<crate::seam::Owed> = crate::due::due_commit(&owned)
+                .into_iter()
+                .map(|due| crate::seam::Owed { kind: due.kind, at: due.at })
+                .collect();
+            crate::timers::arm_owed(&self.registers, &self.pool, db, &owed, &self.armed_by).await
+        })
+    }
+
+    fn arm_row_deadline<'a>(
+        &'a self,
+        database: Uuid,
+        row: &'a RowDeadlineDue,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        let timer = rtdb_store::directory::obligations::RowDeadlineTimer::from(row);
+        Box::pin(async move {
+            crate::timers::row_deadlines::arm(&self.registers, &self.pool, Db(database), &timer, &self.armed_by).await
+        })
+    }
+
+    fn reconcile_row_deadlines<'a>(
+        &'a self,
+        database: Uuid,
+        armed: &'a [RowDeadlineDue],
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        let timers: Vec<rtdb_store::directory::obligations::RowDeadlineTimer> =
+            armed.iter().map(rtdb_store::directory::obligations::RowDeadlineTimer::from).collect();
+        Box::pin(async move {
+            crate::timers::row_deadlines::reconcile_timers(&self.registers, &self.pool, Db(database), &timers, &self.armed_by).await
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -878,5 +992,48 @@ mod tests {
         let second_erasure: Vec<_> = second.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
         assert_eq!(first_erasure, vec![("erasure", "backoff", 1), ("erasure", "capped", 1)]);
         assert_eq!(second_erasure, vec![("erasure", "backoff", 0), ("erasure", "capped", 0)]);
+    }
+
+    #[tokio::test]
+    async fn due_runner_report_reclaim_projects_reclaim_due_items_directly() {
+        use rtdb_reclaim::{CheckedEnding, DueEvidence};
+        use rtdb_value::timestamp::Timestamp;
+
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let exec = Arc::new(MockExecutor::default());
+        let runner = DueRunner::new(Pool::new("p"), rtdb_testkit::monotonic(), DueRunnerConfig::default(), records.clone(), exec);
+        let db = Uuid::from_u128(55);
+        let evidence = DueEvidence {
+            database: db,
+            owed_erases: vec![(db, Timestamp(400)), (Uuid::from_u128(56), Timestamp(250))],
+            collection_pending: true,
+            ending: Some(CheckedEnding::dropped(db, 12, Some(Timestamp(900)))),
+            disposal_remaining: true,
+        };
+
+        let outcome = runner
+            .report_reclaim(&evidence, ReportPosition::sealed(1, 5), &crate::due::DeriveInput::default(), crate::due::Disposition::Serving)
+            .await
+            .unwrap();
+        let ApplyReportOutcome::Applied { record, .. } = outcome else {
+            panic!("expected applied report");
+        };
+        let keys = record.set.by_key();
+        assert_eq!(keys.get(&DueKey::Erase), Some(&DuePurpose::Erase { due_at_micros: Some(250) }));
+        assert_eq!(keys.get(&DueKey::Collect), Some(&DuePurpose::Collect { due_at_micros: None }));
+
+        let dropped = runner
+            .report_reclaim(
+                &evidence,
+                ReportPosition::sealed(2, 12),
+                &crate::due::DeriveInput::default(),
+                crate::due::Disposition::Ended(crate::due::EndDisposition::Dropped),
+            )
+            .await
+            .unwrap();
+        let ApplyReportOutcome::Applied { record, .. } = dropped else {
+            panic!("expected applied dropped report");
+        };
+        assert_eq!(record.set.by_key().get(&DueKey::Dispose), Some(&DuePurpose::Dispose { at_micros: 900 }));
     }
 }

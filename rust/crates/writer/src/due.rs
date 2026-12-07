@@ -90,6 +90,30 @@ pub struct RowDeadlineDue {
     pub event_id: Uuid,
 }
 
+impl From<&rtdb_store::directory::obligations::RowDeadlineTimer> for RowDeadlineDue {
+    fn from(timer: &rtdb_store::directory::obligations::RowDeadlineTimer) -> Self {
+        Self {
+            table: timer.table.clone(),
+            row_key: timer.row_key.clone(),
+            role: timer.role.clone(),
+            at_micros: timer.at_micros,
+            event_id: timer.event_id,
+        }
+    }
+}
+
+impl From<&RowDeadlineDue> for rtdb_store::directory::obligations::RowDeadlineTimer {
+    fn from(due: &RowDeadlineDue) -> Self {
+        Self {
+            table: due.table.clone(),
+            row_key: due.row_key.clone(),
+            role: due.role.clone(),
+            at_micros: due.at_micros,
+            event_id: due.event_id,
+        }
+    }
+}
+
 /// Application-contributed due entry (at most one per database; Pass C §3.3, Pass A seam).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -290,6 +314,13 @@ impl ReportPosition {
     pub const fn is_cover(self) -> bool {
         matches!(self.stage, ReportStage::Cover)
     }
+
+    pub const fn sealed_lsn(self) -> Option<u64> {
+        match self.stage {
+            ReportStage::Cover => None,
+            ReportStage::Sealed(lsn) => Some(lsn),
+        }
+    }
 }
 
 /// What a database owes as of one [`ReportPosition`], keyed by [`DueKey`].
@@ -486,8 +517,38 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
     DueSet::from_iter(items)
 }
 
+/// Derives a [`DueSet`] by invoking Pass D's pure [`rtdb_reclaim::due_items`] directly and
+/// projecting its `DueItem::{Erase, Collect, Dispose}` items into Pass C's [`derive`] (Pass D §2, N6).
+pub fn derive_from_reclaim(
+    evidence: &rtdb_reclaim::DueEvidence,
+    extra: &DeriveInput,
+    disposition: Disposition,
+) -> DueSet {
+    let mut input = extra.clone();
+    for item in rtdb_reclaim::due_items(evidence) {
+        match item {
+            rtdb_reclaim::DueItem::Erase { due, .. } => {
+                input.has_open_erase = true;
+                input.erase_due_micros = min_opt(input.erase_due_micros, Some(due.0));
+            }
+            rtdb_reclaim::DueItem::Collect { .. } => {
+                input.needs_collect = true;
+            }
+            rtdb_reclaim::DueItem::Dispose { due, .. } => {
+                let at = due.map_or(0, |ts| ts.0);
+                input.dispose_at_micros = Some(match input.dispose_at_micros {
+                    Some(existing) => existing.min(at),
+                    None => at,
+                });
+            }
+        }
+    }
+    derive(&input, disposition)
+}
+
 /// The writer's sole upward call to the control plane: reports its whole [`DueSet`] as of a
-/// [`ReportPosition`]; never takes a database turn (Pass C §1.4, §3.4, T16).
+/// [`ReportPosition`], and arms/reconciles Amendment 7 row deadlines; never takes a database turn
+/// (Pass C §1.4, §3.4, T16, Amendment 7).
 pub trait DueReporter: Send + Sync {
     fn report<'a>(
         &'a self,
@@ -495,6 +556,27 @@ pub trait DueReporter: Send + Sync {
         position: ReportPosition,
         set: &'a DueSet,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
+
+    fn arm_row_deadline<'a>(
+        &'a self,
+        _database: Uuid,
+        _row: &'a RowDeadlineDue,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async {
+            Err(rtdb_value::error::Anomaly::unsupported(
+                "rtdb.cell/row-deadline-timer",
+                "The pool has no row-deadline timer sink",
+            ))
+        })
+    }
+
+    fn reconcile_row_deadlines<'a>(
+        &'a self,
+        _database: Uuid,
+        _armed: &'a [RowDeadlineDue],
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 #[cfg(test)]
@@ -618,5 +700,30 @@ mod tests {
         assert!(!dropped.contains_key(&DueKey::App));
 
         assert!(derive(&input, Disposition::Ended(EndDisposition::Moved)).is_empty());
+    }
+
+    #[test]
+    fn derive_from_reclaim_projects_erase_collect_and_dispose_items() {
+        use rtdb_reclaim::{CheckedEnding, DueEvidence};
+        use rtdb_value::timestamp::Timestamp;
+
+        let db = Uuid::from_u128(10);
+        let ancestor = Uuid::from_u128(11);
+        let evidence = DueEvidence {
+            database: db,
+            owed_erases: vec![(db, Timestamp(500)), (ancestor, Timestamp(200))],
+            collection_pending: true,
+            ending: Some(CheckedEnding::dropped(db, 9, Some(Timestamp(900)))),
+            disposal_remaining: true,
+        };
+
+        let serving = derive_from_reclaim(&evidence, &DeriveInput::default(), Disposition::Serving).by_key();
+        assert_eq!(serving.get(&DueKey::Erase), Some(&DuePurpose::Erase { due_at_micros: Some(200) }));
+        assert_eq!(serving.get(&DueKey::Collect), Some(&DuePurpose::Collect { due_at_micros: None }));
+        assert!(!serving.contains_key(&DueKey::Dispose));
+
+        let dropped = derive_from_reclaim(&evidence, &DeriveInput::default(), Disposition::Ended(EndDisposition::Dropped)).by_key();
+        assert_eq!(dropped.get(&DueKey::Dispose), Some(&DuePurpose::Dispose { at_micros: 900 }));
+        assert!(!dropped.contains_key(&DueKey::Erase));
     }
 }

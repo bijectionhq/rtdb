@@ -2,8 +2,8 @@
 //!
 //! **The deadline property.** An obligation that has a deadline (an erasure's puncture by `erase_by − L_key`, and the
 //! rest of `DueKind`) reaches a marker by one of three routes, so no crash loses it:
-//! 1. **At commit, before the acknowledgement.** Storage hands a commit's full obligation set to the
-//!    [`TimerSink`] (`rtdb_store::directory::obligations::ObligationSink`) once the commit is durable and before it replies; the sink creates the
+//! 1. **At commit, before the acknowledgement.** Storage hands a commit's full [`crate::due::DueSet`] to Pass C's
+//!    [`crate::due_runner::CellDueReporter`] (`rtdb_writer::due::DueReporter`) once the commit is durable and before it replies; the reporter updates the authoritative `due-report` and creates the
 //!    markers and returns only once they are durable. An erase is therefore never acknowledged without its marker.
 //! 2. **On every open and before every park**, the writer's folded obligations are re-armed ([`arm_owed`] from
 //!    `CellLifecycle::install` and `CellLifecycle::park`). This is the crash cover: a crash between the durable commit
@@ -116,57 +116,6 @@ fn subject_members(marker: &DueMarker, subject: &SegmentSubject) -> Result<Vec<M
 /// and a head that still names it fails over.
 pub fn orphan_marker(pool: &Pool, genesis: &SegmentGenesis, now: Millis, after: Duration) -> DueMarker {
     DueMarker::of_segment(pool.clone(), now.saturating_add(millis(after)), DueKind::Orphan, genesis.id().0)
-}
-
-/// Storage's commit-time hook (route 1 above): arms a commit's obligations before the commit is acknowledged.
-/// `Collect` is a `Collect` timer and `Erase` an `Erasure` timer. Erasure reaches descendants through the shared keyrings,
-/// not by waking them.
-pub struct TimerSink {
-    registers: Registers,
-    pool: Pool,
-    armed_by: String,
-}
-
-impl TimerSink {
-    pub fn new(registers: Registers, pool: Pool, armed_by: impl Into<String>) -> Arc<Self> {
-        Arc::new(Self { registers, pool, armed_by: armed_by.into() })
-    }
-
-    /// The timers an obligation set needs, in milliseconds.
-    pub fn owed(set: &rtdb_store::directory::obligations::ObligationSet) -> Vec<Owed> {
-        let mut owed: Vec<Owed> = set.obligations.iter().map(|obligation| {
-            let at = match obligation.due {
-                rtdb_log::Due::Now => 0,
-                rtdb_log::Due::By(deadline) => deadline.pacing_millis(),
-            };
-            match obligation.reason {
-                rtdb_store::directory::obligations::ObligationReason::Collect => Owed { kind: DueKind::Collect, at },
-                rtdb_store::directory::obligations::ObligationReason::Erase => Owed { kind: DueKind::Erasure, at },
-            }
-        }).collect();
-        owed.sort();
-        owed.dedup();
-        owed
-    }
-}
-
-impl std::fmt::Debug for TimerSink {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("TimerSink") }
-}
-
-impl rtdb_store::directory::obligations::ObligationSink for TimerSink {
-    fn arm(&self, database: Uuid, set: &rtdb_store::directory::obligations::ObligationSet) -> Fut<'_, ()> {
-        let owed = Self::owed(set);
-        Box::pin(async move { arm_owed(&self.registers, &self.pool, Db(database), &owed, &self.armed_by).await })
-    }
-
-    fn arm_row_deadline<'a>(&'a self, database: Uuid, row: &'a rtdb_store::directory::obligations::RowDeadlineTimer) -> Fut<'a, ()> {
-        Box::pin(row_deadlines::arm(&self.registers, &self.pool, Db(database), row, &self.armed_by))
-    }
-
-    fn reconcile_row_deadlines<'a>(&'a self, database: Uuid, armed: &'a [rtdb_store::directory::obligations::RowDeadlineTimer]) -> Fut<'a, ()> {
-        Box::pin(row_deadlines::reconcile_timers(&self.registers, &self.pool, Db(database), armed, &self.armed_by))
-    }
 }
 
 /// The acts a fired timer sends into its pool. A node of the pool does each under the seal rules; the timer itself
@@ -584,7 +533,8 @@ impl DueTimers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::directory::obligations::ObligationSink;
+    use crate::due::{DuePurpose, DueReporter, DueSet, ReportPosition};
+    use crate::due_runner::CellDueReporter;
     use rtdb_testkit::memory_store::MemoryStore;
 
     async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> Vec<DueMarker> {
@@ -597,18 +547,12 @@ mod tests {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let p = Pool::new("p");
         let db = Db(uuid::Uuid::new_v4());
-        let sink = TimerSink::new(registers.clone(), p.clone(), "x");
-        let set = rtdb_store::directory::obligations::ObligationSet {
-            through: Default::default(),
-            obligations: vec![rtdb_store::directory::obligations::Obligation {
-                due: rtdb_log::Due::By(rtdb_log::WitnessedDeadline::from_micros(5_000_000)),
-                reason: rtdb_store::directory::obligations::ObligationReason::Erase,
-            }],
-        };
-        sink.arm(db.0, &set).await.expect("arm");
+        let reporter = CellDueReporter::new(registers.clone(), p.clone(), "x");
+        let set = DueSet::from_iter([DuePurpose::Erase { due_at_micros: Some(5_000_000) }]);
+        reporter.report(db.0, ReportPosition::sealed(1, 1), &set).await.expect("report");
         let armed = markers(&registers, &p, db, DueKind::Erasure).await;
         assert_eq!(armed.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![5_000]);
-        sink.arm(db.0, &set).await.expect("arm again");
+        reporter.report(db.0, ReportPosition::sealed(1, 2), &set).await.expect("report again");
         assert_eq!(markers(&registers, &p, db, DueKind::Erasure).await.len(), 1);
     }
 
@@ -617,15 +561,9 @@ mod tests {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let p = Pool::new("p");
         let db = Db(uuid::Uuid::new_v4());
-        let sink = TimerSink::new(registers.clone(), p.clone(), "x");
-        let set = rtdb_store::directory::obligations::ObligationSet {
-            through: Default::default(),
-            obligations: vec![rtdb_store::directory::obligations::Obligation {
-                due: rtdb_log::Due::By(rtdb_log::WitnessedDeadline::from_micros(60_000_000)),
-                reason: rtdb_store::directory::obligations::ObligationReason::Collect,
-            }],
-        };
-        sink.arm(db.0, &set).await.expect("arm");
+        let reporter = CellDueReporter::new(registers.clone(), p.clone(), "x");
+        let set = DueSet::from_iter([DuePurpose::Collect { due_at_micros: Some(60_000_000) }]);
+        reporter.report(db.0, ReportPosition::sealed(1, 1), &set).await.expect("report");
         assert_eq!(markers(&registers, &p, db, DueKind::Collect).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![60_000]);
         assert!(markers(&registers, &p, db, DueKind::Erasure).await.is_empty());
     }
@@ -815,7 +753,6 @@ mod tests {
     #[tokio::test]
     async fn an_erase_pass_failing_within_the_margin_keeps_its_marker_armed_and_fires_again() {
         use rtdb_store::directory::log_ended::LogEnded;
-        use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
 
         #[derive(Default)]
         struct AlwaysUnfinished { inner: ErasesOnly }
@@ -837,14 +774,11 @@ mod tests {
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(9));
         let due = crate::wall_millis(rtdb_testkit::wall().as_ref());
-        let set = ObligationSet {
-            through: 3,
-            obligations: vec![Obligation {
-                due: rtdb_log::Due::By(rtdb_log::WitnessedDeadline::from_micros(due * 1_000)),
-                reason: ObligationReason::Erase,
-            }],
-        };
-        TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
+        let set = DueSet::from_iter([DuePurpose::Erase { due_at_micros: Some(due * 1_000) }]);
+        CellDueReporter::new(registers.clone(), pool.clone(), "writer")
+            .report(db.0, ReportPosition::sealed(1, 3), &set)
+            .await
+            .expect("reported with the erase");
         let requests = Arc::new(AlwaysUnfinished::default());
         let runner = DueTimers {
             registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),

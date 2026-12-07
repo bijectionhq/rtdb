@@ -31,7 +31,7 @@ use {
     rtdb_budget::{memory::MemoryBudget, kernel::{RootPublish, ObjectName, ObjectRef}},
 };
 
-use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
+use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
 use rtdb_fold_persisted::placed_roots::RootRef;
 use rtdb_log::segment_log::next;
@@ -80,8 +80,8 @@ pub struct Parked {
     pub root: ObjectRef,
     /// The log position of the root's `RootPublish`.
     pub publish_at: Lsn,
-    /// What the control plane must wake the database for while it is parked.
-    pub obligations: ObligationSet,
+    /// What the control plane must schedule for the database while it is parked.
+    pub due: DueSet,
 }
 
 impl FlushCut {
@@ -647,7 +647,8 @@ impl FlushWriter<'_> {
         let (frontier, through, root) = (newest.root_publish.frontier, Lsn(newest.root_publish.through.0), newest.root);
         self.drop_covered_segments(writer_epoch).await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
-        Ok(Parked { frontier, through, root, publish_at: at, obligations: self.database.erasure().obligations().await? })
+        let (_, due) = self.database.erasure().due_report(false, Disposition::Parked).await?;
+        Ok(Parked { frontier, through, root, publish_at: at, due })
     }
 
     /// Publishes the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
@@ -856,21 +857,17 @@ impl FlushRead<'_> {
         Ok(retires)
     }
 
-    /// Arms this database's `Collect` due item, so that a pass deletes what the root just published retired whether or
-    /// not the writer is still running then. Its time is rounded up to a whole `COLLECT_ROUNDING`, so every root cut
-    /// within one window arms the same create-only marker. A failure leaves the record for the next event that collects.
+    /// Reports this database's `Collect` due item through Pass C's [`crate::due::DueReporter`] via
+    /// [`rtdb_reclaim::due_items`], so a pass deletes what the root just published retired whether
+    /// or not the writer is still running then.
     pub(super) async fn arm_collect(&self) {
-        let Some(sink) = self.database.options.obligation_sink.clone() else { return };
-        let state = self.database.state();
-        let armed = match state.stream.version(state.head).map(|version| version.0) {
-            Ok(through) => {
-                let set = ObligationSet { through, obligations: vec![Obligation { due: rtdb_log::Due::Now, reason: ObligationReason::Collect }] };
-                sink.arm(self.database.options.database, &set).await
-            }
+        let Some(reporter) = self.database.options.due_reporter.clone() else { return };
+        let reported = match self.database.erasure().due_report(true, Disposition::Serving).await {
+            Ok((position, set)) => reporter.report(self.database.options.database, position, &set).await,
             Err(error) => Err(error),
         };
-        if let Err(error) = armed {
-            tracing::warn!(database = %self.database.options.database, code = %error.code, "Could not arm the collection due item");
+        if let Err(error) = reported {
+            tracing::warn!(database = %self.database.options.database, code = %error.code, "Could not report the collection due item");
         }
     }
 

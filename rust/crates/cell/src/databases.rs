@@ -44,8 +44,8 @@ pub trait JobService: Send + Sync {
 }
 
 /// A node's databases, built once the serving node is open. Its writers:
-/// - arm what a commit owes before acknowledging it, through `obligation_sink` (`cell::timers::TimerSink`, as
-///   `DomainStorage::with_obligation_sink`);
+/// - report what a commit owes and arm Amendment 7 row deadlines through Pass C's `DueReporter`
+///   (`cell::due_runner::CellDueReporter`, via `DomainStorage::with_due_reporter`);
 /// - advance each database's masking mark in `registers` before acknowledging an erase or revocation, which every
 ///   database of a descendant reads in place of listing the ledgers (`DomainStorage::with_masking_marks`).
 pub fn writer_databases(
@@ -79,12 +79,12 @@ impl rtdb_writer::TerminalRetentionReader for CellTerminalRetentionReader {
     }
 }
 
-/// Installs the pool's commit obligations, row-deadline object store, and control-plane readers in a writer's storage.
+/// Installs the pool's Pass C due reporter, row-deadline object store, and control-plane readers in a writer's storage.
 pub fn writer_storage(
     storage: DomainStorage, registers: &Registers, cell: Cell, pool: &Pool, node: &rtdb_store::directory::NodeId,
 ) -> DomainStorage {
-    let obligations = crate::timers::TimerSink::new(registers.clone(), pool.clone(), node.as_str());
-    storage.with_obligation_sink(obligations)
+    let due_reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), node.as_str());
+    storage.with_due_reporter(due_reporter)
         .with_masking_marks(registers.shared().clone())
         .with_row_deadline_store(registers.shared().objects().clone())
         .with_census_fence_reader(Arc::new(registers.control_records()))

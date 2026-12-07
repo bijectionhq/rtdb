@@ -271,15 +271,8 @@ impl SeatLifecycle<'_> {
         };
         let opened = self.open_writer(won).await?;
         if let Some(reporter) = self.database.options.due_reporter.clone() {
-            let obligations = self.database.erasure().obligations().await?;
-            let meta = &self.database.state().transactions.head().meta;
-            let input = crate::due::DeriveInput {
-                has_open_erase: obligations.obligations.iter().any(|o| o.reason == rtdb_store::directory::obligations::ObligationReason::Erase),
-                earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
-                ..crate::due::DeriveInput::default()
-            };
-            let set = crate::due::derive(&input, crate::due::Disposition::Serving);
-            let position = crate::due::ReportPosition::sealed(head_version, obligations.through);
+            let (mut position, set) = self.database.erasure().due_report(false, crate::due::Disposition::Serving).await?;
+            position.head_version = head_version;
             if let Err(error) = reporter.report(self.database.options.database, position, &set).await {
                 if let Some(seat) = self.database.db_log.seat().cloned() {
                     let _ = seat.writer.withdraw().await;

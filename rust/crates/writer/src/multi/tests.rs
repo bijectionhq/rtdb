@@ -1756,51 +1756,56 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
     }
 }
 
-/// A durable stub of the control plane's due items: the last set armed for each database, which outlives any writer.
+/// A durable stub of Pass C's due reporter: the last `(ReportPosition, DueSet)` reported for each database.
 #[derive(Default)]
 struct DueItems {
-    armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, rtdb_store::directory::obligations::ObligationSet>>,
+    armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, (crate::due::ReportPosition, crate::due::DueSet)>>,
     failing: std::sync::atomic::AtomicBool,
 }
 
-impl rtdb_store::directory::obligations::ObligationSink for DueItems {
-    fn arm(&self, database: Uuid, set: &rtdb_store::directory::obligations::ObligationSet) -> futures::future::BoxFuture<'_, Result<()>> {
-        let armed = if self.failing.load(Ordering::SeqCst) {
+impl crate::due::DueReporter for DueItems {
+    fn report<'a>(
+        &'a self,
+        database: Uuid,
+        position: crate::due::ReportPosition,
+        set: &'a crate::due::DueSet,
+    ) -> futures::future::BoxFuture<'a, Result<()>> {
+        let reported = if self.failing.load(Ordering::SeqCst) {
             Err(Anomaly::new(AnomalyCategory::Unavailable, "test/due-items", "The due items are unavailable"))
         } else {
-            self.armed.lock().unwrap().insert(database, set.clone());
+            self.armed.lock().unwrap().insert(database, (position, set.clone()));
             Ok(())
         };
-        Box::pin(async move { armed })
+        Box::pin(async move { reported })
     }
 }
 
 impl DueItems {
-    fn set(&self, database: Uuid) -> Option<rtdb_store::directory::obligations::ObligationSet> {
+    fn report_of(&self, database: Uuid) -> Option<(crate::due::ReportPosition, crate::due::DueSet)> {
         self.armed.lock().unwrap().get(&database).cloned()
     }
 
-    fn armed(&self, database: Uuid) -> Vec<rtdb_store::directory::obligations::Obligation> {
-        self.set(database).map(|set| set.obligations).unwrap_or_default()
+    fn set(&self, database: Uuid) -> Option<crate::due::DueSet> {
+        self.report_of(database).map(|(_, set)| set)
     }
 
-    fn due(&self, database: Uuid, reason: rtdb_store::directory::obligations::ObligationReason) -> Option<rtdb_log::Due> {
-        self.armed(database).into_iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.due)
+    fn has(&self, database: Uuid, key: &crate::due::DueKey) -> bool {
+        self.set(database).is_some_and(|set| set.by_key().contains_key(key))
     }
 }
 
 #[tokio::test]
 async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_job() {
-    use rtdb_store::directory::obligations::ObligationReason;
+    use crate::due::{Disposition, DueKey};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let due = Arc::new(DueItems::default());
-    writer.options.obligation_sink = Some(due.clone());
+    writer.options.due_reporter = Some(due.clone());
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     writer.apply_transaction(&erase(2, 1)).await.unwrap();
-    assert!(due.due(DATABASE, ObligationReason::Erase).is_some(), "the erase's reply waits for its armed job");
-    assert_eq!(due.set(DATABASE), Some(writer.erasure().obligations().await.unwrap()), "the sink holds the full set, not a delta");
+    assert!(due.has(DATABASE, &DueKey::Erase), "the erase's reply waits for its armed job");
+    assert_eq!(due.report_of(DATABASE), Some(writer.erasure().due_report(false, Disposition::Serving).await.unwrap()), "the reporter holds the full set, not a delta");
 }
 
 #[tokio::test]
@@ -1835,60 +1840,61 @@ async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
 
 #[tokio::test]
 async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_next_reclaim_pass_arms_them() {
-    use rtdb_store::directory::obligations::ObligationReason;
+    use crate::due::{Disposition, DueKey};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let due = Arc::new(DueItems::default());
     due.failing.store(true, Ordering::SeqCst);
-    writer.options.obligation_sink = Some(due.clone());
+    writer.options.due_reporter = Some(due.clone());
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     let receipt = writer.apply_transaction(&erase(2, 1)).await.expect("the committed erase is acknowledged");
     assert_eq!(receipt.erasure, Some(rtdb_fold_core::erasure::legal_erase_by(receipt.system_time)), "the erase committed: {:?}", receipt.erasure);
-    assert!(due.armed(DATABASE).is_empty());
+    assert!(due.report_of(DATABASE).is_none());
 
     due.failing.store(false, Ordering::SeqCst);
     writer.erasure_work().reclaim_keys().await.unwrap();
-    assert!(due.due(DATABASE, ObligationReason::Erase).is_some(), "the next reclaim pass arms what the erase owes");
-    assert_eq!(due.set(DATABASE), Some(writer.erasure().obligations().await.unwrap()));
+    assert!(due.has(DATABASE, &DueKey::Erase), "the next reclaim pass reports what the erase owes");
+    assert_eq!(due.report_of(DATABASE), Some(writer.erasure().due_report(false, Disposition::Serving).await.unwrap()));
 }
 
 #[tokio::test]
 async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_one_across_a_takeover() {
+    use crate::due::Disposition;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let due = Arc::new(DueItems::default());
-    writer.options.obligation_sink = Some(due.clone());
+    writer.options.due_reporter = Some(due.clone());
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
-    let before = writer.erasure().obligations().await.unwrap();
+    let (before, _) = writer.erasure().due_report(false, Disposition::Serving).await.unwrap();
     writer.apply_transaction(&erase(2, 1)).await.unwrap();
-    let armed = due.set(DATABASE).expect("the erase armed its set");
-    assert!(armed.through > before.through, "the erase's set is folded at a later head");
+    let (armed, _) = due.report_of(DATABASE).expect("the erase reported its set");
+    assert!(armed.sealed_lsn() > before.sealed_lsn(), "the erase's set is folded at a later head");
     drop(writer);
 
-    let folded = cell.reader(DATABASE).await.erasure().obligations().await.unwrap();
-    assert!(folded.through >= armed.through, "storage folds at the head the writer left");
+    let (folded, _) = cell.reader(DATABASE).await.erasure().due_report(false, Disposition::Serving).await.unwrap();
+    assert!(folded.sealed_lsn() >= armed.sealed_lsn(), "storage folds at the head the writer left");
     let mut successor = cell.writer(DATABASE, 2).await;
-    successor.options.obligation_sink = Some(due.clone());
-    let taken = successor.erasure().obligations().await.unwrap();
-    assert!(taken.through >= folded.through, "the successor's folds order after its predecessor's");
+    successor.options.due_reporter = Some(due.clone());
+    let (taken, _) = successor.erasure().due_report(false, Disposition::Serving).await.unwrap();
+    assert!(taken.sealed_lsn() >= folded.sealed_lsn(), "the successor's folds order after its predecessor's");
     successor.apply_transaction(&put(3, 3, "after the takeover")).await.unwrap();
-    assert!(successor.erasure().obligations().await.unwrap().through > taken.through);
+    assert!(successor.erasure().due_report(false, Disposition::Serving).await.unwrap().0.sealed_lsn() > taken.sealed_lsn());
     successor.erasure_work().reclaim_keys().await.unwrap();
-    assert!(due.set(DATABASE).expect("the reclaim pass armed").through >= taken.through);
+    assert!(due.report_of(DATABASE).expect("the reclaim pass reported").0.sealed_lsn() >= taken.sealed_lsn());
 }
 
 #[tokio::test]
 async fn a_park_right_after_an_erase_hands_over_its_erase_job() {
-    use rtdb_store::directory::obligations::ObligationReason;
+    use crate::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     writer.apply_transaction(&erase(2, 1)).await.unwrap();
     let parked = writer.flush_writer().park().await.unwrap();
-    assert!(owed(&parked.obligations.obligations, ObligationReason::Erase).is_some());
+    assert!(parked.due.by_key().contains_key(&DueKey::Erase));
 }
 
 #[tokio::test]
@@ -3401,10 +3407,6 @@ async fn a_derived_job_reads_its_roots_definitions_under_the_chains_erasures() {
     let head = value.head().expect("a job's partition has its root installed");
     assert!(head.snapshot.lineage_erasures().subjects() > 0, "the job reads under the erase its ledger holds");
     value.read(value.snapshot()).expect("a definition read goes through the read law under the root");
-}
-
-fn owed(obligations: &[rtdb_store::directory::obligations::Obligation], reason: rtdb_store::directory::obligations::ObligationReason) -> Option<rtdb_log::Due> {
-    obligations.iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.due)
 }
 
 #[tokio::test]

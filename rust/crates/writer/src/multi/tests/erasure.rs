@@ -39,7 +39,7 @@ async fn the_resolvers_head_reads_under_the_lineage_erasures() {
 async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a_due_item() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
     let due = Arc::new(DueItems::default());
-    child.options.obligation_sink = Some(due.clone());
+    child.options.due_reporter = Some(due.clone());
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
     let ledger = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}", DATABASE.simple())).unwrap();
     for entry in raw.list(Some(&ledger)).await.unwrap() {
@@ -49,7 +49,7 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
     child.flush_cut.unrooted = Some(rtdb_fold_core::erasure::LedgerMark::empty());
 
     assert!(child.erasure_work().cover_unrooted().await.is_err(), "the parent's erase job cannot read its ledger");
-    assert!(due.due(DATABASE, rtdb_store::directory::obligations::ObligationReason::Erase).is_some(), "the parent's erase job is due again");
+    assert!(due.has(DATABASE, &crate::due::DueKey::Erase), "the parent's erase job is due again");
     assert!(child.flush_cut.unrooted.is_none(), "the due item, not this writer's next root, carries the retry");
 }
 

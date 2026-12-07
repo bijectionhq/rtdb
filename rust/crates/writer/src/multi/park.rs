@@ -1,7 +1,7 @@
 //! Park on the head register (SPEC r4 §3.3, §9 Q3): stop, flush, cut a root exact at the head, fence only to learn the
 //! recovered end, then `seal(Cold { root, through })`. Nothing touches the log between the fence and the seal.
 
-use rtdb_store::directory::obligations::Owing;
+use crate::due::{Disposition, DueSet};
 use rtdb_fold_persisted::placed_roots::{ColdImage, RootRef, publication::put_cold};
 use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
@@ -26,7 +26,7 @@ pub struct ColdParked {
     /// The root the head parks on; its object is written once the seal gives it a basis.
     pub root: RootRef,
     pub chain: Digest32,
-    pub owing: Owing,
+    pub due: DueSet,
     pub(super) recorded: RecordedCut,
 }
 
@@ -71,7 +71,7 @@ impl SeatLifecycle<'_> {
             let chain = self.database.flush_read().chain_at(through).await?;
             let last_masking = self.database.flush_read().last_masking().await?.min(end);
             let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking).await?;
-            let owing = self.database.erasure().owing(root.through != opened).await?;
+            let (_, due) = self.database.erasure().due_report(root.through != opened, Disposition::Parked).await?;
             let frame = self.database.write_view().adapter_frame_digest(through.0).await?;
             let time = self.database.fork_history().restore_cap_time(through.0).await?;
             let recorded = RecordedCut::parked(time.map(|time| time.0), frame);
@@ -85,7 +85,7 @@ impl SeatLifecycle<'_> {
             }
             let head = seat.log.head().await.map_err(rtdb_log::log_error)?;
             self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &seat.segment(), end).await?;
-            Ok(ColdParked { owing, root, chain: recovered, recorded })
+            Ok(ColdParked { due, root, chain: recovered, recorded })
         }.await;
         self.end_parking(parked.is_ok());
         match parked {

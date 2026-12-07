@@ -770,8 +770,35 @@ class ShellTests(unittest.TestCase):
              "            return Ok(FireOutcome::Superseded);\n        }\n\n        match probed {", "        }\n\n        match probed {"),
             ("a failing item escalates at the required non-zero ceiling",
              "if escalation_ceiling.is_zero() || initial_backoff.is_zero()", "if initial_backoff.is_zero()"),
+            ("reclaim due derivation invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose",
+             "for item in rtdb_reclaim::due_items(evidence) {", "for item in Vec::<rtdb_reclaim::DueItem>::new() {"),
+            ("the due active object invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose",
+             "for item in rtdb_reclaim::due_items(evidence) {", "for item in Vec::<rtdb_reclaim::DueItem>::new() {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        forbid_check = next(
+            check for check in json.loads((RULES / "due-report.json").read_text())["checks"]
+            if "obligations and row deadlines go through Pass C DueReporter instead of the deleted obligation_sink bridge" in check.get("forbid", {})
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            trial = root / "due-report.json"
+            trial.write_text(json.dumps({"checks": [forbid_check]}))
+            for relative in forbid_check["paths"]:
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text((ROOT / relative).read_text())
+            self.assertEqual(check_shell(root, trial), [])
+            for relative in forbid_check["paths"]:
+                source = (ROOT / relative).read_text()
+                target = root / relative
+                for injected in ("with_obligation_sink", "TimerSink"):
+                    with self.subTest(relative=relative, injected=injected):
+                        target.write_text(source + f"\n// {injected}\n")
+                        failures = check_shell(root, trial)
+                        self.assertEqual(len(failures), 1, failures)
+                        self.assertIn("forbidden obligations and row deadlines go through Pass C DueReporter", failures[0])
+                target.write_text(source)
 
     def test_an_idle_shard_records_home_s_restore(self):
         shell = "shard-restore"

@@ -557,7 +557,7 @@ The ordered erasure model preserves a confirmed pending deadline when it applies
 The forget-on-advance mutation exposes the lost deadline. [Pending deadline control](https://github.com/bijectionhq/rtdb/commit/5e9acb429ac05592f9a30b5f21dceb9959de3926)
 At the same position, the exact deadline recorded during park takes priority over a serving holder's covering wake time.
 An arming failure is logged and leaves the next reclaim pass or control-plane reconciliation to retry.
-The composed deadline gate still needs a crash test between acknowledgement and the next pass, including failure to arm. [Commit-time sink](../rust/crates/writer/src/multi/obligation_sink.rs)
+The composed deadline gate still needs a crash test between acknowledgement and the next pass, including failure to arm. [Commit-time reporter](../rust/crates/writer/src/multi/erasure.rs)
 
 For `Exactly` and `AtLeast`, the mirror checks the last masking position in the same quorum probe as the head.
 The fast path checks the captured root's own history floor and classifies later window changes and announcements as nonmasking.

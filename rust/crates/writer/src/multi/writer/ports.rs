@@ -12,10 +12,8 @@ use rtdb_fold_persisted::{
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
-use rtdb_store::directory::{
-    obligations::{ObligationSet, Owing},
-    registers::{fork_staging::WritingForkStaging, terminal::TerminalCut},
-};
+use rtdb_store::directory::registers::{fork_staging::WritingForkStaging, terminal::TerminalCut};
+use crate::due::{Disposition, DueSet, ReportPosition};
 use super::super::grant::WriterAdmission;
 use {
     rtdb_history::lineage::ForkFilter,
@@ -72,8 +70,7 @@ pub(super) enum WriterControl {
     ApplyLineageMasks(Reply<bool>),
     RestorePoints(Reply<(Timestamp, Duration, RestorableRange)>),
     HistoryFloor(Reply<Timestamp>),
-    Owing(Reply<Owing>),
-    Obligations(Reply<ObligationSet>),
+    DueReport { disposition: Disposition, reply: Reply<(ReportPosition, DueSet)> },
     ReclaimKeys(Reply<()>),
     ReadSuspended { to: ReadTo, retry_from: Option<u64>, reply: Reply<Option<SegmentReading>> },
     ReleaseSegments { through: u64, reply: Reply<()> },
@@ -328,12 +325,8 @@ impl WriterControl {
                 let result = Ok(db.history_floor());
                 finish(db, status, reply, result);
             }
-            Self::Owing(reply) => {
-                let result = db.erasure().owing(false).await;
-                finish(db, status, reply, result);
-            }
-            Self::Obligations(reply) => {
-                let result = db.erasure().obligations().await;
+            Self::DueReport { disposition, reply } => {
+                let result = db.erasure().due_report(false, disposition).await;
                 finish(db, status, reply, result);
             }
             Self::ReclaimKeys(reply) => {
@@ -722,12 +715,8 @@ impl WriterHandle {
         self.call_control(WriterControl::HistoryFloor).await
     }
 
-    pub async fn owing(&self) -> Result<Owing> {
-        self.call_control(WriterControl::Owing).await
-    }
-
-    pub async fn obligations(&self) -> Result<ObligationSet> {
-        self.call_control(WriterControl::Obligations).await
+    pub async fn due_report(&self, disposition: Disposition) -> Result<(ReportPosition, DueSet)> {
+        self.call_control(|reply| WriterControl::DueReport { disposition, reply }).await
     }
 
     pub async fn reclaim_keys(&self) -> Result<()> {

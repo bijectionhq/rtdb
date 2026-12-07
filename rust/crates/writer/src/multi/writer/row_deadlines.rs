@@ -4,7 +4,8 @@ use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, WriteError}
 use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
 use rtdb_format::log_record::Record;
 use rtdb_log::{DatabaseLog, deadline::{RowDeadlineAppend, RowDeadlineHead, row::{Refusal as SlotRefusal, Slots}}};
-use rtdb_store::directory::{Db, Pool, obligations::RowDeadlineTimer};
+use rtdb_store::directory::{Db, Pool};
+use crate::due::RowDeadlineDue;
 use rtdb_tx::{
     adapter::{BatchOutcome, SubmitFrame},
     adapter_request::{Branch, Op, RowDeadlineEdit, RowDeadlineEdited},
@@ -89,7 +90,7 @@ impl Authority {
                 if armed != receipt.armed { return Err(AttemptError::BeforeAppend(invalid_frame())); }
                 let timer_key = (row, role);
                 if let Some(armed) = armed {
-                    let timer = RowDeadlineTimer {
+                    let timer = RowDeadlineDue {
                         table: key.table.clone(), row_key: key.bytes.to_vec(), role: role.to_owned(),
                         at_micros: armed.at_micros, event_id: armed.event_id,
                     };
@@ -100,16 +101,16 @@ impl Authority {
             }
             for row in &edits.deleted { rows.insert(row.clone(), Slots::default()); }
             timers.retain(|(row, _), _| !edits.deleted.contains(row));
-            let sink = self.obligation_sink.as_ref();
-            if sink.is_none() && !timers.is_empty() { return Err(AttemptError::BeforeAppend(timer_unavailable())); }
+            let reporter = self.due_reporter.as_ref();
+            if reporter.is_none() && !timers.is_empty() { return Err(AttemptError::BeforeAppend(timer_unavailable())); }
             let next = index.stage_rows(roots, rows).await.map_err(AttemptError::BeforeAppend)?;
             if next == roots { return Ok(None); }
             let append = RowDeadlineAppend::new(at, plain_commit, next).ok_or_else(|| AttemptError::BeforeAppend(invalid_frame()))?;
             match log.reserve_row_deadline_append(observed, append).await {
                 Ok(reserved) => {
-                    if let Some(sink) = sink {
+                    if let Some(reporter) = reporter {
                         for timer in timers.values() {
-                            if let Err(error) = sink.arm_row_deadline(db.0, timer).await {
+                            if let Err(error) = reporter.arm_row_deadline(db.0, timer).await {
                                 log.cancel_unwritten_row_deadline_append(reserved, append).await.map_err(log_failure)?;
                                 return Err(AttemptError::BeforeAppend(error));
                             }

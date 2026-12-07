@@ -28,8 +28,8 @@ use crate::{
 
 use super::residency::{Residency, handed_off, not_held};
 
-fn owed(owing: &rtdb_store::directory::obligations::Owing, now_millis: Millis) -> Vec<Owed> {
-    crate::due::due(owing, now_millis).into_iter().map(|due| Owed { kind: due.kind, at: due.at }).collect()
+fn owed(set: &rtdb_writer::due::DueSet, now_millis: Millis) -> Vec<Owed> {
+    crate::due::due(set, now_millis).into_iter().map(|due| Owed { kind: due.kind, at: due.at }).collect()
 }
 
 fn fork_from(at: ForkAt) -> ForkFrom {
@@ -444,7 +444,8 @@ impl SeatWriter for NodeWriter {
     fn owed(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
             let now = self.storage.options().wall.now().as_millis().max(0);
-            Ok(owed(&self.serving.writer().owing().await?, now))
+            let (_, set) = self.serving.writer().due_report(rtdb_writer::due::Disposition::Parked).await?;
+            Ok(owed(&set, now))
         })
     }
 
@@ -466,7 +467,7 @@ impl ParkWriter for NodeWriter {
             let parked = self.serving.writer().park_cold().await?;
             let now = self.storage.options().wall.now().as_millis().max(0);
             Ok(PreparedPark {
-                owed: owed(&parked.owing, now),
+                owed: owed(&parked.due, now),
                 settled_head: self.settled_head(),
                 seal: Box::pin(async move {
                     self.serving.writer().seal_parked(parked).await

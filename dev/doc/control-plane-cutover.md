@@ -292,10 +292,10 @@ A database that commits an `Erase` and then scales to zero must still meet its l
 A parked database runs nothing, so the control plane wakes it. This pass wires the storage ports landed in `54acf2aa68`, `30d026b686`, `500fa4c301` and `ca461f956e`.
 
 - **Owed items.** [`Obligation::Owed{pool, reason, through, exact}`](https://github.com/bijectionhq/rtdb/blob/a45caca9b4df2613809e298dd054104e0c2a8711/rust/crates/directory/src/lib.rs#L432) is a P4 due item, `due#<domain>#<bucket>#<db_id>#<reason>`.
-  - `through` is the log position of the head the obligations were folded at (`rtdb_store::directory::obligations::ObligationSet`, storage `44850ed37c`), serde default 0. Positions grow across epochs.
+  - `through` is the log position of the head the due set was folded at (`rtdb_writer::due::DueSet`, `ReportPosition`), serde default 0. Positions grow across epochs.
   - `exact` (serde default `false`) marks an idle arm at the obligation's exact time (park, writer epoch end, pool move); a serving writer's arms and clears (`tend`, commit-time) are not exact.
   - Every write of an owed item is conditioned on its rank `owed_rank(through, exact) = through * 2 + exact`, which orders `(through, exact)` lexicographically in one number. `Table::arm_owed` writes only when the key holds nothing or an item of rank `≤` the new one, and `Table::clear_owed(key, through, exact)` deletes only an item of rank `≤` its own. Equal ranks overwrite. Both use `Condition::OwedRank`: one comparison on the `owed_rank` attribute on DynamoDB (an item without it reads as 0), and the check under the file table's lock elsewhere. A failed condition is success: a newer fold, or an exact arm of the same fold, owns the item.
-  - `OwedReason` mirrors `rtdb_store::directory::obligations::ObligationReason`: `FinishRotation`, `WakeLaggards`, `RetirementDeadline` and `ErasureDeadline`.
+  - `OwedReason` mirrors `rtdb_writer::due::DuePurpose`: `FinishRotation`, `WakeLaggards`, `RetirementDeadline` and `ErasureDeadline`.
   - Each reason has its own `DueKind` (`finish_rotation`, `wake_laggards`, `retirement_deadline`, `erasure_deadline`), so a database id holds at most one item per reason. Storage reports at most one obligation per reason.
   - The deadlines class maps all four to `Act::Activate` in `pool`, as it does detach, erase pull, flush and erase.
   - The writer owns the items, and the reconciler only fires them. A wake that fails leaves the item due, so it fires again.
@@ -319,7 +319,7 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
     - An obligation due within `COVER` (5 minutes) is armed `COVER` ahead. The serving writer does that work itself, so the item only covers its crash.
     - A crash leaves the items armed. They fire `Activate`, the activation fails the writer epoch over, and the new writer settles them.
     - A crash delays an obligation by at most `COVER` plus `q_W`. δ_e is measured in days.
-  - *Commit-time arm* (`agent::OwedSink`, storage's `ObligationSink` from `e74949f6cb`): a writer's `DomainStorage` carries the sink (`with_obligation_sink`, next to `with_waker` in `databases::writer_databases`). Scratch databases and worker jobs get none.
+  - *Commit-time report* (`rtdb_cell::due_runner::CellDueReporter`, implementing `rtdb_writer::due::DueReporter`): a writer's `DomainStorage` carries the reporter (`with_due_reporter` in `databases::writer_storage`). Scratch databases and worker jobs get none.
     - Storage calls it with the database's full obligations once a commit that changes them is durable and before its reply: an erase, a rotation's start, a `KeyRetirement`, the end of `reclaim_keys`, and a custody revocation.
     - `Agent::arm_at_commit` arms them as `tend` does (`awake`, the holding's pool). A database this agent does not hold is left alone: the writer epoch's writer owns its items.
     - The databases are built before the agent, so `start_node` binds the sink to the agent once it exists. Until then every arm fails.

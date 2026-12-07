@@ -221,7 +221,7 @@ impl WriterCore {
             // the erase is acknowledged.
             self.erasure_work().refresh_ledgers().await?;
             self.publish_exact_mirror();
-            self.erasure().arm_obligations().await;
+            self.erasure().report_due().await;
         }
         Ok(receipt)
     }
@@ -600,7 +600,7 @@ pub(super) struct Authority {
     row_deadline_store: Option<RegisterObjects>,
     census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
+    due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     pub(super) writer_epoch: AppendAuthority,
     next: Lsn,
     /// The writer's stream map, which places each frame it appends on the version line.
@@ -1575,7 +1575,7 @@ impl Writes<'_> {
                     self.database.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
                     self.database.erasure_work().refresh_ledgers().await?;
                     self.database.publish_exact_mirror();
-                    self.database.erasure().arm_obligations().await;
+                    self.database.erasure().report_due().await;
                 }
                 Ok(receipt)
             }
@@ -2115,7 +2115,7 @@ impl WriteView<'_> {
             row_deadline_store: self.database.options.domain_storage.row_deadline_store().cloned(),
             census_fence_reader: self.database.options.domain_storage.census_fence_reader().cloned(),
             memory: Arc::clone(&self.database.options.memory),
-            obligation_sink: self.database.options.obligation_sink.clone(),
+            due_reporter: self.database.options.due_reporter.clone(),
             writer_epoch,
             next: next(writer.acknowledged)?,
             stream: self.database.state().stream,

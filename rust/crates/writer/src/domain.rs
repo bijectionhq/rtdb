@@ -127,7 +127,6 @@ pub struct DomainStorage {
     units: UnitStore,
     buffers: Arc<BufferPool>,
     page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
-    obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
     due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
     /// without it they list the ledgers on every read.
@@ -226,7 +225,7 @@ impl DomainStorage {
         let parent_roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
         attach_root_objects(&parent_roots, Arc::clone(&store));
         Ok(Self {
-            domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, due_reporter: None, masking_marks: None, lease_clock,
+            domain, store, keys, options, families, units, buffers, page_cache, due_reporter: None, masking_marks: None, lease_clock,
             row_deadline_store: None, census_fence_reader: None, terminal_retention_reader: None, parent_roots, collection,
             reclaim_registers, incidents: Arc::default(),
         })
@@ -247,12 +246,7 @@ impl DomainStorage {
     }
 
 
-    /// The same domain, whose writers arm `sink` with their obligations before acknowledging a commit that changes them.
-    pub fn with_obligation_sink(self, sink: Arc<dyn rtdb_store::directory::obligations::ObligationSink>) -> Self {
-        Self { obligation_sink: Some(sink), ..self }
-    }
-
-    /// The same domain, whose writers report whole `DueSet`s through `reporter` at commit and seat open (Pass C T16).
+    /// The same domain, whose writers report whole `DueSet`s and row deadlines through `reporter` (Pass C T16, Amendment 7).
     pub fn with_due_reporter(self, reporter: Arc<dyn crate::due::DueReporter>) -> Self {
         Self { due_reporter: Some(reporter), ..self }
     }
@@ -388,7 +382,6 @@ impl DomainStorage {
             buffer_budget: Arc::clone(self.buffers.budget()),
             units: self.units.clone().confined_to(rtdb_budget::kernel::LineageId(founder.into_bytes())),
             domain: self.domain.as_str().to_owned(),
-            obligation_sink: self.obligation_sink.clone(),
             due_reporter: self.due_reporter.clone(),
             domain_storage: self.clone(),
             lineage_keys: self.lineage_keys(db_id).await?,

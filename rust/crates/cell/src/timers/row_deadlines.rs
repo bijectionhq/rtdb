@@ -671,7 +671,7 @@ mod tests {
             head_access::{HeadAccess, PendingRowDuesError, PendingRowSelection, SealedChangesReader},
             lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing},
             seam::RestoreMark,
-            timers::TimerSink,
+            due_runner::CellDueReporter,
         };
 
         struct SinglePool(PoolLog);
@@ -717,7 +717,7 @@ mod tests {
         let log = pool_log.database(db.0);
 
         let storage = cell.storage().clone()
-            .with_obligation_sink(TimerSink::new(registers.clone(), pool.clone(), "test"))
+            .with_due_reporter(CellDueReporter::new(registers.clone(), pool.clone(), "test"))
             .with_row_deadline_store(registers.shared().objects().clone())
             .with_census_fence_reader(Arc::new(registers.control_records()));
         let writer_logs = cell.logs().with_storage(storage.clone());

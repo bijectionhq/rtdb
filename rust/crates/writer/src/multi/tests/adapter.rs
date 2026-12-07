@@ -1062,18 +1062,19 @@ async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
 async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_slot_on_delete() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
     use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
-    use rtdb_store::directory::{Db, Pool, Registers, obligations::{ObligationSet, ObligationSink, RowDeadlineTimer}};
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use rtdb_store::directory::{Db, Pool, Registers};
     use std::sync::Mutex;
 
     #[derive(Default)]
-    struct Invitations(Mutex<Vec<RowDeadlineTimer>>);
+    struct Invitations(Mutex<Vec<RowDeadlineDue>>);
 
-    impl ObligationSink for Invitations {
-        fn arm(&self, _: Uuid, _: &ObligationSet) -> futures::future::BoxFuture<'_, Result<()>> {
+    impl DueReporter for Invitations {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn arm_row_deadline<'a>(&'a self, _: Uuid, timer: &'a RowDeadlineTimer) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, timer: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async move {
                 self.0.lock().unwrap().push(timer.clone());
                 Ok(())
@@ -1087,7 +1088,7 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
     let registers = Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()));
     writer.options.domain_storage = writer.options.domain_storage.clone().with_row_deadline_store(registers.objects().clone());
     let invitations = Arc::new(Invitations::default());
-    writer.options.obligation_sink = Some(invitations.clone());
+    writer.options.due_reporter = Some(invitations.clone());
 
     let key = key(b"seat");
     let row = RowAddress { table: key.table.clone(), row_key: key.bytes.to_vec() };
@@ -1132,28 +1133,29 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
 async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, restored_deadline_event_id};
     use rtdb_log::deadline::{RowDeadlineHead, row::{Armed, Edit, Slot}};
-    use rtdb_store::directory::{Db, Pool, Registers, obligations::{ObligationSet, ObligationSink, RowDeadlineTimer}};
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use rtdb_store::directory::{Db, Pool, Registers};
     use std::sync::Mutex;
 
     #[derive(Default)]
-    struct RecordingSink {
-        armed: Mutex<Vec<RowDeadlineTimer>>,
-        reconciled: Mutex<Vec<Vec<RowDeadlineTimer>>>,
+    struct RecordingReporter {
+        armed: Mutex<Vec<RowDeadlineDue>>,
+        reconciled: Mutex<Vec<Vec<RowDeadlineDue>>>,
     }
 
-    impl ObligationSink for RecordingSink {
-        fn arm(&self, _: Uuid, _: &ObligationSet) -> futures::future::BoxFuture<'_, Result<()>> {
+    impl DueReporter for RecordingReporter {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn arm_row_deadline<'a>(&'a self, _: Uuid, timer: &'a RowDeadlineTimer) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, timer: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async move {
                 self.armed.lock().unwrap().push(timer.clone());
                 Ok(())
             })
         }
 
-        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, armed: &'a [RowDeadlineTimer]) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, armed: &'a [RowDeadlineDue]) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async move {
                 self.reconciled.lock().unwrap().push(armed.to_vec());
                 Ok(())
@@ -1166,8 +1168,8 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let registers = Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()));
     writer.options.domain_storage = writer.options.domain_storage.clone().with_row_deadline_store(registers.objects().clone());
-    let sink = Arc::new(RecordingSink::default());
-    writer.options.obligation_sink = Some(sink.clone());
+    let sink = Arc::new(RecordingReporter::default());
+    writer.options.due_reporter = Some(sink.clone());
 
     let row_key = key(b"seat");
     let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
@@ -1234,7 +1236,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     // (c) Fired above cap comes back armed with a NEW event id derived from the restore marker.
     assert_eq!(restored_slots.get("fire_above"), Some(Slot::Armed(Armed { at_micros: 20_000, event_id: expected_rekeyed })));
 
-    // ObligationSink::reconcile_row_deadlines received the exact restored timers (no armed_above, no stale fire_id).
+    // DueReporter::reconcile_row_deadlines received the exact restored timers (no armed_above, no stale fire_id).
     let reconciled = sink.reconciled.lock().unwrap();
     assert_eq!(reconciled.len(), 1);
     let mut timers: Vec<_> = reconciled[0].iter().map(|t| (t.role.as_str(), t.at_micros, t.event_id)).collect();
