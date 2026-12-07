@@ -60,6 +60,7 @@ mod local_catalog;
 pub use local_catalog::{LocalAttachment, LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, OpenDatabases, PlacementAt, PlacementToken, Reopen};
 pub mod peer;
 pub(crate) mod rank;
+pub mod records;
 pub mod registers;
 pub mod membership;
 pub mod seam;

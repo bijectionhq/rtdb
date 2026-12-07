@@ -1,0 +1,881 @@
+//! Control-plane register families declared as values over [`rtdb_store::register`]
+//! (Pass C §1.1, §1.9, §3.1, §3.5, §3.6, T2, T6, T24, T34, T37, T45–T47, Amendment 7).
+//!
+//! Every control-plane family is one variant of [`ControlFamily`] with one exhaustive
+//! [`ControlFamily::declaration`] match and one macro-built [`Owner`]. Its constructors are the
+//! sole key builders, emitting `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no
+//! format-version segment (each record's format lives only in its register envelope).
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rtdb_store::directory::{Cell, Db, Domain, NodeId, Pool};
+use rtdb_store::register::{
+    DEFAULT_CAS_BUDGET, GrantClass, Owner, Register, RegisterFamily, RegisterKey, RegisterPrefix,
+    RegisterStore, ScopeKind, Tagged, UpdateAction, UpdateOutcome, WriteDiscipline,
+};
+use rtdb_store::{ObjectStore, PutOutcome, Tag};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::due::{DueKey, DuePurpose, DueSet, ReportApplied, ReportPosition};
+use crate::name::DatabaseName;
+use crate::standing::{SuspensionCut, SuspensionId};
+
+const OWNER: Owner = rtdb_store::register_owner!();
+
+/// Every control-plane register family owned by `rtdb-cell` (T2, T46).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ControlFamily {
+    /// Cell-scoped name -> pool binding and placement only (no tier, window or access).
+    Route,
+    /// Pool-scoped name state (`Bound | Dropped | Moved | Retiring`).
+    Name,
+    /// Cell-scoped create-only name/birth binding.
+    NameBinding,
+    /// Pool-scoped create-only drop evidence (its existence replaces `Sealed -> Dropped`).
+    DropEvidence,
+    /// Cell-scoped create-only terminal-seal evidence written before the `End` seal.
+    TerminalSealEvidence,
+    /// Cell-scoped create-only quarantine evidence referenced by `Standing`.
+    QuarantineEvidence,
+    /// Pool-scoped self-owned member record (`member/<node>`, no `alias/`).
+    Member,
+    /// Pool-scoped versioned membership snapshot.
+    MembershipSnapshot,
+    /// Pool-scoped per-database due report record (`{position, set}` authority, T11a-I).
+    DueReport,
+    /// Pool-scoped due time index projection stamped with `ReportPosition`.
+    DueTimeIndex,
+    /// Pool-scoped due shard topology.
+    DueShards,
+    /// Pool-scoped due item execution / `Escalated` state (T34).
+    DueItemState,
+    /// Pool-scoped immutable row-deadline index pages (kept per binding Amendment 7).
+    RowDeadlinePages,
+    /// Pool-scoped source-watch projection keyed `(UpstreamId, db)` (T11, T11a-I).
+    SourceWatch,
+    /// Pool-scoped unified lifecycle receipt ordered by `issued_at` (T37).
+    Receipt,
+    /// Pool-scoped single `expired_through` receipt watermark (T37).
+    ReceiptWatermark,
+    /// Pool-scoped fork attachment / discard disposition (T9).
+    ForkDisposition,
+    /// Pool-scoped create-only pool -> storage domain binding.
+    PoolDomain,
+    /// Cell-scoped monotone keeper-witnessed census read fence.
+    CensusFence,
+}
+
+impl ControlFamily {
+    pub const ALL: [Self; 19] = [
+        Self::Route,
+        Self::Name,
+        Self::NameBinding,
+        Self::DropEvidence,
+        Self::TerminalSealEvidence,
+        Self::QuarantineEvidence,
+        Self::Member,
+        Self::MembershipSnapshot,
+        Self::DueReport,
+        Self::DueTimeIndex,
+        Self::DueShards,
+        Self::DueItemState,
+        Self::RowDeadlinePages,
+        Self::SourceWatch,
+        Self::Receipt,
+        Self::ReceiptWatermark,
+        Self::ForkDisposition,
+        Self::PoolDomain,
+        Self::CensusFence,
+    ];
+
+    /// Exhaustive declaration mapping every control family to its [`RegisterFamily`].
+    pub const fn declaration(self) -> RegisterFamily {
+        match self {
+            Self::Route => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 1),
+            Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 1),
+            Self::NameBinding => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellCreateOnly, WriteDiscipline::CreateThenDelete, OWNER, "name-binding", 1),
+            Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
+            Self::TerminalSealEvidence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellCreateOnly, WriteDiscipline::CreateThenDelete, OWNER, "terminal-seal", 1),
+            Self::QuarantineEvidence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellCreateOnly, WriteDiscipline::CreateThenDelete, OWNER, "quarantine-evidence", 1),
+            Self::Member => RegisterFamily::new(ScopeKind::Pool, GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 1),
+            Self::MembershipSnapshot => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-snapshot", 1),
+            Self::DueReport => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-report", 1),
+            Self::DueTimeIndex => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
+            Self::DueShards => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
+            Self::DueItemState => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-item", 1),
+            Self::RowDeadlinePages => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolCreateOnly, WriteDiscipline::CreateThenDelete, OWNER, "row-deadlines", 1),
+            Self::SourceWatch => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "source-watch", 1),
+            Self::Receipt => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 1),
+            Self::ReceiptWatermark => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
+            Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 1),
+            Self::PoolDomain => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolCreateOnly, WriteDiscipline::CreateOnly, OWNER, "pool-domain", 1),
+            Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
+        }
+    }
+
+    pub fn key(self, scope: &str, suffix: &[&str]) -> Result<RegisterKey> {
+        self.declaration().key(scope, suffix)
+    }
+
+    pub fn prefix(self, scope: &str, suffix: &[&str]) -> Result<RegisterPrefix> {
+        self.declaration().prefix(scope, suffix)
+    }
+}
+
+/// Per-pool cap and default on database history windows, replacing `Tier` (Pass C §3.1, T6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HistoryPolicy {
+    pub default_window: Duration,
+    pub max_window: Duration,
+}
+
+impl Default for HistoryPolicy {
+    fn default() -> Self {
+        Self {
+            default_window: Duration::from_secs(7 * 86_400),
+            max_window: rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW,
+        }
+    }
+}
+
+impl HistoryPolicy {
+    pub fn new(default_window: Duration, max_window: Duration) -> Result<Self> {
+        if default_window.is_zero() || max_window.is_zero() || default_window > max_window
+            || max_window > rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW
+        {
+            return Err(Anomaly::incorrect(
+                "rtdb.multi/history-window",
+                "Invalid pool HistoryPolicy bounds",
+            ));
+        }
+        Ok(Self { default_window, max_window })
+    }
+
+    /// Validates an explicitly requested history window against this pool's policy.
+    pub fn check(&self, window: Duration) -> Result<()> {
+        if window.is_zero() || window > self.max_window {
+            return Err(Anomaly::incorrect(
+                "rtdb.multi/history-window",
+                format!(
+                    "History window {} s is outside pool policy (1..={} s)",
+                    window.as_secs(),
+                    self.max_window.as_secs()
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Resolves a creation/fork history window: validates `asked`, else returns `default_window`.
+    pub fn resolve(&self, asked: Option<Duration>) -> Result<Duration> {
+        match asked {
+            Some(window) => {
+                self.check(window)?;
+                Ok(window)
+            }
+            None => Ok(self.default_window),
+        }
+    }
+}
+
+/// Route record: name -> database placement only (no `Tier`, no window, no access; I01-02, I05-03).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteRecord {
+    pub pool: Pool,
+    pub generation: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimant: Option<Db>,
+}
+
+/// Create-only name/birth binding record (`ControlFamily::NameBinding`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NameBindingRecord {
+    pub name: DatabaseName,
+    pub pool: Pool,
+    pub feed_key: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Db>,
+}
+
+/// Create-only drop evidence (`ControlFamily::DropEvidence`): its existence replaces `Sealed -> Dropped`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DropEvidenceRecord {
+    pub database: Db,
+    pub dropped_at_micros: i64,
+    pub legal_erasure_by_micros: Option<i64>,
+}
+
+/// Create-only terminal-seal evidence written before the `End{Terminal}` seal (`ControlFamily::TerminalSealEvidence`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TerminalSealEvidenceRecord {
+    pub database: Db,
+    pub successor: Uuid,
+    pub cut_position: u64,
+    pub cut_time_micros: Option<i64>,
+    pub capture_digest: [u8; 32],
+    pub sealed_batch: Option<Vec<u8>>,
+}
+
+/// Create-only quarantine evidence referenced by `Standing::Live { quarantine }` (`ControlFamily::QuarantineEvidence`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuarantineEvidenceRecord {
+    pub database: Db,
+    pub genesis: Vec<u8>,
+    pub held: Option<Vec<u8>>,
+    pub sent: Vec<u8>,
+}
+
+impl QuarantineEvidenceRecord {
+    /// Content digest linking `Standing`'s compact `Quarantine` mark to this evidence record.
+    pub fn digest(&self) -> [u8; 32] {
+        let mut hasher = Sha256::new();
+        hasher.update(b"rtdb/quarantine-evidence/v1\0");
+        hasher.update(self.database.0.as_bytes());
+        hasher.update((self.genesis.len() as u32).to_be_bytes());
+        hasher.update(&self.genesis);
+        if let Some(held) = &self.held {
+            hasher.update([1]);
+            hasher.update((held.len() as u32).to_be_bytes());
+            hasher.update(held);
+        } else {
+            hasher.update([0]);
+        }
+        hasher.update((self.sent.len() as u32).to_be_bytes());
+        hasher.update(&self.sent);
+        hasher.finalize().into()
+    }
+}
+
+/// Sealed member role derived from the process's certificate (Pass C §2, §3.3, T24a, I13-02).
+/// Writer keys exist ONLY on `Node` — workers carry no empty `key_digest` string.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum MemberRole {
+    Node {
+        writer_key: [u8; 32],
+        addr: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        peer_cache: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cache: Option<String>,
+        reads_up_to: u32,
+        draining: bool,
+        utilization: f64,
+    },
+    Worker {
+        addr: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        peer_cache: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cache: Option<String>,
+        reads_up_to: u32,
+        draining: bool,
+    },
+    Control {
+        addr: String,
+    },
+}
+
+/// Self-owned member record keyed at `member/<node>` (`ControlFamily::Member`, no `alias/`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberRecord {
+    pub node: NodeId,
+    pub zone: String,
+    pub role: MemberRole,
+    pub expires_at_millis: i64,
+}
+
+impl MemberRecord {
+    pub fn rank_id(&self) -> &str {
+        match &self.role {
+            MemberRole::Node { cache, .. } | MemberRole::Worker { cache, .. } => {
+                cache.as_deref().unwrap_or(self.node.as_str())
+            }
+            MemberRole::Control { .. } => self.node.as_str(),
+        }
+    }
+
+    pub fn reads_up_to(&self) -> Option<u32> {
+        match &self.role {
+            MemberRole::Node { reads_up_to, .. } | MemberRole::Worker { reads_up_to, .. } => Some(*reads_up_to),
+            MemberRole::Control { .. } => None,
+        }
+    }
+
+    pub fn is_candidate(&self, now_millis: i64, required_format: Option<u32>) -> bool {
+        matches!(
+            &self.role,
+            MemberRole::Node { reads_up_to, draining: false, .. }
+                if self.expires_at_millis > now_millis
+                    && required_format.is_none_or(|floor| floor <= *reads_up_to)
+        )
+    }
+
+    pub fn is_worker(&self, now_millis: i64) -> bool {
+        matches!(&self.role, MemberRole::Worker { draining: false, .. } if self.expires_at_millis > now_millis)
+    }
+
+    pub fn writer_key(&self) -> Option<[u8; 32]> {
+        match &self.role {
+            MemberRole::Node { writer_key, .. } => Some(*writer_key),
+            _ => None,
+        }
+    }
+
+    pub fn addr(&self) -> &str {
+        match &self.role {
+            MemberRole::Node { addr, .. } | MemberRole::Worker { addr, .. } | MemberRole::Control { addr } => addr,
+        }
+    }
+}
+
+/// Pool membership snapshot (`ControlFamily::MembershipSnapshot`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolSnapshotRecord {
+    pub version: u64,
+    pub updated_at_millis: i64,
+    pub members: Vec<MemberRecord>,
+}
+
+impl PoolSnapshotRecord {
+    /// Pool-wide minimum readable format across every unexpired node and worker.
+    pub fn format_minimum(&self, now_millis: i64) -> Option<u32> {
+        self.members
+            .iter()
+            .filter(|m| m.expires_at_millis > now_millis)
+            .filter_map(MemberRecord::reads_up_to)
+            .min()
+    }
+}
+
+/// Authoritative per-database due report record (`ControlFamily::DueReport`, T11a-I).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DueReportRecord {
+    pub position: ReportPosition,
+    pub set: DueSet,
+}
+
+/// Pool-scope `source-watch/` projection entry keyed `(UpstreamId, db)` (T11, T11a-I).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceWatchEntry {
+    pub upstream_id: String,
+    pub database: Db,
+    pub binding: Vec<u8>,
+    pub cursor: Vec<u8>,
+    pub position: ReportPosition,
+}
+
+/// Per-item execution state owned by the node's `DueRunner` (T34).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DueItemState {
+    Pending {
+        due_at_micros: i64,
+    },
+    Backing {
+        attempts: u32,
+        next_at_micros: i64,
+        last_error: String,
+    },
+    Escalated {
+        since_micros: i64,
+        last_error: String,
+        attempts: u32,
+    },
+    Done,
+    Superseded,
+}
+
+/// Cell-owned sealed lifecycle outcome persisted directly in receipts (Pass C §3.5, I09-48).
+/// Replaces hex-encoded protobuf bytes, `ReceiptFormat`, `WireReplies::encode` and `admits_fork`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LifecycleOutcome {
+    Created {
+        database: Db,
+        history: Db,
+        writer_epoch: u64,
+        pool: Pool,
+        birth_bytes: Vec<u8>,
+    },
+    Forked {
+        child: Db,
+        parent: Db,
+        writer_epoch: u64,
+        pool: Pool,
+        birth_bytes: Vec<u8>,
+    },
+    ForkDiscarded {
+        child: Db,
+        pool: Pool,
+        fence_bytes: Vec<u8>,
+    },
+    Dropped {
+        database: Db,
+        end_position: u64,
+    },
+    Restored {
+        database: Db,
+        writer_epoch: u64,
+        kept: Option<Db>,
+        marker_position: u64,
+    },
+    Suspended {
+        identity: SuspensionId,
+        cut: SuspensionCut,
+    },
+    Resumed {
+        identity: SuspensionId,
+        successor_epoch: u64,
+        resumed_position: u64,
+    },
+    SourceBound {
+        database: Db,
+    },
+    SourceUnbound {
+        database: Db,
+    },
+    TerminalSealed {
+        database: Db,
+        successor: Uuid,
+        end_position: u64,
+    },
+    HistoryWindowEdited {
+        database: Db,
+        window_secs: u64,
+    },
+    QuarantineCleared {
+        database: Db,
+    },
+    Refused {
+        code: String,
+        message: String,
+    },
+}
+
+impl LifecycleOutcome {
+    /// True iff this receipt admits attaching `child` (replaces wire-byte `ReceiptFormat::admits_fork`).
+    pub fn admits_fork(&self, child: Db) -> bool {
+        matches!(self, Self::Forked { child: recorded, .. } if *recorded == child)
+    }
+}
+
+/// Unified retry key carrying `issued_at_millis` so receipts expire under one per-pool
+/// `expired_through` watermark (Pass C §3.2, T37).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReceiptKey {
+    pub issued_at_millis: i64,
+    pub principal: String,
+    pub key: String,
+}
+
+impl ReceiptKey {
+    pub fn suffix(&self) -> [String; 3] {
+        [
+            format!("{:020}", self.issued_at_millis.max(0)),
+            self.principal.clone(),
+            self.key.clone(),
+        ]
+    }
+
+    /// Admission skew check (T37): rejects keys too far in the future or already below the watermark.
+    pub fn check_admission(&self, now_millis: i64, max_future_skew_millis: i64, expired_through: i64) -> Result<()> {
+        if self.issued_at_millis <= expired_through {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/receipt-expired",
+                "Retry key issued_at is at or below the pool's expired_through watermark",
+            ));
+        }
+        if self.issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
+            return Err(Anomaly::incorrect(
+                "rtdb.multi/receipt-skew",
+                "Retry key issued_at exceeds allowed clock skew",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// One persisted idempotent lifecycle receipt (`ControlFamily::Receipt`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReceiptRecord {
+    pub request_fingerprint: [u8; 32],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned: Option<Db>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<LifecycleOutcome>,
+    pub issued_at_millis: i64,
+}
+
+/// Pool -> storage domain binding (`ControlFamily::PoolDomain`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolDomainRecord {
+    pub domain: Domain,
+}
+
+/// Passive typed facade over all `rtdb-cell` control-plane families.
+#[derive(Clone)]
+pub struct ControlRecords {
+    store: RegisterStore,
+}
+
+impl ControlRecords {
+    pub fn new(store: Arc<dyn ObjectStore>) -> Self {
+        Self { store: RegisterStore::new(store) }
+    }
+
+    pub fn on(store: RegisterStore) -> Self { Self { store } }
+
+    pub fn store(&self) -> &RegisterStore { &self.store }
+
+    pub fn routes(&self) -> Register<RouteRecord> { self.store.family(ControlFamily::Route.declaration()) }
+    pub fn name_bindings(&self) -> Register<NameBindingRecord> { self.store.family(ControlFamily::NameBinding.declaration()) }
+    pub fn drops(&self) -> Register<DropEvidenceRecord> { self.store.family(ControlFamily::DropEvidence.declaration()) }
+    pub fn terminal_evidence(&self) -> Register<TerminalSealEvidenceRecord> { self.store.family(ControlFamily::TerminalSealEvidence.declaration()) }
+    pub fn quarantine_evidence(&self) -> Register<QuarantineEvidenceRecord> { self.store.family(ControlFamily::QuarantineEvidence.declaration()) }
+    pub fn members(&self) -> Register<MemberRecord> { self.store.family(ControlFamily::Member.declaration()) }
+    pub fn membership_snapshots(&self) -> Register<PoolSnapshotRecord> { self.store.family(ControlFamily::MembershipSnapshot.declaration()) }
+    pub fn due_reports(&self) -> Register<DueReportRecord> { self.store.family(ControlFamily::DueReport.declaration()) }
+    pub fn due_items(&self) -> Register<DueItemState> { self.store.family(ControlFamily::DueItemState.declaration()) }
+    pub fn source_watches(&self) -> Register<SourceWatchEntry> { self.store.family(ControlFamily::SourceWatch.declaration()) }
+    pub fn receipts(&self) -> Register<ReceiptRecord> { self.store.family(ControlFamily::Receipt.declaration()) }
+    pub fn receipt_watermarks(&self) -> Register<i64> { self.store.family(ControlFamily::ReceiptWatermark.declaration()) }
+    pub fn pool_domains(&self) -> Register<PoolDomainRecord> { self.store.family(ControlFamily::PoolDomain.declaration()) }
+
+    pub fn route_key(&self, cell: &Cell, name: &DatabaseName) -> Result<RegisterKey> {
+        let hash = format!("{:02x}", Sha256::digest(name.as_str().as_bytes())[0]);
+        ControlFamily::Route.key(cell.as_str(), &[&hash, name.as_str()])
+    }
+
+    pub fn member_key(&self, pool: &Pool, node: &NodeId) -> Result<RegisterKey> {
+        ControlFamily::Member.key(pool.as_str(), &[node.as_str()])
+    }
+
+    pub fn due_report_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
+        let id = db.to_string();
+        ControlFamily::DueReport.key(pool.as_str(), &[&id])
+    }
+
+    pub fn source_watch_key(&self, pool: &Pool, upstream_id: &str, db: Db) -> Result<RegisterKey> {
+        let id = db.to_string();
+        ControlFamily::SourceWatch.key(pool.as_str(), &[upstream_id, &id])
+    }
+
+    pub fn receipt_key(&self, pool: &Pool, key: &ReceiptKey) -> Result<RegisterKey> {
+        let parts = key.suffix();
+        ControlFamily::Receipt.key(pool.as_str(), &[&parts[0], &parts[1], &parts[2]])
+    }
+
+    pub fn receipt_watermark_key(&self, pool: &Pool) -> Result<RegisterKey> {
+        ControlFamily::ReceiptWatermark.key(pool.as_str(), &["through"])
+    }
+
+    /// Bounded CAS application of a per-database due report record (T11a-P, T11a-I).
+    /// Returns the winning applied transition (or `Ignored`), or `Contended` if the CAS budget
+    /// exhausted.
+    pub async fn apply_due_report(
+        &self,
+        pool: &Pool,
+        db: Db,
+        position: ReportPosition,
+        set: DueSet,
+    ) -> Result<ApplyReportOutcome> {
+        let key = self.due_report_key(pool, db)?;
+        let reg = self.due_reports();
+        let mut last_superseded = Vec::new();
+        let outcome = reg
+            .update(&key, DEFAULT_CAS_BUDGET, |current| {
+                let stored = current.map(|rec| (rec.position, &rec.set));
+                match DueSet::apply_report(stored, position, set.clone()) {
+                    ReportApplied::Ignored => Ok(UpdateAction::Noop),
+                    ReportApplied::Updated { position, set, superseded } => {
+                        last_superseded = superseded;
+                        Ok(UpdateAction::Write(DueReportRecord { position, set }))
+                    }
+                }
+            })
+            .await?;
+        match outcome {
+            UpdateOutcome::Applied(tagged) => Ok(ApplyReportOutcome::Applied {
+                record: tagged.value,
+                superseded: last_superseded,
+            }),
+            UpdateOutcome::Unchanged(_) => Ok(ApplyReportOutcome::Ignored),
+            UpdateOutcome::Contended => Ok(ApplyReportOutcome::Contended),
+        }
+    }
+
+    /// Monotone bounded CAS advance of the single per-pool receipt `expired_through` watermark (T37).
+    pub async fn advance_receipt_watermark(&self, pool: &Pool, through_millis: i64) -> Result<UpdateOutcome<i64>> {
+        let key = self.receipt_watermark_key(pool)?;
+        self.receipt_watermarks()
+            .cas_update(&key, DEFAULT_CAS_BUDGET, |current| {
+                if current.is_some_and(|&v| v >= through_millis) {
+                    Ok(None)
+                } else {
+                    Ok(Some(through_millis))
+                }
+            })
+            .await
+    }
+
+    /// Create-only pool -> storage domain binding.
+    pub async fn bind_pool_domain(&self, pool: &Pool, domain: &Domain) -> Result<()> {
+        let key = ControlFamily::PoolDomain.key(pool.as_str(), &["domain"])?;
+        let reg = self.pool_domains();
+        match reg.create(&key, &PoolDomainRecord { domain: domain.clone() }).await? {
+            PutOutcome::Applied(_) => Ok(()),
+            PutOutcome::Conflict => match reg.read(&key).await? {
+                Some(Tagged { value, .. }) if value.domain == *domain => Ok(()),
+                Some(Tagged { value, .. }) => Err(Anomaly::incorrect(
+                    "rtdb.directory/pool-domain",
+                    format!("Pool {pool} serves storage domain {}, not {domain}", value.domain),
+                )),
+                None => Err(Anomaly::new(
+                    AnomalyCategory::Unavailable,
+                    rtdb_store::register::OUTCOME_UNKNOWN,
+                    format!("{key} conflicted and then read as absent"),
+                )),
+            },
+        }
+    }
+
+    /// Projects `DuePurpose::Source` entries of `record` into `source-watch/` and removes stale
+    /// projections (T11a-I: index additions before record CAS are supported by callers; this helper
+    /// also reconciles projections on start or shard acquisition).
+    pub async fn project_source_watches(&self, pool: &Pool, db: Db, record: &DueReportRecord) -> Result<()> {
+        let reg = self.source_watches();
+        for purpose in &record.set.entries {
+            if let DuePurpose::Source(demand) = purpose {
+                let key = self.source_watch_key(pool, &demand.upstream_id, db)?;
+                let entry = SourceWatchEntry {
+                    upstream_id: demand.upstream_id.clone(),
+                    database: db,
+                    binding: demand.binding.clone(),
+                    cursor: demand.cursor.clone(),
+                    position: record.position,
+                };
+                let _ = reg
+                    .cas_update(&key, DEFAULT_CAS_BUDGET, |cur| {
+                        if cur.is_some_and(|existing| existing.position > entry.position) {
+                            Ok(None)
+                        } else {
+                            Ok(Some(entry.clone()))
+                        }
+                    })
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes superseded `Source` projections after the authoritative report record CAS succeeds.
+    pub async fn remove_superseded_source_watches(
+        &self,
+        pool: &Pool,
+        db: Db,
+        superseded: &[DueKey],
+        winning_position: ReportPosition,
+    ) -> Result<()> {
+        let reg = self.source_watches();
+        for key in superseded {
+            if let DueKey::Source { upstream_id } = key {
+                let watch_key = self.source_watch_key(pool, upstream_id, db)?;
+                if let Some(existing) = reg.read(&watch_key).await?
+                    && existing.value.position <= winning_position
+                {
+                    let _ = reg.delete_tagged(&watch_key, &existing.tag).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Begins a lifecycle receipt with bounded CAS (`Absent` claim); returns existing record on conflict.
+    pub async fn begin_receipt(
+        &self,
+        pool: &Pool,
+        key: &ReceiptKey,
+        record: &ReceiptRecord,
+    ) -> Result<std::result::Result<Tag, Tagged<ReceiptRecord>>> {
+        let reg_key = self.receipt_key(pool, key)?;
+        let reg = self.receipts();
+        match reg.create(&reg_key, record).await? {
+            PutOutcome::Applied(tag) => Ok(Ok(tag)),
+            PutOutcome::Conflict => {
+                let existing = reg.read(&reg_key).await?.ok_or_else(|| {
+                    Anomaly::new(
+                        AnomalyCategory::Unavailable,
+                        rtdb_store::register::OUTCOME_UNKNOWN,
+                        "Receipt conflicted and then read as absent",
+                    )
+                })?;
+                Ok(Err(existing))
+            }
+        }
+    }
+
+    /// Records the typed [`LifecycleOutcome`] on an existing receipt via bounded CAS.
+    pub async fn finish_receipt(
+        &self,
+        pool: &Pool,
+        key: &ReceiptKey,
+        fingerprint: [u8; 32],
+        outcome: LifecycleOutcome,
+    ) -> Result<UpdateOutcome<ReceiptRecord>> {
+        let reg_key = self.receipt_key(pool, key)?;
+        self.receipts()
+            .cas_update(&reg_key, DEFAULT_CAS_BUDGET, |current| {
+                let Some(existing) = current else { return Ok(None) };
+                if existing.request_fingerprint != fingerprint || existing.outcome.is_some() {
+                    return Ok(None);
+                }
+                let mut next = existing.clone();
+                next.outcome = Some(outcome.clone());
+                Ok(Some(next))
+            })
+            .await
+    }
+}
+
+/// Outcome of [`ControlRecords::apply_due_report`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApplyReportOutcome {
+    Applied {
+        record: DueReportRecord,
+        superseded: Vec<DueKey>,
+    },
+    Ignored,
+    Contended,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_testkit::memory_store::MemoryStore;
+
+    #[test]
+    fn every_control_family_has_unique_name_and_rtdb_cell_owner() {
+        let mut names = BTreeSet::new();
+        for family in ControlFamily::ALL {
+            let decl = family.declaration();
+            assert_eq!(decl.owner().as_str(), "rtdb-cell");
+            assert!(names.insert(decl.family()), "duplicate family name {}", decl.family());
+            let key = family.key("scope-1", &["item"]).unwrap();
+            assert!(key.as_str().starts_with("rtdb/"));
+        }
+    }
+
+    #[test]
+    fn history_policy_enforces_pool_cap_and_default() {
+        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+        assert_eq!(policy.resolve(None).unwrap(), Duration::from_secs(3600));
+        assert_eq!(policy.resolve(Some(Duration::from_secs(7200))).unwrap(), Duration::from_secs(7200));
+        assert!(policy.resolve(Some(Duration::from_secs(0))).is_err());
+        assert!(policy.resolve(Some(Duration::from_secs(86_401))).is_err());
+    }
+
+    #[test]
+    fn receipt_key_enforces_watermark_and_skew() {
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
+        assert!(key.check_admission(1_000, 30_000, 999).is_ok());
+        assert_eq!(key.check_admission(1_000, 30_000, 1_000).unwrap_err().code, "rtdb.multi/receipt-expired");
+        assert_eq!(key.check_admission(0, 500, 0).unwrap_err().code, "rtdb.multi/receipt-skew");
+    }
+
+    #[test]
+    fn member_role_carries_writer_key_only_on_node_and_computes_format_minimum() {
+        let node = MemberRecord {
+            node: NodeId::new("n1"),
+            zone: "z1".into(),
+            role: MemberRole::Node {
+                writer_key: [1; 32],
+                addr: "10.0.0.1:1".into(),
+                peer_cache: None,
+                cache: Some("cache-1".into()),
+                reads_up_to: 228,
+                draining: false,
+                utilization: 0.2,
+            },
+            expires_at_millis: 100,
+        };
+        let worker = MemberRecord {
+            node: NodeId::new("w1"),
+            zone: "z1".into(),
+            role: MemberRole::Worker {
+                addr: "10.0.0.2:1".into(),
+                peer_cache: None,
+                cache: None,
+                reads_up_to: 227,
+                draining: false,
+            },
+            expires_at_millis: 100,
+        };
+        let control = MemberRecord {
+            node: NodeId::new("c1"),
+            zone: "z1".into(),
+            role: MemberRole::Control { addr: "10.0.0.3:1".into() },
+            expires_at_millis: 100,
+        };
+        assert_eq!(node.writer_key(), Some([1; 32]));
+        assert_eq!(worker.writer_key(), None);
+        assert_eq!(control.writer_key(), None);
+        assert_eq!(node.rank_id(), "cache-1");
+        assert!(node.is_candidate(50, Some(228)));
+        assert!(!node.is_candidate(50, Some(229)));
+        assert!(worker.is_worker(50));
+        assert!(!worker.is_candidate(50, None));
+
+        let snap = PoolSnapshotRecord { version: 1, updated_at_millis: 50, members: vec![node, worker, control] };
+        assert_eq!(snap.format_minimum(50), Some(227));
+        assert_eq!(snap.format_minimum(100), None);
+    }
+
+    #[tokio::test]
+    async fn due_report_record_and_typed_receipt_round_trip() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let pool = Pool::new("p1");
+        let db = Db(Uuid::from_u128(42));
+
+        let cover = DueSet::from_iter([DuePurpose::Source(crate::due::SourceDemand {
+            upstream_id: "pg1".into(),
+            binding: vec![1],
+            cursor: vec![9],
+        })]);
+        let applied = records.apply_due_report(&pool, db, ReportPosition::cover(2), cover).await.unwrap();
+        let ApplyReportOutcome::Applied { record, .. } = applied else { panic!("cover must apply") };
+        records.project_source_watches(&pool, db, &record).await.unwrap();
+
+        let exact = DueSet::empty();
+        let applied = records.apply_due_report(&pool, db, ReportPosition::sealed(2, 5), exact).await.unwrap();
+        let ApplyReportOutcome::Applied { superseded, .. } = applied else { panic!("exact must apply") };
+        assert_eq!(superseded, vec![DueKey::Source { upstream_id: "pg1".into() }]);
+        records.remove_superseded_source_watches(&pool, db, &superseded, ReportPosition::sealed(2, 5)).await.unwrap();
+        assert_eq!(records.source_watches().read(&records.source_watch_key(&pool, "pg1", db).unwrap()).await.unwrap(), None);
+
+        let rkey = ReceiptKey { issued_at_millis: 500, principal: "p".into(), key: "k".into() };
+        let initial = ReceiptRecord { request_fingerprint: [3; 32], planned: Some(db), outcome: None, issued_at_millis: 500 };
+        assert!(records.begin_receipt(&pool, &rkey, &initial).await.unwrap().is_ok());
+        let outcome = LifecycleOutcome::Forked { child: db, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: pool.clone(), birth_bytes: vec![1] };
+        assert!(outcome.admits_fork(db));
+        let finished = records.finish_receipt(&pool, &rkey, [3; 32], outcome.clone()).await.unwrap();
+        assert!(matches!(finished, UpdateOutcome::Applied(Tagged { value, .. }) if value.outcome == Some(outcome)));
+        assert!(matches!(records.advance_receipt_watermark(&pool, 500).await.unwrap(), UpdateOutcome::Applied(_)));
+    }
+}
