@@ -1,9 +1,0 @@
-[:project
- {:projections [{film film.3/film}]}
- [:unnest
-  {:columns {film.3/film _unnest_0}}
-  [:map
-   {:projections [{_unnest_0 si.1/films}]}
-   [:rename
-    {:prefix si.1}
-    [:scan {:db-name "xtdb", :table #xt/table stars_in, :columns [films]}]]]]]

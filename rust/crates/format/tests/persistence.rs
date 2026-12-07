@@ -150,16 +150,6 @@ fn unsequenced_flush_requests_remain_ignored() {
 }
 
 #[test]
-fn refuses_the_legacy_source_transaction_in_the_local_log_fixture() {
-    let log = include_bytes!("../../../../src/test/resources/xtdb/compactor-reset-node/log/LOG");
-    const FIRST_PAYLOAD: std::ops::Range<usize> = 13..13 + 0x85c;
-    assert_eq!(&log[..5], &[0x1e, 0, 0, 0x08, 0x5c]);
-    assert_eq!(&log[FIRST_PAYLOAD.end..FIRST_PAYLOAD.end + 8], &[0; 8]);
-    let payload = &log[FIRST_PAYLOAD];
-    assert!(SourceMessage::decode_wire(payload).is_err());
-}
-
-#[test]
 fn await_tokens_keep_partition_order() {
     let tx = TxBasis { databases: BTreeMap::from([("xtdb".into(), vec![TxId(0), TxId(42)])]) };
     assert_eq!(basis::decode_tx_basis(&basis::encode_tx_basis(&tx)).unwrap(), tx);
@@ -207,52 +197,6 @@ fn every_iid_run_row_survives_arrow_file_and_stream_roundtrips() {
         assert_eq!(pages[0].num_rows(), 4);
         assert_eq!(pages[0].column(0).len(), 4);
     }
-}
-
-#[test]
-fn committed_jvm_data_files_are_read_through_the_event_schema() {
-    let bytes = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/test/resources/xtdb/compactor-reset-node/objects/v06/tables/public$foo/data/l00-rc-b00.arrow"));
-    let mut file = ipc::ArrowFile::open(Arc::from(bytes.as_slice()), None).unwrap();
-    assert!(file.page_count() > 0);
-    for page in 0..file.page_count() {
-        let batch = EventBatch::new(file.read_page(page).unwrap()).unwrap();
-        for row in 0..batch.len() { batch.read_event(row).unwrap(); }
-    }
-    let mut projected = ipc::ArrowFile::open(Arc::from(bytes.as_slice()), Some(vec![0])).unwrap();
-    assert_eq!(projected.schema().fields().len(), 1);
-    let page = projected.read_page(0).unwrap();
-    assert_eq!(page.num_columns(), 1);
-    page.column(0).to_data().validate_full().unwrap();
-}
-
-#[test]
-fn compacted_xtdb_data_and_metadata_survive_file_exchange() {
-    use rtdb_format::metadata::{MetadataFile, MetadataNode};
-
-    let data = include_bytes!("../../../../src/test/resources/xtdb/compactor-reset-node/objects/v06/tables/public$foo/data/l01-rc-b01.arrow");
-    let metadata = include_bytes!("../../../../src/test/resources/xtdb/compactor-reset-node/objects/v06/tables/public$foo/meta/l01-rc-b01.arrow");
-    let mut source = ipc::ArrowFile::open(Arc::from(data.as_slice()), None).unwrap();
-    assert_eq!(source.page_count(), 1);
-    let page = source.read_page(0).unwrap();
-    let original = EventBatch::new(page.clone()).unwrap();
-    assert_eq!(original.len(), 2);
-    let bytes = ipc::write_file(source.schema().as_ref(), &[page]).unwrap();
-    let mut file = ipc::ArrowFile::open(bytes.into(), None).unwrap();
-    assert_eq!(file.schema(), source.schema());
-    assert_eq!(file.page_count(), 1);
-    let copied = EventBatch::new(file.read_page(0).unwrap()).unwrap();
-    assert_eq!(copied.len(), original.len());
-    for row in 0..original.len() {
-        assert_eq!(copied.read_event(row).unwrap(), original.read_event(row).unwrap());
-    }
-
-    let original = MetadataFile::read(Arc::from(metadata.as_slice())).unwrap();
-    assert!(matches!(original.nodes(), [MetadataNode::Leaf { data_page_index: 0, .. }]));
-    let mut source = ipc::ArrowFile::open(Arc::from(metadata.as_slice()), None).unwrap();
-    assert_eq!(source.page_count(), 1);
-    let page = source.read_page(0).unwrap();
-    let bytes = ipc::write_file(source.schema().as_ref(), &[page]).unwrap();
-    assert_eq!(MetadataFile::read(bytes.into()).unwrap().nodes(), original.nodes());
 }
 
 fn uuid_fields(field: &arrow_schema::Field) -> Vec<arrow_schema::Field> {

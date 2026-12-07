@@ -1,6 +1,0 @@
-[:project
- {:projections [{bar foo.1/bar}]}
- [:rename
-  {:prefix foo.1}
-  [:scan
-   {:db-name "xtdb", :table #xt/table foo, :columns [bar], :for-system-time :all-time}]]]

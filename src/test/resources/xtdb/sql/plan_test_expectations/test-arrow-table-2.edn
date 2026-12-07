@@ -1,3 +1,0 @@
-[:project
- {:projections [{a foo.1/a} {b foo.1/b}]}
- [:rename {:prefix foo.1} [:project {:projections [a b]} [:arrow {:url "test.arrow"}]]]]

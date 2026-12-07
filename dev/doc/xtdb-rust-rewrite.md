@@ -258,11 +258,11 @@ Run each query for A and B, first through normal pruning and then with temporal 
 Keep the IID predicate and the visibility resolver active in both runs.
 The June 1 query catches a correction that wrongly includes its upper endpoint.
 The last two prefixes distinguish a delete that preserves May history from an erase that removes it.
-Deliver the fixture generator, protected checkpoints and tails, typed expected results and bytes-read measurements for each layout. [Snapshot bounds (upstream XTDB) · [Original temporal tests](../../src/test/clojure/xtdb/as_of_test.clj)
+Deliver the fixture generator, protected checkpoints and tails, typed expected results and bytes-read measurements for each layout. Snapshot bounds (upstream XTDB) · [Original temporal tests (upstream XTDB)
 
 **JVM reference result.**
 At the pinned revision, all 112 price observations matched the table: seven queries × two products × four layouts × two temporal-pruning modes.
 The local-node run checked the new transaction in memory, its flushed block, the result after explicit compaction, and the reopened database.
 The compaction check required a live products trie above level zero.
 The bypass returned every candidate from `trie/filter-pages`.
-These observations cover the price projection; the Rust runner must also compare projected temporal bounds, record both binaries and attach the required receipts. [Local-node fixture](../../src/testFixtures/clojure/xtdb/test_util.clj) · File and page filtering (upstream XTDB)
+These observations cover the price projection; the Rust runner must also compare projected temporal bounds, record both binaries and attach the required receipts. Local-node fixture (upstream XTDB) · File and page filtering (upstream XTDB)

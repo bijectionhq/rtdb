@@ -222,7 +222,7 @@ A job that aborts during namespace loading or finds zero tests leaves the affect
 
 The scheduled SLT workflow checks the upstream repository name.
 On the fork, require an actual job result for each selected directory before giving the lane credit.
-Run the same selected inputs under the same engine identifier so SLT `onlyif` and `skipif` retain their meaning. [Gradle test selection](../../build.gradle.kts) · [CI workflows](../../.github/workflows/) · [Language suites](../../lang/) · [Shared fixtures](../../src/testFixtures/)
+Run the same selected inputs under the same engine identifier so SLT `onlyif` and `skipif` retain their meaning. [Gradle test selection](../../build.gradle.kts) · [CI workflows](../../.github/workflows/) · [Language suites](../../lang/) · Shared fixtures (upstream XTDB)
 
 This proposed ledger entry maps a single upstream regression to its required observations and intended Rust tests.
 
@@ -266,7 +266,7 @@ Each control must fail at its designated observation; the original fixture remai
 The existing SQL logic adapter can redefine the JVM planner and inject synthetic table metadata.
 Port these fixture semantics into the harness; simply redirecting a connection string would change what it tests.
 Likewise, an identical numeric RNG seed across Kotlin and Rust need not produce identical operations or schedules.
-Persist the generated input stream and scheduling decisions, inject a virtual clock at the driver boundary, and keep the minimized failing trace in the corpus. [SQL logic adapter](../../src/test/clojure/xtdb/sql/logic_test/xtdb_engine.clj) · Seeded dispatcher (upstream XTDB)
+Persist the generated input stream and scheduling decisions, inject a virtual clock at the driver boundary, and keep the minimized failing trace in the corpus. SQL logic adapter (upstream XTDB) · Seeded dispatcher (upstream XTDB)
 
 ### Five concrete mappings to implement first
 
@@ -278,7 +278,7 @@ Persist the generated input stream and scheduling decisions, inject a virtual cl
 | An erased entity is absent even in a system-time window before its erase | `query` runs the original as-of test after erase at the same durable position, then repeats across flush and compaction | File pruning skips the erase and resurrects old data |
 | Independent simulated nodes converge on block watermarks, durable TX and snapshot basis | `replication` and `node` replay recorded `LogProcessorSimTest` operations with broker faults, role changes and block uploads | A leader and follower answer the same simple query but restart at different positions |
 
-Original assertions appear in the following tests. Per-IID ceilings (upstream XTDB) · Term sequences (upstream XTDB) · [Mixed encoding](../../src/test/clojure/xtdb/mixed_iid_encoding_test.clj) · [Erase and time windows](../../src/test/clojure/xtdb/as_of_test.clj) · Processor convergence (upstream XTDB).
+Original assertions appear in the following tests. Per-IID ceilings (upstream XTDB) · Term sequences (upstream XTDB) · Mixed encoding (upstream XTDB) · Erase and time windows (upstream XTDB) · Processor convergence (upstream XTDB).
 
 ### Comparison rules and release gates
 

@@ -437,8 +437,8 @@ mod tests {
         sequence(&[der(6,&oid),der(0xa0,&value),der(0x31,&attribute)])
     }
     fn store(duplicate_alias: bool) -> Vec<u8> {
-        let key = PKey::private_key_from_pem(include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.key")).unwrap();
-        let certificate = X509::from_pem(include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.crt")).unwrap().to_der().unwrap();
+        let key = PKey::private_key_from_pem(include_bytes!("../tests/fixtures/xtdb.example.com.key")).unwrap();
+        let certificate = X509::from_pem(include_bytes!("../tests/fixtures/xtdb.example.com.crt")).unwrap().to_der().unwrap();
         let certificate = sequence(&[der(6,b"\x2a\x86\x48\x86\xf7\x0d\x01\x09\x16\x01"),der(0xa0,&der(4,&certificate))]);
         let encrypted = key.private_key_to_pkcs8_passphrase(Cipher::aes_256_cbc(),b"key-password").unwrap();
         let first_key = if duplicate_alias { key.private_key_to_pkcs8_passphrase(Cipher::aes_256_cbc(),b"ignored-key-password").unwrap() } else { encrypted.clone() };
@@ -470,8 +470,8 @@ mod tests {
     }
     #[test]
     fn pkcs12_replacement_retains_the_original_alias_enumeration_position() {
-        let key = PKey::private_key_from_pem(include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.key")).unwrap();
-        let certificate = X509::from_pem(include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.crt")).unwrap().to_der().unwrap();
+        let key = PKey::private_key_from_pem(include_bytes!("../tests/fixtures/xtdb.example.com.key")).unwrap();
+        let certificate = X509::from_pem(include_bytes!("../tests/fixtures/xtdb.example.com.crt")).unwrap().to_der().unwrap();
         let certificate = sequence(&[der(6,b"\x2a\x86\x48\x86\xf7\x0d\x01\x09\x16\x01"),der(0xa0,&der(4,&certificate))]);
         let encrypted = key.private_key_to_pkcs8_passphrase(Cipher::aes_256_cbc(),b"key-password").unwrap();
         let bags = sequence(&[

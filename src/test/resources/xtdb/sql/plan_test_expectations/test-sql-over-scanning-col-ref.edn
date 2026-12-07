@@ -1,5 +1,0 @@
-[:project
- {:projections [{name foo.1/name}]}
- [:rename
-  {:prefix foo.1}
-  [:scan {:db-name "xtdb", :table #xt/table foo, :columns [name]}]]]

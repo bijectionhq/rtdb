@@ -1,9 +1,0 @@
-[:project
- {:projections [{z y.2/z}]}
- [:rename
-  {:prefix y.2}
-  [:project
-   {:projections [{z z.1/z}]}
-   [:rename
-    {:prefix z.1}
-    [:scan {:db-name "xtdb", :table #xt/table z, :columns [{z (== z 1)}]}]]]]]

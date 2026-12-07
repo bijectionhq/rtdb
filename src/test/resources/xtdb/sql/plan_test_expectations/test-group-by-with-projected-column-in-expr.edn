@@ -1,7 +1,0 @@
-[:project
- {:projections [{bar (- foo.1/a 4)}]}
- [:group-by
-  {:columns [foo.1/a]}
-  [:rename
-   {:prefix foo.1}
-   [:scan {:db-name "xtdb", :table #xt/table foo, :columns [a]}]]]]

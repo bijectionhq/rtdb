@@ -34,7 +34,7 @@ fn jks_tampering_and_private_key_password_failure_are_detected() {
 }
 #[test]
 fn pem_copies_own_independent_reservations_after_store_release() {
-    let bytes = include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.p12");
+    let bytes = include_bytes!("fixtures/xtdb.example.com.p12");
     let memory = MemoryBudget::new(16 * 1024 * 1024);
     let store = KeyStore::decode(bytes, StoreFormat::Java, StoreUse::Identity, Some("password123"), None, memory.reserve(KeyStore::allocation_bound_with_passwords(bytes.len(),Some("password123"),None).unwrap()).unwrap()).unwrap();
     let original = memory.used_bytes();
@@ -70,9 +70,9 @@ fn issuer_names_own_independent_reservations_and_fail_before_copying() {
 }
 #[test]
 fn encrypted_pkcs8_pem_rejects_the_wrong_password() {
-    let key = openssl::pkey::PKey::private_key_from_pem(include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.key")).unwrap();
+    let key = openssl::pkey::PKey::private_key_from_pem(include_bytes!("fixtures/xtdb.example.com.key")).unwrap();
     let mut pem = key.private_key_to_pem_pkcs8_passphrase(openssl::symm::Cipher::aes_256_cbc(), b"key-password").unwrap();
-    pem.extend_from_slice(include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.crt"));
+    pem.extend_from_slice(include_bytes!("fixtures/xtdb.example.com.crt"));
     let memory = MemoryBudget::new(16 * 1024 * 1024);
     let charge = || memory.reserve(KeyStore::allocation_bound_with_passwords(pem.len(),None,Some("key-password")).unwrap()).unwrap();
     assert!(KeyStore::decode(&pem, StoreFormat::Pem, StoreUse::Identity, None, Some("key-password"), charge()).is_ok());
@@ -156,7 +156,7 @@ fn jks_duplicate_aliases_discard_overwritten_encrypted_keys_before_decryption() 
 #[test]
 fn jks_last_alias_entry_replaces_across_key_and_certificate_types() {
     let (key, chain) = fixture_key();
-    let other = openssl::x509::X509::from_pem(include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.crt")).unwrap().to_der().unwrap();
+    let other = openssl::x509::X509::from_pem(include_bytes!("fixtures/xtdb.example.com.crt")).unwrap().to_der().unwrap();
     let bytes = jks_store(&[key_entry(b"same", b"invalid overwritten key", &chain), certificate_entry(b"same", &other)]);
     let trust = decode(&bytes, Some("12345678"), None, StoreUse::Trust).unwrap();
     assert_eq!(trust.trusted_certificates(), &[other.clone()]);
@@ -201,8 +201,8 @@ fn jks_identity_aliases_keep_isolated_utf16_code_units() {
 
 #[test]
 fn pem_identity_has_no_java_store_alias() {
-    let mut pem = include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.key").to_vec();
-    pem.extend_from_slice(include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.crt"));
+    let mut pem = include_bytes!("fixtures/xtdb.example.com.key").to_vec();
+    pem.extend_from_slice(include_bytes!("fixtures/xtdb.example.com.crt"));
     let memory = MemoryBudget::new(1 << 20);
     let charge = memory.reserve(KeyStore::allocation_bound(pem.len()).unwrap()).unwrap();
     let store = KeyStore::decode(&pem, StoreFormat::Pem, StoreUse::Identity, None, None, charge).unwrap();
@@ -301,7 +301,7 @@ fn protected_jks_integrity_and_certificate_errors_remain_load_time_failures() {
 #[test]
 fn protected_recovery_preserves_java_algorithm_only_validation_and_eager_key_equality() {
     let (key, _) = fixture_key();
-    let other = openssl::x509::X509::from_pem(include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.crt")).unwrap();
+    let other = openssl::x509::X509::from_pem(include_bytes!("fixtures/xtdb.example.com.crt")).unwrap();
     let bytes = jks_store(&[key_entry(b"different", &key, &[other.to_der().unwrap()])]);
     let memory = MemoryBudget::new(16 << 20);
     let store = protected(&bytes, Some("12345678"), &memory).unwrap();

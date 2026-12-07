@@ -201,7 +201,7 @@ mod tests {
     }
     #[test]
     fn client_identity_selection_checks_issuer_hints_and_signature_schemes() {
-        let bytes = include_bytes!("../../../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.p12");
+        let bytes = include_bytes!("fixtures/xtdb.example.com.p12");
         let memory = MemoryBudget::new(1 << 24); let charge = memory.reserve(KeyStore::allocation_bound_with_passwords(bytes.len(),Some("password123"),None).unwrap()).unwrap();
         let store = KeyStore::decode(bytes,StoreFormat::Java,StoreUse::Identity,Some("password123"),None,Arc::clone(&charge)).unwrap();
         let provider = rustls::crypto::aws_lc_rs::default_provider();

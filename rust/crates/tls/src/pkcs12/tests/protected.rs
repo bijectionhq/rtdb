@@ -14,8 +14,8 @@ fn certificate_bag(certificate: &X509, id: u8, alias: Option<&str>) -> Vec<u8> {
     safe_bag(3, value, id, alias)
 }
 fn fixture() -> (PKey<Private>, X509) {
-    (PKey::private_key_from_pem(include_bytes!("../../../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.key")).unwrap(),
-        X509::from_pem(include_bytes!("../../../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.crt")).unwrap())
+    (PKey::private_key_from_pem(include_bytes!("../../../tests/fixtures/xtdb.example.com.key")).unwrap(),
+        X509::from_pem(include_bytes!("../../../tests/fixtures/xtdb.example.com.crt")).unwrap())
 }
 fn certificate(key: &PKey<Private>, subject: &str, issuer: &str, serial: u32, extensions: Vec<X509Extension>) -> X509 {
     let name = |value: &str| { let mut name = X509NameBuilder::new().unwrap(); name.append_entry_by_text("CN", value).unwrap(); name.build() };

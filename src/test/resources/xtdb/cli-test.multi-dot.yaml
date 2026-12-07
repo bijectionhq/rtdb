@@ -1,7 +1,0 @@
-log: !InMemory
-storage: !InMemory
-indexer:
-  logLimit: 65
-  flushDuration: PT4H
-server:
-  port: 0

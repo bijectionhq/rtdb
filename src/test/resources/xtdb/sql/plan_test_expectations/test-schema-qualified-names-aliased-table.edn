@@ -1,7 +1,0 @@
-[:project
- {:projections [{column_name f.1/column_name}]}
- [:rename
-  {:prefix f.1}
-  [:scan
-   {:db-name "xtdb", :table #xt/table information_schema/columns,
-    :columns [column_name]}]]]

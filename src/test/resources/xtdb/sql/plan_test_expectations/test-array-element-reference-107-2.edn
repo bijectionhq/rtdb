@@ -1,3 +1,0 @@
-[:project
- {:projections [{dyn_idx (nth u.1/b (- (nth u.1/a 0) 1))}]}
- [:rename {:prefix u.1} [:scan {:db-name "xtdb", :table #xt/table u, :columns [a b]}]]]

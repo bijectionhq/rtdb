@@ -6,8 +6,8 @@ const DATA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x07\x01";
 const PBES2: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x05\x0d";
 fn seq(parts: &[Vec<u8>]) -> Vec<u8> { encoded(0x30, &parts.concat()) }
 fn fixture() -> (PKey<Private>, X509) {
-    (PKey::private_key_from_pem(include_bytes!("../../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.key")).unwrap(),
-        X509::from_pem(include_bytes!("../../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.crt")).unwrap())
+    (PKey::private_key_from_pem(include_bytes!("../../tests/fixtures/xtdb.example.com.key")).unwrap(),
+        X509::from_pem(include_bytes!("../../tests/fixtures/xtdb.example.com.crt")).unwrap())
 }
 fn attributes(id: Option<u8>, alias: Option<&str>, trusted: bool) -> Vec<u8> {
     let mut values = Vec::new();

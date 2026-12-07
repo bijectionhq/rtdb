@@ -1,9 +1,0 @@
-[:project
- {:projections [{bar _sum_out_2}]}
- [:group-by
-  {:columns [{_sum_out_2 (sum _sum_in_3)}]}
-  [:map
-   {:projections [{_sum_in_3 (- foo.1/a 4)}]}
-   [:rename
-    {:prefix foo.1}
-    [:scan {:db-name "xtdb", :table #xt/table foo, :columns [a]}]]]]]

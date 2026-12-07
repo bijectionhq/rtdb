@@ -1134,8 +1134,8 @@ impl tokio_rustls::rustls::client::danger::ServerCertVerifier for PinnedCertific
 #[tokio::test]
 async fn ssl_upgrade_authenticates_and_queries_over_the_owned_tls_transport() {
     use tokio_rustls::rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, ServerName, pem::PemObject}};
-    let certificate = CertificateDer::from_pem_slice(include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.crt")).unwrap();
-    let key = PrivateKeyDer::from_pem_slice(include_bytes!("../../../../src/test/resources/xtdb/pgwire/xtdb.example.com.key")).unwrap();
+    let certificate = CertificateDer::from_pem_slice(include_bytes!("fixtures/xtdb.example.com.crt")).unwrap();
+    let key = PrivateKeyDer::from_pem_slice(include_bytes!("fixtures/xtdb.example.com.key")).unwrap();
     let tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![certificate.clone()], key).unwrap();
     let running = Running::start(ServerConfig { tls: Some(Arc::new(tls)), ..Default::default() }, None).await;
     let client = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider())).with_safe_default_protocol_versions().unwrap().dangerous().with_custom_certificate_verifier(Arc::new(PinnedCertificate(certificate))).with_no_client_auth();

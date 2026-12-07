@@ -1,3 +1,0 @@
-[:project
- {:projections [{first_el (nth u.1/a 0)}]}
- [:rename {:prefix u.1} [:scan {:db-name "xtdb", :table #xt/table u, :columns [a]}]]]
