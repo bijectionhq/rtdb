@@ -13,6 +13,7 @@ use super::{Database, database::DatabaseFactory};
 
 /// What a query's catalog runtime reads from its node, shared by every query on the node.
 pub(crate) struct RuntimeProviders {
+    pub system_database: String,
     pub users: Arc<dyn CatalogUsers>,
     pub metrics: Arc<dyn CatalogMetrics>,
     pub catalog: Arc<LocalCatalog<Database>>,
@@ -36,7 +37,8 @@ impl CatalogMetrics for NodeCatalogRuntime {
 #[async_trait]
 impl CatalogRuntime for NodeCatalogRuntime {
     async fn memberships(&self) -> Result<CatalogRows<(String, String)>> {
-        let database = self.node.catalog.database("xtdb").ok();
+        let system_db = self.node.system_database.as_str();
+        let database = self.node.catalog.database(system_db).ok();
         let head = match &database {
             Some(database) => Some(database.serving().query().head(At::Latest, self.node.factory.clock.now(), &self.cancellation).await?),
             None => None,
@@ -44,6 +46,6 @@ impl CatalogRuntime for NodeCatalogRuntime {
         let read = database.as_ref().zip(head.as_ref()).map(|(database, head)| MembershipRead {
             head: &head.head, cut: head.cut, storage: &database.storage,
         });
-        role_memberships(read, &self.node.factory.memory, || self.node.factory.clock.now(), &self.cancellation, &self.node.owner).await
+        role_memberships(system_db, read, &self.node.factory.memory, || self.node.factory.clock.now(), &self.cancellation, &self.node.owner).await
     }
 }

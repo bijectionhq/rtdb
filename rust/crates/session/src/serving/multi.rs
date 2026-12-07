@@ -24,21 +24,71 @@ use {
     rtdb_log::selection::At,
     rtdb_keys::claims::ClaimEvidence,
 };
-use tokio::{sync::OwnedRwLockReadGuard, time::Instant};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-use work_gate::WriterWorkGate;
+use work_gate::{GateEntry, WritePermit, WriterWorkGate, closing_anomaly};
 
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_cell::AdapterLifecycle;
 use crate::{Adapter, QueryHead, QueryView, ServingScope, cut::{self, QuerySource}};
 
 
+/// Explicit attachment access policy: never an `Option` meaning admit-all.
+#[derive(Clone, Debug)]
+pub enum AttachmentAccess {
+    Open,
+    Granted(rtdb_store::directory::registers::named::TenantAccess),
+}
+
+impl AttachmentAccess {
+    pub fn from_option(access: Option<rtdb_store::directory::registers::named::TenantAccess>) -> Self {
+        match access {
+            None => Self::Open,
+            Some(access) => Self::Granted(access),
+        }
+    }
+
+    pub fn admits(&self, principal: Option<&str>) -> bool {
+        match self {
+            Self::Open => true,
+            Self::Granted(access) => access.admits(principal),
+        }
+    }
+}
+
+/// Live Monitor Object holding an attachment's current access policy; read on every admission.
+pub struct AccessRegister {
+    current: parking_lot::RwLock<AttachmentAccess>,
+}
+
+impl AccessRegister {
+    pub fn open() -> Arc<Self> {
+        Arc::new(Self {
+            current: parking_lot::RwLock::new(AttachmentAccess::Open),
+        })
+    }
+
+    pub fn new(access: AttachmentAccess) -> Arc<Self> {
+        Arc::new(Self {
+            current: parking_lot::RwLock::new(access),
+        })
+    }
+
+    pub fn update(&self, access: AttachmentAccess) {
+        *self.current.write() = access;
+    }
+
+    pub fn admits(&self, principal: Option<&str>) -> bool {
+        self.current.read().admits(principal)
+    }
+}
+
 pub struct Attachment {
     clock: &'static dyn rtdb_budget::runtime::HostClock,
     handle: Arc<DatabaseHandle>,
     database_id: [u8; 16],
     capability_scope: Option<(String, Vec<u8>)>,
-    access: Option<rtdb_store::directory::registers::named::TenantAccess>,
+    access: Arc<AccessRegister>,
     tokens: ReadTokens,
     memory: Arc<MemoryBudget>,
     storage: DatabaseFiles,
@@ -53,11 +103,15 @@ enum WriterGate {
 }
 
 impl WriterGate {
-    fn enter(&self) -> Result<Option<OwnedRwLockReadGuard<()>>> {
-        match self {
-            Self::Ungated => Ok(None),
-            Self::Shared(gate) => gate.enter().map(Some),
-            Self::Owned(gate) => gate.enter().map(Some),
+    fn enter(&self) -> Result<Option<WritePermit>> {
+        let entry = match self {
+            Self::Ungated => return Ok(None),
+            Self::Shared(gate) => gate.enter(),
+            Self::Owned(gate) => gate.enter(),
+        };
+        match entry {
+            GateEntry::Admitted(permit) => Ok(Some(permit)),
+            GateEntry::Closing => Err(closing_anomaly()),
         }
     }
 }
@@ -226,7 +280,7 @@ impl Attachment {
             handle,
             storage: buffers,
             capability_scope: None,
-            access: None,
+            access: AccessRegister::open(),
             memory,
             writer_gate: WriterGate::Ungated,
         }
@@ -238,7 +292,12 @@ impl Attachment {
     }
 
     pub fn with_tenant_access(mut self, access: Option<rtdb_store::directory::registers::named::TenantAccess>) -> Self {
-        self.access = access;
+        self.access = AccessRegister::new(AttachmentAccess::from_option(access));
+        self
+    }
+
+    pub fn with_access_register(mut self, register: Arc<AccessRegister>) -> Self {
+        self.access = register;
         self
     }
 
@@ -437,11 +496,16 @@ impl Attachment {
     }
 
     pub fn authorize_provisioned(&self, principal: Option<&str>) -> Result<()> {
-        if self.access.as_ref().is_none_or(|access| access.admits(principal)) {
+        if self.access.admits(principal) {
             return Ok(());
         }
-        Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "xtdb.authz/database-not-granted",
-            "The authenticated principal has no grant for this database"))
+        Err(Anomaly::from_code(
+            rtdb_value::error::Code::new(
+                "rtdb.session/database-not-granted",
+                rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied),
+            ),
+            "The authenticated principal has no grant for this database",
+        ))
     }
 
     pub fn files(&self) -> &DatabaseFiles { &self.storage }
@@ -510,7 +574,7 @@ impl QueryPort<'_> {
         cancellation.run_until_cancelled(async {
             let admitted = self.0.writer_gate.enter()?;
             let started = self.0.runtime_now();
-            Ok(admitted.map(|hold| rtdb_cell::database_handle::delivery::release_permit(started, hold, self.0.clock)))
+            Ok(admitted.map(|permit| rtdb_cell::database_handle::delivery::release_permit(started, permit.into_guard(), self.0.clock)))
         }).await.ok_or_else(interrupted)?
     }
 }
@@ -1020,7 +1084,7 @@ mod tests {
         tokio::pin!(drain);
         assert!(futures::poll!(drain.as_mut()).is_pending());
         assert!(matches!(writer.query().release_read(None, &cancellation).await,
-            Err(error) if error.code == "rtdb.multi/owned-writer-closing"));
+            Err(error) if matches!(error.typed_kind(), rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::WriterClosing))));
 
         drop(permit);
         drain.await.unwrap();
@@ -1042,7 +1106,7 @@ mod tests {
 
         gate.close();
         assert!(matches!(writer.query().release_read(None, &cancellation).await,
-            Err(error) if error.code == "rtdb.multi/owned-writer-closing"));
+            Err(error) if matches!(error.typed_kind(), rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::WriterClosing))));
     }
 
     #[tokio::test]

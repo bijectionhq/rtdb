@@ -15,7 +15,7 @@ use rtdb_session::Admitted;
 use rtdb_session::{QueryView, ResultCursor, StatementRead};
 use rtdb_auth::SessionIdentity;
 use rtdb_session::{cut::{QuerySource, Reads}, query_arguments::{QueryArguments, prepare_read}};
-use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
+use rtdb_session::restart::{ReadRestarts, after_delivery};
 #[cfg(test)]
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_value::{labels::LabelScope, timestamp::Timestamp, coord::Cut as Basis}, rtdb_log::selection::At, rtdb_keys::claims::ClaimEvidence};
@@ -222,7 +222,7 @@ impl Service {
     async fn open_first_batch(
         &self, call: &Call, request: proto::QueryRequest,
     ) -> Result<(OpenedQuery, Option<OwnedBatch>), Status> {
-        let mut restarted = 0;
+        let mut restarts = ReadRestarts::default();
         loop {
             let attempt = async {
                 let mut opened = self.open_v1_query(call, request.clone()).await?;
@@ -230,10 +230,13 @@ impl Service {
                 Ok::<_, Status>((opened, first))
             }.await;
             match attempt {
-                Err(status) if error::restarts_read(&status, restarts_code) && restarted == READ_RESTARTS => {
-                    return Err(error::anomaly(restarts_exhausted()));
-                }
-                Err(status) if error::restarts_read(&status, restarts_code) => restarted += 1,
+                Err(status) => match error::decode_status_anomaly(&status) {
+                    Some(decoded) => match restarts.retry(decoded) {
+                        Ok(()) => continue,
+                        Err(final_err) => return Err(error::anomaly(final_err)),
+                    },
+                    None => return Err(status),
+                },
                 opened => return opened,
             }
         }

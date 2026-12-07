@@ -7,7 +7,7 @@ use rtdb_value::error::{
     Anomaly, AnomalyCategory as Native, BusyKind, ConflictKind, FaultKind, ForbiddenKind,
     IncorrectKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind,
 };
-use rtdb_wire::error::v1::{Error, ErrorKind};
+use rtdb_wire::error::v1::Error;
 use rtdb_wire::error_codec;
 use tonic::{Code, Status, metadata::MetadataValue};
 
@@ -84,16 +84,13 @@ pub fn anomaly(native: Anomaly) -> Status {
     as_status(&kind, detail(native))
 }
 
-/// Whether `status` carries a file gone from under a read, which restarts the read on the newest root.
-pub fn restarts_read(status: &Status, restarts_code: impl FnOnce(&str) -> bool) -> bool {
+/// Decodes the typed `Anomaly` from `rtdb-error-bin` on a gRPC `Status`, if present.
+pub fn decode_status_anomaly(status: &Status) -> Option<Anomaly> {
     status
         .metadata()
         .get_bin("rtdb-error-bin")
         .and_then(|value| value.to_bytes().ok())
-        .and_then(|bytes| Error::decode(bytes).ok())
-        .is_some_and(|error| {
-            matches!(error.kind(), ErrorKind::NotFoundMissingObject) || restarts_code(&error.code)
-        })
+        .and_then(|bytes| error_codec::decode_error_bytes(&bytes).ok())
 }
 
 pub fn detail(native: Anomaly) -> Error {

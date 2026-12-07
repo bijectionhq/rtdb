@@ -1,0 +1,400 @@
+//! Session-owned portable state (`ReadFloor`, `ReadPoint`, `SessionImage`, `TicketBody`)
+//! sealed under a pool-scoped [`SessionStateKey`] with key-id rotation (`rtdb-seal::Record`).
+//!
+//! Portable records key databases by their 16-byte `DatabaseId`, never by mutable name.
+//! `SessionImage` holds only idle session state — never an open transaction, permit, or retry key.
+
+use std::collections::BTreeMap;
+use std::marker::PhantomData;
+use std::time::Duration;
+
+use rtdb_effects::Entropy;
+use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed as SealedBytes};
+use rtdb_value::{
+    coord::Cut as Basis,
+    error::{Anomaly, Code, IncorrectKind, Kind, Result},
+    instant_text::Instant,
+    logical::LogicalType,
+    timestamp::Timestamp,
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+const PORTABLE_CODEC_VERSION: u8 = 1;
+
+const INVALID_PORTABLE_STATE: Code = Code::new(
+    "rtdb.session/invalid-portable-state",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+
+/// Domain key source for pool-scoped session state sealing (`rtdb-seal::Record`).
+pub struct SessionStateKeySource;
+
+impl KeySource for SessionStateKeySource {
+    const DOMAIN: &'static str = "rtdb/session/portable-state/v1";
+}
+
+/// One pool-scoped sealing key identified by its rotation `id`.
+#[derive(Clone)]
+pub struct SessionStateKey {
+    pub id: u32,
+    pub material: KeyMaterial<SessionStateKeySource>,
+}
+
+impl SessionStateKey {
+    pub fn new(id: u32, bytes: [u8; 32]) -> Self {
+        Self {
+            id,
+            material: KeyMaterial::new(bytes),
+        }
+    }
+}
+
+/// Pool-scoped keyring supporting active-key sealing and rotation across previous key ids.
+#[derive(Clone)]
+pub struct SessionStateKeyring {
+    active: SessionStateKey,
+    previous: BTreeMap<u32, KeyMaterial<SessionStateKeySource>>,
+}
+
+impl SessionStateKeyring {
+    pub fn new(active: SessionStateKey) -> Self {
+        Self {
+            active,
+            previous: BTreeMap::new(),
+        }
+    }
+
+    pub fn with_previous(mut self, key: SessionStateKey) -> Self {
+        self.previous.insert(key.id, key.material);
+        self
+    }
+
+    pub fn active_id(&self) -> u32 {
+        self.active.id
+    }
+
+    fn key_for(&self, id: u32) -> Option<&KeyMaterial<SessionStateKeySource>> {
+        if id == self.active.id {
+            Some(&self.active.material)
+        } else {
+            self.previous.get(&id)
+        }
+    }
+}
+
+/// AAD binding that scopes every sealed portable record to its record kind and optional context.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortableBinding {
+    pub record_tag: &'static str,
+    pub database_id: Option<[u8; 16]>,
+    pub principal: Option<String>,
+}
+
+impl PortableBinding {
+    pub fn new(record_tag: &'static str) -> Self {
+        Self {
+            record_tag,
+            database_id: None,
+            principal: None,
+        }
+    }
+
+    pub fn for_database(mut self, database_id: [u8; 16]) -> Self {
+        self.database_id = Some(database_id);
+        self
+    }
+
+    pub fn for_principal(mut self, principal: impl Into<String>) -> Self {
+        self.principal = Some(principal.into());
+        self
+    }
+
+    fn to_seal_binding(&self, key_id: u32) -> Binding {
+        let mut binding = Binding::new("rtdb/session/portable/v1")
+            .with_str(self.record_tag)
+            .with_u64(u64::from(key_id));
+        if let Some(db) = &self.database_id {
+            binding = binding.with_part(db);
+        }
+        if let Some(principal) = &self.principal {
+            binding = binding.with_str(principal);
+        }
+        binding
+    }
+}
+
+/// Per-database await floor keyed by `DatabaseId`, with monotonic per-database max merge.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadFloor {
+    pub bases: BTreeMap<[u8; 16], Basis>,
+}
+
+impl ReadFloor {
+    pub fn is_empty(&self) -> bool {
+        self.bases.is_empty()
+    }
+
+    pub fn basis_for(&self, database_id: &[u8; 16]) -> Option<Basis> {
+        self.bases.get(database_id).copied()
+    }
+
+    pub fn advance(&mut self, database_id: [u8; 16], basis: Basis) {
+        self.bases
+            .entry(database_id)
+            .and_modify(|current| {
+                if basis.position() > current.position() {
+                    *current = basis;
+                }
+            })
+            .or_insert(basis);
+    }
+
+    /// Monotonic per-database max merge across two floors.
+    pub fn merge(&mut self, other: &Self) {
+        for (&database_id, &basis) in &other.bases {
+            self.advance(database_id, basis);
+        }
+    }
+}
+
+/// A portable multi-database read point captured at a single snapshot/clock instant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadPoint {
+    pub at: BTreeMap<[u8; 16], Basis>,
+    pub snapshot_time: Option<Timestamp>,
+    pub current_time: Instant,
+    pub timezone: String,
+}
+
+/// Portable subset of typed `SessionSettings` carried inside a [`SessionImage`].
+/// Never carries a capability chain or retry key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortableSettings {
+    pub database: String,
+    pub timezone: String,
+    pub search_path: Vec<String>,
+    pub default_read_only: bool,
+    pub statement_timeout_micros: Option<u64>,
+    pub pinned_clock: Option<Instant>,
+    pub application_name: Option<String>,
+    pub user_gucs: BTreeMap<String, String>,
+}
+
+impl PortableSettings {
+    pub fn statement_timeout(&self) -> Option<Duration> {
+        self.statement_timeout_micros.map(Duration::from_micros)
+    }
+}
+
+/// A SQL-level `PREPARE` statement stored in logical types inside a [`SessionImage`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreparedSqlEntry {
+    pub name: String,
+    pub source: String,
+    pub parameters: Vec<LogicalType>,
+}
+
+/// Portable idle session state for handoff and restore.
+/// By construction, holds no open transaction, no permit, and no retry key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionImage {
+    pub settings: PortableSettings,
+    pub read_floor: ReadFloor,
+    pub prepared: Vec<PreparedSqlEntry>,
+}
+
+/// Unbound query run parameters carried inside [`TicketBody::Run`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueryRun {
+    pub database_id: [u8; 16],
+    pub sql: String,
+    pub read_point: Option<ReadPoint>,
+}
+
+/// Session-bound inspection ticket payload carried inside [`TicketBody::Inspect`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InspectTicket {
+    pub session_id: [u8; 16],
+    pub database_id: [u8; 16],
+    pub statement_name: String,
+}
+
+/// Typed Flight SQL ticket body: run tickets are unbound and redeemed under the redeemer's
+/// principal; inspection tickets are session-bound. Binding is the variant, never an `Option`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TicketBody {
+    Run(QueryRun),
+    Inspect(InspectTicket),
+}
+
+/// Versioned, key-id-tagged sealed portable record over `rtdb-seal::Record`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sealed<T> {
+    bytes: Vec<u8>,
+    _marker: PhantomData<fn() -> T>,
+}
+
+impl<T> Sealed<T> {
+    pub fn from_bytes(bytes: Vec<u8>) -> Self {
+        Self {
+            bytes,
+            _marker: PhantomData,
+        }
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+}
+
+impl<T: Serialize + DeserializeOwned> Sealed<T> {
+    /// Seals `value` under the keyring's active key id with `binding` bound into AAD.
+    pub fn seal(
+        value: &T,
+        keyring: &SessionStateKeyring,
+        binding: &PortableBinding,
+        entropy: Option<&dyn Entropy>,
+    ) -> Result<Self> {
+        let mut plaintext = Vec::new();
+        ciborium::into_writer(value, &mut plaintext)
+            .map_err(|err| Anomaly::from_code(INVALID_PORTABLE_STATE, err.to_string()))?;
+        let key_id = keyring.active_id();
+        let seal_binding = binding.to_seal_binding(key_id);
+        let mode = match entropy {
+            Some(rng) => NonceMode::Random(rng),
+            None => NonceMode::Derived,
+        };
+        let sealed = Record::seal(&keyring.active.material, &seal_binding, mode, &plaintext)?;
+        let mut out = Vec::with_capacity(1 + 4 + sealed.len());
+        out.push(PORTABLE_CODEC_VERSION);
+        out.extend_from_slice(&key_id.to_be_bytes());
+        out.extend_from_slice(sealed.as_bytes());
+        Ok(Self::from_bytes(out))
+    }
+
+    /// Opens a sealed record, selecting the key by its embedded key id and checking `binding`.
+    pub fn open(
+        &self,
+        keyring: &SessionStateKeyring,
+        binding: &PortableBinding,
+    ) -> Result<T> {
+        let (&version, rest) = self
+            .bytes
+            .split_first()
+            .ok_or_else(|| invalid_state("Empty sealed portable record"))?;
+        if version != PORTABLE_CODEC_VERSION {
+            return Err(invalid_state("Unsupported sealed portable record version"));
+        }
+        let (id_bytes, body) = rest
+            .split_at_checked(4)
+            .ok_or_else(|| invalid_state("Truncated sealed portable record key id"))?;
+        let key_id = u32::from_be_bytes(id_bytes.try_into().expect("4-byte key id"));
+        let key = keyring
+            .key_for(key_id)
+            .ok_or_else(|| invalid_state("Unknown session state key id"))?;
+        let seal_binding = binding.to_seal_binding(key_id);
+        let sealed = SealedBytes::<SessionStateKeySource>::from_bytes(body.to_vec());
+        let plaintext = Record::open(key, &seal_binding, &sealed)?;
+        ciborium::from_reader(plaintext.as_slice())
+            .map_err(|err| Anomaly::from_code(INVALID_PORTABLE_STATE, err.to_string()))
+    }
+}
+
+fn invalid_state(message: &str) -> Anomaly {
+    Anomaly::from_code(INVALID_PORTABLE_STATE, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_floor_merges_per_database_taking_max_position() {
+        let db1 = [1u8; 16];
+        let db2 = [2u8; 16];
+        let mut left = ReadFloor::default();
+        left.advance(db1, Basis::new(db1, 10));
+        left.advance(db2, Basis::new(db2, 5));
+
+        let mut right = ReadFloor::default();
+        right.advance(db1, Basis::new(db1, 4));
+        right.advance(db2, Basis::new(db2, 9));
+
+        left.merge(&right);
+        assert_eq!(left.basis_for(&db1).unwrap().position(), 10);
+        assert_eq!(left.basis_for(&db2).unwrap().position(), 9);
+    }
+
+    #[test]
+    fn sealed_portable_state_supports_key_rotation_and_enforces_database_and_principal_binding() {
+        let db1 = [1u8; 16];
+        let db2 = [2u8; 16];
+        let key1 = SessionStateKey::new(1, [0x11; 32]);
+        let key2 = SessionStateKey::new(2, [0x22; 32]);
+        let old_ring = SessionStateKeyring::new(key1.clone());
+        let rotated_ring = SessionStateKeyring::new(key2).with_previous(key1);
+
+        let image = SessionImage {
+            settings: PortableSettings {
+                database: "app".into(),
+                timezone: "UTC".into(),
+                search_path: vec!["public".into()],
+                default_read_only: false,
+                statement_timeout_micros: Some(5_000_000),
+                pinned_clock: None,
+                application_name: Some("client".into()),
+                user_gucs: BTreeMap::new(),
+            },
+            read_floor: ReadFloor::default(),
+            prepared: vec![PreparedSqlEntry {
+                name: "s1".into(),
+                source: "SELECT $1".into(),
+                parameters: vec![LogicalType::Null],
+            }],
+        };
+
+        let binding = PortableBinding::new("session-image")
+            .for_database(db1)
+            .for_principal("alice");
+        let sealed = Sealed::seal(&image, &old_ring, &binding, None).unwrap();
+
+        // Opens across key rotation with matching database & principal binding.
+        let restored = sealed.open(&rotated_ring, &binding).unwrap();
+        assert_eq!(restored, image);
+
+        // Refused when replayed against another database or another principal.
+        let wrong_db = PortableBinding::new("session-image")
+            .for_database(db2)
+            .for_principal("alice");
+        assert!(sealed.open(&rotated_ring, &wrong_db).is_err());
+
+        let wrong_principal = PortableBinding::new("session-image")
+            .for_database(db1)
+            .for_principal("bob");
+        assert!(sealed.open(&rotated_ring, &wrong_principal).is_err());
+    }
+
+    #[test]
+    fn ticket_body_distinguishes_unbound_run_from_session_bound_inspect() {
+        let ring = SessionStateKeyring::new(SessionStateKey::new(7, [0x77; 32]));
+        let binding = PortableBinding::new("flight-ticket");
+        let run = TicketBody::Run(QueryRun {
+            database_id: [3u8; 16],
+            sql: "SELECT 1".into(),
+            read_point: None,
+        });
+        let inspect = TicketBody::Inspect(InspectTicket {
+            session_id: [9u8; 16],
+            database_id: [3u8; 16],
+            statement_name: "p1".into(),
+        });
+        let sealed_run = Sealed::seal(&run, &ring, &binding, None).unwrap();
+        let sealed_inspect = Sealed::seal(&inspect, &ring, &binding, None).unwrap();
+        assert_eq!(sealed_run.open(&ring, &binding).unwrap(), run);
+        assert_eq!(sealed_inspect.open(&ring, &binding).unwrap(), inspect);
+    }
+}

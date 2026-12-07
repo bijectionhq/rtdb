@@ -2,27 +2,36 @@
 //! without waiting for the reads begun before it became unreachable. A read that finds a file unreadable restarts
 //! once: an erase pass punctures a file once its successor is recorded, and a read whose root it selected before then
 //! reads the successor from the newest root.
+//!
+//! Decisions key strictly on the typed [`Kind`] — never on code text (Pass N §3.1, I09-13).
 
 use std::future::Future;
 
-use rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result};
+use rtdb_value::error::{Anomaly, Code, FaultKind, Kind, NotFoundKind, Result, UnavailableKind};
 
 /// How many times one read restarts before it refuses.
 pub const READ_RESTARTS: u32 = 3;
 
+const RESTARTS_EXHAUSTED: Code = Code::new(
+    "rtdb.session/read-restarts-exhausted",
+    Kind::Unavailable(UnavailableKind::ReadRestartsExhausted),
+);
+
+const ROOT_COLLECTED: Code = Code::new(
+    "rtdb.session/root-collected",
+    Kind::Unavailable(UnavailableKind::Unavailable),
+);
+
 /// Whether `error` is a file gone from under a read.
 pub fn restarts(error: &Anomaly) -> bool {
-    error.is(AnomalyKind::MissingObject) || restarts_code(&error.code)
-}
-
-/// [`restarts`] for an error that reached the caller as its wire code alone.
-pub fn restarts_code(code: &str) -> bool {
-    code == "rtdb.storage/missing-object"
+    matches!(error.typed_kind(), Kind::NotFound(NotFoundKind::MissingObject))
 }
 
 pub fn restarts_exhausted() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/read-restarts-exhausted",
-        "The read's files went missing on every root it restarted on; retry")
+    Anomaly::from_code(
+        RESTARTS_EXHAUSTED,
+        "The read's files went missing on every root it restarted on; retry",
+    )
 }
 
 /// A lost file once part of an answer has been delivered: the read fails retryably rather than finishing from
@@ -31,24 +40,29 @@ pub fn after_delivery(error: Anomaly) -> Anomaly {
     if !restarts(&error) {
         return error;
     }
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/root-collected",
-        "The root this read was built on was collected after part of its answer was delivered; retry")
+    Anomaly::from_code(
+        ROOT_COLLECTED,
+        "The root this read was built on was collected after part of its answer was delivered; retry",
+    )
 }
 
 /// Whether `error` is a unit a read could not open, which an erase pass's puncture leaves until the read follows the
 /// unit's successor.
 pub fn unreadable(error: &Anomaly) -> bool {
-    error.code == "rtdb/unit-unreadable"
+    matches!(error.typed_kind(), Kind::Fault(FaultKind::CorruptObject))
 }
 
 /// Passive: one read's restarts so far, for a caller that cannot hand its attempts to [`on_newest_root`].
 #[derive(Debug, Default)]
-pub struct Restarts {
+pub struct ReadRestarts {
     missing: u32,
     unreadable: bool,
 }
 
-impl Restarts {
+/// Alias kept for existing callers inside the workspace.
+pub type Restarts = ReadRestarts;
+
+impl ReadRestarts {
     /// `Ok` when the read that failed with `error` restarts; otherwise the error it fails with.
     pub fn retry(&mut self, error: Anomaly) -> Result<()> {
         if unreadable(&error) && !self.unreadable {
@@ -76,7 +90,7 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T>>,
 {
-    let mut restarts = Restarts::default();
+    let mut restarts = ReadRestarts::default();
     loop {
         match read().await {
             Err(error) => restarts.retry(error)?,
@@ -92,19 +106,39 @@ mod tests {
     use super::*;
 
     fn missing() -> Anomaly {
-        Anomaly::new(AnomalyCategory::NotFound, "rtdb.storage/missing-object", "gone").with_kind(AnomalyKind::MissingObject)
+        Anomaly::from_code(
+            Code::new(
+                "rtdb.storage/missing-object",
+                Kind::NotFound(NotFoundKind::MissingObject),
+            ),
+            "gone",
+        )
     }
 
     #[tokio::test]
     async fn a_read_that_keeps_losing_files_refuses_after_the_bound() {
         let attempts = AtomicU32::new(0);
-        let error = on_newest_root(|| async { attempts.fetch_add(1, Ordering::Relaxed); Err::<(), _>(missing()) }).await.unwrap_err();
-        assert_eq!(error.code, "rtdb/read-restarts-exhausted");
+        let error = on_newest_root(|| async {
+            attempts.fetch_add(1, Ordering::Relaxed);
+            Err::<(), _>(missing())
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.typed_kind(),
+            &Kind::Unavailable(UnavailableKind::ReadRestartsExhausted)
+        );
         assert_eq!(attempts.load(Ordering::Relaxed), READ_RESTARTS + 1);
     }
 
     fn punctured() -> Anomaly {
-        Anomaly::new(AnomalyCategory::Fault, "rtdb/unit-unreadable", "punctured")
+        Anomaly::from_code(
+            Code::new(
+                "rtdb.unit-store/unit-unreadable",
+                Kind::Fault(FaultKind::CorruptObject),
+            ),
+            "punctured",
+        )
     }
 
     #[tokio::test]
@@ -115,15 +149,25 @@ mod tests {
                 0 => Err(punctured()),
                 _ => Ok("from the successor"),
             }
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         assert_eq!((answer, attempts.load(Ordering::Relaxed)), ("from the successor", 2));
     }
 
     #[tokio::test]
     async fn a_unit_still_unreadable_on_the_newest_root_is_returned_after_one_restart() {
         let attempts = AtomicU32::new(0);
-        let error = on_newest_root(|| async { attempts.fetch_add(1, Ordering::Relaxed); Err::<(), _>(punctured()) }).await.unwrap_err();
-        assert_eq!((error.code.as_str(), attempts.load(Ordering::Relaxed)), ("rtdb/unit-unreadable", 2));
+        let error = on_newest_root(|| async {
+            attempts.fetch_add(1, Ordering::Relaxed);
+            Err::<(), _>(punctured())
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(
+            (error.typed_kind(), attempts.load(Ordering::Relaxed)),
+            (&Kind::Fault(FaultKind::CorruptObject), 2)
+        );
     }
 
     #[tokio::test]
@@ -132,7 +176,9 @@ mod tests {
         let error = on_newest_root(|| async {
             attempts.fetch_add(1, Ordering::Relaxed);
             Err::<(), _>(Anomaly::incorrect("test/other", "other"))
-        }).await.unwrap_err();
+        })
+        .await
+        .unwrap_err();
         assert_eq!((error.code.as_str(), attempts.load(Ordering::Relaxed)), ("test/other", 1));
     }
 }

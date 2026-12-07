@@ -58,4 +58,7 @@ mod capture;
 mod capture_tests;
 pub use capture::{CaptureResidency, HeldQueryRead, LogQueryCapture, QueryCapture, TransactionCapture};
 
+pub mod metadata;
+pub mod portable;
 pub mod restart;
+pub mod txn;

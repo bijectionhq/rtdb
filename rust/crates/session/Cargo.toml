@@ -15,6 +15,8 @@ rtdb-fold-persisted.workspace = true
 rtdb-history.workspace = true
 rtdb-log.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-seal.workspace = true
+rtdb-wire.workspace = true
 rtdb-tx.workspace = true
 rtdb-keys.workspace = true
 rtdb-auth.workspace = true
@@ -46,6 +48,7 @@ rtdb-plan.workspace = true
 rtdb-query.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+ciborium.workspace = true
 uuid.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

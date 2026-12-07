@@ -3,8 +3,23 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, RouteRefusal};
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
+
+/// Held by an admitted request until it finishes; keeps [`WriterWorkGate::wait_drained`] waiting.
+pub struct WritePermit(OwnedRwLockReadGuard<()>);
+
+impl WritePermit {
+    pub fn into_guard(self) -> OwnedRwLockReadGuard<()> {
+        self.0
+    }
+}
+
+/// Immediate non-blocking answer from [`WriterWorkGate::enter`].
+pub enum GateEntry {
+    Admitted(WritePermit),
+    Closing,
+}
 
 #[derive(Default)]
 pub(super) struct WriterWorkGate {
@@ -13,16 +28,14 @@ pub(super) struct WriterWorkGate {
 }
 
 impl WriterWorkGate {
-    pub(super) fn enter(&self) -> Result<OwnedRwLockReadGuard<()>> {
-        let admitted = self
-            .admitted
-            .clone()
-            .try_read_owned()
-            .map_err(|_| closed())?;
+    pub(super) fn enter(&self) -> GateEntry {
+        let Ok(admitted) = self.admitted.clone().try_read_owned() else {
+            return GateEntry::Closing;
+        };
         if self.is_closed() {
-            return Err(closed());
+            return GateEntry::Closing;
         }
-        Ok(admitted)
+        GateEntry::Admitted(WritePermit(admitted))
     }
 
     fn is_closed(&self) -> bool {
@@ -38,10 +51,9 @@ impl WriterWorkGate {
     }
 }
 
-fn closed() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        "rtdb.multi/owned-writer-closing",
+pub(super) fn closing_anomaly() -> Anomaly {
+    Anomaly::route(
+        RouteRefusal::WriterClosing,
         "The exact writer is closing to new work",
     )
 }
@@ -53,15 +65,19 @@ mod tests {
     #[tokio::test]
     async fn owned_writer_gate_closes_and_drains_without_reopening() {
         let gate = WriterWorkGate::default();
-        let first = gate.enter().unwrap();
-        let nested = gate.enter().unwrap();
+        let GateEntry::Admitted(first) = gate.enter() else {
+            panic!("gate should admit while open");
+        };
+        let GateEntry::Admitted(nested) = gate.enter() else {
+            panic!("gate should admit concurrent work while open");
+        };
         gate.close();
-        assert!(gate.enter().is_err());
+        assert!(matches!(gate.enter(), GateEntry::Closing));
         assert!(gate.admitted.try_write().is_err());
         drop(nested);
         assert!(gate.admitted.try_write().is_err());
         drop(first);
         gate.wait_drained().await;
-        assert!(gate.enter().is_err());
+        assert!(matches!(gate.enter(), GateEntry::Closing));
     }
 }

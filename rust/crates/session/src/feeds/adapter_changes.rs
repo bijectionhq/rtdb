@@ -102,7 +102,7 @@ pub async fn read_adapter_changes_from_floor(
     let time = |position: u64| batch_time_at(head, storage, current, position);
     let history = FeedHistory::from_head(head);
     if after < min_floor {
-        return Ok(expired_floor(head, storage, &history, current, min_floor).await);
+        return expired_floor(head, storage, &history, current, min_floor).await;
     }
     if let Some(mark) = history.restore(after, upper.max(after)) {
         let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
@@ -111,10 +111,15 @@ pub async fn read_adapter_changes_from_floor(
     let floor_time = head.history_floor();
     let after_time = match time(after).await {
         Ok(after_time) if after == 0 || after_time >= floor_time => after_time,
-        _ => {
+        Ok(_) => {
             let floor = storage.batch_at(head, floor_time).await?.saturating_add(1).max(min_floor);
-            return Ok(expired_floor(head, storage, &history, current, floor).await);
+            return expired_floor(head, storage, &history, current, floor).await;
         }
+        Err(error) if is_unretained_position(&error) => {
+            let floor = storage.batch_at(head, floor_time).await?.saturating_add(1).max(min_floor);
+            return expired_floor(head, storage, &history, current, floor).await;
+        }
+        Err(error) => return Err(error),
     };
     if after > seen {
         return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The cursor is past the applied head"));
@@ -265,10 +270,29 @@ async fn batch_time_at(
     }
 }
 
+fn is_unretained_position(error: &Anomaly) -> bool {
+    matches!(
+        error.typed_kind(),
+        rtdb_value::error::Kind::NotFound(_)
+            | rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::UnknownBasis)
+            | rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReadExpired)
+    )
+}
+
+async fn optional_batch_time(
+    head: &CapturedHead, storage: &DatabaseFiles, current: rtdb_value::coord::TimedCut, position: u64,
+) -> Result<Option<Timestamp>> {
+    match batch_time_at(head, storage, current, position).await {
+        Ok(time) => Ok(Some(time)),
+        Err(error) if is_unretained_position(&error) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 async fn expired_floor(
     head: &CapturedHead, storage: &DatabaseFiles, history: &FeedHistory<'_>,
     current: rtdb_value::coord::TimedCut, floor: u64,
-) -> AdapterChanges {
+) -> Result<AdapterChanges> {
     let last_restore = match history.coverage(floor) {
         None => None,
         Some(mark) => Some(ExpiredRestore {
@@ -277,12 +301,12 @@ async fn expired_floor(
             cap_time: if mark.position == 0 {
                 None
             } else {
-                batch_time_at(head, storage, current, mark.position).await.ok()
+                optional_batch_time(head, storage, current, mark.position).await?
             },
         }),
     };
-    let floor_time = batch_time_at(head, storage, current, floor).await.ok();
-    AdapterChanges::Expired { floor, floor_time, last_restore }
+    let floor_time = optional_batch_time(head, storage, current, floor).await?;
+    Ok(AdapterChanges::Expired { floor, floor_time, last_restore })
 }
 
 /// The position of the batch whose system time is `time`, bisected once per distinct time.

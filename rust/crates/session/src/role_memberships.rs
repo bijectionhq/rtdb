@@ -20,6 +20,7 @@ pub struct MembershipRead<'a> {
 }
 
 pub async fn role_memberships(
+    system_database: &str,
     read: Option<MembershipRead<'_>>, memory: &Arc<MemoryBudget>, now: impl FnOnce() -> Timestamp,
     cancellation: &CancellationToken, owner: &CancellationToken,
 ) -> Result<CatalogRows<(String, String)>> {
@@ -28,7 +29,7 @@ pub async fn role_memberships(
     let memberships = TableRef::new("xt", "role_membership");
     let read = head.read(cut, std::slice::from_ref(&memberships)).await?;
     if !read.contains_table(&memberships) { return empty(); }
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(storage.engine_files()), rtdb_query::open_source))]), false)?;
+    let catalog = CatalogSnapshot::new(system_database, BTreeMap::from([(system_database.to_owned(), DatabaseSnapshot::new(vec![read.into_engine_read()], Arc::clone(storage.engine_files()), rtdb_query::open_source))]), false)?;
     let context = QueryContext::with_owner(catalog, Arc::clone(memory), now(), "UTC", QueryOptions::default(), cancellation, owner)?;
     let mut cursor = prepare_query("SELECT \"user\", \"role\" FROM xt.role_membership", &context, &Default::default())?
         .execute(context, Vec::new()).await?;
