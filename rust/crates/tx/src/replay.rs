@@ -903,6 +903,11 @@ impl Committed {
                 self.install_restore_census(version, restored)?;
             }
             Record::CensusRegister { .. } => self.install_edited_census(version)?,
+            Record::LineageMask { erases, revocations } => {
+                let mut head = self.transactions.head().clone();
+                head.meta = Arc::new(head.meta.record_lineage_masks(erases, revocations));
+                self.transactions.rebase(head)?;
+            }
             _ => {}
         }
         Ok(())
@@ -1349,6 +1354,13 @@ impl Committed {
             Record::Beacon => {}
             // It folds nothing: its masking class alone is what it carries.
             Record::Punctured { .. } => {}
+            Record::LineageMask { erases, revocations } => {
+                if !self.rooted(frame_version) {
+                    let mut head = self.transactions.head().clone();
+                    head.meta = Arc::new(head.meta.record_lineage_masks(erases, revocations));
+                    self.transactions.rebase(head)?;
+                }
+            }
             Record::HistoryWindow { micros } => {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros: *micros })?;

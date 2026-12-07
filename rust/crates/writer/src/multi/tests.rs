@@ -1387,8 +1387,20 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     child.park().await.unwrap();
+    let before = cell.logs.observer(CHILD).observe_head().await.unwrap();
 
     parent.apply_transaction(&erase(3, 2)).await.unwrap();
+    let log = cell.logs.observer(CHILD);
+    let mut stale_reader = cell.storage.recorded_reader_at_head(log, before.head.clone()).await.unwrap();
+    assert!(!stale_reader.confirm_recorded_masks(before.head.value.recorded().0).await.unwrap(),
+        "an inherited erase cannot change census totals at the child's unadvanced head version");
+
+    let mut child = cell.writer(CHILD, 1).await;
+    assert!(child.apply_lineage_masks().await.unwrap());
+    child.park().await.unwrap();
+    let after = cell.logs.observer(CHILD).observe_head().await.unwrap();
+    assert!(after.head.version > before.head.version, "applying the inherited erase mask advances the child head version");
+
     let reader = cell.reader(CHILD).await;
     assert_eq!(visible_docs(&reader).await, expected.ungrouped().live_keys);
     drop(reader);

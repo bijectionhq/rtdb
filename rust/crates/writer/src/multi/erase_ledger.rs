@@ -40,7 +40,46 @@ impl ExactMasking for ExactMaskWitness {
 }
 
 impl MultiDatabase {
-    /// Confirms that the masks used by a recorded-cut census still belong to that cut.
+    fn unapplied_lineage_masks(
+        &self, ledgers: &LedgerMark, revocations: &RevocationMark,
+    ) -> (Vec<([u8; 16], u64)>, Vec<([u8; 16], u64)>) {
+        let own = *self.options.database.as_bytes();
+        let head = self.state().transactions.head();
+        let mut databases = std::collections::BTreeSet::new();
+        for (database, _) in &ledgers.0 {
+            if *database != own { databases.insert(*database); }
+        }
+        for database in revocations.databases() {
+            let bytes = *database.as_bytes();
+            if bytes != own { databases.insert(bytes); }
+        }
+        for ancestor in head.meta.ancestors() {
+            if ancestor.database_id != own { databases.insert(ancestor.database_id); }
+        }
+        let mut erases = Vec::new();
+        let mut pending_revocations = Vec::new();
+        for database in databases {
+            let cap = head.meta.ancestors().iter()
+                .find(|ancestor| ancestor.database_id == database)
+                .map(|ancestor| ancestor.forked_at);
+            let applied_erase = head.meta.applied_erase_mask(database).max(cap);
+            if let Some(position) = ledgers.newest(database)
+                && Some(position) > applied_erase
+            {
+                erases.push((database, position));
+            }
+            let applied_revocation = head.meta.applied_revocation_mask(database).max(cap);
+            if let Some(position) = revocations.newest(Uuid::from_bytes(database))
+                && Some(position) > applied_revocation
+            {
+                pending_revocations.push((database, position));
+            }
+        }
+        (erases, pending_revocations)
+    }
+
+    /// Confirms that the masks used by a recorded-cut census still belong to that cut, and that no unapplied
+    /// ancestor erase or custody revocation mask has changed the database's logical census without advancing its head.
     pub async fn confirm_recorded_masks(&mut self, recorded: u64) -> Result<bool> {
         let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
         let Some(revocations) = self.ledger_reads.revocation_mark() else { return Ok(false); };
@@ -48,18 +87,53 @@ impl MultiDatabase {
         if ledgers.newest(*own.as_bytes()).is_some_and(|position| position > recorded) {
             return Ok(false);
         }
-        let head = self.state().transactions.head();
-        for (database, _) in &ledgers.0 {
-            if database == own.as_bytes() { continue; }
-            let cap = head.meta.ancestors().iter().find(|ancestor| ancestor.database_id == *database)
-                .map(|ancestor| ancestor.forked_at);
-            if revocations.newest(Uuid::from_bytes(*database)) > cap {
-                return Ok(false);
-            }
+        let (erases, pending_revocations) = self.unapplied_lineage_masks(&ledgers, &revocations);
+        if !erases.is_empty() || !pending_revocations.is_empty() || !self.erasure().inherited_revocations_owed().is_empty() {
+            return Ok(false);
         }
         self.erasure_work().refresh_ledgers_now().await?;
         Ok(self.ledger_reads.read_mark().as_ref() == Some(&ledgers)
             && self.ledger_reads.revocation_mark().as_ref() == Some(&revocations))
+    }
+
+    /// Refreshes ancestor masking state afresh and reports whether any inherited erase or custody revocation mask
+    /// needs to advance this database's head register.
+    pub async fn pending_lineage_masks(&mut self) -> Result<bool> {
+        self.erasure_work().refresh_ledgers_now().await?;
+        let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
+        let Some(revocations) = self.ledger_reads.revocation_mark() else { return Ok(false); };
+        let (erases, pending_revocations) = self.unapplied_lineage_masks(&ledgers, &revocations);
+        Ok(!erases.is_empty() || !pending_revocations.is_empty() || !self.erasure().inherited_revocations_owed().is_empty())
+    }
+
+    /// The single mask-advance path: applies any owed inherited custody revocations and records new ancestor erase and
+    /// revocation masks as an ordered erase effect (`Record::LineageMask`), advancing the head so every change to this
+    /// database's logical census advances its head version.
+    pub async fn apply_lineage_masks(&mut self) -> Result<bool> {
+        if !self.pending_lineage_masks().await? {
+            return Ok(false);
+        }
+        let mut advanced = false;
+        if !self.erasure().inherited_revocations_owed().is_empty() {
+            self.erasure_work().revoke_inherited().await?;
+            advanced = true;
+        }
+        self.erasure_work().refresh_ledgers_now().await?;
+        let (Some(ledgers), Some(revocations)) = (self.ledger_reads.read_mark(), self.ledger_reads.revocation_mark()) else {
+            return Ok(advanced);
+        };
+        let (erases, pending_revocations) = self.unapplied_lineage_masks(&ledgers, &revocations);
+        if !erases.is_empty() || !pending_revocations.is_empty() {
+            let record = rtdb_format::log_record::Record::LineageMask { erases, revocations: pending_revocations };
+            if self.sharded.is_some() {
+                self.apply_sharded_lineage_mask(record).await?;
+            } else {
+                let writer_epoch = self.authority()?;
+                self.writes().append_control(writer_epoch, record).await?;
+            }
+            advanced = true;
+        }
+        Ok(advanced)
     }
 
     pub(super) fn exact_masking(&self) -> Option<Arc<dyn ExactMasking>> {

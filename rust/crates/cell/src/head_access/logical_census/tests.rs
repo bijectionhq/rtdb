@@ -559,3 +559,199 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
                 && held.scope == empty_scope && held.retry_key == vec![6; 16]
     ));
 }
+
+#[tokio::test]
+async fn parent_erase_masking_a_suspended_child_advances_version_and_census_gives_head_changed_with_same_identity() {
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ForkCut};
+    use rtdb_store::directory::registers::suspension::WriterAdmission;
+
+    let fixture = Fixture::new().await;
+    let parent = fixture.log.database();
+    let child = Uuid::from_u128(45);
+
+    let mut parent_writer = fixture.cell.writer(parent, 1).await;
+    parent_writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    parent_writer.apply_transaction(&put(2, 2, "erased after fork")).await.unwrap();
+    let (at, root) = parent_writer.forks().retained_root(None).await.unwrap();
+    parent_writer.forks().fork(rtdb_value::lineage::LineageDbId(child), at).await.unwrap();
+    fixture.cell.logs().bear_fork(child, parent, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
+
+    let mut child_writer = fixture.cell.writer(child, 1).await;
+    let before = fixture.park(&mut child_writer).await;
+    drop(child_writer);
+
+    let child_log = fixture.log.pool().database(child);
+    let observed_before = child_log.observe_head().await.unwrap();
+    let fence = recorded_cut(&observed_before);
+    let scope = ScopeRef { database_id: Db(child), writer_epoch: before.version.0 };
+    let retry_key = vec![7; 16];
+    let suspended = SuspensionRecord::Suspending { scope, retry_key: retry_key.clone(), retired_through: 0 }
+        .suspended(Suspension {
+            scope, retry_key: retry_key.clone(), fence, fence_head_version: before.version.0,
+            frame_digest: observed_before.cut.frame_digest, sealed: None,
+        }).unwrap();
+    let tag = match fixture.access.registers.shared().suspensions()
+        .put_suspension(&Cell::new("cell"), Db(child), None, &suspended).await.unwrap()
+    {
+        rtdb_store::PutOutcome::Applied(tag) => tag,
+        rtdb_store::PutOutcome::Conflict => panic!("initial suspension put must apply"),
+    };
+
+    assert_docs(
+        fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap(),
+        &before, 2,
+    );
+    let mut reader = fixture.cell.storage().recorded_reader_at_head(child_log.clone(), before.clone()).await.unwrap();
+    assert!(!reader.pending_lineage_masks().await.unwrap(), "no ancestor erase mask is pending before the parent erases");
+    drop(reader);
+
+    parent_writer.apply_transaction(&request(3, Op::Erase {
+        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], permit_digest: None,
+    })).await.unwrap();
+    fixture.cell.past_lease();
+
+    let stale = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap_err();
+    assert_eq!(stale.code, "rtdb.census/masks-changed",
+        "census at the old version must never silently return erased totals before the child head advances");
+
+    let mut child_writer = fixture.cell.writer(child, 1).await;
+    child_writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
+        scope, fence: Some(fence), retired_through: 0,
+    });
+    assert_eq!(
+        child_writer.apply_transaction(&put(4, 3, "blocked while suspended")).await.unwrap_err().code,
+        rtdb_value::error::SUSPENDED,
+    );
+    assert!(child_writer.apply_lineage_masks().await.unwrap(),
+        "the mask-advance path commits the inherited erase mask as an ordered erase effect");
+    let reading = child_writer.write_view()
+        .read_suspended(rtdb_writer::ReadTo::Head, Some(fence.position)).await.unwrap();
+    let Some(rtdb_writer::SegmentReading::Erasure { from, end }) = reading else {
+        panic!("expected erasure-only reading after lineage mask advance, got {reading:?}");
+    };
+    let after = fixture.park(&mut child_writer).await;
+    drop(child_writer);
+
+    let observed_after = child_log.observe_head().await.unwrap();
+    let after_cut = recorded_cut(&observed_after);
+    assert!(after.version > before.version, "parent erase masking a suspended child must advance the child head version");
+    assert!(after_cut.position > fence.position);
+    assert_eq!(end, after_cut.position);
+    let verified = suspended.verified(from, after_cut.position).unwrap();
+    assert!(matches!(
+        fixture.access.registers.shared().suspensions()
+            .put_suspension(&Cell::new("cell"), Db(child), Some(&tag), &verified).await.unwrap(),
+        rtdb_store::PutOutcome::Applied(_)
+    ));
+
+    let changed = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap();
+    assert!(matches!(
+        changed,
+        Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
+            if version == after.version.0 && cut == after_cut && held.scope == scope && held.retry_key == retry_key
+    ), "census at the old version must give HeadChanged with the exact same suspension identity");
+
+    assert_docs(
+        fixture.access.logical_census("pool", child, after.version.0, Some(&fixture.inventory)).await.unwrap(),
+        &after, 1,
+    );
+    let mut reader = fixture.cell.storage().recorded_reader_at_head(child_log, after).await.unwrap();
+    assert!(!reader.pending_lineage_masks().await.unwrap(), "no further advance is owed once recorded");
+}
+
+#[tokio::test]
+async fn parent_custody_revocation_masking_a_suspended_child_advances_version_with_same_identity() {
+    use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW, FoldMetaView as _}, placed_roots::ForkCut};
+    use rtdb_store::directory::registers::suspension::WriterAdmission;
+
+    let fixture = Fixture::new().await;
+    let parent = fixture.log.database();
+    let child = Uuid::from_u128(46);
+    let group = [5u8; 16];
+
+    let mut parent_writer = fixture.cell.writer(parent, 1).await;
+    parent_writer.apply_transaction(&request(1, Op::CreateCustodyGroup { group })).await.unwrap();
+    parent_writer.apply_transaction(&put(2, 1, "clear")).await.unwrap();
+    let mut protected = put(3, 2, "protected");
+    let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
+    rows[0].custody_group = Some(group);
+    rows[0].protected_columns = vec!["sealed".into()];
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload {
+        binding: [9; 32], envelope: b"envelope".to_vec(),
+    });
+    parent_writer.apply_transaction(&protected).await.unwrap();
+
+    let (at, root) = parent_writer.forks().retained_root(None).await.unwrap();
+    parent_writer.forks().fork(rtdb_value::lineage::LineageDbId(child), at).await.unwrap();
+    fixture.cell.logs().bear_fork(child, parent, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
+
+    let mut child_writer = fixture.cell.writer(child, 1).await;
+    let before = fixture.park(&mut child_writer).await;
+    drop(child_writer);
+
+    let child_log = fixture.log.pool().database(child);
+    let observed_before = child_log.observe_head().await.unwrap();
+    let fence = recorded_cut(&observed_before);
+    let scope = ScopeRef { database_id: Db(child), writer_epoch: before.version.0 };
+    let retry_key = vec![8; 16];
+    let suspended = SuspensionRecord::Suspending { scope, retry_key: retry_key.clone(), retired_through: 0 }
+        .suspended(Suspension {
+            scope, retry_key: retry_key.clone(), fence, fence_head_version: before.version.0,
+            frame_digest: observed_before.cut.frame_digest, sealed: None,
+        }).unwrap();
+    let tag = match fixture.access.registers.shared().suspensions()
+        .put_suspension(&Cell::new("cell"), Db(child), None, &suspended).await.unwrap()
+    {
+        rtdb_store::PutOutcome::Applied(tag) => tag,
+        rtdb_store::PutOutcome::Conflict => panic!("initial suspension put must apply"),
+    };
+
+    assert_docs(
+        fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap(),
+        &before, 2,
+    );
+
+    let inventory_sha256 = parent_writer.head().meta.custody_inventory(group).unwrap().sha256;
+    parent_writer.apply_transaction(&request(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    fixture.cell.past_lease();
+
+    let stale = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap_err();
+    assert_eq!(stale.code, "rtdb.census/masks-changed");
+
+    let mut child_writer = fixture.cell.writer(child, 1).await;
+    child_writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
+        scope, fence: Some(fence), retired_through: 0,
+    });
+    assert!(child_writer.apply_lineage_masks().await.unwrap());
+    assert!(!child_writer.head().meta.custody_group_live(group).unwrap(),
+        "inherited custody revocation must be applied on the child fold");
+    let reading = child_writer.write_view()
+        .read_suspended(rtdb_writer::ReadTo::Head, Some(fence.position)).await.unwrap();
+    let Some(rtdb_writer::SegmentReading::Erasure { from, end }) = reading else {
+        panic!("expected erasure-only reading after inherited custody revocation, got {reading:?}");
+    };
+    let after = fixture.park(&mut child_writer).await;
+    drop(child_writer);
+
+    let observed_after = child_log.observe_head().await.unwrap();
+    let after_cut = recorded_cut(&observed_after);
+    assert!(after.version > before.version);
+    assert_eq!(end, after_cut.position);
+    let verified = suspended.verified(from, after_cut.position).unwrap();
+    assert!(matches!(
+        fixture.access.registers.shared().suspensions()
+            .put_suspension(&Cell::new("cell"), Db(child), Some(&tag), &verified).await.unwrap(),
+        rtdb_store::PutOutcome::Applied(_)
+    ));
+
+    let changed = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap();
+    assert!(matches!(
+        changed,
+        Census::HeadChanged(CensusHead { version, cut, held: Some(held), .. })
+            if version == after.version.0 && cut == after_cut && held.scope == scope && held.retry_key == retry_key
+    ));
+    assert_docs(
+        fixture.access.logical_census("pool", child, after.version.0, Some(&fixture.inventory)).await.unwrap(),
+        &after, 1,
+    );
+}

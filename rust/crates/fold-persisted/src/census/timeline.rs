@@ -10,6 +10,7 @@ struct Contribution {
     size: RowSize,
     system_from: Timestamp,
     ordinal: u64,
+    custody_group: Option<[u8; 16]>,
 }
 
 /// One key's contribution as valid time advances with the database's system time.
@@ -52,14 +53,15 @@ impl RowTimeline {
 
     /// Applies a put or delete in event order at the transaction's system time.
     pub fn write(&mut self, time: Timestamp, valid: Interval, size: Option<RowSize>) -> Result<()> {
-        self.write_version(time, valid, size, time, 0)
+        self.write_version(time, valid, size, time, 0, None)
     }
 
     pub(super) fn write_version(
-        &mut self, time: Timestamp, valid: Interval, size: Option<RowSize>, system_from: Timestamp, ordinal: u64,
+        &mut self, time: Timestamp, valid: Interval, size: Option<RowSize>,
+        system_from: Timestamp, ordinal: u64, custody_group: Option<[u8; 16]>,
     ) -> Result<()> {
         self.advance(time)?;
-        let size = size.map(|size| Contribution { size, system_from, ordinal });
+        let size = size.map(|size| Contribution { size, system_from, ordinal, custody_group });
         let lower = valid.lower().max(time);
         let upper = valid.upper();
         if lower >= upper { return Ok(()); }
@@ -117,5 +119,30 @@ impl RowTimeline {
         }
         self.changes = compacted;
         Ok(())
+    }
+
+    pub(super) fn revoke_custody_group(&mut self, group: [u8; 16]) -> bool {
+        let mut changed = false;
+        if self.current.is_some_and(|contribution| contribution.custody_group == Some(group)) {
+            self.current = None;
+            changed = true;
+        }
+        let mut previous = self.current;
+        let mut next = BTreeMap::new();
+        for (at, value) in std::mem::take(&mut self.changes) {
+            let value = match value {
+                Some(contribution) if contribution.custody_group == Some(group) => {
+                    changed = true;
+                    None
+                }
+                other => other,
+            };
+            if value != previous {
+                next.insert(at, value);
+                previous = value;
+            }
+        }
+        self.changes = next;
+        changed
     }
 }

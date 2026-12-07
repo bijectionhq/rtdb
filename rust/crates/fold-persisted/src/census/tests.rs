@@ -283,3 +283,44 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
     assert_eq!(census.aggregate().groups().next().unwrap().1.index_bytes, 0);
     Ok(())
 }
+
+#[test]
+fn census_custody_group_revocation_removes_protected_rows() -> Result<()> {
+    use rtdb_format::data::{StoredEvent, StoredOperation};
+    use rtdb_value::{id::{EntityId, TableRef}, position::TxId, time::EventPosition};
+
+    let table = TableRef::new("public", "docs");
+    let keys = rtdb_testkit::keys::lineage_keys();
+    let table_id = table_id(&keys, &table);
+    let protected_iid = keys.table(&table).of(&EntityId::Binary(b"d/p".to_vec()));
+    let clear_iid = keys.table(&table).of(&EntityId::Binary(b"d/c".to_vec()));
+    let group = [9u8; 16];
+    let at = Timestamp(1);
+    let mut census = CensusFold::empty(register(1));
+    census.advance(at)?;
+    let protected_doc = StructFields::from([
+        ("_id".into(), Value::Binary(b"d/p".to_vec())),
+        (rtdb_format::CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec())),
+        ("v".into(), Value::Utf8("protected".into())),
+    ]);
+    let clear_doc = StructFields::from([
+        ("_id".into(), Value::Binary(b"d/c".to_vec())),
+        ("v".into(), Value::Utf8("clear".into())),
+    ]);
+    census.apply_event(&table, None, table_id, at, StoredEvent {
+        position: Some(EventPosition { transaction: TxId(1), ordinal: 1 }), origin: None,
+        iid: protected_iid, system_from: at, commit_position: 0, valid_time: Interval::ALL, entity_key: None,
+        operation: StoredOperation::Put(protected_doc), recency: None,
+    })?;
+    census.apply_event(&table, None, table_id, at, StoredEvent {
+        position: Some(EventPosition { transaction: TxId(1), ordinal: 2 }), origin: None,
+        iid: clear_iid, system_from: at, commit_position: 0, valid_time: Interval::ALL, entity_key: None,
+        operation: StoredOperation::Put(clear_doc.clone()), recency: None,
+    })?;
+    assert_eq!(census.aggregate().groups().next().unwrap().1.live_keys, 2);
+
+    census.revoke_custody_group(group)?;
+    let clear_size = measure(&table, None, clear_doc)?.1;
+    assert_recount(census.aggregate(), &vec![(b"d/c".as_slice(), clear_size)]);
+    Ok(())
+}

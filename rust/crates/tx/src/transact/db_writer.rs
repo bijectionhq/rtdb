@@ -493,6 +493,9 @@ fn stage_over(
                 }
                 system.observe(change);
                 meta = meta.apply_above(change.clone(), base.catalog.fold().read_floor(), &addresses)?;
+                if let FoldMetaEffect::RevokeCustodyGroup { group } = change {
+                    meta.census_fold_mut().revoke_custody_group(*group)?;
+                }
             }
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }

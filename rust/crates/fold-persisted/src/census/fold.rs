@@ -69,10 +69,11 @@ impl CensusFold {
     ) -> Result<()> {
         let id = (table_id, event.iid);
         let written = (event.system_from, event.header().ordinal());
+        let custody_group = rtdb_format::custody_group(&event);
         match event.operation {
             StoredOperation::Put(cells) => {
                 let (key, size) = super::measure(table, definition, cells)?;
-                self.put_version(id, &key, at, event.valid_time, size, written)
+                self.put_version(id, &key, at, event.valid_time, size, written, custody_group)
             }
             StoredOperation::Delete => self.delete(id, at, event.valid_time),
             StoredOperation::Erase => self.erase(id),
@@ -104,17 +105,18 @@ impl CensusFold {
     }
 
     pub fn put(&mut self, id: RowId, key: &[u8], at: Timestamp, valid: Interval, size: RowSize) -> Result<()> {
-        self.put_version(id, key, at, valid, size, (at, 0))
+        self.put_version(id, key, at, valid, size, (at, 0), None)
     }
 
     fn put_version(
-        &mut self, id: RowId, key: &[u8], at: Timestamp, valid: Interval, size: RowSize, written: (Timestamp, u64),
+        &mut self, id: RowId, key: &[u8], at: Timestamp, valid: Interval, size: RowSize,
+        written: (Timestamp, u64), custody_group: Option<[u8; 16]>,
     ) -> Result<()> {
         let old = self.rows.get(&id).cloned();
         let bucket = self.aggregate.bucket(key);
         let mut next = old.clone().unwrap_or_else(|| Row { bucket, timeline: RowTimeline::empty(at) });
         if next.bucket != bucket { return Err(register_mismatch()); }
-        next.timeline.write_version(at, valid, Some(size), written.0, written.1)?;
+        next.timeline.write_version(at, valid, Some(size), written.0, written.1, custody_group)?;
         self.replace(id, old.as_ref(), next)
     }
 
@@ -130,6 +132,18 @@ impl CensusFold {
         self.aggregate.replace_in(row.bucket, row.timeline.current(), None)?;
         if let Some(time) = row.timeline.next_change() { self.due.remove(&(time, id)); }
         self.rows.remove(&id);
+        Ok(())
+    }
+
+    pub fn revoke_custody_group(&mut self, group: [u8; 16]) -> Result<()> {
+        let ids: Vec<RowId> = self.rows.keys().copied().collect();
+        for id in ids {
+            let Some(old) = self.rows.get(&id).cloned() else { continue; };
+            let mut next = old.clone();
+            if next.timeline.revoke_custody_group(group) {
+                self.replace(id, Some(&old), next)?;
+            }
+        }
         Ok(())
     }
 

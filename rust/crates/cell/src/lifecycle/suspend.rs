@@ -326,6 +326,52 @@ impl CellLifecycle {
         Err(busy())
     }
 
+    /// The single mask-advance path for `db`: advances its head register when an ancestor's erasure or custody
+    /// revocation mask takes effect on it.
+    ///
+    /// If `db` is parked (whether unsuspended or suspended), checks without waking first; when masks are pending,
+    /// wakes under erasure admission (`WriterAdmission::Suspended` if suspended), commits only ordered erase effects
+    /// via `apply_lineage_masks`, and parks via `park_settled`, advancing `head.version` while keeping any suspension
+    /// identity and updating `verified_through`.
+    pub async fn advance_lineage_masks(&self, db: Db) -> Result<bool> {
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        if let Some(writer) = self.writer(db) {
+            return writer.suspension.apply_lineage_masks().await;
+        }
+        let Some(head) = self.head(db).await? else { return Ok(false); };
+        if !matches!(head.value, logkeeper_contract::Head::Cold(..)) {
+            return Ok(false);
+        }
+        if !self.storage.parked.needs_lineage_mask_advance(db, &head).await? {
+            return Ok(false);
+        }
+        match self.wake_for_erasure_locked(db, false).await? {
+            Outcome::Writing { .. } => {}
+            _ => return Ok(false),
+        }
+        let Some(writer) = self.writer(db) else { return Ok(false); };
+        let applied = writer.suspension.apply_lineage_masks().await;
+        let parked = self.park_settled(db).await;
+        match (applied, parked) {
+            (Ok(applied), Ok(_)) => Ok(applied),
+            (Err(error), _) => Err(error),
+            (Ok(_), Err(error)) => Err(error),
+        }
+    }
+
+    /// Advances every descendant of `parent` whose logical census changed under `parent`'s new erasure or custody
+    /// revocation masks.
+    pub async fn advance_descendant_lineage_masks(&self, parent: Db) -> Result<()> {
+        let mut failed = None;
+        for child in self.storage.parked.lineage_descendants(parent).await? {
+            if let Err(error) = self.advance_lineage_masks(child).await {
+                failed.get_or_insert(error);
+            }
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
     /// Parks `db` under the turn, waking it here first when it is parked: the head an exact seal fixes. Another node's
     /// writer, an end or a move is the outcome to answer.
     async fn park_here(&self, db: Db) -> Result<std::result::Result<ParkedAt, Outcome>> {

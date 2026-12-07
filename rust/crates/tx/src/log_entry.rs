@@ -181,6 +181,8 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::EraseRecorded { .. } => false,
         // A page a cut below it read may no longer open, the inherited erase's included, which this log never carried.
         Record::Punctured { .. } => true,
+        // Inherited erasures and custody revocations advancing this fold's head and logical census mask older cuts.
+        Record::LineageMask { .. } => true,
         Record::HistoryWindow { .. } | Record::CensusRegister { .. } | Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => false,
         Record::FormatFloor { .. } => false,
         Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
@@ -302,7 +304,7 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
         | Record::Settle { .. } | Record::Refuse { .. } | Record::Commissioned | Record::Created { .. } | Record::StorePurgeFloor { .. }
         | Record::StorePurgeReclaim { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
         | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
-        | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::FlushCut { .. }
+        | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::LineageMask { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => true,
@@ -329,7 +331,7 @@ pub fn gates_shard_grants(record: &Record, settled: Option<&[Effect]>) -> Result
         },
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
         Record::Shard(_) => false,
-        Record::Restored { .. } | Record::CensusRegister { .. } | Record::EraseRecorded { .. } => true,
+        Record::Restored { .. } | Record::CensusRegister { .. } | Record::EraseRecorded { .. } | Record::LineageMask { .. } => true,
         record => masking(record, settled)?,
     })
 }
@@ -401,6 +403,10 @@ mod tests {
             assert!(!masking(&record, None).unwrap(), "{record:?}");
         }
         assert!(masking(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }, None).unwrap(), "a puncture is masking");
+        let lineage_mask = Record::LineageMask { erases: vec![([1; 16], 4)], revocations: vec![([2; 16], 7)] };
+        assert!(masking(&lineage_mask, None).unwrap(), "a lineage mask is masking");
+        assert!(!commits_beyond_erasure(&lineage_mask).unwrap(), "a lineage mask is admitted on a suspended child as an erase effect");
+        assert!(gates_shard_grants(&lineage_mask, None).unwrap(), "a lineage mask is a visible-class global record");
     }
 
     #[test]

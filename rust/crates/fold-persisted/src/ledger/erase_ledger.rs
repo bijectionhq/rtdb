@@ -737,6 +737,11 @@ impl RevocationMark {
         self.0.iter().find(|(issuer, _)| *issuer == db).and_then(|(_, newest)| *newest)
     }
 
+    /// Each ancestor database id recorded in this revocation mark.
+    pub fn databases(&self) -> impl Iterator<Item = Uuid> + '_ {
+        self.0.iter().map(|(issuer, _)| *issuer)
+    }
+
     /// Whether some database of `ledgers` has a masking mark past the entry `ledgers` records of it, or past the
     /// revocation record `self` records of it: `own`'s mark read afresh, each other's as leased.
     pub async fn marked_past(&self, marks: &MaskingMarks, own: Uuid, ledgers: &LedgerMark) -> Result<bool> {

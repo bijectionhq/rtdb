@@ -162,6 +162,30 @@ impl ParkedStorage for NodeStorage {
             database.write_view().puncture_parked_records(log, segment, coverage).await
         })
     }
+
+    fn needs_lineage_mask_advance<'a>(
+        &'a self, db: Db, head: &'a Versioned<Head>,
+    ) -> Fut<'a, bool> {
+        Box::pin(async move {
+            if head.value.recorded().0 == 0
+                && let Some(image) = rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&head.value)
+                && matches!(image.decode()?, ColdRoot::Empty { .. })
+            {
+                return Ok(false);
+            }
+            let log = self.log.database(db.0);
+            let mut reader = self.databases.storage().recorded_reader_at_head(log, head.clone()).await?;
+            reader.pending_lineage_masks().await
+        })
+    }
+
+    fn lineage_descendants(&self, db: Db) -> Fut<'_, Vec<Db>> {
+        Box::pin(async move {
+            let store = self.databases.storage().store();
+            let descendants = rtdb_unit_store::crypt::lineage::descendants(store.as_ref(), db.0).await?;
+            Ok(descendants.into_iter().map(Db).collect())
+        })
+    }
 }
 
 impl ForkStorage for NodeStorage {
@@ -527,6 +551,10 @@ impl SuspensionWriter for NodeWriter {
 
     fn release_segments(&self, through: u64) -> Fut<'_, ()> {
         Box::pin(self.serving.writer().release_segments(through))
+    }
+
+    fn apply_lineage_masks(&self) -> Fut<'_, bool> {
+        Box::pin(self.serving.writer().apply_lineage_masks())
     }
 }
 

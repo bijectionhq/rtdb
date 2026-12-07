@@ -265,7 +265,10 @@ impl TransactState {
     /// Folds the metadata effect of home's global record on a shard other than home (SHARD-v1 V6), stamped at `time`,
     /// the system time home's record took ([`rtdb_fold_persisted::meta::FoldMeta::apply_global`]).
     pub fn fold_global(&mut self, effect: FoldMetaEffect, time: Timestamp) -> Result<()> {
-        let meta = self.head.meta.apply_global(effect, time)?;
+        let mut meta = self.head.meta.apply_global(effect.clone(), time)?;
+        if let FoldMetaEffect::RevokeCustodyGroup { group } = effect {
+            meta.census_fold_mut().revoke_custody_group(group)?;
+        }
         self.head = HeadState { meta: Arc::new(meta), ..self.head.clone() };
         Ok(())
     }

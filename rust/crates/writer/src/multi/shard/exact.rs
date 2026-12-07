@@ -123,7 +123,7 @@ pub async fn fold_exact(
                 let record = rtdb_tx::log_entry::share_for(share, state.head(), own)?;
                 state.apply(*slot, record)?;
             }
-            Record::Shard(ShardRecord::Place { .. }) | Record::Restored { .. } | Record::CensusRegister { .. } => {
+            Record::Shard(ShardRecord::Place { .. }) | Record::Restored { .. } | Record::CensusRegister { .. } | Record::LineageMask { .. } => {
                 fold_global(state, &GlobalRecord { version: frame.version, record: frame.record.clone() }, own).await?;
             }
             _ => {}
@@ -160,6 +160,11 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
             let head = state.head();
             let census = head.load_edited_census(*previous, declaration, census, Some(own)).await?;
             state.rebase(head.clone().with_edited_census(global.version.0, census))
+        }
+        Record::LineageMask { erases, revocations } => {
+            let mut head = state.head().clone();
+            head.meta = Arc::new(head.meta.record_lineage_masks(erases, revocations));
+            state.rebase(head)
         }
         record => fold_table_free_meta(state, record),
     }

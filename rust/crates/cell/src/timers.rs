@@ -235,7 +235,12 @@ impl Requests for LocalRequests {
 
     fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>> { self.disposal.dispose(ended) }
 
-    fn collect(&self, db: Db) -> Fut<'_, ()> { self.disposal.collect(db) }
+    fn collect(&self, db: Db) -> Fut<'_, ()> {
+        Box::pin(async move {
+            self.disposal.collect(db).await?;
+            self.lifecycle.advance_descendant_lineage_masks(db).await
+        })
+    }
 
     fn reclaim(&self, db: Db) -> Fut<'_, ()> {
         Box::pin(async move {
@@ -247,7 +252,12 @@ impl Requests for LocalRequests {
 
     fn writes(&self, db: Db, writer: KeyDigest) -> bool { writer == self.lifecycle.me() && self.lifecycle.writer(db).is_some() }
 
-    fn erase(&self, db: Db) -> Fut<'_, ()> { self.disposal.erase(db) }
+    fn erase(&self, db: Db) -> Fut<'_, ()> {
+        Box::pin(async move {
+            self.disposal.erase(db).await?;
+            self.lifecycle.advance_descendant_lineage_masks(db).await
+        })
+    }
 
     fn disposed(&self, db: Db) -> Fut<'_, bool> { self.disposal.disposed(db) }
 

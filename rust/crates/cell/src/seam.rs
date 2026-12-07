@@ -275,6 +275,12 @@ pub trait SuspensionWriter: Send + Sync {
     /// Lets the segments ending at or below `through` drop once a root covers them (storage's
     /// `SeatLifecycle::release_segments`).
     fn release_segments(&self, through: u64) -> Fut<'_, ()>;
+
+    /// Applies any pending inherited erasure or custody revocation masks on this writer as an ordered erase effect,
+    /// advancing the head when any mask takes effect.
+    fn apply_lineage_masks(&self) -> Fut<'_, bool> {
+        Box::pin(async { Ok(false) })
+    }
 }
 
 pub trait MaintenanceWriter: Send + Sync {
@@ -347,6 +353,19 @@ pub trait ParkedStorage: Send + Sync {
     fn puncture_parked_records<'a>(
         &'a self, log: &'a DatabaseLog, segment: &'a logkeeper_contract::SegmentRef, coverage: &'a logkeeper_contract::Checkpoint,
     ) -> Fut<'a, ()>;
+
+    /// Whether a parked database has unapplied ancestor erasure or custody revocation masks that must advance its
+    /// head register, checked without waking it.
+    fn needs_lineage_mask_advance<'a>(
+        &'a self, _db: Db, _head: &'a Versioned<Head>,
+    ) -> Fut<'a, bool> {
+        Box::pin(async { Ok(false) })
+    }
+
+    /// Every fork descendant of `db` in its lineage manifest.
+    fn lineage_descendants(&self, _db: Db) -> Fut<'_, Vec<Db>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 pub trait ForkStorage: Send + Sync {

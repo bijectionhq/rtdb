@@ -2356,4 +2356,13 @@ mod suspension {
         let to = TerminalCut { position: 0, time_micros: None };
         assert_eq!(x.lifecycle.restore("n", scope, to, None, None, None).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
     }
+
+    #[tokio::test]
+    async fn advance_lineage_masks_does_not_wake_a_suspended_parked_database_without_pending_masks() {
+        let Suspended { x, db, .. } = suspended().await;
+        let before = head(&x.log, db).await;
+        assert!(!x.lifecycle.advance_lineage_masks(db).await.unwrap());
+        assert_eq!(head(&x.log, db).await, before, "head must stay parked at the same version");
+        assert!(x.lifecycle.writer(db).is_none(), "no writer may be opened when no ancestor mask is owed");
+    }
 }

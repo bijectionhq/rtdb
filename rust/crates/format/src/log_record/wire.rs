@@ -13,7 +13,7 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54")]
     kind: Option<Kind>,
 }
 
@@ -92,6 +92,24 @@ enum Kind {
     Created(Created),
     #[prost(message, tag = "53")]
     CensusRegister(CensusRegister),
+    #[prost(message, tag = "54")]
+    LineageMask(LineageMask),
+}
+
+#[derive(Message)]
+struct LineageMask {
+    #[prost(message, repeated, tag = "1")]
+    erases: Vec<LineageMaskEntry>,
+    #[prost(message, repeated, tag = "2")]
+    revocations: Vec<LineageMaskEntry>,
+}
+
+#[derive(Message)]
+struct LineageMaskEntry {
+    #[prost(bytes = "vec", tag = "1")]
+    database_id: Vec<u8>,
+    #[prost(uint64, tag = "2")]
+    position: u64,
 }
 
 #[derive(Message)]
@@ -512,6 +530,14 @@ impl TryFrom<&super::Record> for Record {
                 at: at.0, ledger_at: Some(*ledger_at), masked_through: Some(*masked_through),
             }),
             Punctured { issuer, erase } => Kind::Punctured(self::Punctured { issuer: issuer.as_bytes().to_vec(), erase: erase.0 }),
+            LineageMask { erases, revocations } => Kind::LineageMask(self::LineageMask {
+                erases: erases.iter().map(|(database_id, position)| LineageMaskEntry {
+                    database_id: database_id.to_vec(), position: *position,
+                }).collect(),
+                revocations: revocations.iter().map(|(database_id, position)| LineageMaskEntry {
+                    database_id: database_id.to_vec(), position: *position,
+                }).collect(),
+            }),
             SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
                 tables: tables.iter().map(|table| self::DroppedSketches { oid: table.oid, through: table.through }).collect(),
             }),
@@ -634,6 +660,20 @@ impl TryFrom<Record> for super::Record {
                     issuer: Uuid::from_slice(&punctured.issuer).map_err(|_| invalid("A puncture names its issuer by 16 bytes"))?,
                     erase: Version(punctured.erase),
                 },
+                Kind::LineageMask(mask) => {
+                    if mask.erases.is_empty() && mask.revocations.is_empty() {
+                        return Err(invalid("A lineage mask names at least one ancestor erase or revocation"));
+                    }
+                    let decode_entry = |entry: LineageMaskEntry| -> Result<([u8; 16], u64)> {
+                        let database_id: [u8; 16] = entry.database_id.try_into()
+                            .map_err(|_| invalid("A lineage mask names its ancestor by 16 bytes"))?;
+                        Ok((database_id, entry.position))
+                    };
+                    Self::LineageMask {
+                        erases: mask.erases.into_iter().map(decode_entry).collect::<Result<_>>()?,
+                        revocations: mask.revocations.into_iter().map(decode_entry).collect::<Result<_>>()?,
+                    }
+                }
                 Kind::SketchesDropped(dropped) => {
                     if dropped.tables.is_empty() {
                         return Err(invalid("A sketch drop names no table"));

@@ -623,6 +623,15 @@ impl MultiDatabase {
         Ok(())
     }
 
+    pub(in crate::multi) async fn apply_sharded_lineage_mask(&mut self, record: Record) -> Result<()> {
+        let sharded = self.sharded_or_refuse()?;
+        sharded.rest().await?;
+        sharded.home.begin_global(record)?.commit().await?;
+        for writer in sharded.writers.values_mut() { writer.catch_up().await?; }
+        sharded.flush_all().await?;
+        Ok(())
+    }
+
     pub async fn recorded_census(
         &self, time: Option<rtdb_value::timestamp::Timestamp>,
     ) -> Result<rtdb_fold_persisted::census::Aggregate> {

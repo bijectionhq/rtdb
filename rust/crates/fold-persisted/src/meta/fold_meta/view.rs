@@ -71,6 +71,8 @@ pub trait FoldMetaView {
 
     fn earliest_erase_by(&self, position: u64) -> Option<Timestamp>;
     fn erase_by(&self, position: u64) -> EraseBy;
+    fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64>;
+    fn applied_revocation_mask(&self, ancestor: [u8; 16]) -> Option<u64>;
 
     fn source_cursor(&self) -> Option<&SourceCursor>;
     fn source_phase(&self, position: SourcePosition) -> SourcePhase;
@@ -208,6 +210,12 @@ impl FoldMetaView for FoldMeta {
     fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> { self.erasure.earliest_erase_by(position) }
 
     fn erase_by(&self, position: u64) -> EraseBy { self.erasure.erase_by(position) }
+
+    fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.erasure.applied_erase_mask(ancestor) }
+
+    fn applied_revocation_mask(&self, ancestor: [u8; 16]) -> Option<u64> {
+        self.erasure.applied_revocation_mask(ancestor)
+    }
 
     fn source_cursor(&self) -> Option<&SourceCursor> { self.source.cursor() }
 

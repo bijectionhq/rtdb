@@ -232,6 +232,10 @@ impl WritePipeline {
         self.ordered(move |db| Box::pin(db.edit_census_register(declaration))).await
     }
 
+    pub async fn apply_lineage_masks(&self) -> Result<bool> {
+        self.ordered(|db| Box::pin(async move { db.apply_lineage_masks().await })).await
+    }
+
     pub async fn restore_points(&self) -> Result<(Timestamp, Duration, RestorableRange)> {
         self.ordered(|db| Box::pin(async move {
             let range = db.fork_history().restorable_range().await?;

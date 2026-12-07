@@ -172,6 +172,12 @@ pub enum Record {
         issuer: Uuid,
         erase: Version,
     },
+    /// Inherited erasure or custody revocation masks from ancestors that have taken effect on this database's fold
+    /// and logical census, advancing its head version as an ordered erase effect. Masking.
+    LineageMask {
+        erases: Vec<([u8; 16], u64)>,
+        revocations: Vec<([u8; 16], u64)>,
+    },
     /// From here on, compaction keeps the versions superseded within the last `micros` of system time in the current
     /// files.
     HistoryWindow {
@@ -238,7 +244,7 @@ impl Record {
             Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }
             | Self::HistoryWindow { .. } | Self::CensusRegister { .. } | Self::Commissioned | Self::Created { .. } | Self::Fork { .. } | Self::ForkReleased { .. }
             | Self::Forked { .. } | Self::ForkMaterialized { .. } | Self::Restored { .. } | Self::FormatFloor { .. }
-            | Self::EraseRecorded { .. } | Self::Punctured { .. } => RecordScope::Global,
+            | Self::EraseRecorded { .. } | Self::Punctured { .. } | Self::LineageMask { .. } => RecordScope::Global,
             Self::Shard(record) => record.scope(),
         }
     }

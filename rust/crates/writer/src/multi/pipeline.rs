@@ -667,7 +667,7 @@ impl Authority {
                 Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::FlushCut { .. }
                 | Record::SketchesDropped { .. } => LogAppend::Flush,
                 Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
-                | Record::EraseRecorded { .. }
+                | Record::EraseRecorded { .. } | Record::LineageMask { .. }
                     => LogAppend::Settlement,
                 _ => LogAppend::Control,
             }
@@ -2641,7 +2641,7 @@ fn places_version(stream: StreamMap, write: &Append) -> bool {
 }
 
 fn reload_writer_fold(record: &Record) -> bool {
-    matches!(record, Record::EraseRecorded { .. } | Record::Restored { .. } | Record::CensusRegister { .. })
+    matches!(record, Record::EraseRecorded { .. } | Record::Restored { .. } | Record::CensusRegister { .. } | Record::LineageMask { .. })
 }
 
 pub(super) fn log_record(payload: Bytes) -> Result<Record> {

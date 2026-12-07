@@ -33,7 +33,7 @@ impl ErasureWork<'_> {
                 self.database.forks().release_forks(writer_epoch).await?;
                 // An idle database flushes nothing, so only this names a published rewrite or moves its pages along.
                 self.database.flush_writer().publish_catalog(writer_epoch).await?;
-                self.revoke_inherited().await?;
+                self.database.apply_lineage_masks().await?;
                 self.revoke_custody_keys().await
             }.await;
             self.database.erasure().arm_obligations().await;
@@ -56,7 +56,7 @@ impl ErasureWork<'_> {
     /// Revokes here each custody group an ancestor's revocation records name that the fold still holds live, so that
     /// its files are rewritten without the group's rows, as for a revocation of the database's own.
     /// Reads the ancestors' masking marks afresh before rewriting.
-    async fn revoke_inherited(&mut self) -> Result<()> {
+    pub(super) async fn revoke_inherited(&mut self) -> Result<()> {
         use sha2::{Digest as _, Sha256};
         self.refresh_ledgers_now().await?;
         for group in self.database.erasure().inherited_revocations_owed() {
@@ -153,7 +153,7 @@ impl ErasureView<'_> {
     }
 
     /// The custody groups an ancestor's revocation records name, as last read, that the fold still holds live.
-    fn inherited_revocations_owed(&self) -> Vec<[u8; 16]> {
+    pub(super) fn inherited_revocations_owed(&self) -> Vec<[u8; 16]> {
         let Some(committed) = self.database.seat.health.prefix() else { return Vec::new() };
         let meta = &committed.transactions.head().meta;
         self.database.ledger_reads.current().revoked_groups().iter().copied()

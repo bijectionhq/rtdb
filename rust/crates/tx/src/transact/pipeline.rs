@@ -206,7 +206,13 @@ impl TransactPipeline {
     /// the system time home's record took ([`TransactState::fold_global`]).
     pub fn fold_global(&mut self, effect: FoldMetaEffect, time: Timestamp) -> Result<()> {
         self.durable.fold_global(effect.clone(), time)?;
-        self.update_staged_meta(|meta| meta.apply_global(effect.clone(), time).map(Arc::new))
+        self.update_staged_meta(|meta| {
+            let mut next = meta.apply_global(effect.clone(), time)?;
+            if let FoldMetaEffect::RevokeCustodyGroup { group } = &effect {
+                next.census_fold_mut().revoke_custody_group(*group)?;
+            }
+            Ok(Arc::new(next))
+        })
     }
 
     pub fn compact_writer_history(&mut self, oldest: u64) -> Result<()> {
