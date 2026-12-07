@@ -159,6 +159,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
         let queries = request.queries.iter().map(typed_wire::query).collect::<Result<Vec<_>, _>>()
             .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
         let tables = queries.iter().map(|query| query.predicate.table.table_ref()).collect::<Vec<_>>();
+        call.authorize_tables(&tables, std::iter::empty())?;
         let read_evidence = match rtdb_cell_api::protocol::read_seal_kind(&request) {
             Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
             Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
@@ -520,6 +521,46 @@ fn refusal_of(error: &Anomaly) -> Reason {
     anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
 }
 
+/// The typed tables `submit` reads and writes: its guards read their tables, and its puts, deletes, bounded adds,
+/// definitions and drops write theirs. `None` when it erases by unit or edits a row deadline, which names no one table.
+type SubmitTables = (std::collections::BTreeSet<rtdb_value::id::TableRef>, std::collections::BTreeSet<rtdb_value::id::TableRef>);
+
+fn submit_tables(submit: &rtdb_tx::adapter_request::Submit) -> Option<SubmitTables> {
+    use rtdb_tx::adapter_request::Op;
+
+    let mut writes = std::collections::BTreeSet::new();
+    for op in submit.all_ops() {
+        match op {
+            Op::Define(def) => { writes.insert(def.table.table_ref()); }
+            Op::Drop { table, .. } | Op::Put { table, .. } | Op::Delete { table, .. } => { writes.insert(table.table_ref()); }
+            Op::Add(_) => {}
+            Op::Erase(_) | Op::RowDeadline(_) => return None,
+        }
+    }
+    writes.extend(submit.all_adds().map(|add| add.table.table_ref()));
+    let reads = submit.all_guards().map(|guard| guard.predicate().table.table_ref()).collect();
+    Some((reads, writes))
+}
+
+/// Admits `submit`'s typed tables against a workload grant, which never admits an erase by unit or a row deadline edit.
+fn authorize_submit_tables<A>(call: &AdapterCall<A>, submit: &rtdb_tx::adapter_request::Submit) -> Outcome<()>
+where
+    A: Deref + Sync,
+    A::Target: AdapterAttachment,
+{
+    if call.principal.workload().is_none() {
+        return Ok(());
+    }
+    let Some((reads, writes)) = submit_tables(submit) else {
+        return Err(refusal_of(&Anomaly::new(
+            rtdb_value::error::AnomalyCategory::Forbidden,
+            "rtdb.auth/workload-grant",
+            "A workload grant writes only the rows of its tables",
+        )));
+    };
+    call.authorize_tables(&reads, &writes)
+}
+
 #[async_trait::async_trait]
 impl<D: AdapterLifecycleAttachment> AdapterSubmitRoute<D> for NodeSubmit {
     async fn bind_writer(&self, call: &AdapterWriteCall<D>) -> Outcome<WriterBinding> {
@@ -535,6 +576,7 @@ impl<D: AdapterLifecycleAttachment> AdapterSubmitRoute<D> for NodeSubmit {
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
+        authorize_submit_tables(call, &submit)?;
         let principal = match call.principal.user_id() {
             Some(user) => rtdb_tx::adapter_request::principal_digest(user),
             None => call.principal.receipt_namespace().into_bytes(),
@@ -546,7 +588,8 @@ impl<D: AdapterLifecycleAttachment> AdapterSubmitRoute<D> for NodeSubmit {
         };
         let (receipt, exact) = call.adapter()
             .adapter_submit(writer.epoch.0, principal, submit, seal,
-                call.principal.capability().map(|cap| rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros())), &call.cancellation).await
+                call.principal.capability().map(|cap| rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()))
+                    .or_else(|| call.principal.workload().map(|grant| grant.expires_at)), &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         match receipt_submit(writer.database, &receipt)? {
             SubmitResult::Applied(applied) => {
@@ -694,6 +737,13 @@ async fn poll_adapter_changes(
 impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
     async fn changes(&self, call: &AdapterReadCall<D>, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
         let database = call.database_id();
+        if call.principal.workload().is_some() {
+            let tables = request.selections.iter()
+                .map(|selection| typed_wire::table(selection.table.as_ref()).map(|table| table.table_ref()))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
+            call.authorize_tables(&tables, std::iter::empty())?;
+        }
         let polled = poll_adapter_changes(call.adapter(), database, &call.principal, request, wait, &call.cancellation).await?;
         let mut page = match polled {
             Poll::Ready(RowChangeResponse::Page(page)) => page,
@@ -885,6 +935,17 @@ impl AdapterCall<()> {
                 ));
             }
         }
+        if let Some(grant) = principal.workload()
+            && (!grant.rights.contains(needed)
+                || grant.database_id != database.database_id()
+                || writer_epoch != Some(grant.writer_epoch))
+        {
+            return Err(Anomaly::new(
+                rtdb_value::error::AnomalyCategory::Forbidden,
+                "rtdb.auth/workload-grant",
+                "The workload grant does not cover this database, writer epoch or right",
+            ));
+        }
         Ok(AdapterCall { monotonic, wall, database, principal, cancellation, writer_epoch })
     }
 }
@@ -898,11 +959,22 @@ where
 
     fn adapter(&self) -> &dyn Adapter { self.database.adapter() }
 
+    /// Admits the typed tables this call reads and writes: a workload grant must name each one on its side.
+    fn authorize_tables<'t>(
+        &self,
+        reads: impl IntoIterator<Item = &'t rtdb_value::id::TableRef>,
+        writes: impl IntoIterator<Item = &'t rtdb_value::id::TableRef>,
+    ) -> Outcome<()> {
+        let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
+        self.principal.authorize_tables(self.database.database_id(), reads, writes, now).map_err(|error| refusal_of(&error))
+    }
+
     /// Checks the current scope and reader authority (writer epoch lease and capability or configured credentials).
     async fn bound_scope(&self) -> Outcome<()> {
         if let Some(epoch) = self.writer_epoch {
             self.adapter()
-                .adapter_scope(epoch, self.principal.capability().map(|cap| cap.pool().as_str()))
+                .adapter_scope(epoch, self.principal.capability().map(|cap| cap.pool().as_str())
+                    .or_else(|| self.principal.workload().map(|grant| grant.pool.as_str())))
                 .await
                 .map_err(|error| refusal_of(&error))?;
         }
@@ -958,6 +1030,9 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         }
         if call.origin().relayed && !matches!(verb, Some(Verb::Submit | Verb::EraseStatus | Verb::Hold | Verb::Unhold | Verb::Handoff)) {
             return Err(call.error(forbidden_status("The peer relay serves only writer exchanges")));
+        }
+        if call.principal().workload().is_some() && !matches!(verb, Some(Verb::Read | Verb::Changes | Verb::Submit)) {
+            return Err(call.error(forbidden_status("A workload grant admits only typed reads, changes and submits")));
         }
         if matches!(verb, Some(Verb::RetainedFootprint | Verb::LogicalCensus)) {
             return self.adapter_heads_exchange(call, None, first, requests).await;
@@ -1020,7 +1095,11 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         }
         .ok_or_else(|| call.error(unsupported_status("adapter.command", "Flight operation is not supported")))?;
         let needed = route.right();
-        if !principal.is_capability() {
+        if let Some(grant) = principal.workload() {
+            if grant.database != call.database_name() {
+                return Err(call.error(forbidden_status("The workload grant names another database")));
+            }
+        } else if !principal.is_capability() {
             principal.authorize_right(call.database_name(), needed)
                 .map_err(|error| call.error(pre_anomaly(error)))?;
         }
@@ -1732,6 +1811,22 @@ mod tests {
         scoped.revoke();
         assert!(status.erase_status(proto::EraseStatusRequest::default()).await.is_err());
         assert_eq!(route.0.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_submit_writes_the_tables_it_changes_and_reads_none_without_guards() {
+        use rtdb_tx::{adapter_request::{EraseUnits, Op, Submit}, typed::model::TableName};
+        let catalog = TableName::new("sys", "catalog").unwrap();
+        let orders = TableName::new("app", "orders").unwrap();
+        let submit = |ops| Submit { database_id: [0; 32], retry_key: vec![1], guards: vec![], ops, alternative: None, within: None };
+        let (reads, writes) = submit_tables(&submit(vec![
+            Op::Delete { table: catalog.clone(), place: vec![], id: vec![1] },
+            Op::Drop { table: orders.clone(), permit: [0; 32] },
+        ])).unwrap();
+        assert!(reads.is_empty());
+        assert_eq!(writes.into_iter().collect::<Vec<_>>(), vec![orders.table_ref(), catalog.table_ref()]);
+        let erase = Op::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [0; 32], hold: None });
+        assert!(submit_tables(&submit(vec![erase])).is_none(), "an erase by unit names no one table");
     }
 
     #[test]

@@ -13,6 +13,7 @@ use url::Url;
 use crate::{
     AccessPolicy, AccountIdentity, Authority, HttpRequest, HttpResponse, HttpTransport, MethodRule,
     OidcSub, Principal, Secret, forbidden,
+    workload_grant::{self, WORKLOAD_GRANT_CLAIM, WorkloadScope},
 };
 
 #[derive(Clone, Debug)]
@@ -192,7 +193,12 @@ impl Provider {
         self.http.request(HttpRequest::Get { url: self.userinfo_endpoint.clone(), bearer: Some(token.access.clone()) }).await
     }
 
-    async fn authenticate_token(self: &Arc<Self>, token: Token, grant: RefreshGrant) -> Result<(AccountIdentity, Credentials)> {
+    /// The UserInfo account of `token`, its refreshable credentials and the workload grant its UserInfo carries.
+    async fn authenticate_token(
+        self: &Arc<Self>,
+        token: Token,
+        grant: RefreshGrant,
+    ) -> Result<(AccountIdentity, Credentials, Option<WorkloadScope>)> {
         let response = self.userinfo(&token).await?;
         if response.status != 200 {
             return Err(forbidden(
@@ -206,23 +212,32 @@ impl Provider {
         }
         let user = string(&response.body, "sub")?;
         let account = AccountIdentity::Oidc { issuer: self.issuer.clone(), sub: OidcSub::new(user)? };
+        let workload = response.body.get(WORKLOAD_GRANT_CLAIM)
+            .map(|claim| workload_grant::admit(claim, self.audience.as_deref(), self.wall_timestamp()))
+            .transpose()?;
         let credentials = Credentials { provider: Arc::clone(self), grant, token: Mutex::new(token) };
-        Ok((account, credentials))
+        Ok((account, credentials, workload))
+    }
+
+    /// A configured principal, or a workload principal confined to its grant when the UserInfo carried one.
+    fn admit(&self, account: AccountIdentity, credentials: Credentials, workload: Option<WorkloadScope>) -> Result<Arc<Principal>> {
+        let authority = match workload {
+            Some(scope) => Authority::Workload { account, scope, refresh: credentials },
+            None => Authority::Configured { account, policy: AccessPolicy::from_config(None), refresh: Some(credentials) },
+        };
+        Principal::admit(authority, &self.memory)
     }
 
     async fn principal(self: &Arc<Self>, token: Token, grant: RefreshGrant) -> Result<Arc<Principal>> {
-        let (account, credentials) = self.authenticate_token(token, grant).await?;
-        Principal::admit(
-            Authority::Configured {
-                account,
-                policy: AccessPolicy::from_config(None),
-                refresh: Some(credentials),
-            },
-            &self.memory,
-        )
+        let (account, credentials, workload) = self.authenticate_token(token, grant).await?;
+        self.admit(account, credentials, workload)
     }
 
-    pub async fn authenticate_password(self: &Arc<Self>, user: &str, password: &str) -> Result<(AccountIdentity, Credentials)> {
+    pub async fn authenticate_password(
+        self: &Arc<Self>,
+        user: &str,
+        password: &str,
+    ) -> Result<(AccountIdentity, Credentials, Option<WorkloadScope>)> {
         let response = self.token(fields([
             ("grant_type", "password"),
             ("scope", "openid"),
@@ -239,22 +254,15 @@ impl Provider {
     }
 
     pub async fn password(self: &Arc<Self>, user: &str, password: &str) -> Result<Arc<Principal>> {
-        let (account, credentials) = self.authenticate_password(user, password).await?;
-        Principal::admit(
-            Authority::Configured {
-                account,
-                policy: AccessPolicy::from_config(None),
-                refresh: Some(credentials),
-            },
-            &self.memory,
-        )
+        let (account, credentials, workload) = self.authenticate_password(user, password).await?;
+        self.admit(account, credentials, workload)
     }
 
     pub async fn authenticate_client_credentials(
         self: &Arc<Self>,
         id: &str,
         secret: &str,
-    ) -> Result<(AccountIdentity, Credentials)> {
+    ) -> Result<(AccountIdentity, Credentials, Option<WorkloadScope>)> {
         let response = self.token(fields([
             ("grant_type", "client_credentials"),
             ("scope", "openid"),
@@ -283,15 +291,8 @@ impl Provider {
     }
 
     pub async fn client_credentials(self: &Arc<Self>, id: &str, secret: &str) -> Result<Arc<Principal>> {
-        let (account, credentials) = self.authenticate_client_credentials(id, secret).await?;
-        Principal::admit(
-            Authority::Configured {
-                account,
-                policy: AccessPolicy::from_config(None),
-                refresh: Some(credentials),
-            },
-            &self.memory,
-        )
+        let (account, credentials, workload) = self.authenticate_client_credentials(id, secret).await?;
+        self.admit(account, credentials, workload)
     }
 
     pub async fn device(self: &Arc<Self>) -> Result<DeviceAuthorization> {

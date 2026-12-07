@@ -102,6 +102,26 @@ rule RetireTokenKeyGeneration {
         authority.retired_token_gens = authority.retired_token_gens.add(old_gen)
 }
 
+rule WorkloadGrantConfinesTypedTables {
+    -- An OIDC login whose UserInfo carries `rtdb_workload_grant` is admitted only for grant version 9, under the configured audience, before its exclusive expiry, with its database id, writer epoch and expiry agreeing across the grant.
+    -- The grant names typed tables as `schema.name`, with schema app or sys, to read and to write.
+    -- Its principal holds no configured right: only the typed data surface's Read, Changes and Submit admit it, on the grant's database, writer epoch and pool.
+    -- A read or change poll reads only read tables; a submission's guards read only read tables, and its puts, deletes, bounded adds, definitions and drops write only write tables.
+    -- An erase by unit or a row deadline edit names no one table and is refused.
+    -- Any other grant version is refused at login.
+    when: WorkloadCallRequested(grant, call, now_micros)
+    requires: grant.version == 9
+        and now_micros < grant.expires_at_micros
+        and call.database == grant.database
+        and call.writer_epoch == grant.writer_epoch
+        and grant.reads.contains_all(call.read_tables)
+        and grant.writes.contains_all(call.write_tables)
+        and not call.erases_by_unit
+
+    ensures:
+        call.admitted = true
+}
+
 ---- Invariants
 
 invariant FootprintRightGrantsNoRowAccess {

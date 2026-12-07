@@ -29,7 +29,16 @@ Other database reads and writes check the authenticated `Principal`'s rights dir
 Configured users and superuser flags are exposed through a charged `AuthUsers` snapshot without password material.
 
 OIDC supports password, client-credentials, device, and refresh-token grants for authentication only.
-RTDB interprets no custom issuer claims: OIDC verifies the issuer, optional audience, and UserInfo `sub` to produce an issuer-qualified `AccountIdentity::Oidc`.
+OIDC verifies the issuer, optional audience, and UserInfo `sub` to produce an issuer-qualified `AccountIdentity::Oidc`.
+RTDB interprets one custom claim, `rtdb_workload_grant`, the managed provisioning grant Bijection's issuer serves.
+Only version 9 is admitted; any other version, an unknown field, or fields that disagree refuse the login with `rtdb.auth/workload-grant`.
+The grant requires a configured audience, which it names in its own and its scope's `audience`.
+Its `database_id`, writer epoch and expiry agree across the grant, its `scope` and its `store_provisioning`, and its expiry is exclusive.
+Its `store_provisioning.scope` names typed tables as `schema.name` strings (`reads`, `writes`), with schema `app` or `sys`.
+A grant-bearing login yields a workload principal (`Principal::workload`), not configured access: `authorize_right` refuses it and `rights_on` is empty, so no SQL, native or heads surface serves it.
+Only the typed data surface admits it, for Read, Changes and Submit on its database name and id, at its writer epoch and in its pool.
+A read or change poll reads only its read tables; a submission's guards read only read tables, and its puts, deletes, bounded adds, definitions and drops write only write tables.
+A workload principal never erases by unit or edits a row deadline, which name no one table.
 A `Trust` rule grants configured access to chainless connections only and confers no identity on a capability chain; to give chain sessions an account identity, put a proving method on the rule.
 A `Trust` rule confers the named account's full configured access; to grant an address less, match it to an account whose policy grants less.
 To let a `(user, address)` log in only with a capability chain, leave it unmatched by any rule; to refuse chains on a listener, offer no possession-only client authentication on it so its connections are `ConnectionProof::Anonymous`.

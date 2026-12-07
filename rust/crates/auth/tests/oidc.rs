@@ -186,11 +186,11 @@ async fn client_credentials_refreshes_with_its_own_client_and_no_expiry_never_re
 }
 
 #[tokio::test]
-async fn oidc_checks_configured_audience_and_ignores_custom_issuer_claims() {
+async fn oidc_checks_configured_audience_and_ignores_unknown_issuer_claims() {
     let (auth, _, _) = setup_with_audience(
         vec![
             (200, json!({"access_token":"access-0", "expires_in":60})),
-            (200, json!({"sub":"service", "aud":"rtdb", "rtdb_workload_grant":{"ignored":true}, "rtdb_label_scope":{"ignored":true}})),
+            (200, json!({"sub":"service", "aud":"rtdb", "rtdb_label_scope":{"ignored":true}})),
             (200, json!({"access_token":"access-1", "expires_in":60})),
             (200, json!({"sub":"service", "aud":"wrong"})),
         ],
@@ -203,6 +203,60 @@ async fn oidc_checks_configured_audience_and_ignores_custom_issuer_claims() {
     assert!(principal.configured_account().is_some());
     assert!(principal.capability().is_none());
     assert!(auth.verify_client_credentials("client", "secret").await.is_err());
+}
+
+fn provisioning_grant(version: u32) -> Value {
+    json!({
+        "version": version, "audience": "rtdb", "database": "tenant", "database_id": [1; 16], "grant_id": [2; 16],
+        "expires_at_micros": 300_000_000,
+        "scope": {"audience": "rtdb", "pool": "pool", "database_id": [1; 16], "writer_epoch": 3, "ops": ["read", "submit"], "expiry": 300_000_000},
+        "store_provisioning": {"role": "install-declarations", "database_id": [1; 16], "writer_epoch": 3,
+            "scope": {"reads": ["sys.catalog"], "writes": ["sys.catalog"]}},
+    })
+}
+
+#[tokio::test]
+async fn a_version_9_workload_grant_confines_the_principal_to_its_typed_tables() {
+    let (auth, _, _) = setup_with_audience(
+        vec![
+            (200, json!({"access_token":"access-0", "expires_in":60})),
+            (200, json!({"sub":"provisioner", "aud":"rtdb", "rtdb_workload_grant": provisioning_grant(9)})),
+            (200, json!({"access_token":"access-1", "expires_in":60})),
+            (200, json!({"sub":"provisioner", "aud":"rtdb", "rtdb_workload_grant": provisioning_grant(8)})),
+        ],
+        false,
+        Some("rtdb".into()),
+    )
+    .await;
+    let principal = auth.verify_client_credentials("client", "secret").await.unwrap();
+    assert_eq!(principal.user_id(), Some("provisioner"));
+    assert!(principal.configured_account().is_none() && principal.capability().is_none());
+    let scope = principal.workload().unwrap();
+    assert_eq!((scope.database.as_str(), scope.database_id, scope.pool.as_str(), scope.writer_epoch), ("tenant", [1; 16], "pool", 3));
+    let catalog = rtdb_value::id::TableRef::new("sys", "catalog");
+    let orders = rtdb_value::id::TableRef::new("app", "orders");
+    principal.authorize_tables([1; 16], [&catalog], [&catalog], Timestamp(0)).unwrap();
+    assert!(principal.authorize_tables([1; 16], [&orders], [], Timestamp(0)).is_err());
+    assert!(principal.authorize_tables([1; 16], [], [&orders], Timestamp(0)).is_err());
+    assert!(principal.authorize_tables([9; 16], [&catalog], [], Timestamp(0)).is_err());
+    assert!(principal.authorize_right("tenant", Right::Read).is_err(), "no SQL or native surface serves a grant");
+    assert_eq!(principal.rights_on("tenant"), RightSet::NONE);
+    assert!(principal.revalidate(Timestamp(300_000_000)).await.is_err(), "the grant expiry is exclusive");
+    let error = auth.verify_client_credentials("client", "secret").await.err().unwrap();
+    assert_eq!(error.code, "rtdb.auth/workload-grant");
+}
+
+#[tokio::test]
+async fn a_workload_grant_requires_the_configured_audience() {
+    let (auth, _, _) = setup(
+        vec![
+            (200, json!({"access_token":"access-0", "expires_in":60})),
+            (200, json!({"sub":"provisioner", "rtdb_workload_grant": provisioning_grant(9)})),
+        ],
+        false,
+    )
+    .await;
+    assert_eq!(auth.verify_client_credentials("client", "secret").await.err().unwrap().code, "rtdb.auth/workload-grant");
 }
 
 #[tokio::test]

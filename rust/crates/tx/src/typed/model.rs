@@ -221,10 +221,25 @@ pub struct IndexDef {
 }
 
 /// A typed table, `schema.name` with `schema` one of [`SCHEMAS`].
+/// It serializes as the one string `schema.name`, as Bijection's `store::port::TableName` does.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct TableName {
     pub schema: String,
     pub name: String,
+}
+
+impl TryFrom<String> for TableName {
+    type Error = &'static str;
+
+    fn try_from(qualified: String) -> Result<Self, Self::Error> {
+        let (schema, name) = qualified.split_once('.').ok_or("A typed table is schema.name")?;
+        Self::new(schema, name).ok_or("A typed table is app.<name> or sys.<name>")
+    }
+}
+
+impl From<TableName> for String {
+    fn from(table: TableName) -> Self { table.to_string() }
 }
 
 impl TableName {
@@ -451,5 +466,15 @@ mod tests {
         let bytes = crate::transact::encoding::encode(&def).unwrap();
         let decoded: TableDef = crate::transact::encoding::decode(&bytes).unwrap();
         assert_eq!(decoded, def);
+    }
+
+    #[test]
+    fn a_table_name_serializes_as_its_qualified_name() {
+        let catalog = TableName::new("sys", "catalog").unwrap();
+        assert_eq!(serde_json::to_value(&catalog).unwrap(), serde_json::json!("sys.catalog"));
+        assert_eq!(serde_json::from_value::<TableName>(serde_json::json!("sys.catalog")).unwrap(), catalog);
+        for invalid in ["catalog", "public.catalog", "sys._id", "sys.Catalog"] {
+            assert!(serde_json::from_value::<TableName>(serde_json::json!(invalid)).is_err(), "{invalid}");
+        }
     }
 }

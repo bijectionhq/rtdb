@@ -3,6 +3,7 @@
 mod http;
 mod oidc;
 mod password;
+mod workload_grant;
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -31,6 +32,7 @@ use zeroize::Zeroizing;
 pub use http::{HttpRequest, HttpResponse, HttpTransport, NativeHttp};
 pub use oidc::{DeviceAuthorization, OidcConfig};
 pub use password::PasswordHash;
+pub use workload_grant::{TableScope, WORKLOAD_GRANT_CLAIM, WORKLOAD_GRANT_VERSION, WorkloadScope};
 pub use rtdb_trust::{
     capability::{AccessTarget, Coverage, LabelCoverage},
     rights::{Right, RightSet},
@@ -547,7 +549,7 @@ impl Authenticator {
     ) -> Result<MethodOutcome> {
         match &self.authentication {
             Authentication::OpenIdConnect(provider) => {
-                let (account, _) = provider.authenticate_client_credentials(id, secret).await?;
+                let (account, _, _) = provider.authenticate_client_credentials(id, secret).await?;
                 if self.method_for(Some(account.subject()), remote_address) != Some(Method::ClientCredentials) {
                     return Err(forbidden(
                         "xtdb.authn/failed",
@@ -690,7 +692,7 @@ impl Authenticator {
                 Err(password_failed(user))
             }
             Authentication::OpenIdConnect(provider) => {
-                let (account, _) = provider.authenticate_password(user, password).await?;
+                let (account, _, _) = provider.authenticate_password(user, password).await?;
                 Ok(account)
             }
         }
@@ -894,6 +896,13 @@ enum Authority {
         bearer: ChainBearer,
         capability: AdmittedCapability,
     },
+    /// An OIDC account whose UserInfo carried a workload grant: served only by the typed data surface, within the
+    /// grant's database and tables.
+    Workload {
+        account: AccountIdentity,
+        scope: WorkloadScope,
+        refresh: oidc::Credentials,
+    },
 }
 
 impl Authority {
@@ -931,6 +940,9 @@ impl Authority {
             Self::Configured { account, .. } => {
                 configured_receipt_namespace(account, [0; 16], &[], &LabelCoverage::All)
             }
+            Self::Workload { account, scope, .. } => {
+                configured_receipt_namespace(account, scope.database_id, &[], &LabelCoverage::All)
+            }
         }
     }
 
@@ -944,7 +956,7 @@ impl Authority {
             Self::Capability { capability, .. } => {
                 capability_receipt_namespace(capability.root(), capability.subject_key(), database_id, birth_key, labels)
             }
-            Self::Configured { account, .. } => {
+            Self::Configured { account, .. } | Self::Workload { account, .. } => {
                 configured_receipt_namespace(account, database_id, birth_key, labels)
             }
         }
@@ -1057,6 +1069,9 @@ impl Principal {
             Authority::Configured { account, policy, .. } => {
                 account.memory_bytes().saturating_add(policy.memory_bytes())
             }
+            Authority::Workload { account, scope, .. } => {
+                account.memory_bytes().saturating_add(scope.memory_bytes())
+            }
             Authority::Capability { bearer, capability } => {
                 let bearer_bytes = match bearer {
                     ChainBearer::Account(account) => account.memory_bytes(),
@@ -1096,6 +1111,7 @@ impl Principal {
     pub fn identity(&self) -> Identity {
         match &self.authority {
             Authority::Configured { account, .. }
+            | Authority::Workload { account, .. }
             | Authority::Capability { bearer: ChainBearer::Account(account), .. } => {
                 Identity::Account(account.clone())
             }
@@ -1108,6 +1124,7 @@ impl Principal {
     pub fn account(&self) -> Option<&AccountIdentity> {
         match &self.authority {
             Authority::Configured { account, .. }
+            | Authority::Workload { account, .. }
             | Authority::Capability { bearer: ChainBearer::Account(account), .. } => Some(account),
             Authority::Capability { bearer: ChainBearer::KeyOnly, .. } => None,
         }
@@ -1120,7 +1137,7 @@ impl Principal {
     pub fn configured_account(&self) -> Option<&AccountIdentity> {
         match &self.authority {
             Authority::Configured { account, .. } => Some(account),
-            Authority::Capability { .. } => None,
+            Authority::Capability { .. } | Authority::Workload { .. } => None,
         }
     }
 
@@ -1135,7 +1152,31 @@ impl Principal {
     pub fn capability(&self) -> Option<&AdmittedCapability> {
         match &self.authority {
             Authority::Capability { capability, .. } => Some(capability),
-            Authority::Configured { .. } => None,
+            Authority::Configured { .. } | Authority::Workload { .. } => None,
+        }
+    }
+
+    /// The workload grant this principal holds, the only authority it carries.
+    pub fn workload(&self) -> Option<&WorkloadScope> {
+        match &self.authority {
+            Authority::Workload { scope, .. } => Some(scope),
+            Authority::Configured { .. } | Authority::Capability { .. } => None,
+        }
+    }
+
+    /// Admits a typed call on `database_id` reading `reads` and writing `writes`.
+    /// A workload principal must hold each table on its side; every other principal is authorized elsewhere by
+    /// its rights or capability, and every table is in its reach.
+    pub fn authorize_tables<'a>(
+        &self,
+        database_id: [u8; 16],
+        reads: impl IntoIterator<Item = &'a rtdb_value::id::TableRef>,
+        writes: impl IntoIterator<Item = &'a rtdb_value::id::TableRef>,
+        now: Timestamp,
+    ) -> Result<()> {
+        match self.workload() {
+            Some(scope) => scope.authorize_tables(database_id, reads, writes, now),
+            None => Ok(()),
         }
     }
 
@@ -1159,7 +1200,7 @@ impl Principal {
     pub fn rights_on(&self, database: &str) -> RightSet {
         match &self.authority {
             Authority::Configured { policy, .. } => policy.rights_on(database),
-            Authority::Capability { .. } => RightSet::NONE,
+            Authority::Capability { .. } | Authority::Workload { .. } => RightSet::NONE,
         }
     }
 
@@ -1170,6 +1211,7 @@ impl Principal {
                 Coverage::Database { labels, .. } => labels,
                 Coverage::Pool | Coverage::KeyRanges { .. } => &LabelCoverage::All,
             },
+            Authority::Workload { .. } => &LabelCoverage::All,
         }
     }
 
@@ -1198,6 +1240,9 @@ impl Principal {
                 "rtdb.auth/capability-target",
                 "A capability must be authorized against its target coordinates",
             )),
+            Authority::Workload { .. } => Err(workload_grant::refused(
+                "A workload grant admits only typed reads, changes and submits of its tables",
+            )),
         }
     }
 
@@ -1224,6 +1269,12 @@ impl Principal {
                 credentials.revalidate(now, account.subject()).await
             }
             Authority::Capability { capability, .. } => capability.check(WallTime::from_micros(now.0)),
+            Authority::Workload { account, scope, refresh } => {
+                if now >= scope.expires_at {
+                    return Err(workload_grant::refused("The workload grant has expired"));
+                }
+                refresh.revalidate(now, account.subject()).await
+            }
         }
     }
 }
