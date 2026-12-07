@@ -515,7 +515,11 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 /// `Beacon` with no sections, on its shard's stream. Home's own marker is on home's stream, where it is byte-for-byte the
 /// shape of the park and seal-tip beacons. So a frame alone cannot tell an A7 marker from those control beacons. At N = 1
 /// no shard runtime runs, so none can be written there. This check rules markers out only on another shard's stream.
-/// Telling a marker apart on home's stream needs a marker flag or section, a format question for the design partner.
+/// The design partner ruled (2026-12-08) that an A7 marker gets a dedicated `IdleMarker` section. The SHARD design
+/// session's marker-basis lane owns that section, `is_idle_marker`, its persisted/cutover row and its shell rules.
+///
+/// TODO(marker-basis): once marker-basis lands `is_idle_marker`, also assert that no N = 1 frame carries an
+/// `IdleMarker` section (zero A7 markers on any stream).
 ///
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {

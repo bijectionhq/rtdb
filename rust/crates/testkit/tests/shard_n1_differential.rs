@@ -34,6 +34,8 @@ async fn n1_frames_keyring_names_and_units_equal_the_pre_shard_build() {
 /// published among them, whatever the bytes.
 #[tokio::test]
 async fn n1_writes_nothing_of_the_multi_shard_protocol() {
+    // TODO(marker-basis): assert zero `IdleMarker` sections at N = 1 once marker-basis lands `is_idle_marker`
+    // (design partner ruling, 2026-12-08); see `differential::n1_structure`.
     let mut broken = Vec::new();
     for workload in WORKLOADS {
         broken.extend(differential::n1_structure(workload).await.unwrap().into_iter().map(|law| format!("{}: {law}", workload.name)));
