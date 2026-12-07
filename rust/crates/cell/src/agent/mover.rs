@@ -90,7 +90,7 @@ impl Mover {
         if self.residency.cell().move_writer(Db(db_id.0), to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
         match self.dialer.request(addr, &Request::Takeover { db_id }).await?.0 {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
-            Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
+            Answer::Refused(refusal) => Err(refusal),
             other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/takeover",
                 format!("{addr} did not take {db_id} over ({other:?}); it fails over after q"))),
         }

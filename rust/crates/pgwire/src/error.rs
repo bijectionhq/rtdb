@@ -194,7 +194,6 @@ mod tests {
         }
         let reported = |code: &str| {
             let error = Anomaly::incorrect(code, "detail");
-            let error = match AnomalyKind::from_wire_code(code) { Some(kind) => error.with_kind(kind), None => error };
             state(&error).to_owned()
         };
         let listed = |code: &str| LIMIT_SHAPED_PROTOCOL_VIOLATIONS.iter().any(|(listed, _)| *listed == code);

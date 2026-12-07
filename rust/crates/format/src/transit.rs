@@ -983,8 +983,9 @@ pub fn decode_anomaly(bytes: &[u8]) -> Result<Anomaly> {
         }).collect::<Result<_>>()?,
         _ => return Err(invalid("Error context is not a map")),
     };
-    let kind = AnomalyKind::from_wire_code(&code);
-    Ok(Anomaly { category, code, message, context, kind })
+    let mut anomaly = Anomaly::new_nullable(category, code, message);
+    anomaly.context = context;
+    Ok(anomaly)
 }
 
 fn anomaly_category(category: &str) -> Result<AnomalyCategory> {
@@ -1028,11 +1029,8 @@ mod anomaly_tests {
     use super::*;
 
     #[test]
-    fn resource_exhaustion_survives_a_transit_round_trip_through_its_code() {
-        let exhausted = MemoryBudget::new(0).reserve(1).unwrap_err();
-        assert!(exhausted.is(AnomalyKind::ResourceExhausted));
-        assert_eq!(decode_anomaly(&encode_anomaly(&exhausted).unwrap()).unwrap(), exhausted);
+    fn transit_anomalies_preserve_category_code_and_message() {
         let other = Anomaly::incorrect("xtdb/sql-error", "bad");
-        assert_eq!(decode_anomaly(&encode_anomaly(&other).unwrap()).unwrap().kind, None);
+        assert_eq!(decode_anomaly(&encode_anomaly(&other).unwrap()).unwrap(), other);
     }
 }

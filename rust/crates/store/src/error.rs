@@ -214,7 +214,7 @@ mod tests {
         let missing = rtdb_value::error::Anomaly::from(Error::MissingObject("tables/public$foo/data/l00-rc-b00.arrow".into()));
         assert_eq!(missing.message.as_deref(), Some("Object tables/public$foo/data/l00-rc-b00.arrow doesn't exist."));
         assert!(missing.is(rtdb_value::error::AnomalyKind::MissingObject));
-        assert_eq!(rtdb_value::error::AnomalyKind::from_wire_code(&missing.code), Some(rtdb_value::error::AnomalyKind::MissingObject));
+        assert_eq!(missing.typed_kind(), &rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject));
         let short = rtdb_value::error::Anomaly::from(Error::InvalidRange { key: "k".into(), start: 0, end: 9, length: 4 });
         assert!(short.is(rtdb_value::error::AnomalyKind::CorruptObject));
     }

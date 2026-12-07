@@ -259,7 +259,13 @@ impl StatementRead {
 }
 
 pub(crate) fn postgres_protocol(message: &str) -> Anomaly {
-    Anomaly::incorrect("xtdb.pgwire/protocol-violation", message).with_context("sql-state", "08P01".into())
+    Anomaly::from_code(
+        rtdb_value::error::Code::new(
+            "rtdb.session/protocol-violation",
+            rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::ProtocolViolation),
+        ),
+        message,
+    )
 }
 
 /// The session's pull port for a result and its delivery lease.

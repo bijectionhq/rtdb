@@ -896,7 +896,7 @@ class ShellTests(unittest.TestCase):
             ("the terminal fence certificate matches the settled head and its epoch",
              "writer_epoch > 0 && writer_epoch < head.version.0", "true"),
             ("missing terminal evidence retries through lifecycle routing",
-             "| rtdb_value::error::TERMINAL_UNSEALED)", ")"),
+             " | UnavailableKind::TerminalUnsealed)", ")"),
             ("the kept writer seal verifies and its batch holds the cut",
              " && seal.verifies_batch(&writer.genesis.header())", ""),
             ("terminal recovery uses a competing seal only after checking the stored winner",

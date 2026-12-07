@@ -139,13 +139,13 @@ pub enum Answer {
     Acted(crate::wire::Acted),
     Admin(crate::admin::Reply),
     AdapterReady,
-    Refused { code: String, message: String },
+    Refused(Anomaly),
     FootprintRoot(Option<rtdb_trust::capability::Root>),
 }
 
 impl Answer {
     pub fn refused(error: &Anomaly) -> Self {
-        Self::Refused { code: error.code.to_string(), message: error.message.clone().unwrap_or_default() }
+        Self::Refused(error.clone())
     }
 }
 
@@ -324,14 +324,34 @@ pub async fn serve(
 }
 
 pub fn unauthenticated() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/peer-identity", "The peer presented no certificate of this cell")
+    Anomaly::from_code(
+        rtdb_value::error::Code::new(
+            "rtdb.cell/peer-identity",
+            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::AuthenticationFailed),
+        ),
+        "The peer presented no certificate of this cell",
+    )
 }
 
 pub fn unreachable(addr: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/peer-unreachable", format!("{addr} is unreachable"))
+    Anomaly::from_code(
+        rtdb_value::error::Code::new(
+            "rtdb.cell/peer-unreachable",
+            rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::PeerIo),
+        ),
+        format!("{addr} is unreachable"),
+    )
 }
 
-pub(crate) fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/peer-io", error.to_string()) }
+pub(crate) fn io(error: std::io::Error) -> Anomaly {
+    Anomaly::from_code(
+        rtdb_value::error::Code::new(
+            "rtdb.cell/peer-io",
+            rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::PeerIo),
+        ),
+        error.to_string(),
+    )
+}
 
 #[cfg(test)]
 mod tests {

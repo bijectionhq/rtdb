@@ -146,8 +146,10 @@ async fn settle_sealed(
     let decision = ordered;
     let at = Lsn(decision.expected.position);
     if at != Lsn(0) && !keep_seal(registers, cell, log, decision, parked).await? {
-        return Err(Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_UNSEALED,
-            "The terminal decision's cut evidence is unavailable; retry"));
+        return Err(Anomaly::from_code(
+            rtdb_value::error::Code::new(TERMINAL_UNSEALED, rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::TerminalUnsealed)),
+            "The terminal decision's cut evidence is unavailable; retry",
+        ));
     }
     let retain_until = if decision.retain_for == 0 {
         None

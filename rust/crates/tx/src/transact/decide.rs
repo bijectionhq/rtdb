@@ -298,8 +298,9 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/window-expired", "The transaction window has expired"));
     }
     if let Some(start) = not_before.filter(|start| sample < *start) {
+        let delay = u64::try_from(start.0.saturating_sub(sample.0)).unwrap_or(0);
         return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/window-pending", "The transaction window has not opened")
-            .with_context("retry_after_micros", start.0.saturating_sub(sample.0).into()));
+            .with_retry_after(std::time::Duration::from_micros(delay)));
     }
 
     let guard_time = if request.require.iter().any(|feature| feature == FUNDED_APPOINTMENT) {

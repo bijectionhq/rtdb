@@ -104,7 +104,7 @@ impl ControlDisposal {
         }
         match answer {
             Answer::Done => Ok(()),
-            Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
+            Answer::Refused(refusal) => Err(refusal),
             _ => Err(Anomaly::fault("rtdb.multi/control-disposal", "Expected a register disposal reply")),
         }
     }
@@ -393,12 +393,23 @@ impl ControlPlane {
                     }
                     _ => return Ok(acted),
                 },
-                Answer::Refused { code, message } => {
-                    let refusal = Anomaly::new(AnomalyCategory::Unavailable, code, message);
-                    // A definite refusal of the act itself (a taken name, missing evidence) is the answer; a node that
-                    // could not act now (overloaded, stopping) leaves the next candidate to try.
-                    if !retryable(&refusal) { return Err(refusal); }
-                    failure = Some(refusal);
+                Answer::Refused(refusal) => {
+                    // Act on Kind::retry(): Never/ResolveFirst return unchanged; Now tries the next candidate
+                    // immediately without reading retry_after; Later returns to the caller's retrier or next
+                    // candidate without reading code text.
+                    match refusal.retry() {
+                        rtdb_value::error::Retry::Never | rtdb_value::error::Retry::ResolveFirst => return Err(refusal),
+                        rtdb_value::error::Retry::Now => failure = Some(refusal),
+                        rtdb_value::error::Retry::Later => {
+                            if let Some(delay) = refusal.retry_after() {
+                                let delay = delay.min(ACT_TIMEOUT);
+                                if !delay.is_zero() {
+                                    tokio::time::sleep(delay).await;
+                                }
+                            }
+                            failure = Some(refusal);
+                        }
+                    }
                 }
                 _ => failure = Some(Anomaly::fault("rtdb.multi/act-answer", "A node answered a lifecycle act with something else")),
             }
@@ -430,14 +441,6 @@ fn asked_window(tier: Tier, window_secs: Option<u64>) -> Result<()> {
         Some(secs) => check_window(tier, Duration::from_secs(secs)),
         None => Ok(()),
     }
-}
-
-/// Whether a node's refusal leaves another node of the pool to try.
-fn retryable(refusal: &Anomaly) -> bool {
-    matches!(refusal.code.as_str(), "rtdb.multi/stopping" | "rtdb.multi/peer-io" | "rtdb.multi/peer-unreachable"
-        | rtdb_value::error::TERMINAL_UNSEALED)
-        || refusal.code.as_str() == rtdb_value::error::NOT_HELD
-        || refusal.code.starts_with("rtdb.overload")
 }
 
 fn unexpected(outcome: &Outcome) -> Anomaly {
@@ -677,10 +680,10 @@ mod tests {
 
     #[test]
     fn missing_terminal_evidence_is_retryable_through_the_lifecycle() {
-        use rtdb_value::error::TERMINAL_UNSEALED;
+        use rtdb_value::error::{Code, Kind, Retry, TERMINAL_UNSEALED, UnavailableKind};
 
-        let missing = Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_UNSEALED, "");
-        assert!(retryable(&missing));
+        let missing = Anomaly::from_code(Code::new(TERMINAL_UNSEALED, Kind::Unavailable(UnavailableKind::TerminalUnsealed)), "");
+        assert_eq!(missing.retry(), Retry::Now);
     }
 
     #[tokio::test]

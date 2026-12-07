@@ -69,7 +69,7 @@ impl crate::control::Acts for PoolActs {
                 }
                 answer = match reply {
                     Answer::Acted(answer) => answer,
-                    Answer::Refused { code, message } => return Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
+                    Answer::Refused(refusal) => return Err(refusal),
                     _ => return Err(Anomaly::fault("rtdb.multi/act-answer", "A node answered a lifecycle act with something else")),
                 };
             }

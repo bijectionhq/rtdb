@@ -91,7 +91,7 @@ An optional `AnomalyKind` says what went wrong for the anomalies callers act on 
 `OptimisticConflict`, `MissingObject`, `CorruptObject`, `InputOutOfOrder`, `GrammarRejected`, `BasisAhead`, `UnknownBasis`, `NoWriter` and `ReadExpired` similarly classify conflict, storage, basis, parser and lease outcomes without matching error-code strings.
 The creation site sets the kind; the category still says whose fault it was, so setting a kind never changes whether a transaction aborts.
 Native serde carries a present kind and omits an absent one only in human-readable formats, always writing every field in positional binary formats.
-Formats that carry only the code, such as XTDB's Transit errors, recover the kind from the code with `AnomalyKind::from_wire_code`.
+Anomalies carry a closed hierarchical `Kind`, derived `Retry` action, `OutcomeEffect`, and typed `Diagnostics` (including `retry_after: Option<Duration>` and closed `LimitKind`).
 
 == Checked Clojure collection construction
 

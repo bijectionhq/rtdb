@@ -885,7 +885,7 @@ mod tests {
         assert!(!is_definite_occ_conflict(&Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/expired", "deadline")));
         assert!(!is_definite_occ_conflict(&Anomaly::new(AnomalyCategory::Conflict, ASSERT_FAILED, "a code alone is not the kind")));
         for error in [footprint_grant_fenced(), assert_failed("Assert failed".into())] {
-            assert_eq!(AnomalyKind::from_wire_code(&error.code), error.kind, "{error}");
+            assert_eq!(error.typed_kind(), &rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::OptimisticConflict), "{error}");
         }
     }
 

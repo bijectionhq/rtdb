@@ -226,9 +226,13 @@ fn tx_key(receipt: &OrderedReceipt) -> Result<TransactionKey> {
 }
 
 fn serialization_failure() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb/serialization-failure", "The database kept changing between the write's read and its decision")
-        .with_kind(AnomalyKind::OptimisticConflict)
-        .with_context("sql-state", "40001".into())
+    Anomaly::from_code(
+        rtdb_value::error::Code::new(
+            "rtdb.session/serialization-failure",
+            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::SerializationFailure),
+        ),
+        "The database kept changing between the write's read and its decision",
+    )
 }
 
 pub fn interactive_conflicts() -> u64 { conflicts::interactive() }
@@ -246,9 +250,13 @@ mod conflicts {
 /// The database changed after a transaction read it: only its client can tell whether what it read still holds.
 fn read_conflict() -> Anomaly {
     conflicts::record_interactive();
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb/serialization-failure", "The database changed after the transaction read it")
-        .with_kind(AnomalyKind::OptimisticConflict)
-        .with_context("sql-state", "40001".into())
+    Anomaly::from_code(
+        rtdb_value::error::Code::new(
+            "rtdb.session/serialization-failure",
+            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::SerializationFailure),
+        ),
+        "The database changed after the transaction read it",
+    )
 }
 
 #[cfg(test)]
@@ -440,7 +448,7 @@ mod tests {
         let retry = RetryKey::new(Some("alice"), &None);
         let refused = decide(&writer, &retry, [9; 32], read, &mut resolutions, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code, "rtdb/serialization-failure");
-        assert_eq!(refused.context.get("sql-state"), Some(&serde_json::Value::from("40001")));
+        assert_eq!(refused.typed_kind(), &rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::SerializationFailure));
         assert_eq!(resolutions.0, 0, "the transaction is not resolved again");
         assert!(conflicts::interactive() > before);
     }

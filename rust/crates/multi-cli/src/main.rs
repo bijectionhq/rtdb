@@ -240,7 +240,7 @@ async fn operator(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtim
         Answer::Done => Ok(()),
         Answer::Admin(reply) => print(&reply),
         Answer::Acted(acted) => print(&acted),
-        Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
+        Answer::Refused(refusal) => Err(refusal),
         Answer::Verdict(verdict) => Err(Anomaly::fault("rtdb.multi/operator", format!("Unexpected answer {verdict:?}"))),
         Answer::AdapterReady | Answer::FootprintRoot(_) => {
             Err(Anomaly::fault("rtdb.multi/operator", "Unexpected peer relay reply"))
