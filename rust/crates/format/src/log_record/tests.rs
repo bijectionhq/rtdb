@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_columnar::object_keys::ObjectKind;
+use rtdb_columnar::object_keys::{ObjectId, ObjectKind};
 use rtdb_value::coord::Cut as Basis;
 use uuid::Uuid;
 
@@ -10,25 +10,6 @@ fn object(kind: ObjectKind) -> ObjectId {
         epoch: u64::MAX,
         seq: 42,
         digest: [0xab; 32],
-    }
-}
-
-#[test]
-fn record_kinds_round_trip_with_fixed_tags() {
-    let records = [
-        Record::Tx {
-            payload: vec![2, 4, 8],
-            objects: vec![object(ObjectKind::File)],
-        },
-    ];
-    let fields = [1u32];
-    assert_eq!(records.len(), fields.len());
-    for (field, record) in fields.into_iter().zip(records) {
-        let encoded = record.encode().unwrap();
-        let tag = (field << 3) | 2;
-        let key: &[u8] = if tag >= 128 { &[(tag as u8) | 0x80, (tag >> 7) as u8] } else { &[tag as u8] };
-        assert_eq!(&encoded[RECORD_HEADER.len()..][..key.len()], key, "{record:?}");
-        assert_eq!(Record::decode(&encoded).unwrap(), record);
     }
 }
 
@@ -85,7 +66,7 @@ fn a_flush_cut_carrying_a_format_88_seal_is_refused() {
 
 #[test]
 fn malformed_record_envelopes_are_refused() {
-    let mut bytes = Record::Tx { payload: vec![1, 2], objects: vec![object(ObjectKind::File)] }.encode().unwrap();
+    let mut bytes = Record::Shard(shard::ShardRecord::Void { slot: 7 }).encode().unwrap();
     for end in 1..bytes.len() {
         assert!(Record::decode(&bytes[..end]).is_err());
     }
@@ -123,7 +104,7 @@ fn a_beacon_has_no_body() {
 
 #[test]
 fn a_record_of_a_retired_tag_is_refused_without_a_kind() {
-    for field in [2u32, 3, 6, 9, 10, 11, 12, 13, 14, 20, 21, 22, 23, 25, 27, 30, 31, 36, 37, 38, 42, 52, 55] {
+    for field in [1u32, 2, 3, 6, 9, 10, 11, 12, 13, 14, 20, 21, 22, 23, 25, 27, 30, 31, 36, 37, 38, 42, 52, 55] {
         let mut retired = RECORD_HEADER.to_vec();
         prost::encoding::encode_key(field, prost::encoding::WireType::LengthDelimited, &mut retired);
         retired.push(0);
@@ -246,7 +227,6 @@ fn every_shard_record_is_refused_with_its_typed_code() {
 fn a_records_scope_is_derived_from_its_kind() {
     use shard::{RecordScope::{Global, Stream}, ShardRecord};
     let cases = [
-        (Record::Tx { payload: vec![], objects: vec![] }, Stream),
         (Record::Beacon, Stream),
     ];
     for (record, scope) in cases {

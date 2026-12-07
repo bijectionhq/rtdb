@@ -2,8 +2,6 @@
 
 mod wire;
 
-use rtdb_columnar::object_keys::ObjectId;
-
 use prost::Message;
 use crate::log_record::shard::{RecordScope, ShardRecord};
 use rtdb_value::error::{Anomaly, Result};
@@ -14,11 +12,6 @@ const RECORD_HEADER: &[u8] = b"RTDBR\x02";
 /// All wall-clock fields are UTC microseconds.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Record {
-    /// One batch. Storage dependencies of the resolved transactions are enumerated in `objects`.
-    Tx {
-        payload: Vec<u8>,
-        objects: Vec<ObjectId>,
-    },
     /// Carries nothing of its own. A writer appends it when no other append follows its newest within β, so that
     /// append's keeper-witnessed interval folds into a signed entry's header.
     Beacon,
@@ -32,7 +25,7 @@ impl Record {
     /// keyed row or a definition every shard reads is global, and everything else belongs to its stream (SHARD-v1 §7).
     pub fn scope(&self) -> RecordScope {
         match self {
-            Self::Tx { .. } | Self::Beacon => RecordScope::Stream,
+            Self::Beacon => RecordScope::Stream,
             Self::Shard(record) => record.scope(),
         }
     }

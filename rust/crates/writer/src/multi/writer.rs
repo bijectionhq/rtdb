@@ -668,7 +668,9 @@ impl Authority {
             return Err(AttemptError::Local(workload_denied()));
         }
         let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
-        let append = if writes.iter().any(|write| matches!(write.entry.record, Record::Tx { .. })) {
+        let append = if writes.iter().any(|write| {
+            write.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME).is_some()
+        }) {
             LogAppend::Transaction
         } else {
             let sections = &writes[0].entry.sections;
@@ -697,7 +699,7 @@ impl Authority {
                 && let Some(fence) = reader.read(&cell, db).await.map_err(AttemptError::BeforeAppend)?
             {
                 let fence = Timestamp(fence);
-                if writes.iter().any(|write| record_min_commit_ts(&write.entry.record).is_some_and(|ts| ts < fence)) {
+                if writes.iter().any(|write| record_min_commit_ts(&write.entry).is_some_and(|ts| ts < fence)) {
                     return Err(AttemptError::BeforeAppend(census_fence_advanced()));
                 }
             }
@@ -721,12 +723,12 @@ fn census_fence_advanced() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, CENSUS_FENCE_ADVANCED, "The census read fence advanced past the batch's commit time; retry")
 }
 
-pub(super) fn record_min_commit_ts(record: &Record) -> Option<Timestamp> {
-    match record {
-        Record::Tx { payload, .. } => {
-            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()?;
-            Some(tx.commit_ts())
-        }
+pub(super) fn record_min_commit_ts(entry: &Entry<Record>) -> Option<Timestamp> {
+    if let Some(batch) = entry.sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>().ok().flatten() {
+        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload).ok()?;
+        return Some(tx.commit_ts());
+    }
+    match &entry.record {
         Record::Shard(rtdb_format::log_record::shard::ShardRecord::Apply { share, .. }) => {
             let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share).ok()?;
             Some(tx.commit_ts())
@@ -1961,25 +1963,19 @@ impl Writes<'_> {
                 continue;
             }
             let logical = stream.version(Lsn(position))?.0;
-            let recovered = match record {
-                Record::Tx { payload, .. } => Some(writer.pipeline.recover(logical, payload)),
-                record => {
-                    if let Some(root) = state.entry_sections[offset]
-                        .decode_section::<rtdb_fold_persisted::sections::RootPublish>()?
-                    {
-                        writer.pipeline.compact_writer_history(root.0.writer_history_floor)?;
-                    }
-                    if let Some(effect) = control_effect(record, logical) {
-                        writer.pipeline.fold_control(effect)?;
-                    }
-                    for effect in section_control_effects(&state.entry_sections[offset], logical)? {
-                        writer.pipeline.fold_control(effect)?;
-                    }
-                    None
+            let sections = &state.entry_sections[offset];
+            if let Some(batch) = sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>()? {
+                writer.pipeline.recover(logical, &batch.payload)?;
+            } else {
+                if let Some(root) = sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()? {
+                    writer.pipeline.compact_writer_history(root.0.writer_history_floor)?;
                 }
-            };
-            if let Some(recovered) = recovered {
-                recovered?;
+                if let Some(effect) = control_effect(record, logical) {
+                    writer.pipeline.fold_control(effect)?;
+                }
+                for effect in section_control_effects(sections, logical)? {
+                    writer.pipeline.fold_control(effect)?;
+                }
             }
             writer.acknowledged = Lsn(position);
         }
@@ -2394,9 +2390,9 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: Fr
             _admission: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
-                record: log_record(record)?,
+                record: Record::Beacon,
                 fork: None,
-                sections: Default::default(),
+                sections: tx_sections(record)?,
                 witnessed: Vec::new(),
                 coordinates: Default::default(),
             },
@@ -2416,9 +2412,9 @@ fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
         || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some()
 }
 
-pub(super) fn log_record(payload: Bytes) -> Result<Record> {
+pub(super) fn tx_sections(payload: Bytes) -> Result<rtdb_history::Entry> {
     let TransactionRecord::Tx(_) = TransactionRecord::decode(&payload)?;
-    Ok(Record::Tx {
+    rtdb_history::Entry::single(&rtdb_fold_persisted::sections::TxBatch {
         payload: payload.to_vec(),
         objects: Vec::new(),
     })
@@ -2636,9 +2632,12 @@ mod waiting_tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, &VerifiedClaims::default()).await.unwrap()
         else { panic!("decide_one plans an append") };
-        let Record::Tx { payload, .. } = sample.entry.record else { panic!("expected Tx record") };
+        let batch = sample.entry.sections
+            .decode_section::<rtdb_fold_persisted::sections::TxBatch>()
+            .unwrap()
+            .expect("expected TxBatch section");
         let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };
-        let record = Bytes::from(payload);
+        let record = Bytes::from(batch.payload);
         for offset in [0, 9] {
             let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
             let Planned::Append(write) = plan(Decision::Append { position: 7 + offset, record: record.clone() }, epoch, stream).unwrap()

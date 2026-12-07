@@ -84,6 +84,13 @@
    "ancestors": [],
    "proto_scope": "rtdb.fold.SketchesDropped"
   },
+  "rtdb.fold.TxBatch": {
+   "crate": "rtdb-fold-persisted",
+   "type": "TxBatch",
+   "schema_id": "proto:a691e5c48de21712367659d3e204e1ec83e47af768e71d988086f53af8b5f912",
+   "ancestors": [],
+   "proto_scope": "rtdb.fold.TxBatch"
+  },
   "rtdb.history.Birth": {
    "crate": "rtdb-history",
    "type": "Birth",
@@ -1519,7 +1526,6 @@
    "Apply#2=bytes=\"vec\"",
    "CloseResult#1=int32",
    "CopiedTail#1=bytes=\"vec\",repeated",
-   "Kind#1=message",
    "Kind#43=message",
    "Kind#44=message",
    "Kind#45=message",
@@ -1574,7 +1580,6 @@
    "PreparedResult#2=bytes=\"bytes\"",
    "PreparedResult#3=bytes=\"bytes\"",
    "PreparedResult#4=bool",
-   "Record#1=oneof=\"Kind\"",
    "Record#43=oneof=\"Kind\"",
    "Record#44=oneof=\"Kind\"",
    "Record#45=oneof=\"Kind\"",
@@ -1607,8 +1612,6 @@
    "StringList#1=string,repeated",
    "TailReference#1=uint64",
    "TailReference#2=uint64",
-   "Tx#1=bytes",
-   "Tx#2=string,repeated",
    "VersionLease#1=uint64",
    "VersionLease#2=int64",
    "Void#1=uint64",
@@ -2613,6 +2616,8 @@
    "rtdb.fold.RootPublish.through=1",
    "rtdb.fold.RootPublish.writer_history_floor=8",
    "rtdb.fold.SketchesDropped.tables=1",
+   "rtdb.fold.TxBatch.objects=2",
+   "rtdb.fold.TxBatch.payload=1",
    "rtdb.gateway.v1.GatewayFrame.restore=1",
    "rtdb.gateway.v1.NodeFrame.answer_deadline=2",
    "rtdb.gateway.v1.NodeFrame.state=1",
@@ -3468,6 +3473,7 @@
    "rtdb.fold.RemovedObject",
    "rtdb.fold.RootPublish",
    "rtdb.fold.SketchesDropped",
+   "rtdb.fold.TxBatch",
    "rtdb.gateway.v1.GatewayFrame",
    "rtdb.gateway.v1.NodeFrame",
    "rtdb.history.Admission",
@@ -5652,6 +5658,15 @@
     "prost.tag SketchesDropped#1=message,repeated"
    ],
    "reason": "Moved Publish, RootPublish, Removed, FlushCut, and SketchesDropped from legacy format::log_record::wire prost tags (21, 22, 23, 31, 38) to rtdb-fold-persisted owner sections in proto/catalog.proto (Pass B \u00a73.3)"
+  },
+  {
+   "names": [
+    "prost.tag Kind#1=message",
+    "prost.tag Record#1=oneof=\"Kind\"",
+    "prost.tag Tx#1=bytes",
+    "prost.tag Tx#2=string,repeated"
+   ],
+   "reason": "Moved Record::Tx from legacy format::log_record::wire prost tag 1 to rtdb-fold-persisted owner section TxBatch in proto/rows.proto (Pass B \u00a73.3, TB-4)"
   }
  ]
 }

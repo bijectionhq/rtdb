@@ -826,6 +826,11 @@ impl Committed {
                     let restored = self.transactions.head().restored_shard(restore)?;
                     self.install_restore_census(version, restored)?;
                 }
+                <rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME => {
+                    let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
+                    let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
+                    self.fold_global_effects(version, &tx)?;
+                }
                 _ => {}
             }
         }
@@ -836,10 +841,6 @@ impl Committed {
             }
             Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
                 self.transactions.fold_control(stage_2_effect(record, version)?)?;
-            }
-            Record::Tx { payload, .. } => {
-                let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
-                self.fold_global_effects(version, &tx)?;
             }
             _ => {}
         }
@@ -880,18 +881,18 @@ impl Committed {
                 if let Some(giver) = self.streams.stream(from.0) {
                     for at in *first..=*last {
                         let Some(held) = giver.version(Lsn(at)).filter(|held| *held <= place) else { continue };
-                        let record = at.checked_sub(self.floor.0).and_then(|index| usize::try_from(index).ok())
-                            .and_then(|index| self.records.get(index))
+                        let index = at.checked_sub(self.floor.0).and_then(|index| usize::try_from(index).ok())
+                            .filter(|&index| index < self.records.len())
                             .ok_or_else(|| invalid("An Adopted names a frame below the retained log"))?;
-                        frames.extend(adopted_frame(held, record)?);
+                        frames.extend(adopted_frame(held, &self.records[index], &self.entry_sections[index])?);
                     }
                 }
             }
             AdoptedTail::Copied(copied) => {
                 for bytes in copied {
-                    let (held, record) = crate::log_entry::decode_copied(bytes)?;
+                    let (held, record, sections) = crate::log_entry::decode_copied(bytes)?;
                     if held <= place {
-                        frames.extend(adopted_frame(held, &record)?);
+                        frames.extend(adopted_frame(held, &record, &sections)?);
                     }
                 }
             }
@@ -1234,6 +1235,7 @@ impl Committed {
             self.expected_fork_filter_digest = None;
             self.forked = Some((parent, ForkPin { at: catalog.through.0, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
         }
+        let mut receipt = None;
         for section in entry.sections.sections() {
             match section.family() {
                 <rtdb_history::admission::SchemaAdmitted as rtdb_format::schema::Schema>::NAME => {
@@ -1467,10 +1469,16 @@ impl Committed {
                         });
                     }
                 }
+                <rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME => {
+                    let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
+                    let record = TransactionRecord::decode(&batch.payload)?;
+                    if !self.rooted(frame_version) {
+                        receipt = self.transactions.apply(frame_version.0, record)?;
+                    }
+                }
                 family => return Err(invalid(&format!("Unclaimed section family {family}"))),
             }
         }
-        let mut receipt = None;
         match &entry.record {
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
                 if !self.rooted(frame_version) {
@@ -1509,12 +1517,6 @@ impl Committed {
             }
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}
-            Record::Tx { payload, .. } => {
-                let record = TransactionRecord::decode(payload)?;
-                if !self.rooted(frame_version) {
-                    receipt = self.transactions.apply(frame_version.0, record)?;
-                }
-            }
         }
         self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
         Ok(receipt)
@@ -1553,9 +1555,11 @@ pub fn stage_2_effect(record: &ShardRecord, version: Version) -> Result<FoldMeta
 
 /// What an adopted giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at
 /// its slot's, whose frame's version says whether a root holds it; nothing for any other record.
-fn adopted_frame(held: Version, record: &Record) -> Result<Option<(Version, Version, TransactionRecord)>> {
+fn adopted_frame(held: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<Option<(Version, Version, TransactionRecord)>> {
+    if let Some(batch) = sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>()? {
+        return Ok(Some((held, held, TransactionRecord::decode(&batch.payload)?)));
+    }
     Ok(match record {
-        Record::Tx { payload, .. } => Some((held, held, TransactionRecord::decode(payload)?)),
         Record::Shard(ShardRecord::Apply { slot, share }) => Some((held, Version(*slot), crate::log_entry::share_transaction(share)?)),
         _ => None,
     })

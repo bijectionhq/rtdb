@@ -79,12 +79,12 @@ impl RecordLog for SegmentLog {
                 .is_none();
             let header = match restored_control_fields(lsn.0, &entry.sections)? {
                 Some(restore) => HeaderInput::Restored(restore),
-                None => HeaderInput::Continuing(ContinuingTime::Untimed),
+                None => HeaderInput::Continuing(sections_time(&entry.sections)?),
             };
-            (entry.sections.encode()?, folds_witness, sections_masking(&entry.sections), header)
+            (entry.sections.encode()?, folds_witness, sections_masking(&entry.sections)?, header)
         } else {
             let masks = masking(&entry.record)?;
-            let header = HeaderInput::Continuing(frame_time(&entry.record)?);
+            let header = HeaderInput::Continuing(ContinuingTime::Untimed);
             (entry.record.encode()?, true, masks, header)
         };
         let frame = self.frame(lsn, coordinates, entry.epoch, &payload, folds_witness, masks, header).await?;
@@ -149,14 +149,12 @@ impl RecordLog for SegmentLog {
     }
 }
 
-fn frame_time(record: &Record) -> Result<ContinuingTime> {
-    match record {
-        Record::Tx { payload, .. } => {
-            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
-            Ok(ContinuingTime::Committed(tx.receipt().system_time))
-        }
-        _ => Ok(ContinuingTime::Untimed),
+fn sections_time(sections: &HistoryEntry) -> Result<ContinuingTime> {
+    if let Some(batch) = sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>()? {
+        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
+        return Ok(ContinuingTime::Committed(tx.receipt().system_time));
     }
+    Ok(ContinuingTime::Untimed)
 }
 
 pub fn payload_body(plain: &[u8], header: &FrameHeader) -> Result<(WriterEpoch, OpenedBody)> {
@@ -233,14 +231,14 @@ pub fn agrees_with_header(
                 && opening.as_ref().is_none_or(|opening| opening.salt == fork_salt()),
         ),
         (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) => {
-            if next.time != ContinuingTime::Untimed { return Ok(false); }
+            if next.time != sections_time(sections)? { return Ok(false); }
             if let Some(fields) = restored_control_fields(at, sections)? {
                 return Ok(next.restore_digest == Some(restore_digest(&fields)?));
             }
             Ok(next.restore_digest.is_none())
         }
-        (OpenedBody::Continuing(record), FrameHeader::Continuing(next)) => Ok(
-            next.time == frame_time(record)? && next.restore_digest.is_none(),
+        (OpenedBody::Continuing(_), FrameHeader::Continuing(next)) => Ok(
+            next.time == ContinuingTime::Untimed && next.restore_digest.is_none(),
         ),
         _ => Ok(false),
     }
@@ -269,15 +267,23 @@ impl AppliedLogHead<'_> {
 }
 
 /// Whether any section in `sections` masks older cuts.
-pub(crate) fn sections_masking(sections: &HistoryEntry) -> bool {
-    sections.sections().iter().any(|section| {
-        matches!(
-            section.family(),
+pub(crate) fn sections_masking(sections: &HistoryEntry) -> Result<bool> {
+    for section in sections.sections() {
+        match section.family() {
             <rtdb_fold_persisted::sections::Punctured as Schema>::NAME
-                | <rtdb_fold_persisted::sections::LineageMask as Schema>::NAME
-                | <rtdb_history::lineage::Restored as Schema>::NAME
-        )
-    })
+            | <rtdb_fold_persisted::sections::LineageMask as Schema>::NAME
+            | <rtdb_history::lineage::Restored as Schema>::NAME => return Ok(true),
+            <rtdb_fold_persisted::sections::TxBatch as Schema>::NAME => {
+                let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
+                let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
+                if tx.effects().iter().any(effect_masks) {
+                    return Ok(true);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
 }
 
 /// Whether `record` can change what a cut below its own position reads: a row it erases (CONTRACT §5a).
@@ -285,10 +291,6 @@ pub(crate) fn sections_masking(sections: &HistoryEntry) -> bool {
 /// that head and the log's.
 pub(crate) fn masking(record: &Record) -> Result<bool> {
     Ok(match record {
-        Record::Tx { payload, .. } => {
-            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
-            tx.effects().iter().any(effect_masks)
-        }
         Record::Beacon => false,
         // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
         // the log, and hides none of them.
@@ -310,19 +312,29 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
 pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
 
 /// One frame of stage 2's copied adopted tail (SHARD-v1 §8 step 2, `AdoptedTail::Copied`): the giver's frame at
-/// `version`, as its version in eight big-endian bytes and then its record's encoding. A stage-2 giver's frames lie in
-/// its own log, which the receiver's log cannot reference, so the receiver copies them, at most `U` bytes.
-pub fn copied_frame(version: rtdb_value::coord::Version, record: &Record) -> Result<Vec<u8>> {
+/// `version`, as its version in eight big-endian bytes and then its body's encoding (sections when non-empty, else
+/// legacy record). A stage-2 giver's frames lie in its own log, which the receiver's log cannot reference, so the
+/// receiver copies them, at most `U` bytes.
+pub fn copied_frame(version: rtdb_value::coord::Version, record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
     let mut bytes = version.0.to_be_bytes().to_vec();
-    bytes.extend(record.encode()?);
+    if !sections.is_empty() {
+        bytes.extend(sections.encode()?);
+    } else {
+        bytes.extend(record.encode()?);
+    }
     Ok(bytes)
 }
 
-/// The version and record of one frame of a copied adopted tail ([`copied_frame`]).
-pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record)> {
-    let (version, record) = bytes.split_first_chunk::<8>()
+/// The version, record, and sections of one frame of a copied adopted tail ([`copied_frame`]).
+pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record, HistoryEntry)> {
+    let (version, body) = bytes.split_first_chunk::<8>()
         .ok_or_else(|| Anomaly::incorrect(SHARD_SHARE_INVALID, "A copied adopted frame is shorter than its version"))?;
-    Ok((rtdb_value::coord::Version(u64::from_be_bytes(*version)), Record::decode(record)?))
+    let (record, sections) = if body.is_empty() || Record::is_legacy_envelope(body) {
+        (Record::decode(body)?, HistoryEntry::default())
+    } else {
+        (Record::Beacon, HistoryEntry::try_decode(body)?)
+    };
+    Ok((rtdb_value::coord::Version(u64::from_be_bytes(*version)), record, sections))
 }
 
 /// The transaction a participant's share folds (SHARD-v1 §6): the resolved transaction an `Apply` carries, encoded.
@@ -369,18 +381,22 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
 
 /// Whether `entry` commits more than an erase: a transaction with any other effect, a history window or a restore.
 pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
-    if entry.sections.sections().iter().any(|section| {
-        section.family() == <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
-            || section.family() == <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
-            || section.family() == <rtdb_history::lineage::Restored as Schema>::NAME
-    }) {
-        return Ok(true);
+    for section in entry.sections.sections() {
+        match section.family() {
+            <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
+            | <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
+            | <rtdb_history::lineage::Restored as Schema>::NAME => return Ok(true),
+            <rtdb_fold_persisted::sections::TxBatch as Schema>::NAME => {
+                let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
+                let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
+                if tx.writes_beyond_erasure() {
+                    return Ok(true);
+                }
+            }
+            _ => {}
+        }
     }
     Ok(match &entry.record {
-        Record::Tx { payload, .. } => {
-            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
-            tx.writes_beyond_erasure()
-        }
         Record::Beacon => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => true,
@@ -397,20 +413,25 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
 /// `Stream`, a `Restored`, or any masking record. Retention records (pins, holds, the window)
 /// are global but never gate a grant.
 pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
-    if sections_masking(&entry.sections)
-        || entry.sections.sections().iter().any(|section| {
-            section.family() == <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
-        })
-    {
+    if sections_masking(&entry.sections)? {
         return Ok(true);
     }
-    Ok(match &entry.record {
-        Record::Tx { payload, .. } => {
-            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
-            tx.effects().iter().any(|effect| {
-                effect_masks(effect) || matches!(effect, Effect::Place { .. } | Effect::Meta(FoldMetaEffect::Define { .. }))
-            })
+    for section in entry.sections.sections() {
+        match section.family() {
+            <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME => return Ok(true),
+            <rtdb_fold_persisted::sections::TxBatch as Schema>::NAME => {
+                let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
+                let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
+                if tx.effects().iter().any(|effect| {
+                    effect_masks(effect) || matches!(effect, Effect::Place { .. } | Effect::Meta(FoldMetaEffect::Define { .. }))
+                }) {
+                    return Ok(true);
+                }
+            }
+            _ => {}
         }
+    }
+    Ok(match &entry.record {
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
         Record::Shard(_) => false,
         record => masking(record)?,
@@ -529,15 +550,15 @@ mod tests {
             section_entry(&rtdb_fold_persisted::sections::Removed { names: Vec::new() }),
             section_entry(&root_publish()),
         ] {
-            assert!(!sections_masking(&entry.sections), "{entry:?}");
+            assert!(!sections_masking(&entry.sections).unwrap(), "{entry:?}");
         }
         let window_entry = section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 5 });
-        assert!(!sections_masking(&window_entry.sections));
+        assert!(!sections_masking(&window_entry.sections).unwrap());
         assert!(commits_beyond_erasure(&window_entry).unwrap());
         let punctured_entry = section_entry(&rtdb_fold_persisted::sections::Punctured {
             issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: Version(3),
         });
-        assert!(sections_masking(&punctured_entry.sections), "a puncture is masking");
+        assert!(sections_masking(&punctured_entry.sections).unwrap(), "a puncture is masking");
         let lineage_mask = Entry {
             epoch: WriterEpoch(1),
             record: Record::Beacon,
@@ -555,7 +576,7 @@ mod tests {
             ]).unwrap(),
             coordinates: FrameCoordinates::default(),
         };
-        assert!(sections_masking(&lineage_mask.sections), "a lineage mask is masking");
+        assert!(sections_masking(&lineage_mask.sections).unwrap(), "a lineage mask is masking");
         assert!(!commits_beyond_erasure(&lineage_mask).unwrap(), "a lineage mask is admitted on a suspended child as an erase effect");
         assert!(gates_shard_grants(&lineage_mask).unwrap(), "a lineage mask is a visible-class global record");
     }
@@ -652,7 +673,7 @@ mod tests {
     fn a_tail_of_flushes_and_a_history_window_narrowing_leaves_an_older_committed_head_serving_and_an_applied_notice_does_not() {
         let committed = 10;
         let last_masking = |tail: &[Entry<Record>]| (committed + 1..).zip(tail)
-            .filter(|(_, entry)| sections_masking(&entry.sections) || masking(&entry.record).unwrap())
+            .filter(|(_, entry)| sections_masking(&entry.sections).unwrap() || masking(&entry.record).unwrap())
             .map(|(at, _)| at)
             .last()
             .unwrap_or(committed - 1);

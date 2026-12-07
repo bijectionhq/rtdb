@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// One resolved transaction batch and its referenced object keys.
+message TxBatch {
+  optional bytes payload = 1;
+  repeated string objects = 2;
+}

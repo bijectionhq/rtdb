@@ -21,8 +21,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("REMOVED", "catalog.proto", "Removed"),
         ("FLUSH_CUT", "catalog.proto", "FlushCut"),
         ("SKETCHES_DROPPED", "catalog.proto", "SketchesDropped"),
+        ("TX_BATCH", "rows.proto", "TxBatch"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "catalog.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto"])?;
     let mut schemas = String::new();

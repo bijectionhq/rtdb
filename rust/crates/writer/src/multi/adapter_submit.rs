@@ -240,8 +240,9 @@ impl super::erasure::ErasureView<'_> {
         if start >= head { return Ok(Some(false)); }
         let first = logkeeper_contract::Lsn(start.0 + 1);
         let found = self.database.db_log.find_tx(first..=head, |at, bytes| {
-            if let rtdb_format::log_record::Record::Tx { payload, .. } = self.database.db_log.decode(at, bytes)?.record
-                && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
+            if let Some(batch) = self.database.db_log.decode(at, bytes)?.sections
+                .decode_section::<rtdb_fold_persisted::sections::TxBatch>()?
+                && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&batch.payload)?
             {
                 return Ok(tx.receipt().key == key);
             }

@@ -133,6 +133,7 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::Removed>().expect("unique schema family");
     inventory.add::<crate::sections::FlushCut>().expect("unique schema family");
     inventory.add::<crate::sections::SketchesDropped>().expect("unique schema family");
+    inventory.add::<crate::sections::TxBatch>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceSection>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceRegister>().expect("unique schema family");
     inventory

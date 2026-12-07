@@ -10,7 +10,7 @@ use rtdb_history::{
 };
 use crate::sections::{
     CatalogPublish, FlushCut, HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask,
-    Punctured, Removed, RootPublish, SketchesDropped,
+    Punctured, Removed, RootPublish, SketchesDropped, TxBatch,
 };
 use rtdb_value::{
     coord::{Cut, TimedCut},
@@ -57,6 +57,7 @@ enum IndexFamily {
     Removed(Removed),
     FlushCut(FlushCut),
     SketchesDropped(SketchesDropped),
+    TxBatch(TxBatch),
 }
 
 impl IndexFamily {
@@ -77,6 +78,7 @@ impl IndexFamily {
             Removed::NAME => Ok(Some(Self::Removed(section.decode()?))),
             FlushCut::NAME => Ok(Some(Self::FlushCut(section.decode()?))),
             SketchesDropped::NAME => Ok(Some(Self::SketchesDropped(section.decode()?))),
+            TxBatch::NAME => Ok(Some(Self::TxBatch(section.decode()?))),
             _ => Ok(None),
         }
     }
@@ -99,6 +101,7 @@ impl IndexHead {
         Removed::NAME,
         FlushCut::NAME,
         SketchesDropped::NAME,
+        TxBatch::NAME,
     ];
     const SNAPSHOTS: &[&str] = &[<AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT];
 
@@ -196,7 +199,8 @@ impl IndexHead {
                     }
                 }
             }
-            IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_) => {}
+            IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
+            | IndexFamily::TxBatch(_) => {}
             IndexFamily::FlushCut(cut) => {
                 self.pending_flush_cut = Some(cut);
             }
@@ -257,6 +261,9 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         let current = self.index.cut;
         if current.basis.database != cut.database || current.basis.version >= cut.version {
             return Err(invalid("The entry must advance the version of the same database"));
+        }
+        if system_time.is_none() && entry.section(TxBatch::NAME).is_some() {
+            return Err(invalid("A transaction batch section requires a committed entry system time"));
         }
         let system_time = system_time.unwrap_or(current.system_time);
         if system_time < current.system_time {

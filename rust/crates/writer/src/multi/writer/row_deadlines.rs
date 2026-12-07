@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, WriteError};
 use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-use rtdb_format::log_record::Record;
 use rtdb_log::{DatabaseLog, deadline::{RowDeadlineAppend, RowDeadlineHead, row::{Refusal as SlotRefusal, Slots}}};
 use rtdb_store::directory::{Db, Pool};
 use crate::due::RowDeadlineDue;
@@ -21,10 +20,10 @@ struct DeadlineEdits {
 }
 
 impl DeadlineEdits {
-    fn from_record(record: &Record) -> Result<Option<Self>> {
-        let Record::Tx { payload, .. } = record else { return Ok(None); };
-        if !TransactionRecord::is_adapter_record(payload) { return Ok(None); }
-        let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else { return Err(invalid_frame()); };
+    fn from_sections(sections: &rtdb_history::Entry) -> Result<Option<Self>> {
+        let Some(batch) = sections.decode_section::<rtdb_fold_persisted::sections::TxBatch>()? else { return Ok(None); };
+        if !TransactionRecord::is_adapter_record(&batch.payload) { return Ok(None); }
+        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)? else { return Err(invalid_frame()); };
         let frame = SubmitFrame::decode(tx.adapter_frame().ok_or_else(invalid_frame)?)?;
         let BatchOutcome::Writes { branch, row_deadlines, .. } = frame.outcome() else { return Ok(None); };
         let deleted = tx.effects().iter().filter_map(|effect| match effect {
@@ -52,7 +51,7 @@ impl Authority {
         &self, writes: &[Append], records: &[(Lsn, KeeperRecord)],
     ) -> std::result::Result<Option<DatabaseLog>, AttemptError> {
         let mut decisions = writes.iter().zip(records).filter_map(|(write, (at, record))| {
-            DeadlineEdits::from_record(&write.entry.record).transpose().map(|edits| edits.map(|edits| (edits, *at, record.plain_commit)))
+            DeadlineEdits::from_sections(&write.entry.sections).transpose().map(|edits| edits.map(|edits| (edits, *at, record.plain_commit)))
         });
         let Some((edits, at, plain_commit)) = decisions.next().transpose().map_err(AttemptError::BeforeAppend)? else { return Ok(None); };
         if writes.len() != 1 { return Err(AttemptError::BeforeAppend(invalid_frame())); }

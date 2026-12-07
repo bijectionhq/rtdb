@@ -117,7 +117,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the scan classifies resolved writes history windows and restores": "section\\.family\\(\\)\\s+==\\s+<rtdb_fold_persisted::sections::HistoryWindow\\s+as\\s+Schema>::NAME[\\s\\S]*?section\\.family\\(\\)\\s+==\\s+<rtdb_history::lineage::Restored\\s+as\\s+Schema>::NAME[\\s\\S]*?return\\s+Ok\\(true\\);[\\s\\S]*?let\\s+TransactionRecord::Tx\\(tx\\)\\s+=\\s+TransactionRecord::decode\\(payload\\)\\?;\\s+tx\\.writes_beyond_erasure\\(\\)"
+        "the scan classifies resolved writes history windows and restores": "<rtdb_fold_persisted::sections::HistoryWindow\\s+as\\s+Schema>::NAME[\\s\\S]*?<rtdb_history::lineage::Restored\\s+as\\s+Schema>::NAME\\s+=>\\s+return\\s+Ok\\(true\\),[\\s\\S]*?<rtdb_fold_persisted::sections::TxBatch\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+let\\s+batch:\\s+rtdb_fold_persisted::sections::TxBatch\\s+=\\s+section\\.decode\\(\\)\\?;\\s+let\\s+TransactionRecord::Tx\\(tx\\)\\s+=\\s+TransactionRecord::decode\\(\\&batch\\.payload\\)\\?;\\s+if\\s+tx\\.writes_beyond_erasure\\(\\)\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}\\s+\\}"
       }
     },
     {
