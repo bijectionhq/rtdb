@@ -38,6 +38,7 @@ sha2.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+rtdb-effects.workspace = true
 rtdb-log.workspace = true
 rtdb-sql.workspace = true
 rtdb-keys.workspace = true

@@ -474,7 +474,7 @@ mod tests {
             .await
             .unwrap();
 
-        let wall = rtdb_testkit::wall();
+        let wall = rtdb_effects::system::wall();
         let membership = Arc::new(PoolMembership::new(60_000));
         let now = crate::wall_millis(wall.as_ref());
         let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();

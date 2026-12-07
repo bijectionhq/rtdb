@@ -9,7 +9,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 async fn query_with(source: &str, effects: Option<&rtdb_effects::Effects>) -> Result<Vec<Vec<Value>>> {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
     let mut context = QueryContext::new(catalog, MemoryBudget::new(1 << 25), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new())?;
     if let Some(effects) = effects {
@@ -57,7 +57,7 @@ fn sql_sleep_short_circuit_and_unevaluated_settings_do_not_wait() {
     det.block_on(async move {
         let start = effects.monotonic().now();
         assert_eq!(query_with("SELECT CASE WHEN TRUE THEN 7 ELSE PG_SLEEP(60.0) END, COALESCE(9, PG_SLEEP(60.0)), PG_SLEEP(NULL)", Some(&effects)).await.unwrap(), [vec![Value::I64(7), Value::I64(9), Value::Null]]);
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), rtdb_query::open_source);
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let prepared = prepare("SETTING SNAPSHOT_TIME=PG_SLEEP(60.0) SELECT 1", &catalog, &PrepareOptions::default()).unwrap();
         assert!(matches!(prepared.settings.snapshot_time, Some(rtdb_plan::SettingValue::Unevaluated { .. })));

@@ -96,7 +96,7 @@ fn the_control_target_is_pool_scoped_and_expires_with_its_lifecycle() {
     let storage = Arc::new(FakeStorage::default());
     let node = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "n", key(1));
     let presence = Arc::new(NodePresence::new(
-        rtdb_testkit::wall(), pool.clone(), NodeId::new("n"), Arc::default(), registers, Domain::new("d"),
+        rtdb_effects::system::wall(), pool.clone(), NodeId::new("n"), Arc::default(), registers, Domain::new("d"),
         key(1), "localhost:1".into(), &super::AgentOptions::default(),
     ));
     let target = LocalPool { lifecycle: Arc::downgrade(&node.lifecycle), presence: Arc::downgrade(&presence) };

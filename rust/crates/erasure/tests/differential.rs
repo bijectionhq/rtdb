@@ -65,8 +65,8 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let time = Arc::new(AtomicI64::new(10));
     let memory = MemoryBudget::new(64 << 20);
     let options = DomainOptions {
-        monotonic: rtdb_testkit::monotonic(),
-        wall: rtdb_testkit::atomic_wall(Arc::clone(&time)),
+        monotonic: rtdb_effects::system::monotonic(),
+        wall: rtdb_effects::manual::SharedWall::over(Arc::clone(&time)),
         limits: rtdb_fold_persisted::catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
         fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
         flush_max_age: Duration::ZERO,

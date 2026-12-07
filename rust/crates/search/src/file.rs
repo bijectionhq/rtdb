@@ -530,7 +530,7 @@ mod tests {
         )
         .unwrap();
         store.put(&object, bytes.into()).await.unwrap();
-        let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_testkit::monotonic()));
+        let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
 
         let (fox_header, fox_postings) =
             read_term_postings(&residency, object.clone(), root, 0, "fox", &memory)

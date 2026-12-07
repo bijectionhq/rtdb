@@ -187,7 +187,7 @@ pub fn collection_fixture(
     marks: Registers,
 ) -> WriterCollectionStorage {
     let options = DomainOptions {
-        monotonic: crate::monotonic(),
+        monotonic: rtdb_effects::system::monotonic(),
         wall,
         limits: Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
         fold_meta_limits: Default::default(),

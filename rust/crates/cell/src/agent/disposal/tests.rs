@@ -94,7 +94,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
     fixture_logs.log().lock().unwrap().set_time(crate::timers::drop_deadline_retained_through(&drop) + 60_000_000);
     let ended = fixture_logs.end(db.0).await.unwrap();
-    let runner = DisposalRunner::new(rtdb_testkit::wall(), cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases(storage.clone())));
+    let runner = DisposalRunner::new(rtdb_effects::system::wall(), cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases(storage.clone())));
     assert!(runner.dispose_until(ended).await.unwrap().is_some());
     let mut before = keys(&store).await;
     assert!(before.contains(&current_route));

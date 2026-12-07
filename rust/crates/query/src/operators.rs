@@ -1166,7 +1166,7 @@ mod template_tests {
     use rtdb_value::logical::ScalarType;
 
     fn catalog() -> crate::CatalogSnapshot {
-        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let database = crate::DatabaseSnapshot::without_partitions(storage, crate::open_source);
         crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap()
     }

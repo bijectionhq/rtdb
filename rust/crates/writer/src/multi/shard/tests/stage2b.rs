@@ -26,7 +26,7 @@ fn parts_on(database: &Database, shard: ShardId, epoch: u64, port: Arc<dyn Shard
         shard, epoch, home_epoch: HOME_EPOCH,
         durable: TransactState::new(head, MemoryBudget::new(1 << 24)),
         unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
-        buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_testkit::monotonic())),
+        buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic())),
         port,
         claims: Arc::new(NoClaims),
         clock: Arc::new(|| Timestamp(1_000)),

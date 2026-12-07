@@ -163,7 +163,7 @@ impl super::DatabaseHandle {
 #[cfg(test)]
 #[tokio::test]
 async fn the_relay_observes_the_active_answer_cutoff_only_within_delivery() {
-    let cutoff = DeliveryCutoff::answer_window(rtdb_testkit::monotonic(), rtdb_testkit::wall());
+    let cutoff = DeliveryCutoff::answer_window(rtdb_effects::system::monotonic(), rtdb_effects::system::wall());
     let handoff = DeliveryHandoff::new();
     assert!(handoff.current_cutoff().is_none());
     cutoff.0.writing(&handoff.0, async {

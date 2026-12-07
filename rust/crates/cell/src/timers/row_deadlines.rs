@@ -421,7 +421,7 @@ mod tests {
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let db = Db(Uuid::from_u128(17));
         let registers = Registers::new(objects);
-        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()));
+        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_effects::system::monotonic()));
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
             Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),

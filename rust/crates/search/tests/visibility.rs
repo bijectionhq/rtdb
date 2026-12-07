@@ -47,7 +47,7 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
         read: labels.into_iter().map(|label| vec![label]).collect::<BTreeSet<_>>(),
         ..LabelScope::default()
     };
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
     let governed = snapshot.clone().with_label_columns([(docs(), "label".into())].into());
     let catalog = CatalogSnapshot::new(
         "xtdb",
@@ -99,7 +99,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
     let snapshot = history(false)?;
     let memory = MemoryBudget::new(1 << 24);
     let system = Timestamp(2);
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
     let table = TableRef::new("public", "docs");
     let erased_iid = rtdb_keys::memory::lineage_keys().table(&table).of(&EntityId::Integer(1));
     let context = |observed: bool| -> Result<_> {
@@ -161,7 +161,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 
     let snapshot = history(false)?;
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
     let erased_iid = rtdb_keys::memory::lineage_keys().table(&docs()).of(&EntityId::Integer(1));
     let sql = "SELECT _id FROM docs WHERE MATCH(body, 'report')";
     let run = |erase: bool| {

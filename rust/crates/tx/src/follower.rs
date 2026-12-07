@@ -184,7 +184,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         Catalogs {
             batch_times: Arc::new(BatchTimes),
-            monotonic: rtdb_testkit::monotonic(),
+            monotonic: rtdb_effects::system::monotonic(),
             store: Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
             cache: PageCache::new(memory.scope_with_limit(1 << 20)),
             memory,

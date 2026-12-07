@@ -854,7 +854,7 @@ mod tests {
     async fn x7_lease_releases_gate_at_end_only_and_never_wake() {
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let exec = Arc::new(MockExecutor::default());
-        let runner = DueRunner::new(Pool::new("p"), rtdb_testkit::monotonic(), DueRunnerConfig::default(), records, exec.clone());
+        let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records, exec.clone());
         let db = Db(Uuid::from_u128(1));
         let pending = PendingRelease { generation: 9, source_kind: "postgres".into(), credential_ref: "c".into(), lease: vec![1] };
 
@@ -885,7 +885,7 @@ mod tests {
     async fn x12_source_probe_wakes_on_pending_discards_superseded_and_backs_off_on_outage() {
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let exec = Arc::new(MockExecutor::default());
-        let runner = DueRunner::new(Pool::new("p"), rtdb_testkit::monotonic(), DueRunnerConfig::default(), records.clone(), exec.clone());
+        let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records.clone(), exec.clone());
         let db = Db(Uuid::from_u128(2));
 
         let demand = SourceDemand { upstream_id: "pg".into(), binding: vec![1], cursor: vec![2] };
@@ -914,7 +914,7 @@ mod tests {
     async fn amendment_7_row_deadlines_defer_while_suspended_and_fire_after_resume() {
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let exec = Arc::new(MockExecutor::default());
-        let runner = DueRunner::new(Pool::new("p"), rtdb_testkit::monotonic(), DueRunnerConfig::default(), records, exec.clone());
+        let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records, exec.clone());
         let db = Db(Uuid::from_u128(3));
         let event_id = Uuid::from_u128(99);
         let row = RowDeadlineDue {
@@ -943,7 +943,7 @@ mod tests {
         let cfg = DueRunnerConfig::new(2, Duration::from_secs(1), Duration::from_secs(30), 4, Duration::from_secs(1)).unwrap();
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let exec = Arc::new(MockExecutor::default());
-        let runner = DueRunner::new(Pool::new("p"), rtdb_testkit::monotonic(), cfg, records, exec);
+        let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), cfg, records, exec);
 
         let (s1, d1) = runner.record_failure(None, 1_000, "err1".into());
         assert_eq!(d1, Duration::from_secs(1));
@@ -1001,7 +1001,7 @@ mod tests {
 
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let exec = Arc::new(MockExecutor::default());
-        let runner = DueRunner::new(Pool::new("p"), rtdb_testkit::monotonic(), DueRunnerConfig::default(), records.clone(), exec);
+        let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records.clone(), exec);
         let db = Uuid::from_u128(55);
         let evidence = DueEvidence {
             database: db,

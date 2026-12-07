@@ -145,7 +145,7 @@ macro_rules! writer_cell_fixture {
                 let time = Arc::new(AtomicI64::new(10));
                 let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
                 let options = DomainOptions {
-                    monotonic: $crate::monotonic(),
+                    monotonic: rtdb_effects::system::monotonic(),
                     wall: $crate::atomic_wall(Arc::clone(&time)),
                     limits,
                     fold_meta_limits,

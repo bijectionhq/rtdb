@@ -79,7 +79,7 @@ mod tests {
     #[test]
     fn scan_admission_rejects_two_fixed_iid_scopes() {
         let (state, table, events) = live_table();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let snapshot = state.value().snapshot();
         let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage);
         scan.access.restrict([events[0].iid].into());

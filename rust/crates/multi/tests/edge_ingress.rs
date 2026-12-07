@@ -7,7 +7,7 @@ use rtdb_cell::routing::CellRouter;
 use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_cell::registers::Registers;
-use rtdb_testkit::{memory_store::MemoryStore, wall_millis};
+use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_cell::records::{MemberRecord, MemberRole, PoolSnapshotRecord};
 use rtdb_cell::records::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -52,7 +52,7 @@ impl Cluster {
     }
 
     async fn ingress(&self, node_client_port: u16) -> Arc<Ingress> {
-        let wall = rtdb_testkit::wall();
+        let wall = rtdb_effects::system::wall();
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
         let routes = CellRouter::new(self.registers.clone(), self.cell.clone(), options.route_ttl, None, Arc::clone(&wall));
         let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
@@ -202,4 +202,8 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     let moved = NameRecord::Moved { db: observed.value.serving().unwrap(), pool: Pool::new("pool-b") };
     cluster.registers.control_records().put_name(&pool, "orders", Some(&observed), &moved).await.unwrap();
     assert_eq!(cell.serving_database("orders").await.unwrap(), None);
+}
+
+fn wall_millis() -> i64 {
+    rtdb_effects::WallClock::now(&rtdb_effects::system::SystemEffects::new()).as_millis().max(0)
 }

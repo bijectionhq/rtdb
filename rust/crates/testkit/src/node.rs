@@ -21,9 +21,9 @@ pub fn local_services(
     ];
     NodeServices {
         cpu: None,
-        entropy: Some(crate::entropy()),
-        monotonic: crate::monotonic(),
-        clock: crate::wall(),
+        entropy: Some(rtdb_effects::system::entropy()),
+        monotonic: rtdb_effects::system::monotonic(),
+        clock: rtdb_effects::system::wall(),
         transaction_authorization,
         catalog_users,
         catalog_metrics,
@@ -65,5 +65,5 @@ pub fn trace_recording(
     query: bool,
     transaction: bool,
 ) -> Result<(Arc<rtdb_metrics::TraceRecorder>, rtdb_metrics::TraceReceiver)> {
-    rtdb_metrics::TraceRecorder::new(memory, capacity, query, transaction, crate::monotonic(), crate::wall(), crate::entropy())
+    rtdb_metrics::TraceRecorder::new(memory, capacity, query, transaction, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), rtdb_effects::system::entropy())
 }

@@ -578,7 +578,7 @@ mod tests {
         fn end_unbound(&self, db: Db, _name: Option<String>) -> Fut<'_, Outcome> { unreachable!("{db}") }
         fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>> { unreachable!("{:?}", ended.db()) }
         fn erase(&self, db: Db) -> Fut<'_, ()> {
-            self.erased.lock().push((db, crate::wall_millis(rtdb_testkit::wall().as_ref())));
+            self.erased.lock().push((db, crate::wall_millis(rtdb_effects::system::wall().as_ref())));
             Box::pin(async { Ok(()) })
         }
         fn close_fork_edge(&self, parent: Db, _child: Db) -> Fut<'_, ()> { unreachable!("{parent}") }
@@ -722,7 +722,7 @@ mod tests {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(8));
-        let due = crate::wall_millis(rtdb_testkit::wall().as_ref());
+        let due = crate::wall_millis(rtdb_effects::system::wall().as_ref());
         let marker = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db);
         let prefix = marker.prefix();
         let other = (10..).map(|id| Db(uuid::Uuid::from_u128(id)))
@@ -761,7 +761,7 @@ mod tests {
             fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome> { self.inner.end_unbound(db, name) }
             fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { self.inner.dispose(ended) }
             fn erase(&self, db: Db) -> Fut<'_, ()> {
-                self.inner.erased.lock().push((db, crate::wall_millis(rtdb_testkit::wall().as_ref())));
+                self.inner.erased.lock().push((db, crate::wall_millis(rtdb_effects::system::wall().as_ref())));
                 Box::pin(async { Err(rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Busy,
                     "rtdb.multi/erase-audit-unfinished", "a pass within the margin, its incident raised")) })
             }
@@ -773,7 +773,7 @@ mod tests {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(9));
-        let due = crate::wall_millis(rtdb_testkit::wall().as_ref());
+        let due = crate::wall_millis(rtdb_effects::system::wall().as_ref());
         let set = DueSet::from_iter([DuePurpose::Erase { due_at_micros: Some(due * 1_000) }]);
         CellDueReporter::new(registers.clone(), pool.clone(), "writer")
             .report(db.0, ReportPosition::sealed(1, 3), &set)
@@ -815,7 +815,7 @@ mod tests {
                 } else {
                     DisposalStep::Deferred
                 };
-                let retry = crate::agent::disposal::disposal_retry(step, crate::wall_millis(rtdb_testkit::wall().as_ref()));
+                let retry = crate::agent::disposal::disposal_retry(step, crate::wall_millis(rtdb_effects::system::wall().as_ref()));
                 Box::pin(async move { Ok(retry) })
             }
             fn erase(&self, db: Db) -> Fut<'_, ()> { self.inner.erase(db) }
@@ -850,11 +850,11 @@ mod tests {
         };
         let prefix = armed[0].prefix();
 
-        let first = crate::wall_millis(rtdb_testkit::wall().as_ref());
+        let first = crate::wall_millis(rtdb_effects::system::wall().as_ref());
         assert_eq!(runner.pass_prefix(prefix.clone(), first).await.unwrap(), 1, "the deferral settles the marker that fired");
         let retry = dispose(&registers).await;
         assert_eq!(retry.len(), 2, "and arms the next one beside the expiry marker");
-        assert!((first + crate::agent::disposal::DISPOSAL_RETRY_MS..=crate::wall_millis(rtdb_testkit::wall().as_ref()) + crate::agent::disposal::DISPOSAL_RETRY_MS).contains(&retry[0].at),
+        assert!((first + crate::agent::disposal::DISPOSAL_RETRY_MS..=crate::wall_millis(rtdb_effects::system::wall().as_ref()) + crate::agent::disposal::DISPOSAL_RETRY_MS).contains(&retry[0].at),
             "thirty seconds on: {} after {first}", retry[0].at);
         assert_eq!(retry[1], expiry);
         assert_eq!(runner.pass_prefix(retry[0].prefix(), retry[0].at - 1).await.unwrap(), 0, "not before then");

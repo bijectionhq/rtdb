@@ -57,7 +57,7 @@ impl TestCell {
         }
         let memory = MemoryBudget::new(64 << 20);
         let options = DomainOptions {
-            monotonic: crate::monotonic(),
+            monotonic: rtdb_effects::system::monotonic(),
             wall: Arc::new(ClosureWall(clock)),
             limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),

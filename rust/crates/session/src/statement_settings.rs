@@ -187,7 +187,7 @@ mod tests {
         }
         let database = DatabaseSnapshot::new(
             vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())],
-            Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
+            Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())),
             rtdb_query::open_source,
         );
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();

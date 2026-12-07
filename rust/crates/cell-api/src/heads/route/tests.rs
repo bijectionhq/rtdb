@@ -201,7 +201,7 @@ pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
         users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), RightSet::only(Right::Read))).collect())].into(),
-    }, MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp)).await.unwrap();
+    }, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp)).await.unwrap();
     auth.authenticate_trusted("reader").unwrap()
 }
 
@@ -282,7 +282,7 @@ impl Fixture {
             Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
         );
         let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Pool::new("pool"));
-        let effects = rtdb_testkit::effects();
+        let effects = rtdb_effects::system::effects();
         let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, due_keys);
         heads.attach_pool_watch("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), Pool::new("pool"));
@@ -456,7 +456,7 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     grants.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
     watch.roots.for_version(1).await.unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let admit = |signer: &PoolSigner, pool: &str| {
@@ -516,8 +516,8 @@ impl ExchangeCall<Attachment, Principal, DeliveryGrant, DeliveryCutoff> for Foot
     fn database_name(&self) -> &str { self.database.unwrap_or_default() }
     fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
-    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { rtdb_testkit::monotonic() }
-    fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { rtdb_testkit::wall() }
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { rtdb_effects::system::monotonic() }
+    fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { rtdb_effects::system::wall() }
     fn attachment(&mut self) -> std::result::Result<Arc<Attachment>, Status> { unreachable!() }
     fn attachment_named(&mut self, _: &str) -> std::result::Result<Arc<Attachment>, Status> { unreachable!() }
     fn check_attachment(&self, _: &Arc<Attachment>) -> std::result::Result<(), Status> { unreachable!() }
@@ -607,7 +607,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let signed = Signed::sign(&leaf, key.signer()).unwrap();
     let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, vec![signed]).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let raw = chain.encode_cbor();
     assert!(auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Anonymous, rtdb_auth::ChainBearer::KeyOnly, &watch.roots, wall_now).is_err());
@@ -983,7 +983,7 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
         now,
     ).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let principal = auth.admit_capability_chain(
         &chain.encode_cbor(),
@@ -1079,7 +1079,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let signed = Signed::sign(&leaf, key.signer()).unwrap();
     let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, vec![signed]).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let principal = auth.admit_capability_chain(
         &chain.encode_cbor(),
@@ -1267,7 +1267,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let signed = Signed::sign(&leaf, key.signer()).unwrap();
     let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, vec![signed]).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let principal = auth.admit_capability_chain(
         &chain.encode_cbor(),
@@ -2169,7 +2169,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let wall_now = watch.wall.now();
     let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let cell_name = CellName::try_from("cell".to_owned()).unwrap();
     let pool_name = PoolName::try_from("pool".to_owned()).unwrap();

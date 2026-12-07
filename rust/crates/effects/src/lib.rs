@@ -5,6 +5,7 @@
 pub mod cpu;
 pub mod deterministic;
 pub mod entropy;
+pub mod manual;
 pub mod monotonic;
 pub mod system;
 pub mod wall;

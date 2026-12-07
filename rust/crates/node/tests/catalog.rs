@@ -27,7 +27,7 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
         tx.put(TableRef::new("public", "docs"), document, Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
         state.apply(&tx.stage().unwrap()).unwrap();
     }
-    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), rtdb_query::open_source);
+    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     if with_runtime {
         let runtime = Arc::new(Runtime(Arc::clone(&memory)));

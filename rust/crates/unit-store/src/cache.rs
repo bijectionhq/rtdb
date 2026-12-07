@@ -996,7 +996,7 @@ mod fairness_tests {
             fn cooperate(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
         }
 
-        let clock: Arc<dyn Monotonic> = Arc::new(ScanClock { origin: rtdb_testkit::monotonic().now(), samples: AtomicU64::new(0) });
+        let clock: Arc<dyn Monotonic> = Arc::new(ScanClock { origin: rtdb_effects::system::monotonic().now(), samples: AtomicU64::new(0) });
         let budget = CacheBudget::with_clock(MemoryBudget::new(100), clock);
         let store = Arc::new(MemoryStore::default());
         let key = ObjectKey::new("scan").unwrap();
@@ -1009,7 +1009,7 @@ mod fairness_tests {
 
     #[tokio::test]
     async fn one_pools_idle_entries_cannot_starve_another_pool_sharing_its_budget() {
-        let budget = CacheBudget::new(100, rtdb_testkit::monotonic());
+        let budget = CacheBudget::new(100, rtdb_effects::system::monotonic());
         let (first_store, second_store) = (Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()));
         for index in 0..4 { first_store.put(&ObjectKey::new(format!("a{index}")).unwrap(), Bytes::from(vec![1u8; 25])).await.unwrap(); }
         second_store.put(&ObjectKey::new("b").unwrap(), Bytes::from(vec![2u8; 60])).await.unwrap();
@@ -1024,7 +1024,7 @@ mod fairness_tests {
 
     #[tokio::test]
     async fn a_request_larger_than_the_budget_evicts_nothing() {
-        let budget = CacheBudget::new(100, rtdb_testkit::monotonic());
+        let budget = CacheBudget::new(100, rtdb_effects::system::monotonic());
         let (small, large) = (Arc::new(MemoryStore::default()), Arc::new(MemoryStore::default()));
         small.put(&ObjectKey::new("a").unwrap(), Bytes::from(vec![1u8; 50])).await.unwrap();
         large.put(&ObjectKey::new("b").unwrap(), Bytes::from(vec![2u8; 200])).await.unwrap();
@@ -1038,13 +1038,13 @@ mod fairness_tests {
     #[tokio::test]
     async fn a_prepaid_cache_admits_and_retains_objects_during_ordinary_pressure() {
         let parent = MemoryBudget::new(200);
-        let prepaid = CacheBudget::with_clock(parent.prepay(100).unwrap(), rtdb_testkit::monotonic());
+        let prepaid = CacheBudget::with_clock(parent.prepay(100).unwrap(), rtdb_effects::system::monotonic());
         let store = Arc::new(MemoryStore::default());
         let a = ObjectKey::new("a").unwrap();
         let b = ObjectKey::new("b").unwrap();
         store.put(&a, Bytes::from(vec![1; 60])).await.unwrap();
         store.put(&b, Bytes::from(vec![2; 60])).await.unwrap();
-        let ordinary = BufferPool::with_budget(store.clone(), CacheBudget::with_clock(Arc::clone(&parent), rtdb_testkit::monotonic()));
+        let ordinary = BufferPool::with_budget(store.clone(), CacheBudget::with_clock(Arc::clone(&parent), rtdb_effects::system::monotonic()));
         let audience = BufferPool::with_budget(store, prepaid);
         let held = ordinary.get(&a).await.unwrap();
         let _pressure = parent.reserve(40).unwrap();
@@ -1087,7 +1087,7 @@ mod view_tests {
 
     #[tokio::test]
     async fn views_and_objects_are_evicted_least_recently_used_first_from_one_budget() {
-        let budget = CacheBudget::new(40_000, rtdb_testkit::monotonic());
+        let budget = CacheBudget::new(40_000, rtdb_effects::system::monotonic());
         let pool = pool_of(&budget, &[("a", 13_000), ("b", 13_000), ("c", 13_000), ("d", 13_000)]).await;
         for name in ["a", "b", "c"] { drop(pool.get(&key(name)).await.unwrap()); }
         assert!(cache_view(&pool, "a", view_page(0), 4_000), "admitting a view evicts the least recently used object");
@@ -1102,7 +1102,7 @@ mod view_tests {
 
     #[tokio::test]
     async fn a_view_in_use_is_kept_and_a_view_that_cannot_fit_is_not_cached() {
-        let budget = CacheBudget::new(40_000, rtdb_testkit::monotonic());
+        let budget = CacheBudget::new(40_000, rtdb_effects::system::monotonic());
         let pool = pool_of(&budget, &[("a", 32_000)]).await;
         assert!(cache_view(&pool, "f", VIEW_FILE, 4_000));
         let held = pool.view::<Decoded>(&key("f"), VIEW_FILE).unwrap();
@@ -1121,7 +1121,7 @@ mod view_tests {
 
     #[tokio::test]
     async fn the_budget_is_never_exceeded_across_objects_ranges_and_views() {
-        let budget = CacheBudget::new(50_000, rtdb_testkit::monotonic());
+        let budget = CacheBudget::new(50_000, rtdb_effects::system::monotonic());
         let objects: Vec<(String, usize)> = (0..12).map(|index| (format!("o{index}"), 3_000 + 1_000 * index)).collect();
         let named: Vec<(&str, usize)> = objects.iter().map(|(name, size)| (name.as_str(), *size)).collect();
         let pool = pool_of(&budget, &named).await;
@@ -1143,7 +1143,7 @@ mod view_tests {
 
     #[tokio::test]
     async fn one_pools_fetch_evicts_another_pools_idle_views() {
-        let budget = CacheBudget::new(40_000, rtdb_testkit::monotonic());
+        let budget = CacheBudget::new(40_000, rtdb_effects::system::monotonic());
         let first = pool_of(&budget, &[]).await;
         let second = pool_of(&budget, &[("big", 36_000)]).await;
         for page in 0..4 { assert!(cache_view(&first, "f", view_page(page), 4_000)); }
@@ -1167,7 +1167,7 @@ mod view_tests {
     async fn decoded_pages_and_live_slots_share_residency_budget_single_flight_and_predecessor_lookup() {
         use std::sync::atomic::AtomicUsize;
 
-        let budget = CacheBudget::new(40_000, rtdb_testkit::monotonic());
+        let budget = CacheBudget::new(40_000, rtdb_effects::system::monotonic());
         let pool = Arc::new(pool_of(&budget, &[("a", 28_000)]).await);
         let page_key = DecodedPageKey { kind: 7, object: key("a"), offset: 64, length: 512 };
         let loads = Arc::new(AtomicUsize::new(0));

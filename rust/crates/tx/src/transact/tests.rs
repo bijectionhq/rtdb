@@ -174,7 +174,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     let future = [10, 12, u64::MAX];
     let keys: BTreeSet<ReadKey> = [7].into_iter().chain(future).map(|pos| ReadKey::BatchTime { pos })
         .chain([5, 7, 10].map(|pos| ReadKey::CutTime { pos })).collect();
-    let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_testkit::monotonic()));
+    let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
     let mut prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
     {

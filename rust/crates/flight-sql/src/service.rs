@@ -718,8 +718,8 @@ mod tests {
         use std::time::Duration;
         use rtdb_unit_store::{HeldView, ReadLease, delivery::PlaintextView};
 
-        let monotonic = rtdb_testkit::monotonic();
-        let wall = rtdb_testkit::wall();
+        let monotonic = rtdb_effects::system::monotonic();
+        let wall = rtdb_effects::system::wall();
         let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20), Arc::clone(&monotonic), Some(Arc::clone(&wall)));
         let long = plaintext.grant().await.unwrap().holding(HeldView::new(Arc::new(())),
             Some(Arc::new(ReadLease::until(monotonic.now().saturating_add(Duration::from_secs(60)), Arc::clone(&monotonic)))));

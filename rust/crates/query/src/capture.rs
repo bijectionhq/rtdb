@@ -345,7 +345,7 @@ mod tests {
 
     fn sample_read() -> (Read, Arc<BufferPool>) {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_testkit::monotonic()));
+        let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(
             DatabaseId([3; 32]),
             FoldMeta::new([3; 16]),

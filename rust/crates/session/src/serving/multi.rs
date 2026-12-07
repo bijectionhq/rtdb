@@ -1201,7 +1201,7 @@ mod tests {
         let original = context(original, None);
         let unloaded = scope.head.read(scope.cut, &[]).await.unwrap();
         let retained = context(unloaded, Some(cut::HeadResidency::new(scope, "xtdb")));
-        retained.retain_wire_scope(rtdb_testkit::monotonic().now().saturating_add(Duration::from_secs(2))).await.unwrap();
+        retained.retain_wire_scope(rtdb_effects::system::monotonic().now().saturating_add(Duration::from_secs(2))).await.unwrap();
         for (sql, expected) in [
             ("SELECT title FROM notes WHERE _id = 1", vec![Value::Utf8("one".into())]),
             ("SELECT title FROM notes WHERE _id = 3", vec![]),

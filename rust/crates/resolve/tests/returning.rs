@@ -26,7 +26,7 @@ async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
         let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let context = ResolveContext {
             database: "xtdb".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())),
+            storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(), indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Authorization),
             execution_observer: None, tracer: None,

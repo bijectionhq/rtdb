@@ -687,7 +687,7 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
     control.registers.control_records().claim_route(&control.cell, "n", &p).await.expect("route");
     let db = created(&x, "n").await;
-    let wall = crate::wall();
+    let wall = rtdb_effects::system::wall();
     let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None, Arc::clone(&wall));
     let authority = crate::identity::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
     let client = rtdb_cell::membership::MembershipClient::new("c", authority.trust()).unwrap();

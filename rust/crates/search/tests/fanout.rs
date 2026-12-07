@@ -60,7 +60,7 @@ async fn time_queries(
     owners: &[(ObjectKey, SearchReceipt)],
     kept: usize,
 ) -> (Duration, Duration, usize) {
-    let pool = Arc::new(BufferPool::new(store, kept, rtdb_testkit::monotonic()));
+    let pool = Arc::new(BufferPool::new(store, kept, rtdb_effects::system::monotonic()));
     let memory = MemoryBudget::new(64 << 20);
     let mut pass = || async {
         let start = Instant::now();

@@ -103,6 +103,21 @@ pub fn effects() -> Effects {
     )
 }
 
+/// The OS monotonic clock as a shared port.
+pub fn monotonic() -> Arc<dyn Monotonic> {
+    Arc::new(SystemEffects::new())
+}
+
+/// The OS entropy source as a shared port.
+pub fn entropy() -> Arc<dyn Entropy> {
+    Arc::new(SystemEffects::new())
+}
+
+/// The OS wall clock as a shared port.
+pub fn wall() -> Arc<dyn WallClock> {
+    Arc::new(SystemEffects::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

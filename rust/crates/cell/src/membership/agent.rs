@@ -394,7 +394,7 @@ mod tests {
             utilization: 0.0,
         };
         let agent = Arc::new(MembershipAgent::new(
-            rtdb_testkit::wall(),
+            rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),
             "z1".into(),
@@ -438,7 +438,7 @@ mod tests {
 
         let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
         let agent = MembershipAgent::new(
-            rtdb_testkit::wall(),
+            rtdb_effects::system::wall(),
             pool.clone(),
             NodeId::new("live-node"),
             "z1".into(),
@@ -491,7 +491,7 @@ mod tests {
             utilization: 0.0,
         };
         let agent = Arc::new(MembershipAgent::new(
-            rtdb_testkit::wall(),
+            rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),
             "z1".into(),
@@ -634,7 +634,7 @@ mod tests {
             utilization: 0.0,
         };
         let agent = Arc::new(MembershipAgent::new(
-            rtdb_testkit::wall(),
+            rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),
             "z1".into(),

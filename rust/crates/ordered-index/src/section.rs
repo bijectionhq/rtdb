@@ -321,7 +321,7 @@ mod tests {
         )
         .unwrap();
         store.put(&object, bytes.into()).await.unwrap();
-        let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_testkit::monotonic()));
+        let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
 
         let start = KeyCodec::prefix_bound(&[Scalar::Text("a")]);
         let end = KeyCodec::prefix_successor(&start);

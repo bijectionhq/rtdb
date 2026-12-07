@@ -527,7 +527,7 @@ mod tests {
         options.cache = Some("cache-life".into());
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let presence = NodePresence::new(
-            rtdb_testkit::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
+            rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
             registers.clone(), Domain::new("d"),
             [1; 32], "localhost:1".into(), &options,
         );

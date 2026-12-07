@@ -190,7 +190,7 @@ impl Cell {
             keepers,
             registers: Registers::new(objects.clone()),
             register_store,
-            authority: LocalAuthority::new(rtdb_testkit::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
+            authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
             objects: Arc::new(MemoryStore::default()),
             key_files: tempdir::Dir::new(),
             witness_ahead: std::sync::Mutex::new(0),

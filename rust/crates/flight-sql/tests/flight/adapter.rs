@@ -201,12 +201,12 @@ impl AdapterRoute<Database> for HeldRead {
         use rtdb_unit_store::{HeldView, ReadLease, delivery::PlaintextView};
         let owner = self.0.lock().unwrap().take().unwrap();
         let held = HeldView::new(owner);
-        let monotonic = rtdb_testkit::monotonic();
+        let monotonic = rtdb_effects::system::monotonic();
         let lease = Arc::new(ReadLease::until(
             monotonic.now().saturating_add(std::time::Duration::from_secs(30)),
             Arc::clone(&monotonic),
         ));
-        let delivery = PlaintextView::new(rtdb_budget::memory::MemoryBudget::new(1 << 20), monotonic, Some(rtdb_testkit::wall()));
+        let delivery = PlaintextView::new(rtdb_budget::memory::MemoryBudget::new(1 << 20), monotonic, Some(rtdb_effects::system::wall()));
         delivery.track_protected_cut(held, lease).unwrap();
         let page = proto::ReadPage {
             cut: Some(proto::Cut {

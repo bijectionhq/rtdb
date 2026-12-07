@@ -78,7 +78,7 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
     let compacted = absorbed_fixture_snapshot(&state);
     assert!(compacted.segments(&table).is_empty());
     assert_eq!(compacted.trie_entries(&table).len(), 2);
-    let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_testkit::monotonic()));
+    let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     for (cut, expected) in [(historical.system_from, 1), (superseded, 2)] {
         let snapshot = compacted.clone().with_system_time_cap(Some(cut))?;
         let (mut scan, mut execution, memory) =

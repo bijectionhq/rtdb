@@ -120,7 +120,7 @@ impl Domain {
 
     async fn node(&self) -> Node {
         let directory = tempfile::tempdir().unwrap();
-        let cache = DiskCache::open_with(directory.path(), 256 << 20, Arc::clone(&self.memory), Geometry::default(), rtdb_testkit::monotonic()).unwrap();
+        let cache = DiskCache::open_with(directory.path(), 256 << 20, Arc::clone(&self.memory), Geometry::default(), rtdb_effects::system::monotonic()).unwrap();
         let provider: Arc<dyn ObjectStore> = self.provider.clone();
         let tiers = read_tiers_for(Arc::clone(&cache), ObjectKey::new("domain/test").unwrap(), Arc::clone(&provider));
         let units = UnitStore::open(provider, Arc::clone(&self.keys), PlaintextTier::Off).unwrap().with_read_tiers(Arc::clone(&tiers));

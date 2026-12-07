@@ -1259,7 +1259,7 @@ mod apply_argument_tests {
     use rtdb_value::logical::ScalarType;
 
     fn execution() -> Execution {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), crate::open_source);
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -1426,7 +1426,7 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
         .with_certified_read(Arc::clone(&certified));
     assert!(memory.used_bytes() > 0);
 
-    let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
+    let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
         rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
         Arc::clone(&storage),
@@ -1478,7 +1478,7 @@ mod accelerator_tests {
     }
 
     fn context(partitions: Vec<Snapshot>) -> Arc<QueryContext> {
-        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
+        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let reads = partitions.into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect();
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage, crate::open_source))]), false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
@@ -1508,7 +1508,7 @@ mod accelerator_tests {
         let (home, shard) = (empty.clone().with_trie_catalog(view(&[false])), empty.with_trie_catalog(view(&[false, false])));
         let read = |snapshot: &Snapshot| rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone());
         let share = |placed: bool, home: bool| PartitionShare::Shard { placed: placed.then(|| (Iid([0; 16]), Iid([0xff; 16]))), home };
-        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
+        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let sharded = DatabaseSnapshot::sharded(vec![
             (read(&home), share(true, false)), (read(&home), share(false, true)), (read(&shard), share(true, false)),
         ], Arc::clone(&storage), crate::open_source);
@@ -1531,7 +1531,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
 
     assert_eq!(crate::QueryOptions::default().spill_limit_bytes, crate::QueryOptions::UNLIMITED_SPILL);
     for cancel_owner in [false, true] {
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), crate::open_source))]), false)?;
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), crate::open_source))]), false)?;
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);

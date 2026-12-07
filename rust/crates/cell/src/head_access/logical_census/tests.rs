@@ -433,7 +433,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));
     let cell_id = CellId::new("cell").unwrap();
     let scope_of = |pool: &Pool| Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
-    let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()));
+    let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_effects::system::monotonic()));
     let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
     let open = |pool: &Pool| {
         let scope = scope_of(pool);
@@ -458,7 +458,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             storage, Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::register::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, rtdb_testkit::monotonic(), rtdb_testkit::wall(),
+            }, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
         ).unwrap()
     };
     let (source, destination) = (lifecycle(&from), lifecycle(&to));

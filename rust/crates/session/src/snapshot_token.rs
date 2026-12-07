@@ -224,7 +224,7 @@ mod tests {
 
     fn committed_capture(db_id: [u8; 16], cap: Option<Timestamp>) -> CommittedCapture {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_testkit::monotonic()));
+        let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut raw = [0u8; 32];
         raw[..16].copy_from_slice(&db_id);
         let head = HeadState::empty(

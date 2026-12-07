@@ -461,7 +461,7 @@ mod tests {
             let time = time.clone();
             Arc::new(move || time.load(Ordering::Relaxed))
         };
-        let view = PlaintextView::new(MemoryBudget::new(64 << 10), rtdb_testkit::monotonic(), Some(rtdb_testkit::wall()));
+        let view = PlaintextView::new(MemoryBudget::new(64 << 10), rtdb_effects::system::monotonic(), Some(rtdb_effects::system::wall()));
         let grant = view.grant().await.unwrap().holding(
             HeldView::new(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
         );

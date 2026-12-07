@@ -121,7 +121,7 @@ mod tests {
             Arc::new(LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())),
             rtdb_keys::memory::lineage_keys(),
         );
-        let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
+        let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic()));
         let read = DatabaseSnapshot::from_read(Read::new(snapshot, None), pool, rtdb_query::open_source);
         let found = definitions_in("xtdb", read, MemoryBudget::new(1 << 20), Timestamp(0).into(), &CancellationToken::new()).await?;
         assert_eq!(found.len(), 1);

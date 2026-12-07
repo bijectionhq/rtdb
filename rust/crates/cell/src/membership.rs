@@ -465,7 +465,7 @@ mod tests {
 
     #[tokio::test]
     async fn membership_non_refreshers_do_not_read_the_authoritative_version() {
-        let wall = rtdb_testkit::wall();
+        let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
         let registers = Registers::new(Arc::new(MemoryStore::default()));
@@ -491,7 +491,7 @@ mod tests {
 
     #[tokio::test]
     async fn membership_recovers_from_an_expired_snapshot_using_live_advertisements() {
-        let wall = rtdb_testkit::wall();
+        let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
         let registers = Registers::new(Arc::new(MemoryStore::default()));
@@ -602,7 +602,7 @@ mod tests {
     async fn placement_uses_new_advertised_pressure_while_background_ownership_stays_stable() {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let records = registers.control_records();
-        let wall = rtdb_testkit::wall();
+        let wall = rtdb_effects::system::wall();
         let edge = crate::routing::CellRouter::new(registers.clone(), rtdb_store::register::Cell::new("c"),
             Duration::from_secs(60), None, Arc::clone(&wall));
         let membership = edge.membership();

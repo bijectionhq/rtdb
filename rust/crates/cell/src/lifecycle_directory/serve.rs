@@ -856,7 +856,7 @@ mod tests {
 
     fn lifecycle(registers: Registers) -> CellLifecycle {
         CellLifecycle::new(registers, Cell::new("c"), Arc::new(NoActs),
-            LifecycleOptions::for_pool(Pool::new("p"), "node-1"), rtdb_testkit::wall())
+            LifecycleOptions::for_pool(Pool::new("p"), "node-1"), rtdb_effects::system::wall())
     }
 
     #[tokio::test]

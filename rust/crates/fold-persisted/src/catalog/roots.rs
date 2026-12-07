@@ -361,7 +361,7 @@ mod tests {
         let memory = MemoryBudget::new(64 << 20);
         Catalogs {
             batch_times: Arc::new(BatchTimes),
-            monotonic: rtdb_testkit::monotonic(),
+            monotonic: rtdb_effects::system::monotonic(),
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_keys::memory::lineage_keys(),
             successors: Arc::new(NoneFollowed),

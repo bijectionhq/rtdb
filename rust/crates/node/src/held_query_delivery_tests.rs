@@ -70,7 +70,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let id = Uuid::from_u128(7);
     cell.create(id).await;
     let database = attach(&node, &cell, "tenant", id, 2, 1).await;
-    let auth = Authenticator::open_native(AuthConfig::default(), Arc::clone(node.memory()), rtdb_testkit::wall(),
+    let auth = Authenticator::open_native(AuthConfig::default(), Arc::clone(node.memory()), rtdb_effects::system::wall(),
         std::time::Duration::from_secs(1), 1024).await.unwrap();
     let caller = Caller {
         owner: CallerOwner::Anonymous, principal: auth.authenticate_default_trust().unwrap(), mac: None,

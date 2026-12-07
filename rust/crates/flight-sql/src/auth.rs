@@ -212,7 +212,7 @@ mod tests {
             client_id: "rtdb".into(),
             client_secret: Secret::new("configured"),
             rules: vec![MethodRule::any(Method::ClientCredentials)],
-        }), memory.clone(), rtdb_testkit::wall(), Arc::new(Issuer(memory))).await.unwrap();
+        }), memory.clone(), rtdb_effects::system::wall(), Arc::new(Issuer(memory))).await.unwrap();
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
         let credentials = Credentials::parse(&request).unwrap();
@@ -234,7 +234,7 @@ mod tests {
         let credentials = Credentials::parse(&request).unwrap();
         for password in [None, Some(Secret::new("secret"))] {
             let http = Arc::new(NativeHttp::new(memory.clone(), Duration::from_secs(1), 1024).unwrap());
-            let auth = Authenticator::open(AuthConfig::SingleRootUser { password }, memory.clone(), rtdb_testkit::wall(), http).await.unwrap();
+            let auth = Authenticator::open(AuthConfig::SingleRootUser { password }, memory.clone(), rtdb_effects::system::wall(), http).await.unwrap();
             let caller = Authentication::new(auth).authenticate(&credentials, None).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("xtdb"));
             assert!(caller.principal.capability().is_none());
@@ -333,7 +333,7 @@ mod tests {
                 MethodRule { method: Method::DeviceAuth, user: Some("dev".into()), remote_address: None },
                 MethodRule { method: Method::Password, user: Some("client".into()), remote_address: None },
             ],
-        }), memory.clone(), rtdb_testkit::wall(), Arc::new(Issuer(memory))).await.unwrap();
+        }), memory.clone(), rtdb_effects::system::wall(), Arc::new(Issuer(memory))).await.unwrap();
         let auth = Authentication::new(authenticator);
 
         let err = auth.authenticate(&Credentials::None, None).await.err().unwrap();
@@ -416,7 +416,7 @@ mod tests {
                     client_id: "rtdb".into(),
                     client_secret: Secret::new("configured"),
                     rules,
-                }), Arc::clone(&memory), rtdb_testkit::wall(), Arc::new(Issuer(memory))).await.unwrap();
+                }), Arc::clone(&memory), rtdb_effects::system::wall(), Arc::new(Issuer(memory))).await.unwrap();
                 Authentication::new(authenticator)
             }
         };

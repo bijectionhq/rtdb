@@ -1335,7 +1335,7 @@ mod tests {
         let remote = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         remote.put(&key, bytes).await?;
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
-        let cache = rtdb_read_tiers::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20), rtdb_testkit::monotonic())?;
+        let cache = rtdb_read_tiers::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20), rtdb_effects::system::monotonic())?;
         let store = rtdb_unit_store::unit_store::cached_store(
             rtdb_unit_store::unit_store::read_tiers_for(Arc::clone(&cache), ObjectKey::new("db")?, remote),
         );
@@ -1396,7 +1396,7 @@ mod tests {
         let remote = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         remote.put(&key, bytes.clone()).await.unwrap();
         let directory = tempfile::tempdir().unwrap();
-        let cache = rtdb_read_tiers::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), rtdb_testkit::monotonic()).unwrap();
+        let cache = rtdb_read_tiers::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic()).unwrap();
         let store = rtdb_unit_store::unit_store::cached_store(
             rtdb_unit_store::unit_store::read_tiers_for(Arc::clone(&cache), ObjectKey::new("db")?, remote),
         );

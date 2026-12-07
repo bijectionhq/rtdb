@@ -151,7 +151,7 @@ mod tests {
 
     #[tokio::test]
     async fn membership_gossips_changed_versions_to_a_keyless_client() {
-        let wall = rtdb_testkit::wall();
+        let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let pool = Pool::new("pool");
         let subject = NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: PoolAddress::new("cell", pool.as_str()).unwrap() };

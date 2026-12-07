@@ -137,7 +137,7 @@ impl Database {
     ) -> ShardWriter {
         let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &self.store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
-        let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 1 << 20, rtdb_testkit::monotonic()));
+        let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 1 << 20, rtdb_effects::system::monotonic()));
         ShardWriter::open(ShardWriterParts {
             shard, epoch, home_epoch: HOME_EPOCH,
             durable: TransactState::new(head, MemoryBudget::new(1 << 24)),

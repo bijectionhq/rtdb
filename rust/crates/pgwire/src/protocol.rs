@@ -1806,12 +1806,12 @@ mod tests {
         let fixtures = Arc::new(Services);
         let auth = rtdb_auth::Authenticator::open(
             rtdb_auth::AuthConfig::SingleRootUser { password: None },
-            MemoryBudget::new(1 << 20), rtdb_testkit::wall(), fixtures.clone(),
+            MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), fixtures.clone(),
         ).await.unwrap();
         let identity = auth.authenticate_trusted("xtdb").unwrap();
         let services = rtdb_testkit::node::local_services(auth.clone(), auth, fixtures);
         let (node, driver) = rtdb_testkit::node::open(rtdb_session::node_runtime::NodeOptions::default(), services).await.unwrap();
-        let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(rtdb_testkit::wall().now().as_micros())));
+        let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(rtdb_effects::system::wall().now().as_micros())));
         let database = uuid::Uuid::from_u128(0x5047_5749_5245);
         cell.create(database).await;
         let multi = Arc::new(rtdb_session::serving::Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(database, 1).await), Arc::clone(&cell.memory)));

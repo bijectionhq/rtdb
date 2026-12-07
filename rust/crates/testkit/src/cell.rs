@@ -12,7 +12,6 @@ use parking_lot::Mutex;
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
 use rtdb_cell::registers::Registers;
 use crate::memory_store::MemoryStore;
-use crate::wall_millis;
 use rtdb_cell::due_queue::{DueKind, DueMarker};
 #[cfg(test)]
 use rtdb_cell::records::{MemberRecord, MemberRole};
@@ -1330,7 +1329,7 @@ pub fn node_with_history_policy(
     };
     let pools = Pools { logs: logs.into_iter().map(|(pool, (log, _))| (pool, log)).collect() };
     let logs = LifecycleLogs { pools: Arc::new(pools), parent_roots: None };
-    let lifecycle = CellLifecycle::new(registers.clone(), logs, storage.lifecycle_ports(), options, crate::monotonic(), crate::wall()).expect("lifecycle");
+    let lifecycle = CellLifecycle::new(registers.clone(), logs, storage.lifecycle_ports(), options, rtdb_effects::system::monotonic(), rtdb_effects::system::wall()).expect("lifecycle");
     Node { lifecycle, log, handle }
 }
 
@@ -1405,3 +1404,7 @@ pub async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Hea
 
 #[cfg(test)]
 mod tests;
+
+fn wall_millis() -> i64 {
+    rtdb_effects::WallClock::now(&rtdb_effects::system::SystemEffects::new()).as_millis().max(0)
+}

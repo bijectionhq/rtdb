@@ -16,7 +16,6 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell::registers::{Registers};
 use rtdb_store::{ObjectStore, PutOutcome};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_testkit::wall_millis;
 use rtdb_cell::lifecycle_retries::{RetryId, RetryRecord};
 use rtdb_cell::records::{LossRecord, LossStage, NamedRecord, SurvivingCut};
 use rtdb_cell::records::NameRecord;
@@ -169,7 +168,7 @@ fn local_with_storage(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>, 
     let log = SharedLog::default().as_writer(key(1));
     let node = cell::node(registers, &storage, vec![(pool("p"), log)], "x", key(1));
     let local = Local::on(node, SealFault::None);
-    (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), rtdb_testkit::wall()), local, storage)
+    (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), rtdb_effects::system::wall()), local, storage)
 }
 
 fn retry_key(n: u8) -> Bytes { Bytes::from(vec![n; 16]) }
@@ -276,11 +275,11 @@ async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves(
     let (_, local) = local(&registers);
     let cell = Cell::new("c");
     let acts = Arc::new(ObserveCreate { registers: registers.clone(), local });
-    let api = LifecycleApi::for_test(registers.clone(), cell.clone(), acts, options(), rtdb_testkit::wall());
+    let api = LifecycleApi::for_test(registers.clone(), cell.clone(), acts, options(), rtdb_effects::system::wall());
     let request = create("orders", 1);
     let created = api.bind("alice").create(request.clone()).await.unwrap();
     let edge = CellRouter::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
-        rtdb_testkit::wall());
+        rtdb_effects::system::wall());
     assert_eq!(created.database_id, request.database_id);
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(birth)) }) = &created.birth else {
         panic!("create must return signed CreatedBirthEvidence");
@@ -693,7 +692,7 @@ fn two_nodes(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Routed>, Arc<Fake
     let x = node(registers, &storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
     let y = node(registers, &storage, vec![(pool("p"), shared.as_writer(key(2)))], "y", key(2));
     let routed = Arc::new(Routed { nodes: [x, y], entry: AtomicUsize::new(X), lose_answers: AtomicUsize::new(0) });
-    (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&routed) as Arc<dyn Acts>, options(), rtdb_testkit::wall()), routed, storage)
+    (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&routed) as Arc<dyn Acts>, options(), rtdb_effects::system::wall()), routed, storage)
 }
 
 /// `orders`, created through `x` and awake there, so `x` writes it.
@@ -1089,7 +1088,7 @@ async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
     let receipt = backend.fork(fork.clone()).await.unwrap();
     let child = db_of(&receipt.database_id);
     let edge = CellRouter::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
-        rtdb_testkit::wall());
+        rtdb_effects::system::wall());
     assert!(edge.resolve("copy").await.is_err());
     assert!(!registers.control_records().admits(&cell, child, Some("alice")).await.unwrap());
     let birth = registers.control_records().named(&cell, child).await.unwrap().unwrap();
@@ -1187,7 +1186,7 @@ async fn bound(registers: &Registers, db: Db) {
 }
 
 fn scripted(registers: &Registers, outcome: Answered) -> Arc<LifecycleApi> {
-    LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::new(Scripted(outcome)), options(), rtdb_testkit::wall())
+    LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::new(Scripted(outcome)), options(), rtdb_effects::system::wall())
 }
 
 fn drop_request(db: Db, key: u8) -> proto::DropRequest {
@@ -1304,7 +1303,7 @@ fn loss_cell(registers: &Registers, storage: &Arc<FakeStorage>, fault: SealFault
     let x = node(registers, storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
     let o = node(registers, storage, vec![(pool("p"), shared.as_writer(key(3)))], "o", key(3));
     let local = Local::on(o, fault);
-    let api = LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), rtdb_testkit::wall());
+    let api = LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), rtdb_effects::system::wall());
     (shared, x, local, api)
 }
 
@@ -1507,7 +1506,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     let decision = TerminalDecision::successor(successor, TerminalCut { position: 7, time_micros: Some(700) }, [9; 32]);
     let api_answering = |answer: Option<wire::TerminalAnswer>| {
         let acts = Arc::new(TerminalScripted { answer, acts: Default::default() });
-        (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), rtdb_testkit::wall()), acts)
+        (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), rtdb_effects::system::wall()), acts)
     };
     let order = seal_terminal_request(db, successor, proto::LifecycleMode::Order);
 
@@ -1552,7 +1551,7 @@ async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() 
     bound(&registers, db).await;
     let decision = TerminalDecision::successor(successor, TerminalCut { position: 0, time_micros: None }, [9; 32]);
     let acts = Arc::new(TerminalScripted { answer: Some(wire::TerminalAnswer::Sealed { decision: decision.clone(), evidence: None }), acts: Default::default() });
-    let api = LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), rtdb_testkit::wall());
+    let api = LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), rtdb_effects::system::wall());
     let untimed = proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 0, time_micros: None };
     let order = proto::SealTerminalRequest {
         expected_head: Some(untimed.clone()), ..seal_terminal_request(db, successor, proto::LifecycleMode::Order)
@@ -2076,4 +2075,8 @@ async fn a_fork_at_an_undone_parent_cut_is_refused_and_at_cap_stays_allowed() {
         restored_marker: Some(proto::Cut { database_id: super::wire(parent), position: marker2, time_micros: None }),
         cap: Some(proto::Cut { database_id: super::wire(parent), position: 0, time_micros: None }),
     }));
+}
+
+fn wall_millis() -> i64 {
+    rtdb_effects::WallClock::now(&rtdb_effects::system::SystemEffects::new()).as_millis().max(0)
 }

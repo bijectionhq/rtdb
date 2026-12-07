@@ -702,7 +702,7 @@ mod tests {
 
         let hold = Arc::new(());
         let retained = Arc::downgrade(&hold);
-        let deadline = rtdb_testkit::monotonic().now();
+        let deadline = rtdb_effects::system::monotonic().now();
         let permit = ReleasePermit::new(deadline, hold, Arc::new(PanicMonotonic));
         let (observed, held, _) = permit.into_parts();
         assert_eq!(observed, deadline);
@@ -760,14 +760,14 @@ mod tests {
     #[tokio::test]
     async fn detached_reply_spends_dependencies_of_the_replayed_snapshot() {
         let memory = MemoryBudget::new(64 << 10);
-        let original = PlaintextView::new(memory.clone(), rtdb_testkit::monotonic(), Some(rtdb_testkit::wall()));
+        let original = PlaintextView::new(memory.clone(), rtdb_effects::system::monotonic(), Some(rtdb_effects::system::wall()));
         let key: Arc<dyn KeyGrantCheck> = Arc::new(AvailableKey);
         let name = ObjectKey::new("tables/data").unwrap();
         let ctx = ReadContext::foreground();
         original.track(&key, &name, &ctx).unwrap();
         let dependencies = PlaintextDependencies::capture(&original, &memory).unwrap();
 
-        let reply = PlaintextView::new(memory.clone(), rtdb_testkit::monotonic(), Some(rtdb_testkit::wall()));
+        let reply = PlaintextView::new(memory.clone(), rtdb_effects::system::monotonic(), Some(rtdb_effects::system::wall()));
         let reply_for_task = Arc::clone(&reply);
         tokio::spawn(async move { dependencies.admit(&reply_for_task).unwrap() })
             .await
@@ -779,7 +779,7 @@ mod tests {
     async fn socket_write_checks_again_after_work_runs_in_the_same_poll() {
         use tokio::io::AsyncWriteExt;
 
-        let view = PlaintextView::new(MemoryBudget::new(64 << 10), rtdb_testkit::monotonic(), Some(rtdb_testkit::wall()));
+        let view = PlaintextView::new(MemoryBudget::new(64 << 10), rtdb_effects::system::monotonic(), Some(rtdb_effects::system::wall()));
         let now = Arc::new(AtomicI64::new(0));
         let clock: Arc<dyn Fn() -> i64 + Send + Sync> = {
             let now = now.clone();
@@ -806,7 +806,7 @@ mod tests {
     #[tokio::test]
     async fn buffered_plaintext_cannot_renew_past_its_read_lease() {
         let memory = MemoryBudget::new(64 << 10);
-        let view = PlaintextView::new(memory, rtdb_testkit::monotonic(), Some(rtdb_testkit::wall()));
+        let view = PlaintextView::new(memory, rtdb_effects::system::monotonic(), Some(rtdb_effects::system::wall()));
         let key: Arc<dyn KeyGrantCheck> = Arc::new(AvailableKey);
         let name = ObjectKey::new("table/data").unwrap();
         let now = Arc::new(AtomicI64::new(0));

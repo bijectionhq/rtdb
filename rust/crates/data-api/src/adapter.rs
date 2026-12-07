@@ -1728,11 +1728,11 @@ mod tests {
 
     async fn call<A>(database: A) -> AdapterCall<A> {
         let auth = Authenticator::open(
-            AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
+            AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
         ).await.unwrap();
         AdapterCall {
-            monotonic: rtdb_testkit::monotonic(),
-            wall: rtdb_testkit::wall(),
+            monotonic: rtdb_effects::system::monotonic(),
+            wall: rtdb_effects::system::wall(),
             database,
             principal: auth.authenticate_trusted("client").unwrap(),
             cancellation: CancellationToken::new(),

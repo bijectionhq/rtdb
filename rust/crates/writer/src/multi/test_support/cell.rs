@@ -145,8 +145,8 @@ impl Cell {
         let time = Arc::new(AtomicI64::new(10));
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let options = DomainOptions {
-            monotonic: rtdb_testkit::monotonic(),
-            wall: rtdb_testkit::atomic_wall(Arc::clone(&time)),
+            monotonic: rtdb_effects::system::monotonic(),
+            wall: rtdb_effects::manual::SharedWall::over(Arc::clone(&time)),
             limits,
             fold_meta_limits,
             flush_max_age: Duration::ZERO,

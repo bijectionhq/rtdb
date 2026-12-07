@@ -82,7 +82,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
             .into(),
         },
         MemoryBudget::new(1 << 20),
-        rtdb_testkit::wall(),
+        rtdb_effects::system::wall(),
         Arc::new(NoHttp),
     )
     .await
@@ -557,7 +557,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     }
 
     let source = GrantSource::new(registers.shared().clone(), pool.clone());
-    let effects = rtdb_testkit::effects();
+    let effects = rtdb_effects::system::effects();
     let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, due_keys());
     let roots = follower.freshness();
     let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), pool.clone());

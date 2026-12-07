@@ -35,7 +35,7 @@ async fn memory_objects_are_immutable_and_ranges_are_exact() {
 #[tokio::test]
 async fn local_objects_are_immutable_and_ranges_are_exact() {
     let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap());
+    let store = Arc::new(LocalStore::open(directory.path(), rtdb_effects::system::monotonic()).unwrap());
     immutable_objects(store.clone()).await; store.close_and_wait().await;
 }
 
@@ -43,7 +43,7 @@ async fn local_objects_are_immutable_and_ranges_are_exact() {
 async fn local_delete_requires_a_retained_namespace_even_for_an_absent_object() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("objects");
-    let store = LocalStore::open(&root, rtdb_testkit::monotonic()).unwrap();
+    let store = LocalStore::open(&root, rtdb_effects::system::monotonic()).unwrap();
     let key = ObjectKey::new("new/partition/absent").unwrap();
     store.delete(&key).await.unwrap();
     std::fs::remove_dir(&root).unwrap();
@@ -76,7 +76,7 @@ async fn immutable_file_upload(store: Arc<dyn ObjectStore>) {
 #[tokio::test]
 async fn local_streamed_publication_accepts_exact_retries_and_rejects_same_size_conflicts() {
     let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap());
+    let store = Arc::new(LocalStore::open(directory.path(), rtdb_effects::system::monotonic()).unwrap());
     immutable_file_upload(store.clone()).await; store.close_and_wait().await;
 }
 
@@ -93,13 +93,13 @@ async fn local_nested_publication_survives_reopen_and_accepts_exact_retries() {
     let root = Bytes::from_static(b"root block");
     std::fs::write(&source, data).unwrap();
 
-    let store = LocalStore::open(&storage, rtdb_testkit::monotonic()).unwrap();
+    let store = LocalStore::open(&storage, rtdb_effects::system::monotonic()).unwrap();
     store.put_file(&data_key, &source, rtdb_store::UploadStaging::Plain).await.unwrap();
     store.put(&table_key, table.clone()).await.unwrap();
     store.put(&root_key, root.clone()).await.unwrap();
     store.close_and_wait().await;
 
-    let reopened = LocalStore::open(&storage, rtdb_testkit::monotonic()).unwrap();
+    let reopened = LocalStore::open(&storage, rtdb_effects::system::monotonic()).unwrap();
     assert_eq!(reopened.read_object(&data_key, ObjectRead::Whole).await.unwrap().as_ref(), data);
     assert_eq!(reopened.read_object(&table_key, ObjectRead::Whole).await.unwrap(), table);
     assert_eq!(reopened.read_object(&root_key, ObjectRead::Whole).await.unwrap(), root);
@@ -122,7 +122,7 @@ async fn concurrent_local_file_publishers_never_replace_the_winner() {
     std::fs::write(&first, vec![1u8; 1 << 20]).unwrap();
     std::fs::write(&second, vec![2u8; 1 << 20]).unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap();
+    let store = LocalStore::open(directory.path(), rtdb_effects::system::monotonic()).unwrap();
     let key = ObjectKey::new("winner").unwrap();
     let (a, b) = tokio::join!(store.put_file(&key, &first, rtdb_store::UploadStaging::Plain), store.put_file(&key, &second, rtdb_store::UploadStaging::Plain));
     assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1);
@@ -157,7 +157,7 @@ async fn retained_slices_keep_their_charge_after_eviction() {
     let second = ObjectKey::new("two").unwrap();
     store.put(&key, Bytes::from_static(b"1234")).await.unwrap();
     store.put(&second, Bytes::from_static(b"5678")).await.unwrap();
-    let cache = BufferPool::new(store, 4, rtdb_testkit::monotonic());
+    let cache = BufferPool::new(store, 4, rtdb_effects::system::monotonic());
     let lease = cache.get(&key).await.unwrap();
     let slice = lease.slice(1..2).unwrap();
     drop(lease);
@@ -174,7 +174,7 @@ async fn retained_slices_keep_their_charge_after_eviction() {
 async fn cache_failure_does_not_poison_later_fetches() {
     let store = Arc::new(MemoryStore::default());
     let key = ObjectKey::new("later").unwrap();
-    let cache = BufferPool::new(store.clone(), 8, rtdb_testkit::monotonic());
+    let cache = BufferPool::new(store.clone(), 8, rtdb_effects::system::monotonic());
     assert!(matches!(cache.get(&key).await, Err(Error::MissingObject(_))));
     store.put(&key, Bytes::from_static(b"present")).await.unwrap();
     assert_eq!(cache.get(&key).await.unwrap().as_slice(), b"present");
@@ -185,11 +185,11 @@ async fn local_objects_survive_reopening() {
     let directory = tempfile::tempdir().unwrap();
     let key = ObjectKey::new("deep/tree/object").unwrap();
     {
-        let store = LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap();
+        let store = LocalStore::open(directory.path(), rtdb_effects::system::monotonic()).unwrap();
         store.put(&key, Bytes::from_static(b"persisted")).await.unwrap();
         store.close_and_wait().await;
     }
-    let reopened = LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap();
+    let reopened = LocalStore::open(directory.path(), rtdb_effects::system::monotonic()).unwrap();
     assert_eq!(reopened.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"persisted");
     reopened.close_and_wait().await;
 }
@@ -214,7 +214,7 @@ fn cancelled_local_reads_retain_the_charge_until_the_blocking_read_finishes() {
 
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("object"), b"retained").unwrap();
-    let store = LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap();
+    let store = LocalStore::open(directory.path(), rtdb_effects::system::monotonic()).unwrap();
     let key = ObjectKey::new("object").unwrap();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).max_blocking_threads(1).enable_all().build().unwrap();
     runtime.block_on(async {
@@ -249,19 +249,19 @@ fn cancelled_local_reads_retain_the_charge_until_the_blocking_read_finishes() {
 #[tokio::test]
 async fn sibling_local_stores_close_through_their_shared_region() {
     let first = tempfile::tempdir().unwrap(); let second = tempfile::tempdir().unwrap();
-    let region = rtdb_unit_store::IoRegion::new(); let a = LocalStore::open_in(first.path(), region.clone(), rtdb_testkit::monotonic()).unwrap(); let b = LocalStore::open_in(second.path(), region.clone(), rtdb_testkit::monotonic()).unwrap();
+    let region = rtdb_unit_store::IoRegion::new(); let a = LocalStore::open_in(first.path(), region.clone(), rtdb_effects::system::monotonic()).unwrap(); let b = LocalStore::open_in(second.path(), region.clone(), rtdb_effects::system::monotonic()).unwrap();
     let key = ObjectKey::new("object").unwrap();
     a.put(&key, Bytes::from_static(b"first")).await.unwrap(); b.put(&key, Bytes::from_static(b"second")).await.unwrap();
     region.close_and_wait().await;
     assert!(matches!(a.read_object(&key, ObjectRead::Whole).await, Err(Error::Closed(_)))); assert!(matches!(b.read_object(&key, ObjectRead::Whole).await, Err(Error::Closed(_))));
-    assert!(LocalStore::open_in(first.path(), region, rtdb_testkit::monotonic()).is_err());
+    assert!(LocalStore::open_in(first.path(), region, rtdb_effects::system::monotonic()).is_err());
 }
 
 #[tokio::test]
 async fn local_copies_publish_into_an_explicit_sibling_root_and_preserve_conflicts() {
     let directory = tempfile::tempdir().unwrap();
-    let source = LocalStore::open(directory.path().join("source"), rtdb_testkit::monotonic()).unwrap();
-    let destination = LocalStore::open(directory.path().join("outside"), rtdb_testkit::monotonic()).unwrap();
+    let source = LocalStore::open(directory.path().join("source"), rtdb_effects::system::monotonic()).unwrap();
+    let destination = LocalStore::open(directory.path().join("outside"), rtdb_effects::system::monotonic()).unwrap();
     let key = ObjectKey::new("original.arrow").unwrap();
     let target = ObjectKey::new("subdir/copy.arrow").unwrap();
     let mut data = vec![7u8; 2 * 1024 * 1024 + 17];
@@ -284,8 +284,8 @@ async fn local_copies_publish_into_an_explicit_sibling_root_and_preserve_conflic
 fn cancelled_cross_root_copy_is_retained_by_both_regions_until_publication() {
     use std::{future::{Future, poll_fn}, task::Poll};
     let directory = tempfile::tempdir().unwrap();
-    let source = LocalStore::open(directory.path().join("source"), rtdb_testkit::monotonic()).unwrap();
-    let destination = LocalStore::open(directory.path().join("destination"), rtdb_testkit::monotonic()).unwrap();
+    let source = LocalStore::open(directory.path().join("source"), rtdb_effects::system::monotonic()).unwrap();
+    let destination = LocalStore::open(directory.path().join("destination"), rtdb_effects::system::monotonic()).unwrap();
     let key = ObjectKey::new("object").unwrap();
     std::fs::write(directory.path().join("source/object"), b"copied after unlink").unwrap();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).max_blocking_threads(1).enable_all().build().unwrap();
@@ -316,7 +316,7 @@ fn cancelled_cross_root_copy_is_retained_by_both_regions_until_publication() {
 #[test]
 fn cancelled_file_publication_keeps_its_open_source_until_region_drain() {
     use std::{future::{Future, poll_fn}, task::Poll};
-    let directory = tempfile::tempdir().unwrap(); let store = LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap();
+    let directory = tempfile::tempdir().unwrap(); let store = LocalStore::open(directory.path(), rtdb_effects::system::monotonic()).unwrap();
     let source = tempfile::NamedTempFile::new().unwrap(); std::fs::write(source.path(), b"published after unlink").unwrap();
     let key = ObjectKey::new("object").unwrap();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).max_blocking_threads(1).enable_all().build().unwrap();
@@ -349,7 +349,7 @@ async fn database_pools_share_one_ceiling_while_a_detached_pool_lease_remains_li
     let key = ObjectKey::new("object").unwrap();
     first_store.put(&key, Bytes::from_static(b"first")).await.unwrap();
     second_store.put(&key, Bytes::from_static(b"other")).await.unwrap();
-    let budget = CacheBudget::new(5, rtdb_testkit::monotonic());
+    let budget = CacheBudget::new(5, rtdb_effects::system::monotonic());
     let first = BufferPool::with_budget(first_store, budget.clone());
     let second = BufferPool::with_budget(second_store, budget.clone());
     let retained = first.get(&key).await.unwrap();
@@ -366,7 +366,7 @@ async fn database_pools_share_one_ceiling_while_a_detached_pool_lease_remains_li
 async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
     use std::io::Read;
     let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(LocalStore::open(directory.path(), rtdb_testkit::monotonic()).unwrap());
+    let store = Arc::new(LocalStore::open(directory.path(), rtdb_effects::system::monotonic()).unwrap());
     let key = ObjectKey::new("tables/docs/artefacts/file.bin").unwrap();
     store.put(&key, bytes::Bytes::from_static(b"search file")).await.unwrap();
     let local = store.local_file(&key).await.unwrap().expect("a local store's objects are files");
@@ -382,8 +382,8 @@ async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
 #[tokio::test]
 async fn local_scan_reads_follow_removed_and_republished_objects() {
     let location = tempfile::tempdir().unwrap();
-    let store = std::sync::Arc::new(rtdb_store_fs::LocalStore::open(location.path(), rtdb_testkit::monotonic()).unwrap());
-    let pool = rtdb_unit_store::cache::BufferPool::new(store.clone(), 1 << 20, rtdb_testkit::monotonic());
+    let store = std::sync::Arc::new(rtdb_store_fs::LocalStore::open(location.path(), rtdb_effects::system::monotonic()).unwrap());
+    let pool = rtdb_unit_store::cache::BufferPool::new(store.clone(), 1 << 20, rtdb_effects::system::monotonic());
     let key = rtdb_blob::key::ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
     store.put(&key, bytes::Bytes::from_static(b"first version of the page")).await.unwrap();
 
