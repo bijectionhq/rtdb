@@ -144,7 +144,7 @@ pub(super) fn source_vector(wire: &proto::KeeperFeedCursor) -> Option<AdvanceVec
         if vector.last_key_value().is_some_and(|(&last, _)| last >= point.source) { return None; }
         vector.insert(point.source, point.sequence);
     }
-    Some(vector)
+    (wire.seq == 0 || !vector.is_empty()).then_some(vector)
 }
 
 pub(super) async fn bind_vector(
@@ -154,6 +154,7 @@ pub(super) async fn bind_vector(
     let mut vector = before.and_then(source_vector).unwrap_or_default();
     if cursor.seq != 0 {
         let local = watch.watch_replay_vector(cursor).await?;
+        if local.is_empty() { return Err(logkeeper_contract::Refusal::Corrupted); }
         for (source, sequence) in local {
             vector.entry(source).and_modify(|before| *before = (*before).max(sequence)).or_insert(sequence);
         }

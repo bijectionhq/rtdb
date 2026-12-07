@@ -1370,8 +1370,11 @@ rule DisposeNativeApplication {
 -- A replacement owner with the retained source span serves the same selection in source order.
 -- The keeper replay continuation also binds the certified range path, source bounds and last delivered source position.
 -- A lost keeper span returns typed history loss with its interval and keeper floor.
+-- Loss can identify a keeper bookmark without source offsets.
+-- An incremental pool watch or keeper repair requires the source offsets to resume from that bookmark.
 -- A completed keeper replay returns the exact requested floor for adoption after the consumer verifies the addressed heads and seals.
 -- The consumer changes only the repaired range cursor, and the next watch starts after its verified source positions.
+-- When the held database cursor is behind the first remaining seal of its hot segment, the watch verifies the retained seal chain to that seal's predecessor before advancing.
 -- The pool grant trust register carries a strictly increasing version and the activation version of each named root.
 -- Any current grant for the pool authorizes reading the public roots and their scope ceilings from a fresh node cache.
 -- An operator certificate of the cell authorizes registering a root, removing a root and widening a root's maximum scope on the cell control listener.

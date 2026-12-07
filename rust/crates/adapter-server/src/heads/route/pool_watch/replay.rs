@@ -172,12 +172,16 @@ fn replay_refusal(interval: &proto::FeedKeyInterval, error: HeadFeedError) -> Re
 pub(super) fn keeper_replay_refusal(interval: &proto::FeedKeyInterval, floor: &proto::KeeperFeedCursor, error: Refusal) -> Reason {
     match error {
         Refusal::CursorExpired { .. } | Refusal::NotFound | Refusal::Corrupted => {
-            Reason::PoolHeadReplayHistoryLoss(proto::refusal::PoolHeadReplayHistoryLoss {
-                interval: Some(interval.clone()), floor: Vec::new(), keeper_floor: Some(floor.clone()),
-            })
+            keeper_history_loss(interval.clone(), floor.clone())
         }
         error => refusal(&keeper_refusal(error)),
     }
+}
+
+pub(super) fn keeper_history_loss(interval: proto::FeedKeyInterval, floor: proto::KeeperFeedCursor) -> Reason {
+    Reason::PoolHeadReplayHistoryLoss(proto::refusal::PoolHeadReplayHistoryLoss {
+        interval: Some(interval), floor: Vec::new(), keeper_floor: Some(floor),
+    })
 }
 
 fn keeper_change(change: AdvanceReplayChange) -> proto::PoolWatchChange {

@@ -2,12 +2,12 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use logkeeper_contract::{AdvanceReplayPage, AdvanceReplayPoint, AdvanceVector, AdvanceRouting, AdvanceStream, OwnerRoute, BatchSeal, FeedKeyRange, OwnerCursor, DbRef, EndCause, Head, Lsn, Predecessor, RootBasis, Scope, SegmentGenesis, SegmentRef, chain_base, root_digest};
+use logkeeper_contract::{AdvanceReplayPage, AdvanceReplayPoint, AdvanceVector, AdvanceRouting, AdvanceStream, OwnerRoute, BatchSeal, FeedKeyRange, OwnerCursor, DbRef, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, Scope, SegmentGenesis, SegmentRef, chain_base, root_digest};
 use rtdb_log::{head_feed::HeadFeed, scoped_head::FrameTime, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
 use rtdb_log::head_feed::{HeadReplayPage, HeadReplayPlan, HeadReplayPoint, HeadReplayTail, HeadSnapshotCursor, HeadSnapshotPage};
 pub use rtdb_log::scoped_head::HeadObservation;
 pub use rtdb_log::head_feed::{ChangeKind, DeadlineDue, HeadChange, HeadFeedError, HeadFeedPage};
-use {rtdb_value::error::Result, rtdb_log::{feed_key::FeedInterval, writer_seal::VerifiedSeal}};
+use {rtdb_value::error::Result, rtdb_log::{feed_key::FeedInterval, writer_seal::{BatchEnd, VerifiedSeal}}};
 
 #[async_trait::async_trait]
 pub trait KeeperWatch: Send + Sync {
@@ -167,6 +167,47 @@ impl PoolWatchLog {
             && VerifiedSeal::verify(genesis, &entry.seal).is_ok()
     }
 
+    pub async fn check_seal_step(
+        &self, current: Option<Head>, prior: Option<(SegmentGenesis, BatchSeal)>, entry: &KeeperWatchEntry,
+    ) -> ReadResult<SealStep> {
+        if !self.verify_keeper_entry(entry) { return Err(Refusal::Corrupted); }
+        let genesis = &entry.genesis;
+        let same_segment = matches!(&current, Some(Head::Hot { segment, .. }) if *segment == genesis.id());
+        let held = prior.as_ref().filter(|(previous, _)| previous.id() == genesis.id()).map(|(_, seal)| *seal);
+        let step = seal_step(current, prior, entry).map_err(|_| Refusal::Corrupted)?;
+        if step != SealStep::Wait || !same_segment {
+            return Ok(step);
+        }
+
+        let mut end = match held {
+            Some(seal) => VerifiedSeal::verify(genesis, &seal).map_err(|_| Refusal::Corrupted)?.end(),
+            None => BatchEnd::genesis(genesis),
+        };
+        let next = &entry.seal;
+        if end.last >= next.previous_last {
+            return Err(Refusal::Corrupted);
+        }
+        let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
+        let segment = SegmentRef::new(genesis.as_ref().clone());
+        // Keeper replay can advance the owner cursor past seals the database cursor never saw.
+        loop {
+            let page = match log.segments.seals_after(&segment, end.last, 64).await {
+                Ok(page) if !page.is_empty() => page,
+                Ok(_) | Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => return Ok(SealStep::Wait),
+                Err(error) => return Err(error),
+            };
+            for seal in page {
+                if seal.previous_last != end.last || seal.previous != end.chain || seal.last > next.previous_last {
+                    return Err(Refusal::Corrupted);
+                }
+                end = VerifiedSeal::verify(genesis, &seal).map_err(|_| Refusal::Corrupted)?.end();
+                if end.last == next.previous_last {
+                    return if next.links_onto(&seal) { Ok(SealStep::Advance) } else { Err(Refusal::Corrupted) };
+                }
+            }
+        }
+    }
+
     pub async fn current_head(&self, address: &DbRef) -> Result<HeadObservation> {
         let log = self.log.database(rtdb_log::log_address::database(address));
         log.observe_head().await.map_err(rtdb_log::log_error)
@@ -243,7 +284,7 @@ pub struct IncompleteHistory;
 #[derive(Debug, PartialEq, Eq)]
 pub enum SealStep { Wait, Duplicate, Advance }
 
-pub fn seal_step(
+fn seal_step(
     current: Option<Head>, prior: Option<(SegmentGenesis, BatchSeal)>, entry: &KeeperWatchEntry,
 ) -> std::result::Result<SealStep, IncompleteHistory> {
     let genesis = &entry.genesis;

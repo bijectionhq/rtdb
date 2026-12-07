@@ -270,7 +270,16 @@ impl PoolWatch {
         }.map_err(head_feed_refusal)?;
         let sources: Vec<_> = heads.into_iter().map(PageSource::head).collect();
         let Some(watch) = node.access.keeper_watch() else { return Ok(sources) };
+        let replayable = !for_database && prior.row_selections.is_empty();
         let (view, queries) = keeper_ranges::queries(watch, log.scope(), ranges, &prior.keeper_streams).await?;
+        if replayable {
+            for query in &queries {
+                if let Some(cursor) = &query.cursor && query.delivered.is_none() {
+                    let wire = keeper_ranges::wire_cursor(&query.interval, cursor, &query.successors);
+                    return Err(replay::keeper_history_loss(wire.interval.clone().ok_or_else(incomplete)?, wire));
+                }
+            }
+        }
         let pages = stream::iter(queries)
             .map(|query| async move {
                 let range = query.interval;
@@ -280,7 +289,7 @@ impl PoolWatch {
                         Ok(page) => page,
                         Err(logkeeper_contract::Refusal::CursorExpired { floor }) => {
                             let mut wire = keeper_ranges::wire_cursor(&range, &floor, &[]);
-                            if !for_database && prior.row_selections.is_empty() {
+                            if replayable {
                                 keeper_ranges::bind_vector(watch, &floor, &mut wire, None).await.map_err(|error| {
                                     let interval = wire.interval.as_ref().expect("addressed keeper interval");
                                     replay::keeper_replay_refusal(interval, &wire, error)
@@ -363,7 +372,7 @@ impl PoolWatch {
                 life = Some(event);
             }
             Entry::Seal(change) => {
-                match seal_step(log, &state, change)? {
+                match seal_step(log, &state, change).await? {
                     SealStep::Wait => return Ok(Applied::AwaitingPredecessor),
                     SealStep::Duplicate => return Ok(Applied::Consumed),
                     SealStep::Advance => {}
@@ -521,11 +530,13 @@ fn links_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseCu
     log.links_head(previous, last, &observed.head.value, change.kind).map_err(|_| incomplete())
 }
 
-pub(super) fn seal_step(log: &PoolWatchLog, state: &proto::PoolWatchDatabaseCursor, entry: &KeeperWatchEntry) -> Reply<SealStep> {
+pub(super) async fn seal_step(log: &PoolWatchLog, state: &proto::PoolWatchDatabaseCursor, entry: &KeeperWatchEntry) -> Reply<SealStep> {
     let prior = last_seal(log, &entry.genesis.db, state)?;
-    if !log.verify_keeper_entry(entry) { return Err(incomplete()); }
     let current = cursor_head(log, &entry.genesis.db, state)?;
-    rtdb_cell::pool_watch::seal_step(current, prior, entry).map_err(|_| incomplete())
+    log.check_seal_step(current, prior, entry).await.map_err(|error| match error {
+        logkeeper_contract::Refusal::Corrupted | logkeeper_contract::Refusal::Equivocated { .. } => incomplete(),
+        error => refusal(&keeper_refusal(error)),
+    })
 }
 
 fn cursor_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseCursor) -> Reply<Option<Head>> {

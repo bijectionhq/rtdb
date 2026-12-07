@@ -528,17 +528,17 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
         database_id: id.clone(), head: Some(wire_head(&observed, &address, &id).unwrap()), ..Default::default()
     };
     let mut entry = KeeperWatchEntry { sequence: 1, feed_key: genesis.feed_key.clone().into(), genesis, seal, encoded_bytes: 0 };
-    assert_eq!(seal_step(&log, &cursor, &entry), Ok(SealStep::Advance));
+    assert_eq!(seal_step(&log, &cursor, &entry).await, Ok(SealStep::Advance));
     let consumed = proto::PoolWatchDatabaseCursor {
         last: Some(crate::protocol::seal_evidence::seal_evidence(&entry.genesis, Some(&seal), proto::SealKind::Covering)),
         ..cursor.clone()
     };
-    assert_eq!(seal_step(&log, &consumed, &entry), Ok(SealStep::Duplicate));
+    assert_eq!(seal_step(&log, &consumed, &entry).await, Ok(SealStep::Duplicate));
     entry.seal.chain[3] ^= 1;
-    assert_eq!(seal_step(&log, &cursor, &entry), Err(Reason::IncompleteHistory(Empty {})));
+    assert_eq!(seal_step(&log, &cursor, &entry).await, Err(Reason::IncompleteHistory(Empty {})));
     entry.seal = seal;
     entry.feed_key = Bytes::from_static(b"elsewhere");
-    assert_eq!(seal_step(&log, &cursor, &entry), Err(Reason::IncompleteHistory(Empty {})));
+    assert_eq!(seal_step(&log, &cursor, &entry).await, Err(Reason::IncompleteHistory(Empty {})));
 }
 
 #[tokio::test]
@@ -804,18 +804,26 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
 }
 
 #[tokio::test]
-async fn pool_head_replay_repairs_only_the_expired_keeper_range_after_the_last_page() {
+async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_resumes() {
     use logkeeper_contract::{
         AdvanceReplayChange, AdvanceReplayPage, AdvanceReplayPoint, AdvanceRouting, AdvanceStream,
-        AdvanceVector, FeedKey, FeedKeyRange, KeeperId, OwnerCursor, OwnerRoute, ReadResult, SegmentId,
+        AdvanceVector, FeedKeyRange, KeeperId, OwnerCursor, OwnerRoute, ReadResult,
     };
-    use rtdb_cell::{grant_roots::GrantRoots, pool_watch::{KeeperWatch, KeeperWatchPage}};
+    use rtdb_cell::{grant_roots::GrantRoots, pool_watch::{KeeperWatch, KeeperWatchEntry, KeeperWatchPage}};
     use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{OnceLock, atomic::{AtomicBool, Ordering}};
 
     struct ReplayOwner {
         stream: AdvanceStream,
         expired: AtomicBool,
+        vector_lost: AtomicBool,
+        live: OnceLock<KeeperWatchEntry>,
+    }
+
+    impl ReplayOwner {
+        fn floor(&self) -> OwnerCursor {
+            OwnerCursor { stream: self.stream.clone(), owner: KeeperId(29), generation: 23, seq: 7 }
+        }
     }
 
     #[async_trait::async_trait]
@@ -835,11 +843,38 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_after_the_last_p
         }
 
         async fn watch_advances(
-            &self, _: &OwnerRoute, _: Option<&OwnerCursor>, _: Option<&AdvanceVector>, _: &FeedKeyRange, _: usize, _: u64,
-        ) -> ReadResult<KeeperWatchPage> { unreachable!() }
+            &self, route: &OwnerRoute, cursor: Option<&OwnerCursor>, delivered: Option<&AdvanceVector>,
+            _: &FeedKeyRange, _: usize, _: u64,
+        ) -> ReadResult<KeeperWatchPage> {
+            let held = cursor.unwrap();
+            if held.owner == KeeperId(17) {
+                return Err(Refusal::CursorExpired { floor: self.floor() });
+            }
+            assert_eq!(held, &self.floor());
+            let first = AdvanceReplayPoint::new(KeeperId(31), 9, 4);
+            let second = AdvanceReplayPoint::new(KeeperId(31), 10, 2);
+            assert_eq!(delivered.unwrap(), &AdvanceVector::from([(first.source, 4), (second.source, 2)]));
+            let live = self.live.get().unwrap();
+            Ok(KeeperWatchPage {
+                entries: vec![KeeperWatchEntry {
+                    sequence: live.sequence, feed_key: live.feed_key.clone(), genesis: live.genesis.clone(),
+                    seal: live.seal, encoded_bytes: live.encoded_bytes,
+                }],
+                next: OwnerCursor { stream: route.stream.clone(), owner: KeeperId(29), generation: 23, seq: live.sequence },
+                successors: Vec::new(),
+            })
+        }
 
-        async fn watch_replay_vector(&self, _: &OwnerCursor) -> ReadResult<AdvanceVector> {
-            Ok([(AdvanceReplayPoint::new(KeeperId(31), 10, 8).source, 8)].into())
+        async fn watch_replay_vector(&self, cursor: &OwnerCursor) -> ReadResult<AdvanceVector> {
+            if *cursor == self.floor() {
+                if self.vector_lost.load(Ordering::Relaxed) { return Err(Refusal::NotFound); }
+                return Ok([
+                    (AdvanceReplayPoint::new(KeeperId(31), 9, 4).source, 4),
+                    (AdvanceReplayPoint::new(KeeperId(31), 10, 2).source, 2),
+                ].into());
+            }
+            let sequence = if cursor.seq == 90 { 8 } else { 9 };
+            Ok([(AdvanceReplayPoint::new(KeeperId(31), 10, sequence).source, sequence)].into())
         }
 
         async fn watch_replay(
@@ -861,11 +896,12 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_after_the_last_p
                 });
             }
             assert!(point.is_none() || point == Some(first));
+            let live = self.live.get().unwrap();
             Ok(AdvanceReplayPage {
                 changes: vec![AdvanceReplayChange {
-                    point: point.map_or(first, |_| second), db: logkeeper_contract::DbId(5),
-                    feed_key: FeedKey::new(b"a".to_vec()).unwrap(), segment: SegmentId(if point.is_none() { 70 } else { 71 }),
-                    committed: Lsn(if point.is_none() { 11 } else { 20 }),
+                    point: point.map_or(first, |_| second), db: live.genesis.db.db,
+                    feed_key: live.genesis.feed_key.clone(), segment: live.genesis.id(),
+                    committed: Lsn(if point.is_none() { 2 } else { 3 }),
                 }],
                 more: point.is_none(),
             })
@@ -879,8 +915,36 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_after_the_last_p
             range: FeedKeyRange::default(), birth: 3,
         },
         expired: AtomicBool::new(false),
+        vector_lost: AtomicBool::new(false),
+        live: OnceLock::new(),
     });
     let fixture = Fixture::with_keeper_watch(Registers::new(store.clone()), None, Some(owner.clone()));
+    let db = fixture.create("orders", u128::from(b'a') << 120).await;
+    let db_address = address(db);
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+        .await.unwrap().into_parts();
+    let segment = hot.value.segment().unwrap();
+    let writer = writer.unwrap();
+    for at in 1_u64..=4 {
+        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
+    }
+    let held_seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
+    let live_seal = fixture.log.seal_holding(&segment, Lsn(4)).await.unwrap();
+    assert_eq!(live_seal.previous_last, Lsn(3));
+    assert!(owner.live.set(KeeperWatchEntry {
+        sequence: 91, feed_key: segment.genesis.feed_key.clone().into(),
+        genesis: Arc::new(segment.genesis.clone()), seal: live_seal, encoded_bytes: 1,
+    }).is_ok());
+    let log = fixture.heads.access.watch_log("pool").unwrap().unwrap();
+    let observed = log.current_head(&db_address).await.unwrap();
+    let database_id = query(db).database_id;
+    let db_cursor = proto::PoolWatchDatabaseCursor {
+        database_id: database_id.clone(),
+        head: Some(super::pool_watch::wire_head(&observed, &db_address, &database_id).unwrap()),
+        committed: Some(proto::Cut { database_id: database_id.clone(), position: 1, time_micros: Some(1) }),
+        last: Some(seal_evidence(&segment.genesis, Some(&held_seal), proto::SealKind::Covering)),
+    };
+
     let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
     let pool = Pool::new("pool");
     let key = NodeKey::generate().unwrap();
@@ -921,20 +985,29 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_after_the_last_p
     held.seq = 90;
     held.source_vector = Some(proto::KeeperSourceVector { positions: vec![mark(9, 3)] });
     let mut floor = held.clone();
-    floor.owner_id = 21u128.to_be_bytes().to_vec().into();
-    floor.generation = 22u128.to_be_bytes().to_vec().into();
+    floor.owner_id = 29u128.to_be_bytes().to_vec().into();
+    floor.generation = 23u128.to_be_bytes().to_vec().into();
     floor.seq = 7;
     floor.source_vector = Some(proto::KeeperSourceVector { positions: vec![mark(9, 4), mark(10, 2)] });
     let request = proto::PoolHeadReplayRequest {
         pool: "pool".into(), interval: Some(interval.clone()), after: Some(after), through: Some(through),
         keeper_floor: Some(floor.clone()), continuation: None,
     };
+    let watch = |position| proto::PoolWatchRequest {
+        pool: "pool".into(), intervals: vec![interval.clone()], position,
+        databases: vec![db_cursor.clone()], ..Default::default()
+    };
+    assert_eq!(backend.pool_watch(watch(request.after.clone())).await, Err(Reason::CursorExpired(
+        proto::refusal::CursorExpired { keeper_feed_floor: Some(floor.clone()), ..Default::default() },
+    )));
 
     let first = backend.pool_head_replay(request.clone()).await.unwrap();
     assert_eq!(first.from, request.after);
     assert_eq!(first.through, request.through);
-    assert_eq!(first.changes[0].replay_segment_id, Some(70u128.to_be_bytes().to_vec().into()));
-    assert_eq!(first.changes[0].committed.as_ref().unwrap().position, 11);
+    let segment_id = Bytes::copy_from_slice(&segment.id.0.to_be_bytes());
+    assert_eq!(first.changes[0].replay_segment_id, Some(segment_id.clone()));
+    assert_eq!(first.changes[0].committed.as_ref().unwrap().position, 2);
+    assert!(first.changes[0].cursor.is_none());
     assert!(first.changes[0].lifecycle.is_empty());
     assert!(first.repaired_keeper.is_none());
     use proto::pool_head_replay_page::Remainder;
@@ -946,16 +1019,39 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_after_the_last_p
     assert!(backend.pool_head_replay(changed).await.is_err());
     owner.expired.store(true, Ordering::Relaxed);
     assert_eq!(backend.pool_head_replay(request.clone()).await, Err(Reason::PoolHeadReplayHistoryLoss(
-        proto::refusal::PoolHeadReplayHistoryLoss { interval: Some(interval), floor: Vec::new(), keeper_floor: Some(floor.clone()) },
+        proto::refusal::PoolHeadReplayHistoryLoss { interval: Some(interval.clone()), floor: Vec::new(), keeper_floor: Some(floor.clone()) },
     )));
     owner.expired.store(false, Ordering::Relaxed);
 
     let last = backend.pool_head_replay(request.clone()).await.unwrap();
     assert_eq!(last.from, request.after);
     assert_eq!(last.through, request.through);
-    assert_eq!(last.changes[0].replay_segment_id, Some(71u128.to_be_bytes().to_vec().into()));
+    assert_eq!(last.changes[0].replay_segment_id, Some(segment_id));
+    assert_eq!(last.changes[0].committed.as_ref().unwrap().position, 3);
+    assert!(last.changes[0].cursor.is_none());
     assert_eq!(last.remainder, Some(Remainder::Complete(Empty {})));
-    assert_eq!(last.repaired_keeper, Some(floor));
+    assert_eq!(last.repaired_keeper, Some(floor.clone()));
+    let mut repaired = request.after.clone().unwrap();
+    repaired.keeper_streams[0] = last.repaired_keeper.unwrap();
+    let resumed = backend.pool_watch(watch(Some(repaired))).await.unwrap();
+    assert_eq!(resumed.position.unwrap().keeper_streams[0].seq, 91);
+    let [change] = resumed.changes.as_slice() else { panic!("expected the first live advance after the repair") };
+    assert_eq!(change.database_id, database_id);
+    assert_eq!(change.committed.as_ref().unwrap().position, 4);
+    let live = change.cursor.as_ref().unwrap().last.as_ref().unwrap();
+    assert!(decode(live, None).unwrap().1.unwrap().reseals(&live_seal));
+
+    owner.vector_lost.store(true, Ordering::Relaxed);
+    let unbound = proto::KeeperFeedCursor { source_vector: None, ..floor };
+    let expected = Reason::PoolHeadReplayHistoryLoss(proto::refusal::PoolHeadReplayHistoryLoss {
+        interval: Some(interval.clone()), floor: Vec::new(), keeper_floor: Some(unbound.clone()),
+    });
+    assert_eq!(backend.pool_watch(watch(request.after.clone())).await, Err(expected.clone()));
+    let mut rejected = request.after.clone().unwrap();
+    rejected.keeper_streams[0] = unbound.clone();
+    assert_eq!(backend.pool_watch(watch(Some(rejected))).await, Err(expected));
+    let repair = proto::PoolHeadReplayRequest { keeper_floor: Some(unbound), continuation: None, ..request };
+    assert!(matches!(backend.pool_head_replay(repair).await, Err(Reason::Unsupported(_))));
 }
 
 #[tokio::test]
