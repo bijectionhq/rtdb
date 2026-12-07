@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
-use rtdb_budget::kernel::{Edge, ErasureProfile, Settled};
+use rtdb_budget::kernel::{Edge, ErasureProfile};
+use rtdb_store::DeleteOutcome;
 use rtdb_reclaim::erase::{arm::{Arm, ArmPolicy, ArmSample}, disposal::{DisposalRecord, TerminalReadback, arm_disposal, authorize_disposal, confirm_disposal, disposal_inventory}, state::{EraseRestoreError, ErasureState}};
 use rtdb_reclaim::*;
 use {rtdb_budget::kernel::{Cut, HistoryFloor, Intake, KeyName, ObjectName}, rtdb_value::coord::Version};
@@ -217,9 +218,9 @@ fn shared_child_survives_until_the_last_root_releases() {
         Err(Refusal::Retired(child.clone()))
     );
     let state = install(&state, EPOCH + 1).unwrap();
-    let settled = settle(&state, &grants[0], Settled::Deleted).unwrap();
+    let settled = settle(&state, &grants[0], DeleteOutcome::Deleted).unwrap();
     assert_eq!(
-        settle(&settled, &grants[0], Settled::ConclusivelyAbsent),
+        settle(&settled, &grants[0], DeleteOutcome::Absent),
         Ok(settled.clone())
     );
     assert!(settled.is_settled(&child));
@@ -663,7 +664,7 @@ fn restored_ledger_retries_the_exact_grant_after_a_late_put() {
     );
     let state = State::restore(DATABASE, state.to_image()).unwrap();
     assert_eq!(state.pending_grants().collect::<Vec<_>>(), grants);
-    let state = settle(&state, &grants[0], Settled::Deleted).unwrap();
+    let state = settle(&state, &grants[0], DeleteOutcome::Deleted).unwrap();
     let state = State::restore(DATABASE, state.to_image()).unwrap();
     assert_eq!(state.pending_grants().count(), 0);
     assert_eq!(state.retry_grant(&name).as_ref(), grants.first());
@@ -851,7 +852,7 @@ fn differential_lean_reclamation_traces() {
                 Ok(grant(installed, history, &candidates).0)
             }
             Action::Settle(id) => match state.retry_grant(name(id)) {
-                Some(grant) => settle(state, &grant, Settled::Deleted),
+                Some(grant) => settle(state, &grant, DeleteOutcome::Deleted),
                 None => Err(Refusal::InvalidGrant),
             },
         }
@@ -1246,7 +1247,7 @@ fn disposed_ledger_protects_only_live_fork_closure_after_reopen() {
         .unwrap();
     assert_eq!(successor.epoch(), EPOCH + 1);
     let pending = successor.retry_grant(&key).unwrap();
-    let settled = successor.settle(&pending, Settled::Deleted).unwrap();
+    let settled = successor.settle(&pending, DeleteOutcome::Deleted).unwrap();
     assert!(settled.is_settled(&key));
     let no_forks = settled.end_fork(child).unwrap();
     assert!(no_forks.plan(&history, &candidates).contains(&fork));

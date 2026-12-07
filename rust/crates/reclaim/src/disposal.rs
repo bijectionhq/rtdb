@@ -1,4 +1,4 @@
-use rtdb_budget::kernel::Settled;
+use rtdb_store::DeleteOutcome;
 use {
     crate::{AllocationRecord, Edges, Epoch, Explanation, Grant, Owner, Position, ReadOutcome, Reason, Refusal, RestoreError, Root, RootId, State, StateImage, erase::{disposal::{DisposalAuthorization, TerminalReadback}, state::{EraseRestoreError, ErasureState, ErasureStateImage}}},
     rtdb_budget::kernel::{DatabaseId, Name},
@@ -113,7 +113,7 @@ impl TerminalState {
         crate::install(&self.0, epoch).map(Self)
     }
 
-    pub fn settle(&self, grant: &Grant, outcome: Settled) -> Result<Self, Refusal> {
+    pub fn settle(&self, grant: &Grant, outcome: DeleteOutcome) -> Result<Self, Refusal> {
         crate::settle(&self.0, grant, outcome).map(Self)
     }
 

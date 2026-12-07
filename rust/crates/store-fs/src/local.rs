@@ -12,14 +12,14 @@ use bytes::Bytes;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::{AppleSync, IoRegion, LocalFile, ObjectStore, ReadReservation, ReservedReads, RetainedBytes, StoredUnit, durability::{sync_parents, sync_publication_parents}, ledger::Ledger, object_store::checked_range};
-use rtdb_store::{ObjectRead, Condition, PutOutcome, Tag, StoredObject, read_expecting, wrong_size};
+use rtdb_store::{DeleteOutcome, ObjectRead, Condition, PutOutcome, Tag, StoredObject, read_expecting, wrong_size};
 use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use rtdb_store::{
     directory::registers::fork_staging::WritingForkStaging,
     fork_upload::{ForkUpload, UploadFence, UploadOutcome},
 };
 use rtdb_store::ObjectStore as _;
-use rtdb_budget::{runtime::HostClock, kernel::Settled};
+use rtdb_budget::runtime::HostClock;
 
 #[cfg(test)]
 use std::collections::BTreeMap;
@@ -906,10 +906,10 @@ impl rtdb_unit_store::retirement::Retirement for LocalStore {
     fn ledger(&self) -> rtdb_value::error::Result<Ledger> {
         Ok(Ledger::local(self.root(), Arc::clone(&self.io)))
     }
-    async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_unit_store::retirement::DeletionObserver) -> Result<Settled> {
+    async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_unit_store::retirement::DeletionObserver) -> Result<DeleteOutcome> {
         self.remove_in_region(key.clone(), move || {
-            observer(Settled::Deleted);
-            Settled::Deleted
+            observer(DeleteOutcome::Deleted);
+            DeleteOutcome::Deleted
         }).await
     }
 }

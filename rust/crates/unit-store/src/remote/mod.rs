@@ -4,8 +4,7 @@ use rtdb_store::ObjectStore as _;
 use crate::object_store::{ScanFetch, ScanSink};
 use crate::ReservedReads;
 use crate::ledger::{LEDGER_KEY, Ledger, StoreLedgerRevision};
-use rtdb_budget::kernel::Settled;
-use rtdb_store::{ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject};
+use rtdb_store::{DeleteOutcome, ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject};
 use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use rtdb_store::{directory::registers::fork_staging::WritingForkStaging, fork_upload::{ForkUpload, UploadOutcome}};
 use crate::{IoRegion, ObjectStore, ReadReservation, RetainedBytes};
@@ -101,7 +100,7 @@ pub trait PublicationUploads: Send + Sync {
 pub trait ExactAllocationDeletion: Send + Sync {
     /// The path is encoded for the provider and scoped to the store's configured prefix.
     /// Return an error if any retained version can still be read or the outcome is uncertain.
-    async fn erase(&self, key: &ObjectKey, path: &Path) -> Result<Settled>;
+    async fn erase(&self, key: &ObjectKey, path: &Path) -> Result<DeleteOutcome>;
 }
 
 /// Retires a temporary multipart source after the Classic copy has settled.
@@ -640,7 +639,7 @@ impl crate::retirement::Retirement for RemoteStore {
         self.reclamation_ledger()
     }
 
-    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> Result<Settled> {
+    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> Result<DeleteOutcome> {
         if self.objects.mode.cell() {
             return Err(Error::Closed("Cell storage requires provider retirement authority".into()));
         }

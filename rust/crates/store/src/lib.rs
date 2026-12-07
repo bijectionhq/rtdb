@@ -11,7 +11,7 @@ mod io;
 pub use directory_io::open_for_sync;
 pub use io::{ObjectStore, OpaqueUnitWriter, read_expecting, read_fresh_exact, unobserved};
 pub use object::{
-    ExpectedObject, FrameRange, ObjectObservation, ObjectRead,
+    DeleteOutcome, ExpectedObject, FrameRange, ObjectObservation, ObjectRead,
     ObjectVersionHold, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject, digest_mismatch, file_sha256,
     reader_sha256, sha256, strong_entity_tag, wrong_size,
 };

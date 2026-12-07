@@ -459,12 +459,6 @@ pub struct Edge {
     pub digest: Digest,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Settled {
-    Deleted,
-    ConclusivelyAbsent,
-}
-
 /// Computes an IID in the selected table from a complete typed handle.
 pub trait HandleIids {
     fn iid_for_handle(&self, tag: u8, payload: &[u8]) -> Iid;

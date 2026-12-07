@@ -9,10 +9,10 @@ use {
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::kernel::KeyName};
 use uuid::Uuid;
 
-use rtdb_store::{error::Error, key::ObjectKey};
+use rtdb_store::{DeleteOutcome, error::Error, key::ObjectKey};
 use rtdb_unit_store::ledger::{CasObserver, CasOutcome, Ledger, LedgerSnapshot};
 use rtdb_unit_store::cipher::Cipher;
-use {rtdb_budget::kernel::{Edge, Settled}, rtdb_columnar::object_keys::legacy_database_id};
+use {rtdb_budget::kernel::Edge, rtdb_columnar::object_keys::legacy_database_id};
 use super::{
     ErasureKeyBirth, deletion::ConfirmedDeletion, erasure::encode_erasure_state,
     history::{self, Certification, CertifiedHistory},
@@ -943,7 +943,7 @@ impl ReclamationSnapshot {
     async fn settle_confirmed_effect(
         mut self,
         grant: &Grant,
-        outcome: Settled,
+        outcome: DeleteOutcome,
     ) -> Result<CasOutcome> {
         let state = crate::settle(&self.state, grant, outcome).map_err(refused)?;
         if let Name::Key(key) = grant.name()
@@ -1893,7 +1893,7 @@ mod tests {
 
         let deleter = ReclamationDeleter::new(&ledger, local);
         let deleted = deleter.delete_grant(grant).await.unwrap();
-        assert_eq!(deleted.outcome(), Settled::Deleted);
+        assert_eq!(deleted.outcome(), DeleteOutcome::Deleted);
         assert!(matches!(
             store.read_object(&retired_key, ObjectRead::Whole).await,
             Err(rtdb_store::error::Error::MissingObject(_))
@@ -1990,7 +1990,7 @@ mod tests {
         ledger.install(2).await.unwrap();
         assert_eq!(
             stale
-                .settle_confirmed_effect(grant.grant(), Settled::Deleted)
+                .settle_confirmed_effect(grant.grant(), DeleteOutcome::Deleted)
                 .await
                 .unwrap(),
             CasOutcome::Conflict,
@@ -2001,7 +2001,7 @@ mod tests {
         let first = before.revision() + 1;
         assert_eq!(
             before
-                .settle_confirmed_effect(grant.grant(), Settled::Deleted)
+                .settle_confirmed_effect(grant.grant(), DeleteOutcome::Deleted)
                 .await
                 .unwrap(),
             CasOutcome::Committed { revision: first },
@@ -2014,7 +2014,7 @@ mod tests {
         assert_eq!(after.key_settlement_revision(&key), Some(first));
         assert_eq!(
             after
-                .settle_confirmed_effect(grant.grant(), Settled::ConclusivelyAbsent)
+                .settle_confirmed_effect(grant.grant(), DeleteOutcome::Absent)
                 .await
                 .unwrap(),
             CasOutcome::Committed {
@@ -2179,14 +2179,14 @@ mod tests {
                 &self,
                 key: &ObjectKey,
                 path: &Path,
-            ) -> rtdb_store::error::Result<Settled> {
+            ) -> rtdb_store::error::Result<DeleteOutcome> {
                 assert_eq!(path, &Path::from(format!("part/{key}")));
                 self.0.delete(path).await.unwrap();
                 assert!(matches!(
                     self.0.head(path).await,
                     Err(object_store::Error::NotFound { .. })
                 ));
-                Ok(Settled::Deleted)
+                Ok(DeleteOutcome::Deleted)
             }
         }
 
@@ -2229,7 +2229,7 @@ mod tests {
         let provider = ReclamationDeleter::new(&ledger, Arc::new(granted.clone()));
         assert_eq!(
             provider.delete_grant(&grants[0]).await.unwrap().outcome(),
-            Settled::Deleted
+            DeleteOutcome::Deleted
         );
         assert!(matches!(
             granted.read_object(&retired.key().unwrap(), ObjectRead::Whole).await,

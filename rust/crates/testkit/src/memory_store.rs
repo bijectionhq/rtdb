@@ -9,11 +9,10 @@ macro_rules! memory_store_fixture {
         use bytes::Bytes;
         use parking_lot::RwLock;
         use rtdb_columnar::page_layout::ObjectForm;
-        use rtdb_store::{ObjectRead, Condition, PutOutcome, Tag, StoredObject, digest_mismatch, sha256, wrong_size};
+        use rtdb_store::{DeleteOutcome, ObjectRead, Condition, PutOutcome, Tag, StoredObject, digest_mismatch, sha256, wrong_size};
         use rtdb_store::{error::Error, key::ObjectKey, error::Result};
         use rtdb_unit_store::{ObjectStore, ReservedReads, StoredUnit, ledger::Ledger, object_store::checked_range};
         use rtdb_unit_store::unit_name::UnitName;
-        use rtdb_budget::kernel::Settled;
 
         #[derive(Default)]
         pub struct MemoryStore {
@@ -125,11 +124,11 @@ macro_rules! memory_store_fixture {
                 Ok(self.reclamation.get_or_init(Ledger::memory).clone())
             }
 
-            async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_unit_store::retirement::DeletionObserver) -> Result<Settled> {
+            async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_unit_store::retirement::DeletionObserver) -> Result<DeleteOutcome> {
                 let outcome = if self.objects.write().remove(key).is_some() {
-                    Settled::Deleted
+                    DeleteOutcome::Deleted
                 } else {
-                    Settled::ConclusivelyAbsent
+                    DeleteOutcome::Absent
                 };
                 observer(outcome);
                 Ok(outcome)

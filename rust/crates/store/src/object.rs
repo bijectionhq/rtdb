@@ -62,6 +62,13 @@ pub enum PutOutcome {
     Conflict,
 }
 
+/// Result of a store deletion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeleteOutcome {
+    Deleted,
+    Absent,
+}
+
 impl PutOutcome {
     pub fn applied(self) -> Option<Tag> {
         match self {
@@ -191,4 +198,16 @@ pub enum ObservedRead {
 
 pub fn wrong_size(key: &ObjectKey, length: usize) -> Error {
     Error::ImmutableLength { key: key.to_string(), length }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DeleteOutcome;
+
+    #[test]
+    fn delete_outcome_distinguishes_deleted_from_absent() {
+        assert_ne!(DeleteOutcome::Deleted, DeleteOutcome::Absent);
+        assert_eq!(DeleteOutcome::Deleted, DeleteOutcome::Deleted);
+        assert_eq!(DeleteOutcome::Absent, DeleteOutcome::Absent);
+    }
 }

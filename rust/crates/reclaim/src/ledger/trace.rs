@@ -3,7 +3,7 @@ use {crate::{Cuts, Epoch, Grant, LocalId, Position, SourcePosition}, rtdb_budget
 use crate::{DisposalImage, erase::disposal::TerminalReadback};
 use rtdb_observe::diagnostic_trace;
 use rtdb_value::ordered_hex::hex_bytes;
-use {rtdb_value::{error::Result, coord::Version}, rtdb_budget::kernel::{Cut, Intake, KeyName, ObjectName, Settled}};
+use {rtdb_value::{error::Result, coord::Version}, rtdb_budget::kernel::{Cut, Intake, KeyName, ObjectName}, rtdb_store::DeleteOutcome};
 use serde_json::{Value, json};
 
 pub(super) enum CasChange {
@@ -267,14 +267,14 @@ pub(super) fn observe_grant(grant: &Grant, revision: u64) {
     );
 }
 
-pub(super) fn observe_delete(grant: &Grant, outcome: Settled) {
+pub(super) fn observe_delete(grant: &Grant, outcome: DeleteOutcome) {
     diagnostic_trace::record("reclamation_delete_confirmed", || {
         json!({
             "database": database_id(grant.database()),
             "grant": grant_identity(grant),
             "outcome": match outcome {
-                Settled::Deleted => "deleted",
-                Settled::ConclusivelyAbsent => "absent",
+                DeleteOutcome::Deleted => "deleted",
+                DeleteOutcome::Absent => "absent",
             },
         })
     });

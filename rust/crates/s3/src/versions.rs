@@ -10,8 +10,7 @@ use aws_sdk_s3::types::{
 };
 use bytes::Bytes;
 use object_store::path::Path;
-use rtdb_budget::kernel::Settled;
-use rtdb_store::strong_entity_tag;
+use rtdb_store::{DeleteOutcome, strong_entity_tag};
 use rtdb_store::{error::Error, key::ObjectKey};
 use rtdb_unit_store::{IoRegion, valid_object_version};
 use tokio::io::AsyncReadExt;
@@ -87,7 +86,7 @@ struct AllocationVersionDeletion(Arc<VersionedInventory>);
 
 #[async_trait::async_trait]
 impl ExactAllocationDeletion for AllocationVersionDeletion {
-    async fn erase(&self, key: &ObjectKey, path: &Path) -> rtdb_store::error::Result<Settled> {
+    async fn erase(&self, key: &ObjectKey, path: &Path) -> rtdb_store::error::Result<DeleteOutcome> {
         let key = key.clone();
         if path != &self.0.object_path(&key)? {
             return Err(Error::Closed(
@@ -464,12 +463,12 @@ impl VersionedInventory {
         }
     }
 
-    async fn erase_allocation_versions(&self, key: &ObjectKey) -> Result<Settled> {
+    async fn erase_allocation_versions(&self, key: &ObjectKey) -> Result<DeleteOutcome> {
         let path = self.object_path(key)?;
         if self.require_versioned().await.is_ok() {
             let versions = self.inspect_path_versions(&path).await?;
             if versions.is_empty() {
-                return Ok(Settled::ConclusivelyAbsent);
+                return Ok(DeleteOutcome::Absent);
             }
             for version in versions {
                 let observed = self.observed_path(key, &version)?;
@@ -479,7 +478,7 @@ impl VersionedInventory {
             if !self.inspect_path_versions(&path).await?.is_empty() {
                 return Err(unavailable("The allocated path still has a data version"));
             }
-            return Ok(Settled::Deleted);
+            return Ok(DeleteOutcome::Deleted);
         }
 
         self.never_versioned_retirement().await?;
@@ -511,7 +510,7 @@ impl VersionedInventory {
             .send()
             .await
         {
-            Err(error) if never_versioned::never_versioned_absence(&error) => Ok(Settled::Deleted),
+            Err(error) if never_versioned::never_versioned_absence(&error) => Ok(DeleteOutcome::Deleted),
             Err(error) => Err(unavailable(format!(
                 "Checking the reclaimed path failed: {error}"
             ))),
@@ -1005,11 +1004,11 @@ mod tests {
             assert_eq!(pending.message.as_deref(), Some("The allocated path still has a data version"));
             assert!(matches!(
                 inventory.erase_allocation_versions(&key).await.unwrap(),
-                Settled::Deleted
+                DeleteOutcome::Deleted
             ));
             assert!(matches!(
                 inventory.erase_allocation_versions(&key).await.unwrap(),
-                Settled::ConclusivelyAbsent
+                DeleteOutcome::Absent
             ));
             server.await.unwrap();
         })

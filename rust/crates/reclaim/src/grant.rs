@@ -1,6 +1,6 @@
 use std::{borrow::Borrow, collections::BTreeSet};
 
-use {rtdb_budget::kernel::{Intake, Settled}, rtdb_value::coord::Version};
+use {rtdb_budget::kernel::Intake, rtdb_store::DeleteOutcome, rtdb_value::coord::Version};
 
 use crate::graph::{Reach, reach};
 use crate::state::AllocationStatus;
@@ -92,7 +92,7 @@ impl State {
     }
 }
 
-pub fn settle(state: &State, grant: &Grant, _outcome: Settled) -> Result<State, Refusal> {
+pub fn settle(state: &State, grant: &Grant, _outcome: DeleteOutcome) -> Result<State, Refusal> {
     if grant.database != state.database {
         return Err(Refusal::InvalidGrant);
     }

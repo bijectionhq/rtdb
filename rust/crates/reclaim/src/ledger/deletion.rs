@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use {crate::{Grant, erase::clip::CondemnedKey}, rtdb_budget::kernel::DatabaseId};
-use {rtdb_value::error::Anomaly, rtdb_budget::kernel::{KeyName, Settled}};
+use {rtdb_value::error::Anomaly, rtdb_budget::kernel::KeyName};
 
-use rtdb_store::error::{Error, Result};
+use rtdb_store::{DeleteOutcome, error::{Error, Result}};
 use rtdb_unit_store::retirement::Retirement;
 
 use super::{CommittedGrant, ReclamationLedger, authenticated::refused as refusal, trace::observe_delete};
@@ -18,7 +18,7 @@ pub struct ReclamationDeleter {
 #[derive(Debug)]
 pub struct ConfirmedDeletion {
     grant: Grant,
-    outcome: Settled,
+    outcome: DeleteOutcome,
 }
 
 impl ConfirmedDeletion {
@@ -26,7 +26,7 @@ impl ConfirmedDeletion {
         &self.grant
     }
 
-    pub fn outcome(&self) -> Settled {
+    pub fn outcome(&self) -> DeleteOutcome {
         self.outcome
     }
 }
@@ -48,7 +48,7 @@ pub async fn destroy_key_grant(
             "The key provider confirmed a different generation",
         ));
     }
-    let outcome = Settled::Deleted;
+    let outcome = DeleteOutcome::Deleted;
     observe_delete(grant.grant(), outcome);
     Ok(ConfirmedDeletion {
         grant: grant.grant().clone(),

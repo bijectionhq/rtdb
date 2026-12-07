@@ -1,4 +1,3 @@
-use rtdb_budget::kernel::Settled;
 use std::{collections::BTreeSet, time::Duration};
 
 use futures::TryStreamExt;
@@ -10,7 +9,7 @@ use object_store::{
     },
     path::Path,
 };
-use rtdb_store::{key::ObjectKey, error::Error, error::Result};
+use rtdb_store::{DeleteOutcome, key::ObjectKey, error::Error, error::Result};
 use rtdb_unit_store::remote::ExactAllocationDeletion;
 use serde::Deserialize;
 use url::Url;
@@ -147,15 +146,15 @@ impl BlobStorage {
         ))
     }
 
-    async fn settle(&self, path: &Path) -> Result<Settled> {
+    async fn settle(&self, path: &Path) -> Result<DeleteOutcome> {
         let mut attempted = BTreeSet::new();
         loop {
             let targets = self.inventory(path).await?;
             if targets.is_empty() {
                 return Ok(if attempted.is_empty() {
-                    Settled::ConclusivelyAbsent
+                    DeleteOutcome::Absent
                 } else {
-                    Settled::Deleted
+                    DeleteOutcome::Deleted
                 });
             }
             for target in targets {
@@ -182,7 +181,7 @@ fn target_version(url: &mut Url, selector: &str, id: &str, soft_deleted: bool) {
 
 #[async_trait::async_trait]
 impl ExactAllocationDeletion for BlobStorage {
-    async fn erase(&self, _key: &ObjectKey, path: &Path) -> Result<Settled> {
+    async fn erase(&self, _key: &ObjectKey, path: &Path) -> Result<DeleteOutcome> {
         self.settle(path).await
     }
 }
@@ -458,7 +457,7 @@ mod tests {
             deletion(&[("versionid", "live"), ("deletetype", "permanent")], None),
             inventory("", sibling, ""),
         ]);
-        assert_eq!(provider.settle(&path).await.unwrap(), Settled::Deleted);
+        assert_eq!(provider.settle(&path).await.unwrap(), DeleteOutcome::Deleted);
         assert!(pending.lock().unwrap().is_empty());
     }
 

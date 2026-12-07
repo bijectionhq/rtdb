@@ -1,4 +1,3 @@
-use rtdb_budget::kernel::Settled;
 use std::{collections::BTreeSet, num::NonZeroU64, time::Duration};
 
 use http::Method;
@@ -7,7 +6,7 @@ use object_store::{
     client::{HttpClient, HttpConnector, HttpRequest, HttpRequestBody, HttpResponse},
     path::Path,
 };
-use rtdb_store::{key::ObjectKey, error::Error, error::Result};
+use rtdb_store::{DeleteOutcome, key::ObjectKey, error::Error, error::Result};
 use rtdb_unit_store::remote::ExactAllocationDeletion;
 use serde::Deserialize;
 use url::Url;
@@ -117,7 +116,7 @@ impl AllocationRetirement {
         ))
     }
 
-    async fn settle(&self, path: &Path) -> Result<Settled> {
+    async fn settle(&self, path: &Path) -> Result<DeleteOutcome> {
         let generations = self.inventory(path, Inventory::Versions).await?;
         for &generation in &generations {
             self.delete(path, generation).await?;
@@ -139,16 +138,16 @@ impl AllocationRetirement {
             ));
         }
         Ok(if generations.is_empty() {
-            Settled::ConclusivelyAbsent
+            DeleteOutcome::Absent
         } else {
-            Settled::Deleted
+            DeleteOutcome::Deleted
         })
     }
 }
 
 #[async_trait::async_trait]
 impl ExactAllocationDeletion for AllocationRetirement {
-    async fn erase(&self, _key: &ObjectKey, path: &Path) -> Result<Settled> {
+    async fn erase(&self, _key: &ObjectKey, path: &Path) -> Result<DeleteOutcome> {
         self.settle(path).await
     }
 }
@@ -315,7 +314,7 @@ mod tests {
             inventory("versions", None, "{}"),
             inventory("softDeleted", None, "{}"),
         ]);
-        assert_eq!(provider.settle(&path).await.unwrap(), Settled::Deleted);
+        assert_eq!(provider.settle(&path).await.unwrap(), DeleteOutcome::Deleted);
         assert!(pending.lock().unwrap().is_empty());
     }
 

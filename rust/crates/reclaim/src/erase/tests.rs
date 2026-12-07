@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use rtdb_value::id::{Iid, TableRef};
-use {rtdb_budget::kernel::{Edge, ErasureProfile, Op, Receipt, Settled}, rtdb_value::coord::Version};
+use {rtdb_budget::kernel::{Edge, ErasureProfile, Op, Receipt}, rtdb_store::DeleteOutcome, rtdb_value::coord::Version};
 use super::inherited_bound;
 use super::state::{Erase, EraseRestoreError, ErasureIdentity, ErasureState, Scope, key_name};
 use super::arm::{Arm, ArmAttempt, ArmPolicy, ArmRefusal, ArmSample, CommittedErase, LedgerArm, LedgerArmRefusal, admit_erase_recorded, arm, arm_in_ledger, committed_batch_erase, confirm_arm};
@@ -584,14 +584,14 @@ fn erase_receipt_requires_clip_settlement_and_matching_history() {
         clipped_key_candidates(&clipped, &granted),
         [older.clone(), old].into()
     );
-    let ledger = settle(&granted, &grants[0], Settled::Deleted).unwrap();
+    let ledger = settle(&granted, &grants[0], DeleteOutcome::Deleted).unwrap();
     assert_eq!(
         clipped_key_candidates(&clipped, &ledger),
         [older.clone()].into()
     );
     assert!(receipt(&clipped, &ledger, 9, |_| Some(10)).is_none());
     let (ledger, grants) = grant(ledger.require_installed(1).unwrap(), &edges, &[older]);
-    let ledger = settle(&ledger, &grants[0], Settled::Deleted).unwrap();
+    let ledger = settle(&ledger, &grants[0], DeleteOutcome::Deleted).unwrap();
     assert!(clipped_key_candidates(&clipped, &ledger).is_empty());
     let receipt = receipt(&clipped, &ledger, 9, |_| Some(10)).unwrap();
     assert_eq!(receipt.settlements, BTreeMap::from([(3, 10), (5, 10)]));
