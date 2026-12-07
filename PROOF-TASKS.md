@@ -2033,6 +2033,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: Replace the retired Store judge areas (`store_append_judge`, `store_append_application`, `retained_store_watch`, `replayed_store_row`, `hosted_store_read_clock`, `hosted_transaction_evidence`, deleted in `f8392ecb2a`, `cfe4648e61`, and `3006f24173`) with a Verus proof over the passive `SubmitJudge` covering: witnessed-clock time assignment via `rtdb_tx::time::assign`; `within: Option<HistoryWindow>` refusal (`Outside(Early | Late)`) before guard evaluation with no alternative selection; `Guard::{Unchanged, Absent}` evaluation against one predecessor and retired-evidence refusal when `Unchanged.since` is below the retention floor; and one receipt rule (`Applied | Refused(kind)`) under `(principal, retry_key)`.
 - maps-to: Pass A `RECONCILED.md` §5, §7 (`I13-54`), §8 (P); `dev/architecture/transaction.md`.
 - mutation-controls: let `Outside` fall through to an alternative arm; skip the `since < floor` retired-evidence check; allow an inverted `HistoryWindow::Between`; assign time from a caller field instead of `rtdb_tx::time::assign`.
+- question: (RT-A 2026-12-07) not taken; the obligation needs a source move and a restatement first. (1) The named files do not exist: `tx/src/adapter/{judge,mod,window}.rs` are not on main; `SubmitJudge::{judge, judge_at}` is in `rust/crates/tx/src/adapter.rs` (485 lines; imports `sha2`, `bytes`, `rtdb_value`, `rtdb_budget`, `crate::transact::encoding`), the guard evaluation is `guard_conflict`/`selected` in the same file, and `HistoryWindow::judge` is in `tx/src/adapter_request.rs` (serde, `sha2`). No RTDB Verus area can mount either file by `#[path]`, as for Pass K and C3/C4. (2) The retired-evidence refusal is not a `since < floor` check in the judge: the judge maps the port's `ChangeError::Retired { floor }` to `Refusal::BasisRetired`, and the live port (`transact/adapter_resolve.rs` `table_changes`) refuses when `since > 0` and the system time at `since` is older than the head's time minus `readable_window`, reporting the head position as `floor`. The control "skip the `since < floor` check" has no `since < floor` comparison to mutate. (3) "Assign time from a caller field instead of `rtdb_tx::time::assign`": `judge_at` takes the assigned time from a caller closure by design (`judge` passes `time::assign`; `transact/adapter_resolve.rs` passes its own closure), so the contract can only bind `judge`'s closure, or the callers. Recommendation: extract a pure, self-contained `tx/src/adapter/judge_step.rs` (generic over the outcome and the predecessor answers): the receipt rule over `(principal, retry_key)` as an enum of the retained receipt plus a fingerprint-match `bool`; the next position and the `Timestamp::MAX` refusal; `HistoryWindow::judge` over `i64`; the `Outside` short-circuit before guard selection; and the first-conflict/`BasisAfterPredecessor` guard fold over per-guard answers; plus a pure `retired_basis(since, time_at_since, head_time, window)` step called by `table_changes`. Then the area contracts and the four controls bind there; the `Between` control binds `HistoryWindow::between` (`not_before < before`).
 
 ## SHARD-v1 restore: update `RTDB/Writer/Sequencer.lean` header comment (`ec352c5cfc` restored)
 
@@ -2077,6 +2078,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   - Add reachable-witness theorems and guard-ablated violation theorems in each `RTDB.<Subsystem>.Laws`.
 - maps-to: `spec/*.allium`, Pass P §1–§4.
 - mutation-controls: for every named guard in `spec/<subsystem>.allium`, a hand-written ablation theorem in `RTDB.<Subsystem>.Laws` reaches a violation of a named `Inv_*` under the generated guard-ablated `Step`; reachable-witness theorems rule out vacuous invariants.
+- note: (RT-A 2026-12-07) not taken: binds no live code yet. There is no `proof/` tree, and no `spec-lean` elaborator exists to pin (no repository or revision is named in the task, RECONCILED.md §2 or the repo); every obligation after the pin (generated `Spec`, `Inv_*`, guard-ablated `Step`s, `Guarantee_*`) is the elaborator's output, so the hand-written `Laws` cannot be written against it. This lane may not add them: the toolchain pins are external packages (never vendored) with no named repository or revision, and Pass P4's in-place contracts are product-source edits.
 
 ## Pass P2 — `RTDB.Read` snapshot model and Pass I `RTDB.Query` reference semantics (X2 / X2' / X2'(b') / X2'(d'))
 
@@ -2095,6 +2097,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   - Prove `RTDB.System.Guarantee_ReferenceAnswer` and page stability (identical rank totals across pages of a `QueryContinuation`) in `RTDB.System` by composing `RTDB.Read`'s `QueryContinuation` and `visible` laws with `RTDB.Query.eval` determinism.
 - maps-to: `spec/read.allium`, `spec/rtdb.allium` (`ReferenceAnswer`, `ExactCut`), Pass P X2'/X2'(b')/X2'(d').
 - mutation-controls: ablation of `QueryContinuation` same-basis/same-interpretation guards breaks page stability; removing a `Plan` or `Expr` arm fails `lake build` (exhaustive match).
+- note: (RT-A 2026-12-07) not taken: binds no live code yet. `RTDB.Read.Spec.Model` and `RTDB.Read.Spec` come from P1's elaborator, and `Plan`/`Expr` and the built-in meanings come from the Verus-to-Lean bridge, which does not exist yet; `RTDB.Query.eval`'s no-wildcard match is over those generated types. This lane may not add them: the toolchain pins are external packages (never vendored) with no named repository or revision, and Pass P4's in-place contracts are product-source edits.
 
 ## Pass P3 — `RTDB.Env` premises and `proof/providers/` Logkeeper package (X11)
 
@@ -2109,6 +2112,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   - Create `proof/providers/` requiring `proof/` and Logkeeper's published contract package at the same pinned revision as `Cargo.lock`, proving `Logkeeper.Contract -> RTDB.Env.LogContract` and Logkeeper-profile guarantee instantiations. Do NOT add `KafkaSatisfiesLogContract` (Kafka log left with Classic mode per X11).
 - maps-to: `spec/rtdb.allium`, `spec/log.allium`, `spec/storage.allium`, `spec/trust.allium`, Pass P §3.4 & X11.
 - mutation-controls: verify core `proof/` builds with zero `require logkeeper` edge and zero axioms (`#print axioms` on every `RTDB.System.Guarantee_*`); verify no safety guarantee accepts a `Clock` premise.
+- note: (RT-A 2026-12-07) not taken: binds no live code yet. `RTDB.Env` is generated by P1's elaborator from `spec/rtdb.allium`, and the `Guarantee_*` statements it quantifies come from the same generator; `proof/providers/` also needs Logkeeper's published contract package at a pinned revision, which is not named. This lane may not add them: the toolchain pins are external packages (never vendored) with no named repository or revision, and Pass P4's in-place contracts are product-source edits.
 
 ## Pass P4 — In-place Verus contracts on product functions and external Verus-to-Lean bridge
 
@@ -2128,6 +2132,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   - Pin the external, shared (with Logkeeper) Verus-to-Lean bridge (never vendored) translating Verus's resolved representation into Lean definitions keyed by Rust path, and bind `RTDB.<Subsystem>.Refines` theorems directly to those generated names so any Rust rename breaks `lake build`.
 - maps-to: Pass P §3.3, X3, X4'; `spec/writer.allium`, `spec/read.allium`, `spec/search.allium`, `spec/reclamation.allium`.
 - mutation-controls: exact Verus postconditions on each compiled function; renaming a bound Rust item fails `lake build` through the bridge.
+- note: (RT-A 2026-12-07) not taken: binds no live code yet. Its contracts are inline `verus_spec` attributes on product functions in product crates (no `#[path]` mount), which is a product-source change, and its bridge is an unpinned external tool. This lane may not add them: the toolchain pins are external packages (never vendored) with no named repository or revision, and Pass P4's in-place contracts are product-source edits.
 
 ## Pass P5 — `rtdb-model` executable, `abs` trace refinement, and `proof-status` query
 
@@ -2143,6 +2148,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   - Implement on-demand `lake exe proof-status` Lean metaprogram listing every generated `Inv_<Name>` and `Guarantee_<Name>` with no proved theorem of that type (possibly instantiated at the subsystem's `Model`), joining strictly by type; never store its output and never add it as a CI gate.
 - maps-to: Pass P §3.2, §3.3, §4, X2', X11.
 - mutation-controls: mutating an observation in a recorded simulation trace is rejected by `rtdb-model` against `abs`/`Step`; an unmodelled query plan arm produces `Unmodelled`, never `Agree`.
+- note: (RT-A 2026-12-07) not taken: binds no live code yet. `rtdb-model`, `abs` and `proof-status` read P1's generated `Step`/`Inv_*`/`Guarantee_*` and the bridge's translated observation types, and `RTDB.Query.eval` from P2. This lane may not add them: the toolchain pins are external packages (never vendored) with no named repository or revision, and Pass P4's in-place contracts are product-source edits.
 
 ## Pass P6 — Post-migration proof tree and ledger retirement
 
