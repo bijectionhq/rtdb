@@ -554,6 +554,18 @@ impl Sharded {
             merged_own.push(self.merge(shard).await?);
         }
         let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard != ShardId::HOME).collect();
+        // A giver whose frames above its root home's head has passed cannot hand them back as its tail; it flushes
+        // first, while it still owns its places, and home's root of roots lists that root before the merge's
+        // `Adopted` names it (SHARD-v1 §8 step 2). A shard that owns no place has no root, and is merged as it stands.
+        let unflushed: Vec<ShardId> = shards.iter().copied().filter(|shard| self.writers.get(shard).is_some_and(|writer| {
+            !writer.places().is_empty() && writer.head().catalog.frontier() < writer.applied_through()
+        })).collect();
+        for shard in &unflushed {
+            self.flush_shard(*shard).await?;
+        }
+        if !unflushed.is_empty() {
+            self.publish().await?;
+        }
         let givers: Vec<ShardWriter> = shards.iter().filter_map(|shard| self.writers.remove(shard)).collect();
         let roots: Vec<ShardRoot> = std::mem::take(&mut self.roots).into_values().collect();
         self.born.clear();
