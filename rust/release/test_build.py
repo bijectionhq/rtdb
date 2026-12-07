@@ -144,7 +144,7 @@ class ReleaseSelectionTests(unittest.TestCase):
     def test_matrix_rejects_unadvertised_platform_or_feature_variant(self):
         matrix = json.loads((HERE / "matrix.json").read_bytes())
         for platform in matrix["platforms"]:
-            self.assertEqual(selected_features(matrix, "multi", platform), ["rtdb-multi/s3", "rtdb-multi/aws"])
+            self.assertEqual(selected_features(matrix, "multi", platform), ["rtdb-cli/s3", "rtdb-cli/aws"])
         for variant, platform in [("local", "linux/amd64"), ("all-backends", "linux/arm64"), ("multi", "linux/mips")]:
             with self.assertRaises(ValueError):
                 selected_features(matrix, variant, platform)
@@ -172,8 +172,8 @@ class ReleaseSelectionTests(unittest.TestCase):
             root = Path(directory)
             artifacts = extract_artifacts(ExtractionCommands(root), {"Id": "image"}, "rust", root)
             self.assertEqual({value["path"] for value in artifacts}, {
-                "artifacts/build.json", "artifacts/rtdb-multi",
-                "artifacts/rtdb-multi-build-info.json", "artifacts/tzdb.dat",
+                "artifacts/build.json", "artifacts/rtdb",
+                "artifacts/rtdb-build-info.json", "artifacts/tzdb.dat",
             })
 
     def test_tzdb_override_is_copied_and_bound_independently_of_later_source_changes(self):
@@ -197,13 +197,13 @@ class ReleaseSelectionTests(unittest.TestCase):
             (root / "tzdb.dat").write_bytes(b"selected database")
             metadata = {"revision": "a" * 40, "version": "0.1.0", "tzdb": {"sha256": release.digest(root / "tzdb.dat"), "bytes": 17}}
             report = {"schema_version": 1, "engine": "rust", "version": "0.1.0", "revision": "a" * 40, "tzdb_version": "2026e", "tzdb_sha256": metadata["tzdb"]["sha256"]}
-            (root / "rtdb-multi-build-info.json").write_text(json.dumps(report))
+            (root / "rtdb-build-info.json").write_text(json.dumps(report))
             self.assertEqual(release.verify_native_build_info({"artifacts/" + path.name: path for path in root.iterdir()}, metadata), report)
             for field, value in [("revision", "b" * 40), ("tzdb_sha256", "b" * 64), ("tzdb_version", "")]:
-                (root / "rtdb-multi-build-info.json").write_text(json.dumps({**report, field: value}))
+                (root / "rtdb-build-info.json").write_text(json.dumps({**report, field: value}))
                 with self.assertRaises(ValueError):
                     release.verify_native_build_info({"artifacts/" + path.name: path for path in root.iterdir()}, metadata)
-            (root / "rtdb-multi-build-info.json").write_text(json.dumps(report))
+            (root / "rtdb-build-info.json").write_text(json.dumps(report))
             (root / "tzdb.dat").write_bytes(b"altered database")
             with self.assertRaisesRegex(ValueError, "packaged TZDB bytes"):
                 release.verify_native_build_info({"artifacts/" + path.name: path for path in root.iterdir()}, metadata)
@@ -321,11 +321,11 @@ class NativeImageTests(unittest.TestCase):
         dockerfile = (HERE / "Dockerfile").read_text()
         self.assertIn(f"ARG RTDB_FEATURES={features}\n", dockerfile)
         build = dockerfile.split("FROM build-environment AS multi-build\n", 1)[1]
-        self.assertIn('-p rtdb-multi --features "$RTDB_FEATURES"', build)
+        self.assertIn('-p rtdb-cli --features "$RTDB_FEATURES"', build)
         runtime = dockerfile.split("FROM runtime-environment AS multi\n", 1)[1]
         self.assertEqual(runtime.count("COPY --from="), 1)
-        self.assertIn("COPY --from=multi-build /source/target/release/rtdb-multi /usr/local/bin/rtdb-multi\n", runtime)
-        self.assertIn('ENTRYPOINT ["/usr/local/bin/rtdb-multi-entrypoint"]', runtime)
+        self.assertIn("COPY --from=multi-build /source/target/release/rtdb /usr/local/bin/rtdb\n", runtime)
+        self.assertIn('ENTRYPOINT ["/usr/local/bin/rtdb-entrypoint"]', runtime)
 
 
 if __name__ == "__main__":

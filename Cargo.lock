@@ -4511,6 +4511,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-cli"
+version = "0.1.0"
+dependencies = [
+ "rtdb-budget",
+ "rtdb-cell",
+ "rtdb-edge",
+ "rtdb-effects",
+ "rtdb-format",
+ "rtdb-host",
+ "rtdb-keys",
+ "rtdb-metrics",
+ "rtdb-read-tiers",
+ "rtdb-source-state",
+ "rtdb-store",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "rtdb-cloud-identity"
 version = "0.1.0"
 dependencies = [
@@ -5282,30 +5306,6 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "rtdb-multi"
-version = "0.1.0"
-dependencies = [
- "rtdb-budget",
- "rtdb-cell",
- "rtdb-edge",
- "rtdb-effects",
- "rtdb-format",
- "rtdb-host",
- "rtdb-keys",
- "rtdb-metrics",
- "rtdb-read-tiers",
- "rtdb-source-state",
- "rtdb-store",
- "rtdb-unit-store",
- "rtdb-value",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
- "tracing",
 ]
 
 [[package]]

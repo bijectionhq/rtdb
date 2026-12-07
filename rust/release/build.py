@@ -37,7 +37,7 @@ def selected_features(matrix, variant, platform):
     if variant != "multi" or variant not in matrix["variants"]:
         raise ValueError("release selection is absent from the source matrix")
     features = matrix["variants"][variant]
-    if not features or any(not re.fullmatch(r"rtdb-multi/[a-z0-9-]+", feature) for feature in features):
+    if not features or any(not re.fullmatch(r"rtdb-cli/[a-z0-9-]+", feature) for feature in features):
         raise ValueError("release feature selection is invalid")
     return features
 
@@ -151,10 +151,10 @@ def extract_artifacts(commands, image, engine, output):
     destination = output / "artifacts"
     destination.mkdir()
     if engine == "rust":
-        paths = {"rtdb-multi": "/usr/local/bin/rtdb-multi",
+        paths = {"rtdb": "/usr/local/bin/rtdb",
                  "build.json": "/usr/share/rtdb/build.json", "tzdb.dat": "/usr/share/rtdb/tzdb.dat"}
         entrypoint = ["--entrypoint", "/bin/sh", image["Id"], "-ec",
-                      "grep -Fq libjemalloc.so.2 /proc/$$/maps\n/usr/local/bin/rtdb-multi --build-info"]
+                      "grep -Fq libjemalloc.so.2 /proc/$$/maps\n/usr/local/bin/rtdb --build-info"]
     else:
         paths = {"xtdb.jar": "/usr/local/lib/xtdb/xtdb.jar"}
         entrypoint = ["--entrypoint", "/bin/true", image["Id"]]
@@ -186,8 +186,8 @@ def extract_artifacts(commands, image, engine, output):
                     raise ValueError("packaged allocator and build-information checks did not complete successfully")
                 lines = report.read_text().splitlines()
                 if len(lines) != 1:
-                    raise ValueError("rtdb-multi must emit one build-information record")
-                write_json(destination / "rtdb-multi-build-info.json", json.loads(lines[0]))
+                    raise ValueError("rtdb must emit one build-information record")
+                write_json(destination / "rtdb-build-info.json", json.loads(lines[0]))
         except BaseException as error:
             primary = error
         finally:

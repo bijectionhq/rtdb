@@ -1,4 +1,4 @@
-//! Starts the `rtdb-multi` service modes: node, worker, ingress (the edge) and control (SPEC §6.1, SPEC r4 §3.3).
+//! Starts the `rtdb` service modes: node, worker, ingress (the edge) and control (SPEC §6.1, SPEC r4 §3.3).
 //!
 //! The edge holds only the public trust anchor for membership gossip and splices client traffic unchanged.
 //! Other processes hold a node certificate (P6).

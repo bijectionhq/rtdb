@@ -11,22 +11,22 @@ Run these commands from the repository root:
 
 [source,shell]
 ----
-cargo build --locked -p rtdb-multi --features s3,aws
+cargo build --locked -p rtdb-cli --features s3,aws
 cargo build --locked -p rtdb-ffi -p rtdb-filesystem-observer
 cargo build --locked -p rtdb-identity-issuer
 cargo build --locked -p rtdb-acceptance
 cargo build --locked -p rtdb-xtdb-import
 ----
 
-The cell executable is `target/debug/rtdb-multi`.
+The cell executable is `target/debug/rtdb`.
 The `s3` and `aws` features enable S3 registers and AWS Private CA identity issuance.
-Run `./target/debug/rtdb-multi --build-info` from the repository root to check the built executable's version and protocol.
+Run `./target/debug/rtdb --build-info` from the repository root to check the built executable's version and protocol.
 
 See link:../dev/architecture/README.md[crate architecture] and link:../spec/rtdb.allium[system specifications] for crate boundaries and subsystem records.
 
 == Local development
 
-For local Multi development, use a loopback `rtdb-multi node --local` with file-backed registers and a local storage domain.
+For local Multi development, use a loopback `rtdb node --local` with file-backed registers and a local storage domain.
 
 == Ownership
 

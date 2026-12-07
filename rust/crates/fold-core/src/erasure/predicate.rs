@@ -1,4 +1,4 @@
-//! Erase predicates (typed entity-id ranges) and predicate resolution rules (rtdb-multi
+//! Erase predicates (typed entity-id ranges) and predicate resolution rules (rtdb
 //! `PredicateEraseReachesDescendants`). Nothing here reads storage.
 
 use std::collections::{BTreeMap, BTreeSet};

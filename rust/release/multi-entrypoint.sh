@@ -2,13 +2,13 @@
 set -eu
 umask 077
 
-# ECS injects secrets as environment variables, and rtdb-multi reads its identity and configuration only from files.
+# ECS injects secrets as environment variables, and rtdb reads its identity and configuration only from files.
 # Flags the caller passes come after the ones added here, so the caller's win.
 case "${1:-}" in
     node | worker | ingress)
         command=$1
         shift
-        directory=$(mktemp -d /tmp/rtdb-multi.XXXXXXXX)
+        directory=$(mktemp -d /tmp/rtdb.XXXXXXXX)
         if [ -n "${RTDB_TRUST:-}" ]; then
             printf '%s' "$RTDB_TRUST" > "$directory/trust.pem"
             set -- --trust "$directory/trust.pem" "$@"
@@ -27,9 +27,9 @@ case "${1:-}" in
             set -- --advertise-host "$address" "$@"
         fi
         unset RTDB_CONFIGURATION RTDB_TRUST RTDB_CERTIFICATE RTDB_PRIVATE_KEY
-        exec /usr/local/bin/rtdb-multi "$command" "$@"
+        exec /usr/local/bin/rtdb "$command" "$@"
         ;;
     *)
-        exec /usr/local/bin/rtdb-multi "$@"
+        exec /usr/local/bin/rtdb "$@"
         ;;
 esac

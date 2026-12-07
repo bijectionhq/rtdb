@@ -6,7 +6,7 @@
 //! - the storage domain's objects, in one in-memory object store standing in for S3;
 //! - the domain's key media (the key service, the key home and a local KMS key) as key files in a temporary directory.
 //!
-//! A [`Node`] is one `rtdb-multi node` process as `rtdb_host::process::start_node` assembles it, minus the peer
+//! A [`Node`] is one `rtdb node` process as `rtdb_host::process::start_node` assembles it, minus the peer
 //! listener and ingress: the serving engine with its pgwire listener, the agent over the cell's log tier, and its own
 //! storage domain opened over the cell's shared media. Tests reach databases through the agent's lifecycle (the
 //! control process's acts), write through the serving driver `rtdb.v1.Transact` calls (SQL DML is refused on a multi

@@ -8,7 +8,7 @@ use tokio::runtime::Runtime;
 
 struct Admission { closing: AtomicBool, calls: RwLock<()> }
 
-/// `rtdb-multi node`'s flags the open call owns, or that only a process of its own has.
+/// `rtdb node`'s flags the open call owns, or that only a process of its own has.
 const HOST_FLAGS: [&str; 3] = ["--memory-limit", "--ready-file", "--parent-stdin"];
 
 pub(crate) struct EmbeddedRegion {
@@ -23,7 +23,7 @@ pub(crate) struct EmbeddedRegion {
 }
 
 impl EmbeddedRegion {
-    /// `arguments` is a JSON array of `rtdb-multi node`'s arguments, after `node`; `memory_bytes` is the node's
+    /// `arguments` is a JSON array of `rtdb node`'s arguments, after `node`; `memory_bytes` is the node's
     /// allocation limit, its `--memory-limit`.
     pub(crate) fn open(arguments: &str, name: &str, memory_bytes: usize, properties: &str) -> Result<Arc<Self>> {
         blocking_caller()?;
@@ -99,7 +99,7 @@ impl EmbeddedRegion {
 }
 impl Drop for EmbeddedRegion { fn drop(&mut self) { let _ = self.close(); } }
 
-/// `arguments` as `rtdb-multi node` parses them, with `memory_bytes` as their `--memory-limit`.
+/// `arguments` as `rtdb node` parses them, with `memory_bytes` as their `--memory-limit`.
 fn node_arguments(arguments: &str, memory_bytes: usize) -> Result<Arguments> {
     let mut arguments: Vec<String> = serde_json::from_str(arguments)
         .map_err(|error| super::invalid(format!("Node arguments are not a JSON array of strings: {error}")))?;

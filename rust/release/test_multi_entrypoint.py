@@ -12,7 +12,7 @@ class MultiEntrypointTests(unittest.TestCase):
     def launch(self, *arguments, **environment):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            binary = root / "rtdb-multi"
+            binary = root / "rtdb"
             binary.write_text(
                 '#!/bin/sh\n'
                 'set -eu\n'
@@ -31,8 +31,8 @@ class MultiEntrypointTests(unittest.TestCase):
             )
             curl.chmod(0o700)
             script = Path(__file__).with_name("multi-entrypoint.sh").read_text()
-            script = script.replace("/usr/local/bin/rtdb-multi", shlex.quote(str(binary)))
-            script = script.replace("/tmp/rtdb-multi.XXXXXXXX", str(root / "rtdb-multi.XXXXXXXX"))
+            script = script.replace("/usr/local/bin/rtdb", shlex.quote(str(binary)))
+            script = script.replace("/tmp/rtdb.XXXXXXXX", str(root / "rtdb.XXXXXXXX"))
             launched = subprocess.run(
                 ["/bin/sh", "-c", script, "multi-entrypoint", *arguments],
                 cwd=root,
@@ -41,7 +41,7 @@ class MultiEntrypointTests(unittest.TestCase):
                 text=True,
                 check=True,
             )
-            directories = list(root.glob("rtdb-multi.*"))
+            directories = list(root.glob("rtdb.*"))
             files = {file.name: file.read_bytes() for directory in directories for file in directory.iterdir()}
             prefix = str(directories[0]) + "/" if directories else ""
             return [argument.replace(prefix, "") for argument in launched.stdout.splitlines()], files

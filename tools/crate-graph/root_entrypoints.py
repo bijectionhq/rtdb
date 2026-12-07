@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cg
 
 PROCESS_ROOTS = {
-    "rtdb-node", "rtdb-host", "rtdb-multi", "rtdb-ffi",
+    "rtdb-node", "rtdb-host", "rtdb-cli", "rtdb-ffi",
     "rtdb-filesystem-observer", "rtdb-identity-issuer",
 }
 HARNESS_ROOTS = {"rtdb-acceptance", "rtdb-e2e", "rtdb-simulation"}

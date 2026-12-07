@@ -32,7 +32,7 @@ TARGETS.update({
 })
 READINESS_FEATURES = {
     "rtdb-node": {"multi"},
-    "rtdb-multi": set(),
+    "rtdb-cli": set(),
     "rtdb-host": {"hosted"},
     "rtdb-directory": {"network", "dynamodb"},
 }

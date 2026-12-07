@@ -1,0 +1,3 @@
+= rtdb-cli
+
+The `rtdb` binary: launches node, worker, ingress and control processes and runs the operator verbs.

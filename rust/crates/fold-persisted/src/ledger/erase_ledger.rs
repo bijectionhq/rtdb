@@ -682,7 +682,7 @@ impl LedgerReads {
     }
 }
 
-/// Passive: how one database resolves an ancestor's erase by predicate at its own head (rtdb-multi
+/// Passive: how one database resolves an ancestor's erase by predicate at its own head (rtdb
 /// `PredicateEraseReachesDescendants`).
 #[async_trait::async_trait]
 pub trait PredicateResolver: Send + Sync {

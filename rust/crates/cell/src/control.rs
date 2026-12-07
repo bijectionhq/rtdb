@@ -1,4 +1,4 @@
-//! `rtdb-multi control`: the cell's control process (the cell's control pool, IDEAL draft 4 §7, SPEC r4 §3.3 and §5).
+//! `rtdb control`: the cell's control process (the cell's control pool, IDEAL draft 4 §7, SPEC r4 §3.3 and §5).
 //!
 //! It serves the operator API and sends acts to pool nodes selected from their published membership.
 //! The pool nodes change names and heads, and publish routes for the lifecycle acts they execute.

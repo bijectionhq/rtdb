@@ -2,7 +2,7 @@ variable "multi" {
   description = <<-EOT
     Multi-mode deployment of one cell (IDEAL draft 4): one module instance is one cell. A node and a worker service
     per pool, and one ingress service for the cell, each with its own task role. Null deploys none of them. Requires
-    `mode = "multi"` and the `rtdb-multi` image, built with the `aws` feature.
+    `mode = "multi"` and the `rtdb` image, built with the `aws` feature.
 
     - `cell`: the cell's name. Ingress serves the whole cell; its task role is `rtdb.<cell>.ingress`. The cell's
       `control` and `keeper` roles are `rtdb.<cell>.control` and `rtdb.<cell>.keeper`.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure owned Flight commits on one writer with three fsyncing Logkeepers.
 
-Requires PyArrow and psycopg 3. Run with a release rtdb-multi binary and an
+Requires PyArrow and psycopg 3. Run with a release rtdb binary and an
 output directory on the filesystem to measure. Use --shared-session to drive
 the same bearer concurrently, as the Bijection client does.
 """

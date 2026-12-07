@@ -1,11 +1,11 @@
 # Multi mode (IDEAL draft 4, the candidate for SPEC revision 4): one module instance is one cell. ECS services from
-# the one `rtdb-multi` image, each with its own task role (OD-SP14, OD-SP16, R8):
-#   <pool>-node   per pool, `rtdb-multi node`: writers; terminates client TLS on its client port (6432) with the
+# the one `rtdb` image, each with its own task role (OD-SP14, OD-SP16, R8):
+#   <pool>-node   per pool, `rtdb node`: writers; terminates client TLS on its client port (6432) with the
 #                 cell's client certificate, then serves pgwire and Flight from loopback; peer listener for its pool's
 #                 nodes and the control role; runs its pool's timers by rank; drains on SIGTERM (OD-SP12).
-#   <pool>-worker per pool, `rtdb-multi worker`: compaction jobs from nodes. Nodes, not workers, collect the domain
+#   <pool>-worker per pool, `rtdb worker`: compaction jobs from nodes. Nodes, not workers, collect the domain
 #                 (R5, OD-SP14).
-#   ingress       once per cell, `rtdb-multi ingress`: the edge (IDEAL §9), the only service behind the public NLB; a
+#   ingress       once per cell, `rtdb ingress`: the edge (IDEAL §9), the only service behind the public NLB; a
 #                 stateless layer-4 splice that reads each ClientHello's SNI, never terminates TLS and holds no
 #                 certificate.
 # There is no reconciler (IDEAL §1 "What the laws remove"). The control-plane state is object-store registers in the
@@ -54,7 +54,7 @@ locals {
   multi_cache       = "/var/lib/rtdb/cache"
   multi_flight      = try(local.multi_config.ingress.flight, false)
   # The registers (IDEAL §2.2, §7 Names, §8), passed as `--registers s3://<bucket>` in place of revision 3's
-  # `--table dynamodb:<name>`. The `rtdb-multi` binary must accept `--registers` before this deploys.
+  # `--table dynamodb:<name>`. The `rtdb` binary must accept `--registers` before this deploys.
   multi_registers    = local.multi_services ? "s3://${aws_s3_bucket.multi_registers[0].bucket}" : null
   multi_domain       = try(local.multi_config.storage.domain, null)
   multi_data_root    = try(local.multi_config.storage.prefix == null || local.multi_config.storage.prefix == "" ? "data/${local.multi_domain}" : "${trimsuffix(local.multi_config.storage.prefix, "/")}/data/${local.multi_domain}", null)
@@ -91,11 +91,11 @@ locals {
       password: !Env RTDB_ROOT_PASSWORD
   YAML
 
-  # Run as `sh -ec SCRIPT rtdb-multi ARGUMENTS...`, so `"$@"` is ARGUMENTS. It writes the trust anchor, the
+  # Run as `sh -ec SCRIPT rtdb ARGUMENTS...`, so `"$@"` is ARGUMENTS. It writes the trust anchor, the
   # configuration and the node's client TLS files to a private directory, then appends the task's address and zone for the processes that advertise a member item (RTDB_ADVERTISE=1).
   multi_launcher = <<-SH
     umask 077
-    cd "$(mktemp -d /tmp/rtdb-multi.XXXXXXXX)"
+    cd "$(mktemp -d /tmp/rtdb.XXXXXXXX)"
     printf '%s' "$RTDB_TRUST" > trust.pem
     if [ -n "$${RTDB_CONFIGURATION:-}" ]; then printf '%s' "$RTDB_CONFIGURATION" > config.yaml; fi
     if [ -n "$${RTDB_TLS_CERTIFICATE:-}" ]; then
@@ -106,9 +106,9 @@ locals {
     if [ "$${RTDB_ADVERTISE:-0}" = 1 ]; then
       address=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4" | jq -er '[.Networks[] | select(.NetworkMode == "awsvpc") | .IPv4Addresses[]] | if length == 1 then .[0] else error("Expected one task IPv4 address") end')
       zone=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4/task" | jq -er '.AvailabilityZone')
-      exec /usr/local/bin/rtdb-multi "$@" --advertise-host "$address" --zone "$zone"
+      exec /usr/local/bin/rtdb "$@" --advertise-host "$address" --zone "$zone"
     fi
-    exec /usr/local/bin/rtdb-multi "$@"
+    exec /usr/local/bin/rtdb "$@"
   SH
 
   # No node id is passed: a node's `me` is its transport's SPKI digest, taken from the certificate the issuance
@@ -219,7 +219,7 @@ resource "aws_ecs_task_definition" "multi" {
     essential  = true
     user       = "20000:20000"
     entryPoint = ["/bin/sh", "-ec"]
-    command    = concat([local.multi_launcher, "rtdb-multi"], local.multi_command[each.key])
+    command    = concat([local.multi_launcher, "rtdb"], local.multi_command[each.key])
     environment = [for name, value in merge(
       { AWS_REGION = data.aws_region.current.region, RTDB_TRUST = local.multi_trust },
       local.multi_environment[each.value.role],

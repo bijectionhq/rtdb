@@ -1,4 +1,4 @@
-//! The arguments of `rtdb-multi`'s commands, and the node they start: the `node` command's assembly, shared by the
+//! The arguments of `rtdb`'s commands, and the node they start: the `node` command's assembly, shared by the
 //! binary and by a host process that embeds a node (`embedded`).
 
 use std::collections::BTreeMap;
@@ -26,24 +26,24 @@ use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
 use crate::process::{self, NodeSettings, RunningNode};
 
 pub const HELP: &str = "RTDB cell processes\n\n\
-Usage: rtdb-multi --build-info\n\
-       rtdb-multi node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
+Usage: rtdb --build-info\n\
+       rtdb node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
                   --tls-certificate FILE --tls-private-key FILE [--client-port PORT]\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --zones ZONE,ZONE,...\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS]\n\
                   [--node-buckets N] [--witness-reuse-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
                   [--peer-cache-port PORT] [--local [--ready-file FILE] [--parent-stdin]]\n\
-       rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
+       rtdb worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
                   [--cache PATH] [--peer-cache-port PORT] [--local]\n\
-       rtdb-multi ingress --cell CELL --trust FILE --registers REGISTERS --listen ADDR [--flight-listen ADDR] [--node-client-port PORT]\n\
+       rtdb ingress --cell CELL --trust FILE --registers REGISTERS --listen ADDR [--flight-listen ADDR] [--node-client-port PORT]\n\
                   [--k N] [--max-connections N] [--max-connections-per-pool N] [--shutdown-grace SECONDS]\n\
-       rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--advertise-host HOST] [--local [--ready-file FILE] [--parent-stdin]]\n\
-       rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
-       rtdb-multi move IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
-       rtdb-multi drain IDENTITY --node ADDR\n\
-       rtdb-multi source-credential --config FILE --name NAME --credential-file FILE [--local]\n\
-       rtdb-multi due-signing-key --registers REGISTERS --config FILE --cell CELL --pool POOL --version N [--local]\n\n\
+       rtdb control IDENTITY --registers REGISTERS --listen ADDR [--advertise-host HOST] [--local [--ready-file FILE] [--parent-stdin]]\n\
+       rtdb admin IDENTITY --control ADDR --request JSON\n\
+       rtdb move IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
+       rtdb drain IDENTITY --node ADDR\n\
+       rtdb source-credential --config FILE --name NAME --credential-file FILE [--local]\n\
+       rtdb due-signing-key --registers REGISTERS --config FILE --cell CELL --pool POOL --version N [--local]\n\n\
 IDENTITY is --trust FILE and either --identity-url URL (the issuance function; needs the `aws` feature) or\n\
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
 REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (needs the `s3` feature).\n\
@@ -71,7 +71,7 @@ the IP of --peer or --listen; 0 picks a free port) unless the configuration sets
 
 const IDENTITY_FLAGS: &[&str] = &["trust", "identity-url", "certificate", "private-key"];
 
-/// A node started from `rtdb-multi node`'s arguments, and the certificate renewal it holds while it runs.
+/// A node started from `rtdb node`'s arguments, and the certificate renewal it holds while it runs.
 pub struct StartedNode {
     pub running: RunningNode,
     pub registers: Registers,

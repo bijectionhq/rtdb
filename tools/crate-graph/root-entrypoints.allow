@@ -1,6 +1,6 @@
 # One unrestricted public declaration per row.
 # Crate, source path, scoped item, and assembly or harness reason are tab-separated.
-# rtdb-node, rtdb-multi and rtdb-identity-issuer currently declare no unrestricted public items.
+# rtdb-node, rtdb-cli and rtdb-identity-issuer currently declare no unrestricted public items.
 # rtdb-e2e has only an integration-test target.
 
 # rtdb-acceptance

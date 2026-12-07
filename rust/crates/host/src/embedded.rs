@@ -1,6 +1,6 @@
 //! A node of a cell inside a host process, serving the host one database by name.
 //!
-//! The host gives the node the arguments of `rtdb-multi node` and the database's name. The node joins its cell as any
+//! The host gives the node the arguments of `rtdb node` and the database's name. The node joins its cell as any
 //! node does (`command::start_node`), so the host needs the cell's registers and its Logkeeper deployment.
 //! The node creates the database in its own pool when the name is unbound and keeps it in use while attached.
 //! Another node taking the database over ends the

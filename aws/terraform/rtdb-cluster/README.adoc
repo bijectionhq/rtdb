@@ -45,7 +45,7 @@ Every caller passes it, in either mode, because the module declares it as a conf
 
 === Processes
 
-The services run the `rtdb-multi` image, built with the `aws` feature (link:../../../rust/release/README.adoc[release packaging]); every process takes `--registers s3://<registers bucket>` in place of the old `--table`.
+The services run the `rtdb` image, built with the `aws` feature (link:../../../rust/release/README.adoc[release packaging]); every process takes `--registers s3://<registers bucket>` in place of the old `--table`.
 
 * Per pool in `multi.pools`: a node service (`<pool>-node`) and a worker service (`<pool>-worker`), each with its own task role, `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`, and CPU target tracking within the pool's `min` and `max`.
 * Per cell: an ingress service, the edge, behind a public Network Load Balancer with TCP passthrough (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU.

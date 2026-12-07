@@ -1,11 +1,15 @@
 [package]
-name = "rtdb-multi"
+name = "rtdb-cli"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "RTDB Multi node, worker, ingress and control launcher"
+description = "The rtdb binary: node, worker, ingress and control processes and the operator verbs"
+
+[[bin]]
+name = "rtdb"
+path = "src/main.rs"
 
 [features]
 s3 = ["rtdb-host/registers-s3"]

@@ -1,4 +1,4 @@
-//! A database's side of an erase by predicate (rtdb-multi `PredicateEraseReachesDescendants`): the issuer seals its
+//! A database's side of an erase by predicate (rtdb `PredicateEraseReachesDescendants`): the issuer seals its
 //! predicate under the erase's own key, and every database of its scope resolves an ancestor's predicate at its head.
 
 use std::{collections::BTreeSet, sync::Arc};

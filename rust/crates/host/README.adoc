@@ -94,7 +94,7 @@ Multi application logs build automatic checkpoints off the commit path and store
 `RTDB_CLASSIC_KEY_VAULT` and `RTDB_V1_CHECKPOINT_KEY_VAULT` are read with the rest of the startup environment into the node configuration's `key_vaults`; backend construction performs no lookup of its own.
 Token keys and checkpoint generations live in the `domainStorage` key service: a node with a `domainStorage` section opens its `BucketKeyService` at startup, and `RTDB_V1_CHECKPOINT_KEY_VAULT` refuses without one.
 Without `domainStorage`, only an in-memory database issues tokens, under a volatile key service.
-`RTDB_APPLE_SYNC` selects the durable-write policy on Apple platforms for every `rtdb` and `rtdb-multi` command: absent, empty or `full` keeps `F_FULLFSYNC`, `fsync` selects plain `fsync`, and any other value fails startup.
+`RTDB_APPLE_SYNC` selects the durable-write policy on Apple platforms for every `rtdb` command: absent, empty or `full` keeps `F_FULLFSYNC`, `fsync` selects plain `fsync`, and any other value fails startup.
 Classic Local publishes catalog roots at flush cuts and recovers from the newest published root and its retained replica log tail.
 Paired local logs hold exclusive writer locks and keep the claimed term through idle periods.
 The `database-execution` allocator metric reports reservations charged to each database's execution scope under the shared node ceiling.
