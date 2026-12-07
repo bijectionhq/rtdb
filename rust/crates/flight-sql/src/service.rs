@@ -1,5 +1,5 @@
 use rtdb_native_api::action as native_action;
-use rtdb_session::{connection::{ClientSession, SessionPlacement, StoreReadLease}, node_runtime::registry::{Leased, Lookup, Registry, lease_duration}};
+use rtdb_session::{connection::{ClientSession, SessionPlacement}, node_runtime::registry::{Leased, Lookup, Registry, lease_duration}};
 use std::{pin::Pin, sync::Arc};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
 use bytes::Bytes;
@@ -8,7 +8,7 @@ use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
-use rtdb_auth::{Clock, DatabaseAccess, GrantKind, Permit, SessionIdentity, Verb};
+use rtdb_auth::{Clock, DatabaseAccess, GrantKind, SessionIdentity, Verb};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
@@ -16,11 +16,7 @@ use uuid::Uuid;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
 use rtdb_native_api::flight::wire;
-use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, state::{ConnectionResource, FlightNode, Prepared, PreparedScope, TimedStoreSession, Transaction}};
-use rtdb_store_api::{STORE_RELEASE_HEADER, StoreRelease};
-
-pub(crate) mod store_drain;
-use store_drain::{REQUEST_STORE_DRAIN_HEADER, STORE_DRAIN_PROOF_HEADER};
+use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, state::{ConnectionResource, FlightNode, Prepared, PreparedScope, Transaction}};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
@@ -40,7 +36,7 @@ pub(crate) struct Inner {
     pub config: FlightConfig,
     binding: Binding,
     pub cancellation: CancellationToken,
-    pub sessions: Registry<String, ClientSession<FlightNode, StoreRelease, TimedStoreSession>>,
+    pub sessions: Registry<String, ClientSession<FlightNode, (), ()>>,
     pub transactions: Registry<Bytes, Transaction>,
     pub prepared: Registry<Bytes, Prepared>,
     pub exact_read_slots: Arc<Semaphore>,
@@ -53,13 +49,11 @@ pub(crate) struct Inner {
 }
 
 #[derive(Clone, Copy)]
-enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1CustodyRelease, V1Appointment, ManagedCreate, ManagedWorkload, TxStatus, Store, StoreRead, StoreWriter,
+enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1CustodyRelease, V1Appointment, ManagedCreate, ManagedWorkload, TxStatus,
     #[cfg(feature = "multi")]
     Adapter,
     #[cfg(feature = "multi")]
     AdapterWatch,
-    #[cfg(feature = "multi")]
-    StoreTimedAppend,
 }
 
 impl CallKind {
@@ -70,15 +64,6 @@ impl CallKind {
         #[cfg(feature = "multi")]
         if matches!(self, Self::AdapterWatch) { return false; }
         true
-    }
-
-    fn requires_store_release(self) -> bool {
-        match self {
-            Self::Store | Self::StoreRead | Self::StoreWriter => true,
-            #[cfg(feature = "multi")]
-            Self::StoreTimedAppend => true,
-            _ => false,
-        }
     }
 
     fn serves_assigned_follower(self) -> bool {
@@ -100,22 +85,14 @@ impl CallKind {
             Self::ManagedCreate => Verb::CreateDeployment,
             Self::ManagedWorkload => Verb::ManagedWorkload,
             Self::TxStatus => Verb::TxStatus,
-            Self::Store => Verb::StoreRoute,
-            Self::StoreRead => Verb::StoreReadRoute,
-            Self::StoreWriter => Verb::StoreControl,
             #[cfg(feature = "multi")]
             Self::Adapter | Self::AdapterWatch if _pool_adapter => Verb::PoolAdapter,
             #[cfg(feature = "multi")]
             Self::Adapter | Self::AdapterWatch => Verb::Adapter,
-            #[cfg(feature = "multi")]
-            Self::StoreTimedAppend => Verb::UnscopedRoute,
         }
     }
 
     fn v1_admission_status(self, status: Status) -> Status {
-        if matches!(self, Self::StoreRead) && status.code() == tonic::Code::Unauthenticated {
-            return status;
-        }
         rtdb_native_api::error::map_status(status)
     }
 
@@ -129,32 +106,18 @@ impl CallKind {
 }
 pub(crate) struct Call {
     service: Service,
-    pub session: Arc<ClientSession<FlightNode, StoreRelease, TimedStoreSession>>,
+    pub session: Arc<ClientSession<FlightNode, (), ()>>,
     pub minted: bool,
     pub database: String,
     pub cancellation: CancellationToken,
     admission: Arc<Admission>,
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
-    pub(crate) store_epoch: Option<u64>,
-    pub(crate) store_admission: Option<(rtdb_auth::ServingAdmission, Arc<rtdb_session::node_runtime::Database>)>,
     #[cfg(feature = "multi")]
     pub(crate) adapter_attachment: Option<Arc<rtdb_session::node_runtime::Database>>,
-    store_read: Option<Arc<StoreReadLease>>,
     _reservation: Arc<MemoryReservation>,
-    store_reply: std::sync::Mutex<Option<crate::store::StoreReplyGuard>>,
     egress: Option<Arc<crate::server::FlightEgress>>,
     routed_delivery: bool,
-    #[cfg(feature = "multi")]
-    isolated_watch: bool,
-}
-struct StoreReadBuffer {
-    bytes: Bytes,
-    _reader: Arc<StoreReadLease>,
-}
-
-impl AsRef<[u8]> for StoreReadBuffer {
-    fn as_ref(&self) -> &[u8] { &self.bytes }
 }
 
 struct Admission { service: Service, permit: Option<OwnedSemaphorePermit> }
@@ -162,7 +125,7 @@ impl Admission {
     fn new(service: Service, permit: Option<OwnedSemaphorePermit>) -> Self { service.0.status.send_modify(|status| status.active_calls += 1); Self { service, permit } }
 }
 impl Drop for Admission { fn drop(&mut self) { self.permit.take(); self.service.0.status.send_modify(|status| status.active_calls -= 1); self.service.publish(); } }
-struct AcquiredSession { service: Service, session: Arc<ClientSession<FlightNode, StoreRelease, TimedStoreSession>> }
+struct AcquiredSession { service: Service, session: Arc<ClientSession<FlightNode, (), ()>> }
 impl Drop for AcquiredSession { fn drop(&mut self) { self.service.0.sessions.release(&self.session.id); self.service.publish(); } }
 impl Drop for Call {
     fn drop(&mut self) { self.cancellation.cancel(); self._lease.take(); }
@@ -173,19 +136,6 @@ impl Call {
         if self._active_call.is_none() {
             self._active_call = self.service.0.node.hold_active_call(database).map(Arc::from);
         }
-    }
-
-    pub(crate) fn retain_store_reply(&self, guard: crate::store::StoreReplyGuard) -> Result<(), Status> {
-        let mut slot = self.store_reply.lock().map_err(|_| Status::internal("Store reply ownership is unavailable"))?;
-        if slot.is_some() {
-            return Err(Status::internal("An action owns one Store reply"));
-        }
-        *slot = Some(guard);
-        Ok(())
-    }
-
-    pub(crate) fn take_store_reply(&mut self) -> Result<Option<crate::store::StoreReplyGuard>, Status> {
-        Ok(self.store_reply.get_mut().map_err(|_| Status::internal("Store reply ownership is unavailable"))?.take())
     }
 
     pub(crate) fn handoff(&self, grant: DeliveryGrant, relay: Option<DeliveryCutoff>) -> Result<(), Status> {
@@ -210,32 +160,6 @@ impl Call {
         Ok((headers, cutoff))
     }
 
-    #[cfg(feature = "multi")]
-    pub(crate) fn require_retained_store_transport(&self) -> Result<(), Status> {
-        if self.isolated_watch && self.session.store_drain_enrolled && self.egress.is_some() {
-            return Ok(());
-        }
-        Err(Status::failed_precondition("A retained Store read requires its enrolled, isolated gateway transport"))
-    }
-
-    pub(crate) fn fence_store_reply(
-        &self, headers: &mut tonic::metadata::MetadataMap, deadline: DeliveryCutoff,
-    ) -> Result<(), Status> {
-        let egress = self.egress.as_ref().ok_or_else(|| Status::unavailable("The retained Store watch has no socket fence"))?;
-        egress.restrict(deadline).map_err(|_| Status::unavailable("The retained Store watch expired before delivery"))?;
-        if self.routed_delivery {
-            let wire = deadline.wire_nanos().ok_or_else(|| Status::unavailable("The Store watch deadline cannot be routed"))?;
-            headers.insert(crate::GATEWAY_ANSWER_DEADLINE_HEADER, wire.to_string().parse().map_err(arrow)?);
-        }
-        Ok(())
-    }
-
-    pub(crate) fn handoff_store_reply(&self, guard: crate::store::StoreReplyGuard) -> Result<(), Status> {
-        let egress = self.egress.as_ref().ok_or_else(|| Status::unavailable("The retained Store watch has no socket fence"))?;
-        egress.retain_store_reply(guard, self.store_read.clone())
-            .map_err(|_| Status::unavailable("The retained Store watch expired before delivery"))
-    }
-
     pub fn response<T>(&self, value: T) -> Result<Response<T>, Status> {
         let mut response = Response::new(value);
         if self.session.closed() {
@@ -254,31 +178,13 @@ impl Call {
     pub(crate) fn retain_request_bytes(&self, bytes: impl Into<Bytes>) -> Bytes {
         wire::retain(bytes, self.request_reservation())
     }
-    pub(crate) fn retain_store_read_body(&self, bytes: Bytes) -> Bytes {
-        match &self.store_read {
-            Some(reader) => Bytes::from_owner(StoreReadBuffer { bytes, _reader: reader.clone() }),
-            None => bytes,
-        }
-    }
-
-    pub(crate) fn store_watch_public_key(&self) -> Result<[u8; 32], Status> {
-        let session = Uuid::parse_str(&self.session.id).map_err(arrow)?;
-        self.service.0.auth.keys.store_watch_public_key(session).map_err(status)
-    }
-
-    pub(crate) fn sign_store_watch_drained(&self) -> Result<Vec<u8>, Status> {
-        let session = Uuid::parse_str(&self.session.id).map_err(arrow)?;
-        self.service.0.auth.keys.sign_store_watch_drained(session).map_err(status)
-    }
 
     pub async fn close_session(&self) {
         self.service.fence_session(&self.session);
         // Keep the closed session's identity through the normal idle bound.
-        // A retry can confirm its drain without reopening admission.
         if self.minted {
             let _ = self.service.0.sessions.take(&self.session.id);
         }
-        self.session.wait_store_reads().await;
     }
     pub fn error(&self, mut error: Status) -> Status {
         if let Ok(response) = self.response(()) { for key in ["set-cookie", "authorization"] { if let Some(value) = response.metadata().get(key) { error.metadata_mut().insert(key, value.clone()); } } }
@@ -384,11 +290,11 @@ impl Service {
         pub(crate) fn ticket_binding<'a>(&self, call: &'a Call) -> crate::ticket::Binding<'a> {
         crate::ticket::Binding { mac: self.0.auth.keys.ticket_mac(), session: &call.session.id, owner: call.session.caller.owner }
     }
-    fn fence_session(&self, session: &ClientSession<FlightNode, StoreRelease, TimedStoreSession>) {
+    fn fence_session(&self, session: &ClientSession<FlightNode, (), ()>) {
         session.close();
         self.0.exact_reads.close_where(|read| read.session == session.id);
     }
-    fn retire_session(&self, session: &ClientSession<FlightNode, StoreRelease, TimedStoreSession>) {
+    fn retire_session(&self, session: &ClientSession<FlightNode, (), ()>) {
         self.fence_session(session);
         self.0.sessions.retire(&session.id);
     }
@@ -416,8 +322,7 @@ impl Service {
     }
     async fn call_with_kind<T>(&self, request: &Request<T>, body_bytes: usize, kind: CallKind) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
-        let store_read = matches!(kind, CallKind::StoreRead);
-        if self.follower_only() && (!(kind.serves_assigned_follower() || store_read)
+        if self.follower_only() && (!kind.serves_assigned_follower()
             || request.metadata().contains_key(FORWARDED_PEER_HEADER)
             || request.metadata().contains_key(crate::GATEWAY_ANSWER_DEADLINE_HEADER))
         {
@@ -429,26 +334,6 @@ impl Service {
             return Err(Status::permission_denied("The peer relay serves adapter exchanges"));
         }
         let is_handshake = matches!(kind, CallKind::Handshake);
-        #[cfg(feature = "multi")]
-        let timed_store = crate::store::timed_append::requested_database_id(request.metadata())?;
-        #[cfg(not(feature = "multi"))]
-        let timed_store: Option<[u8; 16]> = None;
-        if timed_store.is_some() && (!is_handshake || self.follower_only()
-            || request.metadata().contains_key(FORWARDED_PEER_HEADER)
-            || request.metadata().contains_key(crate::GATEWAY_ANSWER_DEADLINE_HEADER))
-        {
-            return Err(Status::invalid_argument("Timed Store enrollment requires a direct writer handshake"));
-        }
-        let store_access_probe = crate::store::access::probe(request.metadata(), is_handshake)?;
-        if timed_store.is_some() && store_access_probe.is_some() {
-            return Err(Status::invalid_argument("A timed Store handshake cannot probe access"));
-        }
-        let store_action = kind.requires_store_release();
-        let offers_store_release = request.metadata().contains_key(STORE_RELEASE_HEADER);
-        let store_handshake = is_handshake && offers_store_release;
-        if store_action && offers_store_release {
-            return Err(Status::invalid_argument("A store release belongs on the Flight handshake"));
-        }
         let sessions = &self.0.sessions;
         let permit = kind.uses_unary_permit().then(|| {
             Arc::clone(&self.0.permits).try_acquire_owned().map_err(|_| Status::resource_exhausted("Flight concurrent-call limit reached"))
@@ -509,15 +394,8 @@ impl Service {
         if pool_adapter && (cookie.is_some() || (credentials.raw().is_none() && capability_chain.is_none()) || forwarded_peer.is_some()) {
             return Err(auth::unauthenticated("Pool adapter requests require their own credentials"));
         }
-        #[cfg(feature = "multi")]
-        if matches!(kind, CallKind::StoreTimedAppend) && bearer.is_none() {
-            return Err(auth::unauthenticated("Timed Store requires its authenticated writer bearer"));
-        }
-        if store_access_probe.is_some() && (bearer.or(cookie).is_some() || self.follower_only() || store_handshake) {
-            return Err(Status::invalid_argument("A Store access probe requires new credentials on a placed writer route"));
-        }
         if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !auth::equal(cookie.as_bytes(), bearer.as_bytes()) { return Err(auth::unauthenticated("the session cookie and bearer token name different sessions")); } }
-        let (session, minted, lease, store_close) = if let Some(id) = bearer.or(cookie) {
+        let (session, minted, lease) = if let Some(id) = bearer.or(cookie) {
             if forwarded_peer.is_some() {
                 return Err(auth::unauthenticated("Forwarded peer proof is for a new session"));
             }
@@ -539,13 +417,7 @@ impl Service {
             if session.closed() && !matches!(kind, CallKind::SessionClose) {
                 return Err(session_error(bearer.is_some(), "session closed"));
             }
-            if store_handshake {
-                return Err(Status::failed_precondition("A store release handshake opens a new Flight session"));
-            }
-            if timed_store.is_some() {
-                return Err(Status::failed_precondition("A timed Store handshake opens a new Flight session"));
-            }
-            if session.fresh_replica && !store_read && !matches!(kind, CallKind::Action | CallKind::SessionClose | CallKind::V1Capabilities | CallKind::V1Action | CallKind::V1Appointment | CallKind::TxStatus) {
+            if session.fresh_replica && !matches!(kind, CallKind::Action | CallKind::SessionClose | CallKind::V1Capabilities | CallKind::V1Action | CallKind::V1Appointment | CallKind::TxStatus) {
                 return Err(Status::permission_denied("The fresh Flight session only admits its read route"));
             }
             if session.exact_read_only() && !matches!(kind, CallKind::SessionClose | CallKind::V1Capabilities | CallKind::V1Query) {
@@ -554,22 +426,13 @@ impl Service {
             if let Some(raw) = credentials.raw() {
                 if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.keys.credential_mac(raw))) { return Err(auth::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
             }
-            // An enrolled Store bearer retains only the right to close its
-            // own exact session after the original credential loses access.
-            let store_close = matches!(kind, CallKind::SessionClose) && bearer.is_some() && session.store_release.is_some();
-            if store_close && let Some(grant) = session.caller.principal.workload_grant() {
-                grant.check_client_certificate(transport.and_then(|transport| transport.client_certificate)).map_err(status)?;
+            let verified = self.0.cancellation.run_until_cancelled(session.caller.principal.revalidate(self.0.node.now())).await.ok_or_else(cancelled)?;
+            if let Err(error) = verified {
+                self.retire_session(&session);
+                return Err(auth::auth_error(error));
             }
-            if !store_close {
-                let verified = self.0.cancellation.run_until_cancelled(session.caller.principal.revalidate(self.0.node.now())).await.ok_or_else(cancelled)?;
-                if let Err(error) = verified {
-                    self.retire_session(&session);
-                    return Err(auth::auth_error(error));
-                }
-                admit_principal(&session.caller.principal, session.fresh_replica)?;
-            }
-            if store_action { StoreRelease::require(session.store_release)?; }
-            (session, false, Some(lease), store_close)
+            admit_principal(&session.caller.principal, session.fresh_replica)?;
+            (session, false, Some(lease))
         } else {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
@@ -582,9 +445,6 @@ impl Service {
                     if !matches!(kind, CallKind::V1Query | CallKind::V1Capabilities) {
                         return Err(Status::permission_denied("An exact-read failover proof admits only exact v1 queries and capabilities"));
                     }
-                    if store_handshake || store_action || timed_store.is_some() || store_access_probe.is_some() {
-                        return Err(Status::permission_denied("The exact-read route does not serve the store contract"));
-                    }
                     let name = placed_name()?;
                     let resolver = self.0.config.exact_replicas.as_ref().ok_or_else(crate::state::placement_changed)?;
                     if resolver.resolve(name, installation, instance).is_none() {
@@ -594,9 +454,6 @@ impl Service {
                 } else if let Some((peer, installation, instance)) = verifier.verify_exact_replica(proof).map_err(auth::auth_error)? {
                     if !is_handshake {
                         return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
-                    }
-                    if store_handshake || store_action || timed_store.is_some() || store_access_probe.is_some() {
-                        return Err(Status::permission_denied("The exact-read route does not serve the store contract"));
                     }
                     let name = placed_name()?;
                     let resolver = self.0.config.exact_replicas.as_ref().ok_or_else(crate::state::placement_changed)?;
@@ -610,16 +467,10 @@ impl Service {
                         if !matches!(kind, CallKind::V1Query | CallKind::V1Capabilities) {
                             return Err(Status::permission_denied("An exact-read failover proof admits only exact v1 queries and capabilities"));
                         }
-                        if store_handshake || store_action || timed_store.is_some() || store_access_probe.is_some() {
-                            return Err(Status::permission_denied("The exact-read route does not serve the store contract"));
-                        }
                         (Some(peer.to_string()), Some(attachment), false, true, None, Some(principal))
                     } else if let Some(peer) = verifier.verify_exact_writer(proof, &attachment).map_err(auth::auth_error)? {
                         if !is_handshake {
                             return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
-                        }
-                        if store_handshake || store_action || timed_store.is_some() || store_access_probe.is_some() {
-                            return Err(Status::permission_denied("The exact-read route does not serve the store contract"));
                         }
                         (Some(peer.to_string()), Some(attachment), false, true, None, None)
                     } else {
@@ -656,17 +507,6 @@ impl Service {
             } else {
                 None
             };
-            if let Some(expected) = store_access_probe {
-                if fresh_replica {
-                    return Err(rtdb_native_api::error::unsupported("store.access-probe"));
-                }
-                let attachment = match verified_attachment {
-                    Some(attachment) => attachment,
-                    None => catalog.database(placed_name()?).map_err(status)?,
-                };
-                return Err(crate::store::access::store_denial(&caller, &attachment, expected));
-            }
-            if store_action { StoreRelease::require(None)?; }
             if self.follower_only() && (!caller.verified_credential || caller.principal.label_scope().is_some()) {
                 return Err(auth::unauthenticated("The assigned follower requires verified unscoped credentials"));
             }
@@ -695,52 +535,25 @@ impl Service {
                 let attachment = match verified_attachment { Some(attachment) => attachment, None => catalog.database(name).map_err(status)? };
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment, exact_writer))
             };
-            #[cfg(feature = "multi")]
-            let (placement, timed_store_session) = match timed_store {
-                Some(database_id) => {
-                    let (database, session) = self.admit_timed_store_handshake(&caller, placed_name()?, database_id).await?;
-                    (Some(SessionPlacement::catalog(database.name().into(), &database, false)), Some(session))
-                }
-                None => (placement, None),
-            };
-            #[cfg(not(feature = "multi"))]
-            let timed_store_session = None;
-            let store_release = if store_handshake {
-                if caller.principal.permits(Verb::StoreContract, requested_database).is_err()
-                    || (self.follower_only() || fresh_replica) && placement.is_none()
-                {
-                    return Err(Status::permission_denied("This credential or route does not serve the store contract"));
-                }
-                Some(StoreRelease::negotiate(request.metadata(), caller.verified_credential)?)
-            } else { None };
-            if timed_store.is_some() { StoreRelease::require(store_release)?; }
-            let store_drain_enrolled = store_release.is_some() && caller.verified_credential && forwarded_peer.is_some()
-                && {
-                    let values = request.metadata().get_all(REQUEST_STORE_DRAIN_HEADER);
-                    let mut values = values.iter();
-                    values.next().is_some_and(|value| value == "1") && values.next().is_none()
-                };
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
-            let session = Arc::new(ClientSession::<FlightNode, _, _>::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
-                placement, fresh_replica, store_release, timed_store_session, store_drain_enrolled,
+            let session = Arc::new(ClientSession::<FlightNode, (), ()>::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
+                placement, fresh_replica, None, None, false,
                 exact_resume_principal,
                 memory.reserve(capacity).map_err(|error| {
                     if kind.uses_unary_permit() { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
                 })?));
             if pool_adapter {
-                (session, false, None, false)
+                (session, false, None)
             } else {
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.config.session_idle_timeout,
                 self.0.config.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
             let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
-            (session, true, Some(lease), false)
+            (session, true, Some(lease))
             }
         };
         let requested_database = requested_database
             .or_else(|| session.caller.principal.workload_grant().filter(|grant| !matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct | GrantKind::Footprint)).map(|grant| grant.database()));
-        let (database, attachment) = if store_close {
-            (session.store_drain_database(requested_database)?, None)
-        } else if session.caller.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Direct | GrantKind::Footprint)) {
+        let (database, attachment) = if session.caller.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Direct | GrantKind::Footprint)) {
             (requested_database.unwrap_or_default().into(), None)
         } else if session.caller.principal.workload_grant().is_some_and(|grant| grant.kind() == GrantKind::Feed) {
             (String::new(), None)
@@ -762,24 +575,15 @@ impl Service {
             attachment.serving().authorize_provisioned(session.caller.principal.user_id()).map_err(status)?;
         }
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
-        let store_read = store_read.then(|| session.enter_store_read()).transpose()?;
         let delivery_route = request.metadata().get(crate::GATEWAY_ANSWER_DEADLINE_HEADER);
         let isolated_watch = delivery_route.is_some_and(|header| header == crate::ISOLATED_WATCH_FORWARD);
-        let store_epoch = if store_action && session.caller.principal.workload_grant().is_some_and(|grant| grant.kind() == GrantKind::Provisioning) {
-            wire::writer_epoch_header(request.metadata())?
-        } else {
-            None
-        };
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
-            store_epoch, store_admission: None,
-            admission, _lease: lease, _active_call: active_call, store_read, _reservation: reservation,
+            admission, _lease: lease, _active_call: active_call, _reservation: reservation,
             #[cfg(feature = "multi")]
             adapter_attachment: if kind.is_adapter() { attachment } else { None },
-            store_reply: std::sync::Mutex::new(None),
             egress: transport.map(|transport| transport.egress.clone()),
             routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),
-            #[cfg(feature = "multi")]
-            isolated_watch };
+        };
         self.publish(); Ok(call)
     }
     pub(crate) fn action_body_response(
@@ -789,11 +593,7 @@ impl Service {
         let charge = call
             .reserve(result.len())
             .map_err(|status| call.error(rtdb_native_api::error::map_status(status)))?;
-        let body = call.retain_store_read_body(rtdb_native_api::flight::wire::retain(result, charge));
-        let mut call = call;
-        if let Some(guard) = call.take_store_reply()? {
-            return self.store_reply_stream(call, guard, body);
-        }
+        let body = rtdb_native_api::flight::wire::retain(result, charge);
         result_stream(call, vec![Ok(flight::Result { body })]).map_err(rtdb_native_api::error::map_status)
     }
 
@@ -879,78 +679,10 @@ impl FlightService for Service {
         #[cfg(not(feature = "multi"))]
         let admission_error = |status: Status| status;
         let call = self.call_with_kind(&request, 0, CallKind::Handshake).await.map_err(admission_error)?;
-        let release = if call.minted { call.session.store_release } else { None };
-        let drain_proof = if call.minted && call.session.store_drain_enrolled {
-            let session = Uuid::parse_str(&call.session.id).map_err(|error| admission_error(arrow(error)))?;
-            let mut proof: tonic::metadata::MetadataValue<_> =
-                self.0.auth.keys.issue_store_drain(session, &call.database).parse().map_err(|error| admission_error(arrow(error)))?;
-            proof.set_sensitive(true);
-            Some(proof)
-        } else { None };
-        let retained_basis_append = call.minted && call.session.caller.verified_credential
-            && matches!(call.session.caller.principal.permits(Verb::Sql(DatabaseAccess::Read), Some(&call.database)), Ok(Permit::Unscoped))
-            && !call.session.fresh_replica && !self.follower_only();
-        let fenced_append = call.minted && call.session.caller.verified_credential
-            && call.session.caller.principal.permits(Verb::FencedStore, Some(&call.database)).is_ok()
-            && !call.session.fresh_replica && !self.follower_only();
-        let fenced_purge = retained_basis_append && self.supports_store_purge_floor(&call).await;
-        let owned_store = retained_basis_append && self.admits_owned_store_handshake(&call).await;
-        let address_closes = owned_store && crate::store::ADDRESS_CLOSE_PROVIDER_READY;
-        #[cfg(feature = "multi")]
-        let timed_append = call.session.timed_store.as_ref().map(|session| session.database_id);
-        #[cfg(feature = "multi")]
-        let version_hold = call.minted && self.supports_store_version_holds(&call).await;
         let exact_resume_principal = if call.minted && call.session.exact_read_only() {
             call.session.exact_resume_principal.clone()
         } else { None };
         let mut reply = result_stream(call, Vec::new()).map_err(admission_error)?;
-        #[cfg(feature = "multi")]
-        if let Some(database_id) = timed_append {
-            reply.metadata_mut().insert(rtdb_store_api::action::TIMED_APPEND_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
-            reply.metadata_mut().insert_bin(
-                crate::store::timed_append::DATABASE_ID_HEADER,
-                tonic::metadata::MetadataValue::from_bytes(&database_id),
-            );
-        }
-        if retained_basis_append {
-            reply.metadata_mut().insert("x-rtdb-store-retained-basis", tonic::metadata::MetadataValue::from_static("1"));
-        }
-        if fenced_append {
-            reply.metadata_mut().insert("x-rtdb-claim-alternative", tonic::metadata::MetadataValue::from_static("1"));
-            reply.metadata_mut().insert("x-rtdb-store-bound-group", tonic::metadata::MetadataValue::from_static("1"));
-            reply.metadata_mut().insert(rtdb_store_api::action::CLOSE_RECEIPT_HEADER, tonic::metadata::MetadataValue::from_static("1"));
-        }
-        if address_closes {
-            use rtdb_store_api::action::{ADDRESS_CLOSE_CAPABILITY, FACT_CLOSE_CAPABILITY, GROUPED_CLOSE_CAPABILITY};
-            use crate::store::FACT_CLOSE_PROVIDER_READY;
-            let metadata = reply.metadata_mut();
-            metadata.insert(ADDRESS_CLOSE_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
-            metadata.insert(GROUPED_CLOSE_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
-            if FACT_CLOSE_PROVIDER_READY {
-                metadata.insert(FACT_CLOSE_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
-            }
-        }
-        if owned_store {
-            reply.metadata_mut().insert(rtdb_store_api::action::READMISSION_EPOCH_SEEDS_CAPABILITY,
-                tonic::metadata::MetadataValue::from_static("1"));
-        }
-        if fenced_purge {
-            reply.metadata_mut().insert(rtdb_store_api::action::PURGE_WRITER_HEADER, tonic::metadata::MetadataValue::from_static("2"));
-        }
-        #[cfg(feature = "multi")]
-        if version_hold {
-            reply.metadata_mut().insert(rtdb_store_api::action::HOLD_VERSION_HEADER, tonic::metadata::MetadataValue::from_static("5"));
-            reply.metadata_mut().insert(rtdb_store_api::action::READ_HOLD_HEADER, tonic::metadata::MetadataValue::from_static("1"));
-            reply.metadata_mut().insert(rtdb_store_api::action::READ_WINDOW_HEADER, tonic::metadata::MetadataValue::from_static("1"));
-            reply.metadata_mut().insert(rtdb_store_api::action::RANK_HOLD_HEADER, tonic::metadata::MetadataValue::from_static("1"));
-        }
-        if let Some(release) = release {
-            reply.metadata_mut().insert(STORE_RELEASE_HEADER, release.metadata());
-            reply.metadata_mut().insert(rtdb_store_api::action::WRITER_FENCE_HEADER, tonic::metadata::MetadataValue::from_static("2"));
-        }
-        if let Some(proof) = drain_proof {
-            reply.metadata_mut().insert(STORE_DRAIN_PROOF_HEADER, proof);
-        }
         if let Some(principal) = exact_resume_principal {
             let mut value: tonic::metadata::MetadataValue<_> = principal.parse().map_err(arrow)?;
             value.set_sensitive(true);
@@ -961,31 +693,10 @@ impl FlightService for Service {
     async fn list_flights(&self, request: Request<flight::Criteria>) -> Result<Response<Self::ListFlightsStream>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
     async fn poll_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::PollInfo>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
     async fn do_exchange(&self, request: Request<Streaming<flight::FlightData>>) -> Result<Response<Self::DoExchangeStream>, Status> {
-        use rtdb_store_api::action::{STORE_EXCHANGE_HEADER, TIMED_APPEND_VERSION};
-        if request.metadata().contains_key(STORE_EXCHANGE_HEADER) {
-            let versions = request.metadata().get_all(STORE_EXCHANGE_HEADER);
-            let mut versions = versions.iter();
-            if !versions.next().is_some_and(|version| version == TIMED_APPEND_VERSION)
-                || versions.next().is_some()
-                || request.metadata().contains_key(FORWARDED_PEER_HEADER)
-                || request.metadata().contains_key(crate::GATEWAY_ANSWER_DEADLINE_HEADER)
-            {
-                return Err(unsupported());
-            }
-            #[cfg(feature = "multi")]
-            {
-                let kind = CallKind::StoreTimedAppend;
-                let call = self.call_with_kind(&request, 0, kind).await.map_err(|status| kind.v1_admission_status(status))?;
-                return self.timed_store_exchange(call, request.into_inner()).await;
-            }
-            #[cfg(not(feature = "multi"))]
-            return Err(unsupported());
-        }
         #[cfg(feature = "multi")]
         if let Some(adapter) = &self.0.config.adapter
             && adapter.enabled()
             && matches!(&self.0.binding, Binding::Ordinary)
-            && !self.0.config.store_only
         {
             let kind = {
                 use rtdb_native_api::flight::exchange::WATCH_SESSION_HEADER;
@@ -1016,18 +727,8 @@ impl FlightService for Service {
         #[cfg(feature = "multi")]
         let actions = actions.into_iter().chain(rtdb_native_api::deployment::ACTIONS.into_iter().filter(|_| self.has_admin_route(&call)))
             .collect::<Vec<_>>();
-        let store_enabled = !call.session.fresh_replica
-            && call.session.caller.principal.label_scope().is_none();
-        let purge_enabled = store_enabled && self.supports_store_purge_floor(&call).await;
-        #[cfg(feature = "multi")]
-        let hold_enabled = store_enabled && self.supports_store_version_holds(&call).await;
-        #[cfg(not(feature = "multi"))]
-        let hold_enabled = false;
         result_stream(call, actions.into_iter().chain(native_action::ACTIONS.into_iter()
             .filter(|name| !matches!(*name, native_action::MANAGED_WORKLOAD | native_action::OPEN_EXACT_READ | native_action::CLOSE_EXACT_READ)))
-            .chain(rtdb_store_api::action::actions(cfg!(feature = "multi")).filter(|name| store_enabled
-                && (*name != rtdb_store_api::action::PURGE_FLOOR || purge_enabled)
-                && (*name != rtdb_store_api::action::HOLD_VERSION || hold_enabled)))
             .map(|name| Ok(flight::ActionType { r#type: name.into(), description: name.into() })).collect())
     }
     async fn get_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::FlightInfo>, Status> {
@@ -1061,9 +762,6 @@ impl FlightService for Service {
     async fn do_get(&self, request: Request<flight::Ticket>) -> Result<Response<Self::DoGetStream>, Status> {
         let ticket = &request.get_ref().ticket;
         if let Some(command) = native_action::decode_ticket(ticket) {
-            if self.0.config.store_only {
-                return Err(Status::unimplemented("This listener serves rtdb.store.v1, not rtdb.v1 queries"));
-            }
             let kind = match &command {
                 native_action::Ticket::Query(_) => CallKind::V1Query,
                 native_action::Ticket::Changes(_) => CallKind::V1Changes,
@@ -1085,15 +783,10 @@ impl FlightService for Service {
     }
     async fn do_action(&self, request: Request<flight::Action>) -> Result<Response<Self::DoActionStream>, Status> {
         let name = request.get_ref().r#type.as_str();
-        let drain_proof = self.store_drain_proof(&request)?;
         if native_action::requests_funded_offer(name) {
             return Err(rtdb_native_api::error::funding_kernel_unavailable());
         }
-        let store = rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name);
-        if native_action::is_action(name) || store {
-            if self.0.config.store_only && name != native_action::TRANSACT && !store_only_admits(name) {
-                return Err(Status::unimplemented(format!("This listener serves rtdb.store.v1, not {name}")));
-            }
+        if native_action::is_action(name) {
             let kind = match name {
                 native_action::CAPABILITIES => CallKind::V1Capabilities,
                 native_action::OPEN_EXACT_READ | native_action::CLOSE_EXACT_READ => CallKind::V1ExactRead,
@@ -1102,32 +795,15 @@ impl FlightService for Service {
                 native_action::TX_STATUS => CallKind::TxStatus,
                 native_action::CUSTODY_RELEASE => CallKind::V1CustodyRelease,
                 native_action::TRANSACT => CallKind::V1Appointment,
-                name if rtdb_store_api::action::is_reader_action(name) => CallKind::StoreRead,
-                name if rtdb_store_api::action::is_writer_action(name) => CallKind::StoreWriter,
-                _ if store => CallKind::Store,
                 _ => CallKind::V1Action,
             };
             let call = self.call_with_kind(&request, request.get_ref().encoded_len(), kind)
                 .await.map_err(|status| kind.v1_admission_status(status))?;
             let action = request.into_inner();
-            if store {
-                return rtdb_budget::future::boxed(|| self.serve_store_action(call, action)).await;
-            }
             return rtdb_budget::future::boxed(|| self.v1_action(call, action)).await;
         }
         let kind = CallKind::action(name);
-        let admitted = rtdb_budget::future::boxed(|| self.call_with_kind(&request, request.get_ref().encoded_len(), kind)).await;
-        let call = match admitted {
-            Ok(call) => call,
-            Err(error) => {
-                if let Some(proof) = drain_proof
-                    && let Some(reply) = self.confirm_forgotten_store_drain(&proof)?
-                {
-                    return Ok(reply);
-                }
-                return Err(error);
-            }
-        };
+        let call = rtdb_budget::future::boxed(|| self.call_with_kind(&request, request.get_ref().encoded_len(), kind)).await?;
         rtdb_budget::future::boxed(|| self.action(call, request.into_inner())).await
     }
 }
@@ -1158,12 +834,11 @@ pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Any, CallKind, DeliveryCutoff, MemoryBudget, TicketStatementQuery, query_ticket, routed_answer_deadline, session_error, wire};
+    use super::{Any, CallKind, DeliveryCutoff, MemoryBudget, TicketStatementQuery, Verb, query_ticket, routed_answer_deadline, wire};
     use arrow_flight::sql::ProstMessageExt;
     use bytes::Bytes;
     use prost::Message;
     use std::sync::Arc;
-    use tonic::{Code, Status};
 
     #[test]
     fn query_ticket_writes_the_protobuf_envelope_under_its_final_size_budget() {
@@ -1183,17 +858,6 @@ mod tests {
     }
 
     #[test]
-    fn store_readers_distinguish_bearer_loss_from_refused_admission() {
-        let map = |status| CallKind::StoreRead.v1_admission_status(status).code();
-        for message in ["unknown session", "session expired"] {
-            assert_eq!(map(session_error(true, message)), Code::Unauthenticated);
-        }
-        assert_eq!(map(Status::permission_denied("refused")), Code::PermissionDenied);
-        assert_eq!(CallKind::Store.v1_admission_status(session_error(true, "unknown session")).code(),
-            Code::PermissionDenied);
-    }
-
-    #[test]
     fn follower_admission_has_a_positive_query_allowlist() {
         for kind in [CallKind::Handshake, CallKind::V1Query, CallKind::V1Capabilities, CallKind::V1ExactRead] {
             assert!(kind.serves_assigned_follower());
@@ -1206,7 +870,6 @@ mod tests {
     #[test]
     fn native_routes_have_distinct_admission_verbs() {
         assert_eq!(CallKind::V1Changes.verb(false), Verb::Changes);
-        assert_eq!(CallKind::StoreWriter.verb(false), Verb::StoreControl);
         assert_eq!(CallKind::V1CustodyRelease.verb(false), Verb::OriginalCustody);
         #[cfg(feature = "multi")]
         {
@@ -1237,35 +900,5 @@ mod tests {
         let selected = routed_answer_deadline(Some(short), true, &rtdb_testkit::TestHostClock).unwrap();
         assert!(short.covers(selected) && selected.covers(short));
         assert!(routed_answer_deadline(Some(long), false, &rtdb_testkit::TestHostClock).unwrap().covers(long));
-    }
-}
-
-/// The v1 actions a store-only listener serves: the ordered-bytes store and
-/// deployment administration.
-fn store_only_admits(name: &str) -> bool {
-    rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) || native_action::is_admin_action(name)
-}
-
-#[cfg(test)]
-mod store_only_tests {
-    use super::*;
-    use rtdb_native_api::action::{CAPABILITIES, CUSTODY_RELEASE, MANAGED_CREATE, MANAGED_WORKLOAD, TX_STATUS};
-
-    #[test]
-    fn release_checked_readers_admit_only_the_store_read_actions() {
-        let actions = rtdb_store_api::action::actions(cfg!(feature = "multi"))
-            .filter(|name| rtdb_store_api::action::is_reader_action(name))
-            .collect::<Vec<_>>();
-        assert_eq!(actions, [rtdb_store_api::action::READ, rtdb_store_api::action::WATCH, rtdb_store_api::action::CHANGED_KEYS, rtdb_store_api::action::RANK, rtdb_store_api::action::READ_WRITER_HANDOFF]);
-    }
-
-    #[test]
-    fn a_store_only_listener_admits_the_store_and_administration_alone() {
-        for action in [rtdb_store_api::action::READ, rtdb_store_api::action::APPEND, rtdb_store_api::action::WATCH, rtdb_store_api::action::STORAGE_SIZES, MANAGED_CREATE, rtdb_native_api::deployment::DELETE, rtdb_native_api::deployment::RECLAIM_KEYS] {
-            assert!(store_only_admits(action), "{action}");
-        }
-        for action in [CAPABILITIES, TX_STATUS, MANAGED_WORKLOAD, "rtdb.v1.Transact", CUSTODY_RELEASE] {
-            assert!(!store_only_admits(action), "{action}");
-        }
     }
 }

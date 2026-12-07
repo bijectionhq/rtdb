@@ -166,14 +166,6 @@
     },
     {
       "paths": [
-        "rust/crates/flight-sql/src/v1/store.rs"
-      ],
-      "require": {
-        "Flight Store reads use the concrete port to hold and revalidate the selected Store basis": "(?s)let \\(pages, hold\\) = surface\\.read_store_batch_in_turn\\(reads, at, now, retained, cancellation\\)\\.await\\.map_err\\(error::anomaly\\)\\?;.*?let surface = guard\\.database\\.serving\\(\\)\\.store\\(\\);.*?surface\\.check_local_store_basis\\(basis, ranges, cancellation, turn\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/adapter.rs"
       ],
       "require": {

@@ -1,4 +1,0 @@
-= rtdb-store-api
-
-Validates and translates ordered Store protocol requests.
-Its band is `serve`.

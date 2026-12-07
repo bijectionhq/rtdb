@@ -5406,7 +5406,6 @@ dependencies = [
  "async-stream",
  "async-trait",
  "base64 0.22.1",
- "bijection-store",
  "bytes",
  "futures",
  "hmac 0.12.1",
@@ -5433,7 +5432,6 @@ dependencies = [
  "rtdb-session",
  "rtdb-simulation",
  "rtdb-store",
- "rtdb-store-api",
  "rtdb-testkit",
  "rtdb-trust",
  "rtdb-tx",
@@ -6684,24 +6682,6 @@ dependencies = [
  "thiserror",
  "tokio",
  "uuid",
-]
-
-[[package]]
-name = "rtdb-store-api"
-version = "0.1.0"
-dependencies = [
- "bijection-store",
- "bytes",
- "prost",
- "prost-build",
- "protoc-bin-vendored",
- "rtdb-budget",
- "rtdb-cell",
- "rtdb-native-api",
- "rtdb-store",
- "rtdb-tx",
- "rtdb-value",
- "tonic",
 ]
 
 [[package]]

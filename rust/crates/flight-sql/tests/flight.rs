@@ -33,10 +33,10 @@ impl Client {
     }
 
     async fn connect_with_peer(server: &ServerHandle, basic: Option<&str>, database: Option<&str>, proof: Option<&str>) -> Self {
-        Self::handshake(server, basic, database, proof, false).await
+        Self::handshake(server, basic, database, proof).await
     }
 
-    async fn handshake(server: &ServerHandle, basic: Option<&str>, database: Option<&str>, proof: Option<&str>, store: bool) -> Self {
+    async fn handshake(server: &ServerHandle, basic: Option<&str>, database: Option<&str>, proof: Option<&str>) -> Self {
         let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
         let client = FlightServiceClient::new(channel); let mut this = Self { client, headers: MetadataMap::new() };
         if let Some(basic) = basic { use base64::Engine; this.headers.insert("authorization", format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(basic)).parse().unwrap()); }
@@ -44,9 +44,6 @@ impl Client {
         let mut request = this.request(futures::stream::iter(vec![arrow_flight::HandshakeRequest::default()]));
         if let Some(proof) = proof {
             request.metadata_mut().insert(rtdb_flight_sql::FORWARDED_PEER_HEADER, proof.parse().unwrap());
-        }
-        if store {
-            request.metadata_mut().insert("x-rtdb-store-release", ::store::CONTRACT_VERSION.parse().unwrap());
         }
         let response = this.client.handshake(request).await.unwrap();
         if let Some(cookie) = response.metadata().get("set-cookie") { this.headers.insert("cookie", cookie.clone()); }
@@ -628,31 +625,10 @@ async fn retrying_close_confirms_the_original_drain_without_reopening_the_sessio
     for _ in 0..2 {
         let reply = client.action("CloseSession", Bytes::new()).await.unwrap();
         let [result] = reply.as_slice() else { panic!("one confirmation per close") };
-        assert_eq!(result.body.as_ref(), &[8, 1, 16, 1]);
+        assert_eq!(result.body.as_ref(), &[8, 1]);
     }
     let error = client.action("GetSessionOptions", Bytes::new()).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::Unauthenticated);
-    running.stop().await;
-}
-
-#[tokio::test]
-async fn an_enrolled_store_session_can_close_after_its_original_attachment_leaves() {
-    let running = Running::start_with_placements(Some("correct"), FlightConfig::default(), &["first", "second"]).await;
-    let mut original = Client::handshake(&running.server, Some("xtdb:correct"), Some("first"), None, true).await;
-    running.detach("first").await;
-    running.attach("first").await;
-
-    original.headers.insert("x-xtdb-database", "second".parse().unwrap());
-    assert_eq!(original.action("CloseSession", Bytes::new()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
-    original.headers.insert("x-xtdb-database", "first".parse().unwrap());
-    let error = original.action("GetSessionOptions", Bytes::new()).await.unwrap_err();
-    assert_eq!(error.code(), tonic::Code::Unavailable);
-    let reply = original.action("CloseSession", Bytes::new()).await.unwrap();
-    let [result] = reply.as_slice() else { panic!("one confirmation from the original session") };
-    // The confirmation and the drained reads, then the signed Watch drain proof of an enrolled session.
-    assert_eq!(&result.body[..4], &[8, 1, 16, 1]);
-    assert_eq!(result.body[4..6], [26, 80]);
-    assert_eq!(result.body.len(), 6 + 80);
     running.stop().await;
 }
 
@@ -1248,9 +1224,9 @@ async fn retired_owned_actions_are_not_served() {
     let request = client.request(arrow_flight::Empty {});
     let actions: Vec<_> = client.client.list_actions(request).await.unwrap().into_inner().try_collect().await.unwrap();
     assert!(actions.iter().all(|action| !action.r#type.starts_with("rtdb.owned.")));
-    assert!(actions.iter().any(|action| action.r#type == "rtdb.store.v1.Read"));
+    assert!(actions.iter().all(|action| !action.r#type.starts_with("rtdb.store.")));
     assert!(actions.iter().any(|action| action.r#type == "rtdb.v1.Transact"));
-    for name in ["rtdb.owned.OpenRead.v3", "rtdb.owned.DecideHosted.v4", "rtdb.owned.OfferFundedMutationClock.v1"] {
+    for name in ["rtdb.owned.OpenRead.v3", "rtdb.owned.DecideHosted.v4", "rtdb.owned.OfferFundedMutationClock.v1", "rtdb.store.v1.Read", "rtdb.store.v1.Append"] {
         assert_eq!(client.action(name, Bytes::new()).await.unwrap_err().code(), tonic::Code::Unimplemented);
     }
     let mut upload = client.request(futures::stream::empty::<arrow_flight::FlightData>());

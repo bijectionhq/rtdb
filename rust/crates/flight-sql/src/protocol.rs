@@ -25,12 +25,6 @@ pub(crate) struct SetOptionsResult { #[prost(btree_map = "string, message", tag 
 pub(crate) struct CloseResult {
     #[prost(int32, tag = "1")]
     pub status: i32,
-    /// Store calls and Flight-owned reply buffers of this closed session.
-    #[prost(bool, tag = "2")]
-    pub store_reads_drained: bool,
-    /// An exact original Store session and its signed terminal evidence.
-    #[prost(bytes, tag = "3")]
-    pub store_watch_drain: Vec<u8>,
 }
 #[derive(Clone, PartialEq, Message)]
 pub(crate) struct PreparedResult {

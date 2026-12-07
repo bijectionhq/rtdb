@@ -191,13 +191,6 @@ impl Service {
 
     async fn v1_transact(&self, call: &Call, source: Bytes) -> Result<Vec<u8>, Status> {
         let request: proto::TransactRequest = decode_action_body(source)?;
-        if self.0.config.store_only {
-            return Err(if requests_funding(&request) {
-                error::funding_kernel_unavailable()
-            } else {
-                Status::unimplemented(format!("This listener serves rtdb.store.v1, not {TRANSACT}"))
-            });
-        }
         check_key(&request.key)?;
         if request.funded_appointment.is_some() {
             if request.decision_clock_offer.is_some() {

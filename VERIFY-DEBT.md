@@ -49,6 +49,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(terraform,cell): move register IAM to one statement per (role, scope kind, class) and delete tools/registers-iam` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell records` and validate `aws/terraform/rtdb-cluster/multi_registers.tf` syntax in the final pass (never apply terraform).
 
 - `refactor(cell): add PoolFeed reader and FeedSubscription over keeper advances with LKVIEW-v1 opaque FeedPosition` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell pool_feed`.
+- `refactor(flight-sql,store-api): delete rtdb.store.v1.proto, rtdb-store-api, and the Flight Store v1 service` (ax-exit). Built: no. From `rust/`, run `cargo test --locked -p rtdb-flight-sql`, `cargo check --locked -p rtdb-host --all-targets`, and verify the ported DST takeover scenarios in `rtdb-flight-sql` (`shared_scheduler_successor_at_a_later_epoch_replays_the_original_transact_through_flight`).
 
 - `refactor(cell): add MembershipAgent Active Object, PoolMembership Monitor, RoutingPort, and per-protocol peer framing` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell membership::agent`, `cargo test --locked -p rtdb-cell routing`, and `cargo test --locked -p rtdb-cell peer_protocol`.
 

@@ -1,21 +1,41 @@
 use std::sync::Arc;
 
 use prost::Message;
+use rtdb_native_api::v1;
 
 use super::Fixture;
-use crate::flight_client::{Client, connect_linked_store_channel};
+use crate::flight_client::{Client, connect_channel};
+
+fn dst_transact(id: u8) -> v1::TransactRequest {
+    v1::TransactRequest {
+        key: vec![id; 16],
+        ops: vec![v1::Op {
+            op: Some(v1::op::Op::Put(v1::Put {
+                branch: "main".into(),
+                table: "dst_items".into(),
+                rows: vec![v1::Row {
+                    cells: [("_id".into(), v1::Cell {
+                        value: Some(v1::cell::Value::Int64(i64::from(id))),
+                    })].into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })),
+        }],
+        ..Default::default()
+    }
+}
+
+async fn dst_commit(client: &mut Client, request: &v1::TransactRequest) -> Option<(u64, i64)> {
+    let reply = client.action("rtdb.v1.Transact", request.encode_to_vec().into()).await.ok()?;
+    let receipt = v1::Receipt::decode(reply[0].body.clone()).unwrap();
+    let basis = receipt.basis?;
+    Some((basis.position, receipt.system_time_micros))
+}
 
 #[test]
-fn shared_scheduler_successor_at_a_later_epoch_replays_the_original_append_through_flight() {
-    use rtdb_store_api::v1 as store;
+fn shared_scheduler_successor_at_a_later_epoch_replays_the_original_transact_through_flight() {
     use rtdb_simulation::scheduler::{Decision, Outcome, Quiescence, Scheduler};
-
-    async fn append(client: &mut Client, request: &store::AppendRequest) -> (u64, i64) {
-        let reply = client.action("rtdb.store.v1.Append", request.encode_to_vec().into()).await.unwrap();
-        let reply = store::AppendReply::decode(reply[0].body.clone()).unwrap();
-        let Some(store::append_reply::Outcome::Committed(stamp)) = reply.outcome else { panic!("{reply:?}"); };
-        (stamp.version, stamp.micros)
-    }
 
     fn run(replay: Option<&[Decision]>) -> Vec<Decision> {
         let quiescence = Quiescence::default();
@@ -28,30 +48,19 @@ fn shared_scheduler_successor_at_a_later_epoch_replays_the_original_append_throu
                 for seed in 29..32 {
                     let mut fixture = Fixture::start(seed, io.clone()).await.unwrap();
                     let epoch = fixture.writer_epoch();
-                    let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
-                    let write = |id| store::AppendRequest {
-                        key: vec![id; 16],
-                        database_id: fixture.database_id().to_vec(),
-                        writes: vec![store::Write {
-                            key: vec![id],
-                            value: Some(vec![id]),
-                            ..Default::default()
-                        }],
-                        ..Default::default()
-                    };
-                    let original = write(1);
-                    let mut fresh = write(2);
-                    let stamp = append(&mut client, &original).await;
-                    fresh.since = stamp.0;
+                    let mut client = connect_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+                    let original = dst_transact(1);
+                    let fresh = dst_transact(2);
+                    let stamp = dst_commit(&mut client, &original).await.unwrap();
                     let witness = fixture.witness(fixture.log_head().await.unwrap()).await.unwrap();
 
                     drop(client);
                     fixture.takeover().await.unwrap();
                     assert!(fixture.writer_epoch() > epoch);
-                    let mut successor = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+                    let mut successor = connect_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
                     assert_eq!(fixture.witness(witness.position).await.unwrap(), witness);
-                    assert_eq!(append(&mut successor, &original).await, stamp);
-                    assert!(append(&mut successor, &fresh).await.0 > witness.position);
+                    assert_eq!(dst_commit(&mut successor, &original).await.unwrap(), stamp);
+                    assert!(dst_commit(&mut successor, &fresh).await.unwrap().0 > witness.position);
                     drop(successor);
                     fixture.shutdown().await.unwrap();
                 }
@@ -97,26 +106,6 @@ where
         }).unwrap().join().unwrap();
 }
 
-fn dst_write(fixture: &Fixture, id: u8) -> rtdb_store_api::v1::AppendRequest {
-    use rtdb_store_api::v1 as store;
-    store::AppendRequest {
-        key: vec![id; 16],
-        database_id: fixture.database_id().to_vec(),
-        writes: vec![store::Write { key: vec![id], value: Some(vec![id]), ..Default::default() }],
-        ..Default::default()
-    }
-}
-
-/// The append's stamp if it committed; `None` if the writer refused it, by status or by outcome.
-async fn dst_append(client: &mut Client, request: &rtdb_store_api::v1::AppendRequest) -> Option<(u64, i64)> {
-    use rtdb_store_api::v1 as store;
-    let reply = client.action("rtdb.store.v1.Append", request.encode_to_vec().into()).await.ok()?;
-    match store::AppendReply::decode(reply[0].body.clone()).unwrap().outcome {
-        Some(store::append_reply::Outcome::Committed(stamp)) => Some((stamp.version, stamp.micros)),
-        _ => None,
-    }
-}
-
 #[test]
 fn shared_scheduler_successor_whose_seal_faults_does_not_serve_and_a_retry_replays_the_original() {
     use logkeeper_contract::{Refusal, WriteError};
@@ -125,9 +114,9 @@ fn shared_scheduler_successor_whose_seal_faults_does_not_serve_and_a_retry_repla
     replays_identically(41, |io| async move {
         let mut fixture = Fixture::start(41, io).await.unwrap();
         let epoch = fixture.writer_epoch();
-        let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
-        let original = dst_write(&fixture, 1);
-        let stamp = dst_append(&mut client, &original).await.expect("the writer commits the original");
+        let mut client = connect_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+        let original = dst_transact(1);
+        let stamp = dst_commit(&mut client, &original).await.expect("the writer commits the original");
         let head = fixture.log_head().await.unwrap();
         let witness = fixture.witness(head).await.unwrap();
         drop(client);
@@ -140,9 +129,9 @@ fn shared_scheduler_successor_whose_seal_faults_does_not_serve_and_a_retry_repla
 
         fixture.mount_successor(&[]).await.unwrap();
         assert_eq!(fixture.writer_epoch(), epoch + 1);
-        let mut successor = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+        let mut successor = connect_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
         assert_eq!(fixture.witness(head).await.unwrap(), witness);
-        assert_eq!(dst_append(&mut successor, &original).await, Some(stamp));
+        assert_eq!(dst_commit(&mut successor, &original).await, Some(stamp));
         drop(successor);
         fixture.shutdown().await.unwrap();
     });
@@ -155,23 +144,22 @@ fn shared_scheduler_writer_fenced_at_append_refuses_and_the_successor_commits_ab
 
     replays_identically(43, |io| async move {
         let mut fixture = Fixture::start(43, io).await.unwrap();
-        let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
-        let write = dst_write(&fixture, 1);
-        let committed = dst_append(&mut client, &write).await.expect("the writer commits before the fault");
+        let mut client = connect_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+        let write = dst_transact(1);
+        let _committed = dst_commit(&mut client, &write).await.expect("the writer commits before the fault");
         let head = fixture.log_head().await.unwrap();
         let witness = fixture.witness(head).await.unwrap();
 
         fixture.inject(LogCall::Append, WriteError::Definite(Refusal::Fenced)).unwrap();
-        let mut refused = dst_write(&fixture, 2);
-        refused.since = committed.0;
-        assert_eq!(dst_append(&mut client, &refused).await, None);
+        let refused = dst_transact(2);
+        assert_eq!(dst_commit(&mut client, &refused).await, None);
         assert_eq!(fixture.log_head().await.unwrap(), head);
         drop(client);
 
         fixture.takeover().await.unwrap();
-        let mut successor = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+        let mut successor = connect_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
         assert_eq!(fixture.witness(head).await.unwrap(), witness);
-        let stamp = dst_append(&mut successor, &refused).await.expect("the successor commits the refused append");
+        let stamp = dst_commit(&mut successor, &refused).await.expect("the successor commits the refused transact");
         assert!(stamp.0 > head);
         drop(successor);
         fixture.shutdown().await.unwrap();
@@ -197,7 +185,7 @@ fn an_administrator_runs_a_key_reclamation_pass_on_the_multi_writer() {
 
     replays_identically(47, |io| async move {
         let fixture = Fixture::start_administered(47, io, Arc::new(Administrators)).await.unwrap();
-        let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+        let mut client = connect_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
         let body = ReclaimKeysRequest { deployment: "xtdb".into() }.encode_to_vec().into();
         let reply = client.action("rtdb.admin.v1.ReclaimKeys", body).await.unwrap();
         let reclaimed = ReclaimedKeys::decode(reply[0].body.clone()).unwrap();

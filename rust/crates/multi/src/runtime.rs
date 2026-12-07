@@ -58,23 +58,6 @@ impl ServerHandle {
 
 type Tls = Arc<tokio_rustls::rustls::ServerConfig>;
 
-/// The private timed Store writer `config` commissions, which needs the private TLS `tls` its Flight listener serves.
-fn kernel_timed_store_writer(
-    config: &NodeConfiguration, tls: Option<&Tls>,
-) -> Result<Option<rtdb_flight_sql::TimedStoreWriter>> {
-    let Some((flight, principal)) = config.flight_sql.as_ref().and_then(|flight| {
-        flight.kernel_timed_store_principal.as_ref().map(|principal| (flight, principal))
-    }) else {
-        return Ok(None);
-    };
-    let unavailable = || rtdb_tx::transaction_api::funding_kernel_unavailable()
-        .with_context("configuration", "flightSql.kernelTimedStorePrincipal requires a writable commissioned Multi writer with private TLS".into());
-    if !cfg!(feature = "multi") || config.playground || config.read_only_databases || flight.port < 0 || tls.is_none() {
-        return Err(unavailable());
-    }
-    Ok(Some(rtdb_flight_sql::TimedStoreWriter { principal: principal.clone(), clocks: Arc::new(rtdb_flight_sql::WitnessedClocks) }))
-}
-
 pub struct ServerDriver {
     handle: ServerHandle,
     node: NodeDriver,
@@ -86,28 +69,18 @@ pub struct ServerDriver {
     metric_export: Option<(crate::metric_export::MetricExportHandle, crate::metric_export::MetricsExporter)>,
 }
 impl ServerDriver {
-    /// Opens the placed application engine, with its direct, private timed Store writer listener where `config` commissions
-    /// one, and binds every listener before starting any driver.
+    /// Opens the placed application engine and binds every listener before starting any driver.
     /// Run exactly once; request shutdown through the handle and join this run before releasing dependencies.
     /// The supplied execution budget must match the cache/execution split of the process allocation ceiling.
     pub async fn open_placed_application(
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
         clock: &'static dyn rtdb_budget::runtime::HostClock,
     ) -> Result<(ServerHandle, Self)> {
-        let tls = match config.flight_sql.as_ref().filter(|flight| flight.kernel_timed_store_principal.is_some()) {
-            Some(settings) => {
-                let directory = settings.kernel_timed_store_tls_directory.as_deref()
-                    .ok_or_else(rtdb_tx::transaction_api::funding_kernel_unavailable)?;
-                Some(Arc::new(crate::tls::private_flight_tls(directory)?))
-            }
-            None => None,
-        };
-        Self::open_mode(config, allocation_limit_bytes, memory, placed, tls, clock).await
+        Self::open_mode(config, allocation_limit_bytes, memory, placed, None, clock).await
     }
 
     async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, placed_tls: Option<Tls>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<(ServerHandle, Self)> {
         rtdb_metrics::storage_trace::install();
-        let timed_store_writer = kernel_timed_store_writer(&config, placed_tls.as_ref())?;
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.server/invalid-memory-budget", "Supplied execution budget differs from the configured allocation split")); }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory))?;
@@ -183,9 +156,7 @@ impl ServerDriver {
             let ordinary = rtdb_flight_sql::FlightConfig { address: address(&settings.host, settings.port).await?,
                 transaction_idle_timeout: settings.transaction_idle_timeout, prepared_statement_idle_timeout: settings.prepared_statement_idle_timeout,
                 session_idle_timeout: settings.session_idle_timeout, session_unclaimed_timeout: settings.session_unclaimed_timeout, page_token_ttl: settings.page_token_ttl, playground: config.playground,
-                forwarded_peer: flight_peer, exact_replicas, store_only: settings.store_only, custody_providers,
-                #[cfg(feature = "multi")]
-                timed_store_writer,
+                forwarded_peer: flight_peer, exact_replicas, custody_providers,
                 #[cfg(feature = "multi")]
                 deployment_admin: config.deployment_admin.clone(),
                 #[cfg(feature = "multi")]
@@ -211,8 +182,6 @@ impl ServerDriver {
                     .map(|route| -> Arc<dyn rtdb_native_api::deployment::DeploymentLifecycle> { route }),
                 ..Default::default() };
             let (handle, driver) = match &placed_tls {
-                #[cfg(feature = "multi")]
-                Some(tls) if settings.kernel_timed_store_principal.is_some() => rtdb_flight_sql::ServerDriver::bind_timed_store_tls(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
                 Some(tls) => rtdb_flight_sql::ServerDriver::bind_loopback_tls(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
                 None => rtdb_flight_sql::ServerDriver::bind(ordinary, node.clone(), auth.clone()).await?,
             };
@@ -309,25 +278,3 @@ async fn address(host: &str, port: i32) -> Result<SocketAddr> {
 fn joined(result: std::result::Result<Result<()>, JoinError>) -> Result<()> { result.map_err(|error| Anomaly::fault("rtdb.server/task", error.to_string()))? }
 fn unexpected(component: &str) -> Anomaly { Anomaly::fault("rtdb.server/component-stopped", format!("Server {component} stopped before shutdown was requested")) }
 fn remember(first: &mut Option<Anomaly>, result: Result<()>) { if let Err(error) = result { if first.is_none() && error.category != AnomalyCategory::Interrupted { *first = Some(error); } } }
-
-#[cfg(test)]
-mod timed_store_configuration_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn timed_append_requires_a_certified_private_multi_writer() {
-        assert!(NodeConfiguration::from_yaml_with_environment(
-            "flightSql: { port: 0, kernelTimedStore: true }", &|_| None, false, std::time::UNIX_EPOCH,
-        ).is_err());
-        let config = NodeConfiguration::from_yaml_with_environment(
-            "flightSql: { port: 0, kernelTimedStorePrincipal: xtdb }",
-            &|_| None,
-            false, std::time::UNIX_EPOCH,
-        ).unwrap();
-        assert_eq!(config.flight_sql.as_ref().unwrap().kernel_timed_store_principal.as_deref(), Some("xtdb"));
-        let memory = MemoryBudget::new(config.node_options(128 * 1024 * 1024).unwrap().execution_memory_bytes);
-        let error = ServerDriver::open_placed_application(config, 128 * 1024 * 1024, memory, PlacedOptions::default(), crate::process_runtime::process_clock()).await.err().unwrap();
-        assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Unavailable);
-        assert_eq!(error.code, "rtdb/funding-kernel-unavailable");
-    }
-}

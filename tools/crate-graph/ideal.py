@@ -25,7 +25,7 @@ BANDS = {
     'Ingestion': 'kafka kafka-connect pg-source',
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
-    'Protocols': 'adapter-api adapter-server flight-sql native-api pgwire store-api',
+    'Protocols': 'adapter-api adapter-server flight-sql native-api pgwire',
     'Roots': 'conformance e2e ffi filesystem-observer host identity-issuer metrics multi node simulation testkit',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
@@ -44,7 +44,7 @@ UPWARD_TEST_USES = {
 }
 PLUGINS = {'ordered-index', 'search', 'spatial', 'vector'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
-PROTOCOL_CONTRACTS = {'adapter-api', 'native-api', 'store-api'}
+PROTOCOL_CONTRACTS = {'adapter-api', 'native-api'}
 
 LOWER_LAYERS = {
     'Foundation': {'Foundation'},
@@ -91,7 +91,6 @@ USES = {
     'session': 'auth cell fold-persisted keys log store tx',
     'adapter-server': 'fold-persisted trust log store tx',
     'flight-sql': 'fold-persisted trust keys log store tx',
-    'store-api': 'native-api plan store',
     'native-api': 'fold-persisted trust keys plan tx',
     'conformance': 'host',
     'ffi': 'host',

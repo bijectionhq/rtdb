@@ -57,11 +57,6 @@ impl Leased for ConnectionResource {
     fn close(&self) { self.closed.store(true, Ordering::Release); self.cancellation.cancel(); if let Ok(mut native) = self.native.try_lock() { native.state_mut().close(); } }
 }
 impl Drop for ConnectionResource { fn drop(&mut self) { self.native.get_mut().state_mut().close(); } }
-pub(crate) struct TimedStoreSession {
-    pub(crate) database_id: [u8; 16],
-    #[cfg(feature = "multi")]
-    pub(crate) clock: Arc<rtdb_cell::database_handle::timed_store::clock::CertifiedDecisionClock>,
-}
 
 pub(crate) fn placement_changed() -> Status { Status::unavailable("This node no longer holds the Flight SQL session's deployment") }
 

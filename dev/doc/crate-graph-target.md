@@ -211,21 +211,21 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 9. Protocols
 
-**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-store-api`.
+**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
 **Owns.** Flight SQL, pgwire and the adapter server translate wire requests and responses at session and cell ports.
 `rtdb-adapter-api` owns the generated `rtdb.data.v1` and `rtdb.cell.v1` messages and the passive Flight framing codec.
-`rtdb-native-api` and `rtdb-store-api` own protocol messages and framing.
+`rtdb-native-api` and `rtdb-adapter-api` own protocol messages and framing.
 
 **Forbidden knowledge.** Keep planning, query execution, kernel operations, runtime assembly and direct database state access out of protocol code.
 Route data operations through the session and lifecycle operations through the cell.
 
 **Allowed dependencies.** Foundation for all protocol crates.
-The servers use auth, session and cell for admission and requests, and native-api and store-api for framing.
+The servers use auth, session and cell for admission and requests, and native-api and adapter-api for framing.
 Their translators import passive capability, seal, custody, Store and transaction values from the crates that define those contracts.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values.
-`rtdb-native-api` and `rtdb-store-api` may use `rtdb-plan` for schema values, and `rtdb-store-api -> rtdb-native-api` shares native framing.
+`rtdb-native-api` may use `rtdb-plan` for schema values.
 
 ## 10. Roots
 

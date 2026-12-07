@@ -20,11 +20,8 @@ mod follower;
 #[cfg(feature = "multi")]
 pub use follower::NativeFollowerAssignment;
 
-pub use config::{EXACT_FAILOVER_PRINCIPAL_HEADER, ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, FORWARDED_PEER_HEADER, FlightConfig, FlightPeerVerifier, WitnessedClocks, TimedStoreClocks, TimedStoreWriter};
-#[cfg(all(test, feature = "multi"))]
-pub use config::StoreReplyPollGate;
+pub use config::{EXACT_FAILOVER_PRINCIPAL_HEADER, ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, FORWARDED_PEER_HEADER, FlightConfig, FlightPeerVerifier};
 pub use server::{FlightEgress, FlightEgressIo, ServerDriver, ServerHandle, ServerStatus};
-pub use service::store_drain::{REQUEST_STORE_DRAIN_HEADER, STORE_DRAIN_PROOF_HEADER};
 
 /// Private Flight gateway request marker and response cutoff.
 pub const GATEWAY_ANSWER_DEADLINE_HEADER: &str = "x-rtdb-answer-deadline";
@@ -32,8 +29,6 @@ pub const GATEWAY_ANSWER_DEADLINE_HEADER: &str = "x-rtdb-answer-deadline";
 pub const ISOLATED_WATCH_FORWARD: &str = "isolated-watch";
 
 mod v1;
-#[path = "v1/store.rs"]
-mod store;
 mod trace_scope;
 #[cfg(feature = "multi")]
 mod admin;

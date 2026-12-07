@@ -38,7 +38,7 @@
     "plaintextCache": {"memoryBytes": true, "spillPath": true, "spillBytes": true, "swapEncrypted": true}
   },
   "flightSql": {
-    "host": true, "port": true, "kernelTimedStorePrincipal": true, "kernelTimedStoreTlsDirectory": true,
+    "host": true, "port": true,
     "transactionIdleTimeout": true, "preparedStatementIdleTimeout": true,
     "sessionIdleTimeout": true, "sessionUnclaimedTimeout": true, "pageTokenTtl": true,
     "custodyProviders": [{

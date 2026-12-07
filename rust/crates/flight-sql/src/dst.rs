@@ -300,7 +300,6 @@ impl Mount {
             .context("RTDB could not reserve a placed open")?;
         let config = FlightConfig {
             address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-            store_only: true,
             deployment_admin,
             ..FlightConfig::default()
         };
