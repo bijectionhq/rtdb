@@ -1,0 +1,179 @@
+//! The pool signer's seal over a purge receipt.
+//!
+//! A purge receipt is sealed the way RTDB attests its other data-plane evidence (row-due tickets): a COSE_Sign1
+//! envelope by the pool signer of the database's pool, under its own domain.
+//! Its payload names the signer's activation, the cell and pool, and the SHA-256 digest of the receipt's canonical
+//! content: every field but `seal`, in field order, each length-prefixed or fixed-width.
+//! The seal does not expire: a receipt is evidence for as long as the activation's key is known.
+
+use bytes::Bytes;
+use minicbor::{Decoder, Encoder};
+use rtdb_crypto::signed::{Signable, Signed};
+use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
+use rtdb_value::error::{Anomaly, Result};
+use sha2::{Digest as _, Sha256};
+
+use crate::protocol::proto;
+
+/// What the pool signer signs for a purge receipt.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PurgeSeal {
+    /// The pool signer's activation version.
+    pub activation: u64,
+    pub cell: String,
+    pub pool: String,
+    /// [`receipt_digest`] of the sealed receipt.
+    pub receipt: [u8; 32],
+}
+
+impl Signable for PurgeSeal {
+    const DOMAIN: &'static str = "rtdb.data.v1/purge-receipt/v1";
+    const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
+
+    fn encode_cbor(&self) -> Vec<u8> {
+        let mut buffer = Encoder::new(Vec::new());
+        buffer.array(4)
+            .and_then(|b| b.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.receipt))
+            .expect("Vec write");
+        buffer.into_writer()
+    }
+
+    fn decode_cbor(bytes: &[u8]) -> Option<Self> {
+        let mut decoder = Decoder::new(bytes);
+        if decoder.array().ok()? != Some(4) {
+            return None;
+        }
+        let activation = decoder.u64().ok()?;
+        let cell = decoder.str().ok()?.to_owned();
+        let pool = decoder.str().ok()?.to_owned();
+        let receipt = decoder.bytes().ok()?.try_into().ok()?;
+        (decoder.position() == bytes.len()).then_some(Self { activation, cell, pool, receipt })
+    }
+}
+
+fn put_bytes(hash: &mut Sha256, value: &[u8]) {
+    hash.update((value.len() as u64).to_be_bytes());
+    hash.update(value);
+}
+
+fn put_optional(hash: &mut Sha256, value: Option<i64>) {
+    match value {
+        None => hash.update([0]),
+        Some(value) => {
+            hash.update([1]);
+            hash.update(value.to_be_bytes());
+        }
+    }
+}
+
+/// The SHA-256 digest of `receipt`'s canonical content, its `seal` excluded.
+pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
+    use proto::surface_purge::Status;
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.data.v1.purge-receipt.v1");
+    put_bytes(&mut hash, &receipt.erasure);
+    match &receipt.erased {
+        None => hash.update([0]),
+        Some(cut) => {
+            hash.update([1]);
+            put_bytes(&mut hash, &cut.database_id);
+            hash.update(cut.position.to_be_bytes());
+            put_optional(&mut hash, cut.time_micros);
+        }
+    }
+    for micros in [receipt.purged_micros, receipt.target_micros, receipt.deadline_micros] {
+        hash.update(micros.to_be_bytes());
+    }
+    hash.update((receipt.surfaces.len() as u64).to_be_bytes());
+    for line in &receipt.surfaces {
+        hash.update(line.surface.to_be_bytes());
+        match &line.status {
+            None => hash.update([0]),
+            Some(Status::Pending(_)) => hash.update([1]),
+            Some(Status::Deleted(_)) => hash.update([2]),
+            Some(Status::Punctured(_)) => hash.update([3]),
+            Some(Status::Held(_)) => hash.update([4]),
+            Some(Status::Forwarded(forwarded)) => hash.update([5, u8::from(forwarded.acknowledged)]),
+        }
+        hash.update(line.deleted_count.to_be_bytes());
+        hash.update(line.punctured_count.to_be_bytes());
+        put_bytes(&mut hash, &line.digest);
+        put_optional(&mut hash, line.settled_micros);
+    }
+    put_bytes(&mut hash, &receipt.key_posture);
+    hash.update((receipt.databases.len() as u64).to_be_bytes());
+    for database in &receipt.databases {
+        put_bytes(&mut hash, database);
+    }
+    hash.update(receipt.held.to_be_bytes());
+    put_bytes(&mut hash, &receipt.audit);
+    hash.finalize().into()
+}
+
+/// Seals `receipt` with `signer`, the pool signer of the database's `pool` in `cell`, over its content as it stands.
+pub fn seal(receipt: &mut proto::PurgeReceipt, cell: &str, pool: &str, signer: &PoolSigner) -> Result<()> {
+    receipt.seal = Bytes::new();
+    let statement = PurgeSeal { activation: signer.version(), cell: cell.to_owned(), pool: pool.to_owned(), receipt: receipt_digest(receipt) };
+    receipt.seal = Bytes::from(Signed::sign(&statement, signer)?.into_bytes());
+    Ok(())
+}
+
+/// Verifies `receipt`'s seal under the pool signer `slot`, and answers what it signed, whose cell and pool the caller
+/// checks against the database it asked.
+pub fn verify(receipt: &proto::PurgeReceipt, slot: &PoolSignerSlot) -> Result<PurgeSeal> {
+    let statement = Signed::<PurgeSeal>::from_bytes(&receipt.seal)?.verify(slot.key())?;
+    if statement.activation != slot.version() || statement.receipt != receipt_digest(receipt) {
+        return Err(Anomaly::incorrect("rtdb.adapter/purge-seal", "The purge receipt's seal does not bind its content"));
+    }
+    Ok(statement)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn receipt() -> proto::PurgeReceipt {
+        proto::PurgeReceipt {
+            erasure: Bytes::from_static(&[1; 16]),
+            erased: Some(proto::Cut { database_id: Bytes::from_static(&[2; 16]), position: 10, time_micros: Some(51) }),
+            purged_micros: 900,
+            target_micros: 700,
+            deadline_micros: 800,
+            surfaces: vec![proto::SurfacePurge {
+                surface: proto::PurgeSurface::Pages as i32,
+                status: Some(proto::surface_purge::Status::Deleted(proto::Empty {})),
+                deleted_count: 3,
+                punctured_count: 0,
+                digest: Bytes::from_static(&[3; 32]),
+                settled_micros: Some(650),
+            }],
+            key_posture: Bytes::from_static(&[4; 32]),
+            databases: vec![Bytes::from_static(&[2; 16])],
+            held: 1,
+            audit: Bytes::from_static(&[5; 32]),
+            seal: Bytes::new(),
+        }
+    }
+
+    #[test]
+    fn a_purge_seal_binds_every_field_of_the_receipt_and_the_signers_activation() {
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let mut sealed = receipt();
+        seal(&mut sealed, "cell", "pool", &signer).unwrap();
+        let statement = verify(&sealed, &signer.slot()).unwrap();
+        assert_eq!((statement.activation, statement.cell.as_str(), statement.pool.as_str()), (1, "cell", "pool"));
+
+        let mut recounted = sealed.clone();
+        recounted.surfaces[0].deleted_count = 2;
+        assert!(verify(&recounted, &signer.slot()).is_err());
+        let mut redated = sealed.clone();
+        redated.surfaces[0].settled_micros = None;
+        assert!(verify(&redated, &signer.slot()).is_err());
+        let mut rehead = sealed.clone();
+        rehead.held = 0;
+        assert!(verify(&rehead, &signer.slot()).is_err());
+        assert!(verify(&sealed, &PoolSigner::new(2, &[7; 32]).slot()).is_err(), "another activation");
+        assert!(verify(&sealed, &PoolSigner::new(1, &[8; 32]).slot()).is_err(), "another key");
+        assert!(verify(&receipt(), &signer.slot()).is_err(), "an unsealed receipt");
+    }
+}

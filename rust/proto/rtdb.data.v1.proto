@@ -1187,7 +1187,9 @@ enum PurgeSurface {
   PURGE_SURFACE_LOG = 2;
   // Superseded objects and their object versions.
   PURGE_SURFACE_OBJECTS = 3;
-  // Backups, retained no longer than the deadline.
+  // Backups: pins on a database's own history. deleted_count counts the pins
+  // live at the read that hold history from before the erase, whose files the
+  // page patch rewrote; the object punctures cover their superseded copies.
   PURGE_SURFACE_BACKUPS = 4;
   // Text and vector files, caches and spill files.
   PURGE_SURFACE_DERIVED = 5;
@@ -1220,12 +1222,17 @@ message SurfacePurge {
     // Outside surfaces only.
     Forwarded forwarded = 6;
   }
-  // Files, pages, segments or objects deleted or rewritten.
+  // Files, pages, segments or objects deleted or rewritten, summed over every
+  // pass of the erase job; for backups, the pins reached.
   uint64 deleted_count = 7;
   // Keys punctured.
   uint64 punctured_count = 8;
   // 32 bytes: the digest of the surface's evidence.
   bytes digest = 9;
+  // When the surface settled: for surfaces the erase job settles, the upper
+  // bound of the keeper-witnessed time its passing audit recorded; for the log,
+  // the read that found every puncture logged. Absent while pending or where
+  // no witness answered.
   optional sint64 settled_micros = 10;
 }
 
@@ -1254,7 +1261,11 @@ message PurgeReceipt {
   uint64 held = 11;
   // 32 bytes: the digest of the erase's audit record.
   bytes audit = 12;
-  // The writer's signature over the receipt with this field empty.
+  // The pool signer's COSE_Sign1 seal, domain "rtdb.data.v1/purge-receipt/v1",
+  // over CBOR [activation, cell, pool, digest], where digest is the SHA-256 of
+  // the receipt's canonical content: every field but this one, in field order
+  // (rtdb_cell_api::purge_seal::receipt_digest). Empty when the call was not
+  // admitted under a capability, whose deployment has no pool signer.
   bytes seal = 13;
 }
 

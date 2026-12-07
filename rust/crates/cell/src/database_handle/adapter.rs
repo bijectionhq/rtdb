@@ -101,11 +101,13 @@ impl DatabaseHandle {
         self.writes.hold_feed(name, after, until).await
     }
 
-    /// The state of the erase recorded at `erased`: purged once this database's erase job covered its position, with
-    /// the evidence the job recorded, and otherwise owed by the purge target and the legal bound from its commit time.
+    /// The state of the erase recorded at `erased`, read at `head`: purged once this database's erase job covered its
+    /// position, with the evidence the job recorded, and otherwise owed by the purge target and the legal bound from
+    /// its commit time.
     /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained.
-    pub async fn erase_status(&self, erased: Cut, observed: Timestamp, held: Option<u64>) -> Result<crate::lifecycle::ErasureState> {
+    pub async fn erase_status(&self, erased: Cut, head: &super::read_capture::CapturedHead, held: Option<u64>) -> Result<crate::lifecycle::ErasureState> {
         use crate::lifecycle::ErasureState;
+        let observed = head.cut().system_time;
         let site = self.writes.erase_site().await?;
         let position = erased.basis.position();
         let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
@@ -125,18 +127,32 @@ impl DatabaseHandle {
                 logged += 1;
             }
         }
-        Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence: purge_evidence(site.database, position, &evidence, &databases, logged, held) })
+        let reach = PurgeReach { issuer: site.database, position, databases: &databases, logged, held, backups: head.pins_before(erased.system_time), observed };
+        Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence: purge_evidence(&evidence, &reach) })
     }
 }
 
-/// The receipt evidence of a covered erase, from the job's records alone. Every digest is domain-separated and binds
-/// the issuer, the position and the sorted facts it counts.
-fn purge_evidence(
-    issuer: uuid::Uuid, position: u64, evidence: &rtdb_erasure::progress::EraseEvidence, databases: &[uuid::Uuid], logged: u64,
+/// What the status read found beside the erase job's records.
+struct PurgeReach<'a> {
+    issuer: uuid::Uuid,
+    position: u64,
+    /// The fork family the erase reached, the issuer first.
+    databases: &'a [uuid::Uuid],
+    /// The databases of the family whose log punctures are logged.
+    logged: u64,
     held: Option<u64>,
-) -> crate::lifecycle::PurgeEvidence {
+    /// The pins live at the read that hold history from before the erase.
+    backups: u64,
+    /// The time of the read.
+    observed: Timestamp,
+}
+
+/// The receipt evidence of a covered erase, from the job's records and the read. Every digest is domain-separated
+/// and binds the issuer, the position and the sorted facts it counts.
+fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: &PurgeReach<'_>) -> crate::lifecycle::PurgeEvidence {
     use crate::lifecycle::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
     use sha2::{Digest, Sha256};
+    let (issuer, position, logged) = (reach.issuer, reach.position, reach.logged);
     let digest = |tag: &str, parts: &mut dyn Iterator<Item = Vec<u8>>| -> [u8; 32] {
         let mut hash = Sha256::new();
         hash.update(format!("rtdb.purge.{tag}.v1").as_bytes());
@@ -150,24 +166,35 @@ fn purge_evidence(
     };
     let names = |set: &std::collections::BTreeSet<String>| set.iter().map(|name| name.as_bytes().to_vec()).collect::<Vec<_>>();
     let audit = digest("audit", &mut names(&evidence.audited).into_iter());
-    let log_done = logged == databases.len() as u64;
+    let log_done = logged == reach.databases.len() as u64;
     let objects_done = evidence.landings_judged();
-    let line = |surface: StoreSurface, state: SurfaceState, deleted: u64, punctured: u64| {
-        let counts = [format!("{surface:?}").into_bytes(), deleted.to_be_bytes().to_vec(), punctured.to_be_bytes().to_vec(), audit.to_vec()];
-        SurfaceLine { surface, state, deleted, punctured, digest: digest("surface", &mut counts.into_iter()) }
+    // A surface the job settled is dated by the keeper-witnessed time its passing audit recorded; the log, which each
+    // database's writer punctures, by the read that found every puncture logged.
+    let settled = evidence.settled.map(Timestamp);
+    let line = |surface: StoreSurface, done: Option<SurfaceState>, deleted: u64, punctured: u64, at: Option<Timestamp>| {
+        let (state, settled) = match done {
+            Some(state) => (state, at),
+            None => (SurfaceState::Pending, None),
+        };
+        let counts = [
+            format!("{surface:?}").into_bytes(), deleted.to_be_bytes().to_vec(), punctured.to_be_bytes().to_vec(),
+            settled.map_or_else(Vec::new, |at| at.0.to_be_bytes().to_vec()), audit.to_vec(),
+        ];
+        SurfaceLine { surface, state, deleted, punctured, digest: digest("surface", &mut counts.into_iter()), settled }
     };
     let surfaces = vec![
-        line(StoreSurface::Pages, SurfaceState::Deleted, evidence.patched, 0),
-        line(StoreSurface::Log, if log_done { SurfaceState::Punctured } else { SurfaceState::Pending }, 0, logged),
-        line(StoreSurface::Objects, if objects_done { SurfaceState::Punctured } else { SurfaceState::Pending }, 0, evidence.punctured),
-        // Backups copy objects under the same keys: the object punctures cover them, and the job records no count of
-        // its own for them.
-        line(StoreSurface::Backups, if objects_done { SurfaceState::Punctured } else { SurfaceState::Pending }, 0, 0),
-        line(StoreSurface::Derived, SurfaceState::Deleted, evidence.sketch_pages, 0),
+        line(StoreSurface::Pages, Some(SurfaceState::Deleted), evidence.patched, 0, settled),
+        line(StoreSurface::Log, log_done.then_some(SurfaceState::Punctured), 0, logged, Some(reach.observed)),
+        line(StoreSurface::Objects, objects_done.then_some(SurfaceState::Punctured), 0, evidence.punctured, settled),
+        // Backups are pins on the database's own history: the page patch rewrote the files each kept from before the
+        // erase, and the object punctures cover the superseded copies, so the line counts those pins and settles with
+        // the objects.
+        line(StoreSurface::Backups, objects_done.then_some(SurfaceState::Punctured), reach.backups, 0, settled),
+        line(StoreSurface::Derived, Some(SurfaceState::Deleted), evidence.sketch_pages, 0, settled),
     ];
     let key_posture = digest("keys", &mut names(&evidence.landed).into_iter()
         .chain(std::iter::once(b"judged".to_vec()))
         .chain(names(&evidence.judged))
         .chain(std::iter::once(logged.to_be_bytes().to_vec())));
-    PurgeEvidence { surfaces, key_posture, databases: databases.to_vec(), held, audit }
+    PurgeEvidence { surfaces, key_posture, databases: reach.databases.to_vec(), held: reach.held, audit }
 }

@@ -343,14 +343,25 @@ impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase {
                 EraseStatus::Pending { erased: cut(erased), target_micros: target.0, erase_by_micros: erase_by.0 }
             }
             rtdb_cell::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
-                EraseStatus::Purged(purge_receipt(request.erasure.clone(), cut(erased), observed, target, erase_by, evidence))
+                let mut receipt = purge_receipt(request.erasure.clone(), cut(erased), observed, target, erase_by, evidence);
+                seal_receipt(call, &mut receipt)?;
+                EraseStatus::Purged(receipt)
             }
         })
     }
 }
 
-/// The receipt of a purged erase, from the evidence its erase job recorded. The seal stays empty: no writer signing
-/// key is reachable from the status read.
+/// Seals `receipt` with the pool signer of the capability `call` was admitted under, as row-due tickets are attested.
+/// A call under a configured principal, whose deployment has no pool signer, is answered unsealed; a capability call
+/// whose pool signer is not open here is refused Unavailable, to retry.
+fn seal_receipt<D>(call: &AdapterWriteCall<D>, receipt: &mut proto::PurgeReceipt) -> Outcome<()> {
+    let Some(capability) = call.principal.capability() else { return Ok(()) };
+    let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
+    rtdb_cell_api::purge_seal::seal(receipt, capability.cell().as_str(), capability.pool().as_str(), &signer)
+        .map_err(|error| refusal_of(&error))
+}
+
+/// The receipt of a purged erase, from the evidence its erase job recorded, unsealed: [`seal_receipt`] seals it.
 pub(crate) fn purge_receipt(
     erasure: bytes::Bytes, erased: proto::Cut, observed: rtdb_value::timestamp::Timestamp, target: rtdb_value::timestamp::Timestamp,
     erase_by: rtdb_value::timestamp::Timestamp,
@@ -373,7 +384,7 @@ pub(crate) fn purge_receipt(
         deleted_count: line.deleted,
         punctured_count: line.punctured,
         digest: bytes::Bytes::copy_from_slice(&line.digest),
-        settled_micros: None,
+        settled_micros: line.settled.map(|at| at.0),
     }).collect();
     proto::PurgeReceipt {
         erasure,
@@ -1728,13 +1739,16 @@ mod tests {
         use rtdb_cell::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
         use rtdb_value::timestamp::Timestamp;
         let (root, child) = (uuid::Uuid::from_bytes([1; 16]), uuid::Uuid::from_bytes([2; 16]));
-        let line = |surface, state, deleted, punctured| SurfaceLine { surface, state, deleted, punctured, digest: [surface as u8; 32] };
+        let line = |surface: StoreSurface, state: SurfaceState, deleted: u64, punctured: u64| {
+            let settled = (state != SurfaceState::Pending).then_some(Timestamp(650));
+            SurfaceLine { surface, state, deleted, punctured, digest: [surface as u8; 32], settled }
+        };
         let evidence = PurgeEvidence {
             surfaces: vec![
                 line(StoreSurface::Pages, SurfaceState::Deleted, 3, 0),
                 line(StoreSurface::Log, SurfaceState::Punctured, 0, 2),
                 line(StoreSurface::Objects, SurfaceState::Pending, 0, 4),
-                line(StoreSurface::Backups, SurfaceState::Pending, 0, 0),
+                line(StoreSurface::Backups, SurfaceState::Pending, 2, 0),
                 line(StoreSurface::Derived, SurfaceState::Deleted, 1, 0),
             ],
             key_posture: [5; 32],
@@ -1748,13 +1762,16 @@ mod tests {
         let surfaces: Vec<_> = receipt.surfaces.iter().map(|line| line.surface).collect();
         assert_eq!(surfaces, [proto::PurgeSurface::Pages, proto::PurgeSurface::Log, proto::PurgeSurface::Objects,
             proto::PurgeSurface::Backups, proto::PurgeSurface::Derived].map(|surface| surface as i32));
-        assert!(receipt.surfaces.iter().all(|line| line.digest.len() == 32 && line.settled_micros.is_none()));
+        assert!(receipt.surfaces.iter().all(|line| line.digest.len() == 32));
+        let settled: Vec<_> = receipt.surfaces.iter().map(|line| line.settled_micros).collect();
+        assert_eq!(settled, [Some(650), Some(650), None, None, Some(650)], "a pending surface has not settled");
+        assert_eq!(receipt.surfaces[3].deleted_count, 2, "the backups line counts the pins the erase reached");
         assert!(matches!(receipt.surfaces[0].status, Some(proto::surface_purge::Status::Deleted(_))));
         assert!(matches!(receipt.surfaces[1].status, Some(proto::surface_purge::Status::Punctured(_))));
         assert!(matches!(receipt.surfaces[2].status, Some(proto::surface_purge::Status::Pending(_))));
         assert_eq!((receipt.surfaces[0].deleted_count, receipt.surfaces[2].punctured_count), (3, 4));
         assert_eq!(receipt.databases, vec![bytes::Bytes::copy_from_slice(root.as_bytes()), bytes::Bytes::copy_from_slice(child.as_bytes())]);
         assert_eq!((receipt.key_posture.len(), receipt.audit.len(), receipt.held), (32, 32, 0));
-        assert!(receipt.seal.is_empty(), "no writer signing key reaches the status read");
+        assert!(receipt.seal.is_empty(), "the receipt is sealed by the route, under the call's pool signer");
     }
 }

@@ -22,7 +22,8 @@ pub enum StoreSurface {
     Log,
     /// Superseded objects.
     Objects,
-    /// Backups: copies of objects under the same punctured keys.
+    /// Backups: pins on the database's own history, whose files the page patch rewrites and whose superseded copies
+    /// the object punctures cover.
     Backups,
     /// Sketch pages and other derived files.
     Derived,
@@ -45,8 +46,11 @@ pub struct SurfaceLine {
     pub deleted: u64,
     /// Keys punctured.
     pub punctured: u64,
-    /// The digest of the evidence the line counts.
+    /// The digest of the evidence the line counts, its settlement time included.
     pub digest: [u8; 32],
+    /// When the surface settled, where it did: the keeper-witnessed time the erase job recorded after its passing
+    /// audit, or for the log the read that found every puncture logged.
+    pub settled: Option<Timestamp>,
 }
 
 /// What the erase job recorded for a purged erase.

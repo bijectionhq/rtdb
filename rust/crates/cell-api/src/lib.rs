@@ -9,6 +9,7 @@ pub mod decode;
 pub mod heads;
 pub mod lifecycle;
 pub mod protocol;
+pub mod purge_seal;
 pub mod root_admin;
 pub mod routes;
 pub mod row_due;

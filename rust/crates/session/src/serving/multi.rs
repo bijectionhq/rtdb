@@ -871,7 +871,7 @@ impl AdapterLifecycle for Attachment {
             };
             let erased = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(current.basis.database_id(), position), system_time: time };
             let held = self.erase_held(&head, position).await?;
-            self.handle.erase_status(erased, current.system_time, held).await
+            self.handle.erase_status(erased, &head, held).await
         }).await
     }
 

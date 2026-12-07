@@ -35,6 +35,11 @@ impl CapturedHead {
         self.0.meta.surviving_position_at(position, time)
     }
 
+    /// How many pins (this database's backups) still hold history from before `time`, by the folded witness.
+    pub fn pins_before(&self, time: rtdb_value::timestamp::Timestamp) -> u64 {
+        self.0.meta.pins().filter(|(_, pin)| pin.time < time).count() as u64
+    }
+
     pub fn census_register(&self) -> &rtdb_format::census::CensusRegister {
         self.0.meta.census_register()
     }

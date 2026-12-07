@@ -253,6 +253,11 @@ impl AdmittedCapability {
         self.chain_digest
     }
 
+    /// The pool signer of the roots this capability was admitted under, while they are fresh and it is open here.
+    pub fn pool_signer(&self) -> Option<Arc<PoolSigner>> {
+        self.roots.signer()
+    }
+
     pub fn expires_at(&self) -> WallTime {
         WallTime::from_micros(self.leaf.expires_at.0)
     }
