@@ -38,7 +38,7 @@ impl CellLifecycle {
         &self, parent: &str, child: &str, from: ForkAt, window: ChildWindow, planned: Option<Db>,
         tier: Option<crate::registers::route::Tier>,
     ) -> Result<Outcome> {
-        crate::deployment_name::validate_deployment_name(child)?;
+        crate::DatabaseName::parse(child)?;
         // The depth limit is storage's: `fork_cold` refuses `rtdb/fork-depth` when the child would exceed it.
         let (parent_db, _) = match self.bound(parent).await? {
             Ok(bound) => bound,

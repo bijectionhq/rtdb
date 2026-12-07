@@ -368,7 +368,7 @@ impl CellLifecycle {
         window_micros: Option<u64>, planned: Option<Planned>, fingerprint: &str,
     ) -> ServingResult<Outcome> {
         let (pool, tier) = self.placement(caller).ok_or(LifecycleRefusal::Unsupported("create.pool"))?;
-        crate::deployment_name::validate_deployment_name(name)?;
+        crate::DatabaseName::parse(name)?;
         let window_secs = window_secs(window_micros)?;
         if let Some(secs) = window_secs { check_window(tier, Duration::from_secs(secs))?; }
         let planned = planned.ok_or_else(unplanned)?;
@@ -381,7 +381,7 @@ impl CellLifecycle {
             }
             Birth::Reserved { history, feed_key, grants, census, .. } => {
                 let birth = BirthReservation { database: db, feed_key, owner: id, request: fingerprint, pool: pool.clone(), tier };
-                self.reserve_birth(birth, ReservedBirth::Deployment { name, history: *history, grants }).await?;
+                self.reserve_birth(birth, ReservedBirth::Named { name, history: *history, grants }).await?;
                 (*history, rtdb_log::feed_key::at_birth(feed_key, db.0), Act::CreateReserved {
                     name: name.to_owned(), db, history: *history, census: census.clone(), tier, window_secs, source, claimed: false,
                 })
@@ -563,7 +563,7 @@ impl CellLifecycle {
     async fn attach_fork(
         &self, caller: &Caller, id: &RetryId, child: Db, name: &str, grants: &[String], format: &impl ReceiptFormat,
     ) -> ServingResult<Outcome> {
-        crate::deployment_name::validate_deployment_name(name)?;
+        crate::DatabaseName::parse(name)?;
         let ForkPlacement { pool, tier, history, binding, attached_epoch } = self.attach(caller, child, id, name, grants,
             |outcome| format.admits_fork(outcome, child)).await??;
         if let Some(writer_epoch) = attached_epoch {
@@ -630,7 +630,7 @@ impl CellLifecycle {
         let resolved = self.resolve(caller, db).await??;
         let kept = match keep_as {
             Some(name) => {
-                crate::deployment_name::validate_deployment_name(name)?;
+                crate::DatabaseName::parse(name)?;
                 let kept = planned.ok_or_else(unplanned)?.db();
                 if !self.reserve_restore(id, &resolved, kept, name).await? { return Err(LifecycleRefusal::KeyConflict); }
                 Some(kept)

@@ -157,7 +157,7 @@ impl ControlPlane {
             }
             Request::Create { name, pool, tier, window_secs } => {
                 peer::data_pool(pool.as_str())?;
-                crate::deployment_name::validate_deployment_name(&name)?;
+                crate::DatabaseName::parse(&name)?;
                 let tier = tier.unwrap_or_default();
                 asked_window(tier, window_secs)?;
                 let reply = self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), tier, window_secs, db: None, source: None, claimed: false }).await?)?;
@@ -181,7 +181,7 @@ impl ControlPlane {
                 }
             }
             Request::Fork { parent, child, as_of_micros, tier, window_secs } => {
-                crate::deployment_name::validate_deployment_name(&child)?;
+                crate::DatabaseName::parse(&child)?;
                 let route = self.control.route_record(&parent).await?.value;
                 let tier = tier.unwrap_or(route.tier);
                 asked_window(tier, window_secs)?;
@@ -205,7 +205,7 @@ impl ControlPlane {
                     .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-cut", "The requested time resolved to no cut"))?;
                 if db != Some(scope.r#ref.database_id) { return Ok(Reply::Gone); }
                 if let Some(keep) = &keep_undone {
-                    crate::deployment_name::validate_deployment_name(keep)?;
+                    crate::DatabaseName::parse(keep)?;
                 }
                 let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), scope: scope.r#ref, to, retry_digest: None, keep_as: keep_undone.clone(), kept: None }).await?;
                 if let (Some(keep), Some(kept)) = (&keep_undone, acted.kept) {
@@ -275,7 +275,7 @@ impl ControlPlane {
                 }
             }
             Request::Resolve { name } => {
-                crate::deployment_name::validate_deployment_name(&name)?;
+                crate::DatabaseName::parse(&name)?;
                 let route = self.registers().routes().route(&self.control.cell, &name).await?;
                 let db = match route {
                     Some(route) => self.bound(&route.value.pool, &name).await?,

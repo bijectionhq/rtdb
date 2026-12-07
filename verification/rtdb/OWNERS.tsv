@@ -196,8 +196,7 @@ rust/crates/tx/src/transact/custody_*	r-w7-erase
 rust/crates/tx/src/transact/erase_apply.rs	r-w7-erase
 rust/crates/budget/**	r-w1-core
 rust/crates/value/src/lineage.rs	eg-multi-holder
-rust/crates/value/src/affinity.rs	r-w2-replication
-rust/crates/value/tests/fixtures/affinity-vectors.json	r-w2-replication
+rust/crates/value/src/rendezvous.rs	r-w2-replication
 rust/crates/value/src/interval_step.rs	r-w4-temporal
 rust/crates/budget/src/position.rs	r-w2-replication
 rust/crates/value/src/time.rs	r-w4-temporal

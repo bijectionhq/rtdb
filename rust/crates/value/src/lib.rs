@@ -1,6 +1,6 @@
 //! Passive values, time, numeric text, and errors.
 
-pub mod affinity;
+pub mod rendezvous;
 pub mod calendar;
 #[cfg(feature = "arrow")]
 pub mod calendar_value;

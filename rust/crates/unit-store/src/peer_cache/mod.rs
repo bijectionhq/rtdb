@@ -22,6 +22,9 @@ use rtdb_store::{key::ObjectKey, error::Result};
 
 pub use wire::{MAX_PEER_RANGE_BYTES, PeerConnector, PeerStream, StreamTransport, serve_peer_connection};
 
+/// Domain separator for zone peer-cache rendezvous ranking.
+pub const PEER_CACHE_DOMAIN: &[u8] = b"rtdb.unit-store.peer-cache.v1\0";
+
 /// A node or worker of the zone, identified by the lifetime of its caches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NodeId(pub u128);
@@ -90,7 +93,7 @@ impl PeerFetch {
             .filter(|(node, _)| *node != self.this)
             .map(|(node, address)| (node.to_string(), address))
             .collect();
-        rtdb_value::affinity::rank(key.as_str(), &peers, |(node, _)| node.as_str()).first().map(|(_, address)| *address)
+        rtdb_value::rendezvous::rank(PEER_CACHE_DOMAIN, key.as_str(), &peers, |(node, _)| node.as_str()).first().map(|(_, address)| *address)
     }
 
     /// The whole cached object `key` from its preferred peer, without asking the provider its size, or `None` on any

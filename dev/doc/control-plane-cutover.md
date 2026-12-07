@@ -246,7 +246,7 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
   `zone` was already there: `rtdb-multi` takes `--zone`, and the ECS launcher passes the task's `AvailabilityZone` from the task metadata endpoint.
   `MemberItem` is `deny_unknown_fields`, so a binary from before this change refuses member items that carry the new fields. Every reader of a cell's table must run this revision before any writer does.
 - **`NodeId`.** The peer cache's `NodeId(u128)` is `Uuid::as_u128` of the member's `cache` (falling back to its node id), via `zone_peers::peer_node`.
-  `as_u128` is big-endian. So `NodeId`'s order, its `{:032x}` form that `PeerFetch` ranks by, and the hyphenated UUID text that `rtdb_value::affinity::rank` breaks ties on all sort the same way.
+  `as_u128` is big-endian. So `NodeId`'s order, its `{:032x}` form that `PeerFetch` ranks by, and the hyphenated UUID text that `rtdb_value::rendezvous::rank` breaks ties on all sort the same way.
 - **Wiring.** Nodes and workers with a disk cache call `attach_peer_cache` and spawn `serve_peer_cache` on `--peer-cache-port`. The port defaults to `zone_peers::PEER_CACHE_PORT = 3003`, after peer 3001 and jobs 3002. It binds on the IP of `--peer` (node) or `--listen` (worker), and `0` picks a free port.
   Both directions use the job protocol's mTLS: `identity.client_config` and `server_config`, each with `admit_pool(scope)`.
   `peerCache.enabled: false` leaves a process out entirely: it neither asks peers nor serves them, and it advertises no `peer_cache`.

@@ -246,9 +246,11 @@ pub async fn merge_into_home(
 /// The node of `nodes`, the pool ring, that runs `shard`'s successor writer after a failover (SHARD-v1 §9, stage 1):
 /// the first by rendezvous rank of `database ‖ shard` other than `failed`, so every node that reads the same ring
 /// chooses the same one, whatever order it lists the ring in. `None` when no other node is on the ring.
+const SHARD_FAILOVER_DOMAIN: &[u8] = b"rtdb.writer.shard-failover.v1\0";
+
 pub fn successor_node<'a>(database: uuid::Uuid, shard: ShardId, nodes: &'a [String], failed: &str) -> Option<&'a String> {
     let key = format!("{database}/{}", shard.0);
-    rtdb_value::affinity::rank(&key, nodes, |node| node.as_str()).into_iter().find(|node| node.as_str() != failed)
+    rtdb_value::rendezvous::rank(SHARD_FAILOVER_DOMAIN, &key, nodes, |node| node.as_str()).into_iter().find(|node| node.as_str() != failed)
 }
 
 /// A shard writer failed over: its new epoch, and the node its successor runs on.

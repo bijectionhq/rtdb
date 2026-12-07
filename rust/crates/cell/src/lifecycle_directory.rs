@@ -127,7 +127,7 @@ struct BirthReservation<'a> {
 }
 
 enum ReservedBirth<'a> {
-    Deployment { name: &'a str, history: Db, grants: &'a [String] },
+    Named { name: &'a str, history: Db, grants: &'a [String] },
     Fork(ForkSource),
 }
 
@@ -310,7 +310,7 @@ impl CellLifecycle {
     /// The database the deployment `name` binds, with its `named/` record written so the drop resolves it, or the one
     /// its `Dropped` record names; else the `Gone` to answer. A pool `caller` may not act for is `Forbidden`.
     async fn deployment_database(&self, caller: &Caller, name: &str) -> Result<std::result::Result<Db, LifecycleRefusal>> {
-        crate::deployment_name::validate_deployment_name(name)?;
+        crate::DatabaseName::parse(name)?;
         let Some(route) = self.registers.routes().route(&self.cell, name).await? else { return Ok(Err(LifecycleRefusal::Gone(NameGone::Unknown))) };
         let pool = route.value.pool;
         if !caller.admits(&pool) { return Ok(Err(LifecycleRefusal::Forbidden)) }
@@ -334,7 +334,7 @@ impl CellLifecycle {
     async fn reserve_birth(&self, birth: BirthReservation<'_>, kind: ReservedBirth<'_>) -> Result<()> {
         let BirthReservation { database, feed_key, owner, request, pool, tier } = birth;
         let (name, history, access, fork_source) = match kind {
-            ReservedBirth::Deployment { name, history, grants } => {
+            ReservedBirth::Named { name, history, grants } => {
                 (name.to_owned(), history.0, TenantAccess::Granted { principals: grant_principals(grants)? }, None)
             }
             ReservedBirth::Fork(source) => (database.to_string(), database.0, TenantAccess::Hidden, Some(source)),

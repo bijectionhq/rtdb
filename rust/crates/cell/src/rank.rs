@@ -16,10 +16,12 @@ pub struct Candidate {
     pub record: MemberRecord,
 }
 
+const RANK_DOMAIN: &[u8] = b"rtdb.cell.rank.v1\0";
+
 /// Orders ring candidates for `key` by rendezvous score over their rank ids, after the hard filters. Pure.
 pub fn order(key: &str, candidates: Vec<Candidate>, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
     let eligible: Vec<Candidate> = candidates.into_iter().filter(|candidate| candidate.record.is_candidate(now, format)).collect();
-    let ranked = rtdb_value::affinity::rank(key, &eligible, |candidate| candidate.record.rank_id(&candidate.key.node));
+    let ranked = rtdb_value::rendezvous::rank(RANK_DOMAIN, key, &eligible, |candidate| candidate.record.rank_id(&candidate.key.node));
     ranked.into_iter().cloned().collect()
 }
 
@@ -27,7 +29,7 @@ pub(crate) fn placement_order(key: &str, candidates: Vec<Candidate>, now: Millis
     let mut ranked: Vec<_> = candidates.into_iter()
         .filter(|candidate| candidate.record.is_candidate(now, format))
         .map(|candidate| {
-            let score = rtdb_value::affinity::score(key, candidate.record.rank_id(&candidate.key.node));
+            let score = rtdb_value::rendezvous::score(RANK_DOMAIN, key, candidate.record.rank_id(&candidate.key.node));
             let sample = u64::from_be_bytes(score[..8].try_into().expect("eight score bytes")) >> 12;
             let uniform = (sample + 1) as f64 / ((1_u64 << 52) + 1) as f64;
             let headroom = 1.0 - candidate.record.utilization.clamp(0.0, 1.0);
