@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_columnar::ArrowCell;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
-use crate::sort::{select_prefix, sort_size_error, timsort};
+use crate::sort::{select_prefix, sort_scratch_bytes, sort_size_error, stable_sort};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
@@ -525,7 +525,7 @@ impl Block {
                 order.compare_leading((left, left_row, a), (right, right_row, b), &plan.order)
             })?
         } else {
-            let bytes = timsort::scratch_bytes(len)?;
+            let bytes = sort_scratch_bytes(len)?;
             let _temporary = context.memory().reserve(bytes)?;
             let mut keys = if self.native { None } else { Some(BlockKeys::new(len, context.memory())?) };
             let compare = |left_index, right_index| {
@@ -543,7 +543,7 @@ impl Block {
                     .compare(left, left_row, right, right_row, &plan.order)
             };
             let mut order: Vec<_> = (0..len).collect();
-            timsort::sort(&mut order, compare)?;
+            stable_sort(&mut order, compare)?;
             order.truncate(limit);
             order
         };

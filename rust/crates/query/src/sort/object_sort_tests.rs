@@ -16,15 +16,13 @@ pub(super) fn context() -> Arc<QueryContext> {
 }
 
 #[test]
-fn ordinal_sort_preserves_stable_comparison_schedule() {
+fn ordinal_sort_preserves_stability_and_releases_scratch() {
     let context = context();
-    let mut trace = Vec::new();
-    let indices = sort_ordinals(7, &context, |left, right| {
-        trace.push((left, right));
-        Ok(left.cmp(&right))
+    let keys = [2, 1, 2, 0, 1, 0, 2];
+    let indices = sort_ordinals(keys.len(), &context, |left, right| {
+        Ok(keys[left].cmp(&keys[right]))
     }).unwrap();
-    assert_eq!(indices.values, [0, 1, 2, 3, 4, 5, 6]);
-    assert_eq!(trace, [(1, 0), (2, 1), (3, 2), (4, 3), (5, 4), (6, 5)]);
+    assert_eq!(indices.values, [3, 5, 1, 4, 0, 2, 6]);
     drop(indices);
     assert_eq!(context.memory.used_bytes(), 0);
 }
