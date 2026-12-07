@@ -1381,7 +1381,6 @@ def main():
         "rust/crates/pg-source/src/token.rs",
         "rust/crates/store/src/directory/mod.rs",
         "rust/crates/session/src/node_runtime.rs",
-        "rust/crates/session/src/connection/placed_receipts.rs",
         "rust/crates/cell/src/agent.rs",
         "rust/crates/cell/src/agent/disposal.rs",
         "rust/crates/cell/src/agent/member.rs",

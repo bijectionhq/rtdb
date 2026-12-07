@@ -11,12 +11,8 @@ use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}}
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxBasis, TxId}, timestamp::Timestamp, value::Value};
-use crate::{connection::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReplaySubmissionPermit, TransactionSettings, TransactionStatus}};
+use crate::{connection::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
-
-pub const PLACED_TOKEN_PREFIX: &str = "rtdb1.";
-
-pub fn is_placed_token(token: &str) -> bool { token.starts_with(PLACED_TOKEN_PREFIX) }
 
 /// Supplies the clock floor of a held read.
 pub trait SessionCapture: Clone + Send + Sync + 'static {
@@ -66,18 +62,12 @@ pub trait SessionService<C: SessionCapture, W: TransactionWrite<C>>: Send + Sync
     async fn commit_transaction(&self, _database: &str, _open: W, _operations: Vec<W::Operation>, _options: SubmitOptions, _cancellation: &CancellationToken) -> Result<SubmittedTx> {
         Err(Anomaly::fault("rtdb.node/open-transaction", "This session service opens no transaction"))
     }
-    async fn submit_replay(&self, _database: &str, _operations: Vec<TxOp>, _options: SubmitOptions, _permit: ReplaySubmissionPermit, _cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        Err(Anomaly::unsupported("rtdb.node/private-replay-unsupported", "This session service cannot submit a private replay"))
-    }
-    async fn submit_scheduled(&self, database: &str, operations: Vec<W::Operation>, options: SubmitOptions, permit: Option<ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit_scheduled(&self, database: &str, operations: Vec<W::Operation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         let operations = operations.into_iter().map(ScheduledWrite::into_operation).collect();
-        match permit {
-            Some(permit) => self.submit_replay(database, operations, options, permit, cancellation).await,
-            None => self.submit(database, operations, options, cancellation).await,
-        }
+        self.submit(database, operations, options, cancellation).await
     }
     async fn submit_scheduled_async(&self, database: &str, operations: Vec<W::Operation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.submit_scheduled(database, operations, options, None, cancellation).await
+        self.submit_scheduled(database, operations, options, cancellation).await
     }
     async fn await_transaction(&self, database: &str, tx_id: TxId, cancellation: &CancellationToken) -> Result<TransactionResult>;
     async fn await_submission(&self, database: &str, submitted: &SubmittedTx, cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {
@@ -110,7 +100,6 @@ impl<C> QueryBasis<C> {
 
 enum Submission {
     Ordinary,
-    Replay(ReplaySubmissionPermit),
     PresentReservation,
 }
 
@@ -249,7 +238,6 @@ pub struct Session<C: SessionCapture, W: TransactionWrite<C>> {
     settings_revision: u64,
     last_submitted: Option<LastSubmittedTx>,
     parameters: Arc<BTreeMap<String, Parameter>>,
-    gateway_key: Option<(RetainedText, u64)>,
     /// The session key its transactions were last keyed under, and the sequence number of the next.
     idempotency_sequence: Option<(String, u64)>,
     cancellation: CancellationToken,
@@ -262,7 +250,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let database = RetainedText::new(database.into(), service.memory())?;
         let timezone = RetainedText::new(timezone, service.memory())?;
         Ok(Self { service, database, lifecycle: Lifecycle::Open(None), auto_commit: true, default_access_mode: None,
-            initial_timezone: timezone.clone(), timezone, await_token: None, await_token_revision: 0, settings_revision: 0, last_submitted: None, parameters: Arc::new(BTreeMap::new()), gateway_key: None, idempotency_sequence: None, cancellation: parent.child_token() })
+            initial_timezone: timezone.clone(), timezone, await_token: None, await_token_revision: 0, settings_revision: 0, last_submitted: None, parameters: Arc::new(BTreeMap::new()), idempotency_sequence: None, cancellation: parent.child_token() })
     }
     fn ensure_open(&self) -> Result<()> {
         if matches!(self.lifecycle, Lifecycle::Closed) { return Err(Anomaly::incorrect("xtdb/connection-closed", "Connection is closed")); }
@@ -351,11 +339,6 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             self.settings_revision = self.settings_revision.wrapping_add(1);
         }
         Arc::make_mut(&mut self.parameters).insert(name, Parameter { value, _entry: entry });
-        Ok(())
-    }
-    pub fn set_gateway_key(&mut self, key: String) -> Result<()> {
-        self.ensure_open()?;
-        self.gateway_key = Some((RetainedText::new(key, self.service.memory())?, 0));
         Ok(())
     }
     pub fn settings_revision(&self) -> u64 { self.settings_revision }
@@ -452,7 +435,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
                 let old = match &tx.phase { Phase::Pending(Some(options)) => options.clone(), _ => ReadOptions::default() };
                 let options = ReadOptions { snapshot_token: update_text(&settings.snapshot_token, &old.snapshot_token, &memory)?, snapshot_time: settings.snapshot_time.apply(&old.snapshot_time),
                     clock_time: settings.clock_time.apply(&old.clock_time), await_token: update_text(&settings.await_token, &old.await_token, &memory)? };
-                if let Some(token) = &options.await_token && !is_placed_token(token) { decode_tx_basis(token)?; }
+                if let Some(token) = &options.await_token { decode_tx_basis(token)?; }
                 Some(Phase::Pending(Some(options)))
             }
             Some(AccessSettings::ReadWrite(settings)) => {
@@ -720,21 +703,14 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.timezone.to_string(); }
         let ordinary = matches!(&submission, Submission::Ordinary);
-        if ordinary && let Some((key, sequence)) = &mut self.gateway_key {
-            options.user_metadata = Some(with_idempotency_key(options.user_metadata.take(), &format!("{}/{sequence}", &**key), self.service.memory())?);
-            *sequence += 1;
-        } else if ordinary && let Some(key) = self.parameter(IDEMPOTENCY_KEY_PARAMETER).filter(|key| !key.is_empty()).map(str::to_owned) {
+        if ordinary && let Some(key) = self.parameter(IDEMPOTENCY_KEY_PARAMETER).filter(|key| !key.is_empty()).map(str::to_owned) {
             let sequence = match &mut self.idempotency_sequence { Some((current, next)) if *current == key => { *next += 1; *next - 1 } sequence => { *sequence = Some((key.clone(), 1)); 0 } };
             options.user_metadata = Some(with_idempotency_key(options.user_metadata.take(), &format!("{key}/{sequence}"), self.service.memory())?);
         }
-        let permit = match submission {
-            Submission::Replay(permit) => Some(permit),
-            Submission::Ordinary | Submission::PresentReservation => None,
-        };
         let submitted = match (open, mode) {
             (Some(open), _) => self.service.commit_transaction(&database, open, operations, options, &self.cancellation).await,
             (None, CommitMode::Async) => self.service.submit_scheduled_async(&database, operations, options, &self.cancellation).await,
-            (None, CommitMode::Sync) => self.service.submit_scheduled(&database, operations, options, permit, &self.cancellation).await,
+            (None, CommitMode::Sync) => self.service.submit_scheduled(&database, operations, options, &self.cancellation).await,
         }.inspect_err(|_| {
             if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
         })?;
@@ -817,34 +793,18 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
 
     pub async fn commit_tx(&mut self, mode: Option<CommitMode>) -> Result<CommitResult> {
-        self.commit_tx_inner(mode, None).await
-    }
-
-    /// Commits one buffered write synchronously under a trusted frontend's private permit.
-    /// A duplicate returns the original committed key when resolution reaches its marker.
-    /// An empty or multi-operation write buffer is rejected.
-    pub async fn commit_tx_with_replay_permit(&mut self, permit: ReplaySubmissionPermit) -> Result<CommitResult> {
-        self.commit_tx_inner(Some(CommitMode::Sync), Some(permit)).await
-    }
-
-    async fn commit_tx_inner(&mut self, mode: Option<CommitMode>, replay: Option<ReplaySubmissionPermit>) -> Result<CommitResult> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         let Lifecycle::Open(tx) = &mut self.lifecycle else { return Err(Anomaly::incorrect("xtdb/connection-closed", "Connection is closed")); };
-        let Some(tx) = tx.take() else {
-            return if replay.is_some() { Err(replay_operation_count()) } else { Ok(CommitResult::NoTransaction) };
-        };
+        let Some(tx) = tx.take() else { return Ok(CommitResult::NoTransaction); };
         self.replace_timezone(tx.session_timezone);
-        let Phase::Writing { buffer, options, open } = tx.phase else {
-            return if replay.is_some() { Err(replay_operation_count()) } else { Ok(CommitResult::NoTransaction) };
-        };
-        if replay.is_some() && (buffer.operations.len() != 1 || open.is_some()) { return Err(replay_operation_count()); }
+        let Phase::Writing { buffer, options, open } = tx.phase else { return Ok(CommitResult::NoTransaction); };
         let mode = mode.unwrap_or(if options.asynchronous { CommitMode::Async } else { CommitMode::Sync });
         let (operations, reservations): (Vec<_>, Vec<_>) = buffer.operations.into_iter().map(|entry| (entry.operation, entry._reservation)).unzip();
         let result = self.submit_to(self.database.to_string(), operations, SubmitOptions {
             default_tz: tx.timezone.to_string(), system_time: options.system_time,
             user: None, user_metadata: options.user_metadata,
-        }, mode, replay.map_or(Submission::Ordinary, Submission::Replay), open).await;
+        }, mode, Submission::Ordinary, open).await;
         drop(reservations);
         result
     }
@@ -866,10 +826,6 @@ fn update_text(update: &OptionUpdate<String>, old: &Option<RetainedText>, memory
     }
 }
 fn allocation_overflow() -> Anomaly { Anomaly::incorrect("rtdb.node/session-allocation", "Session allocation size exceeds usize") }
-
-fn replay_operation_count() -> Anomaly {
-    Anomaly::incorrect("rtdb.node/private-replay-operation-count", "Private replay requires exactly one buffered write operation")
-}
 
 fn idempotency_key(metadata: &Value) -> Option<&str> {
     let Value::Struct(fields) = metadata else { return None };

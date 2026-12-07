@@ -10,12 +10,11 @@ mod placed_write;
 mod placed_route;
 mod write_retry;
 mod connection_host;
-pub mod placed_receipts;
 
-pub use state::{IDEMPOTENCY_KEY_PARAMETER, PLACED_TOKEN_PREFIX, QueryBasis, Session, SessionCapture, SessionParametersHandle, SessionService, TransactionWrite, is_placed_token, snapshot_unretained};
+pub use state::{IDEMPOTENCY_KEY_PARAMETER, QueryBasis, Session, SessionCapture, SessionParametersHandle, SessionService, TransactionWrite, snapshot_unretained};
 pub use client::{Caller, CallerOwner, ClientSession, ClientSessionBackend, ClientSessionError, ResourceOwner, SessionPlacement};
 pub use client_keys::ClientSessionKeys;
-pub use native::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES, NativeSession, NativeSessionBackend};
+pub use native::{NativeSession, NativeSessionBackend};
 pub use control::{ControlArguments, ControlExecutionOptions, ControlFrontend, ControlKind, ControlResult, SessionControl, control_schema, transaction_settings};
 pub use open_write::{OpenWrite, OpenWriteBackend};
 pub use placed_connection::{NativeSessionService, PlacedSessionHost};
@@ -60,14 +59,6 @@ pub enum AccessSettings { ReadOnly(ReadOnlySettings), ReadWrite(ReadWriteSetting
 pub struct TransactionSettings {
     pub access: Option<AccessSettings>,
     pub timezone: OptionUpdate<String>,
-}
-
-/// A trusted frontend's one-command key and exclusive submission cutoff in UTC microseconds.
-/// The key is 32 hexadecimal digits followed by `/0`.
-/// The frontend supplies the same permit on the initial submission and each retry.
-pub struct ReplaySubmissionPermit {
-    pub key: String,
-    pub not_after: Timestamp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

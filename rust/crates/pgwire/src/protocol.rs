@@ -5,7 +5,7 @@ use rtdb_columnar::OwnedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::connection::NativeSessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession}, PreparedSql, ResultCursor, StatementRead};
-use rtdb_session::{connection::{CommitResult, ReplaySubmissionPermit, TransactionStatus}};
+use rtdb_session::{connection::{CommitResult, TransactionStatus}};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
 use rtdb_session::{connection::{ControlKind, SessionControl}};
@@ -19,17 +19,13 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType
 use rtdb_observe::storage_trace;
 use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
-use crate::{GATEWAY_KEY_CONFIRM_KIND, GATEWAY_KEY_KIND, GATEWAY_NAMED_PARSE_KIND, GATEWAY_REPLAY_PERMIT_KIND, GATEWAY_SESSION_STATE_TAG, GATEWAY_SETTINGS_KIND, GATEWAY_SQL_PREPARE_KIND, GatewayReplayMode, GatewayReplayPermit, ServerConfig, connection::{Startup, apply_startup, display_parameter}, error::{cancelled, protocol}, server::CancellationSlot, wire::{Column, Frame, Input, Writer}};
+use crate::{GATEWAY_NAMED_PARSE_KIND, GATEWAY_SESSION_STATE_TAG, GATEWAY_SETTINGS_KIND, GATEWAY_SQL_PREPARE_KIND, ServerConfig, connection::{Startup, apply_startup, display_parameter}, error::{cancelled, protocol}, server::CancellationSlot, wire::{Column, Frame, Input, Writer}};
 
 fn bind_control_arguments(arguments: Option<&BoundSqlArguments>, memory: &Arc<MemoryBudget>) -> Result<Option<ControlArguments>> {
     arguments.map(|args| {
         let batch = args.page();
         ControlArguments::from_arrow(batch, args.execution_types(), memory)
     }).transpose()
-}
-
-fn replay_requires_autocommit() -> Anomaly {
-    Anomaly::unsupported("rtdb.pgwire/replay-command", "Automatic replay requires a single autocommit statement without transaction controls")
 }
 
 enum PreparedKind { Empty, Query(PreparedSql), CopyOut(PreparedSql, CopyOutFormat), Dml(PreparedSql), Control(PreparedControl), Keywords }
@@ -237,7 +233,6 @@ pub(crate) struct ProtocolSession<N: NativeSessionHost> {
     /// Portals a finished transaction closed, dropped once the message that closed them has been answered.
     retired: BTreeMap<String, Portal>,
     copy: CopyMode,
-    replay_permit: Option<GatewayReplayPermit>,
     /// The encoding environment last built, with the session's parameters revision it copied.
     environment_cache: Option<(rtdb_session::connection::SessionParametersHandle, Arc<SessionEnvironment>)>,
 }
@@ -245,7 +240,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     pub fn new(session: NativeSession<N::Backend>, node: N, config: Arc<ServerConfig<N::Attachment>>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
         let reported_settings = session.state().settings_revision();
         Self { session, node, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, transaction_generation: 0,
-            reported_await_token: 0, reported_settings, statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, replay_permit: None, environment_cache: None }
+            reported_await_token: 0, reported_settings, statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None }
     }
     pub fn extended(&self) -> bool { self.extended }
     pub fn portal_deadline(&self) -> Option<tokio::time::Instant> {
@@ -297,17 +292,14 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     fn options(&self) -> StatementOptions { StatementOptions::with_search_path(search_path(self.session.state().parameter("search_path").unwrap_or("public"))) }
     fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::connection::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::connection::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::connection::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
     fn end_transaction(&mut self) { self.retired.append(&mut self.portals); self.implicit = false; self.transaction_generation = self.transaction_generation.wrapping_add(1); }
-    async fn commit(&mut self, permit: Option<ReplaySubmissionPermit>) -> Result<()> {
+    async fn commit(&mut self) -> Result<()> {
         let _sample = rtdb_observe::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);
         let state = self.session.state_mut();
         #[cfg(feature = "checkpoint-bench")]
         let trace = storage_trace::trace();
         #[cfg(feature = "checkpoint-bench")]
         let started = trace.and_then(|trace| trace.write_path_start(state.database()));
-        let result = match permit {
-            Some(permit) => state.commit_tx_with_replay_permit(permit).await,
-            None => state.commit_tx(None).await,
-        };
+        let result = state.commit_tx(None).await;
         #[cfg(feature = "checkpoint-bench")]
         if let (Some(trace), Some(started), Ok(CommitResult::Executed(tx))) = (trace, started, &result) {
             let database = state.database();
@@ -329,30 +321,6 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
 
     async fn dispatch<W: AsyncWrite + Unpin>(&mut self, frame: Frame, writer: &mut Writer<W>) -> Result<()> {
         self.session.reopen_settled().await;
-        if self.replay_permit.is_some() && frame.tag != b'Q' {
-            return Err(protocol("A gateway replay permit must be followed by a simple query"));
-        }
-        if frame.tag == GATEWAY_SESSION_STATE_TAG && frame.body.first() == Some(&GATEWAY_REPLAY_PERMIT_KIND) {
-            if !self.startup.gateway_session_state || self.extended || self.copy.is_streaming() || self.ready() != b'I' {
-                return Err(protocol("A gateway replay permit requires an idle gateway session"));
-            }
-            let permit = GatewayReplayPermit::decode(&frame.body).ok_or_else(|| protocol("Invalid gateway replay permit"))?;
-            self.session.state_mut().set_gateway_key(permit.nonce.simple().to_string())?;
-            self.replay_permit = Some(permit);
-            if permit.mode != GatewayReplayMode::Dispatch { writer.ready(b'I').await?; }
-            return Ok(());
-        }
-        if frame.tag == GATEWAY_SESSION_STATE_TAG && let Some((&kind @ (GATEWAY_KEY_KIND | GATEWAY_KEY_CONFIRM_KIND), key)) = frame.body.split_first() {
-            // Failure here ends the connection before it can execute the following command.
-            if !self.startup.gateway_session_state || self.extended || self.copy.is_streaming() || self.ready() != b'I' {
-                return Err(protocol("A gateway key requires an idle gateway session"));
-            }
-            let key = std::str::from_utf8(key).ok().filter(|key| key.len() == 32 && key.bytes().all(|byte| byte.is_ascii_hexdigit()))
-                .ok_or_else(|| protocol("Invalid gateway key"))?;
-            self.session.state_mut().set_gateway_key(key.to_owned())?;
-            if kind == GATEWAY_KEY_CONFIRM_KIND { writer.ready(b'I').await?; }
-            return Ok(());
-        }
         if self.skip_until_sync && frame.tag != b'S' { return Ok(()); }
         if matches!(self.copy, CopyMode::Discarding) {
             match frame.tag {
@@ -500,7 +468,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 let name = input.string()?.to_owned(); let limit = input.integer()?; input.end()?; if limit < 0 { return Err(protocol("Execute row limit cannot be negative")); }
                 let generation = self.transaction_generation;
                 let mut portal = self.portals.remove(&name).ok_or_else(|| protocol("no such portal"))?;
-                let result = Box::pin(self.execute(&mut portal, limit as usize, false, None, writer)).await;
+                let result = Box::pin(self.execute(&mut portal, limit as usize, false, writer)).await;
                 if generation == self.transaction_generation { self.portals.insert(name, portal); }
                 result?;
             }
@@ -520,7 +488,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 }
                 writer.empty(b'3').await?;
             }
-            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().status() == TransactionStatus::Failed { self.rollback() } else { Box::pin(self.commit(None)).await }; if let Err(error) = result { writer.error(&error, self.fallback(), false).await?; } } self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
+            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().status() == TransactionStatus::Failed { self.rollback() } else { Box::pin(self.commit()).await }; if let Err(error) = result { writer.error(&error, self.fallback(), false).await?; } } self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
             b'H' => { input.end()?; writer.flush().await?; }
             b'c' => {
                 input.end()?;
@@ -843,7 +811,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     fn record_transaction_error(&self) { if let Some(observer) = self.node.execution_observer() { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }
     async fn description<W: AsyncWrite + Unpin>(columns: Option<&[Column]>, fallback: PgType, writer: &mut Writer<W>) -> Result<()> { match columns { Some(columns) => writer.columns(columns, fallback).await, None => writer.empty(b'n').await } }
 
-    async fn execute<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, limit: usize, commit_dml_before_reply: bool, permit: Option<ReplaySubmissionPermit>, writer: &mut Writer<W>) -> Result<()> {
+    async fn execute<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, limit: usize, commit_dml_before_reply: bool, writer: &mut Writer<W>) -> Result<()> {
         Box::pin(async move {
         let prepared = Arc::clone(&portal.prepared);
         let failed = self.session.state().status() == TransactionStatus::Failed;
@@ -885,7 +853,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 if self.session.state().is_read_only() { return Err(Anomaly::incorrect("xtdb/dml-in-read-only-tx", "DML is not allowed in a READ ONLY transaction").with_context("query", source.into())); }
                 self.begin_implicit(Some(false))?;
                 self.session.state_mut().execute_bound_dml(statement, portal.arguments.clone(), portal.reuse_dml_plan).await?;
-                if commit_dml_before_reply { Box::pin(self.commit(permit)).await?; }
+                if commit_dml_before_reply { Box::pin(self.commit()).await?; }
                 match statement.ordered_index_command_tag() {
                     Some(tag) => writer.string(b'C', tag).await,
                     None => writer.string(b'C', dml_tag(command)).await,
@@ -1008,8 +976,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
 
     async fn simple<W: AsyncWrite + Unpin>(&mut self, source: &str, writer: &mut Writer<W>) -> Result<()> {
         self.extended = false; self.portals.remove("");
-        let permit = self.replay_permit.take();
-        let result = Box::pin(self.simple_statements(source, permit, writer)).await;
+        let result = Box::pin(self.simple_statements(source, writer)).await;
         if let Err(error) = result {
             if error.anomaly().code == "xtdb.pgwire/connection-error" { return Err(error.anomaly().clone()); }
             writer.error(error.anomaly(), self.fallback(), false).await?;
@@ -1018,7 +985,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         Ok(())
     }
     async fn simple_statements<W: AsyncWrite + Unpin>(
-        &mut self, original: &str, mut permit: Option<GatewayReplayPermit>, writer: &mut Writer<W>,
+        &mut self, original: &str, writer: &mut Writer<W>,
     ) -> std::result::Result<(), SimpleQueryFailure> {
         let normalized = normalized_simple_text(original);
         let keyword = keyword_prefix(normalized);
@@ -1061,17 +1028,13 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         };
         let mut batch = parsed.map_err(|error| SimpleQueryFailure::from_batch(error, &source, original, &memory))?;
         let single_autocommit = batch.is_single() && self.session.state().status() == TransactionStatus::Idle;
-        if !single_autocommit && permit.is_some_and(|permit| permit.mode == GatewayReplayMode::Replay) {
-            return Err(replay_requires_autocommit().into());
-        }
         while let Some(statement) = batch.next_for_execution() {
             let start_transaction = match &statement {
                 BatchExecution::Prepare(_) => true,
                 BatchExecution::Command(command) => command.starts_implicit_transaction(),
             };
             if start_transaction { self.begin_implicit(None)?; }
-            let permit = if single_autocommit { permit.take() } else { None };
-            let result = Box::pin(self.run_simple_statement(statement, single_autocommit, permit, writer)).await;
+            let result = Box::pin(self.run_simple_statement(statement, single_autocommit, writer)).await;
             self.simple_statement_result(result, writer).await?;
             self.retired.clear();
         }
@@ -1079,12 +1042,10 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         self.settle_simple_transaction().await.map_err(Into::into)
     }
 
-    async fn run_simple_statement<W: AsyncWrite + Unpin>(&mut self, statement: BatchExecution<'_, '_>, commit_dml_before_reply: bool, permit: Option<GatewayReplayPermit>, writer: &mut Writer<W>) -> Result<()> {
-        let replay = permit.is_some_and(|permit| permit.mode == GatewayReplayMode::Replay);
+    async fn run_simple_statement<W: AsyncWrite + Unpin>(&mut self, statement: BatchExecution<'_, '_>, commit_dml_before_reply: bool, writer: &mut Writer<W>) -> Result<()> {
         let command = match statement {
             BatchExecution::Command(command) => command,
             BatchExecution::Prepare(statement) => {
-                if replay { return Err(replay_requires_autocommit()); }
                 if self.session.state().status() == TransactionStatus::Failed {
                     return Err(protocol("current transaction is aborted, commands ignored until ROLLBACK is received"));
                 }
@@ -1103,19 +1064,11 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             Err(error) if query && restarts(&error) => (Box::pin(self.prepare_client(source, Vec::new(), None)).await?, None),
             prepared => prepared?,
         };
-        let permit = match prepared.ordinary_kind() {
-            Some(PreparedKind::Dml(_)) => permit.map(|permit| ReplaySubmissionPermit {
-                key: format!("{}/0", permit.nonce.simple()), not_after: permit.not_after,
-            }),
-            Some(PreparedKind::Query(_) | PreparedKind::Empty | PreparedKind::Keywords) => None,
-            _ if replay => return Err(replay_requires_autocommit()),
-            _ => None,
-        };
         Self::planning_warnings(&prepared, writer).await?;
         if !prepared.oids.is_empty() { return Err(protocol("Parameters not allowed in simple queries")); }
         let mut portal = self.bind(prepared, None, Vec::new(), &[], read).await?;
         if portal.columns.is_some() { Self::description(portal.columns.as_deref(), self.fallback(), writer).await?; }
-        self.execute(&mut portal, 0, commit_dml_before_reply, permit, writer).await
+        self.execute(&mut portal, 0, commit_dml_before_reply, writer).await
     }
 
     async fn simple_statement_result<W: AsyncWrite + Unpin>(&mut self, result: Result<()>, writer: &mut Writer<W>) -> Result<()> {
@@ -1136,7 +1089,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             if self.session.state().status() == TransactionStatus::Failed {
                 self.rollback()?;
             } else {
-                self.commit(None).await?;
+                self.commit().await?;
             }
         }
         Ok(())
@@ -2063,105 +2016,6 @@ mod tests {
         let startup = Startup { parameters: BTreeMap::new(), gateway_session_state: false, gateway_settings: false, _reservation: node.memory().reserve(0).unwrap() };
         let frontend = ProtocolSession::new(session, node, Arc::new(ServerConfig::default()), startup, Arc::new(CancellationSlot::default()));
         (frontend, driver, cell)
-    }
-
-    #[tokio::test]
-    async fn a_gateway_key_is_installed_without_a_reply_and_rejection_ends_the_session() {
-        let (mut frontend, driver, _cell) = test_frontend().await;
-        let memory = Arc::clone(frontend.node.memory());
-        let key = "00000000000000000000000000000001";
-        let frame = |key: &str| Frame {
-            tag: GATEWAY_SESSION_STATE_TAG,
-            body: [&[GATEWAY_KEY_KIND], key.as_bytes()].concat(),
-            charge: memory.reserve(0).unwrap(),
-        };
-        let mut writer = Writer::new(Vec::new(), memory.clone());
-        assert!(frontend.handle(frame(key), &mut writer).await.is_err());
-
-        frontend.startup.gateway_session_state = true;
-        frontend.handle(frame(key), &mut writer).await.unwrap();
-        assert!(frontend.handle(frame("invalid"), &mut writer).await.is_err());
-        assert!(writer.into_inner().is_empty());
-        drop(frontend);
-        driver.close_without_run().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn retried_writes_stay_keyed_through_session_reset_and_malformed_metadata() {
-        let (mut frontend, driver, _cell) = test_frontend().await;
-        frontend.startup.gateway_session_state = true;
-        let node = frontend.node.clone();
-        let driver = tokio::spawn(driver.run());
-        let memory = Arc::clone(node.memory());
-        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
-        frontend.simple("INSERT INTO counters (_id, n) VALUES (1, 0), (2, 0), (3, 0)", &mut writer).await.unwrap();
-
-        for (keys, command) in [
-            ([1, 1], "DISCARD ALL; UPDATE counters SET n = n + 1 WHERE _id = 1"),
-            ([2, 2], "BEGIN READ WRITE WITH (METADATA = {idempotency_key: 123}); UPDATE counters SET n = n + 1 WHERE _id = 2; COMMIT"),
-            ([3, 4], "BEGIN READ WRITE WITH (METADATA = {idempotency_key: 'application-key'}); UPDATE counters SET n = n + 1 WHERE _id = 3; COMMIT"),
-        ] {
-            for id in keys {
-                let key = format!("{id:032x}");
-                let prelude = Frame { tag: GATEWAY_SESSION_STATE_TAG, body: [&[GATEWAY_KEY_CONFIRM_KIND], key.as_bytes()].concat(), charge: memory.reserve(0).unwrap() };
-                frontend.handle(prelude, &mut writer).await.unwrap();
-                frontend.simple(command, &mut writer).await.unwrap();
-            }
-        }
-        frontend.simple("SELECT n FROM counters ORDER BY _id", &mut writer).await.unwrap();
-        let bytes = writer.into_inner();
-        let mut reader = crate::wire::Reader::new(bytes.as_slice(), memory);
-        let mut counters = Vec::new();
-        while let Some(frame) = reader.read(1 << 20).await.unwrap() {
-            assert_ne!(frame.tag, b'E', "{}", String::from_utf8_lossy(&frame.body));
-            if frame.tag == b'D' { counters.push(frame.body[6..].to_vec()); }
-        }
-        assert_eq!(counters, [b"1".to_vec(), b"1".to_vec(), b"1".to_vec()]);
-        drop(frontend);
-        node.shutdown();
-        driver.await.unwrap().unwrap();
-    }
-
-    #[tokio::test]
-    async fn replay_permits_bind_one_autocommit_write_and_refuse_batches_and_expired_submissions() {
-        let (mut frontend, driver, _cell) = test_frontend().await;
-        frontend.startup.gateway_session_state = true;
-        let node = frontend.node.clone();
-        let driver = tokio::spawn(driver.run());
-        let memory = Arc::clone(node.memory());
-        let future_cutoff = rtdb_value::timestamp::Timestamp(node.now().0 + 60_000_000);
-        let expired_cutoff = rtdb_value::timestamp::Timestamp(node.now().0 - 1);
-        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
-        frontend.simple("INSERT INTO counters (_id, n) VALUES (1, 0), (2, 0), (3, 0)", &mut writer).await.unwrap();
-
-        for (id, mode, not_after, sql) in [
-            (1, GatewayReplayMode::Dispatch, future_cutoff, "UPDATE counters SET n = n + 1 WHERE _id = 1"),
-            (1, GatewayReplayMode::Replay, future_cutoff, "UPDATE counters SET n = n + 1 WHERE _id = 1"),
-            (2, GatewayReplayMode::Dispatch, future_cutoff, "BEGIN READ WRITE WITH (METADATA = {idempotency_key: 'app-key'}); UPDATE counters SET n = n + 1 WHERE _id = 2; COMMIT"),
-            (2, GatewayReplayMode::Replay, future_cutoff, "BEGIN READ WRITE WITH (METADATA = {idempotency_key: 'app-key'}); UPDATE counters SET n = n + 1 WHERE _id = 2; COMMIT"),
-            (3, GatewayReplayMode::Dispatch, expired_cutoff, "UPDATE counters SET n = n + 1 WHERE _id = 3"),
-            (3, GatewayReplayMode::Replay, expired_cutoff, "UPDATE counters SET n = n + 1 WHERE _id = 3"),
-        ] {
-            let permit = GatewayReplayPermit { nonce: uuid::Uuid::from_u128(id), not_after, mode };
-            let frame = Frame { tag: GATEWAY_SESSION_STATE_TAG, body: permit.encode().to_vec(), charge: memory.reserve(0).unwrap() };
-            frontend.handle(frame, &mut writer).await.unwrap();
-            frontend.simple(sql, &mut writer).await.unwrap();
-        }
-        frontend.simple("SELECT n FROM counters ORDER BY _id", &mut writer).await.unwrap();
-        let bytes = writer.into_inner();
-        let mut reader = crate::wire::Reader::new(bytes.as_slice(), memory);
-        let mut counters = Vec::new();
-        let mut errors = Vec::new();
-        while let Some(frame) = reader.read(1 << 20).await.unwrap() {
-            if frame.tag == b'D' { counters.push(frame.body[6..].to_vec()); }
-            if frame.tag == b'E' { errors.push(String::from_utf8_lossy(&frame.body).into_owned()); }
-        }
-        assert_eq!(counters, [b"1".to_vec(), b"1".to_vec(), b"0".to_vec()]);
-        assert_eq!(errors.len(), 3, "{errors:?}");
-        assert!(errors[0].contains("Automatic replay requires"), "{errors:?}");
-        drop(frontend);
-        node.shutdown();
-        driver.await.unwrap().unwrap();
     }
 
     #[tokio::test]

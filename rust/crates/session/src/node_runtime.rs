@@ -18,8 +18,6 @@ use crate::{
     CatalogReadCut, connection::{NativeSession, NativeSessionService, PlacedSessionHost, QueryBasis, REOPEN_WAIT}, QueryCapture, QueryHead,
 };
 
-use crate::connection::placed_receipts::AwaitAuthority;
-
 mod config;
 mod database;
 mod metrics;
@@ -348,7 +346,6 @@ impl PlacedSessionHost for Node {
     fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.factory.entropy.clone() }
     fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { self.factory.monotonic.clone() }
     fn has_decision_clock(&self) -> bool { self.factory.decision_clock.is_some() }
-    fn receipt_authority(attachment: &Database) -> &AwaitAuthority { &attachment.await_authority }
     async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await }
     async fn receiver_time(&self) -> Result<Timestamp> { Node::receiver_time(self).await }
     fn attachment_storage(attachment: &Database) -> &rtdb_cell::database_handle::read_files::DatabaseFiles {

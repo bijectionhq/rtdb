@@ -18,7 +18,7 @@ use {
 use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
-use crate::{CatalogReadCut, LogQueryCapture, connection::{NativeSession, NativeSessionBackend, OpenWrite, PlacedSession, PlacedWrite, PlacedWriteHost, QueryBasis, SessionService, is_placed_token, placed_receipts::{AwaitAuthority, invalid_token}}, QueryCapture, QueryHead, serving::ServingAttachment};
+use crate::{CatalogReadCut, LogQueryCapture, connection::{NativeSession, NativeSessionBackend, OpenWrite, PlacedSession, PlacedWrite, PlacedWriteHost, QueryBasis, SessionService}, QueryCapture, QueryHead, serving::ServingAttachment};
 
 /// The placement, clocks, and query and transaction ports used by a placed connection.
 #[async_trait]
@@ -40,7 +40,6 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { None }
     fn monotonic(&self) -> Option<Arc<dyn rtdb_effects::Monotonic>> { None }
     fn has_decision_clock(&self) -> bool;
-    fn receipt_authority(attachment: &Self::Attachment) -> &AwaitAuthority;
     async fn reopen_settled(&self, database: &str);
     async fn receiver_time(&self) -> Result<Timestamp>;
 
@@ -286,11 +285,6 @@ impl<H: PlacedSessionHost> NativeSessionBackend for NativeSessionService<H> {
 
     async fn reopen_settled(&self, database: &str) { self.node.reopen_settled(database).await; }
 
-    fn with_receipt<R>(&self, action: impl FnOnce(&AwaitAuthority) -> Result<R>) -> Result<R> {
-        let database = self.database()?;
-        action(H::receipt_authority(&database))
-    }
-
     fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { self.node.shared_plans() }
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { self.node.tracer() }
     fn has_decision_clock(&self) -> bool { self.node.has_decision_clock() }
@@ -367,7 +361,6 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
     }
     async fn await_client_token(&self, token: Option<&str>, timeout: Duration, cancellation: &CancellationToken) -> Result<Option<String>> {
         let Some(token) = token else { return Ok(None); };
-        if is_placed_token(token) { return Err(invalid_token()); }
         self.await_basis(Some(decode_tx_basis(token)?), timeout, cancellation).await?;
         Ok(None)
     }
@@ -379,8 +372,7 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
         self.submit_scheduled_async(database, operations.into_iter().map(ScheduledOperation::from).collect(), options, cancellation).await
     }
 
-    async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, permit: Option<crate::connection::ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        if permit.is_some() { return Err(Anomaly::unsupported("rtdb.node/private-replay-unsupported", "This session service cannot submit a private replay")); }
+    async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
     async fn submit_scheduled_async(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {

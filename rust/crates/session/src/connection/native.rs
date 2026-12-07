@@ -7,14 +7,8 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType
 use tokio_util::sync::CancellationToken;
 
 use crate::{connection::{QueryBasis, Session, SessionCapture, SessionService, TransactionWrite}, prepare_query};
-use crate::connection::placed_receipts::AwaitAuthority;
 
-mod durable_range;
-mod funded_mutation_clock;
 mod transaction_evidence;
-
-pub use durable_range::{DurableRange, MAX_DURABLE_RANGE_BYTES};
-pub use funded_mutation_clock::{FundedMutationClock, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES};
 
 #[async_trait]
 pub trait NativeSessionBackend: SessionService<Self::Capture, Self::Write> + 'static {
@@ -23,7 +17,6 @@ pub trait NativeSessionBackend: SessionService<Self::Capture, Self::Write> + 'st
     type Attachment: Send + Sync;
 
     async fn reopen_settled(&self, database: &str);
-    fn with_receipt<R>(&self, action: impl FnOnce(&AwaitAuthority) -> Result<R>) -> Result<R>;
     fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>>;
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>>;
     fn has_decision_clock(&self) -> bool;
@@ -55,10 +48,6 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 
     pub fn state(&self) -> &Session<B::Capture, B::Write> { &self.state }
     pub fn state_mut(&mut self) -> &mut Session<B::Capture, B::Write> { &mut self.state }
-    /// Identifies the placed replica history of this authenticated attachment.
-    pub fn placed_history(&self) -> Result<Option<rtdb_format::PlacedAttemptScope>> {
-        self.service.with_receipt(|authority| Ok(authority.codec().map(|codec| codec.scope())))
-    }
 
     /// Reserves a fresh system time by awaiting an ordered, fact-free source transaction.
     /// The key is durable in this database's history. Later transactions in that history have strictly greater system times.

@@ -11,7 +11,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, pg::PgType};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use crate::{DELEGABLE_PARAMETER, GATEWAY_AWAIT_TOKEN_PARAMETER, GATEWAY_REPLAY_VERSION, GATEWAY_SETTINGS_PARAMETER, ServerConfig, error::{network, protocol}, server::CancellationRegistry, wire::{FlushTiming, Input, Reader, Writer, STARTUP_LIMIT}};
+use crate::{DELEGABLE_PARAMETER, GATEWAY_AWAIT_TOKEN_PARAMETER, GATEWAY_SETTINGS_PARAMETER, ServerConfig, error::{network, protocol}, server::CancellationRegistry, wire::{FlushTiming, Input, Reader, Writer, STARTUP_LIMIT}};
 use rtdb_value::pg::{CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, VERIFIED_INSTALLATION_PARAMETER};
 
 trait Socket: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -108,7 +108,7 @@ async fn startup<N: NativeSessionHost>(process: i32, transport: &mut Option<Stre
     loop {
         let stream = transport.as_mut().ok_or_else(|| protocol("Missing PostgreSQL transport"))?;
         let extra = if config.gateway_session_state {
-            GATEWAY_AWAIT_TOKEN_PARAMETER.len() + GATEWAY_SETTINGS_PARAMETER.len() + GATEWAY_REPLAY_VERSION.len() + "on".len() + 4
+            GATEWAY_AWAIT_TOKEN_PARAMETER.len() + GATEWAY_SETTINGS_PARAMETER.len() + "on".len() * 2 + 4
         } else { 0 };
         let extra = extra + if config.capabilities.is_some() { REQUIRED_INSTALLATION_PARAMETER.len() + 36 + 2 } else { 0 };
         let frame = Reader::new(&mut **stream, Arc::clone(node.memory())).startup(extra).await?;
@@ -141,7 +141,7 @@ async fn startup<N: NativeSessionHost>(process: i32, transport: &mut Option<Stre
                 let capability = requested.remove(CAPABILITY_PARAMETER);
                 let gateway_session_state = match requested.remove(GATEWAY_AWAIT_TOKEN_PARAMETER).as_deref() {
                     None => false,
-                    Some(GATEWAY_REPLAY_VERSION) if config.gateway_session_state => true,
+                    Some("on") if config.gateway_session_state => true,
                     Some(_) => return Err(protocol("Unsupported gateway session protocol")),
                 };
                 let gateway_settings = requested.remove(GATEWAY_SETTINGS_PARAMETER).as_deref() == Some("on")
@@ -201,7 +201,6 @@ async fn startup<N: NativeSessionHost>(process: i32, transport: &mut Option<Stre
                 writer.backend_key(process).await?;
                 if gateway_session_state {
                     writer.gateway_await_token(None).await?;
-                    writer.send(crate::GATEWAY_SESSION_STATE_TAG, &[crate::GATEWAY_REPLAY_PERMIT_KIND]).await?;
                 }
                 if gateway_settings {
                     writer.gateway_settings(&[]).await?;

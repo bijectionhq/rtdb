@@ -2,7 +2,6 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_budget::memory::MemoryBudget;
-use crate::connection::placed_receipts::AwaitAuthority;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_tx::{decision_clock::DecisionObserver, scheduled_operation::{ScheduledOperation, ScheduledWrite}, resolution::{ResolutionBatch, ResolvedWrite, Resolver}, values::TxOp};
 use rtdb_tx::transaction_api::{FootprintGrantOptions, submission::SubmitOptions};
@@ -34,7 +33,6 @@ pub struct Database {
     pub(crate) memory: Arc<MemoryBudget>,
     serving: Arc<Attachment>,
     placement_token: Arc<PlacementToken>,
-    pub(crate) await_authority: AwaitAuthority,
     submitted_bytes: AtomicU64,
     query_cpu: Arc<rtdb_query::QueryCpu>,
     fragment_origin: rtdb_query_scan::FragmentOrigin,
@@ -61,13 +59,6 @@ impl Database {
 
     /// Distinguishes this attachment from every other attachment this process has opened, including later ones under the same name.
     pub fn attachment(&self) -> u64 { self.attachment }
-    /// The immutable receipt authority of this live writer attachment.
-    pub fn placed_writer_scope(&self) -> Option<rtdb_format::PlacedAttemptScope> {
-        match &self.await_authority {
-            AwaitAuthority::Live { codec, .. } => Some(codec.scope()),
-            _ => None,
-        }
-    }
     pub fn fragment_origin(&self) -> &rtdb_query_scan::FragmentOrigin { &self.fragment_origin }
     pub fn cache_bytes(&self) -> u64 { self.storage.pool_retained_bytes() as u64 }
     pub fn observe_query_cpu(&self) -> Option<u64> { self.query_cpu.observe() }
@@ -215,7 +206,6 @@ impl DatabaseFactory {
         Ok(Arc::new(Database {
             attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::new_v4(), name, storage, resolve, memory,
             serving: driver, placement_token: token,
-            await_authority: AwaitAuthority::SourcePosition,
             submitted_bytes: AtomicU64::new(0), query_cpu, fragment_origin, cancellation,
         }))
     }

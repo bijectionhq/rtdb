@@ -709,7 +709,7 @@ async fn a_placed_server_refuses_the_retired_gateway_startup_protocol() {
     let mut startup = 196608i32.to_be_bytes().to_vec();
     startup.extend_from_slice(b"user\0xtdb\0database\0xtdb\0");
     startup.extend_from_slice(&cstring(rtdb_pgwire::GATEWAY_AWAIT_TOKEN_PARAMETER));
-    startup.extend_from_slice(b"on\0\0");
+    startup.extend_from_slice(b"bounded-replay-v1\0\0");
     stream.write_i32((startup.len() + 4) as i32).await.unwrap();
     stream.write_all(&startup).await.unwrap();
 

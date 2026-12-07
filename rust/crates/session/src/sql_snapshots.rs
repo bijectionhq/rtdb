@@ -4,47 +4,18 @@
 //! query read, the system time each partition was read at. Redeeming it reads the current catalog capped at those
 //! times, with the redeeming session's clock and zone, so no server-side table, catalog hold or expiry is involved and
 //! a token issued by an XTDB node redeems here, and the reverse.
-//!
-//! RTDB-only: where the default database has a placed-receipt codec, the token is sealed instead, binding it to the
-//! issuing principal, history and storage generation. An XTDB node refuses a sealed token as an invalid basis.
 
 use rtdb_query::QueryContext;
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::TimeBasis}, rtdb_budget::position::CatalogCut};
-use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-const SEALED_PREFIX: &str = "rtdb-sealed-snapshot-v4:";
-
-/// The RTDB-only envelope a sealed token carries.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SealedBasis {
-    owner: Option<String>,
-    history: [u8; 32],
-    /// The storage generation the default database was read from, which a redeeming catalog must share.
-    cut: Option<CatalogCut>,
-    times: TimeBasis,
-}
-
-fn encode(view: &rtdb_query::SqlSnapshotView, owner: Option<&str>, codec: Option<&dyn crate::connection::placed_receipts::PlacedReceiptCodec>, include_empty: bool) -> Result<String> {
+fn encode(view: &rtdb_query::SqlSnapshotView, include_empty: bool) -> Result<String> {
     let times = view.portable_times(include_empty)?;
-    let Some(codec) = codec else { return Ok(rtdb_format::basis::encode_time_basis(&times)); };
-    let cut = view.portable_catalog_cut()?;
-    let sealed = SealedBasis { owner: owner.map(str::to_owned), history: codec.scope().history_fingerprint(), cut, times };
-    Ok(format!("{SEALED_PREFIX}{}", codec.seal_snapshot(&serde_json::to_vec(&sealed).map_err(|error| invalid_basis(error.to_string()))?)?))
+    Ok(rtdb_format::basis::encode_time_basis(&times))
 }
 
-fn decode(token: &str, owner: Option<&str>, codec: Option<&dyn crate::connection::placed_receipts::PlacedReceiptCodec>) -> Result<(TimeBasis, Option<CatalogCut>)> {
-    let Some(sealed) = token.strip_prefix(SEALED_PREFIX) else {
-        return Ok((rtdb_format::basis::decode_time_basis(token)?, None));
-    };
-    let codec = codec.ok_or_else(|| invalid_basis("a sealed token needs its database's codec"))?;
-    let opened = codec.open_snapshot(sealed).map_err(|_| invalid_basis("the sealed token does not open here"))?;
-    let basis: SealedBasis = serde_json::from_slice(&opened).map_err(|error| invalid_basis(error.to_string()))?;
-    if basis.owner.as_deref() != owner || basis.history != codec.scope().history_fingerprint() {
-        return Err(invalid_basis("the sealed token belongs to another principal or history"));
-    }
-    Ok((basis.times, basis.cut))
+fn decode(token: &str) -> Result<(TimeBasis, Option<CatalogCut>)> {
+    Ok((rtdb_format::basis::decode_time_basis(token)?, None))
 }
 
 fn invalid_basis(detail: impl std::fmt::Display) -> Anomaly {
@@ -75,11 +46,11 @@ mod tests {
     #[test]
     fn a_plain_token_is_xtdbs_time_basis_and_needs_no_server_state() {
         // The token `xtdb.api/q` documents: database "xtdb", one partition at 2020-01-01T00:00:00Z.
-        let (times, cut) = decode("ChAKBHh0ZGISCAoGCIDCr/AF", Some("anyone"), None).unwrap();
+        let (times, cut) = decode("ChAKBHh0ZGISCAoGCIDCr/AF").unwrap();
         assert_eq!(times.databases, BTreeMap::from([("xtdb".to_owned(), vec![Some(Instant::new(1_577_836_800, 0).unwrap())])]));
         assert_eq!(cut, None, "an XTDB token names no storage generation");
-        for token in ["rtdb-snapshot:6f9619ff-8b86-d011-b42d-00c04fc964ff", "rtdb-snapshot-v3:e30", "not a token", &format!("{SEALED_PREFIX}abc")] {
-            let error = decode(token, None, None).unwrap_err();
+        for token in ["rtdb-snapshot:6f9619ff-8b86-d011-b42d-00c04fc964ff", "rtdb-snapshot-v3:e30", "not a token", "rtdb-sealed-snapshot-v4:abc"] {
+            let error = decode(token).unwrap_err();
             assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Incorrect, "xtdb.basis/invalid-basis"), "{token}");
         }
     }
