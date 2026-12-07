@@ -148,7 +148,7 @@ impl SubmitBackend for TestBackend {
         Ok(WriterBinding {
             database: BOUND,
             db_log: KernelDatabaseId([17; 32]),
-            epoch: Epoch(self.writer_epoch.load(Ordering::Acquire)),
+            epoch: WriterEpoch(self.writer_epoch.load(Ordering::Acquire)),
         })
     }
 
@@ -159,7 +159,7 @@ impl SubmitBackend for TestBackend {
         _: Rows,
     ) -> Outcome<SubmitResult> {
         let epoch = self.writer_epoch.load(Ordering::Acquire);
-        if writer.epoch != Epoch(epoch) {
+        if writer.epoch != WriterEpoch(epoch) {
             return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
                 epoch: Some(epoch),
             }));
@@ -285,7 +285,7 @@ impl ChangesBackend for TestBackend {
 
 #[async_trait::async_trait]
 impl HandoffBackend for TestBackend {
-    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
+    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)> {
         let current = self.writer_epoch.load(Ordering::Acquire);
         if request.from_epoch.is_some_and(|epoch| epoch != current) {
             return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
@@ -297,7 +297,7 @@ impl HandoffBackend for TestBackend {
         }
         self.writer_epoch
             .store(self.handed_off.epoch, Ordering::Release);
-        Ok((Epoch(current), self.handed_off.clone()))
+        Ok((WriterEpoch(current), self.handed_off.clone()))
     }
 }
 

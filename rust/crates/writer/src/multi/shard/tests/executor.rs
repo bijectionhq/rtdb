@@ -252,13 +252,13 @@ impl ShardPort for Interposed {
         self.home().forwarded(shard, after, globals_after).await
     }
 
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.home().stream_round(shard, epoch, home_epoch).await
     }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home().completeness(shard, through).await }
 
-    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.home().reopen(shard, epoch, home_epoch, after, owed).await
     }
 

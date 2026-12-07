@@ -60,7 +60,7 @@ impl ShardPort for Held {
         self.home.forwarded(shard, after, globals_after).await
     }
 
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.home.stream_round(shard, epoch, home_epoch).await
     }
 
