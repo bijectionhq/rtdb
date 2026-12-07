@@ -185,7 +185,7 @@ impl PoolWatch {
             let fired = pending.remove(&address(&delta)).unwrap_or_default();
             let mut wire = wire_row_change(delta);
             for row in fired {
-                wire.fired_pending.push(self.wire_row_due(node, principal, db, epoch, row, None).await?);
+                wire.fired_pending.push(self.wire_row_due(node, principal, db, epoch, row, None)?);
             }
             rows.push(wire);
         }
@@ -411,7 +411,7 @@ impl PoolWatch {
                                     if !matches_row_selections(selections, &row.row.table, &row.row.row_key) {
                                         return Ok(Applied::Consumed);
                                     }
-                                    let wire = watch.wire_row_due(node, principal, db, epoch, row, Some((&change.shard, change.sequence))).await?;
+                                    let wire = watch.wire_row_due(node, principal, db, epoch, row, Some((&change.shard, change.sequence)))?;
                                     let len = wire.encoded_len();
                                     let bytes = 1 + prost::length_delimiter_len(len) + len;
                                     if used_bytes.saturating_add(bytes) > CHANGE_BYTES { return Ok(Applied::PageFull); }

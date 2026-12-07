@@ -1,6 +1,6 @@
-use rtdb_trust::rights::{Right, RightSet};
 #![cfg(feature = "hosted")]
 
+use rtdb_trust::rights::{Right, RightSet};
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
@@ -563,11 +563,23 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         log.compare_row_deadline_roots(before, fired).await.unwrap();
     }
 
+    let source = GrantSource::new(registers.shared().clone(), pool.clone());
+    let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(&TestHostClock, source, due_keys());
+    let roots = follower.freshness();
+    let rotations = rtdb_cell::grant_roots::GrantRotations::new(None, logkeeper_contract::PoolId::new(pool.as_str()).unwrap());
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    drop(tokio::spawn(follower.follow(rotations, cancellation.clone())));
+    let _stop_follower = cancellation.drop_guard();
+    roots.for_version(1).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        while roots.signer().is_none() {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+
     let route = || {
         let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, None, Cell::new("cell")));
-        let source = GrantSource::new(registers.shared().clone(), pool.clone());
-        let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(&TestHostClock, source, due_keys());
-        heads.attach_pool_watch(pool.to_string(), &TestHostClock, roots);
+        heads.attach_pool_watch(pool.to_string(), &TestHostClock, Arc::clone(&roots));
         heads.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), cell.storage().clone()));
         HeadsRoute(heads)
     };

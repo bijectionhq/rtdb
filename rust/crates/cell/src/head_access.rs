@@ -13,7 +13,6 @@ use uuid::Uuid;
 
 use crate::PoolLogs;
 use crate::database_handle::{DatabaseHandle, read_capture::CapturedHead, read_files::DatabaseFiles};
-use crate::grant_roots::GrantRotations;
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use crate::pool_watch::{ChangeKind, HeadChange, KeeperWatch, PoolWatchLog};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
@@ -330,12 +329,6 @@ impl HeadAccess {
     pub fn database_feed_signal(&self, pool: &str, key: &[u8], database: Uuid) -> Option<FeedSignal> {
         let feed = self.head_feed(pool)?;
         Some(FeedSignal(feed.notifier().listen_database(&PoolId::new(pool)?, key, database.as_u128())))
-    }
-
-    pub fn grant_rotations(&self, pool: &str) -> Option<GrantRotations> {
-        let feed = self.head_feed(pool)?;
-        let pool = self.logs.of(&Pool::new(pool)).ok()?.scope.pool;
-        Some(GrantRotations::new(Arc::clone(feed), pool))
     }
 
     pub fn keeper_watch(&self) -> Option<&dyn KeeperWatch> {

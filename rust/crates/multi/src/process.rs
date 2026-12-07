@@ -300,7 +300,8 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         ).await?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(settings.runtime_clock, grants, due_keys);
-        settings.heads.attach_pool_watch(pool.to_string(), settings.runtime_clock, roots);
+        let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.logs.head_feed.clone(), own_log.scope.pool.clone());
+        settings.heads.attach_pool_watch(pool.to_string(), settings.runtime_clock, roots.freshness());
         let control_dialer = rtdb_cell::peer::Dialer::new(settings.identity.clone(), Duration::from_secs(2), Arc::new(settings.runtime_clock))?;
         settings.heads.attach_remote_footprint_roots(rtdb_cell::grant_roots::RemoteFootprintRoots::new(
             settings.registers.clone(), control_dialer, settings.runtime_clock,
@@ -316,10 +317,10 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         settings.heads.attach_sealed_changes_reader(rtdb_cell::head_access::SealedChangesReader::new(
             pool.clone(), databases.storage().clone(),
         ));
-        Ok::<_, Anomaly>(databases)
+        Ok::<_, Anomaly>((databases, roots, rotations))
     }.await;
-    let databases = match opened {
-        Ok(databases) => databases,
+    let (databases, roots, rotations) = match opened {
+        Ok(opened) => opened,
         Err(error) => {
             server.shutdown();
             return Err(error);
@@ -335,9 +336,8 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let cancellation = CancellationToken::new();
     let mut tasks = JoinSet::new();
     {
-        let heads = Arc::clone(&settings.heads);
         let cancellation = cancellation.clone();
-        tasks.spawn(async move { heads.follow_grant_roots(cancellation).await; Ok(()) });
+        tasks.spawn(async move { roots.follow(rotations, cancellation).await; Ok(()) });
     }
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;

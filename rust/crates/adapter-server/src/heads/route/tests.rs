@@ -185,14 +185,13 @@ pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
     auth.authenticate_trusted("reader").unwrap()
 }
 
-#[test]
-fn head_feed_is_scoped_to_its_configured_pool() {
+#[tokio::test]
+async fn head_feed_is_scoped_to_its_configured_pool() {
     let fixture = Fixture::new();
     let access = &fixture.heads.access;
     assert!(access.watch_log("pool").unwrap().is_some());
     assert!(access.watch_log("another").unwrap().is_none());
     assert!(access.feed_signal("another", Arc::from([])).is_none());
-    assert!(access.grant_rotations("another").is_none());
 }
 
 /// A pool's log over counting keepers and a counting head register, and the directory's registers beside it.
@@ -259,8 +258,10 @@ impl Fixture {
             Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
         ).unwrap();
         let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Pool::new("pool"));
-        let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(&rtdb_testkit::TestHostClock, source, due_keys);
-        heads.attach_pool_watch("pool".into(), &rtdb_testkit::TestHostClock, roots);
+        let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(&rtdb_testkit::TestHostClock, source, due_keys);
+        heads.attach_pool_watch("pool".into(), &rtdb_testkit::TestHostClock, follower.freshness());
+        let rotations = rtdb_cell::grant_roots::GrantRotations::new(None, pool_id());
+        drop(tokio::spawn(follower.follow(rotations, CancellationToken::new())));
         Self { memory, keepers, head_registers, logs, log, changing, feed, registers, heads, roots }
     }
 

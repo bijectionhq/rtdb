@@ -1405,7 +1405,9 @@ rule DisposeNativeApplication {
 -- Every pool node invalidates the prior observation on delivery and consumes the new version from the feed.
 -- A node publishes the fresh root set and its open signer as one observation.
 -- The signer may become available after the root set, and can open only against the public key in the current observation.
--- A node expires its observation after 30 seconds and refreshes immediately on presentation of a newer activation version.
+-- A node expires its observation after 30 seconds.
+-- Requests can wait for an observation that reaches the requested version, and only the follower reads the register or opens custody.
+-- Verification can proceed from fresh roots while the follower opens the signer, and signing requires the open signer in the observation.
 -- A root's prior activation version is refused after the node observes the rotation.
 -- The watch verifies inline head evidence and writer seals, checks continuity against supplied database cursors, and delivers one entry per changed database.
 -- A watch cursor on the predecessor waits until it reaches the authenticated end of a roll before advancing to the successor.

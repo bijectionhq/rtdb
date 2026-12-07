@@ -9,10 +9,8 @@ use prost::Message;
 use crate::{protocol::seal_evidence::decode, row_due::RowDueStatement};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_watch::{ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatchEntry, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
-use rtdb_trust::trust_roots::{CapabilityAdmission, follower::TrustRootFollower};
+use rtdb_trust::trust_roots::{CapabilityAdmission, TrustRootFreshness};
 use rtdb_auth::{Clock, VerifiedWorkloadGrant};
-use rtdb_cell::grant_roots::GrantSource;
-use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 use rtdb_cell::head_access::{SuspensionChange, suspension_change};
 use {rtdb_trust::capability::Target, rtdb_log::feed_key::FeedInterval};
 
@@ -93,21 +91,21 @@ struct ReadPage {
 pub(super) struct PoolWatch {
     pub(super) pool: String,
     pub(super) clock: &'static dyn rtdb_budget::runtime::HostClock,
-    pub(super) roots: TrustRootFollower<GrantSource, DueSigningKeys>,
+    pub(super) roots: Arc<TrustRootFreshness>,
 }
 
 impl NodeHeads {
     pub fn attach_pool_watch(
         &self, pool: String, clock: &'static dyn rtdb_budget::runtime::HostClock,
-        roots: TrustRootFollower<GrantSource, DueSigningKeys>,
+        roots: Arc<TrustRootFreshness>,
     ) {
         let _ = self.pool_watch.set(PoolWatch { pool, clock, roots });
     }
 }
 
 impl PoolWatch {
-    pub(super) async fn sign_row_due(&self, statement: RowDueStatement) -> Reply<Bytes> {
-        let ticket = self.roots.attest(statement, (&self.clock).now()).await.map_err(|error| refusal(&error))?;
+    pub(super) fn sign_row_due(&self, statement: RowDueStatement) -> Reply<Bytes> {
+        let ticket = self.roots.attest(statement, (&self.clock).now()).map_err(|error| refusal(&error))?;
         Ok(Bytes::from(ticket.into_bytes()))
     }
 
@@ -332,7 +330,7 @@ impl PoolWatch {
                 if let Some(proto::pool_watch_lifecycle::Detail::Due(due)) = &mut event.detail {
                     let certificate = grant.client_certificate().ok_or(Reason::Forbidden(Empty {}))?;
                     let chain = self.roots.issue_due(node.access.cell(), self.pool.as_str(), change.db.db.0.to_be_bytes(), certificate, now)
-                        .await.map_err(|error| refusal(&error))?;
+                        .map_err(|error| refusal(&error))?;
                     due.ticket = serde_json::to_vec(&chain).map_err(|_| incomplete())?.into();
                 }
                 if let Some(head) = latest {

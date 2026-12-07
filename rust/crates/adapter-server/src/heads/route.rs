@@ -191,7 +191,7 @@ impl HeadsBackend for BoundHeads {
         let grant = self.principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
         if request.pool != watch.pool { return Err(Reason::Forbidden(Empty {})); }
-        let held = grant.read_grant_roots(watch.roots.freshness(), self.heads.access.cell(), &request.pool, (&watch.clock).now())
+        let held = grant.read_grant_roots(&watch.roots, self.heads.access.cell(), &request.pool, (&watch.clock).now())
             .map_err(|error| refusal(&error))?;
         let roots = held.roots.iter().map(|(root_id, root)| {
             Ok(proto::GrantRoot {
@@ -317,7 +317,7 @@ impl WorkloadScopeLookup for NodeHeads {
     }
     async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
         let watch = self.pool_watch.get().filter(|watch| cell == self.access.cell() && pool == watch.pool.as_str())
-            .ok_or_else(rtdb_trust::trust_roots::follower::unavailable)?;
+            .ok_or_else(rtdb_trust::trust_roots::unavailable)?;
         watch.roots.for_version(version).await
     }
 
@@ -352,11 +352,5 @@ impl NodeHeads {
         if let Some(watch) = self.pool_watch.get() {
             watch.roots.roots_rotated(version);
         }
-    }
-
-    pub async fn follow_grant_roots(&self, cancellation: tokio_util::sync::CancellationToken) {
-        let Some(watch) = self.pool_watch.get() else { return };
-        let Some(rotations) = self.access.grant_rotations(&watch.pool) else { return };
-        watch.roots.follow(rotations, cancellation).await;
     }
 }

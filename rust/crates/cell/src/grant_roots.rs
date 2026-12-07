@@ -241,19 +241,20 @@ impl RootRegisterRead for GrantSource {
 }
 
 pub struct GrantRotations {
-    feed: Arc<HeadFeed>,
+    feed: Option<Arc<HeadFeed>>,
     pool: logkeeper_contract::PoolId,
 }
 
 impl GrantRotations {
-    pub(crate) fn new(feed: Arc<rtdb_log::head_feed::HeadFeed>, pool: logkeeper_contract::PoolId) -> Self {
+    pub fn new(feed: Option<Arc<HeadFeed>>, pool: logkeeper_contract::PoolId) -> Self {
         Self { feed, pool }
     }
 }
 
 impl RootRotationFeed for GrantRotations {
     async fn after(&self, position: u64) -> Result<Option<(u64, u64)>> {
-        self.feed.roots_rotated_after(&self.pool, position).await.map_err(|_| {
+        let Some(feed) = &self.feed else { return Ok(None); };
+        feed.roots_rotated_after(&self.pool, position).await.map_err(|_| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable")
         })
     }

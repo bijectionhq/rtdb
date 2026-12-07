@@ -12,7 +12,7 @@ use crate::{protocol::PendingRowDuesResponse, row_due::RowDueStatement};
 use super::*;
 
 impl pool_watch::PoolWatch {
-    pub(super) async fn wire_row_due(
+    pub(super) fn wire_row_due(
         &self, node: &NodeHeads, principal: &Principal, database: Uuid, writer_epoch: u64,
         row: FiredRow, feed_position: Option<(&str, u64)>,
     ) -> Reply<proto::RowDueEvent> {
@@ -24,7 +24,7 @@ impl pool_watch::PoolWatch {
             edit_generation: *armed.event_id.as_bytes(),
             certificate: principal.workload_grant().and_then(VerifiedWorkloadGrant::client_certificate),
         };
-        let ticket = self.sign_row_due(statement.clone()).await?;
+        let ticket = self.sign_row_due(statement.clone())?;
         Ok(proto::RowDueEvent {
             scope: Some(proto::ServingScope::placed(
                 proto::ScopeRef { database_id: Bytes::copy_from_slice(database.as_bytes()), writer_epoch },
@@ -81,7 +81,7 @@ impl BoundHeads {
         let sealed = if page.cut == 0 { None } else { Some(sealed_exactly(page.seal, &through)?) };
         let mut dues = Vec::with_capacity(page.rows.len());
         for row in page.rows {
-            dues.push(watch.wire_row_due(&self.heads, &self.principal, database, page.writer_epoch, row, None).await?);
+            dues.push(watch.wire_row_due(&self.heads, &self.principal, database, page.writer_epoch, row, None)?);
         }
         if page.terminal {
             self.heads.access.confirm_sealed_hold(reader, &pool, database).await.map_err(|error| match error {

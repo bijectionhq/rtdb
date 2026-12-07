@@ -2,13 +2,15 @@ use std::{sync::Arc, time::{Duration, Instant}};
 
 use rtdb_budget::runtime::HostClock;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
-use tokio::sync::watch;
+use rtdb_crypto::signed::Signed;
+use tokio::sync::{Notify, watch};
 
-use crate::capability::{Chain, PoolSigner, DUE_ROOT_ID, Root, RootSet, Target};
+use crate::capability::{Attestable, Attestation, Chain, PoolSigner, DUE_ROOT_ID, Root, RootSet, Target};
 
 pub mod follower;
 
 pub const ROOT_SET_REFRESH: Duration = Duration::from_secs(30);
+const READ_TIMEOUT: Duration = Duration::from_secs(1);
 
 enum Observation {
     Unobserved,
@@ -40,18 +42,24 @@ impl Observation {
 pub struct TrustRootFreshness {
     clock: &'static dyn HostClock,
     observation: watch::Sender<Observation>,
+    refresh_requested: Notify,
 }
 
 impl TrustRootFreshness {
     pub fn new(clock: &'static dyn HostClock) -> Self {
-        Self { clock, observation: watch::Sender::new(Observation::Unobserved) }
+        Self { clock, observation: watch::Sender::new(Observation::Unobserved), refresh_requested: Notify::new() }
     }
 
     pub fn version(&self) -> u64 {
         self.observation.borrow().version()
     }
 
-    pub fn observe_rotation(&self, version: u64) {
+    pub fn roots_rotated(&self, version: u64) {
+        self.observe_rotation(version);
+        self.refresh_requested.notify_one();
+    }
+
+    fn observe_rotation(&self, version: u64) {
         self.observation.send_if_modified(|observation| {
             if version <= observation.required() {
                 return false;
@@ -94,6 +102,16 @@ impl TrustRootFreshness {
         });
     }
 
+    pub async fn for_version(self: &Arc<Self>, version: u64) -> Result<Arc<Self>> {
+        if self.snapshot().is_ok_and(|set| set.version >= version) {
+            return Ok(Arc::clone(self));
+        }
+        self.refresh_requested.notify_one();
+        tokio::time::timeout(READ_TIMEOUT, self.wait_for_version(version))
+            .await.map_err(|_| unavailable())??;
+        Ok(Arc::clone(self))
+    }
+
     pub async fn wait_for_version(&self, version: u64) -> Result<()> {
         self.observation.subscribe().wait_for(|observation| {
             matches!(observation, Observation::Fresh { set, until, .. }
@@ -126,6 +144,17 @@ impl TrustRootFreshness {
             Observation::Fresh { set, until, .. } if self.clock.steady_now() < *until => Ok(Arc::clone(set)),
             _ => Err(invalid_grant()),
         }
+    }
+
+    pub fn issue_due(
+        &self, cell: &str, pool: &str, database: [u8; 16], certificate: [u8; 32], now: Timestamp,
+    ) -> Result<Chain> {
+        self.signer().and_then(|signer| signer.issue(cell, pool, database, certificate, now))
+            .ok_or_else(unavailable)
+    }
+
+    pub fn attest<S: Attestable>(&self, statement: S, now: Timestamp) -> Result<Signed<Attestation<S>>> {
+        self.signer().and_then(|signer| signer.attest(statement, now)).ok_or_else(unavailable)
     }
 
     pub fn due_root(&self) -> Result<Option<Root>> {
@@ -177,6 +206,10 @@ impl std::fmt::Debug for CapabilityAdmission {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CapabilityAdmission").field("version", &self.version).field("expires_at", &self.expires_at).finish()
     }
+}
+
+pub fn unavailable() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable")
 }
 
 fn invalid_grant() -> Anomaly {

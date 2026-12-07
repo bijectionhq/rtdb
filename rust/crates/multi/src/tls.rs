@@ -108,7 +108,7 @@ fn read_private_input(path: &std::path::Path, limit: usize) -> Result<Vec<u8>> {
 mod grant_rotation_tests {
     use std::sync::Arc;
     use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
-    use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
+    use rtdb_cell::grant_roots::{GrantRoots, GrantRotations, GrantSource};
     use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
     use rtdb_trust::trust_roots::follower::TrustRootFollower;
     use rtdb_store::directory::Pool;
@@ -134,20 +134,33 @@ mod grant_rotation_tests {
         let pool = Pool::new("pool");
         GrantRoots::new(store.clone(), clock).activate_signer(&pool, 1, &home()).await.unwrap();
         let registers = Registers::new(store);
-        let node = || TrustRootFollower::new(clock, GrantSource::new(registers.shared().clone(), pool.clone()), home());
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let _cancel_tasks = cancellation.clone().drop_guard();
+        let node = || async {
+            let follower = TrustRootFollower::new(clock, GrantSource::new(registers.shared().clone(), pool.clone()), home());
+            let monitor = follower.freshness();
+            let rotations = GrantRotations::new(None, logkeeper_contract::PoolId::new(pool.as_str()).unwrap());
+            drop(tokio::spawn(follower.follow(rotations, cancellation.clone())));
+            monitor.for_version(1).await.unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(1), async {
+                while monitor.signer().is_none() {
+                    tokio::task::yield_now().await;
+                }
+            }).await.unwrap();
+            monitor
+        };
         let (db, cert, now) = ([1; 16], [2; 32], Timestamp(1));
         let target = Target::Database(db, &[0]);
         let old_tls = pool_tls_key().serialize_der();
-        let before = node();
-        before.for_version(1).await.unwrap();
-        let ticket = before.issue_due("cell", "pool", db, cert, now).await.unwrap();
+        let before = node().await;
+        let ticket = before.issue_due("cell", "pool", db, cert, now).unwrap();
 
         let new_tls = pool_tls_key().serialize_der();
         assert_ne!(old_tls, new_tls);
-        let after = node();
-        let current = after.for_version(1).await.unwrap().due_root().unwrap().unwrap();
+        let after = node().await;
+        let current = after.due_root().unwrap().unwrap();
         assert!(ticket.admit(&current, target, cert, now).is_some());
-        assert_eq!(after.issue_due("cell", "pool", db, cert, now).await.unwrap(), ticket);
+        assert_eq!(after.issue_due("cell", "pool", db, cert, now).unwrap(), ticket);
 
         let prk = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"rtdb/due-ticket-key/v1").extract(&old_tls);
         let mut seed = zeroize::Zeroizing::new([0; 32]);
