@@ -13,7 +13,7 @@ use arrow_ipc::writer::{
 };
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
 use bytes::Bytes;
-use rtdb_columnar::{BufferIdentity, OwnedBatch, RetainedArray};
+use rtdb_columnar::{FundedAllocation, FundedColumn, OwnedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -1130,24 +1130,28 @@ impl<'a> StreamSource<'a> {
         }
     }
 
-    fn body(self, range: Range<usize>, dense_unions: bool, grant: &mut MemoryReservation) -> Result<Buffer> {
-        if range.is_empty() { return Ok(Buffer::default()); }
+    fn body(
+        self,
+        range: Range<usize>,
+        dense_unions: bool,
+        grant: &mut MemoryReservation,
+    ) -> Result<(Buffer, Option<Arc<FundedAllocation>>)> {
+        if range.is_empty() { return Ok((Buffer::default(), None)); }
         let bytes = &self.bytes()[range.clone()];
         if self.needs_copy(bytes, dense_unions) {
             let mut backing = grant.split_off(allocation_add(bytes.len(), 256)?)?;
             let body = Buffer::from_slice_ref(bytes);
             Arc::get_mut(&mut backing).expect("IPC body owns its grant")
-                .shrink_to(allocation_add(body.capacity(), 128)?)?;
-            return Ok(rtdb_columnar::retain_buffer(&body, &backing));
+                .shrink_to(body.capacity())?;
+            return Ok(rtdb_columnar::ipc::fund_ipc_body(&body, backing, None));
         }
-        Ok(match self {
+        let raw = match self {
             Self::Bytes(bytes) => Buffer::from(bytes.slice(range)),
-            Self::Buffer(bytes) => {
-                let view = bytes.slice_with_length(range.start, range.len());
-                rtdb_columnar::retain_buffer_with_owner(&view, Arc::new(()))
-            }
+            Self::Buffer(bytes) => bytes.slice_with_length(range.start, range.len()),
             Self::Borrowed(_) => unreachable!("Borrowed IPC bodies are copied"),
-        })
+        };
+        let zero = Arc::new(grant.budget().empty_reservation());
+        Ok(rtdb_columnar::ipc::fund_ipc_body(&raw, zero, None))
     }
 }
 
@@ -1221,12 +1225,11 @@ impl<'a> StreamAdmission<'a> {
         let schema = decoded_schema::adapt(&Arc::new(decode_schema_message(first.frame.message)?))?;
         Arc::get_mut(&mut schema_charge).expect("IPC schema owns its grant").shrink_to(retained_stream_schema_bound(&schema)?)?;
         let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
-        let mut dictionaries = StreamDictionaries::new(&schema)?;
+        let mut dictionaries = StreamDictionaries::new();
         let mut pages = Vec::with_capacity(self.pages);
         for frame in frames {
-            let mut charge = grant.split_off(frame.storage)?;
-            let frame_grant = Arc::get_mut(&mut charge).expect("IPC frame owns its grant");
-            if let Some(page) = frame.decode(&schema, &schema_charge, dense_unions, &mut dictionaries, frame_grant)? {
+            let frame_charge = grant.split_off(frame.storage)?;
+            if let Some(page) = frame.decode(&schema, &schema_charge, dense_unions, &mut dictionaries, frame_charge, memory)? {
                 pages.push(page);
             }
         }
@@ -1245,10 +1248,18 @@ fn cache_stream_frame(frames: &mut Vec<AdmittedFrame<'_>>, grant: &mut Arc<Memor
 }
 
 impl AdmittedFrame<'_> {
-    fn decode(self, schema: &SchemaRef, schema_charge: &Arc<MemoryReservation>, dense_unions: bool,
-        dictionaries: &mut StreamDictionaries, grant: &mut MemoryReservation,
+    fn decode(
+        self,
+        schema: &SchemaRef,
+        schema_charge: &Arc<MemoryReservation>,
+        dense_unions: bool,
+        dictionaries: &mut StreamDictionaries,
+        mut frame_charge: Arc<MemoryReservation>,
+        memory: &Arc<MemoryBudget>,
     ) -> Result<Option<OwnedBatch>> {
-        let body = self.source.body(self.frame.body, dense_unions, grant)?;
+        let grant = Arc::get_mut(&mut frame_charge).expect("IPC frame owns its grant");
+        let (body, body_owner) = self.source.body(self.frame.body, dense_unions, grant)?;
+        drop(frame_charge);
         let normalized;
         let message = if stream_batch_needs_normalization(&self.frame.message, &body)? {
             let mut metadata = self.frame.header.to_vec();
@@ -1258,18 +1269,39 @@ impl AdmittedFrame<'_> {
         } else {
             self.frame.message
         };
-        let body_identity = BufferIdentity::of(&body);
-        dictionaries.admit_descriptors(grant)?;
-        let is_funded = |buffer| buffer == body_identity || dictionaries.funds(buffer);
         if let Some(batch) = message.header_as_record_batch() {
-            let batch = arrow_ipc::reader::read_record_batch(&body, batch, Arc::clone(schema), &dictionaries.arrow_values, None, &message.version()).map_err(invalid)?;
-            return OwnedBatch::with_independent_buffers(batch, grant, Arc::clone(schema_charge), is_funded).map(Some);
+            let funded = rtdb_columnar::ipc::decode_funded_record_batch(
+                &body,
+                body_owner.as_ref(),
+                batch,
+                Arc::clone(schema),
+                &dictionaries.values,
+                None,
+                &message.version(),
+                memory,
+                None,
+            )?;
+            return Ok(Some(
+                OwnedBatch::with_funded_columns(
+                    funded.as_record_batch().clone(),
+                    Arc::new(memory.empty_reservation()),
+                )
+                .with_schema_reservation(Arc::clone(schema_charge)),
+            ));
         }
         let dictionary = message.header_as_dictionary_batch().ok_or_else(|| invalid("Unexpected Arrow stream message"))?;
-        let values = decode_stream_dictionary(&body, dictionary, schema, &dictionaries.arrow_values, &message.version())?;
-        let incoming = RetainedArray::new(values, grant, is_funded)?;
+        let incoming = rtdb_columnar::ipc::decode_funded_dictionary_values(
+            &body,
+            body_owner.as_ref(),
+            dictionary,
+            schema.as_ref(),
+            &dictionaries.values,
+            &message.version(),
+            memory,
+            None,
+        )?;
         let next = if dictionary.isDelta() {
-            dictionaries.append(dictionary.id(), &incoming, grant.budget())?
+            dictionaries.append(dictionary.id(), &incoming, memory)?
         } else {
             incoming
         };
@@ -1279,126 +1311,24 @@ impl AdmittedFrame<'_> {
 }
 
 struct StreamDictionaries {
-    references: HashMap<i64, (usize, usize)>,
-    values: HashMap<i64, RetainedArray>,
-    arrow_values: HashMap<i64, ArrayRef>,
+    values: HashMap<i64, FundedColumn>,
 }
 
 impl StreamDictionaries {
-    #[allow(deprecated)]
-    fn new(schema: &Schema) -> Result<Self> {
-        let mut references = HashMap::new();
-        for field in schema.flattened_fields() {
-            if let (Some(id), DataType::Dictionary(_, values)) = (field.dict_id(), field.data_type()) {
-                let (uses, missing_work) = references.entry(id).or_insert((0, 0));
-                *uses = allocation_add(*uses, 1)?;
-                *missing_work = allocation_add(*missing_work, allocation_mul(values.size(), 16)?)?;
-            }
-        }
-        Ok(Self { references, values: HashMap::new(), arrow_values: HashMap::new() })
+    fn new() -> Self {
+        Self { values: HashMap::new() }
     }
 
-    fn funds(&self, buffer: BufferIdentity) -> bool {
-        self.values.values().any(|dictionary| dictionary.funds(buffer))
-    }
-
-    fn admit_descriptors(&self, grant: &mut MemoryReservation) -> Result<()> {
-        let work = self.references.iter().try_fold(0, |bytes, (id, &(uses, missing_work))| {
-            let extra = match self.values.get(id) {
-                Some(dictionary) => allocation_mul(uses, allocation_mul(dictionary.descriptor_bytes(), 4)?)?,
-                None => missing_work,
-            };
-            allocation_add(bytes, extra)
-        })?;
-        if work != 0 { grant.grow_to(allocation_add(grant.bytes(), work)?)?; }
-        Ok(())
-    }
-
-    fn install(&mut self, id: i64, values: RetainedArray) {
-        self.arrow_values.insert(id, Arc::clone(values.array()));
+    fn install(&mut self, id: i64, values: FundedColumn) {
         self.values.insert(id, values);
     }
 
-    fn append(&self, id: i64, incoming: &RetainedArray, memory: &Arc<MemoryBudget>) -> Result<RetainedArray> {
+    fn append(&self, id: i64, incoming: &FundedColumn, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
         let current = self.values.get(&id).ok_or_else(|| invalid(ArrowError::InvalidArgumentError(
             format!("No existing dictionary for delta dictionary with id '{id}'"),
         )))?;
-        let inspection = memory.reserve(allocation_add(4096, allocation_mul(
-            allocation_add(current.descriptor_bytes(), incoming.descriptor_bytes())?, 2,
-        )?)?)?;
-        let left = current.array().to_data();
-        let right = incoming.array().to_data();
-        let rows = allocation_add(left.len(), right.len())?;
-        let bound = allocation_add(dictionary_concat_bound(&left, rows, 1)?, dictionary_concat_bound(&right, rows, 1)?)?;
-        drop((left, right, inspection));
-        let mut charge = memory.reserve(bound)?;
-        let combined = arrow_select::concat::concat(&[current.array().as_ref(), incoming.array().as_ref()]).map_err(|error| {
-            invalid(ArrowError::InvalidArgumentError(format!("Failed to concat delta dictionary: {error}")))
-        })?;
-        let grant = Arc::get_mut(&mut charge).expect("IPC dictionary concatenation owns its grant");
-        RetainedArray::new(combined, grant, |buffer| self.funds(buffer) || incoming.funds(buffer))
+        rtdb_columnar::kernel::concat(&[current, incoming], memory)
     }
-}
-
-#[allow(deprecated)]
-fn decode_stream_dictionary(body: &Buffer, dictionary: arrow_ipc::DictionaryBatch<'_>, schema: &Schema,
-    dictionaries: &HashMap<i64, ArrayRef>, version: &arrow_ipc::MetadataVersion,
-) -> Result<ArrayRef> {
-    let fields = schema.fields_with_dict_id(dictionary.id());
-    let Some(DataType::Dictionary(_, values)) = fields.first().map(|field| field.data_type()) else {
-        return Err(invalid(ArrowError::InvalidArgumentError(format!("dictionary id {} not found in schema", dictionary.id()))));
-    };
-    let batch = dictionary.data().ok_or_else(|| invalid("Dictionary message has no record batch"))?;
-    let schema = Arc::new(Schema::new(vec![arrow_schema::Field::new("", values.as_ref().clone(), true)]));
-    let batch = arrow_ipc::reader::read_record_batch(body, batch, schema, dictionaries, None, version).map_err(invalid)?;
-    Ok(Arc::clone(batch.column(0)))
-}
-
-fn dictionary_concat_bound(data: &arrow_data::ArrayData, inherited_rows: usize, copies: usize) -> Result<usize> {
-    let rows = inherited_rows.max(allocation_mul(data.len(), copies)?);
-    let width = match data.data_type() {
-        DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(invalid)?,
-        data_type => data_type.primitive_width().unwrap_or(16),
-    };
-    let mut bytes = allocation_add(4096, allocation_mul(rows, allocation_add(width, 1)?)?)?;
-    for buffer in data.buffers() {
-        bytes = allocation_add(bytes, allocation_add(512, allocation_mul(allocation_mul(buffer.len(), copies)?, 4)?)?)?;
-    }
-    let (child_rows, child_copies) = match data.data_type() {
-        DataType::FixedSizeList(_, width) => (allocation_mul(rows, usize::try_from(*width).map_err(invalid)?)?, copies),
-        DataType::Dictionary(_, _) => {
-            let values = allocation_mul(data.child_data()[0].len(), copies)?;
-            bytes = allocation_add(bytes, allocation_mul(values, 256)?)?;
-            (values, copies)
-        }
-        DataType::Union(_, UnionMode::Dense) if stream_dense_offsets_repeat(data) => (rows, allocation_mul(copies, data.len())?),
-        DataType::ListView(_) if stream_list_view_offsets_overlap::<i32>(data) => (rows, allocation_mul(copies, data.len())?),
-        DataType::LargeListView(_) if stream_list_view_offsets_overlap::<i64>(data) => (rows, allocation_mul(copies, data.len())?),
-        _ => (rows, copies),
-    };
-    for child in data.child_data() { bytes = allocation_add(bytes, dictionary_concat_bound(child, child_rows, child_copies)?)?; }
-    Ok(bytes)
-}
-
-fn stream_dense_offsets_repeat(data: &arrow_data::ArrayData) -> bool {
-    let mut last = [-1; 128];
-    data.buffer::<i8>(0).iter().zip(data.buffer::<i32>(1)).take(data.len()).any(|(&leg, &offset)| {
-        let Ok(leg) = usize::try_from(leg) else { return true; };
-        let previous = &mut last[leg];
-        let repeats = offset <= *previous;
-        *previous = offset;
-        repeats
-    })
-}
-
-fn stream_list_view_offsets_overlap<T: arrow_buffer::ArrowNativeType>(data: &arrow_data::ArrayData) -> bool {
-    let mut end = 0;
-    data.buffer::<T>(0).iter().zip(data.buffer::<T>(1)).take(data.len()).any(|(&offset, &size)| {
-        let start = offset.as_usize();
-        let overlaps = size.as_usize() != 0 && start < end;
-        end = end.max(start.saturating_add(size.as_usize()));
-        overlaps
-    })
 }
 
 fn stream_schema_bound(schema: arrow_ipc::Schema<'_>, header_work: usize) -> Result<usize> {
@@ -3619,4 +3549,20 @@ fn owned_stream_revalidates_batch_layout_after_normalizing_metadata() {
     assert!(revalidate_normalized_message(first.message, first.header).is_ok());
     let error = revalidate_normalized_message(first.message, second.header).unwrap_err();
     assert_eq!(error.message.as_deref(), Some("Arrow null-count normalization changed the admitted batch layout"));
+}
+
+#[test]
+fn owned_stream_compressed_batches_fund_decoded_buffers_and_release_on_drop() {
+    use arrow_array::Int64Array;
+
+    let batch = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![42; 512])) as ArrayRef)]).unwrap();
+    let options = IpcWriteOptions::default().try_with_compression(Some(arrow_ipc::CompressionType::ZSTD)).unwrap();
+    let bytes = write_arrow_stream(batch.schema_ref(), std::slice::from_ref(&batch), options).unwrap();
+    let memory = MemoryBudget::new(4 << 20);
+    let stream = OwnedStream::read(&bytes, &memory).unwrap();
+    assert_eq!(stream.pages().len(), 1);
+    assert_eq!(stream.pages()[0].batch(), &batch);
+    assert!(memory.used_bytes() > 0);
+    drop(stream);
+    assert_eq!(memory.used_bytes(), 0);
 }
