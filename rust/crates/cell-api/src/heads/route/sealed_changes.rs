@@ -1,8 +1,9 @@
-use rtdb_cell::head_access::{SealedChangesError, SealedChangesReader};
-use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, read_adapter_changes_from_floor, retained_changes::feed::{Poll, Wait}};
+use rtdb_cell::head_access::{SealedChangesError, SealedChangesReader, SealedHold};
+use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, UNKNOWN_TABLE, read_adapter_changes_from_floor, read_definition, retained_changes::feed::{Poll, Wait}};
+use rtdb_tx::typed::model::{TableDef, TableName};
 
-use crate::adapter::{cursor_expired, project_adapter_changes, sealed_exactly};
-use crate::protocol::{ChangeResponse, DatabaseId};
+use crate::adapter::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
+use crate::protocol::{DatabaseId, RowChangeResponse};
 
 use super::*;
 
@@ -31,11 +32,10 @@ impl BoundHeads {
         }
     }
 
-    pub(super) async fn sealed_changes_read(&self, request: proto::SealedChangesRequest) -> Reply<ChangeResponse> {
+    pub(super) async fn sealed_changes_read(&self, request: proto::SealedChangesRequest) -> Reply<RowChangeResponse> {
         let id = uuid::Uuid::from_slice(&request.database_id)
             .map_err(|_| Reason::InvalidRequest(Empty {}))?;
         let database = DatabaseId(*id.as_bytes());
-        let table = request.table.as_ref().ok_or(Reason::UnknownTable(Empty {}))?;
         let pool = self.sealed_changes_pool(id).await?;
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;
@@ -51,37 +51,13 @@ impl BoundHeads {
             sealed.head().check_not_undone(requested).map_err(|error| refusal(&error))?;
         }
         let target = request.through.unwrap_or(terminal);
-        let ranges = request.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect();
         let scope = self.principal.labels_on("").scope().cloned();
-        let read = AdapterChangesRequest {
-            table: rtdb_value::id::TableRef::new(&table.schema, &table.name),
-            ranges,
-            after: request.after,
-            through: Some(target),
-            scope,
+        let read = TypedChangesRead {
+            selections: &request.selections, after: request.after, through: Some(target), limit_groups: request.limit_groups,
         };
-        let changes = read_adapter_changes_from_floor(
-            sealed.head(), &sealed.files(), &read, sealed.pinned_floor().position,
-        ).await.map_err(|error| refusal(&error))?;
-        let response = match changes {
-            AdapterChanges::Restored { cap, at, cap_time } => {
-                ChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }
-            }
-            AdapterChanges::Expired { floor, floor_time, last_restore } => {
-                let floor = proto::Cut {
-                    database_id: database.to_wire(),
-                    position: floor,
-                    time_micros: floor_time.map(|time| time.0),
-                };
-                return Err(cursor_expired(floor, last_restore));
-            }
-            AdapterChanges::Touches { seen, through, touches, times } => {
-                let bounded = proto::SealedChangesRequest { through: Some(target), ..request.clone() };
-                let Poll::Ready((mut page, rows)) = project_adapter_changes(
-                    database, table, &bounded, seen, through, &touches, &times, Wait::Immediate,
-                )? else {
-                    return Err(Reason::IncompleteHistory(Empty {}));
-                };
+        let source = SealedChanges { sealed: &sealed };
+        let response = match project_typed_changes(&source, database, scope, read, Wait::Immediate).await? {
+            Poll::Ready(RowChangeResponse::Page(mut page)) => {
                 let cut = page.through.clone().ok_or(Reason::IncompleteHistory(Empty {}))?;
                 if cut.position > 0 {
                     let exact = sealed.exact_seal(cut.position).await.map_err(|error| {
@@ -92,17 +68,36 @@ impl BoundHeads {
                         }
                     })?;
                     page.sealed = Some(sealed_exactly(exact, &cut)?);
-                } else {
-                    page.sealed = None;
                 }
-                ChangeResponse::Page(page, rows)
+                RowChangeResponse::Page(page)
             }
+            Poll::Ready(restored @ RowChangeResponse::Restored { .. }) => restored,
+            Poll::Pending { .. } => return Err(Reason::IncompleteHistory(Empty {})),
         };
         self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
         if self.sealed_changes_pool(id).await? != pool {
             return Err(Reason::Unavailable(Empty {}));
         }
         Ok(response)
+    }
+}
+
+/// A terminally sealed history's head, read from its pinned restorable floor.
+struct SealedChanges<'a> {
+    sealed: &'a SealedHold,
+}
+
+#[async_trait::async_trait]
+impl TypedChangeSource for SealedChanges<'_> {
+    async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<TableDef> {
+        read_definition(self.sealed.head(), &self.sealed.files(), table).await.map_err(|error| {
+            if error.code == UNKNOWN_TABLE { Reason::UnknownTable(Empty {}) } else { refusal(&error) }
+        })
+    }
+
+    async fn touches(&self, request: AdapterChangesRequest) -> crate::protocol::Outcome<AdapterChanges> {
+        read_adapter_changes_from_floor(self.sealed.head(), &self.sealed.files(), &request, self.sealed.pinned_floor().position)
+            .await.map_err(|error| refusal(&error))
     }
 }
 

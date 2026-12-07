@@ -6,7 +6,7 @@ use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
 use crate::protocol::{
-    APPEND_ENVELOPE, RefusalEffect, Rows, proto, seal_evidence,
+    APPEND_ENVELOPE, RefusalEffect, proto, seal_evidence,
     status::{internal_status, invalid_request_status, limit_exceeded_status},
 };
 
@@ -319,20 +319,25 @@ pub(super) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
             .is_none_or(|through| request.after <= through),
         "adapter changes cursor is above the requested cut",
     )?;
-    require_limit(
-        !request.selections.is_empty() && request.selections.len() <= 64,
-        proto::refusal::LimitKind::BatchSize,
-        64,
-        "a change feed names 1 to 64 selections",
-    )?;
-    for selection in &request.selections {
-        table(selection.table.as_ref())?;
-        require(selection.places.len() <= rtdb_tx::typed::model::MAX_PLACES, "a selection names at most 64 places")?;
-    }
+    selections(&request.selections)?;
     require(
         request.seal_evidence() == proto::SealKind::Covering || request.require_seal_evidence,
         "an exact adapter seal is asked for with the seal evidence",
     )
+}
+
+fn selections(selections: &[proto::Selection]) -> Result<(), Status> {
+    require_limit(
+        !selections.is_empty() && selections.len() <= 64,
+        proto::refusal::LimitKind::BatchSize,
+        64,
+        "a change feed names 1 to 64 selections",
+    )?;
+    for selection in selections {
+        table(selection.table.as_ref())?;
+        require(selection.places.len() <= rtdb_tx::typed::model::MAX_PLACES, "a selection names at most 64 places")?;
+    }
+    Ok(())
 }
 
 pub(super) fn pending_row_dues(request: &proto::PendingRowDuesRequest) -> Result<(), Status> {
@@ -353,24 +358,13 @@ pub(super) fn pending_row_dues(request: &proto::PendingRowDuesRequest) -> Result
 
 pub(super) fn sealed_changes(request: &proto::SealedChangesRequest) -> Result<(), Status> {
     database(&request.database_id)?;
-    table(request.table.as_ref())?;
     require(
         request
             .through
             .is_none_or(|through| request.after <= through),
         "adapter sealed changes cursor is above the requested cut",
     )?;
-    require(
-        matches!(
-            request.projection(),
-            proto::ChangeProjection::Full | proto::ChangeProjection::FirstTouch
-        ),
-        "missing adapter change projection",
-    )?;
-    for selected in &request.ranges {
-        byte_range(&selected.start, selected.end.as_deref())?;
-    }
-    Ok(())
+    selections(&request.selections)
 }
 
 pub(super) fn handoff(request: &proto::HandoffRequest) -> Result<(), Status> {
@@ -506,8 +500,6 @@ pub(super) fn read_refusal(
 }
 
 pub(super) fn change_page(page: &proto::RowChangePage, request: &proto::ChangesRequest) -> Result<(), Status> {
-    use proto::row_event::Event;
-
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
@@ -524,41 +516,18 @@ pub(super) fn change_page(page: &proto::RowChangePage, request: &proto::ChangesR
     if request.require_seal_evidence {
         seal_kind(page.sealed.as_ref(), request.seal_evidence())?;
     }
-    let mut previous = page.after;
-    for group in &page.groups {
-        if group.at <= previous || group.at > through || group.events.is_empty() {
-            return Err(invalid());
-        }
-        previous = group.at;
-        for event in &group.events {
-            let selection = request.selections.get(event.selection as usize).ok_or_else(invalid)?;
-            if event.table != selection.table || event.event.is_none()
-                || matches!(event.event, Some(Event::Put(_))) && selection.ids_only
-            {
-                return Err(invalid());
-            }
-        }
-    }
-    Ok(())
+    change_groups(page, &request.selections, through)
 }
 
-pub(super) fn sealed_change_page(
-    page: &proto::ChangePage,
-    rows: &Rows,
-    request: &proto::SealedChangesRequest,
-) -> Result<(), Status> {
+/// A sealed page is a typed change page whose positive cut carries its Exact seal.
+pub(super) fn sealed_change_page(page: &proto::RowChangePage, request: &proto::SealedChangesRequest) -> Result<(), Status> {
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
-    let keys_only = request.projection() == proto::ChangeProjection::FirstTouch;
     if page.after != request.after
         || cut.database_id != request.database_id
-        || page.admitted_through > page.seen
-        || request
-            .through
-            .is_some_and(|target| page.admitted_through > target)
-        || !(page.after..=page.admitted_through).contains(&through)
-        || (keys_only && page.groups.len() > 1)
+        || request.through.is_some_and(|target| through > target)
+        || through < page.after
         || (request.limit_groups != 0 && page.groups.len() > request.limit_groups as usize)
     {
         return Err(invalid());
@@ -569,66 +538,30 @@ pub(super) fn sealed_change_page(
     } else if page.sealed.is_some() {
         return Err(invalid());
     }
-    change_page_groups(page, rows, request.table.as_ref(), &request.ranges, keys_only, through)
+    change_groups(page, &request.selections, through)
 }
 
-fn change_page_groups(
-    page: &proto::ChangePage,
-    rows: &Rows,
-    table: Option<&proto::Table>,
-    ranges: &[proto::ByteRange],
-    keys_only: bool,
-    through: u64,
-) -> Result<(), Status> {
-    use proto::touch::Target;
+/// Each group lies in the page in order, is nonempty, and its events name their selections' tables.
+fn change_groups(page: &proto::RowChangePage, selections: &[proto::Selection], through: u64) -> Result<(), Status> {
+    use proto::row_event::Event;
 
     let invalid = || internal("invalid adapter changes page");
     let mut previous = page.after;
-    let mut row_index = 0;
     for group in &page.groups {
-        if group.at <= previous
-            || group.at > through
-            || (keys_only && group.at != through)
-            || group.touches.is_empty()
-            || (!keys_only && !group.matched_ranges.is_empty())
-            || group
-                .matched_ranges
-                .iter()
-                .any(|&index| index as usize >= ranges.len())
-        {
+        if group.at <= previous || group.at > through || group.events.is_empty() {
             return Err(invalid());
         }
         previous = group.at;
-        for touch in &group.touches {
-            let key = match &touch.target {
-                Some(Target::Erase(scope)) if scope.table.as_ref() == table => continue,
-                Some(Target::Key(key)) if keys_only => key,
-                Some(Target::Put(key) | Target::Delete(key) | Target::Counter(key))
-                    if !keys_only =>
-                {
-                    key
-                }
-                _ => return Err(invalid()),
-            };
-            if key.row as usize != row_index
-                || row_index >= rows.len()
-                || key.table.as_ref() != table
-                || (keys_only && !key_only(rows, row_index))
+        for event in &group.events {
+            let selection = selections.get(event.selection as usize).ok_or_else(invalid)?;
+            if event.table != selection.table || event.event.is_none()
+                || matches!(event.event, Some(Event::Put(_))) && selection.ids_only
             {
                 return Err(invalid());
             }
-            row_index += 1;
         }
     }
-    if row_index != rows.len() {
-        return Err(invalid());
-    }
     Ok(())
-}
-
-fn key_only(rows: &Rows, index: usize) -> bool {
-    rows.get(index)
-        .is_some_and(|row| row.value.is_none() && row.counter.is_none())
 }
 
 pub(super) fn erase_status(request: &proto::EraseStatusRequest) -> Result<(), Status> {

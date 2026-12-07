@@ -139,7 +139,7 @@ impl HeadsBackend for BoundHeads {
         self.read_pending_row_dues(request).await
     }
 
-    async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Reply<crate::protocol::ChangeResponse> {
+    async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Reply<crate::protocol::RowChangeResponse> {
         self.sealed_changes_read(request).await
     }
 

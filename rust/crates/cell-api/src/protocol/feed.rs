@@ -1,23 +1,47 @@
-use rtdb_session::feeds::retained_changes as changes;
+//! Retry of a pending typed change feed within one Flight request.
 
-use crate::protocol::proto::{Empty, refusal};
+use std::{future::Future, time::Duration};
 
-mod projection;
-mod selected;
+use rtdb_effects::Monotonic;
+use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
 
-pub use projection::FeedValue;
-pub use selected::{FeedPage, poll_changes, select_changes};
+use crate::protocol::Outcome;
 
-/// The refusal of a selection from retained history. A cursor below `floor` learns its position alone: this history
-/// holds neither the batch time there nor the restores below it.
-fn change_refusal(error: changes::Refusal, database: &[u8], floor: u64) -> refusal::Reason {
-    match error {
-        changes::Refusal::CursorExpired => refusal::Reason::CursorExpired(refusal::CursorExpired {
-            floor: Some(crate::protocol::proto::Cut { database_id: bytes::Bytes::copy_from_slice(database), position: floor, time_micros: None }),
-            restores: None,
-        }),
-        changes::Refusal::Regressed => refusal::Reason::Unindexed(Empty {}),
-        changes::Refusal::IncompleteHistory => refusal::Reason::IncompleteHistory(Empty {}),
-        changes::Refusal::Withheld => refusal::Reason::Withheld(Empty {}),
+/// Retry a pending feed in the same Flight request, with one shared deadline.
+/// The supplied wait must observe updates strictly newer than the pending head.
+pub async fn poll_changes<T, Read, Update>(
+    wait: Duration,
+    monotonic: &dyn Monotonic,
+    mut read: impl FnMut(Wait) -> Read,
+    mut updated_after: impl FnMut(u64) -> Update,
+) -> Outcome<T>
+where
+    Read: Future<Output = Outcome<Poll<T>>>,
+    Update: Future<Output = Outcome<()>>,
+{
+    let deadline = monotonic.now().saturating_add(wait);
+    loop {
+        let wait_state = if wait.is_zero() {
+            Wait::Immediate
+        } else if monotonic.now() >= deadline {
+            Wait::Expired
+        } else {
+            Wait::BeforeDeadline
+        };
+        match read(wait_state).await? {
+            Poll::Ready(page) => return Ok(page),
+            Poll::Pending { observed } if wait_state == Wait::BeforeDeadline => {
+                tokio::select! {
+                    biased;
+                    result = updated_after(observed) => result?,
+                    () = monotonic.sleep_until(deadline) => {}
+                }
+            }
+            Poll::Pending { .. } => {
+                return Err(crate::protocol::proto::refusal::Reason::IncompleteHistory(
+                    crate::protocol::proto::Empty {},
+                ));
+            }
+        }
     }
 }

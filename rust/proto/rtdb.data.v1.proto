@@ -962,14 +962,6 @@ message ReadReply {
   }
 }
 
-enum ChangeProjection {
-  CHANGE_PROJECTION_UNSPECIFIED = 0;
-  CHANGE_PROJECTION_FULL = 1;
-  // Earliest batch that touches a selected range.
-  // Returns key-only point touches and selected ERASE scopes.
-  CHANGE_PROJECTION_FIRST_TOUCH = 2;
-}
-
 // The rows of one table, at named places, a change feed selects.
 message Selection {
   Table table = 1;
@@ -1032,41 +1024,6 @@ message RowChangePage {
   SealEvidence sealed = 4;
 }
 
-message Touch {
-  oneof target {
-    Key put = 1;
-    Key delete = 2;
-    Key counter = 3;
-    EraseScope erase = 4;
-    Key key = 5;
-  }
-}
-
-message ChangeGroup {
-  uint64 at = 1;
-  // Point references traverse the accompanying Arrow rows in row order.
-  repeated Touch touches = 2;
-  // Zero-based indices in ChangesRequest.ranges, in request order.
-  // Populated only by the first-touch projection.
-  repeated uint32 matched_ranges = 3;
-}
-
-message ChangePage {
-  uint64 after = 1;
-  // The page covers (after, through.position], even with no visible groups.
-  Cut through = 2;
-  uint64 seen = 3;
-  repeated ChangeGroup groups = 4;
-  // Admission basis used for projection and erasure checks.
-  // The inspected through position may stop earlier.
-  uint64 admitted_through = 5;
-  // With require_seal_evidence: the writer's seal of the kind asked for,
-  // covering or exact at through.position.
-  // A covering seal is absent when the serving node could not seal its tip.
-  // An Exact request may receive SealUnavailable or CutUnsealable.
-  SealEvidence sealed = 6;
-}
-
 message ChangesReply {
   bytes database_id = 100;
   oneof outcome {
@@ -1081,13 +1038,15 @@ message ChangesReply {
 
 
 // rtdb.data.v1.sealed_changes. Unary, served on a node of the database's pool
-// without a database route or writer epoch. Reads paged, Exact changes over
-// (after, terminal] on a terminally sealed database while its retention hold is
-// live, including after a drop during the hold. Custody and erase masking apply
-// before paging so nothing masked is revealed. Every positive-position page
-// carries its Exact writer seal with inline genesis. Refuses CursorExpired
-// below the pinned restorable floor, BasisRetired{HOLD_EXPIRED} outside the
-// hold, BasisRetired{DISPOSED} once disposed, and CutUnsealable above terminal.
+// without a database route or writer epoch. Reads paged, Exact typed row
+// changes over (after, terminal] on a terminally sealed database while its
+// retention hold is live, including after a drop during the hold. The page is
+// the typed change feed's, selected as ChangesRequest.selections select.
+// Custody and erase masking apply before paging so nothing masked is revealed.
+// Every positive-position page carries its Exact writer seal with inline
+// genesis. Refuses CursorExpired below the pinned restorable floor,
+// BasisRetired{HOLD_EXPIRED} outside the hold, BasisRetired{DISPOSED} once
+// disposed, and CutUnsealable above terminal.
 
 message SealedChangesRequest {
   bytes database_id = 1;
@@ -1096,18 +1055,18 @@ message SealedChangesRequest {
   // Optional inclusive upper cut (after <= through <= terminal).
   // Absent selects through the terminal cut.
   optional uint64 through = 3;
-  // Half-open ranges in this table. Empty selects the whole table.
-  repeated ByteRange ranges = 4;
-  ChangeProjection projection = 5;
+  reserved 4, 5, 7;
+  reserved "ranges", "projection", "table";
   // Maximum selected batch groups per page. Zero selects the server default.
   uint32 limit_groups = 6;
-  Table table = 7;
+  // 1 to 64 selections, as in ChangesRequest.
+  repeated Selection selections = 8;
 }
 
 message SealedChangesReply {
   bytes database_id = 100;
   oneof outcome {
-    ChangePage page = 1;
+    RowChangePage page = 1;
     Refusal refusal = 2;
     ChangesRestored restored = 3;
   }

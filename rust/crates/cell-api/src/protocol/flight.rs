@@ -67,17 +67,6 @@ pub enum EraseStatus {
     Purged(proto::PurgeReceipt),
 }
 
-pub enum ChangeResponse {
-    Page(proto::ChangePage, Rows),
-    /// The marker of the restore whose record is at `at`, for a cursor in `[cap, at)`.
-    /// `cap_time_micros` is the system time of the batch at `cap`.
-    Restored {
-        cap: u64,
-        at: u64,
-        cap_time_micros: Option<i64>,
-    },
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum PendingRowDuesResponse {
     Page(proto::PendingRowDuesPage),
@@ -238,7 +227,7 @@ pub trait HeadsBackend: Send + Sync + 'static {
     async fn pending_row_dues(&self, _request: proto::PendingRowDuesRequest) -> Outcome<PendingRowDuesResponse> {
         Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
-    async fn sealed_changes(&self, _request: proto::SealedChangesRequest) -> Outcome<ChangeResponse> {
+    async fn sealed_changes(&self, _request: proto::SealedChangesRequest) -> Outcome<RowChangeResponse> {
         Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
     async fn fork_filter_opening(&self, _request: proto::ForkFilterOpeningRequest) -> Outcome<proto::ForkFilterOpening> {
@@ -275,7 +264,7 @@ impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Outcome<PendingRowDuesResponse> {
         (**self).pending_row_dues(request).await
     }
-    async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Outcome<ChangeResponse> { (**self).sealed_changes(request).await }
+    async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Outcome<RowChangeResponse> { (**self).sealed_changes(request).await }
     async fn fork_filter_opening(&self, request: proto::ForkFilterOpeningRequest) -> Outcome<proto::ForkFilterOpening> {
         (**self).fork_filter_opening(request).await
     }
@@ -1305,20 +1294,20 @@ async fn sealed_changes(
     let request: proto::SealedChangesRequest = decode_control(frame)?;
     validate::sealed_changes(&request)?;
     let database_id = request.database_id.clone();
-    let (outcome, rows) = match backend.sealed_changes(request.clone()).await {
-        Ok(ChangeResponse::Page(page, rows)) => {
-            validate::sealed_change_page(&page, &rows, &request)?;
-            (Outcome::Page(page), rows)
+    let outcome = match backend.sealed_changes(request.clone()).await {
+        Ok(RowChangeResponse::Page(page)) => {
+            validate::sealed_change_page(&page, &request)?;
+            Outcome::Page(page)
         }
-        Ok(ChangeResponse::Restored { cap, at, cap_time_micros }) => {
+        Ok(RowChangeResponse::Restored { cap, at, cap_time_micros }) => {
             if cap > request.after || request.after >= at {
                 return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
             }
-            (Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }), Rows::empty())
+            Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros })
         }
-        Err(reason) => (Outcome::Refusal(proto::Refusal::for_verb(Verb::SealedChanges, reason, true)), Rows::empty()),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealedChanges, reason, true)),
     };
-    encode_frame(proto::SealedChangesReply { database_id, outcome: Some(outcome) }, rows, options)
+    encode_frame(proto::SealedChangesReply { database_id, outcome: Some(outcome) }, Rows::empty(), options)
 }
 
 async fn fork_filter_opening(

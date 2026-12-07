@@ -624,7 +624,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         Some(proto::head_evidence::Head::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))
     ));
     let changes = proto::SealedChangesRequest {
-        database_id: query(allowed).database_id, table: Some(table), limit_groups: 10, ..Default::default()
+        database_id: query(allowed).database_id, limit_groups: 10,
+        selections: vec![proto::Selection { table: Some(table), ..Default::default() }], ..Default::default()
     };
     assert!(matches!(bound.sealed_changes(changes).await, Err(Reason::Unauthorized(_))));
     let request = proto::RetainedFootprintRequest { databases: vec![query(allowed), query(denied)] };
@@ -1936,10 +1937,10 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
         database_id: Bytes::copy_from_slice(db.0.as_bytes()),
         after: 0,
         through: None,
-        ranges: vec![],
-        projection: proto::ChangeProjection::Full.into(),
         limit_groups: 10,
-        table: Some(proto::Table { schema: "public".into(), name: "bytes".into() }),
+        selections: vec![proto::Selection {
+            table: Some(proto::Table { schema: "public".into(), name: "rows".into() }), ..Default::default()
+        }],
     };
 
     let bound_epoch = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: Some(1) };
@@ -1950,9 +1951,6 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
 
     let authorized = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: None };
     assert_eq!(authorized.sealed_changes(request.clone()).await.err(), Some(Reason::Unavailable(Empty {})));
-
-    let missing_table = proto::SealedChangesRequest { table: None, ..request.clone() };
-    assert_eq!(authorized.sealed_changes(missing_table).await.err(), Some(Reason::UnknownTable(Empty {})));
 
     let bad_id = proto::SealedChangesRequest { database_id: Bytes::from_static(b"short"), ..request };
     assert!(matches!(authorized.sealed_changes(bad_id).await.err(), Some(Reason::InvalidRequest(_))));

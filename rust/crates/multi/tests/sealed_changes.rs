@@ -9,11 +9,11 @@ use rtdb_cell_api::{
     AdapterHeadsRoute,
     heads::route::{HeadsRoute, NodeHeads},
     protocol::{
-        ChangeResponse,
+        RowChangeResponse,
         proto::{
             self, Empty,
             refusal::{BasisRetired, Reason, RetiredCause},
-            touch::Target,
+            row_event::Event,
         },
         seal_evidence::decode,
     },
@@ -40,12 +40,11 @@ use rtdb_testkit::{
 };
 use rtdb_tx::{
     adapter_request as adapter,
-    transact::{Declaration, Op, Transact, Window},
+    typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value},
 };
 use rtdb_unit_store::collection::CollectionRecords;
 use rtdb_value::{
     error::{Anomaly, AnomalyCategory, Result},
-    id::{EntityId, TableRef},
     timestamp::Timestamp,
 };
 use uuid::Uuid;
@@ -90,19 +89,64 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
     auth.authenticate_trusted("reader").unwrap()
 }
 
-fn single_op(key: u8, op: Op) -> Transact {
-    Transact {
-        request_digest: None,
-        request_memory: None,
-        anchor: Default::default(),
-        key: vec![key; 16],
-        require: vec![],
-        window: Window { not_before: None, before: None, not_after: None },
-        guards: vec![],
-        requires: vec![],
-        ops: vec![op],
-        otherwise: vec![],
+const PLACE: &[u8] = b"home";
+
+fn table() -> TableName {
+    TableName::new("public", "rows").unwrap()
+}
+
+fn define() -> adapter::Op {
+    adapter::Op::Define(TableDef {
+        table: table(),
+        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, default: None }],
+        indexes: Vec::new(),
+        valid_time: false,
+        expires: false,
+    })
+}
+
+fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Op {
+    adapter::Op::Put {
+        table: table(),
+        row: adapter::PutRow {
+            id: id.to_vec(),
+            place: PLACE.to_vec(),
+            units: [unit.to_vec()].into(),
+            valid_from: None,
+            valid_to: None,
+            expires: None,
+            columns: [("value".to_owned(), adapter::Term::Value(Value::Binary(value.to_vec())))].into(),
+        },
     }
+}
+
+fn delete(id: &[u8]) -> adapter::Op {
+    adapter::Op::Delete { table: table(), place: PLACE.to_vec(), id: id.to_vec() }
+}
+
+fn erase(unit: &[u8]) -> adapter::Op {
+    adapter::Op::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None })
+}
+
+/// Each event of the page as (position, id, kind).
+fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
+    page.groups.iter().flat_map(|group| group.events.iter().map(move |event| {
+        assert_eq!(event.place.as_ref(), PLACE);
+        let kind = match event.event {
+            Some(Event::Put(_)) => "put",
+            Some(Event::Delete(_)) => "delete",
+            Some(Event::Erased(_)) => "erased",
+            Some(Event::Touched(_)) => "touched",
+            Some(Event::Schema(_)) => "schema",
+            None => "none",
+        };
+        (group.at, event.id.to_vec(), kind)
+    })).collect()
+}
+
+fn page(response: RowChangeResponse) -> proto::RowChangePage {
+    let RowChangeResponse::Page(page) = response else { panic!("expected a sealed changes page") };
+    page
 }
 
 async fn register_database(registers: &Registers, name: &str, db: Db) {
@@ -156,14 +200,16 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
         database_id: Bytes::copy_from_slice(db.0.as_bytes()),
         after,
         through,
-        ranges: vec![],
-        projection: proto::ChangeProjection::Full.into(),
         limit_groups,
-        table: Some(proto::Table { schema: "public".into(), name: "bytes".into() }),
+        selections: vec![proto::Selection {
+            table: Some(proto::Table { schema: "public".into(), name: "rows".into() }),
+            places: vec![Bytes::from_static(PLACE)],
+            ..Default::default()
+        }],
     }
 }
 
-fn assert_exact_seal(page: &proto::ChangePage, expected_cut: u64) {
+fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
     let through = page.through.as_ref().expect("page carries through cut");
     assert_eq!(through.position, expected_cut);
     let sealed = page.sealed.as_ref().expect("positive-position page carries Exact seal");
@@ -208,9 +254,6 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
-    let table = TableRef::new("public", "bytes");
-    writer.transact(single_op(1, Op::Declare { table: table.clone(), change: Declaration::Erasable })).await.unwrap();
-
     let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
         database_id,
         retry_key: vec![retry; 16],
@@ -220,40 +263,32 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         within: None,
     };
 
+    clock.store(105, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], submit(1, 105, vec![define()]), adapter::SubmitSeal::None, None).await.unwrap();
+
     clock.store(110, Ordering::SeqCst);
-    let floor_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 110, vec![adapter::Op::Put {
-        key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"floor") },
-        value: Bytes::from_static(b"f0"),
-    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    let floor_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 110, vec![put(b"floor", b"f0", b"unit-floor")]),
+        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(120, Ordering::SeqCst);
-    let _erased_put = writer.adapter_submit(epoch, [4; 32], submit(3, 120, vec![adapter::Op::Put {
-        key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"erased") },
-        value: Bytes::from_static(b"pii"),
-    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    let _erased_put = writer.adapter_submit(epoch, [4; 32], submit(3, 120, vec![put(b"erased", b"pii", b"unit-erased")]),
+        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(130, Ordering::SeqCst);
-    let receipt_put = writer.adapter_submit(epoch, [4; 32], submit(4, 130, vec![adapter::Op::Put {
-        key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"receipt") },
-        value: Bytes::from_static(b"v1"),
-    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    let receipt_put = writer.adapter_submit(epoch, [4; 32], submit(4, 130, vec![put(b"receipt", b"v1", b"unit-receipt")]),
+        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(140, Ordering::SeqCst);
-    let receipt_del = writer.adapter_submit(epoch, [4; 32], submit(5, 140, vec![adapter::Op::Delete(
-        adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"receipt") },
-    )]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    let receipt_del = writer.adapter_submit(epoch, [4; 32], submit(5, 140, vec![delete(b"receipt")]),
+        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(150, Ordering::SeqCst);
-    let tail_put = writer.adapter_submit(epoch, [4; 32], submit(6, 150, vec![adapter::Op::Put {
-        key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"tail") },
-        value: Bytes::from_static(b"v2"),
-    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    let tail_put = writer.adapter_submit(epoch, [4; 32], submit(6, 150, vec![put(b"tail", b"v2", b"unit-tail")]),
+        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(160, Ordering::SeqCst);
-    let erase_pos = writer.transact(single_op(
-        7,
-        Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"erased".to_vec())], permit_digest: None },
-    )).await.unwrap().basis.position();
+    let erase_pos = writer.adapter_submit(epoch, [4; 32], submit(7, 160, vec![erase(b"unit-erased")]),
+        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     writer.park().await.unwrap();
     drop(writer);
@@ -275,63 +310,30 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 
     // Page 1: starting at pinned floor, the erased batch is masked BEFORE paging, so page 1
     // skips the erased write without consuming a group slot and lands directly on `receipt_put`.
-    let ChangeResponse::Page(page1, rows1) = authorized
-        .sealed_changes(sealed_request(db, floor_pos, None, 1)).await.unwrap()
-    else {
-        panic!("expected first sealed changes page");
-    };
-    assert_eq!(page1.seen, terminal);
+    let page1 = page(authorized.sealed_changes(sealed_request(db, floor_pos, None, 1)).await.unwrap());
     assert_exact_seal(&page1, receipt_put);
-    assert_eq!(page1.groups.len(), 1);
-    assert_eq!(page1.groups[0].at, receipt_put);
-    assert!(matches!(page1.groups[0].touches[0].target, Some(Target::Put(_))));
-    assert_eq!(rows1.len(), 1);
-    let row1 = rows1.get(0).unwrap();
-    assert_eq!(row1.key, b"receipt");
-    assert_eq!(row1.value, Some(&b"v1"[..]));
+    assert_eq!(events(&page1), [(receipt_put, b"receipt".to_vec(), "put")]);
+    assert_eq!(page1.groups[0].rows.len(), 1);
 
     // Page 2: the subsequent delete of `receipt` is delivered on its own page, without hiding page 1's write.
-    let ChangeResponse::Page(page2, rows2) = authorized
-        .sealed_changes(sealed_request(db, receipt_put, None, 1)).await.unwrap()
-    else {
-        panic!("expected second sealed changes page");
-    };
+    let page2 = page(authorized.sealed_changes(sealed_request(db, receipt_put, None, 1)).await.unwrap());
     assert_exact_seal(&page2, receipt_del);
-    assert_eq!(page2.groups.len(), 1);
-    assert_eq!(page2.groups[0].at, receipt_del);
-    assert!(matches!(page2.groups[0].touches[0].target, Some(Target::Delete(_))));
-    assert_eq!(rows2.get(0).unwrap().key, b"receipt");
+    assert_eq!(events(&page2), [(receipt_del, b"receipt".to_vec(), "delete")]);
 
     // Page 3: `tail_put`.
-    let ChangeResponse::Page(page3, rows3) = authorized
-        .sealed_changes(sealed_request(db, receipt_del, None, 1)).await.unwrap()
-    else {
-        panic!("expected third sealed changes page");
-    };
+    let page3 = page(authorized.sealed_changes(sealed_request(db, receipt_del, None, 1)).await.unwrap());
     assert_exact_seal(&page3, tail_put);
-    assert_eq!(page3.groups[0].at, tail_put);
-    assert_eq!(rows3.get(0).unwrap().key, b"tail");
-    assert_eq!(rows3.get(0).unwrap().value, Some(&b"v2"[..]));
+    assert_eq!(events(&page3), [(tail_put, b"tail".to_vec(), "put")]);
 
     // Page 4: reaches the erase batch and terminal cut.
-    let ChangeResponse::Page(page4, _) = authorized
-        .sealed_changes(sealed_request(db, tail_put, None, 10)).await.unwrap()
-    else {
-        panic!("expected final sealed changes page");
-    };
+    let page4 = page(authorized.sealed_changes(sealed_request(db, tail_put, None, 10)).await.unwrap());
     assert_exact_seal(&page4, terminal);
-    assert_eq!(page4.seen, terminal);
 
     // Dropping the sealed database during its retention hold keeps serving the same Exact pages.
     assert!(registers.shared().terminals().drop_terminal(&Cell::new("cell"), db).await.unwrap().is_some());
-    let ChangeResponse::Page(after_drop, after_drop_rows) = authorized
-        .sealed_changes(sealed_request(db, floor_pos, None, 1)).await.unwrap()
-    else {
-        panic!("expected sealed changes page after drop during hold");
-    };
+    let after_drop = page(authorized.sealed_changes(sealed_request(db, floor_pos, None, 1)).await.unwrap());
     assert_exact_seal(&after_drop, receipt_put);
-    assert_eq!(after_drop_rows.get(0).unwrap().key, b"receipt");
-    assert_eq!(after_drop_rows.get(0).unwrap().value, Some(&b"v1"[..]));
+    assert_eq!(events(&after_drop), [(receipt_put, b"receipt".to_vec(), "put")]);
 
     // Refusals: below pinned floor (including cursor 0), above terminal, writer_epoch, unauthorized, live db.
     for below in [0, floor_pos - 1] {
@@ -415,9 +417,18 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
     register_database(&registers, "child", child_db).await;
     cell.create(parent_db.0).await;
 
-    let table = TableRef::new("public", "bytes");
     let parent = cell.writer(parent_db.0, 1).await;
-    parent.transact(single_op(1, Op::Declare { table: table.clone(), change: Declaration::Erasable })).await.unwrap();
+    let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
+    let parent_database_id = rtdb_budget::kernel::log_database_id(parent.database_id()).0;
+    let parent_submit = |retry: u8, ops| adapter::Submit {
+        database_id: parent_database_id,
+        retry_key: vec![retry; 16],
+        guards: vec![],
+        ops,
+        alternative: None,
+        within: None,
+    };
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define()]), adapter::SubmitSeal::None, None).await.unwrap();
     let (fork_at, fork_root) = parent.retained_root(None).await.unwrap();
     parent.fork_at(rtdb_value::coord::DatabaseId::from(child_db.0), fork_at).await.unwrap();
     cell.logs().bear_fork(child_db.0, parent_db.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
@@ -435,16 +446,12 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
     };
 
     clock.store(210, Ordering::SeqCst);
-    let post_erased_pos = child.adapter_submit(child_epoch, [4; 32], submit(2, 210, vec![adapter::Op::Put {
-        key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"post_erased") },
-        value: Bytes::from_static(b"secret"),
-    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    let post_erased_pos = child.adapter_submit(child_epoch, [4; 32], submit(2, 210, vec![put(b"post_erased", b"secret", b"unit-post")]),
+        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     clock.store(220, Ordering::SeqCst);
-    let kept_pos = child.adapter_submit(child_epoch, [4; 32], submit(3, 220, vec![adapter::Op::Put {
-        key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"child_kept") },
-        value: Bytes::from_static(b"ok"),
-    }]), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
+    let kept_pos = child.adapter_submit(child_epoch, [4; 32], submit(3, 220, vec![put(b"child_kept", b"ok", b"unit-kept")]),
+        adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
 
     child.park().await.unwrap();
     drop(child);
@@ -461,33 +468,19 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
     ).await;
 
     let authorized = route.bind(reader(&["child"]).await, None);
-    let ChangeResponse::Page(before_erase, before_rows) = authorized
-        .sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.unwrap()
-    else {
-        panic!("expected sealed changes page before post-seal erase");
-    };
+    let before_erase = page(authorized.sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.unwrap());
     assert_exact_seal(&before_erase, post_erased_pos);
-    assert_eq!(before_rows.get(0).unwrap().key, b"post_erased");
+    assert_eq!(events(&before_erase), [(post_erased_pos, b"post_erased".to_vec(), "put")]);
 
-    // Erase the key on the ancestor AFTER the child was sealed.
+    // Erase the unit at the fork family's root AFTER the child was sealed.
     clock.store(300, Ordering::SeqCst);
-    parent.transact(single_op(
-        4,
-        Op::Erase { table: table.clone(), ids: vec![EntityId::Binary(b"post_erased".to_vec())], permit_digest: None },
-    )).await.unwrap();
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::None, None)
+        .await.unwrap();
 
     // Sealed changes refreshes ancestor ledgers afresh and masks `post_erased` BEFORE paging.
-    let ChangeResponse::Page(after_erase, after_rows) = authorized
-        .sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.unwrap()
-    else {
-        panic!("expected sealed changes page after post-seal erase");
-    };
+    let after_erase = page(authorized.sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.unwrap());
     assert_exact_seal(&after_erase, kept_pos);
-    assert_eq!(after_erase.groups.len(), 1);
-    assert_eq!(after_erase.groups[0].at, kept_pos);
-    assert_eq!(after_rows.len(), 1);
-    assert_eq!(after_rows.get(0).unwrap().key, b"child_kept");
-    assert_eq!(after_rows.get(0).unwrap().value, Some(&b"ok"[..]));
+    assert_eq!(events(&after_erase), [(kept_pos, b"child_kept".to_vec(), "put")]);
 }
 
 #[tokio::test]
@@ -528,14 +521,13 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     cell.create(db.0).await;
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let table = TableRef::new("public", "bytes");
-    let key = adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"seat") };
+    let table = rtdb_value::id::TableRef::new("public", "rows");
     clock.store(120, Ordering::SeqCst);
     writer.adapter_submit(epoch, [4; 32], adapter::Submit {
         database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
         within: None,
         retry_key: vec![9; 16], guards: vec![], alternative: None,
-        ops: vec![adapter::Op::Put { key, value: Bytes::from_static(b"standing") }],
+        ops: vec![define(), put(b"seat", b"standing", b"unit-seat")],
     }, adapter::SubmitSeal::None, None).await.unwrap();
     writer.park().await.unwrap();
     drop(writer);
@@ -658,18 +650,17 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
-    let table = TableRef::new("public", "bytes");
     let submit = |retry: u8, _micros: i64, value: &'static [u8]| adapter::Submit {
         database_id,
         retry_key: vec![retry; 16],
         guards: vec![],
-        ops: vec![adapter::Op::Put {
-            key: adapter::Key { table: table.clone(), bytes: Bytes::from_static(b"k") },
-            value: Bytes::from_static(value),
-        }],
+        ops: if retry == 0 { vec![define()] } else { vec![put(b"k", value, b"unit-k")] },
         alternative: None,
         within: None,
     };
+
+    clock.store(105, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], submit(0, 105, b""), adapter::SubmitSeal::None, None).await.unwrap();
 
     clock.store(110, Ordering::SeqCst);
     let cap_pos = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), adapter::SubmitSeal::None, None).await.unwrap().0.basis.position();
@@ -702,9 +693,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     assert_eq!(authorized.sealed_changes(sealed_request(db, 0, Some(undone_pos), 10)).await.err(), Some(expected));
 
     // Reading up to cap_pos stays readable.
-    let ChangeResponse::Page(page, rows) = authorized.sealed_changes(sealed_request(db, 0, Some(cap_pos), 10)).await.unwrap() else {
-        panic!("expected sealed changes page at cap");
-    };
-    assert_exact_seal(&page, cap_pos);
-    assert_eq!(rows.get(0).unwrap().value, Some(&b"v1"[..]));
+    let at_cap = page(authorized.sealed_changes(sealed_request(db, 0, Some(cap_pos), 10)).await.unwrap());
+    assert_exact_seal(&at_cap, cap_pos);
+    assert_eq!(events(&at_cap).last(), Some(&(cap_pos, b"k".to_vec(), "put")));
 }
