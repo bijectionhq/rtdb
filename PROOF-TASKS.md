@@ -1128,7 +1128,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Bound the placed reclaim certification register
 
-- status: claimed RT-A 2026-12-07T17:20:24+0100
+- status: written 0f68c19d6b (fork-inherited positions: see question)
 - question: (RT-A) Which positions are "a fork's inherited positions" for the punctured-prefix proof?
   `authorize_clip` starts at the segment's `genesis.base`, and `PlacedHistory` holds only frames this database read back; a fork child's positions at or below its birth edge's `predecessor.through` stay in the parent's register.
   The written proof (`a_completed_clip_extends_a_punctured_prefix`) covers every position present in the child's own register; if inherited positions must be counted in the child's punctured prefix, name the source that records or clips them.
