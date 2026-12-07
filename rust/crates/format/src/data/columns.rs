@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, cast::AsArray, types::{Int16Type, Int32Type, Int64Type}};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{BatchBuilder, FundedColumn, EXTENSION_NAME_KEY, copy_event_cells, copy_selected_cells, estimate_copy_cell_bytes,
+use rtdb_columnar::{BatchBuilder, ColumnBuildOutcome, EXTENSION_NAME_KEY, copy_event_cells, copy_selected_cells, estimate_copy_cell_bytes,
     estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
 use rtdb_value::{logical::LogicalType, error::Result, uri::UriParts};
 
@@ -137,9 +137,9 @@ pub(super) fn gather_column<E: EncodedEvent>(
             add_copy_bound(bytes, cell_size)
         })?;
         match builder.try_funded_column(bound, || build().map(Some))? {
-            FundedColumn::Built(Some(array)) => array,
-            FundedColumn::Built(None) => unreachable!("An admitted event gather builds a column"),
-            FundedColumn::Unfunded => return Ok(None),
+            ColumnBuildOutcome::Built(Some(array)) => array,
+            ColumnBuildOutcome::Built(None) => unreachable!("An admitted event gather builds a column"),
+            ColumnBuildOutcome::Unfunded => return Ok(None),
         }
     } else {
         build()?

@@ -9,7 +9,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 /// The outcome of [BatchBuilder::try_funded_column].
-pub enum FundedColumn {
+pub enum ColumnBuildOutcome {
     Built(Option<ArrayRef>),
     Unfunded,
 }
@@ -57,15 +57,15 @@ impl BatchBuilder {
 
     /// As `try_column`, but `Unfunded` when the budget has no room for the construction scratch, for a caller that
     /// picks a cheaper strategy then.
-    pub fn try_funded_column(&mut self, temporary: usize, build: impl FnOnce() -> Result<Option<ArrayRef>>) -> Result<FundedColumn> {
-        let Some(mut scratch) = self.reservation.budget().try_reserve(temporary) else { return Ok(FundedColumn::Unfunded); };
+    pub fn try_funded_column(&mut self, temporary: usize, build: impl FnOnce() -> Result<Option<ArrayRef>>) -> Result<ColumnBuildOutcome> {
+        let Some(mut scratch) = self.reservation.budget().try_reserve(temporary) else { return Ok(ColumnBuildOutcome::Unfunded); };
         let reservation = Arc::get_mut(&mut self.reservation).expect("batch construction owns its reservation");
         let retained = reservation.bytes();
         reservation.absorb(Arc::get_mut(&mut scratch).expect("column scratch has a single owner"))?;
         let array = build()?;
         let added = array.as_ref().map_or(0, |array| array.get_array_memory_size());
         reservation.shrink_to(retained.checked_add(added).ok_or_else(allocation_overflow)?)?;
-        Ok(FundedColumn::Built(array))
+        Ok(ColumnBuildOutcome::Built(array))
     }
 
     pub fn finish(self, batch: RecordBatch) -> Result<OwnedBatch> {

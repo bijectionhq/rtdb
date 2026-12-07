@@ -31,7 +31,7 @@ pub use read_check::{CellReadCheck, ColumnPresence, validate_readable_cell, vali
 pub use iid::{IidView, build_iids, iid_data_type};
 pub use interleave::{copy_event_cells, copy_nullable_cells, copy_selected_cells, interleave};
 pub use hash::{decimal_cell_as_f64, hash_cell, hash_float_components, hash_value, hash_value_murmur3, xxhash32};
-pub use memory::{BatchBuilder, BufferIdentity, FundedColumn, OwnedBatch, OwnedColumn,
+pub use memory::{BatchBuilder, BufferIdentity, ColumnBuildOutcome, OwnedBatch, OwnedColumn,
     ResultArrayFunding, RetainedArray, Selection, retain_array, retain_buffer, retain_buffer_with_owner, retain_result_array, shared_allocation_size,
     shared_allocation_size_excluding, shared_allocation_size_with_backing, shared_batches_allocation_size, new_buffer_backing_bytes, visible_buffer_bytes};
 pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, from_field, leg_name, to_field};

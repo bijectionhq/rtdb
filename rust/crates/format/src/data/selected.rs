@@ -6,7 +6,7 @@ use arrow_array::{Array, ArrayRef, Int32Array, MapArray, NullArray, TimestampMic
 use arrow_buffer::{NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use arrow_data::{ArrayData, transform::MutableArrayData};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{BatchBuilder, ColumnPresence, FundedColumn, EXTENSION_NAME_KEY, copy_event_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
+use rtdb_columnar::{BatchBuilder, ColumnBuildOutcome, ColumnPresence, EXTENSION_NAME_KEY, copy_event_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use super::{EncodedEvent, PutColumn, event_size};
@@ -165,8 +165,8 @@ pub(super) fn column<E: EncodedEvent>(
     };
     if let Some((builder, bound)) = builder.zip(bound) {
         match builder.try_funded_column(bound, build)? {
-            FundedColumn::Built(column) => Ok(column),
-            FundedColumn::Unfunded => Ok(None),
+            ColumnBuildOutcome::Built(column) => Ok(column),
+            ColumnBuildOutcome::Unfunded => Ok(None),
         }
     } else {
         build()
@@ -199,8 +199,8 @@ fn plain_primitive_column<E: EncodedEvent>(
         let array = arrow_array::downcast_primitive!(ty => (primitive), _ => unreachable!("Plain primitive"));
         Ok(Some(array))
     })? {
-        FundedColumn::Built(array) => Ok(array),
-        FundedColumn::Unfunded => Ok(None),
+        ColumnBuildOutcome::Built(array) => Ok(array),
+        ColumnBuildOutcome::Unfunded => Ok(None),
     }
 }
 
@@ -308,8 +308,8 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
         _ => unreachable!("Admitted plain leaf type"),
     };
     match column {
-        FundedColumn::Built(column) => Ok(column),
-        FundedColumn::Unfunded => Ok(None),
+        ColumnBuildOutcome::Built(column) => Ok(column),
+        ColumnBuildOutcome::Unfunded => Ok(None),
     }
 }
 
