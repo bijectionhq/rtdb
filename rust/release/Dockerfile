@@ -15,13 +15,10 @@ COPY LICENSE release-tzdb.dat ./
 COPY api/ ./api/
 COPY core/ ./core/
 COPY modules/ ./modules/
+COPY Cargo.toml Cargo.lock ./
 COPY rust/ ./rust/
-RUN --mount=type=secret,id=rtdb_github_token,required=true \
-    authorization=$( { printf 'x-access-token:'; cat /run/secrets/rtdb_github_token; } | base64 -w0) \
-    && PATH="/source/rust/release/build-git:$PATH" CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_TERMINAL_PROMPT=0 \
-       GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/bijectionhq/bijection.extraHeader \
-       GIT_CONFIG_VALUE_0="Authorization: Basic $authorization" \
-       cargo fetch --manifest-path rust/Cargo.toml --locked --target "$(rustc --print host-tuple)"
+RUN PATH="/source/rust/release/build-git:$PATH" CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_TERMINAL_PROMPT=0 \
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
 
 ARG RTDB_FEATURES=rtdb-multi/s3,rtdb-multi/aws
 ARG CARGO_BUILD_JOBS
@@ -33,7 +30,7 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 
 FROM build-environment AS multi-build
 RUN test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
-    && cargo build --manifest-path rust/Cargo.toml --release --locked --offline -p rtdb-multi --features "$RTDB_FEATURES"
+    && cargo build --release --locked --offline -p rtdb-multi --features "$RTDB_FEATURES"
 
 FROM ${RUNTIME_IMAGE} AS runtime-environment
 ARG DEBIAN_SNAPSHOT
@@ -70,11 +67,10 @@ STOPSIGNAL SIGTERM
 
 FROM runtime-environment AS multi
 LABEL io.rtdb.hosted-protocol=231 io.rtdb.pgwire-arrow-copy-out=true
-LABEL io.rtdb.capabilities='{"api":"rtdb.store.v1","features":["store.scoped-grants","store.funded-log-v1","store.signed-application-v1","store.hosted-recovery-v1","store.writer-handoff-v1"]}'
 RUN apt-get update \
     && apt-get install --no-install-recommends -y curl jq netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=multi-build /source/rust/target/release/rtdb-multi /usr/local/bin/rtdb-multi
+COPY --from=multi-build /source/target/release/rtdb-multi /usr/local/bin/rtdb-multi
 COPY --chmod=0555 rust/release/multi-entrypoint.sh /usr/local/bin/rtdb-multi-entrypoint
 ENV LD_PRELOAD=libjemalloc.so.2
 ENV MALLOC_CONF=background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0

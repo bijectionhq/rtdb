@@ -20,7 +20,7 @@ from run_controls import REFERENCE, REPOSITORY, digest, git, owned_cancellation,
 from run_clients import Commands, image_record, verify_native_build_info
 
 
-RUST_SOURCE = ["rust", "core/src/main/proto", "api/src/main/proto", "modules/aws/src/main/proto",
+RUST_SOURCE = ["Cargo.toml", "Cargo.lock", "rust", "core/src/main/proto", "api/src/main/proto", "modules/aws/src/main/proto",
                "modules/azure/src/main/proto", "modules/google-cloud/src/main/proto", "modules/kafka/src/main/proto",
                "modules/postgres-source/src/main/proto", "LICENSE"]
 
@@ -232,16 +232,8 @@ def extract_artifacts(commands, image, engine, output):
     return [{"path": str(path.relative_to(output)), "sha256": digest(path), "bytes": path.stat().st_size} for path in sorted(destination.iterdir())]
 
 
-def native_git_secret():
-    variable = "RTDB_RELEASE_GITHUB_TOKEN"
-    if not os.environ.get(variable):
-        raise ValueError(f"native release packaging requires {variable} with read access to bijectionhq/bijection")
-    return f"id=rtdb_github_token,env={variable}"
-
-
 def build(args):
     require_phase_two(REPOSITORY, args.phase_two)
-    git_secret = native_git_secret() if args.engine == "rust" else None
     build_jobs = os.environ.get("CARGO_BUILD_JOBS") if args.engine == "rust" else None
     if build_jobs is not None and not re.fullmatch(r"[1-9][0-9]*", build_jobs):
         raise ValueError("CARGO_BUILD_JOBS must be a positive integer")
@@ -263,7 +255,7 @@ def build(args):
     matrix = json.loads((HERE / "matrix.json").read_bytes())
     jvm = selected_jvm_variant(matrix, args.variant, args.platform) if args.engine == "jvm" else None
     features = selected_features(matrix, args.variant, args.platform) if args.engine == "rust" else []
-    if args.engine == "rust" and not (repository / "rust/Cargo.lock").is_file():
+    if args.engine == "rust" and not (repository / "Cargo.lock").is_file():
         raise ValueError("release packaging requires the committed Phase 2 Cargo.lock")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -279,7 +271,7 @@ def build(args):
             write_json(output / "source-manifest.json", sources)
             source_hash = digest(output / "source-manifest.json")
             epoch = git(repository, "show", "-s", "--format=%ct", revision)
-            version = tomllib.loads((REPOSITORY / "rust/Cargo.toml").read_text())["workspace"]["package"]["version"] if args.engine == "rust" else revision[:12]
+            version = tomllib.loads((REPOSITORY / "Cargo.toml").read_text())["workspace"]["package"]["version"] if args.engine == "rust" else revision[:12]
             metadata = {"schema_version": 1, "engine": args.engine, "revision": revision, "source_dirty": False,
                         "source_manifest_sha256": source_hash, "version": version, "variant": args.variant,
                         "features": features if args.engine == "rust" else [], "platform": args.platform,
@@ -288,7 +280,7 @@ def build(args):
                         "source_date_epoch": int(epoch), "test_hooks": False}
             if args.engine == "rust":
                 metadata["tzdb"] = retain_tzdb(source_directory, getattr(args, "tzdb", None))
-                metadata["logkeeper_revision"] = locked_logkeeper_revision(source_directory / "rust/Cargo.lock")
+                metadata["logkeeper_revision"] = locked_logkeeper_revision(source_directory / "Cargo.lock")
             if jvm is not None:
                 metadata.update(capabilities=jvm["capabilities"], gradle_task=jvm["gradle_task"], docker_variant=jvm["docker_variant"])
             write_json(source_directory / "release-input.json", metadata)
@@ -300,7 +292,6 @@ def build(args):
                        "--iidfile", str(image_file), "--tag", tag, "--build-arg", "SOURCE_DATE_EPOCH=" + epoch]
             if args.engine == "rust":
                 command += ["--file", str(source_directory / "rust/release/Dockerfile"),
-                            "--secret", git_secret,
                             "--build-arg", "RUST_IMAGE=" + args.builder_image, "--build-arg", "RUNTIME_IMAGE=" + args.runtime_image,
                             "--build-arg", "DEBIAN_SNAPSHOT=" + args.debian_snapshot,
                             "--build-arg", "RTDB_FEATURES=" + ",".join(features),

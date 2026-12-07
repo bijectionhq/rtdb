@@ -1989,3 +1989,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: `rank_cutoff.rs` moved from `rtdb-query-scan` to `rtdb-query-operators::sort::rank_cutoff` with all Verus/Link bindings mechanically re-pointed when the legacy `QueryRanking` and `OrderedTopK` scan routes were deleted (Pass K §3.6–§3.7). Generalize the cutoff proof from `u64` score bits + optional UUID tie-break to `BatchSort`'s `OrderBound` stopping rule (`candidates.prefix_precedes(..., limit, &bound)`) so `SortLimit` early stopping is discharged by Verus and linked to Lean.
 - maps-to: Pass K §3.6 (`SortLimit` bound stopping), `verification/verus/rank_cutoff/`.
 - mutation-controls: allow equal bound to stop early; drop unread bound check (`remaining()`).
+
+## Pass A: prove `adapter_submit_judge` in Verus (`rtdb_tx::adapter::SubmitJudge`)
+
+- status: todo
+- files: `rust/crates/tx/src/adapter/judge.rs`, `rust/crates/tx/src/adapter/mod.rs`, `rust/crates/tx/src/adapter/window.rs`, `verification/verus/adapter_submit_judge/` (new)
+- obligation: Replace the retired Store judge areas (`store_append_judge`, `store_append_application`, `retained_store_watch`, `replayed_store_row`, `hosted_store_read_clock`, `hosted_transaction_evidence`, deleted in `f8392ecb2a`, `cfe4648e61`, and `3006f24173`) with a Verus proof over the passive `SubmitJudge` covering: witnessed-clock time assignment via `rtdb_tx::time::assign`; `within: Option<HistoryWindow>` refusal (`Outside(Early | Late)`) before guard evaluation with no alternative selection; `Guard::{Unchanged, Absent}` evaluation against one predecessor and retired-evidence refusal when `Unchanged.since` is below the retention floor; and one receipt rule (`Applied | Refused(kind)`) under `(principal, retry_key)`.
+- maps-to: Pass A `RECONCILED.md` §5, §7 (`I13-54`), §8 (P); `dev/doc/ordered-bytes-store.adoc`.
+- mutation-controls: let `Outside` fall through to an alternative arm; skip the `since < floor` retired-evidence check; allow an inverted `HistoryWindow::Between`; assign time from a caller field instead of `rtdb_tx::time::assign`.

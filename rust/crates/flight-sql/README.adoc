@@ -203,10 +203,9 @@ Bounded anomaly metadata and custom commit-result errors omit an absent message 
 Authentication uses its separate policy: faults hide their message, unsupported errors have no description when absent, and other absent messages use `authentication failed`.
 Raw host failures still require their source-specific conversion before entering these anomaly adapters.
 
-== Ordered-bytes store
+== Ordered-bytes adapter
 
-The generic store contract is `rtdb.store.v1`: link:../../../dev/doc/ordered-bytes-store.adoc[Read, Append and Watch over versioned ordered bytes].
-The owned catalog actions are retired; a catalog publishes and scans over PgWire.
+The generic adapter contract is `rtdb.data.v1` and `rtdb.cell.v1`: link:../../../dev/doc/ordered-bytes-store.adoc[versioned ordered bytes over Arrow Flight].
 
 == RTDB v1 Flight service
 

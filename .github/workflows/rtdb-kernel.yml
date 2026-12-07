@@ -9,7 +9,6 @@ on:
       - 'allium/**'
       - 'aws/**'
       - 'dev/lint-vocabulary.sh'
-      - '.github/actions/fetch-rtdb-provider/**'
       - '.github/workflows/rtdb-kernel.yml'
   push:
     branches: [main]
@@ -20,7 +19,6 @@ on:
       - 'allium/**'
       - 'aws/**'
       - 'dev/lint-vocabulary.sh'
-      - '.github/actions/fetch-rtdb-provider/**'
       - '.github/workflows/rtdb-kernel.yml'
   workflow_dispatch:
 
@@ -53,27 +51,21 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
-      - name: Fetch the pinned provider
-        uses: ./.github/actions/fetch-rtdb-provider
-        with:
-          token: ${{ secrets.RTDB_NATIVE_DEPS_TOKEN }}
       - name: Set up Rust dependencies
         run: |
           rustup toolchain install 1.94.1 --profile minimal
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler
       - name: Check kernel crates and feature-gated shells
-        working-directory: rust
         run: |
-          BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked --features= \
+          cargo +1.94.1 check --locked --features= \
             -p rtdb-fold-core -p rtdb-fold-persisted -p rtdb-reclaim
-          BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked -p rtdb-writer
-          BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked -p rtdb-host --features hosted
+          cargo +1.94.1 check --locked -p rtdb-writer
+          cargo +1.94.1 check --locked -p rtdb-host --features hosted
       - name: Verify the kernel dependency DAG
-        working-directory: rust
         run: |
-          BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 test --locked --features= -p rtdb-fold-persisted --test deps deps
-          BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 test --locked --features= -p rtdb-reclaim --test deps deps
+          cargo +1.94.1 test --locked --features= -p rtdb-fold-persisted --test deps deps
+          cargo +1.94.1 test --locked --features= -p rtdb-reclaim --test deps deps
 
   lean:
     runs-on: ubuntu-latest
@@ -89,5 +81,5 @@ jobs:
         if: hashFiles('verification/rtdb/lean-toolchain') != ''
         working-directory: verification/rtdb
         run: |
-          BIJECTION_LOCAL_EXECUTION=owner-authorized lake build RTDB
-          BIJECTION_LOCAL_EXECUTION=owner-authorized python3 audit_axioms.py --module RTDB
+          lake build RTDB
+          python3 audit_axioms.py --module RTDB

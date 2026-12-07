@@ -72,28 +72,19 @@
 -- Multi log entries go to the log as plaintext: the log client seals each under its segment's data key `K_S`, wrapped under the pool's KEK, and RTDB holds no log key (IDEAL §0.1).
 -- A segment's key goes with its drop, so a read below a dropped segment falls back to the root its coverage checkpoint names.
 -- A writer recovering a timed original with no terminal appends its Refuse before it accepts new writes.
--- A funded DecisionClock request carries the canonical request and the authenticated booking command in one logged record.
--- A funded write or timed Store append reads its record cap, quota, q and application log id from its seat's log, and is refused as unavailable with `rtdb/cell-limits-unset` while any of them is unset (rtdb-multi.allium UnsetCellLimitsFailClosed).
--- Timed and funded decisions are made on keeper-witnessed time, never on a node's clock: each append returns its acking quorum's clock readings, and `[lo, hi]` is their least and greatest.
+-- Timed decisions are made on keeper-witnessed time, never on a node's clock: each append returns its acking quorum's clock readings, and `[lo, hi]` is their least and greatest.
 -- The writer folds each append's interval and its acks, named by the last position the append committed, into the signed header of its next committed entry, so the interval a decision used is in the log at or before the decision, and replay recovers it.
 -- Every unfolded witness rides every entry until one commits, so appends that commit back to back lose none, and a write's own witness is the first folded one whose position reaches it: the writer and replay judge a before-T write by the same witness whatever else was appended between the write and its terminal.
 -- When no append follows the newest within β, the writer appends a `Beacon`, which carries nothing but that header.
 -- Every entry sealed until one carrying the interval commits folds it, so a withdrawn entry loses no witness.
 -- An "after T" action, a settlement, an expiry or an unlock, requires a folded `lo` at or after T.
--- A "before T" write, a timed transaction, a workload custody write, a funded original or a timed Store effect, is decided by its own witness: the writer knows the `hi` of the write's batch when its quorum commits, settles it only if that `hi` precedes T, and acknowledges only once the terminal that folds the witness has committed.
+-- A "before T" write is decided by its own witness: the writer knows the `hi` of the write's batch when its quorum commits, settles it only if that `hi` precedes T, and acknowledges only once the terminal that folds the witness has committed.
 -- The fold settles a before-T write only on a folded witness whose `hi` precedes T; a `Settle` without one is void, as is a write whose writer died before its terminal, so the fold never contradicts an acknowledgement.
 -- Until its terminal, a before-T write is pending and its effect absent at every cut.
 -- A before-T write's lower check before appending is an early refusal only: it refuses once the newest witnessed `lo` has reached T.
 -- The lower bound a writer holds never falls, across its own appends and across a takeover, so a keeper whose clock lags cannot take back an instant already witnessed, and one whose clock runs ahead cannot bring an "after T" action forward.
--- The writer resolves funded acceptance against the evidence its fold holds and orders the accepting record through the timed original quorum.
--- An Original appointment preparation reserves its receipt point without row effects, and the subsequent activation and terminal decision each use the timed original quorum.
--- The canonical activation records the guarded control writes, and the canonical terminal records the selected effects and exact create-only Original receipt together.
--- The ordered fold and its checkpoint preserve the appointment's stage, original reading, bounds and exact retry fingerprints.
--- Managed Multi appointment records and checkpoints also retain the appointment's private receipt namespace.
 -- Read-only validation answers at a linearizable applied cut.
 -- The serving driver supplies the applied cut and snapshot behind a query, the resolved receipt behind a write or status lookup, and the retained effect history behind Changes.
--- A Store watch reports the first commit after its cursor that touched any requested range and all original range ordinals touched by that commit.
--- A Store watch without a touch advances through the inspected prefix with an empty set of range ordinals.
 -- The Multi driver establishes the barriers its log requires before it serves these results.
 -- One node holds one role per database at a time, writer or follower, over one applied state shared between them.
 -- A writer applies its own appends on read-back from its own segment; a follower applies the records it reads from the log.
@@ -124,27 +115,15 @@
 --
 -- The read law (IDEAL §4): every read of a database is `read(root, suffix, cut)`, and nothing else cuts one.
 -- Serving reads pass no suffix; the writer's resolver passes the decided writes above its durable root, and reads at their top.
--- The filters apply in order: the floor, definitions at the cut, the fork and restore caps, lineage erasures, custody revocation, and the missing-key law.
+-- The filters apply in order: the floor, definitions at the cut, the fork and restore caps, lineage erasures, and the missing-key law.
 -- A cut below the history floor refuses `rtdb/history-window`, and so does any later lowering of the read's system-time cap, SQL `SNAPSHOT_TIME` included.
 -- Definitions, ranked and ordered index declarations among them, resolve as of the cut, not the head.
 -- An entity erased in the database or in any ancestor reads as absent at every cut for each version at or below the erase's admission time.
--- Each version a revoked custody group placed reads as absent at every cut, whether or not its envelope is ever opened.
--- A revocation names those versions by the system time and valid time they were written with, so a later version of the same entity written outside the group stays visible.
--- So does every protected version whose group cell names a revoked group, which no placement records: scans, point reads, change feeds and adapter reads drop it, clear columns included.
--- A revocation taints each file admitted before it whose custody index may hold the group (trie-cat `RevokeCustodyGroup`, `CustodyIndexNeverASubset`), and its rewrite writes each version of a revoked group as a delete, so its clear columns leave the files as an erased row's do.
--- A file whose index excludes the group holds no version of it, so a revocation leaves it untainted; a file whose index may hold any group is tainted.
--- A revocation steps no table's latest erase, so it neither holds a read back as erasure-pending nor makes the erasure rewrite take a file.
--- The planner rewrites a tainted file above level 0 alone when no other job takes it, and only a rewrite planned at or after the revocation every output of which excludes the group clears its taint: a measured output lists it no more, and one past its listed bound excludes it only where the plan's filter set names it (trie-cat `DecideRevokedInput`).
--- An output that may hold any group never clears a revocation; past the filter set's bound its taint passes to the output, which a later rewrite clears.
--- A table whose files a revocation reaches drops its column sketches, and a flush of rows from before any revocation keeps none of their sketches.
--- A compaction masks only the revoked groups its inputs' indexes may hold, since no other revoked group has a version among them.
--- A revocation records no ledger entry, so a read below it waits only on the erases before it.
 -- A read, stream or change page keeps the masks its snapshot was opened with only until keeper-witnessed time passes the admission time of an erase those masks miss plus the `T_INFLIGHT` that erase's ledger entry recorded when it was admitted; past it each delivery refuses the retryable `rtdb/erased-since-basis`, and the work re-opens under masks that hold the erase (rtdb-multi `ErasedWorkInFlightIsBounded`).
 -- A change page reads its head afresh, so a feed resuming after a page holds every erase acknowledged by then.
 -- A change page below an erase its head admitted masks the erased key's earlier groups, as a read at that cut does, and is never refused for it.
--- The writer's resolver reads the same masked view, so a revoked version is absent for constraints too.
--- Custody release and key reclamation enumerate a revoked group's placements from the custody registry in the fold metadata, never from row data.
--- A page whose key is punctured or destroyed reads as absent only where the read's erases and revocations mask every version its unsealed summary admits.
+-- The writer's resolver reads the same masked view, so an erased version is absent for constraints too.
+-- A page whose key is punctured or destroyed reads as absent only where the read's erases mask every version its unsealed summary admits.
 -- A page only some of whose versions are masked has to be decrypted, so a lost key there refuses `rtdb/unit-unreadable`, and so does any page where nothing masks it, once the read's masks re-read once past its ancestors' moved masking marks still do not (rtdb-multi `MissingKeyNeedsAnExplanation`).
 -- Storage itself never answers absent, because it cannot tell an erase from a lost key.
 -- An erase patches pages, so a database in the issuer's subtree reads each erased page through the successor on its own leaf and every other page of the file as stored.
@@ -1733,7 +1712,7 @@ contract TableEntries {
 
     @invariant OidNeverReused
         -- The registry's high-water mark only rises and is recorded in the schema page, so no oid is given to a second table.
-        -- A table redeclared after its drop takes a fresh oid, so what named the dropped table by its oid, such as a custody address, names no table.
+        -- A table redeclared after its drop takes a fresh oid, so what named the dropped table by its oid names no table.
         -- A restore keeps the registry, so a table registered after the restore's cap keeps its oid reserved.
 
     @invariant DefinitionOrdinalFromOidAllocator
@@ -2491,22 +2470,16 @@ value Bytes {
 }
 
 value FoldMeta {
-    -- The frozen cut's fold metadata: the head cut, fork lineage with its caps and restores, the Store history floor, last reading, writer fences, table definitions, custody, scoped holds, history pins and fork pins, the history window, erase deadlines, the source binding and cursor, and the format floor.
+    -- The frozen cut's fold metadata: the head cut, fork lineage with its caps and restores, table definitions, scoped holds, history pins and fork pins, the history window, erase deadlines, the source binding and cursor, and admitted schemas.
     -- Every field is bounded by configuration or by a fold limit, never by the number of rows, keys or groups a database holds, so a database opens with fold metadata of the same size however much data it has.
-    -- CBOR-encoded with one encoding per value: an absent or empty field, and a format floor of 0, are omitted.
+    -- CBOR-encoded with one encoding per value: an absent or empty field is omitted.
     -- Its name-bearing part, the table definitions, the pin names and the names of restores' kept forks, is stored in the root's schema page (CatalogRoot).
-    -- Custody placements, custody reservations and scoped holds name their row by its table's catalog oid and its keyed iid, never by its id or its table's name.
-    -- Each database admits new custody placement and link IDs above the greatest ID already admitted.
-    -- A certified custody operation advances the fold's placement counter to the greatest ID it admits.
-    -- Activating an existing reservation uses its reserved ID without advancing the counter.
-    -- A custody commitment binds the row by its iid alone.
+    -- Scoped holds name their row by its table's catalog oid and its keyed iid, never by its id or its table's name.
     -- The rest is stored inline in the top page, or in meta pages the top page names when it outgrows the inline bound.
     -- Either way the top page's digest covers it, so the Fold digest an RootPublish names binds it.
-    -- Each table definition and each custody group's creation and revocation carry the position and system time of the transaction that set them.
-    -- A read at a cut below the head resolves its tables' definitions and the custody groups it reads as they stood at the cut's system time, never as they stand at the head.
-    -- A custody key that a read finds missing is explained by its group's revocation wherever the fold state records one, whatever the read's cut, and the rows read as absent.
-    -- So is one whose group an ancestor's revocation record names, read once afresh past the read's leased masking marks.
-    -- With none of these nor an erase covering the entity to explain it, the read refuses `rtdb/unit-unreadable` (rtdb-multi `MissingKeyNeedsAnExplanation`).
+    -- Each table definition carries the position and system time of the transaction that set it.
+    -- A read at a cut below the head resolves its tables' definitions as they stood at the cut's system time, never as they stand at the head.
+    -- With no erase covering the entity to explain a missing key, the read refuses `rtdb/unit-unreadable` (rtdb-multi `MissingKeyNeedsAnExplanation`).
     -- A definition folded before definitions carried their time is treated as in force at every system time.
     -- A table's definition history holds at most 256 definitions.
     -- A new definition that would exceed it first evicts the oldest definitions whose successor was set at or before the history floor, since no read at or after the floor resolves to them.
@@ -2767,9 +2740,9 @@ rule ForkReincarnatesCatalog {
     -- The child reads its application system-time cap from its `ForkRoot`.
     -- The child's log genesis commits to the parent root and the fork cut, and the child's first writer appends `Forked` from it.
     -- The parent's root stays registered through the child's fork pin in the parent's fold (gc.allium: ForkPin) until a `ForkReleased` drops it, once the child has a registered root of its own or has been disposed.
-    -- The child's fold metadata carries what describes the rows it inherits from the parent's at the pinned root: table definitions with their times, custody groups with their placements and releases, the Store history floor and last Store reading, and the format floor.
+    -- The child's fold metadata carries what describes the rows it inherits from the parent's at the pinned root: table definitions with their times and admitted schemas.
     -- Its history window is the one its `ForkRoot` names, which its creator resolved from the parent's in effect at the fork point and the child's own bounds, not the parent's folded one; a later `HistoryWindow` record may change it.
-    -- It starts its head at the fork cut, its lineage at the parent cut, and its ancestors from the parent's; everything bound to the parent's database id or writer epoch starts empty: Store writer fences, custody transfers, scoped, Store and log holds, history pins and fork pins, and erase deadlines.
+    -- It starts its head at the fork cut, its lineage at the parent cut, and its ancestors from the parent's; everything bound to the parent's database id or writer epoch starts empty: scoped and log holds, history pins and fork pins, and erase deadlines.
     -- The fork cut is the pinned root's `through`, so the child inherits exactly the state that root holds; a retained root for the head is cut through the head first, so it holds the definitions and control records since the last flush.
     -- A child refuses a pinned root whose format floor is above what its node reads, or whose fold metadata runs past the fork cut.
     -- A fork at a parent system time c below the root's head, with the root's history floor at or below c and its first batch at or above the Store history floor at or before c, is capped at c: `Forked` carries the cap, and the child resolves it to the parent's last batch at or before c by its batch times.

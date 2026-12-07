@@ -48,7 +48,7 @@ Source abbreviations (all at `origin/main`):
 
 VR's opening states the reference the whole engine refines: "an ordered history of complete batches and a captured read admission".
 Every guarantee below is an observation about that one object: a history `H` of resolved batches, a pure `Fold`, a pure `Resolve`, and a reference evaluator `Ref`.
-That gives **22 guarantees**: 14 engine-kernel guarantees shared by the Kafka/XTDB-style default mode and Multi, 4 Multi, 2 hosted platform and 2 Bijection.
+That gives **20 guarantees**: 14 engine-kernel guarantees shared by the Kafka/XTDB-style default mode and Multi, 4 Multi and 2 hosted platform.
 About 230 IDs in SR, FV, CAT, REC and MW map onto them (section 10).
 All three drafts reached the same three findings, which this list adopts:
 1. **Writer fencing is a mechanism, not a guarantee.** No client observes a writer; clients observe one history (G1) and durable acknowledgements (G3). The journal fence is the only safety fence; leases, grants and clock agreement are liveness (OD-1, OD-2).
@@ -64,11 +64,11 @@ All three drafts reached the same three findings, which this list adopts:
 | **A-node** | Compute nodes (writers, followers, gateways, compactors, collectors, installers) crash, restart, pause, run concurrently and run stale. The whole compute fleet may vanish together, and replacements start with empty caches (REC "Failure model"). Messages may be lost, duplicated, reordered or delayed. Nodes follow the protocol: no Byzantine compute. | all |
 | **A-log(mode)** | The ordering substrate meets its contract. **Multi:** Logkeeper LK G1–G8 under LK A-crash, A-store, A-loss(f), A-domain; LK G10–G11 add LK A-keys and A-crypto. **Default:** the replica log is a durable, single-partition, totally ordered Kafka topic under the configured replication and retention (CAT LOG01, LOG03), and term claims in that log elect the leader (TOUR "Leader election and handover"). | G1, G3, G5, G8, G9, G16–G18 |
 | **A-obj** | Object storage gives create-once immutable puts, full reads of a completed object, and one conditional-write primitive (CAT STORE01, STORE04; SR "No reference authority"). An object disappears only by an explicit delete of its exact identity, or by a provider failure beyond its durability contract. Listings may be stale or incomplete (FV DUR-2 acceptance, "omitted listing entry"). | G3, G6–G8, G12 |
-| **A-keys** | The key service releases a key only to authorized holders, destroys a key on command, and never reveals a destroyed key. The AEAD is secure. This holds for KMS, FileKms and the vaults alike (SR increments 6–7; `rust/crates/crypt`). | G11, G12, G22 |
-| **A-crypto** | SHA-256 and Ed25519 as in LK A-crypto. | G18, G21 |
+| **A-keys** | The key service releases a key only to authorized holders, destroys a key on command, and never reveals a destroyed key. The AEAD is secure. This holds for KMS, FileKms and the vaults alike (SR increments 6–7; `rust/crates/crypt`). | G11, G12 |
+| **A-crypto** | SHA-256 and Ed25519 as in LK A-crypto. | G18 |
 | **A-auth** | Transport authenticates principals (mTLS, OIDC). A credential's scopes are what its issuer signed. | G10, G19 |
 | **A-det** | `Resolve`, `Apply` and every codec are deterministic for a fixed codec version. | G2, G4, G8 |
-| **A-clock(ε)** | Clocks are within ε of true time. Allowed **only** in: G1's accuracy clause (system time near wall time), deadlines (G10 window, G11/G12 erasure deadline, G21 cutoff via LK G12) and liveness (leases, hold expiry). **No safety theorem of G1–G9 or G13–G18 may use it.** | G1 (accuracy), G10, G11, G12, G14, G21 |
+| **A-clock(ε)** | Clocks are within ε of true time. Allowed **only** in: G1's accuracy clause (system time near wall time), deadlines (G10 window, G11/G12 erasure deadline) and liveness (leases, hold expiry). **No safety theorem of G1–G9 or G13–G18 may use it.** | G1 (accuracy), G10, G11, G12, G14 |
 | **A-sync** | Liveness only: eventually, delays are bounded and enabled work is scheduled fairly. | G7, G14, G17 (liveness), G20 |
 
 **Supported fault model** `F(mode)`: A-node plus the substrate's loss bound.
@@ -118,7 +118,7 @@ Its predicate reads, conditional writes, `ASSERT`s and Store conflict ranges see
 An aborted batch changes no state except its own recorded outcome.
 
 - Assumptions: A-det only (a property of `Resolve` and `Fold`). That `p−1` is really the predecessor is G1's job.
-- Observers: clients ("two conditional increments produce the outcome of two serialized increments", FV TX-2 acceptance; VR design A's two conditional withdrawals); Bijection's Store `Append` conflict check (OBS); funded calls (G21).
+- Observers: clients ("two conditional increments produce the outcome of two serialized increments", FV TX-2 acceptance; VR design A's two conditional withdrawals); applications submitting guarded batches over the ordered-bytes adapter seam (OBS).
 - Owner: engine kernel (`tx` resolver).
 - Replaces: FV TX-2, `EligibleResolution`; CAT TX02–TX04, TX10; Maude `Resolution.maude` (as a property).
 - Merges: M·K1 (decision half); C·E1; P·E2.1.
@@ -130,7 +130,7 @@ An aborted batch changes no state except its own recorded outcome.
 4. Beyond `F(mode)`, G9 applies: writes stop, or the loss is declared.
 
 - Assumptions: A-node, A-log (Multi: LK G3, G4; default: Kafka replication), A-obj for checkpointed prefixes.
-- Observers: every writing client ("whether any allowed loss of compute can make a synchronous commit unrecoverable", REC's first question); CDC adapters that confirm upstream (CAT CDC04); Bijection (MW §1 "Bijection").
+- Observers: every writing client ("whether any allowed loss of compute can make a synchronous commit unrecoverable", REC's first question); CDC adapters that confirm upstream (CAT CDC04); applications writing through the adapter seam.
 - Owner: engine kernel, over the journal port. The fault-model clause is the journal's: Kafka, or LK G1–G4.
 - Replaces: FV DUR-1 (acknowledgement half), `RecoverableAcknowledgement`; CAT SESS10, TX06, LOG03, CDC04 (as the adapter's premise); REC S2 (durability half); R-G1 (in-model half); R-G7 "nothing is acknowledged without the journal's acknowledgement"; SR "Certified decisions" first paragraph (observable half); multi Lean `compose/NativeAcknowledgement`.
 - Merges: M·K2; C·E2; P·E4.
@@ -163,7 +163,7 @@ Determinism of the **answer** is the guarantee. Byte-identical files are not (se
 7. A query over several databases gets one cut per database and no cross-database atomicity promise (FV: "cross-database consistency … needs a separate contract"; C·U6).
 
 - Assumptions: A-node, A-log (Multi fresh reads: LK G5 `head(Linearizable)`; default mode: a linearizable read of the replica-log head followed by apply).
-- Observers: SQL clients (cursors, pagination, multi-statement reads, `SHOW SNAPSHOT_TOKEN`); services that pass tokens between each other; auditors re-running a report at a token; Bijection Funrun "reads through the Conductor at an exact RTDB basis" (`dev/doc/rtdb-multi-bijection.md`).
+- Observers: SQL clients (cursors, pagination, multi-statement reads, `SHOW SNAPSHOT_TOKEN`); services that pass tokens between each other; auditors re-running a report at a token; applications reading at an exact RTDB cut.
 - Owner: engine kernel.
 - Replaces: FV SNAP-1 (except the lifetime clause, which is G6); CAT SESS03–SESS05, SESS09, TX07, TX08, TX12 (Candidate, adopted), SCAN07, SCAN10, SCAN11 (restated per OD-5), IDX08, API10; R-G3 (linearizable half); PRG "Read basis and resumption"; SR owner decision 3 (amended, OD-6), "Historical read re-admission", "Directory leases, idle cost and fresh reads", "Certified decisions and fresh reads" (observable half); TXA snapshot-token lines (amended, OD-6).
 - Merges: M·K5; C·E3 (cut and token half), C·E4; P·E5, P·E2.2.
@@ -181,7 +181,7 @@ Determinism of the **answer** is the guarantee. Byte-identical files are not (se
 3. A journal trim never removes a position that no durable, readable checkpoint covers (REC S3).
 
 - Assumptions: A-obj, A-node, A-log (to linearize the reference ledger).
-- Observers: clients ("a cursor opened before another commit continues to observe its original view", FV SNAP-1; no spurious "file not found"); operators (recovery must find a usable root, FV DUR-2 acceptance); Bijection (legal holds rely on the engine never deleting on its own, G22).
+- Observers: clients ("a cursor opened before another commit continues to observe its original view", FV SNAP-1; no spurious "file not found"); operators (recovery must find a usable root, FV DUR-2 acceptance); applications relying on explicit holds and the engine never deleting on its own.
 - Owner: engine kernel (`storage`, `maintenance`), with one reference ledger per database (SR "No reference authority": the Multi record, or a conditional-write object in default mode).
 - Replaces: FV GC-1, GC-2 (as lemma), `ProtectedObject`, `SafeReclaim`; SR GC-1, GC-2 (as lemma), "History retention" first sentence; CAT GC01–GC07, STORE03, STORE05–STORE07, CELL13; REC S3; MW §4.4 T0–T3 (as lemmas), R-G1 "held never trimmed"; PRG "Reader lifetime" (amended, OD-7) and W1–W2 exit gates.
 - Merges: M·K7 (safety); C·E3 (lifetime half), C·E10 (safety); P·E7.
@@ -229,7 +229,7 @@ If faults exceed `F(mode)`:
 5. Receipts are part of `Fold`, so they survive G8 and trims; they carry no erased payload (G11).
 
 - Assumptions: as G1, plus A-auth; the window uses A-clock only through `t_i`.
-- Observers: every client with a lost reply (REC S7); Bijection Store ("A committed retry answers its original outcome", OBS); CDC adapters; funded calls (G21).
+- Observers: every client with a lost reply (REC S7); applications retrying keyed batches over the adapter seam (OBS); CDC adapters.
 - Owner: engine kernel.
 - Replaces: FV OPT-1 (adopted); REC S7; R-G4; CAT TX11 (receipt half), CELL08 (retry half), API08, API14; SR "System state in user tables" (amended: "Receipt deadlines use the installed decision clock" becomes history time, OD-8); PRG "Retry identities", "Transaction metadata"; RR R8; Lean `IdempotencyWindow`, `ObservedClockAndRetry` (retry half); TLA `RTDBGatewayReplay`.
 - Merges: M·K9; C·E7; P·E10.
@@ -256,7 +256,7 @@ Let `ERASE` of scope `E` (entities or a whole unit) commit at position `e`.
 
 - Assumptions: A-keys, A-obj, A-clock (deadline), G7 (old ciphertext eventually goes).
 - Observers: data subjects, DPOs and regulators; tenants leaving the platform; auditors.
-- Owner: **engine kernel** (`crypt`, `storage`, `maintenance`): only the engine knows where its copies are. Key *supply* is the platform's (FileKms, KMS; Bijection key authority). Legal-hold policy is G22.
+- Owner: **engine kernel** (`crypt`, `storage`, `maintenance`): only the engine knows where its copies are. Key *supply* is the platform's (FileKms, KMS). Legal-hold policy belongs to applications outside RTDB.
 - Replaces: FV OPT-2 (adopted with the declared bound, per PRG); CAT GC09, GC10, STORE12; SR owner decision 5, "History retention and privacy erasure" and "Shared bytes and independently erasable custody" (as statements), increments 6–7; RR R6, R7; MW §4.12 disposal paragraph; TLA `ErasureCustody`, `CaptureKeyRevocation`, `CaptureScheduledExpiry` (as properties).
 - Merges: M·K8 (physical); C·B3 (erasure and disposal); P·E9.2–E9.3.
 
@@ -293,7 +293,7 @@ A fault in `d'` (corruption, quorum loss, a stuck obligation) cannot make `d` re
 G1–G14 hold per database.
 
 - Assumptions: A-node; one Logkeeper stream, fence and key domain per incarnation (MW §1).
-- Observers: tenants; operators running many databases per process; Bijection ("one process serves many deployments", `dev/doc/rtdb-multi-bijection.md`).
+- Observers: tenants; operators running many databases per process; applications serving many databases per process.
 - Owner: Multi (`multi`, `db/src/multi`).
 - Replaces: CAT API13 (Candidate, adopted for data; OD-22), CELL07 (isolation half), CELL15; MW §1 "one journal, one engine" (as a property).
 - Merges: M·M1 (independence half); P·M1.
@@ -305,7 +305,7 @@ G1–G14 hold per database.
 4. A lineage record links the successor to the predecessor's verifiable cut and is committed before the successor serves.
 
 - Assumptions: A-log (LK G2, G7, G8, G10).
-- Observers: clients connecting by name; Bijection ("matches the authorization stream to the signed predecessor cut", MW §1); auditors walking lineage; recovery operators.
+- Observers: clients connecting by name; applications matching an authorization stream to a signed predecessor cut; auditors walking lineage; recovery operators.
 - Owner: Multi (root bindings, activation, lineage).
 - Replaces: R-G2 (activation column, as observable); MW I1, A5, A9, §3, §4.6 invariants; CAT CELL01–CELL05, CELL10–CELL12, LOG11, LOG13 (pre-Logkeeper items, retired as such), CELL14 (deleted, row 25); TLA `RTDBPlacedOpen`, `RTDBJournalReplacement`, `RTDBRecoveryIdentity`, `RTDBDeletion` (as properties).
 - Merges: M·M1 (naming half); C·M1; P·M2.
@@ -317,7 +317,7 @@ Moves are visible only as latency and retryable errors.
 Safety comes **only** from the journal fence (LK G2) plus G8; leases, the directory and the gateway are liveness mechanisms (OD-2).
 *Liveness:* a lost writer is replaced within lease expiry plus replay (G14.2).
 
-- Observers: tenants, who must not see moves; operators, who move databases freely; Bijection Conductor ("claiming a deployment is the RTDB claim").
+- Observers: tenants, who must not see moves; operators, who move databases freely; applications coordinating database placement.
 - Owner: Multi. Hosted park/wake policy is G20's.
 - Replaces: R-G2 (writer column, as mechanism); MW W1–W5 (mechanism), §4.6 activation, §4.10 placement; CAT CELL04–CELL06, CELL08–CELL11, RES07.
 - Merges: M·M2; C·H2 (safety half); P (stated as mechanisms of E1, E2, M2).
@@ -330,7 +330,7 @@ Given only the configured journal trust anchors, any third party can verify, wit
 Proofs survive trims, writer and keeper changes, recovery and quorum loss.
 
 - Assumptions: A-log (LK G10, G11), A-crypto, LK A-keys.
-- Observers: Bijection settlement verifiers; external auditors and counterparties; recovery operators verifying salvage.
+- Observers: application settlement verifiers; external auditors and counterparties; recovery operators verifying salvage.
 - Owner: **Multi**, over Logkeeper. Logkeeper owns per-stream proofs (LK G10); RTDB owns the record-to-transaction binding and the lineage chain ("RTDB never sees keys, ensembles or signatures", MW §4.11).
 - Replaces: MW §4.11 S1–S3, §4.7 I4, A6; R-G6 (signed column); CAT LOG12 (Multi; deleted in default mode, row 29); Lean `RetainedAudit` (audit half).
 - Merges: M·B1; C·B1; P·M3.
@@ -343,7 +343,7 @@ Proofs survive trims, writer and keeper changes, recovery and quorum loss.
 3. Rows, search scores and error codes a tenant receives are a function of its own authorized databases (noninterference for rows, scores and errors, OD-22). Timing is bounded by budgets (G20), not made noninterfering.
 
 - Assumptions: A-auth.
-- Observers: tenants; compliance; Bijection security.
+- Observers: tenants; compliance; applications enforcing tenant boundaries.
 - Owner: hosted platform (gateway, issuers, directory). The engine checks one opaque capability `(principal, database, scope, mode, expiry)` at admission and nothing else; issuer topology and workload assignment are the gateway's (section 6, row 9).
 - Replaces: CAT API01–API04, API12, API13 (scores and errors), CELL03 (routing half); V1A `ManagedWorkloadCreate`, `IndependentManagedWorkloadIssuers`, `ManagedWorkloadAssignment` (moved out); TLA `RTDBGatewayPaths`.
 - Merges: M·H1; C·H1 (isolation half); P·H1.1–H1.2.
@@ -361,28 +361,6 @@ Proofs survive trims, writer and keeper changes, recovery and quorum loss.
 - Replaces: CAT RES01, RES02, RES04, RES08, RES11 (idle half), RES12; MW §4.3 "object I/O budget"; C·H1 charge clause.
 - Merges: M·H2; C·H2 (cost half); P·H1.3.
 
-### 3.4 Bijection
-
-**G21. A funded call happens at most once, and its settlement is verifiable.** *(safety)*
-For a funded call with authorization `a` and cutoff `T`: the external effect is dispatched at most once; only if its record was committed and quorum-time-attested before `T`; exactly one of "effected" or "refused" is recorded in `H_d`; and a third party can verify which, including after writer change, declared recovery and salvage.
-
-- Assumptions: A-clock via LK G12 (`f + 1` attested stamps), plus G18.
-- Observers: Bijection funding (`sys.slots`), payees, auditors.
-- Owner: **Bijection** (protocol), composed from G2 (conditional commit at a fixed position), G10, G18 and LK G12 `stamp`, following LK OD-1(d)'s `c+1`/`c+2` flow. RTDB provides no funding concept (OD-11).
-- Replaces: R-G5; MW §4.9 Timed Store as an RTDB guarantee; SR rows "System time as a physical clock" (funded half) and "Placed receiver admission and decision", "Strict physical admission" paragraph; `dev/doc/rtdb-managed-funded-appointment.md` (legacy, OD-12).
-- Merges: M·B2; C·B2; P·B1.
-
-**G22. Legal holds and custody policy.** *(safety, at the policy layer)*
-1. Bijection issues no erasure, floor advance, retirement, disposal or key destruction for data under a legal hold while the hold is in force.
-2. Every byte belongs to exactly one key domain, whose authority alone destroys its keys. Placement, release and carrier protocols for custody are Bijection's.
-3. The engine's contribution is exactly: G6.2 (it never removes history on its own), explicit holds as G6 roots, key domains as G12's unit, and G19 grants that deny `ERASE` and disposal to principals that would bypass the policy (OD-14).
-
-- Assumptions: A-keys, A-auth.
-- Observers: legal and compliance; the custody authority; regulators.
-- Owner: **Bijection** policy and key authority (FileKms).
-- Replaces: SR "Shared bytes and independently erasable custody" (policy half); PRG "Forks" (policy half); V1A `ScopedCustodyEvidence` and custody guarantees; `dev/doc/rtdb-custody-release-handoff.md` (moved out).
-- Merges: M·B3; C·B3 (legal hold); P·B2.
-
 ---
 
 ## 4. Coverage
@@ -395,14 +373,13 @@ For a funded call with authorization `a` and cutoff `T`: the external effect is 
 | Recovery | G8, G9, G16, G18 |
 | Reclamation / GC | G6, G7 |
 | Bitemporal semantics | G4 (`Ref`), G1.4 |
-| Erasure | G11 (logical), G12 (physical), G22 (policy) |
+| Erasure | G11 (logical), G12 (physical) |
 | Compaction | G4 (safety), G6 (inputs), G7 (garbage) |
 | Writer fencing / activation | mechanisms for G1, G3, G16, G17 (OD-1) |
 | Hosted tenancy | G15, G19, G20 |
-| Funding / settlement | G21 |
 | Signed history | G18 |
 
-From the Multi matrix: R-G1 → G3, G9; R-G2 → G1, G16, G17 (fencing a mechanism); R-G3 → G1, G5; R-G4 → G10; R-G5 → G21; R-G6 → G8, G9, G18; R-G7 → G13, G9.
+From the Multi matrix: R-G1 → G3, G9; R-G2 → G1, G16, G17 (fencing a mechanism); R-G3 → G1, G5; R-G4 → G10; R-G6 → G8, G9, G18; R-G7 → G13, G9.
 From REC: S1 → G1; S2 → G3, G8; S3 → G6.3; S4 → G8; S5 → G8.4; S6 → premise (LK); S7 → G10.
 
 ### Kernel primitives these force (preview for step 1)

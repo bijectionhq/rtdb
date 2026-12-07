@@ -31,7 +31,7 @@ inductive IsolationClause where
   | labelObservations
   deriving DecidableEq
 
-/-- G21 and G22 are Bijection guarantees and sit outside the system model. -/
+/-- RTDB guarantees in the system model. -/
 inductive RtdbGuarantee where
   | g1 | g2 | g3 | g3Intake | g4 | g5 | g6 | g7 | g8 | g9 | g10
   | g11 | g12 | g13 | g14 | g15

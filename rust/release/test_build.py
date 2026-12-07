@@ -86,13 +86,6 @@ class ReleaseSelectionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Cargo.lock"):
                     release.locked_logkeeper_revision(lockfile)
 
-    def test_native_git_secret_uses_the_environment_name(self):
-        with mock.patch.dict(release.os.environ, {}, clear=True):
-            with self.assertRaisesRegex(ValueError, "RTDB_RELEASE_GITHUB_TOKEN"):
-                release.native_git_secret()
-        with mock.patch.dict(release.os.environ, {"RTDB_RELEASE_GITHUB_TOKEN": "fixture-token"}):
-            self.assertEqual(release.native_git_secret(), "id=rtdb_github_token,env=RTDB_RELEASE_GITHUB_TOKEN")
-
     def test_native_git_fetch_reuses_exact_commits_without_history(self):
         with tempfile.TemporaryDirectory() as directory:
             source, cache = (Path(directory) / name for name in ("source", "cache"))
@@ -129,14 +122,14 @@ class ReleaseSelectionTests(unittest.TestCase):
                 release.verify_hosted_protocol(image, {**compiled, "hosted_configuration_fields": fields})
 
     def test_multi_image_attests_only_compiled_hosted_features(self):
-        hosted = {"api": "rtdb.store.v1", "features": ["store.scoped-grants"]}
+        hosted = {"api": "rtdb.data.v1", "features": ["adapter.changes_many"]}
         fields = {"query": {"spillLimitBytes": True}}
         compiled = {"hosted_protocol": 231, "hosted_configuration_fields": fields, "capabilities": hosted}
         labels = {"io.rtdb.hosted-protocol": "231", "io.rtdb.hosted-config-fields": json.dumps(fields),
                   "io.rtdb.capabilities": json.dumps(hosted)}
         image = {"Config": {"Labels": labels}}
         release.verify_hosted_protocol(image, compiled)
-        for attestation in [None, "not json", json.dumps({"api": "rtdb.store.v1", "features": []})]:
+        for attestation in [None, "not json", json.dumps({"api": "rtdb.data.v1", "features": []})]:
             labels["io.rtdb.capabilities"] = attestation
             with self.assertRaises(ValueError):
                 release.verify_hosted_protocol(image, compiled)
@@ -331,7 +324,7 @@ class NativeImageTests(unittest.TestCase):
         self.assertIn('-p rtdb-multi --features "$RTDB_FEATURES"', build)
         runtime = dockerfile.split("FROM runtime-environment AS multi\n", 1)[1]
         self.assertEqual(runtime.count("COPY --from="), 1)
-        self.assertIn("COPY --from=multi-build /source/rust/target/release/rtdb-multi /usr/local/bin/rtdb-multi\n", runtime)
+        self.assertIn("COPY --from=multi-build /source/target/release/rtdb-multi /usr/local/bin/rtdb-multi\n", runtime)
         self.assertIn('ENTRYPOINT ["/usr/local/bin/rtdb-multi-entrypoint"]', runtime)
 
 

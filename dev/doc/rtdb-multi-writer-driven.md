@@ -1668,10 +1668,7 @@ Run `dst::warm_replica_dst::warm_replica_exact_reads_and_adoption_replay_across_
 The Native RTDB deterministic simulation workflow runs the database, hosted cell and checkpoint-envelope campaigns on Rust changes and on a nightly schedule.
 The database job exercises all six directory, log and object reply orders.
 Nightly runs advance the seed ranges, run 128 cases for each database corpus, try 12 hosted schedules and mutate 4,096 generated checkpoint envelopes.
-Configure `RTDB_NATIVE_DEPS_TOKEN` as a repository Actions secret with Contents read access to `bijectionhq/bijection` so the runners can check out its pinned Rust dependency.
-Runs without the credential report the missing access and skip the native commands.
 Each executed job uploads the public test observations and replay schedules.
-The runner keeps the private provider's compiler diagnostics out of the public job log.
 
 ## 5. Guarantee matrix
 

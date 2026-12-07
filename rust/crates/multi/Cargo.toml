@@ -18,7 +18,7 @@ multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-ada
 kafka-connect = ["source-kafka"]
 source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka", "dep:rtdb-outbound"]
 s3 = ["dep:rtdb-s3", "dep:rtdb-cloud-identity", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "keyhome/aws"]
-# Serialization audit: profile heap allocations into BIJECTION_DHAT_DIR.
+# Serialization audit: profile heap allocations into RTDB_DHAT_DIR.
 dhat-heap = ["dep:dhat"]
 pg-source = ["source-postgres"]
 source-postgres = ["multi", "dep:rtdb-source", "dep:rtdb-source-postgres", "dep:rtdb-outbound"]

@@ -31,36 +31,8 @@ jobs:
       RTDB_DST_ARTIFACTS: ${{ github.workspace }}/build/native-dst/${{ matrix.suite }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
-      - name: Check access to the pinned Rust dependency
-        id: dependency
-        shell: bash
-        env:
-          RTDB_NATIVE_DEPS_TOKEN: ${{ secrets.RTDB_NATIVE_DEPS_TOKEN }}
-        run: |
-          if [[ -z "$RTDB_NATIVE_DEPS_TOKEN" ]]; then
-            echo '::notice::Native DST requires RTDB_NATIVE_DEPS_TOKEN with Contents read access to bijectionhq/bijection.'
-            echo 'available=false' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          pin=$(sed -nE 's@^source = "git\+https://github\.com/bijectionhq/bijection\?rev=([a-f0-9]{40})#[a-f0-9]{40}"$@\1@p' Cargo.lock | sort -u)
-          [[ "$pin" =~ ^[a-f0-9]{40}$ ]]
-          printf 'available=true\npin=%s\n' "$pin" >> "$GITHUB_OUTPUT"
-      - name: Fetch the pinned provider
-        if: steps.dependency.outputs.available == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
-        with:
-          repository: bijectionhq/bijection
-          ref: ${{ steps.dependency.outputs.pin }}
-          path: build/native-dst-provider
-          token: ${{ secrets.RTDB_NATIVE_DEPS_TOKEN }}
-          persist-credentials: false
-      - name: Configure the dependency mirror
-        if: steps.dependency.outputs.available == 'true'
-        run: git config --global "url.file://$GITHUB_WORKSPACE/build/native-dst-provider.insteadOf" 'https://github.com/bijectionhq/bijection'
-      - if: steps.dependency.outputs.available == 'true'
-        run: rustup toolchain install 1.94.1 --profile minimal
+      - run: rustup toolchain install 1.94.1 --profile minimal
       - name: Run and record the selected campaign
-        if: steps.dependency.outputs.available == 'true'
         shell: bash
         env:
           SUITE: ${{ matrix.suite }}
@@ -77,7 +49,7 @@ jobs:
           printf 'suite=%s first=%s envelope_cases=%s\n' "$SUITE" "$first" "$envelopes"
           cargo_test() {
             if ! cargo +1.94.1 test --locked "$@" 2>"$RUNNER_TEMP/native-dst-cargo.log"; then
-              echo '::error::The native command failed. Replay the recorded suite and seed with access to the pinned provider.'
+              echo '::error::The native command failed. Replay the recorded suite and seed.'
               return 1
             fi
           }
@@ -94,7 +66,7 @@ jobs:
               ;;
           esac
       - name: Retain schedules, observations and diagnostics
-        if: ${{ !cancelled() && steps.dependency.outputs.available == 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-dst-${{ matrix.suite }}

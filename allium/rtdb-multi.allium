@@ -352,11 +352,10 @@ contract DomainCollection {
         -- Ordinary disposal continues from its committed tombstone.
         -- The terminal end freezes the committed restorable floor at sealing, so certification compaction and history collection stay at or below it throughout the hold.
         -- Record erasure and predicate erasure publish page successors and puncture erased keys by their ledger deadlines during the hold.
-        -- Covered custody destroy runs on its own deadline during the hold.
         -- A fork admitted within the hold uses the retained floor and an ordinary lineage edge, and its birth leaves the terminal deadline unchanged.
         -- After expiry, the parent's collection keeps each page that the child's roots reach and retires the parent's unshared data.
-        -- While the retention hold is active by keeper witness, a unary `rtdb.adapter.v1.sealed_changes` read serves paged, Exact changes over `(after, terminal]` from the closing root, including after a drop during the hold.
-        -- Sealed changes refresh erase and custody masking afresh before paging so nothing masked is revealed, carry an Exact writer seal with inline genesis for every positive-cut page, and refuse below the pinned floor, above terminal, outside the hold, or once disposed.
+        -- While the retention hold is active by keeper witness, a unary `rtdb.data.v1.sealed_changes` read serves paged, Exact changes over `(after, terminal]` from the closing root, including after a drop during the hold.
+        -- Sealed changes refresh erase masking afresh before paging so nothing masked is revealed, carry an Exact writer seal with inline genesis for every positive-cut page, and refuse below the pinned floor, above terminal, outside the hold, or once disposed.
         -- A replay answers the decision from `Sealed` or `Dropped` alike, and no decision from anything else.
         -- Replay looks up the terminal register by database id and authorizes against the pool recorded with the original decision.
         -- A dropped name supplies its recorded database id for replay, which returns the same kept evidence while the terminal register is retained.
@@ -370,8 +369,8 @@ contract DomainCollection {
         -- The checkpoint and its segment header name the receipt's database, the parked epoch matches the decision's epoch, and the checkpoint's through and chain match the settled cut and chain.
         -- The FenceBacked checkpoint carries its signers' cell-CA certificate chains so a verifier with the trusted cell CA can check distinct members, quorum and the exact fenced cut offline.
         -- FenceBacked evidence carries no writer signature and confers no batch coverage.
-        -- Among custody receipts, only the terminal receipt can carry FenceBacked evidence.
-        -- Erase, revocation and fork receipts use Exact anchors.
+        -- Only the terminal receipt can carry FenceBacked evidence.
+        -- Erase and fork receipts use Exact anchors.
         -- An ordered retry and a replay after a drop return the same retained evidence.
         -- While neither Exact nor admissible FenceBacked evidence is available at a positive cut, the request receives `rtdb/terminal-unsealed` within the bounded lifecycle retry policy and the register stays in `Deciding`.
         -- Before beginning a new decision in the register, the node checks a parked head, parking the writer first if needed.
@@ -391,7 +390,7 @@ contract DomainCollection {
         -- After a split, the closing database refuses appends and further closing fences with `Gone{ENDED}`.
         -- An identical ordered retry or replay returns the settled split receipt with its original Exact or FenceBacked cut evidence.
         -- The head change publishes the `split` pool lifecycle entry with the ended head and its serving scope.
-        -- While the resolution cannot be recorded, the disposal is refused with the retryable `rtdb.multi/disposal-awaits-resolution` and retried by its timer; only the disposal waits, and the erase's other obligations, owed custody destroys included, run as before.
+        -- While the resolution cannot be recorded, the disposal is refused with the retryable `rtdb.multi/disposal-awaits-resolution` and retried by its timer; only the disposal waits, and the erase's other obligations run as before.
         -- A disposal still deferred within `DEADLINE_MARGIN`, seven days, of the erase's deadline raises the incident `rtdb_erasure_disposal_unresolved_total` and pages, so it never waits silently toward the legal bound; the margin is judged on the upper bound of a keeper-witnessed bound on now (`bounded_time`, widened up when reused), and a deferral no witness can judge pages too.
         -- A read that has to resolve a predicate whose key is already destroyed is refused with the fault `rtdb.multi/erase-predicate-spent` and raises the incident `rtdb_erasure_predicate_spent_total`; it never reads unmasked.
         -- A database of the scope parked before t_e and never woken keeps the key until it wakes, cuts a root after t_e or is disposed; the predicate stays sealed meanwhile.
@@ -442,9 +441,8 @@ contract DomainCollection {
         -- A retry completes an unpublished rewind from the committed record or returns its saved receipt after the predecessor epoch retires.
         -- With `keep_undone`, the lifecycle creates a named fork of the predecessor's head before rewinding and the Restored record binds the kept database id.
         -- The control plane refuses a fork name that another database holds.
-        -- From that record on, the definitions are those set by c, the custody groups created after c are gone unless revoked or released, each group holds exactly the custody placements made at or before c, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
+        -- From that record on, the definitions are those set by c, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
         -- Erase markers and taint, erase deadlines, notices sent and applied, the history floor, holds and pins all carry through, and an erase between c and the restore stays applied, because a cap never hides an erase.
-        -- Every state that removes access carries through as well: custody revocations and releases, so a restore never re-exposes what was withdrawn after c (RevocationsNeverRevert).
         -- Folding `Restored` starts from the published root with every row flushed.
         -- A later erase reaches every file the database holds, those admitted before the restore included, by its legal deadline, and its erase job reaches every descendant, forks taken before the restore included.
         -- A restore cannot be undone; a fork of the head before it can be read, and the `keep_undone` option takes one.
@@ -470,44 +468,12 @@ contract DomainCollection {
         -- An object that the catch-up reaches is not deleted.
         -- Several collectors may run at once; a second deletion finds the object already gone.
 
-    @invariant CustodyKeysInTheKeyHome
-        -- A custody group's key lives in the key home under the fork family's lineage, at `lineage/<lineage>/custody/<origin>/<group>`, so every fork of the family reads an inherited group under the one key.
-        -- The key belongs to the fork family's lineage scope, not to the database id that created it, its origin: only the origin's revocation owes its destroy, and the owed destroy outlives the origin.
-        -- The owed destroy is a create-only record in the domain, `collection/custody-due/<lineage>/<origin>/<group>`, keyed by the key and by no database, with the revoking position and the revocation's legal deadline.
-        -- The writer writes it once the revocation commits, then the revocation record, then advances its masking mark past the record, all before the revocation is acknowledged, so no move, drop, loss or disposal of any database can discard it.
-        -- A destroy runs only once its origin's masking mark, read afresh, names its revocation, or in a domain without marks once the revocation record is listed: the destroy takes that reading as its precondition, so no reader meets the missing key before the explanation is visible to it.
-        -- Collection and disposal execute the database's own owed destroys by writing the key's tombstone in both buckets, dropping the node's plaintext of the group and deleting the record.
-        -- A destroy waits for a masking mark that covers its revocation, and a disposal waits for the destroys its database originated.
-        -- The founder's final disposal checks the whole owed prefix before destroying the lineage key.
-        -- The revoking writer runs the same execution at once, and arms a collection pass with the record, which executes it should the writer end first.
-        -- A pass whose key home cannot say whether the key is still there has failed, and arms a due item, due at once, whose sweep reaches the writer to run the pass again.
-        -- The fold owes a pass while it has revoked a group this database id created whose key the key home has not been found to have destroyed, and every route to idle hands it over: a park arms it as a due item with the rest of what the fold owes.
-        -- The sweep wakes a parked database, or runs a reclaim pass on an awake one's writer and settles only once the pass passes.
-        -- While a writer is awake its node's writer tick runs the pass for as long as the fold owes a destroy, so a sweep that fires on a node that does not write the database settles there.
-        -- Until the tombstone is written the fold already refuses the group's rows, so a failed destruction delays nothing a reader sees.
-        -- Once a group's key is a tombstone no fork can open the group's values, nor create the group again.
-        -- A fork child reads inherited groups under that key and keys the groups it creates itself, under the same lineage with itself as origin.
-        -- A revocation refuses the group's rows at once and taints the database's files whose custody index may hold the group, whose rewrite writes the group's versions as deletes, so no clear column of them stays in its files.
-        -- A fork child's revocation of an inherited group does the same in the child; the ancestor's key and rows are untouched.
-        -- A fork child holds the custody releases live at its fork as drained, since the ancestor delivers them.
-        -- There are no key generations: units are sealed under publication keyrings, log records under per-segment keys the log client holds, and custody values under custody group keys, and none of them is rotated or condemned by a grant.
-        -- So a custody read proof, scoped or not, and the response admission it backs, name no key generation: they are bound by their contributors' custody groups and occurrences and by their read cut, and a proof joins another only on the same projected cut.
-
     @invariant MissingKeyNeedsAnExplanation
-        -- A unit whose key is missing reads as absent only where the read's fold state explains it: the erase ledger covers the unit's entity at the read's cut, or the unit's custody group is revoked.
+        -- A unit whose key is missing reads as absent only where the read's fold state explains it: the erase ledger covers the unit's entity at the read's cut.
         -- Any other missing key refuses `rtdb/unit-unreadable`, a Fault, rather than reading as absent, so a lost key never silently drops live rows.
-        -- One decision, `Custody::explain_missing_key`, makes that call for every read that meets a missing key.
-        -- A database records each custody revocation of its own history in its erase ledger, as a revocation record naming the groups, once the revocation commits.
-        -- A fork descendant reads its ancestors' revocation records with their ledgers, whether made before or after the fork, and every read of it within `L_KEY` of the ancestor's mark advancing hides the rows of those groups as it hides its own revoked groups', so no opener meets them.
-        -- A read whose masks do not explain a missing key reads every ancestor's mark once afresh, bypassing the lease, re-reads the ledgers and revocation records of each ancestor whose mark moved past what the read holds, and resolves the key once more under the result.
-        -- Only a key still unexplained after that one re-resolve refuses `rtdb/unit-unreadable`, so a key whose lease ends before the read's mark lease is judged by its ancestors' newest erases and revocations rather than by the leased ones.
-        -- A descendant whose fold still holds such a group live owes its revocation, which its next reclaim pass commits in its own fold: its files are then tainted and rewritten without the group's versions.
-        -- The descendant reports that revocation among its obligations from its ancestors' records as its last ledger read saw them, and a park hands it over as a due item.
-        -- A descendant whose ledgers no read has seen yet reports it owed, so that the reclaim pass reads them.
-        -- Reporting obligations uses the last ledger read.
-        -- A descendant discovers a new revocation on opening or refreshing its ledgers, and reads that meet a missing shared custody key refresh the masking evidence.
-        -- A parked descendant stays parked until work for that database arrives.
-        -- A mirrored head masks under the revocation records its ledgers' read saw, and a mark past them in any ancestor, as the node read it within `L_KEY`, sends the read down the confirmed path, as a mark past an erase entry does.
+        -- A read whose masks do not explain a missing key reads every ancestor's mark once afresh, bypassing the lease, re-reads the ledgers of each ancestor whose mark moved past what the read holds, and resolves the key once more under the result.
+        -- Only a key still unexplained after that one re-resolve refuses `rtdb/unit-unreadable`, so a key whose lease ends before the read's mark lease is judged by its ancestors' newest erases rather than by the leased ones.
+        -- A mirrored head masks under the erase records its ledgers' read saw, and a mark past them in any ancestor, as the node read it within `L_KEY`, sends the read down the confirmed path.
 
 }
 
@@ -858,13 +824,6 @@ contract HostedMulti {
         -- Ordered writer release lets a database discard its local proposer after the exact epoch and tail have settled.
         -- The durable keeper promise and signed release remain available to the successor.
 
-    @invariant PlacedTimedStoreClockBinding
-        -- A private timed Store handshake binds the authenticated caller to the attached deployment and database id.
-        -- A shared writer listener verifies that the mounted receiver certificate names that deployment and database id.
-        -- The session uses the certified clock selected during that handshake.
-        -- Append admission checks the same attachment and the certificate digest named by the log cutoff, and the database id's writer decides the effect by the `hi` the keepers witnessed at the effect's own append, with no separate signed sample.
-        -- A fresh handshake needs the current mounted certificate for its database id.
-
     @invariant CheckpointRecovery
         -- The log retains the publication that exactly covers its retained floor minus one.
         -- Cold replay observes the committed head, physical floor, and both replay bookmarks in one quorum view.
@@ -939,9 +898,8 @@ contract HostedMulti {
 
     @invariant PlaintextCacheFollowsKeyLeases
         -- Above the sealed tiers a node may keep the opened bytes of whole units in a plaintext cache, so a hot unit is opened once.
-        -- Each entry is tagged with its custody group's origin and group where it holds a custody cell.
         -- An entry expires when the lease of the keyring that opened it ends, and is renewed only by leasing that keyring again, so it never outlives the key lease.
-        -- A keyring retired elsewhere stops being served within the key lease; the node that destroys a custody key drops its entries before the destroy reports done.
+        -- A keyring retired elsewhere stops being served within the key lease.
         -- A puncture is served nowhere past the key lease, and not at all on the node that ran it, which drops its lease of the keyring and its entries of each punctured object before the puncture reports done.
         -- The buffer pool above a sealed store keeps neither a unit's bytes nor a view decoded from them, so no copy above this cache outlives its lease.
         -- The read-time erase mask applies above the cache, which keeps bytes and never query answers.
@@ -1496,18 +1454,7 @@ rule CellLimitsComeFromTheNode {
 
     requires: node.flags.q_cell_ms > 0
 
-    ensures: LogTierOpened(node, CellLimits(node.flags.q_cell_ms, node.flags.quota_bytes, node.flags.max_record_bytes, node.flags.log))
-}
-
-rule UnsetCellLimitsFailClosed {
-    -- A log that reports no limits, or a q of zero, has no cell limits.
-    -- A database on such a log refuses every funded write and timed Store append as unavailable with `rtdb/cell-limits-unset`, and advertises neither kind of write.
-    -- See: writer/src/multi/funded.rs (order_funded), writer/src/multi/timed_store.rs (order_timed_store)
-    when: LimitedWrite(database, write)
-
-    requires: database.seat.log.limits is unset
-
-    ensures: Refused(write, unavailable, "rtdb/cell-limits-unset")
+    ensures: LogTierOpened(node, CellLimits(node.flags.q_cell_ms, node.flags.quota_bytes, node.flags.max_record_bytes))
 }
 
 rule FreshReadAnswersByOneRule {
@@ -1530,7 +1477,7 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- Two seals of one segment that cannot lie on one history, one batch end under two spans or chains, a batch that starts where another ends under another chain, or two overlapping batches, are the writer's own proof that it equivocated, and a history rolled back and rewritten leaves such a pair.
     -- An applied submit, a read with cut evidence, an erase and a change page that asks for it carry a writer's seal, and a submit exchange carries each segment's genesis once.
     -- A covering seal is the writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above that cut: it shows the cut committed, and reaches the cut only through a seal path.
-    -- An exact seal is the seal of the batch that holds the cut, which verifies on its own after the segment is dropped and its key destroyed; a custody consequence that requires batch coverage anchors to it.
+    -- An exact seal is the seal of the batch that holds the cut, which verifies on its own after the segment is dropped and its key destroyed.
     -- A batch's plaintext root binds every frame's header and record leaf to its position.
     -- Every frame's header carries recorded time and a hiding frame digest.
     -- Recorded time can survive erasure as write metadata because headers carry no subject or user identifier and their digests are hiding.
@@ -1541,8 +1488,7 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- Logkeeper retains the original frame commitments until segment drop.
     -- A reader refuses a decrypted payload whose commitment disagrees with the signed root and raises the writer fault incident.
     -- A named adapter read position carries Exact evidence, and a head lookup can request either seal kind.
-    -- A custody receipt keeps its evidence before it is sent and returns it for every retry.
-    -- An erase, revocation or fork receipt can anchor on Exact writer evidence.
+    -- An erase or fork receipt can anchor on Exact writer evidence.
     -- A terminal receipt at an empty continuation can instead carry FenceBacked evidence of the certified end.
     -- An applied submit ends its own batch and its Exact reply uses the seal stored with that append.
     -- An Exact replay under its original retry key returns that seal with the original frame digest and inline segment genesis for the receipt's retention.
@@ -1553,7 +1499,6 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- A read below the published floor receives the definite CutRetired refusal.
     -- An Exact request at a position that was never written receives the definite CutUnsealable refusal.
     -- A committed frame whose Exact batch seal is pending receives the retryable SealUnavailable refusal.
-    -- The adapter verifies an Exact seal under its inline genesis before sending it in a custody receipt.
     -- A park can keep the writer's seal at its end with the genesis of the segment it drops, giving a terminal seal or a fork Exact evidence at the parked cut.
     -- A fork at a retained cut inside a dropped segment uses the original seal in its pack.
     -- A fence-certificate checkpoint alone provides no batch seal.
@@ -1643,7 +1588,7 @@ rule HeadsReadNeverWakes {
     -- Writer quarantine returns the whole-census unknown with the observed head version and cut.
     -- A census reads exact aggregate live key counts and logical key, value and index bytes (ordered Store keys and native ordered and ranked secondary indexes) alongside their 16-byte big-endian first moments for every group and its ungrouped remainder, plus the read's keeper-witnessed as_of_micros.
     -- The census reply includes each declared counter's signed value and 16-byte big-endian first moment.
-    -- Each visible contribution carries the event's system time, ordinal, and custody group, so a census excludes rows covered by erases and custody revocations inherited from its lineage.
+    -- Each visible contribution carries the event's system time and ordinal, so a census excludes rows covered by erases inherited from its lineage.
     -- A parked checkpoint carries Exact writer evidence when its cut has a retained verified batch and frame.
     -- A parked checkpoint with a verified fence certificate can carry FenceBacked evidence of its fenced end.
     -- The evidence matches the database, parked epoch, cut and chain of the head observation.
@@ -2192,10 +2137,10 @@ rule NoCommitAfterASuspensionReceipt {
     -- Termination excludes new quorum acknowledgements, so any lease backed by the lost quorum has expired by the deadline even when the loss seals without a fence quorum.
     -- The database continues to serve its own reads, changes, holds, head confirmations and suspension reads.
     -- Writer handoff, the successor's handoff seal and a terminal seal order refuse `Suspended`.
-    -- An erase bound to no writer epoch is the erase authority's and is admitted, so a legal erasure is never blocked; it carries its own exact seal, and with a custody group's revocation it is the only commit that moves the head past the fence cut.
-    -- A suspension never blocks the database's obligations: erase deadlines and passes, owed custody revocations and destroys, pin, scoped hold and Store reader lease expiry, retention, disposal and collection run on a suspended database through its erase-only writer, or with no writer at all.
-    -- That writer admits every record they append: a transaction whose effects are erases, their size and group tallies, or a custody group's revocation; a transaction's terminal; `Record::LineageMask` advancing applied ancestor erasure and custody revocation masks; and the maintenance records that commit no row: flush cuts, publications of flushes, compactions and erase passes, root publishes, removals, punctures, dropped sketches, erase records, pins and history pins and their releases, Store purge floors and reclaims, fork pins, releases and materializations, format floors and beacons.
-    -- Any change to a database's logical census advances its head version: an inherited erasure or custody revocation mask taking effect on a parked or suspended fork child advances the child's head register through the single mask-advance path (`apply_lineage_masks` / `advance_lineage_masks`), admitted on a suspended child only as an ordered erase effect while keeping the suspension identity and updating `verified_through`, and logical census refuses `rtdb.census/masks-changed` until that advance commits.
+    -- An erase bound to no writer epoch is the erase authority's and is admitted, so a legal erasure is never blocked; it carries its own exact seal, and is the only commit that moves the head past the fence cut.
+    -- A suspension never blocks the database's obligations: erase deadlines and passes, pin and scoped hold expiry, retention, disposal and collection run on a suspended database through its erase-only writer, or with no writer at all.
+    -- That writer admits every record they append: a transaction whose effects are erases or their size and group tallies; a transaction's terminal; `Record::LineageMask` advancing applied ancestor erasure masks; and the maintenance records that commit no row: flush cuts, publications of flushes, compactions and erase passes, root publishes, removals, punctures, dropped sketches, erase records, pins and history pins and their releases, fork pins, releases and materializations, schema admissions and beacons.
+    -- Any change to a database's logical census advances its head version: an inherited erasure mask taking effect on a parked or suspended fork child advances the child's head register through the single mask-advance path (`apply_lineage_masks` / `advance_lineage_masks`), admitted on a suspended child only as an ordered erase effect while keeping the suspension identity and updating `verified_through`, and logical census refuses `rtdb.census/masks-changed` until that advance commits.
     -- It admits no other transaction, history window or restore.
     -- An erase bound to the suspended epoch is that server's output and is refused `Suspended`.
     -- An erase under the erase authority carries `expected_head`, optional when awake and mandatory while a suspension holds (refused `Suspended` if absent without waking); settled requests are recalled under exact retry comparison including `expected_head` before any head check, and otherwise `expected_head` is compared under the held suspension before any wake or mask, refusing `HeadMoved` with the current cut, version and shared suspension identity on mismatch.

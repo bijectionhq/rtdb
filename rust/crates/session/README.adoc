@@ -2,7 +2,6 @@
 
 Session admission binds an authenticated operation to a placed database.
 The connection module owns connection state, SQL controls and buffered transactions.
-The feed modules own the retained changes of a database and of the ordered Store.
-The custody modules read and order against the protected carrier of an attachment.
+The feed modules own the retained changes of a database.
 The node runtime owns the registry of connection resources and uses the cell catalog to resolve database attachments.
 See link:../auth/README.adoc[Native authentication] for the credential and trust-root contracts.

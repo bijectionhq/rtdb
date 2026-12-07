@@ -495,6 +495,3 @@ The RTDB Flight integration CI job includes these cases.
 For a running instance in consumer CI, set `RTDB_CONFORMANCE_ENDPOINT` to the Flight endpoint and run the same suite with the `rtdb_v1_remote_consumer` filter and `-- --ignored`.
 `RTDB_CONFORMANCE_DATABASE` and `RTDB_CONFORMANCE_AUTHORIZATION` set the optional database and authentication headers.
 The remote case exercises discovery, SQL rows and the captured basis without writing fixtures to the target database.
-
-Run `verification/check_consumer_names.sh` to check the tracked first-party tree for consumer-specific identifiers.
-CI passes the previous or pull request base commit to check newly added lines while compatibility paths are being migrated.
