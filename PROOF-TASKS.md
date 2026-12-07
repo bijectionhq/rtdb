@@ -1225,7 +1225,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Placed rows are keyed alike by the decision and by staging
 
-- status: todo
+- status: claimed RT-A 2026-12-07T16:00
 - files: `rust/crates/tx/src/transact/candidate.rs` (`key_placed`, `place`), `rust/crates/tx/src/transact/db_writer.rs` (`Effect::Place`, `Reads::entity_iid`, the `stage_over` arm), `rust/crates/fold-persisted/src/live/transaction.rs` (`row_iid`, `declare_placement`), and the `ordered_effect_composition` and `ordinary_store_selection` Lean bindings.
 - obligation: for every placed table, the iid the decision reads a row under (`Reads::entity_iid` after `key_placed`) equals the iid `stage_over` writes it under (`TransactionBuffer::row_iid`), given the same placement class and cells; an `Effect::Place` precedes every row effect of its table in a record; and at N = 1 with no `Effect::Place`, both reduce to `TableIids::of`, so every existing effect stages exactly as before.
 - maps-to: SHARD-v1 §7 (iid row) and §11 F5.
