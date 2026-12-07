@@ -40,6 +40,7 @@ import RTDB.Multi.StreamMerge
 import RTDB.Multi.CopiedTail
 import RTDB.Multi.VersionLease
 import RTDB.Multi.CrossCoordinator
+import RTDB.Multi.LostEnding
 import RTDB.Multi.ShardPlacement
 import RTDB.Multi.ShardFence
 import RTDB.Multi.GlobalGate

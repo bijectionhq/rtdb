@@ -1657,6 +1657,35 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_lost_or_refused_cross_shard_ending(self):
+        shell = "lost-ending"
+        refused = "a refused ending is owed again at once at most IMMEDIATE_RETRIES times in a row, and a lost one waits for the read back"
+        recover = "a lost ending is read back above its stream's head before the lost group, only after a later append of home's committed"
+        for law, original, replacement in (
+            (refused, "*refusals <= IMMEDIATE_RETRIES", "true"),
+            (refused, "self.lost.insert((shard, Version(*slot)), after);\n                false",
+             "self.owe(Behalf::End { shard, slot: Version(*slot) });\n                false"),
+            ("an immediate retry budget of four", "const IMMEDIATE_RETRIES: u32 = 4;", "const IMMEDIATE_RETRIES: u32 = u32::MAX;"),
+            ("a lost ending is owed again only once the read back holds none and the participant has not ended the slot",
+             "self.open.get(&slot).is_some_and(|open| !open.ended.contains(&shard))", "true"),
+            ("a participant takes no version until its ending landed",
+             "self.open.values().any(|open| open.holds.contains_key(&shard) && !open.ended.contains(&shard))",
+             "self.open.values().any(|open| open.holds.contains_key(&shard) && !open.ended.contains(&shard) && !self.lost.keys().any(|(lost, _)| *lost == shard))"),
+            ("only a landed ending ends the slot on its participant, clearing its lost and refused marks",
+             "self.refusals.remove(&(shard, slot));\n                if let Some(open)", "if let Some(open)"),
+            (recover, "if let Err(error) = self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_history::Entry::default()], ())) }).await {",
+             "if let Err(error) = Ok::<(), Anomaly>(()) {"),
+            (recover, "let read = self.log.stream_end(shard, after).await;", "let read = self.log.stream_end(shard, state_head).await;"),
+            ("an ending whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
+             "state.slots.refused(shard, record, before.get(&shard).copied());",
+             "state.slots.refused(shard, record, Some(*version));"),
+            ("an ending whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
+             "drop(runtime.spawn(async move { home.recover_lost().await }));", "drop(runtime);"),
+            ("an ending owed again takes a fresh version under the participant's epoch then",
+             "self.take(state, seat, GlobalGate::Owner, &ask, false)?[0].version", "slot"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_version_lease_and_the_beacon(self):
         shell = "version-lease"
         for law, original, replacement in (
