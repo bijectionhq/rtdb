@@ -7,7 +7,7 @@ use rtdb_store::directory::{obligations::{ObligationSet, Owing}, registers::susp
 use rtdb_tx::transact::workload::ManagedAppointment;
 use {
     rtdb_value::{timestamp::Timestamp, lineage::{Digest, ForkFilter, LineageDbId}},
-    rtdb_tx::{adapter_request::{AdapterHandoff, AdapterWriter}, adapter_erase::{EraseRows, ErasedRows}},
+    rtdb_tx::adapter_request::{AdapterHandoff, AdapterWriter},
     {rtdb_value::coord::TimedCut as Cut, rtdb_log::writer_seal::WriterSeal,
 }};
 
@@ -142,7 +142,7 @@ impl WriterHandle {
     }
 
     pub async fn erase_rows(&self, request: EraseRows) -> Result<ErasedRows> {
-        self.ordered(move |db| Box::pin(async move { db.erase_rows(request).await })).await
+        self.request(|reply| Command::Erasure(Box::new(request), reply)).await
     }
 
     pub async fn observe_head(&self) -> Result<()> {

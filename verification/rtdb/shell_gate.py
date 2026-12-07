@@ -1403,7 +1403,7 @@ class ShellTests(unittest.TestCase):
              "self.serve(async { self.handle.erase_rows(request).await }).await",
              "self.handle.erase_rows(request).await"),
             ("the writer gives the configured erasure pass its own database",
-             "erasure.erase(self, request).await", "erasure.erase(other, request).await"),
+             "erasure.erase(&mut database, *request)", "erasure.erase(other, *request)"),
             ("the configured pass dispatches the same mutable writer to erase_rows",
              "erase_rows(database, request).await", "erase_rows(other, request).await"),
         ):

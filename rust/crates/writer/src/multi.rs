@@ -411,11 +411,6 @@ impl MultiDatabase {
 
     pub fn supports_row_custody(&self) -> bool { self.custody.holds_rows() }
 
-    pub async fn erase_rows(&mut self, request: rtdb_tx::adapter_erase::EraseRows) -> Result<rtdb_tx::adapter_erase::ErasedRows> {
-        let erasure = Arc::clone(&self.options.domain_storage.options().adapter_erasure);
-        erasure.erase(self, request).await
-    }
-
     pub fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.options.runtime_clock }
 
     pub fn database_id(&self) -> [u8; 16] {

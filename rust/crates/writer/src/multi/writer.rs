@@ -51,6 +51,7 @@ use rtdb_log::segment_log::retained_charge;
 
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{SourceRetry, SourceStep};
+use rtdb_tx::adapter_erase::{EraseRows, ErasedRows};
 
 use super::flush::UploadedCut;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
@@ -108,6 +109,7 @@ enum Command {
     UnbindSource { retry_key: Vec<u8>, reply: Reply<Receipt> },
     RestartSource { bound_at: u64, snapshot_until: Option<SourceCursor>, reply: Reply<SourceStart> },
     Ingest(Box<IngestBatch>, Reply<Ingested>),
+    Erasure(Box<EraseRows>, Reply<ErasedRows>),
     PublishDerived(Box<PublicationRequest>, Reply<CatalogDecision>),
 }
 
@@ -1072,6 +1074,12 @@ impl Writer {
                 }
                 Command::Ingest(batch, reply) => {
                     let result = Box::pin(async { database.source_ingest().ingest(*batch).await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Command::Erasure(request, reply) => {
+                    let erasure = Arc::clone(&database.options.domain_storage.options().adapter_erasure);
+                    let result = Box::pin(erasure.erase(&mut database, *request)).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }

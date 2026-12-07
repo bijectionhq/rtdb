@@ -1784,7 +1784,7 @@ async fn a_disposal_that_cannot_resolve_a_childs_predicate_erase_is_refused_and_
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);
     let ended = cell.end(CHILD).await;
-    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::passes::adapter_erase::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     let position = erased.basis.position();
     assert!(!resolved(&cell, position, CHILD, erased.system_time).await, "the child ended before the erase and never refreshed its ledgers");
 
@@ -1813,7 +1813,7 @@ async fn an_unsealed_fork_waits_for_predicate_resolution_before_disposal() {
     let ended = rtdb_store::directory::log_ended::LogEnded::unsealed_fork(CHILD, &head.value, logkeeper_contract::Lsn(at)).unwrap();
 
     cell.at(3_000);
-    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::passes::adapter_erase::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     let position = erased.basis.position();
     assert!(erased.scope.contains(&CHILD));
     assert!(!resolved(&cell, position, CHILD, erased.system_time).await);
@@ -1895,7 +1895,7 @@ async fn an_unborn_fork_records_its_empty_resolution_before_disposal() {
     placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
 
     cell.at(3_000);
-    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::passes::adapter_erase::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     let position = erased.basis.position();
     assert!(erased.scope.contains(&CHILD));
     assert!(!resolved(&cell, position, CHILD, erased.system_time).await);
@@ -1936,7 +1936,7 @@ async fn an_unborn_fork_records_its_empty_resolution_before_disposal() {
 async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_database_keeps_its_roots() {
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);
-    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::passes::adapter_erase::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     parent.forks().retained_root(None).await.unwrap();
     assert!(!resolved(&cell, erased.basis.position(), CHILD, erased.system_time).await);
 
@@ -1954,7 +1954,7 @@ async fn a_disposal_records_the_ended_childs_resolution_and_then_the_predicate_k
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);
     let ended = cell.end(CHILD).await;
-    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::passes::adapter_erase::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     let position = erased.basis.position();
     assert!(!resolved(&cell, position, CHILD, erased.system_time).await);
 
@@ -2009,7 +2009,7 @@ async fn terminal_retention_defers_disposal_but_resolves_a_later_predicate_erase
     let storage = cell.storage.clone().with_directory_registers(registers.clone()).with_terminal_cell(cell_name.clone());
     let collector = Collector::over(&storage);
 
-    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::passes::adapter_erase::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     assert!(erased.erase_by < until);
     let position = erased.basis.position();
     parent.forks().retained_root(None).await.unwrap();
@@ -2108,7 +2108,7 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);
     let ended = cell.end(CHILD).await;
-    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let erased = crate::passes::adapter_erase::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     let key = rtdb_fold_core::erase_mask::erase_predicate::key_id(DATABASE, rtdb_fold_core::erase_mask::erase_predicate::request_digest(&[9; 16]));
     ErasePlan::over(&cell.storage).predicate_vault(DATABASE).revoke(key).await.unwrap();
 
@@ -2127,7 +2127,7 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
 async fn a_read_that_must_resolve_a_predicate_whose_key_is_destroyed_is_refused_with_an_incident() {
     use rtdb_fold_persisted::ledger::erase_ledger::predicate_spent;
     let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
-    parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    crate::passes::adapter_erase::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     let key = rtdb_fold_core::erase_mask::erase_predicate::key_id(DATABASE, rtdb_fold_core::erase_mask::erase_predicate::request_digest(&[9; 16]));
     ErasePlan::over(&cell.storage).predicate_vault(DATABASE).revoke(key).await.unwrap();
 

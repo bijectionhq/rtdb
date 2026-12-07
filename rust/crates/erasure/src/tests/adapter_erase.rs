@@ -17,19 +17,37 @@ async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let unknown = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
+    let unknown = crate::passes::adapter_erase::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
     assert_eq!(unknown.code, rtdb_value::error::UNKNOWN_TABLE);
 
     put_adapter_key(&mut writer, 1, b"subject").await;
-    let refused = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
+    let refused = crate::passes::adapter_erase::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_value::error::NOT_ERASABLE, "a table that never declared itself erasable refuses the erase");
 
     writer.apply_transaction(&erasable(2)).await.unwrap();
-    let first = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    let first = crate::passes::adapter_erase::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     writer.apply_transaction(&put(3, 3, "after")).await.unwrap();
-    let retried = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    let retried = crate::passes::adapter_erase::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     assert_eq!(retried, first, "an identical retry returns the original cut and erase_by");
     assert!(first.erase_by >= first.system_time);
+}
+
+#[tokio::test]
+async fn the_writer_handle_orders_an_erasure_and_replays_its_receipt() {
+    use rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut database = cell.writer(DATABASE, 1).await;
+    put_adapter_key(&mut database, 1, b"subject").await;
+    let writer = rtdb_writer::WriterHandle::new(database);
+
+    writer.transact(erasable(2)).await.unwrap();
+    let request = adapter_erase(9, IssuerAndDescendants);
+    let first = writer.erase_rows(request.clone()).await.unwrap();
+    assert_eq!(first.resolved, 1);
+    writer.transact(put(3, 3, "after")).await.unwrap();
+    assert_eq!(writer.erase_rows(request).await.unwrap(), first);
 }
 
 #[tokio::test]
@@ -46,12 +64,12 @@ async fn an_adapter_erase_of_a_placed_table_finds_its_row_by_id_and_erases_it_at
     assert_eq!(visible_docs(&writer).await, 2);
 
     let erase = |key: u8, id: i64| EraseRows { selector: EraseSelector::Keys(vec![EraseKey::Id(EntityId::Integer(id))]), ..adapter_erase(key, IssuerAndDescendants) };
-    let erased = writer.erase_rows(erase(9, 1)).await.unwrap();
+    let erased = crate::passes::adapter_erase::erase_rows(&mut writer, erase(9, 1)).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.len()), (1, 0), "the scan found the placed row its _id names");
     assert_eq!(visible_docs(&writer).await, 1, "the erase removed the row at the place of its locality value");
-    assert_eq!(writer.erase_rows(erase(9, 1)).await.unwrap(), erased, "a retry answers the first erase");
+    assert_eq!(crate::passes::adapter_erase::erase_rows(&mut writer, erase(9, 1)).await.unwrap(), erased, "a retry answers the first erase");
 
-    let unheld = writer.erase_rows(erase(10, 7)).await.unwrap();
+    let unheld = crate::passes::adapter_erase::erase_rows(&mut writer, erase(10, 7)).await.unwrap();
     assert_eq!((unheld.resolved, unheld.unmatched.len()), (0, 1), "an _id the placed table does not hold names nothing");
     assert_eq!(visible_docs(&writer).await, 1);
 }
