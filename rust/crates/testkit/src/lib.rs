@@ -4,8 +4,8 @@ pub mod cell;
 mod collection_fixture;
 pub use rtdb_cell::{DomainCollection, erasure_storage};
 pub use collection_fixture::{
-    Audit, Collected, DisposalProgress, EraseOutcome, FixtureCollector, FixtureDisposal,
-    FixtureReclamation, LOSS_SUCCESSOR_UNROOTED, WriterCollectionStorage, collection_fixture,
+    Audit, AwaitReason, Collected, DisposalProgress, EraseOutcome, FixtureCollector, FixtureDisposal,
+    FixtureReclamation, LossReleaseRefusal, WriterCollectionStorage, collection_fixture,
     erase_rows, erase_selection, erase_selection_key,
 };
 pub mod filesystem;

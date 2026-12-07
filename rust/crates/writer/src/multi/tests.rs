@@ -3091,7 +3091,11 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
     let collection = rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref());
     let witness = lost_to_at(DATABASE, CHILD, cell.committed(DATABASE).await);
     let refused = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_testkit::LOSS_SUCCESSOR_UNROOTED, "no release before the successor has a root of its own");
+    assert_eq!(
+        refused,
+        rtdb_testkit::LossReleaseRefusal::Await(rtdb_testkit::AwaitReason::SuccessorUnrooted { successor: CHILD }),
+        "no release before the successor has a root of its own",
+    );
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
 
     root_the_successor(&cell).await;

@@ -244,7 +244,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
 
     let outcome = Collector::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "the pass still reaches the issuer's descendants");
-    assert!(ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().values().all(EraseAudit::passed));
+    assert!(ErasureAudit::over(&erasure_storage(&cell.storage)).audit_erasures(DATABASE).await.unwrap().values().all(EraseAudit::passed));
 }
 
 async fn patches(cell: &Cell, issuer: Uuid) -> usize {
@@ -586,7 +586,7 @@ async fn an_erase_passs_replacements_survive_a_failover_and_collection() {
 #[tokio::test]
 async fn the_audit_finds_what_an_erase_left_reachable_before_its_job_and_nothing_after() {
     let (cell, _parent, _child) = erased_in_a_family().await;
-    let audit = || async { ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().expect("the erase has a ledger entry") };
+    let audit = || async { ErasureAudit::over(&erasure_storage(&cell.storage)).audit_erasures(DATABASE).await.unwrap().into_values().next().expect("the erase has a ledger entry") };
 
     let before = audit().await;
     assert!(before.data_files > 0, "the family's files still hold the erased row: {before:?}");
@@ -611,7 +611,7 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
 
     let failed = Collector::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(failed.code, "rtdb.multi/erase-audit-failed", "{failed:?}");
-    let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let audit = ErasureAudit::over(&erasure_storage(&cell.storage)).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "the child's own file still opens and holds the erased row: {audit:?}");
     let covered = crate::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").covered(DATABASE, position).await.unwrap();
     assert!(!covered.contains_key(&DATABASE), "the issuer's coverage waits for an audit that passes: {covered:?}");
@@ -643,14 +643,14 @@ async fn the_audit_reads_an_erased_version_in_a_file_whose_summary_says_it_holds
 
     let mut caught = 0;
     for descriptor in catalog.tries(&table).await.unwrap().descriptors() {
-        if !ErasureAudit::over(&cell.storage).content_holds(&table, &slug, descriptor, &subjects).await.unwrap() { continue; }
+        if !ErasureAudit::over(&erasure_storage(&cell.storage)).content_holds(&table, &slug, descriptor, &subjects).await.unwrap() { continue; }
         let mut misleading = descriptor.as_ref().clone();
         misleading.summary.get_or_insert_with(Default::default).metadata.get_or_insert_with(Default::default)
             .temporal_metadata.get_or_insert_with(Default::default).min_system_from = Some(i64::MAX);
         let site = Site::File { table: &table, file: &misleading };
         assert!(DataLocator.reach(&site, &subjects, &crate::passes::erasure::plan::Unrouted).await.unwrap().is_empty(),
             "the summary says the file holds no version at or below t_e");
-        assert!(ErasureAudit::over(&cell.storage).content_holds(&table, &slug, &misleading, &subjects).await.unwrap(),
+        assert!(ErasureAudit::over(&erasure_storage(&cell.storage)).content_holds(&table, &slug, &misleading, &subjects).await.unwrap(),
             "the audit finds the erased version in the file's pages whatever its summary says");
         caught += 1;
     }
@@ -756,7 +756,7 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     assert!(meta.sketches_dropped.is_some(), "the first root after waking follows the drop");
     assert!(meta.hlls.is_empty(), "a tail that began before the drop adds no sketch");
     assert_eq!(image_digest(&cell.reader(CHILD).await).await, image_digest(&woken).await);
-    assert_eq!(ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next(), Some(EraseAudit::default()));
+    assert_eq!(ErasureAudit::over(&erasure_storage(&cell.storage)).audit_erasures(DATABASE).await.unwrap().into_values().next(), Some(EraseAudit::default()));
 }
 
 #[tokio::test]
@@ -770,10 +770,10 @@ async fn an_original_the_locators_reach_is_left_unrewritten_only_once_read_whole
 
     let mut holding = 0;
     for descriptor in catalog.tries(&table).await.unwrap().descriptors() {
-        let holds = ErasureAudit::over(&cell.storage).content_holds(&table, &slug, descriptor, &subjects).await.unwrap();
-        let clean = ErasureAudit::over(&cell.storage).content_file_clean(&table, &slug, descriptor, &subjects, usize::MAX).await.unwrap();
+        let holds = ErasureAudit::over(&erasure_storage(&cell.storage)).content_holds(&table, &slug, descriptor, &subjects).await.unwrap();
+        let clean = ErasureAudit::over(&erasure_storage(&cell.storage)).content_file_clean(&table, &slug, descriptor, &subjects, usize::MAX).await.unwrap();
         assert_eq!(clean, !holds, "a file read whole is clean exactly where its pages hold no erased version");
-        assert!(!ErasureAudit::over(&cell.storage).content_file_clean(&table, &slug, descriptor, &subjects, 0).await.unwrap(),
+        assert!(!ErasureAudit::over(&erasure_storage(&cell.storage)).content_file_clean(&table, &slug, descriptor, &subjects, 0).await.unwrap(),
             "a file the budget leaves unread is rewritten rather than trusted");
         holding += usize::from(holds);
     }
@@ -936,7 +936,7 @@ async fn an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let catalog = writer.applied_head().await.unwrap().catalog.with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
     let original = catalog.tries(&table()).await.unwrap().descriptors()[0].clone();
-    let holding = ErasePlan::over(&cell.storage).erased_data_pages(&catalog, &table(), &original, &subjects).await.unwrap()
+    let holding = ErasePlan::over(&erasure_storage(&cell.storage)).erased_data_pages(&catalog, &table(), &original, &subjects).await.unwrap()
         .expect("the file has a page index");
     assert_eq!(holding.len(), 1, "one row is on one page: {holding:?}");
 
@@ -970,7 +970,7 @@ async fn a_read_through_the_patched_view_never_returns_the_erased_row() {
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let (followed, _) = followed_file(&reader).await;
     let slug = reader.applied_head().await.unwrap().catalog.table_catalog().entry(&table()).unwrap().slug.clone();
-    assert!(!ErasureAudit::over(&cell.storage).content_holds(&table(), &slug, &followed, &subjects).await.unwrap(),
+    assert!(!ErasureAudit::over(&erasure_storage(&cell.storage)).content_holds(&table(), &slug, &followed, &subjects).await.unwrap(),
         "no page of the view holds a version of the erased row");
 }
 
@@ -1108,7 +1108,7 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let catalog = writer.applied_head().await.unwrap().catalog.with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
     let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
-    let holding = ErasePlan::over(&cell.storage).erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap()
+    let holding = ErasePlan::over(&erasure_storage(&cell.storage)).erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap()
         .expect("the file has a page index");
     assert_eq!(holding.len(), 1, "one row is on one page: {holding:?}");
 
@@ -1116,7 +1116,7 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
     let wrong: BTreeSet<u32> = (1..data.pages - 1).filter(|page| !holding.contains(page)).collect();
     let edit = ObjectErasure::puncture(data.key.clone(), data.seal, LeafPuncture::pages(wrong).unwrap());
     cell.keyrings.erase(data.seal.ring(), &[edit]).await.unwrap();
-    let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let audit = ErasureAudit::over(&erasure_storage(&cell.storage)).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "the page holding the erased row still opens: {audit:?}");
 
     let outcome = Collector::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
@@ -1291,7 +1291,7 @@ async fn a_pass_that_crashes_after_its_swap_leaves_no_page_without_its_successor
     *crash.lock().unwrap() = Crash::Never;
     crashed.store(false, Ordering::SeqCst);
     Collector::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
-    let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let audit = ErasureAudit::over(&erasure_storage(&cell.storage)).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(audit, EraseAudit::default(), "nothing erased reads after the rerun");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
 }
@@ -1657,7 +1657,7 @@ async fn a_family_with_rows_in_range() -> (Cell, WriterHandle, WriterHandle) {
 /// Whether the predicate key of the erase under the request key `[key; 16]` is destroyed.
 async fn predicate_key_destroyed(cell: &Cell, key: u8) -> bool {
     let request = rtdb_fold_core::erasure::predicate::request_digest(&[key; 16]);
-    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).destroyed(rtdb_fold_core::erasure::predicate::key_id(DATABASE, request)).await.unwrap()
+    ErasePlan::over(&erasure_storage(&cell.storage)).predicate_vault(DATABASE).destroyed(rtdb_fold_core::erasure::predicate::key_id(DATABASE, request)).await.unwrap()
 }
 
 #[tokio::test]
@@ -1780,7 +1780,7 @@ async fn a_disposal_that_cannot_resolve_a_childs_predicate_erase_is_refused_and_
     let position = erased.basis.position();
     assert!(!resolved(&cell, position, CHILD, erased.system_time).await, "the child ended before the erase and never refreshed its ledgers");
 
-    let vault = ErasePlan::over(&cell.storage).predicate_vault(DATABASE);
+    let vault = ErasePlan::over(&erasure_storage(&cell.storage)).predicate_vault(DATABASE);
     let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
     vault.revoke(key).await.unwrap();
     cell.set_keeper_interval(3_000, 3_001);
@@ -1934,12 +1934,15 @@ async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_data
     parent.retained_root(None).await.unwrap();
     assert!(!resolved(&cell, erased.basis.position(), CHILD, erased.system_time).await);
 
-    let vault = ErasePlan::over(&cell.storage).predicate_vault(DATABASE);
+    let vault = ErasePlan::over(&erasure_storage(&cell.storage)).predicate_vault(DATABASE);
     let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
     vault.revoke(key).await.unwrap();
     cell.set_keeper_interval(3_000, 3_001);
     let refused = Reclamation::over(&erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).release_lost(lost_to(CHILD, DATABASE)).await.unwrap_err();
-    assert_eq!((refused.code.as_str(), refused.category), (crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION, rtdb_value::error::AnomalyCategory::Busy));
+    match refused {
+        crate::LossReleaseRefusal::Anomaly(refused) => assert_eq!((refused.code.as_str(), refused.category), (crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION, rtdb_value::error::AnomalyCategory::Busy)),
+        other => panic!("expected anomaly, got {other:?}"),
+    }
     assert!(!rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).has_final_retirement(CHILD).await.unwrap(), "a release that cannot resolve leaves the roots");
 }
 
@@ -2118,7 +2121,7 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
     let ended = cell.end(CHILD).await;
     let erased = rtdb_testkit::erase_rows(&parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
-    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).destroy(key).await.unwrap();
+    ErasePlan::over(&erasure_storage(&cell.storage)).predicate_vault(DATABASE).destroy(key).await.unwrap();
 
     let margin = i64::try_from(crate::passes::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
     let paging_from = erased.erase_by.0 - margin;
@@ -2136,7 +2139,7 @@ async fn a_read_that_must_resolve_a_predicate_whose_key_is_destroyed_is_refused_
     let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     rtdb_testkit::erase_rows(&parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
-    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).destroy(key).await.unwrap();
+    ErasePlan::over(&erasure_storage(&cell.storage)).predicate_vault(DATABASE).destroy(key).await.unwrap();
 
     let before = cell.storage.incidents().predicate_spent();
     cell.past_lease();
@@ -2222,7 +2225,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     let successor = Successor { patch: patch.as_str().to_owned(), page: 0, scope: [9; 16], segment: position };
     let edit = ObjectErasure::successors(metadata.key.clone(), metadata.seal, NonEmptySuccessors::one(PageSuccessor { page: 0, successor, over: BTreeSet::new() }), None);
     cell.keyrings.erase(metadata.seal.ring(), &[edit]).await.unwrap();
-    let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let audit = ErasureAudit::over(&erasure_storage(&cell.storage)).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(audit.replaced_objects, others, "{audit:?}");
     assert!(audit.failed(), "{audit:?}");
 }
@@ -2452,7 +2455,7 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
         let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", issuer).await.unwrap()[0];
         let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", issuer, position).await.unwrap();
         for file in &files {
-            assert!(!ErasureAudit::over(&cell.storage).content_holds(&table(), &slug, file, &subjects).await.unwrap(),
+            assert!(!ErasureAudit::over(&erasure_storage(&cell.storage)).content_holds(&table(), &slug, file, &subjects).await.unwrap(),
                 "the child's view of {} holds no version {issuer}'s erase hides", file.trie_key());
         }
     }
@@ -2906,7 +2909,7 @@ async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_pat
     let histories = history_objects(&cell.reader(CHILD).await).await;
     assert_eq!(histories.len(), 1, "the child reads the history past the patch of a file whose content now reads clean");
 
-    let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    let audit = ErasureAudit::over(&erasure_storage(&cell.storage)).audit_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
     assert_eq!((audit.held_artefacts, audit.data_files), (1, 0),
         "no content read finds the history, and its mark below the erase fails the audit: {audit:?}");
     assert!(audit.failed());
@@ -3002,7 +3005,7 @@ async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patch
     let catalog = reader.applied_head().await.unwrap().catalog.clone();
     let slug = catalog.table_catalog().entry(&table()).unwrap().slug.clone();
     for descriptor in catalog.tries(&table()).await.unwrap().descriptors() {
-        assert!(!ErasureAudit::over(&cell.storage).content_holds(&table(), &slug, descriptor, &subjects).await.unwrap(),
+        assert!(!ErasureAudit::over(&erasure_storage(&cell.storage)).content_holds(&table(), &slug, descriptor, &subjects).await.unwrap(),
             "the re-insert is no version the erase covers");
     }
 }

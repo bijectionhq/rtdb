@@ -19,7 +19,7 @@ use logkeeper_contract::{
 };
 use rtdb_log::lost_end::LostEnd;
 use rtdb_fold_persisted::placed_roots::{ColdRoot, ForkCut, ForkRoot};
-use rtdb_erasure::{Collector, LOSS_SUCCESSOR_UNROOTED, Reclamation};
+use rtdb_erasure::{AwaitReason, Collector, LossReleaseRefusal, Reclamation};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::seam::ChildWindow;
 use rtdb_cell::wire::{self, Act};
@@ -566,8 +566,7 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
         }
         node.checkpoint(successor).await.unwrap();
         match collector.release_lost(lost).await {
-            Ok(_) => {}
-            Err(error) if error.code == LOSS_SUCCESSOR_UNROOTED => {}
+            Ok(_) | Err(LossReleaseRefusal::Await(AwaitReason::SuccessorUnrooted { .. })) => {}
             Err(error) => panic!("the release failed: {error:?}"),
         }
         collector.collect_db(&node.lifecycle().log().database(successor.0)).await.unwrap();

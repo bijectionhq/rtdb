@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use logkeeper_contract::{Head, Versioned};
 use rtdb_cell::{DomainCollection, erasure_storage};
 use rtdb_erasure::{ByReachability, Collector, ErasureStorage, Reclamation};
-pub use rtdb_erasure::{Audit, Collected, DisposalProgress, EraseOutcome, LOSS_SUCCESSOR_UNROOTED};
+pub use rtdb_erasure::{Audit, AwaitReason, Collected, DisposalProgress, EraseOutcome, LossReleaseRefusal};
 use rtdb_fold_persisted::{catalog::Limits, catalog::Successors, catalog::roots::FollowedSuccessors};
 use rtdb_log::{DatabaseLog, KeeperTime, lost_end::LostEnd};
 use rtdb_store::directory::{Registers, log_ended::LogEnded};
@@ -106,7 +106,7 @@ impl FixtureReclamation {
         Reclamation::over(&self.storage, self.time.clone()).audit(db).await
     }
 
-    pub async fn release_lost(&self, lost: LostEnd) -> Result<Collected> {
+    pub async fn release_lost(&self, lost: LostEnd) -> std::result::Result<Collected, LossReleaseRefusal> {
         Reclamation::over(&self.storage, self.time.clone()).release_lost(lost).await
     }
 

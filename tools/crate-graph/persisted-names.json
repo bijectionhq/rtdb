@@ -238,6 +238,7 @@
    "rtdb.crypt/key-object",
    "rtdb.crypt/key-object-name",
    "rtdb.crypt/key-replica-diverged",
+   "rtdb.crypt/key-service-ack-lost",
    "rtdb.crypt/predicate-key",
    "rtdb.crypt/predicate-seal",
    "rtdb.crypt/randomness",
@@ -525,7 +526,6 @@
    "rtdb.multi/log-unknown",
    "rtdb.multi/loss-durable",
    "rtdb.multi/loss-prefix",
-   "rtdb.multi/loss-successor-unrooted",
    "rtdb.multi/loss-unconfirmed",
    "rtdb.multi/loss-undeclared",
    "rtdb.multi/member-displaced",
@@ -752,6 +752,9 @@
    "rtdb.read/claim",
    "rtdb.read/export",
    "rtdb.read/page",
+   "rtdb.reclaim/disposal-await",
+   "rtdb.reclaim/lost-ending",
+   "rtdb.reclaim/successor-unrooted",
    "rtdb.regex/invalid-flag",
    "rtdb.regex/invalid-pattern",
    "rtdb.regex/invalid-replacement",
@@ -5564,5 +5567,12 @@
    "WireReply::NotOffered"
   ]
  },
- "renames": []
+ "renames": [
+  {
+   "names": [
+    "error.code rtdb.multi/loss-successor-unrooted"
+   ],
+   "reason": "Pass D follow-up #3: replace legacy LOSS_SUCCESSOR_UNROOTED (rtdb.multi/loss-successor-unrooted) with rtdb_reclaim::AwaitReason::SuccessorUnrooted mapped once in collection::loss"
+  }
+ ]
 }

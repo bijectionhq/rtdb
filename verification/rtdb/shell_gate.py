@@ -1695,6 +1695,16 @@ class ShellTests(unittest.TestCase):
             ),
         )
         self.check_rejected_replacements(
+            "lost-roots", "the unrooted successor refusal comes strictly from reclaim disposal_verdict",
+            "let successor_rooted_or_ended = CollectionRecords::new(store).has_registered_root(lost.successor()).await?;",
+            ("let successor_rooted_or_ended = true;",),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", "the unrooted successor refusal comes strictly from reclaim disposal_verdict",
+            "DisposalVerdict::Await(reason @ AwaitReason::SuccessorUnrooted { .. }) => {\n                return Err(map_await(reason));\n            }",
+            ("DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { .. }) => {}",),
+        )
+        self.check_rejected_replacements(
             "lost-roots", "a checked drop releases only the predecessor that names it",
             drop_release, (
                 "self.record_loss_release(db_id).await?;\n"
@@ -1703,7 +1713,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_loss_release_retry_cannot_collect_before_deregistration(self):
-        resume = "collection.delete_root_register(db_id).await?;\n        }\n        self.collect_after_head(db_id, true, None).await"
+        resume = "collection.delete_root_register(db_id).await?;\n        }\n        Ok(self.collect_after_head(db_id, true, None).await?)"
         self.check_rejected_replacements(
             "lost-roots", "an interrupted marked release finishes deregistration before collecting",
             resume, (resume.replace("collection.delete_root_register(db_id).await?;", ""),),

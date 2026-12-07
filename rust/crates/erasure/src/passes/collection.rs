@@ -48,8 +48,12 @@ use rtdb_unit_store::versioned::delete_missing_ok;
 use rtdb_unit_store::crypt::{lineage, lineage_secrets};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
+pub(crate) mod loss;
 mod retirement_seals;
 mod root_objects;
+
+pub use loss::LossReleaseRefusal;
+use loss::SuccessorRooted;
 
 use rtdb_fold_persisted::catalog::root_ref;
 
@@ -100,9 +104,6 @@ struct Swept {
 
 pub(crate) fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
 
-/// The code of a release asked before the lost database's successor has registered a root of its own.
-pub const LOSS_SUCCESSOR_UNROOTED: &str = "rtdb.multi/loss-successor-unrooted";
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Disposal {
     Undisposed,
@@ -117,24 +118,6 @@ pub(crate) async fn disposal(store: &dyn ObjectStore, db_id: Uuid) -> Result<Dis
     }
     let rooted = !store.list(Some(&rtdb_fold_persisted::placed_roots::roots_prefix_key(db_id)?)).await?.is_empty();
     Ok(if rooted || records.has_final_retirement(db_id).await? { Disposal::Undisposed } else { Disposal::Absent })
-}
-
-/// Passive: the second witness of a release, read from storage: the successor the lost `End` names has a registered
-/// root of its own. Only [`SuccessorRooted::read`] builds one.
-#[derive(Clone, Copy, Debug)]
-struct SuccessorRooted {
-    lost: Uuid,
-}
-
-impl SuccessorRooted {
-    /// Refuses [`LOSS_SUCCESSOR_UNROOTED`] while `lost`'s successor has no registered root.
-    async fn read(store: &dyn ObjectStore, lost: rtdb_log::lost_end::LostEnd) -> Result<Self> {
-        if !CollectionRecords::new(store).has_registered_root(lost.successor()).await? {
-            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, LOSS_SUCCESSOR_UNROOTED, format!(
-                "{} keeps its roots until its successor {} registers one of its own", lost.db(), lost.successor())));
-        }
-        Ok(Self { lost: lost.db() })
-    }
 }
 
 pub struct Reclamation<'a> {
@@ -198,9 +181,8 @@ impl ByReachability {
         let Some(lost) = reclamation.lost_predecessor(db).await? else { return Ok(()) };
         let Some(ended) = pool.lost_end(lost).await? else { return Ok(()) };
         match reclamation.release_lost(ended).await {
-            Ok(_) => Ok(()),
-            Err(error) if error.code == LOSS_SUCCESSOR_UNROOTED => Ok(()),
-            Err(error) => Err(error),
+            Ok(_) | Err(LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. })) => Ok(()),
+            Err(error) => Err(error.into_anomaly(lost)),
         }
     }
 
@@ -1109,7 +1091,7 @@ impl Reclamation<'_> {
         Ok(retired)
     }
 
-    pub async fn release_lost(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<Collected> {
+    pub async fn release_lost(&self, lost: rtdb_log::lost_end::LostEnd) -> std::result::Result<Collected, LossReleaseRefusal> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let db_id = lost.db();
@@ -1125,7 +1107,7 @@ impl Reclamation<'_> {
         } else {
             collection.delete_root_register(db_id).await?;
         }
-        self.collect_after_head(db_id, true, None).await
+        Ok(self.collect_after_head(db_id, true, None).await?)
     }
 
     pub async fn release_lost_to_dropped(
@@ -1142,7 +1124,7 @@ impl Reclamation<'_> {
     }
 
     async fn release(&self, rooted: SuccessorRooted) -> Result<()> {
-        self.record_loss_release(rooted.lost).await
+        self.record_loss_release(rooted.lost()).await
     }
 
     async fn record_loss_release(&self, db_id: Uuid) -> Result<()> {
