@@ -6439,7 +6439,6 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-history",
- "rtdb-identity",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",
@@ -6808,7 +6807,6 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
- "arrow-ipc",
  "arrow-schema",
  "async-trait",
  "bincode",

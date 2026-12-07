@@ -5,28 +5,30 @@ use arrow_array::RecordBatch;
 use arrow_buffer::Buffer;
 use arrow_schema::Schema;
 use bytes::Bytes;
-use rtdb_columnar::OwnedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::ipc::OwnedStream;
+use rtdb_columnar::OwnedBatch;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use rtdb_format::transaction_result::RetainedBytes;
+use super::OwnedStream;
+use crate::transaction_result::RetainedBytes;
 
-pub(crate) struct Output {
+pub struct Output {
     data: Vec<u8>,
     reservation: Arc<MemoryReservation>,
 }
 
 impl Output {
-    pub(crate) fn new(memory: &Arc<MemoryBudget>, prefix_len: usize) -> Result<Self> {
+    pub fn new(memory: &Arc<MemoryBudget>, prefix_len: usize) -> Result<Self> {
         let reservation = memory.reserve(prefix_len.checked_add(128).ok_or_else(overflow)?)?;
         Ok(Self { data: vec![0; prefix_len], reservation })
     }
 
-    pub(crate) fn len(&self) -> usize { self.data.len() }
+    pub fn len(&self) -> usize { self.data.len() }
 
-    pub(crate) fn reserve(&mut self, additional: usize) -> Result<()> {
+    pub fn is_empty(&self) -> bool { self.data.is_empty() }
+
+    pub fn reserve(&mut self, additional: usize) -> Result<()> {
         let required = self.len().checked_add(additional).ok_or_else(overflow)?;
         let capacity = self.data.capacity();
         if required <= capacity { return Ok(()); }
@@ -39,19 +41,19 @@ impl Output {
         Ok(())
     }
 
-    pub(crate) fn append_bytes(&mut self, bytes: &[u8]) -> Result<()> {
+    pub fn append_bytes(&mut self, bytes: &[u8]) -> Result<()> {
         self.reserve(bytes.len())?;
         self.data.extend_from_slice(bytes);
         Ok(())
     }
 
-    pub(crate) fn write_stream<'a>(&mut self, schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>) -> Result<()> {
-        let _schema = self.reservation.budget().reserve(rtdb_format::ipc::schema_translation_bound(schema)?)?;
-        rtdb_format::ipc::write_stream_to(schema, pages, self)?;
+    pub fn write_stream<'a>(&mut self, schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>) -> Result<()> {
+        let _schema = self.reservation.budget().reserve(super::schema_translation_bound(schema)?)?;
+        super::write_stream_to(schema, pages, self)?;
         Ok(())
     }
 
-    pub(crate) fn into_parts(self) -> (Vec<u8>, Arc<MemoryReservation>) {
+    pub fn into_parts(self) -> (Vec<u8>, Arc<MemoryReservation>) {
         (self.data, self.reservation)
     }
 }
@@ -85,7 +87,7 @@ pub fn encode<'a>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBat
     RetainedBytes::with_reservation(data, reservation)
 }
 
-pub(crate) fn hash_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>, hash: &mut Sha256) -> Result<()> {
+pub fn hash_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>, hash: &mut Sha256) -> Result<()> {
     let mut output = DigestOutput {
         hash,
         prefix: Vec::new(),
@@ -94,8 +96,8 @@ pub(crate) fn hash_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>, hash: 
         capacity: 0,
         reservation: memory.reserve(128)?,
     };
-    let _schema = memory.reserve(rtdb_format::ipc::schema_translation_bound(batch.schema_ref())?)?;
-    rtdb_format::ipc::write_stream_to(batch.schema_ref(), [batch], &mut output)?;
+    let _schema = memory.reserve(super::schema_translation_bound(batch.schema_ref())?)?;
+    super::write_stream_to(batch.schema_ref(), [batch], &mut output)?;
     match output.framing {
         DigestFraming::Body { stream_len } if stream_len == output.len => Ok(()),
         _ => Err(invalid("Receipt IPC stream length differs from its framing")),
@@ -182,110 +184,97 @@ impl Write for DigestOutput<'_> {
     fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
 
-pub(crate) fn decode(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<Vec<OwnedBatch>> {
+pub fn decode(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<Vec<OwnedBatch>> {
     Ok(OwnedStream::read_buffer(Buffer::from(bytes.clone()), memory)?.into_pages())
 }
 
 fn overflow() -> Anomaly { invalid("IPC allocation bound exceeds address space") }
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.tx/invalid-ipc", message) }
 
-#[test]
-fn ipc_output_falls_back_to_exact_growth_and_releases_failed_growth() {
-    let memory = MemoryBudget::new((64 + 128) + (65 + 128));
-    let mut output = Output::new(&memory, 64).unwrap();
-    output.write_all(&[7]).unwrap();
-    assert_eq!(memory.used_bytes(), 65 + 128);
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    assert!(output.write_all(&[8]).is_err());
-    assert_eq!(output.len(), 65);
-    assert_eq!(output.data[64], 7);
-    assert_eq!(memory.used_bytes(), 65 + 128);
+    #[test]
+    fn ipc_output_falls_back_to_exact_growth_and_releases_failed_growth() {
+        let memory = MemoryBudget::new((64 + 128) + (65 + 128));
+        let mut output = Output::new(&memory, 64).unwrap();
+        output.write_all(&[7]).unwrap();
+        assert_eq!(memory.used_bytes(), 65 + 128);
 
-    drop(output);
-    assert_eq!(memory.used_bytes(), 0);
-}
+        assert!(output.write_all(&[8]).is_err());
+        assert_eq!(output.len(), 65);
+        assert_eq!(output.data[64], 7);
+        assert_eq!(memory.used_bytes(), 65 + 128);
 
-#[test]
-fn batch_digest_matches_buffered_ipc_bytes_and_admission() {
-    use arrow_array::{ArrayRef, DictionaryArray, Int8Array, StringArray, types::Int8Type};
-
-    let dictionary = DictionaryArray::<Int8Type>::try_new(
-        Int8Array::from(vec![Some(0), None, Some(1)]),
-        Arc::new(StringArray::from(vec!["first", "second"])),
-    ).unwrap();
-    let payload = "x".repeat(16_384);
-    let page = RecordBatch::try_from_iter([
-        ("labels", Arc::new(dictionary) as ArrayRef),
-        ("payload", Arc::new(StringArray::from(vec![Some(payload.as_str()), None, Some("tail")]))),
-    ]).unwrap();
-    let memory = MemoryBudget::new(1 << 20);
-    let buffered = encode(page.schema_ref(), [&page], &memory).unwrap();
-    let mut expected = Sha256::new();
-    expected.update((buffered.as_slice().len() as u64).to_be_bytes());
-    expected.update(buffered.as_slice());
-    let expected = expected.finalize();
-
-    let peak = memory.peak_bytes();
-    let schema_bytes = rtdb_format::ipc::schema_translation_bound(page.schema_ref()).unwrap();
-    for limit in [127, 128 + schema_bytes, peak - 1, peak] {
-        let memory = MemoryBudget::new(limit);
-        let buffered = encode(page.schema_ref(), [&page], &memory).map(drop);
-        let mut actual = Sha256::new();
-        match (buffered, hash_batch(&page, &memory, &mut actual)) {
-            (Ok(()), Ok(())) => assert_eq!(actual.finalize(), expected),
-            (Err(buffered), Err(streamed)) => {
-                assert_eq!(buffered.code, streamed.code);
-                assert_eq!(buffered.message, streamed.message);
-            }
-            (buffered, streamed) => panic!("budget {limit}: buffered {buffered:?}, streamed {streamed:?}"),
-        }
+        drop(output);
         assert_eq!(memory.used_bytes(), 0);
     }
-}
 
-#[test]
-fn replay_ipc_buffers_keep_the_source_allocation_and_its_charge() {
-    use arrow_array::Int64Array;
-    use arrow_schema::{DataType, Field};
+    #[test]
+    fn batch_digest_matches_buffered_ipc_bytes_and_admission() {
+        use arrow_array::{ArrayRef, DictionaryArray, Int8Array, StringArray, types::Int8Type};
 
-    let memory = MemoryBudget::new(1 << 20);
-    let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, false)]));
-    let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![7, -4]))]).unwrap();
-    let bytes = encode(batch.schema_ref(), [&batch], &memory).unwrap();
-    let input_charge = memory.used_bytes();
-    let inside = bytes.as_slice().as_ptr() as usize..bytes.as_slice().as_ptr() as usize + bytes.as_slice().len();
-    let bytes = bytes.into_bytes();
-    let pages = decode(&bytes, &memory).unwrap();
-    let reencoded = rtdb_format::ipc::write_stream_to(batch.schema_ref(), pages.iter().map(OwnedBatch::batch), Vec::new()).unwrap();
-    assert_eq!(bytes.as_ref(), reencoded.as_slice());
+        let dictionary = DictionaryArray::<Int8Type>::try_new(
+            Int8Array::from(vec![Some(0), None, Some(1)]),
+            Arc::new(StringArray::from(vec!["first", "second"])),
+        ).unwrap();
+        let payload = "x".repeat(16_384);
+        let page = RecordBatch::try_from_iter([
+            ("labels", Arc::new(dictionary) as ArrayRef),
+            ("payload", Arc::new(StringArray::from(vec![Some(payload.as_str()), None, Some("tail")]))),
+        ]).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let buffered = encode(page.schema_ref(), [&page], &memory).unwrap();
+        let mut expected = Sha256::new();
+        expected.update((buffered.as_slice().len() as u64).to_be_bytes());
+        expected.update(buffered.as_slice());
+        let expected = expected.finalize();
 
-    let values = Arc::clone(pages[0].batch().column(0));
-    let both_charges = memory.used_bytes();
+        let peak = memory.peak_bytes();
+        let schema_bytes = super::super::schema_translation_bound(page.schema_ref()).unwrap();
+        for limit in [127, 128 + schema_bytes, peak - 1, peak] {
+            let memory = MemoryBudget::new(limit);
+            let buffered = encode(page.schema_ref(), [&page], &memory).map(drop);
+            let mut actual = Sha256::new();
+            match (buffered, hash_batch(&page, &memory, &mut actual)) {
+                (Ok(()), Ok(())) => assert_eq!(actual.finalize(), expected),
+                (Err(buffered), Err(streamed)) => {
+                    assert_eq!(buffered.code, streamed.code);
+                    assert_eq!(buffered.message, streamed.message);
+                }
+                (buffered, streamed) => panic!("budget {limit}: buffered {buffered:?}, streamed {streamed:?}"),
+            }
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
 
-    drop((pages, bytes));
-    let values_view = values.as_any().downcast_ref::<Int64Array>().unwrap();
-    assert!(inside.contains(&(values_view.values().as_ptr() as usize)));
-    assert_eq!(values_view.values().as_ref(), &[7, -4]);
-    assert!(both_charges > input_charge);
-    assert_eq!(memory.used_bytes(), both_charges);
-    drop(values);
-    assert_eq!(memory.used_bytes(), 0);
-}
+    #[test]
+    fn replay_ipc_buffers_keep_the_source_allocation_and_its_charge() {
+        use arrow_array::Int64Array;
+        use arrow_schema::{DataType, Field};
 
-#[test]
-fn decode_arguments_charges_decoded_pages_without_inflated_row_multiplier() {
-    use arrow_array::Int64Array;
-    use arrow_schema::{DataType, Field};
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, false)]));
+        let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![7, -4]))]).unwrap();
+        let bytes = encode(batch.schema_ref(), [&batch], &memory).unwrap();
+        let input_charge = memory.used_bytes();
+        let inside = bytes.as_slice().as_ptr() as usize..bytes.as_slice().as_ptr() as usize + bytes.as_slice().len();
+        let bytes = bytes.into_bytes();
+        let pages = decode(&bytes, &memory).unwrap();
+        let reencoded = super::super::write_stream_to(batch.schema_ref(), pages.iter().map(OwnedBatch::batch), Vec::new()).unwrap();
+        assert_eq!(bytes.as_ref(), reencoded.as_slice());
 
-    let build = MemoryBudget::new(1 << 20);
-    let schema = Arc::new(Schema::new(vec![Field::new("$1", DataType::Int64, false)]));
-    let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from_iter_values(0..500))]).unwrap();
-    let encoded = encode(batch.schema_ref(), [&batch], &build).unwrap().into_bytes();
+        let values = Arc::clone(pages[0].batch().column(0));
+        let both_charges = memory.used_bytes();
 
-    // 500 i64 rows are ~4 KiB; the removed pre-reservation demanded > 2 MiB (4 KiB per row).
-    let tight = MemoryBudget::new(256 << 10);
-    let decoded = crate::source::decode_arguments(Buffer::from(encoded), &tight).unwrap();
-    assert_eq!(decoded.row_count(), 500);
-    drop(decoded);
-    assert_eq!(tight.used_bytes(), 0);
+        drop((pages, bytes));
+        let values_view = values.as_any().downcast_ref::<Int64Array>().unwrap();
+        assert!(inside.contains(&(values_view.values().as_ptr() as usize)));
+        assert_eq!(values_view.values().as_ref(), &[7, -4]);
+        assert!(both_charges > input_charge);
+        assert_eq!(memory.used_bytes(), both_charges);
+        drop(values);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 }

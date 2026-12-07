@@ -190,7 +190,7 @@ impl SourceTransaction {
             (None, None, None) => None,
             _ => return Err(invalid("Source transaction contains multiple retry guards")),
         };
-        let pages = crate::ipc::decode(bytes, memory)?;
+        let pages = rtdb_format::ipc::funded::decode(bytes, memory)?;
         if pages.is_empty() {
             if guard.is_some() || direct_placed_commit { return Err(invalid("This transaction requires an operations batch")); }
             let mut transaction = Self::from_operations(Vec::new(), options, memory)?;
@@ -229,7 +229,7 @@ impl SourceTransaction {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
         let batch = self.operation_batch(SourcePurpose::Receipt)?;
-        crate::ipc::hash_batch(batch.batch(), &self.memory, &mut hash)?;
+        rtdb_format::ipc::funded::hash_batch(batch.batch(), &self.memory, &mut hash)?;
         let timezone = self.options.default_tz.as_bytes();
         hash.update((timezone.len() as u64).to_be_bytes());
         hash.update(timezone);
@@ -243,7 +243,7 @@ impl SourceTransaction {
             if matches!(self.guard, Some(SourceGuard::Bounded(_))) { rest.remove(BOUNDED_RETRY_METADATA_KEY); }
             let metadata = UserMetadata::new(Value::Struct(rest), &self.memory)?;
             let batch = metadata_batch(&metadata, &self.memory)?;
-            crate::ipc::hash_batch(batch.batch(), &self.memory, &mut hash)?;
+            rtdb_format::ipc::funded::hash_batch(batch.batch(), &self.memory, &mut hash)?;
         }
         Ok(hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
     }
@@ -309,7 +309,7 @@ impl SourceTransaction {
     fn encode_for(&self, purpose: SourcePurpose) -> Result<RetainedBytes> {
         self.validate_bounded_retry_guard()?;
         let batch = self.operation_batch(purpose)?;
-        let mut output = crate::ipc::Output::new(&self.memory, SOURCE_PREFIX_SPACE)?;
+        let mut output = rtdb_format::ipc::funded::Output::new(&self.memory, SOURCE_PREFIX_SPACE)?;
         output.write_stream(batch.batch().schema_ref(), [batch.batch()])?;
         let ops_len = output.len() - SOURCE_PREFIX_SPACE;
         let metadata = self.options.user_metadata.as_ref().map(|metadata| encode_metadata(metadata, &self.memory)).transpose()?;
@@ -476,7 +476,7 @@ impl SourceDocuments<'_> {
 
 
 fn operation_value<'a>(
-    operation: &'a Operation, memory: &Arc<MemoryBudget>, purpose: SourcePurpose, argument_values: &mut Option<crate::ipc::Output>,
+    operation: &'a Operation, memory: &Arc<MemoryBudget>, purpose: SourcePurpose, argument_values: &mut Option<rtdb_format::ipc::funded::Output>,
 ) -> Result<(String, SourceOperation<'a>)> {
     let mut body = StructFields::new();
     let mut docs = None;
@@ -642,7 +642,7 @@ fn named_union<T>(
 
 fn operation_leg(
     values: Vec<SourceOperation<'_>>, arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>,
-    argument_values: &mut Option<crate::ipc::Output>, canonical_documents: bool,
+    argument_values: &mut Option<rtdb_format::ipc::funded::Output>, canonical_documents: bool,
 ) -> Result<ArrayRef> {
     let mut bodies = Vec::with_capacity(values.len());
     let mut arguments = Vec::with_capacity(values.len());
@@ -1637,10 +1637,10 @@ impl SourceOperationReader<'_> {
 }
 
 fn argument_column(
-    arguments: &[Option<i32>], values: Option<crate::ipc::Output>, arrays: &mut BatchBuilder,
+    arguments: &[Option<i32>], values: Option<rtdb_format::ipc::funded::Output>, arrays: &mut BatchBuilder,
 ) -> Result<ArrayRef> {
     let bound = arguments.len().checked_mul(16)
-        .and_then(|size| size.checked_add(values.as_ref().map_or(0, crate::ipc::Output::len).checked_mul(2)?))
+        .and_then(|size| size.checked_add(values.as_ref().map_or(0, rtdb_format::ipc::funded::Output::len).checked_mul(2)?))
         .and_then(|size| size.checked_add(4096)).ok_or_else(overflow)?;
     arrays.column(bound, || {
         let mut offsets = Vec::with_capacity(arguments.len() + 1);
@@ -1652,7 +1652,7 @@ fn argument_column(
             offsets.push(end);
             nulls.append(argument.is_some());
         }
-        let (bytes, _reservation) = values.map(crate::ipc::Output::into_parts).unzip();
+        let (bytes, _reservation) = values.map(rtdb_format::ipc::funded::Output::into_parts).unzip();
         let values = Buffer::from_vec(bytes.unwrap_or_default().into_boxed_slice().into_vec());
         let array = BinaryArray::try_new(OffsetBuffer::new(offsets.into()), values, nulls.finish())
             .map_err(|error| invalid(error.to_string()))?;
@@ -1661,23 +1661,23 @@ fn argument_column(
 }
 
 pub(crate) fn encode_arguments(arguments: &SqlArguments, memory: &Arc<MemoryBudget>) -> Result<RetainedBytes> {
-    let mut output = crate::ipc::Output::new(memory, 0)?;
+    let mut output = rtdb_format::ipc::funded::Output::new(memory, 0)?;
     write_arguments(arguments, memory, SourcePurpose::Receipt, &mut output)?;
     let (bytes, reservation) = output.into_parts();
     RetainedBytes::with_reservation(bytes, reservation)
 }
 
 fn argument_output<'a>(
-    output: &'a mut Option<crate::ipc::Output>, memory: &Arc<MemoryBudget>,
-) -> Result<&'a mut crate::ipc::Output> {
+    output: &'a mut Option<rtdb_format::ipc::funded::Output>, memory: &Arc<MemoryBudget>,
+) -> Result<&'a mut rtdb_format::ipc::funded::Output> {
     Ok(match output {
         Some(output) => output,
-        None => output.insert(crate::ipc::Output::new(memory, 0)?),
+        None => output.insert(rtdb_format::ipc::funded::Output::new(memory, 0)?),
     })
 }
 
 fn write_arguments(
-    arguments: &SqlArguments, memory: &Arc<MemoryBudget>, purpose: SourcePurpose, output: &mut crate::ipc::Output,
+    arguments: &SqlArguments, memory: &Arc<MemoryBudget>, purpose: SourcePurpose, output: &mut rtdb_format::ipc::funded::Output,
 ) -> Result<()> {
     if arguments.retains_uploaded_source_layout() && let Some(pages) = arguments.uniform_arrow_pages() {
         let first = pages[0];
@@ -1790,7 +1790,7 @@ pub fn decode_arguments(bytes: impl Into<Buffer>, memory: &Arc<MemoryBudget>) ->
 
 fn encode_metadata(metadata: &UserMetadata, memory: &Arc<MemoryBudget>) -> Result<RetainedBytes> {
     let owned = metadata_batch(metadata, memory)?;
-    crate::ipc::encode(owned.batch().schema_ref(), [owned.batch()], memory)
+    rtdb_format::ipc::funded::encode(owned.batch().schema_ref(), [owned.batch()], memory)
 }
 
 fn metadata_batch(metadata: &UserMetadata, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
@@ -1800,7 +1800,7 @@ fn metadata_batch(metadata: &UserMetadata, memory: &Arc<MemoryBudget>) -> Result
     OwnedBatch::with_reservation(batch, reservation)
 }
 fn decode_metadata(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<UserMetadata> {
-    let pages = crate::ipc::decode(bytes, memory)?;
+    let pages = rtdb_format::ipc::funded::decode(bytes, memory)?;
     if pages.len() != 1 || pages[0].batch().num_rows() != 1 { return Err(invalid("User metadata must contain one row")); }
     UserMetadata::new(cell(pages[0].batch(), "user-metadata", 0)?, memory)
 }
@@ -1993,7 +1993,7 @@ mod tests {
             ("?_0", Arc::new(list) as ArrayRef),
             ("?_1", Arc::new(Int64Array::from(vec![1, 2, 3]))),
         ]).unwrap();
-        let old_ipc = crate::ipc::encode(page.schema_ref(), [&page], &memory).unwrap();
+        let old_ipc = rtdb_format::ipc::funded::encode(page.schema_ref(), [&page], &memory).unwrap();
         let arguments = SqlArguments::from_arrow(OwnedBatch::new(page, &memory).unwrap(), &memory).unwrap();
         assert_eq!(encode_arguments(&arguments, &memory).unwrap().as_slice(), old_ipc.as_slice());
 
@@ -3398,7 +3398,7 @@ mod tests {
         let schema = Arc::new(Schema::new(vec![field.clone()]));
         let encode = |array| {
             let batch = RecordBatch::try_new(Arc::clone(&schema), vec![array]).unwrap();
-            crate::ipc::encode(&schema, [&batch], &memory).unwrap()
+            rtdb_format::ipc::funded::encode(&schema, [&batch], &memory).unwrap()
         };
         for len in [128, 129] {
             let array = (0..len).map(|row| Some(ArrowCell { field: &field, array: values.as_ref(), row: row % 2 }));
@@ -3508,7 +3508,7 @@ mod tests {
         }, &memory).unwrap();
 
         let batch = source.operation_batch(SourcePurpose::Receipt).unwrap();
-        let ops = crate::ipc::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap();
+        let ops = rtdb_format::ipc::funded::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap();
         let metadata = UserMetadata::new(Value::Struct(business_metadata), &memory).unwrap();
         let metadata = encode_metadata(&metadata, &memory).unwrap();
         let mut expected = Sha256::new();
@@ -3579,7 +3579,7 @@ mod tests {
             })], SubmitOptions::default(), &memory).unwrap();
             let receipt_ipc = |source: &SourceTransaction| {
                 let batch = source.operation_batch(SourcePurpose::Receipt).unwrap();
-                crate::ipc::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap()
+                rtdb_format::ipc::funded::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap()
             };
             assert_eq!(receipt_ipc(&actual).as_slice(), receipt_ipc(&expected).as_slice());
             assert_eq!(actual.body_digest().unwrap(), expected.body_digest().unwrap());
@@ -3628,7 +3628,7 @@ mod tests {
         let ipc = |array: ArrayRef| {
             let field = Field::new("docs", array.data_type().clone(), false);
             let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![array]).unwrap();
-            crate::ipc::encode(batch.schema_ref(), [&batch], &memory).unwrap()
+            rtdb_format::ipc::funded::encode(batch.schema_ref(), [&batch], &memory).unwrap()
         };
         assert_eq!(ipc(actual).as_slice(), ipc(expected).as_slice());
         assert!(!canonical::selectable(&array.fields()[0]));
@@ -3812,6 +3812,24 @@ mod tests {
         let SourceMessage::Protobuf(SourceBody::Tx(tx)) = &mut message else { panic!("wrong envelope") };
         tx.user_metadata = Some(Bytes::new());
         assert!(SourceTransaction::decode(&message, &memory).unwrap().options.user_metadata.is_none());
+    }
+
+    #[test]
+    fn decode_arguments_charges_decoded_pages_without_inflated_row_multiplier() {
+        use arrow_array::Int64Array;
+        use arrow_schema::{DataType, Field};
+
+        let build = MemoryBudget::new(1 << 20);
+        let schema = Arc::new(Schema::new(vec![Field::new("$1", DataType::Int64, false)]));
+        let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from_iter_values(0..500))]).unwrap();
+        let encoded = rtdb_format::ipc::funded::encode(batch.schema_ref(), [&batch], &build).unwrap().into_bytes();
+
+        // 500 i64 rows are ~4 KiB; the removed pre-reservation demanded > 2 MiB (4 KiB per row).
+        let tight = MemoryBudget::new(256 << 10);
+        let decoded = super::decode_arguments(Buffer::from(encoded), &tight).unwrap();
+        assert_eq!(decoded.row_count(), 500);
+        drop(decoded);
+        assert_eq!(tight.used_bytes(), 0);
     }
 }
 

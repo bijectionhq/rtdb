@@ -816,7 +816,7 @@ mod tests {
 
         let expected = baseline.stage()?;
         let actual = transaction.writes.buffer.stage()?;
-        let encode = |batch: &RecordBatch| rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory);
+        let encode = |batch: &RecordBatch| rtdb_format::ipc::funded::encode(batch.schema_ref(), [batch], &memory);
         let expected = expected.tables()[&table].batch().unwrap().arrow();
         let actual = actual.tables()[&table].batch().unwrap().arrow();
         assert_eq!(encode(expected)?.as_slice(), encode(actual)?.as_slice());

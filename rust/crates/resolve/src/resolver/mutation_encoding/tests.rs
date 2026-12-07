@@ -132,7 +132,7 @@ fn scalar_mutation_put_reuses_canonical_buffers_and_preserves_encoded_events() {
     let put = mutation_put_batch(&output, system_time, &memory).unwrap().unwrap();
 
     assert_eq!(put.batch(), expected.arrow());
-    let encode = |batch: &RecordBatch| rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory).unwrap();
+    let encode = |batch: &RecordBatch| rtdb_format::ipc::funded::encode(batch.schema_ref(), [batch], &memory).unwrap();
     assert_eq!(encode(put.batch()).as_slice(), encode(copied.batch()).as_slice());
     let content = put.batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
     assert_eq!(content.column(0).as_primitive::<Int64Type>().values().as_ptr(), ids.values().as_ptr());
@@ -354,7 +354,7 @@ fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() 
         stage_put_with_iids(&mut tx.writes.buffer, &table, &page, &memory)?;
         let writes = tx.writes.buffer.stage()?;
         let batch = writes.tables()[&table].batch().expect("the page stages puts").arrow();
-        Ok(rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &encoding)?.as_slice().to_vec())
+        Ok(rtdb_format::ipc::funded::encode(batch.schema_ref(), [batch], &encoding)?.as_slice().to_vec())
     };
     let ample = staged(1 << 24)?;
     let mut refused = false;
@@ -424,7 +424,7 @@ fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual
     assert_eq!(old.column_types(), combined.column_types());
     let encode = |write: &rtdb_fold_persisted::live::TableWrite| {
         let batch = write.batch().unwrap().arrow();
-        rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory).unwrap()
+        rtdb_format::ipc::funded::encode(batch.schema_ref(), [batch], &memory).unwrap()
     };
     assert_eq!(encode(old).as_slice(), encode(combined).as_slice());
 }
@@ -558,7 +558,7 @@ fn tombstone_pages_keep_ordinals_and_replica_bytes_across_mixed_writes() -> Resu
     for (target, ordinals) in [(&table, &[0, 1, 2, 5, 6, 7][..]), (&other, &[3, 4, 8, 9][..])] {
         let actual = batches.tables()[target].batch().unwrap();
         let expected = rows.tables()[target].batch().unwrap();
-        let bytes = |page: &RecordBatch| rtdb_tx::ipc::encode(page.schema_ref(), [page], &memory);
+        let bytes = |page: &RecordBatch| rtdb_format::ipc::funded::encode(page.schema_ref(), [page], &memory);
         assert_eq!(bytes(actual.arrow())?.as_slice(), bytes(expected.arrow())?.as_slice());
         let positions = (0..actual.len()).map(|row| actual.header(row).unwrap().position.unwrap().ordinal).collect::<Vec<_>>();
         assert_eq!(positions.as_slice(), ordinals);

@@ -446,7 +446,7 @@ fn canonical_nullable_float_vectors_keep_their_buffers_and_ipc_bytes() {
         array.as_fixed_size_list().values().to_data().buffers()[0].as_ptr());
     let from_rows = SqlArguments::from_rows(rows, &memory).unwrap().source_columnar_batch(&memory).unwrap();
     let from_arrow = canonical.source_columnar_batch(&memory).unwrap();
-    let encode = |batch: &OwnedBatch| crate::ipc::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap();
+    let encode = |batch: &OwnedBatch| rtdb_format::ipc::funded::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap();
     assert_eq!(encode(&from_arrow).as_slice(), encode(&from_rows).as_slice());
 }
 
@@ -621,7 +621,7 @@ fn canonical_fixed_float_union_arguments_preserve_padding_under_null_vectors() {
         |row| read_value_as(&ty, &field, array.as_ref(), row)).unwrap();
     let rebuilt = copy_selected_cells(&[rebuilt.as_ref()], &[(0, 0), (0, 1)]).unwrap();
     let old = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![rebuilt]).unwrap();
-    let old = crate::ipc::encode(old.schema_ref(), [&old], &memory).unwrap();
+    let old = rtdb_format::ipc::funded::encode(old.schema_ref(), [&old], &memory).unwrap();
     assert_eq!(crate::source::encode_arguments(&canonical, &memory).unwrap().as_slice(), old.as_slice());
 }
 

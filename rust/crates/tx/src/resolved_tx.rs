@@ -126,7 +126,7 @@ impl ResolvedTx {
                     .map_err(|error| Anomaly::incorrect("rtdb.tx/declaration-schema", error.to_string()))?;
                 &declaration_page
             };
-            let bytes = crate::ipc::encode(page.schema_ref(), [page], memory)?;
+            let bytes = rtdb_format::ipc::funded::encode(page.schema_ref(), [page], memory)?;
             let name = format!("{}/{}", table.schema, table.table);
             bound = bound.checked_add(name.capacity()).and_then(|bound| bound.checked_add(512)).ok_or_else(overflow)?;
             let (bytes, reservation) = bytes.into_parts();

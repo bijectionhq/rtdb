@@ -19,6 +19,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 mod decoded_schema;
 mod event_projection;
+pub mod funded;
 mod java_layout;
 mod java_stream;
 mod nulls;

@@ -13,7 +13,6 @@ pub mod adapter;
 pub use decision_clock::{DecisionClock, FundedCutoff, OrderedClockEvidence, WitnessDecisionClock, funding_unsupported};
 
 pub mod values;
-pub mod ipc;
 pub mod source;
 pub mod external_source;
 pub mod ingest;

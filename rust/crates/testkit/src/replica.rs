@@ -239,7 +239,7 @@ fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::fault("rtdb.tx/inva
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_tx::ipc;
+    use rtdb_format::ipc::funded as ipc;
     use rtdb_format::data::{StoredEvent, owned_event_batch};
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;
