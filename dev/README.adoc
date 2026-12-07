@@ -1,280 +1,39 @@
-= Developing XTDB2
+= Developing RTDB
 
-The top-level project ties all the other projects together for convenience whilst working within this repo.
-All of the below commands should be run in the *root* of the XT2 repo.
+RTDB is a Rust workspace built and tested with Cargo.
 
 == Links
 
-* https://github.com/orgs/xtdb/projects/13/views/1[Kanban board^]
-* https://github.com/xtdb/xtdb/actions[Github Actions (CI)^]
-* link:CODING.adoc[Coding practices in XTDB2] — the conventions code is held to
-* link:../.claude/skills/xtdb-git/SKILL.md[Git practices in XTDB] (branch-level: linear history, rebase conflicts, merge patterns)
+* link:CODING.adoc[Coding practices in RTDB] — the conventions code is held to
+* link:../.claude/skills/rtdb-git/SKILL.md[Git practices in RTDB] — linear history, rebase conflict resolution, direct landing
+* link:../.claude/skills/rtdb-testing/SKILL.md[Testing RTDB] — Cargo tests, whole-system simulation, black-box acceptance
+* link:./doc/crate-graph-target.md[RTDB crate architecture] — crate layers and dependency rules
 * link:./doc[Developer documentation]
 
 == Prerequisites
 
-You will need JDKs 21 and 25 installed.
-We compile for 21, which is still our minimum, but test on 25 — what the Docker images ship.
+* Rust toolchain matching the workspace `Cargo.lock`
+* `protoc` (vendored via `protoc-bin-vendored` during Cargo builds)
+* `ripgrep` (`rg`) and Python 3 for static lints (`dev/lint-vocabulary.sh`)
 
-=== Optional: AI Coding Assistant Tools
+== Building and testing
 
-For AI-assisted development with REPL integration, install https://github.com/bhauman/clojure-mcp-light[clojure-mcp-light] tools via https://github.com/babashka/bbin[bbin]:
+Run targeted crate checks and tests with Cargo:
 
 ```bash
-# Install clj-nrepl-eval for REPL evaluation from command line
-bbin install https://github.com/bhauman/clojure-mcp-light.git --tag v0.2.1 \
-  --as clj-nrepl-eval --main-opts '["-m" "clojure-mcp-light.nrepl-eval"]'
-
-# Optional: Install paren-repair hook for Claude Code
-bbin install https://github.com/bhauman/clojure-mcp-light.git --tag v0.2.1
+cargo check --locked -p <crate>
+cargo test --locked -p <crate> <test_filter>
 ```
 
-See the `/clojure-eval` skill for usage details - it ships with `clojure-mcp-light` rather than living in this repo.
+Whole-system and deterministic simulation tests run via `cargo test` in the host crate.
+Black-box acceptance tests (SQL/XTQL SLT corpus, client drivers, bitemporal history, recovery, ingest) run through `rtdb-acceptance` against a built `rtdb` binary.
 
-== Getting started
+Run static vocabulary, crate-graph, and verification shell gates before pushing:
 
-XT2 uses https://gradle.org/[Gradle] - a JVM build tool that supports multi-module, polyglot projects.
-You do not need to install Gradle to develop XT2 - there is a Gradle https://docs.gradle.org/current/userguide/gradle_wrapper.html[wrapper] in the repo.
-
-* Java classes are (re-)compiled automatically when you (re-)start a REPL or run tests
-* Start a REPL with `./gradlew :clojureRepl` (potentially requiring `./gradlew clean :clojureRepl`)
-** `-PreplPort=7888` if you need the REPL on a specific port (e.g. for Clojure MCP)
-* Once you've connected to the REPL, in the `user` namespace, run:
-** `(dev)` to require and go to the `dev` namespace.
-** `(go)` to start up the dev node
-** `(halt)` to stop it
-** `(reset)` to stop it, reload changed namespaces, and restart it
-** if you're using Emacs/CIDER, `cider-ns-refresh` will do all this for you - `C-c M-n M-r`, `, s x` in Spacemacs, `, r r` in Doom.
-** Conjure users can use `ConjureRefresh`, see the https://github.com/Olical/conjure#mappings[docs] for bindings
-** see https://github.com/weavejester/integrant-repl[Integrant REPL] for more details.
-* You should now have a running XTDB node under `dev/node` - you can verify this by calling `(xt/status node)` (in the `dev` namespace).
-* Most of the time, you shouldn't need to bounce the REPL, but:
-** if you add a module, or change any of the dependencies of any of the modules, that'll require a REPL bounce.
-** if you change any of the Java classes, that'll require a REPL bounce
-** otherwise, `(dev/reset)` (or just `(reset)` if you're already in the `dev` ns) should be sufficient.
-** Please don't put any more side-effecting top-level code in dev namespaces - you'll break this reload ability and make me sad.
-** Run `git config core.hooksPath .githooks` to add xtdb hooks to your local repo.
-
-== Custom JRE (jlink)
-
-XTDB builds a custom minimal JRE via link:../build-logic/jlink/build.gradle.kts[jlink] to slim down Docker images and local task execution.
-All `Test`, `JavaExec`, and `clojureRepl` tasks automatically use this custom JRE.
-
-If you hit missing-module errors (e.g. `ClassNotFoundException` for something in the JDK):
-
-* *Escape hatch:* add `-PfullJdk` to your Gradle command — e.g. `./gradlew :clojureRepl -PfullJdk`
-* *Fix forward:* add the missing module to the `jlinkModules` list in `build-logic/jlink/build.gradle.kts` and rebuild.
-
-== Running on another JDK
-
-Gradle itself, and everything it compiles or runs, uses JDK 25 (`gradle/gradle-daemon-jvm.properties` pins the daemon).
-Compilation targets JDK 21's API (`--release 21`, and `-Xjdk-release=21` for Kotlin), the minimum the published jars support.
-
-`Test`, `JavaExec` and `clojureRepl` tasks run on JDK 25 by default; `-PtestJavaVersion=21` runs them on 21 instead — linking the custom JRE from it, or launching it directly under `-PfullJdk`.
-This is how to check that nothing has crept in that 21 can't run.
-Gradle detects JDKs in the usual install locations, and additionally from `JAVA_HOME_25_X64` (see `gradle.properties`), which is how CI's `setup-java` hands it over.
-
-== XTDB 'playground'
-
-XTDB nodes can be started in 'playground' mode - either through `./gradlew :run`, `clj -m xtdb.main playground` or the standalone Docker image, or by running the `playground-config` `ir/set-prep` in the `dev` namespace.
-
-In playground mode, we start an in-memory node with a pgwire server and a Flight SQL server.
-Then, whenever a connection or a Flight SQL call names a 'database' the node doesn't have, we attach it as a new in-memory database on that node - for Flight SQL, named by the `x-xtdb-database` header or the session's `catalog` option.
-
-This is particularly useful for non-JVM testing - see the `/lang` README for more details.
-
-== Attaching a debugger to the Clojure REPL
-
-1. Add `-PdebugJvm` to the Gradle command - e.g. `./gradlew :clojureRepl -PdebugJvm` - you should see `Listening for transport dt_socket at address: 5005`.
-.. Optionally, add `-PnoLocalsClearing` if Clojure's locals-clearing is getting in the way of you debugging (i.e. you're seeing a lot of null local variables in the debugger)
-2. Connect the debugger - in IntelliJ, 'Run' -> 'Attach to Process' (or `Ctrl-Alt-5`).
-
-== Testing
-
-* Test all with `./gradlew test`; `./gradlew integration-test` for longer tests
-* Property-based testing with `./gradlew property-test`
-** Run with custom iterations: `./gradlew property-test -Piterations=500` (defaults to 100)
-** Uses test.check generators to test with randomized data including composite types
-* Some tests have external dependencies which require `docker-compose`:
-** `docker-compose up` (`docker-compose up <kafka>` etc for individual containers),
-** `./gradlew kafka-test`
-** `docker-compose down`
-
-=== Running specific tests
-
-
-Most Clojure tests live in the root module (under `/src/test/clojure`) so that they're available by default in the root REPL under the :test task.
-
-NOTE: For Clojure namespaces, replace dashes with underscores.
-
-Run a test namespace::
-+
-  ./gradlew :test --tests 'xtdb.api_test*'
-
-Run tests matching a wildcard keyword::
-+
-  ./gradlew :test --tests '*expression*'
-
-Run a specific test::
-+
-  ./gradlew :test --tests '**can-manually-specify-system-time-47**
-
-Run a specific property test::
-+
-  ./gradlew :property-test --tests '**update-deduplication**' -Piterations=10
-
-Run a specific integration test::
-+
-  ./gradlew :integration-test --tests '**test-on-disk-joining**'
-
-=== Auth for testing cloud based resources
-
-.*S3* (ensure all of the below are done on a consistent region):
-* Need to ensure the `s3-stack` is setup via CloudFormation
-** See the README for more info here.
-* Need to log in to the AWS CLI - using `aws configure sso`
-* Need to assume the role on the CLI - `aws sts assume-role --role-arn <ARN of XTDBIamRole> --role-session-name <session-name> --profile <SSO profile>`
-* Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` & `AWS_SESSION_TOKEN` from the output
-  of the above, then set AWS_REGION=<region for the cloudformation>
-* Start the Gradle REPL and connect to it, to have all of the AWS creds available.
-
-.*Azure*
-* Ensure the Azure stack, `azure-resource-manager/azure-stack.json` stack is setup via the Azure deployment manager.
-** See the README for more info here.
-* Ensure a user/app registration is created with the create `xtdb-custom-role`.
-* Create an access token for said user/app registration.
-* Set `AZURE_CLIENT_ID` & `AZURE_CLIENT_SECRET` from the created access token.
-* Set `AZURE_TENANT_ID` based on the tenant id on which you created the user/app registration/
-* Set `AZURE_SUBSCRIPTION_ID` based on whichever subscription you created the stack on.
-* Start the Gradle REPL and connect to it, to have all of the Azure creds available.
-
-.*Google Cloud*
-* Ensure the Google Cloud deployment, `cloud-deployment-manager/xtdb-object-store-stack.jinja`, is setup on the XTDB google cloud account.
-** See the README for more info here.
-* Ensure a https://console.cloud.google.com/iam-admin/serviceaccounts[Service Account] has been created for tests.
-** Ensure the Service Account has the XTDB Custom Role created by the deployment above.
-* Create a private key for the service account, saving a copy of the JSON credential file locally.
-* Authenticate as the service account, using `gcloud auth activate-service-account <example-service-account@domain.com> --key-file <private-key.json>`
-* Start the Gradle REPL and connect to it, to have all of the google cloud creds available.
-
-== Profiling
-
-To attach YourKit:
-
-* Install YourKit (it's on the AUR, for Arch folks)
-* `./gradlew :clojureRepl -Pyourkit`
-* You might also want `-ParrowUnsafeMemoryAccess` which turns off bounds checking.
-+
-This assumes YourKit is installed under `/opt/yourkit` (as it does from the AUR) - feel free to adapt the property (or even use its value) if you have it installed elsewhere.
-
-To record a Java Flight Recorder profile instead, pass `-Pjfr`.
-The recording runs for the life of the JVM and is dumped to `~/Snapshots/xtdb-<timestamp>.jfr` when it exits.
-
-== Microbenchmarks
-
-JMH benchmarks against `core` live in `core/src/jmh/kotlin`.
-
-* `./gradlew :xtdb-core:jmh` runs all of them.
-* `-PjmhIncludes=<regex>` runs only the benchmarks whose name matches, e.g. `./gradlew :xtdb-core:jmh -PjmhIncludes=VectorReadBenchmark`.
-
-Results are written to `core/build/results/jmh/results.txt`.
-
-== Debugging Arrow memory leaks
-
-Invoke the `arrow-leaks` skill (`.claude/skills/arrow-leaks/`) — the debug allocator flag that `build.gradle.kts` pins,
-the failure-path cleanup gaps that cause most XTDB leaks, and why property-test shrinking misattributes them.
-
-== Monitoring local dev
-
-The `monitoring/` directory contains a Docker Compose stack for local observability:
-
-* *Prometheus* - metrics collection (scrapes `:8081/metrics`)
-* *Grafana* - visualization with preloaded dashboards (http://localhost:3300, login `admin/admin`)
-* *Tempo* - distributed tracing backend for OpenTelemetry traces
-
-Starting it from root:
-
-```
-docker-compose -f ./monitoring/docker-compose.yml up -d
+```bash
+dev/lint-vocabulary.sh
 ```
 
-The dev node includes a tracer (disabled by default). To enable tracing, set `:tracer {:enabled? true}` in your node config - traces will be sent to Tempo and viewable in Grafana's Explore view.
+== Releasing
 
-See link:../monitoring/README.adoc[] for full configuration details, including how to export dashboards and scrape multiple nodes.
-
-== Using Metabase locally
-
-https://www.metabase.com/[Metabase] is included in the root `docker-compose.yml` for local development.
-
-1. Start Metabase:
-+
-```
-docker-compose up metabase
-```
-
-2. Open http://localhost:3001 and complete the initial setup (create your admin username and password).
-
-3. Add XTDB as a database connection:
-** Database type: *PostgreSQL*
-** Display name: `XTDB` (or your preference)
-** Host: `172.17.0.1` (Docker bridge network, to reach your host machine)
-** Port: `5432` (or whichever port your dev node's pgwire server is on)
-** Database name: `xtdb`
-** Username: `xtdb`
-** Password: (leave blank)
-
-4. Click "Connect database" - you should now be able to query XTDB from Metabase.
-
-NOTE: Your settings and login are persisted in a Docker volume, so they'll be retained when you restart Metabase.
-To clear all Metabase data and start fresh, stop the container and run `docker volume rm xtdb2_metabase-data`.
-
-== Releasing XT2
-
-See link:RELEASING.adoc[].
-
-== Tooling
-
-A couple of `./gradlew` tools:
-
-Checking for dependency updates::
-+
-`./gradlew dependencyUpdates` reports available updates for all dependencies in the version catalog.
-Uses the https://github.com/ben-manes/gradle-versions-plugin[ben-manes versions plugin].
-
-Reading an Arrow file::
-+
-These tools output an Arrow file in EDN format
---
-* `./gradlew -q :readArrowFile -Pfile=<file>`
-* `./gradlew -q :readArrowStreamFile -Pfile=<file>` if it's in 'stream IPC' format.
-* Pipe to a file: `./gradlew -q :readArrowFile -Pfile=<file> > output.edn`
---
-
-Reading a hash trie file::
-+
---
-* `./gradlew -q :readHashTrieFile -Pfile=<file>`
-* Pipe to a file: `./gradlew -q :readHashTrieFile -Pfile=<file> > output.edn`
---
-
-Reading a table-block file::
-+
---
-* `./gradlew -q :readTableBlockFile -Pfile=<file>`
-* Pipe to a file: `./gradlew -q :readTableBlockFile -Pfile=<file> > output.edn`
---
-
-Reading crash logs::
-+
---
-Process crash logs into EDN format:
-
-1. Run: `./dev/read-crash-log-folder.sh <crash-log-dir>`
-2. EDN files will be output to `<crash-log-dir>/edn/`
-
-Example: `./dev/read-crash-log-folder.sh /path/to/my-crash-logs` outputs to `/path/to/my-crash-logs/edn/`
---
-
-== Coding practices
-
-The conventions code in this repo is held to — general principles, comments, errors, Clojure style, writing tests, and ship/show/ask — live in link:CODING.adoc[].
+See link:RELEASING.adoc[Releasing] for release builds and packaging.

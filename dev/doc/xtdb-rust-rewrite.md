@@ -59,7 +59,7 @@ Retain each buffer until its final reader releases it.
 During shutdown stop admitting new work, signal cancellation to database-owned tasks, await their termination, then release the underlying storage and buffers.
 Test cancellation while an asynchronous read holds a cache lease and while an embedded consumer retains an exported batch.
 Enforce byte budgets for scans, joins, live writes, compaction, and cache retention.
-Collect peak memory and queue depth under concurrent workloads. Partition state (upstream XTDB) · Replica admission (upstream XTDB) · [Session model](tx.allium) · [Object roles](../../.claude/skills/xtdb-object-boundaries/SKILL.md)
+Collect peak memory and queue depth under concurrent workloads. Partition state (upstream XTDB) · Replica admission (upstream XTDB) · [Session model](tx.allium) · [Object roles](../../.claude/skills/rtdb-object-boundaries/SKILL.md)
 
 ## 3. Read and write the existing formats
 
