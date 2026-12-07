@@ -2941,6 +2941,27 @@ class ShellTests(unittest.TestCase):
             "custody-destroy", law, remaining, (f"{finish}\n            {remaining}",),
         )
 
+    def test_missing_key_remask_reads_fresh_ancestor_erase_marks_and_fails_closed(self):
+        shell = "custody-destroy"
+        self.check_rejected_replacements(
+            shell, "an unexplained missing key is a fault",
+            "Err(unit_unreadable())",
+            ("Ok(Absence::Erased)",),
+        )
+        remask_law = "ancestor remasking reads each ancestor's fresh erase mark and loads only entries past its cached position"
+        for original, replacement in (
+            ("let mark = self.marks.fresh(db).await?;", "let mark = self.marks.leased(db).await?;"),
+            ("if mark.erase > *newest {\n                moved = true;", "if false {\n                moved = true;"),
+            ("if db == self.own { continue; }", "let _ = db;"),
+        ):
+            self.check_rejected_replacements(shell, remask_law, original, (replacement,))
+        page_law = "an unexplained missing page refreshes ancestor erase masks once before failing with unit-unreadable"
+        for original, replacement in (
+            ("Some(remasked) if remasked.explains(table, page) => Ok(()),", "Some(_) => Ok(()),"),
+            ("_ => Err(missing_page(table)),", "_ => Ok(()),"),
+        ):
+            self.check_rejected_replacements(shell, page_law, original, (replacement,))
+
     def test_erasure_cannot_enter_a_burst(self):
         shell = "custody-destroy"
         gate = "!self.request.uses_erasure() && !self.request.validates_only()"
@@ -3092,6 +3113,11 @@ class ShellTests(unittest.TestCase):
             shell, "restore leaves the source cursor in place and requires rebinding",
             "let source = source.rewind(head.basis.database_id(), at)?;",
             ("let source = source;",),
+        )
+        self.check_rejected_replacements(
+            shell, "restore adds its cap while preserving monotone subfolds",
+            "            erasure,\n            source,\n            limits,\n",
+            ("            erasure: Default::default(),\n            source,\n            limits,\n",),
         )
 
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
