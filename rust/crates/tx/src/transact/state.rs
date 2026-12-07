@@ -274,6 +274,15 @@ impl TransactState {
         Ok(())
     }
 
+    /// Folds the placement classes `tx`, home's global record, declares into the head's table catalog (SHARD-v1 V6,
+    /// §7), as a shard other than home applies it; the cut is unchanged. Answers whether it declared any.
+    pub fn fold_declared_placements(&mut self, tx: &super::ResolvedTransact) -> Result<bool> {
+        let placements = tx.declared_placements();
+        if placements.is_empty() { return Ok(false); }
+        self.head = self.head.with_declared_placements(&placements)?;
+        Ok(true)
+    }
+
     /// The last applied cut.
     pub fn cut(&self) -> Cut { head_cut(&self.head) }
 

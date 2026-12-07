@@ -182,7 +182,8 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
 }
 
 /// Folds the metadata effects of a transaction `record` that address no table (definitions, custody), stamped at the
-/// time the record took. Any other record folds nothing here.
+/// time the record took, and the placement classes it declares into the table catalog.
+/// Any other record folds nothing here.
 fn fold_table_free_meta(state: &mut TransactState, record: &Record) -> Result<()> {
     let Record::Tx { payload, .. } = record else { return Ok(()) };
     if let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? {
@@ -195,6 +196,7 @@ fn fold_table_free_meta(state: &mut TransactState, record: &Record) -> Result<()
                 state.fold_global(change.clone(), time, commit_ts)?;
             }
         }
+        state.fold_declared_placements(&tx)?;
     }
     Ok(())
 }

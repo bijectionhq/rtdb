@@ -904,6 +904,15 @@ impl ResolvedTransact {
         self
     }
 
+    /// The placement classes it declares (SHARD-v1 §7): what a shard other than home folds into its table catalog when
+    /// it applies this transaction as home's global record (V6), keying and routing the tables' rows by them from then on.
+    pub fn declared_placements(&self) -> BTreeMap<TableRef, rtdb_value::id::PlacementClass> {
+        self.effects.iter().filter_map(|effect| match effect {
+            Effect::Place { table, placement } => Some((table.clone(), placement.clone())),
+            _ => None,
+        }).collect()
+    }
+
     /// Whether applying it writes no receipt row, its anchor place lying outside the shard that applies it.
     pub fn receipt_elsewhere(&self) -> bool { self.receipt_elsewhere }
 

@@ -98,6 +98,14 @@ impl HeadState {
         Self { snapshot, ..self.clone() }
     }
 
+    /// This head with `placements`, the placement classes a global record of home's stream declared, in its table
+    /// catalog ([`Snapshot::with_declared_placements`]); its cut is unchanged (SHARD-v1 V6, §7).
+    pub fn with_declared_placements(
+        &self, placements: &std::collections::BTreeMap<rtdb_value::id::TableRef, rtdb_value::id::PlacementClass>,
+    ) -> rtdb_value::error::Result<Self> {
+        Ok(Self { snapshot: self.snapshot.with_declared_placements(placements)?, ..self.clone() })
+    }
+
     /// This head reading under `erased`, the erases of its lineage chain as of the caller's latest ledger read.
     pub fn with_lineage_erasures(&self, erased: Arc<rtdb_fold_core::erase_mask::LineageErasures>) -> Self {
         Self { snapshot: self.snapshot.clone().with_lineage_erasures(erased), ..self.clone() }

@@ -777,8 +777,8 @@ impl Committed {
     }
 
     /// Folds what home's global record at `version` changes for another shard (V6): a `Place` into its placement map,
-    /// a transaction's metadata effects that address no table (definitions, custody) at the time home's record took,
-    /// and a `Restored` into the shard's own restore ([`HeadState::restored_shard`]), as its live writer applies them.
+    /// a transaction's metadata effects that address no table (definitions, custody) at the time home's record took
+    /// and the placement classes it declares, and a `Restored` into the shard's own restore ([`HeadState::restored_shard`]), as its live writer applies them.
     /// Home's rows, and its catalog and retention records, are home's. An erase-ledger record or another masking record
     /// is an ordering point only, until the erasure of shards is built. Home's timed transaction folds at its `Settle`,
     /// as home ships it to a live shard, and not at all on a `Refuse`.
@@ -831,7 +831,7 @@ impl Committed {
     }
 
     /// Folds home's transaction `tx`'s metadata effects that address no table (definitions, custody) at the time it
-    /// took, as a shard applies a global record.
+    /// took, and the placement classes it declares, as a shard applies a global record.
     fn fold_global_effects(&mut self, tx: &crate::transact::ResolvedTransact) -> Result<()> {
         let time = tx.receipt().system_time;
         let commit_ts = tx.commit_ts();
@@ -842,6 +842,7 @@ impl Committed {
                 self.transactions.fold_global(change.clone(), time, commit_ts)?;
             }
         }
+        self.transactions.fold_declared_placements(tx)?;
         Ok(())
     }
 

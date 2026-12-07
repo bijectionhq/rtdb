@@ -901,6 +901,12 @@ impl ShardWriter {
                             self.pipeline.fold_global(change.clone(), time, commit_ts)?;
                         }
                     }
+                    // A table's placement class reaches every shard here (SHARD-v1 V6, §7), before any later version:
+                    // the shard keys and routes the table's rows by it from its next decision on.
+                    let placements = tx.declared_placements();
+                    if !placements.is_empty() {
+                        self.rebase(self.pipeline.durable().head().with_declared_placements(&placements)?)?;
+                    }
                 }
             }
             _ => {}

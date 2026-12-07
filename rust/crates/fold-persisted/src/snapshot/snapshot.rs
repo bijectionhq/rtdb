@@ -432,6 +432,22 @@ impl Snapshot {
         Ok(next)
     }
 
+    /// This snapshot with `placements`, the placement classes a global record of home's stream declared (SHARD-v1 V6,
+    /// §7), folded into its table catalog: each table is registered, as the write that declared it registered it on
+    /// home, and placed by its class. Its basis and its rows are unchanged: a shard other than home folds the record
+    /// at home's version without taking that version into its own stream.
+    pub fn with_declared_placements(&self, placements: &BTreeMap<TableRef, rtdb_value::id::PlacementClass>) -> Result<Self> {
+        let mut next = self.clone();
+        if placements.is_empty() { return Ok(next); }
+        next.mutate_visible(|visible| {
+            let mut catalog = visible.table_catalog.with_entries_for(placements.keys().cloned())?;
+            for (table, class) in placements { catalog = catalog.with_placement(table, class)?; }
+            visible.table_catalog = Arc::new(catalog);
+            Ok(())
+        })?;
+        Ok(next)
+    }
+
     pub fn with_staged(&self, staged: &[Arc<StagedWrite>]) -> Result<Self> {
         let mut next = self.clone();
         if staged.is_empty() { return Ok(next); }
