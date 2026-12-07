@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, PoolId, Refusal, Versioned};
-use rtdb_log::{DatabaseLog, KeeperWitness, WitnessSource as _, head_feed::{HeadFeed, notifier::FeedListener}, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
+use rtdb_log::{DatabaseLog, KeeperTime, head_feed::{HeadFeed, notifier::FeedListener}, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::directory::{Cell, Db, Pool};
 use crate::records::NameRecord;
 use crate::registers::Registers;
@@ -233,8 +233,8 @@ impl HeadAccess {
         let Some(retain_until) = kept.value.retain_until else {
             return Err(SealedChangesError::HoldExpired);
         };
-        let now = KeeperWitness::new(&log).bounded_time().await?;
-        if now.lower >= retain_until {
+        let now = KeeperTime::new(&log).bounded().await?;
+        if now.lower() >= retain_until {
             return Err(SealedChangesError::HoldExpired);
         }
         if reader.storage.disposed(database).await? {

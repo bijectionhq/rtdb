@@ -3438,7 +3438,7 @@ class ShellTests(unittest.TestCase):
     def test_sealed_changes_enforce_hold_floor_masking_and_exact_seals(self):
         for law, original, replacement in (
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
-             "if now.lower >= retain_until {", "if now.upper >= retain_until {"),
+             "if now.lower() >= retain_until {", "if now.upper() >= retain_until {"),
             ("opening a sealed changes reader confirms the hold before opening the closing root",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();"),

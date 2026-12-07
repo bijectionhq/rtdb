@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use rtdb_log::{KeeperWitness, WitnessSource};
+use rtdb_log::KeeperTime;
 use rtdb_store::directory::{Db, registers::{fork_staging::{ForkStagingPhase, staging_pending}, named::ForkDisposition}};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -56,8 +56,8 @@ impl CellLifecycle {
 
         if observed.value.deadline().is_some() {
             let log = self.db_log(child);
-            let time = KeeperWitness::new(&log).time_witness(fresh_nonce()).await?;
-            stages.close_expired(attempt, time.lower.0.div_euclid(1_000)).await?;
+            let time = KeeperTime::new(&log).witness(fresh_nonce()).await?;
+            stages.close_expired(attempt, time.lower().0.div_euclid(1_000)).await?;
         }
         if !matches!(observed.value, ForkStagingPhase::Finished) {
             self.storage.forks.drain_staging(child, attempt).await?;

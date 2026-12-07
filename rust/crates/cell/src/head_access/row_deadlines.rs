@@ -189,7 +189,7 @@ impl HeadAccess {
             if complete { break; }
         }
         if suspended && read.roots.slots.is_some() {
-            let now_micros = KeeperWitness::new(&read.log).bounded_time().await?.lower.0;
+            let now_micros = KeeperTime::new(&read.log).bounded().await?.lower().0;
             let mut deferred = Vec::new();
             index.visit_armed(read.roots, |timer| {
                 if timer.at_micros <= now_micros {

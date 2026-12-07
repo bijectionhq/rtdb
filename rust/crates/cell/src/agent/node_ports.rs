@@ -189,7 +189,7 @@ impl ForkStorage for NodeStorage {
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
-            let birth_time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(&self.log.database(parent.0))).await?.upper;
+            let birth_time = rtdb_log::KeeperTime::new(&self.log.database(parent.0)).witness(crate::timers::fresh_nonce()).await?.upper();
             let origin = database.cold_fork_point(child.0, fork_from(at)).await?.with_birth_time(birth_time);
             let window = window.of(origin.point.window);
             let cold = match &selection {
@@ -300,7 +300,7 @@ impl LossStorage for NodeStorage {
 
     fn loss_successor_root(&self, lost: Db, durable: DurablePoint, successor: Db) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let birth_time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(&self.log.database(lost.0))).await?.upper;
+            let birth_time = rtdb_log::KeeperTime::new(&self.log.database(lost.0)).witness(crate::timers::fresh_nonce()).await?.upper();
             let (cold, basis) = match &durable {
                 DurablePoint::Checkpoint(checkpoint) => {
                     self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(checkpoint, successor.0, birth_time).await?

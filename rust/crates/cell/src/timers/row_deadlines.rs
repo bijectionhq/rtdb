@@ -1,7 +1,7 @@
 use logkeeper_contract::{DbRef, EndCause, Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-use rtdb_log::{DatabaseLog, PoolLog, WitnessSource, deadline::{RowDeadlineHead, RowDeadlineRoots}, head_feed::RowDueNotice, signed_time::KeeperWitness};
+use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}, head_feed::RowDueNotice};
 use rtdb_store::directory::{Cell, Db, Pool, obligations::RowDeadlineTimer};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
@@ -94,7 +94,7 @@ pub(super) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
             }
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        let now = KeeperWitness::new(&log).bounded_time().await?.lower.0;
+        let now = KeeperTime::new(&log).bounded().await?.lower().0;
         if now < due.at_micros {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/row-deadline-early",
                 "The witnessed lower bound has not reached the row deadline"));

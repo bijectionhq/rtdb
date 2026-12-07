@@ -98,7 +98,7 @@
         "rust/crates/cell/src/lifecycle/terminal/order.rs"
       ],
       "require": {
-        "settlement measures the hold on the keepers and publishes its expiry with the decision": "let\\s+upper\\s+=\\s+KeeperWitness::new\\(log\\)\\.bounded_time\\(\\)\\.await\\?\\.upper;[\\s\\S]*?Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s+\\};\\s+settle\\(registers,\\s+cell,\\s+Db\\(log\\.database\\(\\)\\),\\s+deciding,\\s+deciding\\.value\\.record\\.sealed\\(\\),\\s+retain_until\\)\\.await"
+        "settlement measures the hold on the keepers and publishes its expiry with the decision": "let\\s+upper\\s+=\\s+KeeperTime::new\\(log\\)\\.bounded\\(\\)\\.await\\?\\.upper\\(\\);[\\s\\S]*?Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s+\\};\\s+settle\\(registers,\\s+cell,\\s+Db\\(log\\.database\\(\\)\\),\\s+deciding,\\s+deciding\\.value\\.record\\.sealed\\(\\),\\s+retain_until\\)\\.await"
       }
     },
     {
@@ -114,7 +114,7 @@
         "rust/crates/cell/src/lifecycle/terminal/order.rs"
       ],
       "require": {
-        "hold settlement uses the registered duration and the keepers' sealing time": "(?s)async fn settle_sealed\\([\\s\\S]*?let TerminalRecord::Deciding\\(ordered\\) = &deciding\\.value\\.record else \\{ return Err\\(undecided\\(\\)\\); \\};\\s*if ordered != decision \\{ return Err\\(undecided\\(\\)\\); \\}\\s*let decision = ordered;\\s*let at = Lsn\\(decision\\.expected\\.position\\);.*?let retain_until = if decision\\.retain_for == 0 \\{\\s*None\\s*\\} else \\{(?:\\s*//[^\\n]*\\n)*\\s*let upper = KeeperWitness::new\\(log\\)\\.bounded_time\\(\\)\\.await\\?\\.upper;\\s*let duration = i64::try_from\\(std::time::Duration::from_secs\\(decision\\.retain_for\\)\\.as_micros\\(\\)\\)\\s*\\.map_err\\(\\|_\\| retention_overflow\\(\\)\\)\\?;\\s*Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s*\\};\\s*settle\\(registers, cell, Db\\(log\\.database\\(\\)\\), deciding, deciding\\.value\\.record\\.sealed\\(\\), retain_until\\)\\.await",
+        "hold settlement uses the registered duration and the keepers' sealing time": "(?s)async fn settle_sealed\\([\\s\\S]*?let TerminalRecord::Deciding\\(ordered\\) = &deciding\\.value\\.record else \\{ return Err\\(undecided\\(\\)\\); \\};\\s*if ordered != decision \\{ return Err\\(undecided\\(\\)\\); \\}\\s*let decision = ordered;\\s*let at = Lsn\\(decision\\.expected\\.position\\);.*?let retain_until = if decision\\.retain_for == 0 \\{\\s*None\\s*\\} else \\{(?:\\s*//[^\\n]*\\n)*\\s*let upper = KeeperTime::new\\(log\\)\\.bounded\\(\\)\\.await\\?\\.upper\\(\\);\\s*let duration = i64::try_from\\(std::time::Duration::from_secs\\(decision\\.retain_for\\)\\.as_micros\\(\\)\\)\\s*\\.map_err\\(\\|_\\| retention_overflow\\(\\)\\)\\?;\\s*Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s*\\};\\s*settle\\(registers, cell, Db\\(log\\.database\\(\\)\\), deciding, deciding\\.value\\.record\\.sealed\\(\\), retain_until\\)\\.await",
         "replay reads the recorded decision": "if mode == TerminalMode::ReplayOnly \\{\\s*let Some\\(current\\) = current else \\{ return Ok\\(TerminalReply::NoRecord\\) \\};\\s*return Ok\\(match current\\.value\\.record\\.replay\\(\\) \\{\\s*Some\\(stands\\) => standing\\(stands\\.clone\\(\\), &decision\\),\\s*None => TerminalReply::NoDecision,\\s*\\}\\);\\s*\\}"
       }
     },

@@ -63,7 +63,7 @@ impl HeadAccess {
         let initially_quarantined = quarantined().await?;
         let data = census_at(&log, &observed, inventory, !initially_quarantined).await;
         let quarantined = initially_quarantined || quarantined().await?;
-        let read_time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(&log)).await?.upper;
+        let read_time = rtdb_log::KeeperTime::new(&log).witness(crate::timers::fresh_nonce()).await?.upper();
         let (register, aggregate, as_of) = match (data, quarantined) {
             (Ok((register, Some((aggregate, moment_time)))), false) => {
                 let target = read_time.max(moment_time);

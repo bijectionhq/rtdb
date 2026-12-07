@@ -6,7 +6,7 @@
       ],
       "require": {
         "the staging timer is durable before admission and the write precedes its completion": "self\\.arm\\(&due,\\s*Some\\(&token\\)\\)\\.await\\?;\\s*let\\s+writing\\s*=\\s*stages\\.start\\(preparing\\)\\.await\\?;[\\s\\S]*?let\\s+staged\\s*=\\s*writing\\.run\\(write\\)\\.await\\?;\\s*writing\\.finish\\(\\)\\.await\\?;",
-        "due recovery closes admission on a signed lower bound before draining": "let\\s+time\\s*=\\s*KeeperWitness::new\\(&log\\)\\.time_witness\\(fresh_nonce\\(\\)\\)\\.await\\?;\\s*stages\\.close_expired\\(attempt,\\s*time\\.lower\\.0\\.div_euclid\\(1_000\\)\\)\\.await\\?;[\\s\\S]*?self\\.storage\\.forks\\.drain_staging\\(child,\\s*attempt\\)\\.await\\?;"
+        "due recovery closes admission on a signed lower bound before draining": "let\\s+time\\s*=\\s*KeeperTime::new\\(&log\\)\\.witness\\(fresh_nonce\\(\\)\\)\\.await\\?;\\s*stages\\.close_expired\\(attempt,\\s*time\\.lower\\(\\)\\.0\\.div_euclid\\(1_000\\)\\)\\.await\\?;[\\s\\S]*?self\\.storage\\.forks\\.drain_staging\\(child,\\s*attempt\\)\\.await\\?;"
       }
     },
     {

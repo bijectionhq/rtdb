@@ -55,7 +55,7 @@
         "rust/crates/cell/src/lifecycle/terminal/order.rs"
       ],
       "require": {
-        "settlement measures the hold on the keepers and publishes its expiry with the decision": "let\\s+upper\\s+=\\s+KeeperWitness::new\\(log\\)\\.bounded_time\\(\\)\\.await\\?\\.upper;[\\s\\S]*?Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s+\\};\\s+settle\\(registers,\\s+cell,\\s+Db\\(log\\.database\\(\\)\\),\\s+deciding,\\s+deciding\\.value\\.record\\.sealed\\(\\),\\s+retain_until\\)\\.await"
+        "settlement measures the hold on the keepers and publishes its expiry with the decision": "let\\s+upper\\s+=\\s+KeeperTime::new\\(log\\)\\.bounded\\(\\)\\.await\\?\\.upper\\(\\);[\\s\\S]*?Some\\(Timestamp\\(upper\\.0\\.checked_add\\(duration\\)\\.ok_or_else\\(retention_overflow\\)\\?\\)\\)\\s+\\};\\s+settle\\(registers,\\s+cell,\\s+Db\\(log\\.database\\(\\)\\),\\s+deciding,\\s+deciding\\.value\\.record\\.sealed\\(\\),\\s+retain_until\\)\\.await"
       }
     },
     {

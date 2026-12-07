@@ -6,7 +6,7 @@ use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, DbRef, EndCause, 
 use rtdb_store::directory::{Cell, Db, Pool, Tagged, registers::{parked_seal::ParkedSeal, terminal::{Begin, ScopedTerminalRecord, TerminalCause, TerminalDecision, TerminalEvidence, TerminalRecord, TerminalRefusal}}};
 use crate::registers::Registers;
 use rtdb_log::{
-    DatabaseLog, KeeperWitness, WitnessSource as _,
+    DatabaseLog, KeeperTime,
     terminal::{self, Answer},
 };
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result, TERMINAL_UNSEALED}, timestamp::Timestamp};
@@ -155,7 +155,7 @@ async fn settle_sealed(
         None
     } else {
         // The end CAS precedes this witness, so a crash before settlement can only extend the hold.
-        let upper = KeeperWitness::new(log).bounded_time().await?.upper;
+        let upper = KeeperTime::new(log).bounded().await?.upper();
         let duration = i64::try_from(std::time::Duration::from_secs(decision.retain_for).as_micros())
             .map_err(|_| retention_overflow())?;
         Some(Timestamp(upper.0.checked_add(duration).ok_or_else(retention_overflow)?))
