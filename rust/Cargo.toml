@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-exclude = ["vendor/apache-avro", "vendor/arrow-data", "vendor/arrow-ipc", "vendor/fancy-regex", "vendor/validation-json", "vendor/validation-referencing", "vendor/validation-jsonschema", "vendor/rdkafka", "vendor/rdkafka-sys", "vendor/rustls", "vendor/openssl-src"]
+exclude = ["vendor/apache-avro", "vendor/arrow-data", "vendor/arrow-ipc", "vendor/validation-json", "vendor/validation-referencing", "vendor/validation-jsonschema", "vendor/rdkafka", "vendor/rdkafka-sys", "vendor/rustls", "vendor/openssl-src"]
 
 [patch.crates-io]
 arrow-data = { path = "vendor/arrow-data" }
@@ -78,6 +78,7 @@ rtdb-pg-codec = { path = "crates/pg-codec" }
 rtdb-record-decode = { path = "crates/record-decode" }
 rtdb-pgwire = { path = "crates/pgwire" }
 rtdb-xtdb-wire = { path = "crates/xtdb-wire" }
+rtdb-xtdb-import = { path = "crates/xtdb-import" }
 rtdb-host = { path = "crates/multi" }
 rtdb-cloud-identity = { path = "crates/cloud-identity" }
 rtdb-metrics = { path = "crates/metrics" }

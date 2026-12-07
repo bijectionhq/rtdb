@@ -240,7 +240,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 10. Roots
 
-**Crates.** `rtdb-cloud-identity`, `rtdb-conformance`, `rtdb-e2e`, `rtdb-ffi`, `rtdb-filesystem-observer`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-multi`, `rtdb-node`, `rtdb-simulation`, `rtdb-source-import`, `rtdb-testkit`.
+**Crates.** `rtdb-cloud-identity`, `rtdb-conformance`, `rtdb-e2e`, `rtdb-ffi`, `rtdb-filesystem-observer`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-multi`, `rtdb-node`, `rtdb-simulation`, `rtdb-source-import`, `rtdb-testkit`, `rtdb-xtdb-import`.
 
 **Owns.** Roots wire parts together and own no library logic.
 
@@ -258,6 +258,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-simulation` assembles deterministic clocks, schedules and fault inputs for protocol scenarios.
 - `rtdb-source-import` is the offline compatibility tool translating legacy Java properties, JAAS, keystores, Connect converters/SMTs, and `SimpleDateFormat` patterns into typed RTDB source bindings and credentials.
 - `rtdb-testkit` assembles shared fixtures for storage, logs and placed databases.
+- `rtdb-xtdb-import` is the client-to-client migration tool reading XTDB history over pgwire, replaying grouped batches into RTDB at explicit system times, and verifying full target history against replayed source rows.
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.
 A library may name test support through dev-dependencies only.

@@ -1,0 +1,50 @@
+{
+  "table": "public.users",
+  "columns": [
+    { "name": "_id", "type_oid": 20, "format": "Text" },
+    { "name": "name", "type_oid": 25, "format": "Text" },
+    { "name": "meta", "type_oid": 16384, "format": "Text" },
+    { "name": "_system_from", "type_oid": 1184, "format": "Text" },
+    { "name": "_system_to", "type_oid": 1184, "format": "Text" },
+    { "name": "_valid_from", "type_oid": 1184, "format": "Text" },
+    { "name": "_valid_to", "type_oid": 1184, "format": "Text" }
+  ],
+  "rows": [
+    [
+      "1",
+      "Alice",
+      "[\"^ \",\"role\",\"~:admin\"]",
+      "2024-01-01T00:00:00Z",
+      "2024-01-02T00:00:00Z",
+      "2024-01-01T00:00:00Z",
+      null
+    ],
+    [
+      "2",
+      "Bob",
+      "[\"^ \",\"role\",\"~:member\"]",
+      "2024-01-01T00:00:00Z",
+      null,
+      "2024-01-01T00:00:00Z",
+      "2024-06-01T00:00:00Z"
+    ],
+    [
+      "1",
+      "Alice Updated",
+      "[\"^ \",\"role\",\"~:owner\"]",
+      "2024-01-02T00:00:00Z",
+      null,
+      "2024-01-02T00:00:00Z",
+      null
+    ],
+    [
+      "3",
+      "ZeroWidthValidSegment",
+      "[\"^ \",\"role\",\"~:ghost\"]",
+      "2024-01-02T00:00:00Z",
+      null,
+      "2024-01-02T00:00:00Z",
+      "2024-01-02T00:00:00Z"
+    ]
+  ]
+}

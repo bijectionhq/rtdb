@@ -5468,9 +5468,12 @@ dependencies = [
  "arrow-ipc",
  "arrow-schema",
  "async-trait",
+ "base64 0.22.1",
  "bytes",
  "futures",
  "memmap2",
+ "prost",
+ "prost-types",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-cell",
@@ -5489,7 +5492,9 @@ dependencies = [
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-value",
+ "rtdb-wire",
  "rtdb-xtdb-wire",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -6398,6 +6403,20 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-xtdb-import"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rtdb-value",
+ "rtdb-xtdb-wire",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]

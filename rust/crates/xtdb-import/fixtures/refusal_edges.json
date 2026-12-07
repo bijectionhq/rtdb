@@ -1,0 +1,131 @@
+{
+  "cases": [
+    {
+      "name": "transit_clojure_form",
+      "table": "public.events",
+      "expected_refusal": "clojure_form",
+      "columns": [
+        { "name": "_id", "type_oid": 20, "format": "Text" },
+        { "name": "payload", "type_oid": 16384, "format": "Text" },
+        { "name": "_system_from", "type_oid": 1184, "format": "Text" },
+        { "name": "_valid_from", "type_oid": 1184, "format": "Text" }
+      ],
+      "rows": [
+        [
+          "10",
+          "[\"~#xtdb/clj-form\",[\"~$+\",1,2]]",
+          "2024-02-01T00:00:00Z",
+          "2024-02-01T00:00:00Z"
+        ]
+      ]
+    },
+    {
+      "name": "transit_throwable",
+      "table": "public.events",
+      "expected_refusal": "throwable",
+      "columns": [
+        { "name": "_id", "type_oid": 20, "format": "Text" },
+        { "name": "payload", "type_oid": 16384, "format": "Text" },
+        { "name": "_system_from", "type_oid": 1184, "format": "Text" },
+        { "name": "_valid_from", "type_oid": 1184, "format": "Text" }
+      ],
+      "rows": [
+        [
+          "11",
+          "[\"~#xt/error\",[\"~:incorrect\",\"~:code\",\"msg\",null]]",
+          "2024-02-01T00:00:00Z",
+          "2024-02-01T00:00:00Z"
+        ]
+      ]
+    },
+    {
+      "name": "transit_path",
+      "table": "public.events",
+      "expected_refusal": "path",
+      "columns": [
+        { "name": "_id", "type_oid": 20, "format": "Text" },
+        { "name": "payload", "type_oid": 16384, "format": "Text" },
+        { "name": "_system_from", "type_oid": 1184, "format": "Text" },
+        { "name": "_valid_from", "type_oid": 1184, "format": "Text" }
+      ],
+      "rows": [
+        [
+          "12",
+          "[\"~#xt/path\",\"/var/lib/xtdb/secret\"]",
+          "2024-02-01T00:00:00Z",
+          "2024-02-01T00:00:00Z"
+        ]
+      ]
+    },
+    {
+      "name": "transit_key_fn",
+      "table": "public.events",
+      "expected_refusal": "key_fn",
+      "columns": [
+        { "name": "_id", "type_oid": 20, "format": "Text" },
+        { "name": "payload", "type_oid": 16384, "format": "Text" },
+        { "name": "_system_from", "type_oid": 1184, "format": "Text" },
+        { "name": "_valid_from", "type_oid": 1184, "format": "Text" }
+      ],
+      "rows": [
+        [
+          "13",
+          "[\"~#xtdb/key-fn\",\"~:camel-case\"]",
+          "2024-02-01T00:00:00Z",
+          "2024-02-01T00:00:00Z"
+        ]
+      ]
+    },
+    {
+      "name": "transit_unknown_tag",
+      "table": "public.events",
+      "expected_refusal": "unknown_tag",
+      "columns": [
+        { "name": "_id", "type_oid": 20, "format": "Text" },
+        { "name": "payload", "type_oid": 16384, "format": "Text" },
+        { "name": "_system_from", "type_oid": 1184, "format": "Text" },
+        { "name": "_valid_from", "type_oid": 1184, "format": "Text" }
+      ],
+      "rows": [
+        [
+          "14",
+          "[\"~#custom/jvm-only\",42]",
+          "2024-02-01T00:00:00Z",
+          "2024-02-01T00:00:00Z"
+        ]
+      ]
+    },
+    {
+      "name": "null_entity_id",
+      "table": "public.events",
+      "expected_refusal": "null_entity_id",
+      "columns": [
+        { "name": "_id", "type_oid": 20, "format": "Text" },
+        { "name": "_system_from", "type_oid": 1184, "format": "Text" },
+        { "name": "_valid_from", "type_oid": 1184, "format": "Text" }
+      ],
+      "rows": [
+        [
+          null,
+          "2024-02-01T00:00:00Z",
+          "2024-02-01T00:00:00Z"
+        ]
+      ]
+    },
+    {
+      "name": "missing_system_from",
+      "table": "public.events",
+      "expected_refusal": "missing_system_from",
+      "columns": [
+        { "name": "_id", "type_oid": 20, "format": "Text" },
+        { "name": "_valid_from", "type_oid": 1184, "format": "Text" }
+      ],
+      "rows": [
+        [
+          "15",
+          "2024-02-01T00:00:00Z"
+        ]
+      ]
+    }
+  ]
+}
