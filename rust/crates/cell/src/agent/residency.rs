@@ -648,6 +648,7 @@ impl Residency {
             ResidencyOverload::AwakeState.into_anomaly_with("The node has no free database open slot")
         })?;
         let database = self.databases.writer_database(db_id).await?;
+        let keeper_time = rtdb_log::KeeperTime::new(&won.log);
         database.read_fresh(self.fresh.of(db)).await?;
         database.admit_writes(admission).await?;
         database.open_writer(won).await?;
@@ -680,7 +681,7 @@ impl Residency {
             let serving = Arc::clone(&serving);
             tokio::spawn(async move { residency.cover_rolled(db, serving).await });
         }
-        Ok(NodeWriter::ports(self.me.clone(), db_id, serving, self.databases.storage().clone(), self.sources.clone()))
+        Ok(NodeWriter::ports(self.me.clone(), db_id, serving, self.databases.storage().clone(), self.sources.clone(), keeper_time))
     }
 
     async fn run_jobs(&self, db_id: DatabaseId, serving: &DatabaseHandle, demand: Arc<Notify>) {

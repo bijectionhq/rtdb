@@ -110,6 +110,8 @@ impl FreshProbe {
 
     pub fn db(&self) -> Uuid { self.0.log.database() }
 
+    pub fn log(&self) -> &DatabaseLog { &self.0.log }
+
     /// A handle that does not keep the probe's rounds alive, for a node's registry of probes.
     pub fn downgrade(&self) -> WeakFreshProbe { WeakFreshProbe(Arc::downgrade(&self.0)) }
 

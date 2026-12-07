@@ -323,7 +323,7 @@ impl<'a> ErasePlan<'a> {
     /// the scope through its birth root alone, so it owes an empty resolution. Refuses
     /// [`DISPOSAL_AWAITS_RESOLUTION`] while one cannot be resolved, raising [`ErasureIncident::DisposalUnresolved`] once that erase's deadline is within
     /// [`DEADLINE_MARGIN`](super::DEADLINE_MARGIN).
-    pub(crate) async fn resolve_before_disposal(&self, ended: Ended) -> Result<()> {
+    pub(crate) async fn resolve_before_disposal(&self, ended: Ended, time: &rtdb_log::KeeperTime) -> Result<()> {
         let database = ended.db();
         let store = self.storage.store().as_ref();
         let domain = self.storage.domain_name();
@@ -339,7 +339,7 @@ impl<'a> ErasePlan<'a> {
                     continue;
                 }
                 if let Err(error) = self.resolve_ended(issuer, position, &entry, request, ended).await {
-                    if within_margin(self.storage, entry.erase_by).await {
+                    if within_margin(time, entry.erase_by).await {
                         ErasureIncident::DisposalUnresolved { database, issuer, position, erase_by: entry.erase_by }.raise();
                     }
                     return Err(Anomaly::new(AnomalyCategory::Busy, DISPOSAL_AWAITS_RESOLUTION, format!(

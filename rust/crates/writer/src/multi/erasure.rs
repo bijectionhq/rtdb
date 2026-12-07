@@ -58,7 +58,8 @@ impl ErasureWork<'_> {
             let ran = async {
                 let newest = rtdb_fold_persisted::ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await?.last().copied();
                 if rtdb_reclaim::erase::inherit::needs_masking(newest, mark.newest(*issuer.as_bytes())) {
-                    self.database.options.domain_storage.run_erasures(issuer).await?;
+                    let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
+                    self.database.options.domain_storage.run_erasures(&time, issuer).await?;
                 }
                 Ok::<_, Anomaly>(())
             }.await;
@@ -109,9 +110,9 @@ impl ErasureWork<'_> {
 
 impl ErasureView<'_> {
     /// How work in flight on this database is held to the erases acknowledged since it opened: the cell's `T_INFLIGHT`,
-    /// which an erase records when its entry is written, and the keeper witnesses its deadlines are judged by.
-    pub fn erase_inflight(&self) -> (rtdb_fold_core::erasure::EraseInflight, Arc<dyn rtdb_log::WitnessSource>) {
-        (self.database.options.erase_inflight, Arc::clone(&self.database.seat.time_witnesses))
+    /// which an erase records when its entry is written, and the keeper time its deadlines are judged by.
+    pub fn erase_inflight(&self) -> (rtdb_fold_core::erasure::EraseInflight, Option<rtdb_log::KeeperTime>) {
+        (self.database.options.erase_inflight, self.database.keeper_time_source())
     }
 
     /// The `T_INFLIGHT` this database's erase at `position` recorded, which its receipt states; the cell's bound now

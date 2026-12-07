@@ -409,7 +409,7 @@ class ShellTests(unittest.TestCase):
     def test_disposal_pages_when_the_drop_register_is_unreadable(self):
         self.check_rejected_replacements(
             "drop-deadline", "a failed drop-register read pages with an unknown deadline",
-            "storage.page_unfinished_drop(db, None).await;", ("",),
+            "storage.page_unfinished_drop(&time, db, None).await;", ("",),
         )
         unreadable = "None => true,"
         self.check_rejected_replacements(
@@ -476,7 +476,7 @@ class ShellTests(unittest.TestCase):
             shell, "the unborn end requires the receipt of the expected retirement request",
             "if *receipt != request.receipt() { return Err(not_ended(db)); }", ("",),
         )
-        resolution = "ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await"
+        resolution = "ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await"
         self.check_rejected_replacements(
             shell, "every end kind resolves predicates",
             resolution,
@@ -1444,8 +1444,8 @@ class ShellTests(unittest.TestCase):
             ("Err(error) if error.code != ERASURE_INCIDENT => error,", ("Err(error) => error,",)),
             ("let owed = owed.unwrap_or_else(|| still_owed(&[], &positions));",
              ("let owed = owed.unwrap_or_default();",)),
-            ("Some(erase_by) => within_margin(&self.storage, erase_by).await,\n                None => true,",
-             ("Some(_) => true,\n                None => true,", "Some(erase_by) => within_margin(&self.storage, erase_by).await,\n                None => false,")),
+            ("Some(erase_by) => within_margin(&self.time, erase_by).await,\n                None => true,",
+             ("Some(_) => true,\n                None => true,", "Some(erase_by) => within_margin(&self.time, erase_by).await,\n                None => false,")),
             ("incident.raise();\n            }\n        }\n        Err(error)", ("incident.raise();\n            }\n        }\n        Ok(BTreeMap::new())",)),
         ):
             self.check_rejected_replacements(
@@ -1479,11 +1479,11 @@ class ShellTests(unittest.TestCase):
 
     def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
         scoped = (
-            "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
+            "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into(), &self.time).await?;\n"
             "            self.release(rooted).await?;"
         )
         drop_release = (
-            "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
+            "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into(), &self.time).await?;\n"
             "        self.record_loss_release(db_id).await"
         )
         rooted = "let rooted = SuccessorRooted::read(store, lost).await?;"
@@ -1495,14 +1495,14 @@ class ShellTests(unittest.TestCase):
             "lost-roots", "the release refuses an unrooted successor before any release edit",
             scoped, (
                 "self.release(rooted).await?;",
-                "self.release(rooted).await?;\n            super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;",
+                "self.release(rooted).await?;\n            super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into(), &self.time).await?;",
             ),
         )
         self.check_rejected_replacements(
             "lost-roots", "a checked drop releases only the predecessor that names it",
             drop_release, (
                 "self.record_loss_release(db_id).await?;\n"
-                "        super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await",
+                "        super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into(), &self.time).await",
             ),
         )
 
@@ -2553,7 +2553,7 @@ class ShellTests(unittest.TestCase):
             ("held disposal defers before releasing or retiring roots",
              "return Ok(DisposalStep::Remaining { until });", ("let _ = until;", "")),
             ("only a witnessed lower bound reaching the deadline releases disposal",
-             "&& now.lower >= until", ("&& now.upper >= until",)),
+             "&& now.lower() >= until", ("&& now.upper() >= until",)),
             ("each floor CAS attempt refuses a raise against an ended head",
              "if matches!(head.value, Head::End { .. }) {", ("if false {",)),
             ("an erase timer runs the erase pass regardless of lifecycle",
@@ -2565,9 +2565,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("terminal-disposal", law, original, changes)
 
     def test_terminal_disposal_cannot_substitute_the_local_clock_for_keeper_time(self):
-        witnessed = ("if let Some(clock) = self.storage.collection_clock()\n"
-                     "            && let Ok(now) = clock.bounded_time().await\n"
-                     "            && now.lower >= until")
+        witnessed = ("if let Ok(now) = self.time.bounded().await\n"
+                     "            && now.lower() >= until")
         self.check_rejected_replacements(
             "terminal-disposal", "only a witnessed lower bound reaching the deadline releases disposal",
             witnessed, ("if (self.storage.options().clock)() >= until",),
@@ -2871,8 +2870,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "disposal resolves predicates before the tombstone",
-            "ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await",
-            ("ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await.ok();",),
+            "ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await",
+            ("ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await.ok();",),
         )
         self.check_rejected_replacements(
             shell, "missing predicate key reports an incident and faults before masking",
@@ -2891,10 +2890,10 @@ class ShellTests(unittest.TestCase):
 
     def test_disposal_paging_uses_the_keeper_interval_upper_bound(self):
         law = "the disposal incident uses the keeper interval upper bound or pages unwitnessed"
-        comparison = "witnesses.bounded_time().await.map_or(true, |now| now.upper >= paging_from)"
+        comparison = "time.bounded().await.map_or(true, |now| now.upper() >= paging_from)"
         self.check_rejected_replacements(
             "predicate-erasure", law, comparison,
-            (comparison.replace("now.upper", "now.lower"), comparison.replace("map_or(true", "map_or(false")),
+            (comparison.replace("now.upper()", "now.lower()"), comparison.replace("map_or(true", "map_or(false")),
         )
 
     def test_inflight_deadline_controls(self):
@@ -2905,7 +2904,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "delivery judges the recorded deadline on a fresh keeper lower bound",
-            "require_within(deadline, now.lower)", ("require_within(deadline, now.upper)",),
+            "require_within(deadline, now.lower())", ("require_within(deadline, now.upper())",),
         )
         self.check_rejected_replacements(
             shell, "delivery judges the recorded deadline on a fresh keeper lower bound",

@@ -397,7 +397,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, ColdRoot, put_birth_root}};
     use rtdb_format::census::{CensusGroup, CensusRegister};
     use rtdb_log::keeper::{LogTier, Placement};
-    use rtdb_testkit::{cell::FakeStorage, placed::FixedWitnesses};
+    use rtdb_testkit::cell::FakeStorage;
 
     use crate::{
         decide::Outcome,
@@ -432,7 +432,6 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let cell = TestCell::over(
         objects.clone(),
         Arc::new(|| Timestamp(100)),
-        Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
     );
     let registers = Registers::new(Arc::new(MemoryStore::default()));
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));

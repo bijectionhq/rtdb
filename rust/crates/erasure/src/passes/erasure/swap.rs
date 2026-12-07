@@ -13,7 +13,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::PageView;
 use rtdb_unit_store::keyrings::{L_KEY, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_budget::kernel::{KeyringId, UnitSeal}};
-use rtdb_log::WitnessSource as _;
+use rtdb_log::KeeperTime;
 use uuid::Uuid;
 
 use super::{
@@ -49,11 +49,12 @@ impl PublishedPatches {
 
 pub(super) struct EraseSwap<'a> {
     storage: &'a DomainStorage,
+    time: &'a KeeperTime,
 }
 
 impl<'a> EraseSwap<'a> {
-    pub(super) fn over(storage: &'a DomainStorage) -> Self {
-        Self { storage }
+    pub(super) fn over(storage: &'a DomainStorage, time: &'a KeeperTime) -> Self {
+        Self { storage, time }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -237,16 +238,13 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<()> {
         let unjudged = EraseProgressRecords::new(self.storage.store().as_ref(), domain).unjudged(issuer, position).await?;
         if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
-        let witnessed = match self.storage.collection_clock() {
-            Some(witnesses) => witnesses.bounded_time().await,
-            None => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed", "No keeper witness is wired")),
-        };
+        let witnessed = self.time.bounded().await;
         let progress = EraseProgressRecords::new(marking, domain);
         match witnessed {
             Ok(witnessed) => {
                 let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
                 // A reused witness is widened; judging lateness by its upper bound errs toward the incident.
-                outcome.late = (witnessed.upper > deadline).then_some(witnessed.upper);
+                outcome.late = (witnessed.upper() > deadline).then_some(witnessed.upper());
                 for landing in &unjudged {
                     progress.write(issuer, position, &EraseProgress::Judged { landing: landing.clone() }).await?;
                 }

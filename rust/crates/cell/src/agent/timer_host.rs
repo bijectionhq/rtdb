@@ -145,7 +145,7 @@ mod drop_record_tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use logkeeper_contract::{BoxFuture, CellId, Clock, HeadReads, Heads, Maintenance, NodeId, NoRoots, PoolId, ReadResult, Refusal, Scope, SegmentReads, Witnessed as KeeperWitnessed};
+    use logkeeper_contract::{BoxFuture, CellId, Clock, NodeId, NoRoots, PoolId, ReadResult, Refusal, Scope, Witnessed as KeeperWitnessed};
     use logkeeper_testkit::MemoryLog;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::directory::{Db, Pool, registers::{dropped::DropRecord}};
@@ -155,27 +155,8 @@ mod drop_record_tests {
     use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
     use crate::control::RETRY_FOR;
 
-    struct UnreachableClock(MemoryLog);
+    struct UnreachableClock;
 
-    impl Heads for UnreachableClock {
-        fn birth<'a>(&'a self, db: &'a logkeeper_contract::DbRef, birth: logkeeper_contract::Birth) -> BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Versioned<logkeeper_contract::Head>>> { self.0.birth(db, birth) }
-        fn seal<'a>(&'a self, db: &'a logkeeper_contract::DbRef, expected: logkeeper_contract::HeadVersion, next: logkeeper_contract::Next) -> BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Sealed>> { self.0.seal(db, expected, next) }
-        fn retire_unborn<'a>(&'a self, request: logkeeper_contract::RetireUnborn) -> BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::RetireUnbornOutcome>> { self.0.retire_unborn(request) }
-        fn writer_of<'a>(&'a self, db: &'a logkeeper_contract::DbRef, segment: &'a logkeeper_contract::SegmentRef) -> BoxFuture<'a, ReadResult<Box<dyn logkeeper_contract::Writer>>> { self.0.writer_of(db, segment) }
-    }
-    impl HeadReads for UnreachableClock {
-        fn head<'a>(&'a self, db: &'a logkeeper_contract::DbRef) -> BoxFuture<'a, ReadResult<logkeeper_contract::Versioned<logkeeper_contract::Head>>> { self.0.head(db) }
-        fn observe<'a>(&'a self, db: &'a logkeeper_contract::DbRef) -> BoxFuture<'a, ReadResult<logkeeper_contract::HeadObservation>> { self.0.observe(db) }
-        fn feed<'a>(&'a self, db: &'a logkeeper_contract::DbRef) -> BoxFuture<'a, ReadResult<Box<dyn logkeeper_contract::Feed>>> { self.0.feed(db) }
-    }
-    impl SegmentReads for UnreachableClock {
-        fn read<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, from: logkeeper_contract::Lsn, to: logkeeper_contract::Lsn) -> BoxFuture<'a, ReadResult<Vec<logkeeper_contract::Record>>> { self.0.read(segment, from, to) }
-        fn read_end<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> BoxFuture<'a, ReadResult<Option<logkeeper_contract::Lsn>>> { self.0.read_end(segment) }
-    }
-    impl Maintenance for UnreachableClock {
-        fn fence<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_contract::FenceOutcome>> { self.0.fence(segment) }
-        fn drop_segment<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> BoxFuture<'a, ReadResult<()>> { self.0.drop_segment(segment) }
-    }
     impl Clock for UnreachableClock {
         fn witness<'a>(&'a self, _scope: &'a Scope, _challenge: [u8; 32]) -> BoxFuture<'a, ReadResult<KeeperWitnessed>> {
             Box::pin(async { Err(Refusal::Unreachable) })
@@ -197,9 +178,12 @@ mod drop_record_tests {
         let world = MemoryLog::world(Duration::from_millis(100));
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("p").unwrap() };
         let verifier = world.lock().unwrap().identities();
-        let make_handle = || MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots));
-        let unavailable = KeeperTime::new(&DatabaseLog::open(Arc::new(UnreachableClock(make_handle())), verifier.clone(), CellLimits::TEST_DEFAULT, &scope, db.0));
-        let keeper_time = KeeperTime::new(&DatabaseLog::open(Arc::new(make_handle()), verifier, CellLimits::TEST_DEFAULT, &scope, db.0));
+        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
+        let log = DatabaseLog::open(handle, verifier, CellLimits::TEST_DEFAULT, &scope, db.0);
+        let keeper_time = KeeperTime::new(&log);
+        let mut unreachable_log = log;
+        unreachable_log.clock = Arc::new(UnreachableClock);
+        let unavailable = KeeperTime::new(&unreachable_log);
 
         let retain_through = record.unreadable_by_micros + i64::try_from(RETRY_FOR.as_micros()).unwrap();
         let next = retain_through / 1_000 + 1;
@@ -216,7 +200,7 @@ mod drop_record_tests {
         assert_eq!(collect_drop_record(&registers, &pool, db, next, &keeper_time).await.unwrap(), None);
         assert_eq!(drops.dropped(&pool, db).await.unwrap(), None);
         assert!(registers.timers().armed(&retire).await.unwrap());
-        assert_eq!(collect_drop_record(&registers, &pool, db, next, &Witness(None)).await.unwrap(), None);
+        assert_eq!(collect_drop_record(&registers, &pool, db, next, &unavailable).await.unwrap(), None);
     }
 
     #[tokio::test]

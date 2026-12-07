@@ -131,7 +131,7 @@ async fn an_ordered_pack_is_rebuilt_from_patched_tries_before_data_compaction() 
     placed.flush("xtdb").await;
     let db_id = placed.database_id("xtdb");
     let storage = placed.cell.storage();
-    let outcomes = rtdb_erasure::Collector::over(storage).run_erasures(db_id).await.unwrap();
+    let outcomes = rtdb_erasure::Collector::over(storage, placed.cell.keeper_time(db_id)).run_erasures(db_id).await.unwrap();
     assert!(!outcomes.is_empty());
     let serving = placed.serving("xtdb");
     let (root, catalog) = {

@@ -29,7 +29,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{ObjectName, UnitSeal}};
-use rtdb_log::WitnessSource as _;
+use rtdb_log::KeeperTime;
 use uuid::Uuid;
 
 use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
@@ -464,20 +464,17 @@ fn still_owed(settled: &[(u64, Timestamp)], rest: &[u64]) -> Vec<(u64, Option<Ti
 /// Whether `erase_by` is within [`DEADLINE_MARGIN`] by the upper bound of a keeper-witnessed bound on now, reused
 /// within Logkeeper's `witness_reuse`. Unwitnessed, it cannot tell it is clear of the margin, so it pages rather than
 /// wait silently.
-pub(super) async fn within_margin(storage: &crate::erasure_writer::domain::DomainStorage, erase_by: Timestamp) -> bool {
+pub(super) async fn within_margin(time: &KeeperTime, erase_by: Timestamp) -> bool {
     let margin = i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX);
     let paging_from = Timestamp(erase_by.0.saturating_sub(margin));
-    match storage.collection_clock() {
-        Some(witnesses) => witnesses.bounded_time().await.map_or(true, |now| now.upper >= paging_from),
-        None => true,
-    }
+    time.bounded().await.map_or(true, |now| now.upper() >= paging_from)
 }
 
 /// Raises [`ErasureIncident::SuspendedSegmentUnread`] where the suspended `database`'s segment ending at `end`, still
 /// unread and so undropped, waits within [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds
 /// open: its drop, which destroys its key, is what makes their erased plaintext unreadable. Answers whether it raised it.
-pub(super) async fn raise_if_suspended_segment_late(storage: &crate::erasure_writer::domain::DomainStorage, database: Uuid, end: u64, erase_by: Timestamp) -> bool {
-    if !within_margin(storage, erase_by).await { return false; }
+pub(super) async fn raise_if_suspended_segment_late(time: &KeeperTime, database: Uuid, end: u64, erase_by: Timestamp) -> bool {
+    if !within_margin(time, erase_by).await { return false; }
     ErasureIncident::SuspendedSegmentUnread { database, end, erase_by }.raise();
     true
 }
@@ -517,7 +514,7 @@ impl Collector {
                 None => erase_ledger::entry(self.storage.store().as_ref(), domain, issuer, position).await.ok().map(|entry| entry.erase_by),
             };
             let paged = match erase_by {
-                Some(erase_by) => within_margin(&self.storage, erase_by).await,
+                Some(erase_by) => within_margin(&self.time, erase_by).await,
                 None => true,
             };
             if paged {
@@ -540,7 +537,7 @@ impl Collector {
     ) -> Result<BTreeMap<u64, EraseOutcome>> {
         let plan = ErasePlan::over(&self.storage);
         let auditor = ErasureAudit::over(&self.storage);
-        let swap = EraseSwap::over(&self.storage);
+        let swap = EraseSwap::over(&self.storage, &self.time);
         let domain = self.storage.domain_name().to_owned();
         let mut outcomes = BTreeMap::new();
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.

@@ -28,26 +28,6 @@ pub const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
 
 const LIMITS: rtdb_log::CellLimits = rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
 
-/// Signs the intervals `(lower, upper)` the test queued, in order, repeating the last, over the challenge it is asked.
-#[derive(Default)]
-pub struct Witnesses(std::sync::Mutex<std::collections::VecDeque<(Timestamp, Timestamp)>>);
-
-impl Witnesses {
-    pub fn sign(&self, intervals: &[(i64, i64)]) {
-        *self.0.lock().unwrap() = intervals.iter().map(|&(lower, upper)| (Timestamp(lower), Timestamp(upper))).collect();
-    }
-}
-
-#[async_trait::async_trait]
-impl rtdb_log::WitnessSource for Witnesses {
-    async fn time_witness(&self, challenge: [u8; 32]) -> Result<rtdb_log::SignedTime> {
-        let mut queued = self.0.lock().unwrap();
-        let (lower, upper) = if queued.len() > 1 { queued.pop_front() } else { queued.front().copied() }
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", "No signed time"))?;
-        Ok(rtdb_log::SignedTime { challenge, lower, upper })
-    }
-}
-
 /// The directory's conditional store, whose puts fail while `failing` is set.
 pub struct Marks {
     inner: rtdb_testkit::memory_store::MemoryStore,
@@ -82,7 +62,6 @@ impl rtdb_store::ObjectStore for Marks {
 
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 pub struct Cell {
-    pub time_witnesses: Arc<Witnesses>,
     pub logs: LogCell,
     keys: Arc<LocalKeyService>,
     pub store: Arc<MemoryStore>,
@@ -108,7 +87,6 @@ impl Cell {
             self.storage.domain(), self.store.clone(), self.keys.clone(),
             Arc::clone(&self.keyrings), options, Arc::new(FixtureCollection(self.passes.clone())),
         ).unwrap()
-            .with_witnesses(self.time_witnesses.clone())
             .with_masking_marks(rtdb_store::directory::Registers::new(self.marks.clone()))
             .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default())))
     }
@@ -164,12 +142,10 @@ impl Cell {
         let store = Arc::new(MemoryStore::default());
         let time = Arc::new(AtomicI64::new(10));
         let clock = Arc::clone(&time);
-        let time_witnesses = Arc::new(Witnesses::default());
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let options = DomainOptions {
             monotonic: rtdb_testkit::monotonic(),
             wall: rtdb_testkit::wall(),
-            drift_micros: 5,
             limits,
             fold_meta_limits,
             flush_max_age: Duration::ZERO,
@@ -196,16 +172,15 @@ impl Cell {
         let passes = rtdb_testkit::collection_fixture(
             store.clone(), keys.clone(), Arc::clone(&keyrings), Arc::clone(&options.memory), Arc::clone(&options.clock),
             Arc::clone(&options.lineage_secrets), rtdb_store::directory::Registers::new(marks.clone()),
-            time_witnesses.clone(),
         );
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
-            keys.clone(), Arc::clone(&keyrings), options, Arc::new(FixtureCollection(passes.clone()))).unwrap().with_witnesses(time_witnesses.clone())
+            keys.clone(), Arc::clone(&keyrings), options, Arc::new(FixtureCollection(passes.clone()))).unwrap()
             .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
             .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default())));
         let logs = LogCell::new(storage.clone(), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));
-        Self { time_witnesses, logs, store, keys, time, keyrings, storage, marks, lease, passes }
+        Self { logs, store, keys, time, keyrings, storage, marks, lease, passes }
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
@@ -263,9 +238,17 @@ impl Cell {
         self.logs.committed(db_id).await.unwrap()
     }
 
+    pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
+        self.logs.keeper_time(db_id)
+    }
+
+    pub fn set_keeper_interval(&self, lower: i64, upper: i64) {
+        self.logs.set_keeper_interval(lower, upper);
+    }
+
     pub fn at(&self, micros: i64) {
         self.time.store(micros, Ordering::SeqCst);
-        self.logs.log().lock().unwrap().set_time(micros);
+        self.logs.set_keeper_interval(micros, micros);
     }
 
     /// Moves the clock to `micros` unless it already stands past it, so a write requested then lies within no lead.
@@ -294,27 +277,27 @@ impl Collection for FixtureCollection {
         self.0.close_fork_edge(parent, child).await
     }
 
-    async fn audit(&self, _: &DomainStorage, db: Uuid) -> Result<()> {
-        self.0.audit(db).await
+    async fn audit(&self, _: &DomainStorage, time: &rtdb_log::KeeperTime, db: Uuid) -> Result<()> {
+        self.0.audit(time, db).await
     }
 
-    async fn page_unfinished_drop(&self, _: &DomainStorage, db: Uuid, deadline: Option<rtdb_value::timestamp::Timestamp>) {
-        self.0.page_unfinished_drop(db, deadline).await
+    async fn page_unfinished_drop(&self, _: &DomainStorage, time: &rtdb_log::KeeperTime, db: Uuid, deadline: Option<rtdb_value::timestamp::Timestamp>) {
+        self.0.page_unfinished_drop(time, db, deadline).await
     }
 
-    async fn page_unread_suspension(&self, _: &DomainStorage, db: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp) {
-        self.0.page_unread_suspension(db, end, erase_by).await
+    async fn page_unread_suspension(&self, _: &DomainStorage, time: &rtdb_log::KeeperTime, db: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp) {
+        self.0.page_unread_suspension(time, db, end, erase_by).await
     }
 
     async fn collect(
-        &self, storage: &DomainStorage, log: &rtdb_log::DatabaseLog,
+        &self, _: &DomainStorage, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
-        self.0.collect(log, head, storage.collection_clock()).await
+        self.0.collect(log, head).await
     }
 
-    async fn run_erasures(&self, _: &DomainStorage, issuer: Uuid) -> Result<()> {
-        self.0.run_erasures(issuer).await
+    async fn run_erasures(&self, _: &DomainStorage, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
+        self.0.run_erasures(time, issuer).await
     }
 
     fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
@@ -330,7 +313,7 @@ impl Collection for FixtureCollection {
 pub async fn collect_all(cell: &Cell) -> Collected {
     let mut collected = Collected::default();
     for db in [DATABASE, CHILD, SIBLING, OTHER] {
-        let pass = Reclamation::over(cell.passes.storage()).collect_db(&cell.logs.observer(db)).await.unwrap();
+        let pass = Reclamation::over(cell.passes.storage(), cell.keeper_time(db)).collect_db(&cell.logs.observer(db)).await.unwrap();
         collected.deleted += pass.deleted;
         collected.pending += pass.pending;
     }

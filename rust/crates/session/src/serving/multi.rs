@@ -834,7 +834,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use rtdb_testkit::placed::{FixedWitnesses, TestCell};
+    use rtdb_testkit::placed::TestCell;
     use crate::cut::Reads;
     use crate::{feeds::{ChangeImages, ChangeKind}};
 
@@ -1559,22 +1559,10 @@ mod tests {
         cut::read(&unread.clone().into(), unread.cut(), &reads, &memory).await.unwrap();
     }
 
-    /// Keeper witnesses signing `[lower, lower + 1]`, with `lower` moved by the test.
-    struct MovingWitnesses(Arc<AtomicI64>);
-
-    #[async_trait]
-    impl rtdb_log::WitnessSource for MovingWitnesses {
-        async fn time_witness(&self, challenge: [u8; 32]) -> Result<rtdb_log::SignedTime> {
-            let lower = Timestamp(self.0.load(Ordering::Relaxed));
-            Ok(rtdb_log::SignedTime { challenge, lower, upper: Timestamp(lower.0 + 1) })
-        }
-    }
-
     #[tokio::test]
     async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_bases() {
-        let witnessed = Arc::new(AtomicI64::new(0));
         let cell = TestCell::over(
-            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
+            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)),
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -1587,9 +1575,9 @@ mod tests {
 
         let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
         let deadline = rtdb_fold_core::erasure::EraseInflight::DEFAULT.deadline(t_e);
-        witnessed.store(deadline.0, Ordering::Relaxed);
+        cell.set_keeper_interval(deadline.0, deadline.0 + 1);
         writer.query().check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
-        witnessed.store(deadline.0 + 1, Ordering::Relaxed);
+        cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
         let refused = writer.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
         assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
 
@@ -1601,9 +1589,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_the_snapshot_it_opened_at() {
-        let witnessed = Arc::new(AtomicI64::new(0));
         let cell = TestCell::over(
-            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
+            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)),
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -1618,9 +1605,9 @@ mod tests {
 
         let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
         let deadline = rtdb_fold_core::erasure::EraseInflight::DEFAULT.deadline(t_e);
-        witnessed.store(deadline.0, Ordering::Relaxed);
+        cell.set_keeper_interval(deadline.0, deadline.0 + 1);
         writer.query().check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
-        witnessed.store(deadline.0 + 1, Ordering::Relaxed);
+        cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
         let refused = writer.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
         assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
     }
@@ -1628,9 +1615,8 @@ mod tests {
     #[tokio::test]
     async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_raises_it() {
         use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
-        let witnessed = Arc::new(AtomicI64::new(0));
         let cell = TestCell::over(
-            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
+            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)),
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -1644,9 +1630,9 @@ mod tests {
         let raised = cell.with_erase_inflight(EraseInflight::new(EraseInflight::MAX, ERASE_REWRITE_BOUND).unwrap());
         let failed_over = Attachment::new(DatabaseHandle::open(raised.writer(id, 2).await), Arc::clone(&cell.memory));
         let recorded = EraseInflight::DEFAULT.deadline(t_e);
-        witnessed.store(recorded.0, Ordering::Relaxed);
+        cell.set_keeper_interval(recorded.0, recorded.0 + 1);
         failed_over.query().check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
-        witnessed.store(recorded.0 + 1, Ordering::Relaxed);
+        cell.set_keeper_interval(recorded.0 + 1, recorded.0 + 2);
         let refused = failed_over.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
         assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy),
             "a later raise of the cell's bound does not extend an erase recorded before it");
@@ -1838,8 +1824,7 @@ mod tests {
     #[tokio::test]
     async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_returns_the_exact_answer() {
         let raw: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
-        let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)),
-            Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }));
+        let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let cancellation = CancellationToken::new();

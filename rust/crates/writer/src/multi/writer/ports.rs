@@ -47,7 +47,7 @@ pub(super) enum WriterControl {
     FollowerProgress { owner: Arc<()>, reply: Reply<(Basis, u64)> },
     EraseInflight {
         positions: Vec<u64>,
-        reply: Reply<(EraseInflight, BTreeMap<u64, EraseInflight>, Arc<dyn rtdb_log::WitnessSource>)>,
+        reply: Reply<(EraseInflight, BTreeMap<u64, EraseInflight>, Option<rtdb_log::KeeperTime>)>,
     },
     AdapterWriter(Reply<AdapterWriter>),
     AdapterTipSeal(Reply<Option<WriterSeal>>),
@@ -605,7 +605,7 @@ impl WriterHandle {
 
     pub async fn erase_inflight(
         &self, positions: Vec<u64>,
-    ) -> Result<(EraseInflight, BTreeMap<u64, EraseInflight>, Arc<dyn rtdb_log::WitnessSource>)> {
+    ) -> Result<(EraseInflight, BTreeMap<u64, EraseInflight>, Option<rtdb_log::KeeperTime>)> {
         self.call_control(|reply| WriterControl::EraseInflight { positions, reply }).await
     }
 

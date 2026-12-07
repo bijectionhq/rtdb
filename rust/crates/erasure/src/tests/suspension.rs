@@ -53,7 +53,7 @@ async fn an_erase_owed_while_suspended_completes_with_its_pass_audit_and_seal_be
     assert!(erased.basis.position() > fence);
     writer.retained_root(None).await.unwrap();
     writer.reclaim_keys().await.unwrap();
-    let outcomes = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    let outcomes = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "the pass covered every file and the audit found nothing: {outcome:?}");
     assert!(writer.applied_head().await.unwrap().cut().system_time < erased.erase_by, "well within its deadline");

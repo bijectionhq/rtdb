@@ -26,7 +26,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "disposal resolution walks every ancestor ledger for any ended database": "pub\\(crate\\)\\s*async\\s+fn\\s+resolve_before_disposal\\(\\&self,\\s*ended:\\s*Ended\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s+database\\s*=\\s*ended\\.db\\(\\);\\s*let\\s+store\\s*=\\s*self\\.storage\\.store\\(\\)\\.as_ref\\(\\);\\s*let\\s+domain\\s*=\\s*self\\.storage\\.domain_name\\(\\);\\s*let\\s+mut\\s+issuer\\s*=\\s*database;\\s*while\\s+let\\s+Some\\(parent\\)\\s*=\\s*rtdb_unit_store::crypt::lineage::lineage\\(store,\\s*issuer\\)\\.await\\?\\.born_of\\s*\\{",
+        "disposal resolution walks every ancestor ledger for any ended database": "pub\\(crate\\)\\s*async\\s+fn\\s+resolve_before_disposal\\(\\&self,\\s*ended:\\s*Ended,\\s*time:\\s*\\&rtdb_log::KeeperTime\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s+database\\s*=\\s*ended\\.db\\(\\);\\s*let\\s+store\\s*=\\s*self\\.storage\\.store\\(\\)\\.as_ref\\(\\);\\s*let\\s+domain\\s*=\\s*self\\.storage\\.domain_name\\(\\);\\s*let\\s+mut\\s+issuer\\s*=\\s*database;\\s*while\\s+let\\s+Some\\(parent\\)\\s*=\\s*rtdb_unit_store::crypt::lineage::lineage\\(store,\\s*issuer\\)\\.await\\?\\.born_of\\s*\\{",
         "an unborn end resolves a scoped predicate with an empty resolution": "Ended::Dropped\\(drop\\)\\s*if\\s+drop\\.kind\\(\\)\\s*==\\s*EndKind::Unborn\\s*=>\\s*BTreeSet::new\\(\\),[\\s\\S]*?erase_ledger::record_resolution\\(sealing\\.as_ref\\(\\),\\s*domain,\\s*issuer,\\s*position,\\s*database,\\s*Resolver::Writer,\\s*\\&iids\\)\\.await\\?;\\s*marks\\.publish\\(\\)\\.await\\?;"
       }
     },

@@ -48,7 +48,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "held disposal defers before releasing or retiring roots": "let\\s+collector\\s+=\\s+Collector::over\\(storage\\);\\s+if\\s+let\\s+Some\\(until\\)\\s+=\\s+collector\\.retained_disposal_until\\(ended\\)\\.await\\s+\\{\\s+return\\s+Ok\\(DisposalStep::Remaining\\s+\\{\\s+until\\s+\\}\\);\\s+\\}\\s+let\\s+disposed\\s+=\\s+async\\s+\\{"
+        "held disposal defers before releasing or retiring roots": "let\\s+collector\\s+=\\s+Collector::over\\(storage,\\s+time\\);\\s+if\\s+let\\s+Some\\(until\\)\\s+=\\s+collector\\.retained_disposal_until\\(ended\\)\\.await\\s+\\{\\s+return\\s+Ok\\(DisposalStep::Remaining\\s+\\{\\s+until\\s+\\}\\);\\s+\\}\\s+let\\s+disposed\\s+=\\s+async\\s+\\{"
       }
     },
     {
@@ -56,7 +56,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "only a witnessed lower bound reaching the deadline releases disposal": "let\\s+until\\s+=\\s+ended\\.retain_until\\(\\)\\?;\\s+if\\s+let\\s+Some\\(clock\\)\\s+=\\s+self\\.storage\\.collection_clock\\(\\)\\s+\\&\\&\\s+let\\s+Ok\\(now\\)\\s+=\\s+clock\\.bounded_time\\(\\)\\.await\\s+\\&\\&\\s+now\\.lower\\s+>=\\s+until\\s+\\{\\s+return\\s+None;\\s+\\}\\s+Some\\(until\\)",
+        "only a witnessed lower bound reaching the deadline releases disposal": "let\\s+until\\s+=\\s+ended\\.retain_until\\(\\)\\?;\\s+if\\s+let\\s+Ok\\(now\\)\\s+=\\s+self\\.time\\.bounded\\(\\)\\.await\\s+\\&\\&\\s+now\\.lower\\(\\)\\s+>=\\s+until\\s+\\{\\s+return\\s+None;\\s+\\}\\s+Some\\(until\\)",
         "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+\"rtdb\\.multi/disposal\\-retained\",\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
       }
     },
@@ -129,10 +129,10 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/signed_time.rs"
+        "rust/crates/log/src/time.rs"
       ],
       "require": {
-        "keeper bounds used by disposal retain the greatest witnessed lower bound": "let witnessed = self\\.clock\\.bounded_time\\(&self\\.scope\\)\\.await\\.map_err\\(unwitnessed\\)\\?;\\s*let lower = self\\.lower\\.fetch_max\\(witnessed\\.time\\.lo, Ordering::Relaxed\\)\\.max\\(witnessed\\.time\\.lo\\);\\s*if lower > witnessed\\.time\\.hi \\{\\s*return Err\\(unwitnessed\\(\"the interval precedes an already witnessed lower bound\"\\)\\);\\s*\\}\\s*Ok\\(BoundedTime \\{ lower: Timestamp\\(lower\\), upper: Timestamp\\(witnessed\\.time\\.hi\\) \\}\\)"
+        "keeper bounds used by disposal retain the greatest witnessed lower bound": "let witnessed = self\\.clock\\.bounded_time\\(&self\\.scope\\)\\.await\\.map_err\\(unwitnessed\\)\\?;\\s*let lower = self\\.lower\\.fetch_max\\(witnessed\\.time\\.lo, Ordering::Relaxed\\)\\.max\\(witnessed\\.time\\.lo\\);\\s*if lower > witnessed\\.time\\.hi \\{\\s*return Err\\(unwitnessed\\(\"the interval precedes an already witnessed lower bound\"\\)\\);\\s*\\}\\s*Witnessed::from_verified\\(Timestamp\\(lower\\), Timestamp\\(witnessed\\.time\\.hi\\)\\)"
       }
     },
     {

@@ -309,7 +309,7 @@ impl Forks<'_> {
                         .map_or(Timestamp::MIN, Timestamp),
                     None => Timestamp::MIN,
                 };
-                let time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(log)).await?.upper.max(fence);
+                let time = rtdb_log::KeeperTime::new(log).witness(super::fresh_nonce()).await?.upper().max(fence);
                 let census = self.database.state().transactions.head().census_at_restore(
                     &restore, time, &self.database.buffers, &self.database.options.memory,
                 ).await?;
@@ -459,7 +459,7 @@ impl Forks<'_> {
         let pool = Pool::new(log.db.pool.as_str());
         let index = RowDeadlineIndex::new(registers.objects(), &self.database.options.memory, &pool, Db(log.database()));
         let pre_restore = index.all_slots(pre_roots).await?;
-        let witnessed_upper = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(log)).await?.upper;
+        let witnessed_upper = rtdb_log::KeeperTime::new(log).witness(super::fresh_nonce()).await?.upper();
         let reconciled = reconcile_restored_slots(folded, &pre_restore, cap, restore_at, position, witnessed_upper);
         let next = index.stage_rows(RowDeadlineRoots::default(), reconciled).await?;
         Ok(Some(next))

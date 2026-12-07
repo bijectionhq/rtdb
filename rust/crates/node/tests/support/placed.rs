@@ -19,7 +19,6 @@ use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::derived::ArtefactKind;
 use rtdb_fold_persisted::inventory::TrieCatalog;
 use rtdb_fold_persisted::table_catalog::Decision;
-use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_host::node_assembly::default_artefact_kinds;
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
@@ -78,17 +77,6 @@ impl WallClock for TestClock {
     fn now(&self) -> WallTime {
         let step = if self.held.load(Ordering::Relaxed) { 0 } else { 1000 };
         WallTime::from_micros(self.micros.fetch_add(step, Ordering::Relaxed))
-    }
-}
-
-/// Signs the clock's current reading over every challenge.
-struct ClockWitnesses(Arc<TestClock>);
-
-#[async_trait]
-impl WitnessSource for ClockWitnesses {
-    async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
-        let now = self.0.peek();
-        Ok(SignedTime { challenge, lower: now, upper: now })
     }
 }
 
@@ -164,7 +152,6 @@ impl Placed {
                 let clock = clock.clone();
                 move || Timestamp(clock.now().as_micros())
             }),
-            Arc::new(ClockWitnesses(clock.clone())),
             artefact_kinds,
         );
         let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))

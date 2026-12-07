@@ -48,22 +48,16 @@ pub trait JobService: Send + Sync {
 ///   `DomainStorage::with_obligation_sink`);
 /// - advance each database's masking mark in `registers` before acknowledging an erase or revocation, which every
 ///   database of a descendant reads in place of listing the ledgers (`DomainStorage::with_masking_marks`).
-///
-/// Its collection judges history pins on a fresh witness round of `own_log`, the node's log of its own pool
-/// (`rtdb_log::KeeperWitness`, as `DomainStorage::with_collection_witnesses`), so a parked database's expired pin lets its
-/// roots go without waking it.
 pub fn writer_databases(
     storage: DomainStorage, identity: &NodeIdentity, registers: &Registers, pool: &Pool,
     parent_roots: Option<Arc<ParentRoots>>,
     own_log: rtdb_log::PoolLog,
     membership: Arc<Membership>,
 ) -> Arc<dyn WriterDatabases> {
-    // A witness round names no database: the pool's clock, scope and verifier are all it reads.
-    let witnesses = Arc::new(rtdb_log::KeeperWitness::new(&own_log.database(uuid::Uuid::nil())));
     let node = rtdb_store::directory::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(membership, pool.clone(), Arc::clone(&storage.options().wall));
     let cell = Cell::new(own_log.scope.cell.as_str());
-    let storage = writer_storage(storage, registers, cell, pool, &node).with_collection_witnesses(witnesses);
+    let storage = writer_storage(storage, registers, cell, pool, &node);
     let storage = match parent_roots {
         Some(roots) => storage.with_parent_roots(roots),
         None => storage,

@@ -422,7 +422,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert!(!parent_files.is_empty());
     put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
-    Reclamation::over(cell.passes.storage()).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
+    Reclamation::over(cell.passes.storage(), cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
     let expected = vec![
         (b"left/a".to_vec(), b"at cut".to_vec()),
@@ -455,7 +455,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert!(child_files.iter().all(|file| !parent_files.contains(file)));
     assert!(present(&cell, &parent_files).await);
 
-    Collector::over(cell.passes.storage()).dispose(cell.end(DATABASE).await).await.unwrap();
+    Collector::over(cell.passes.storage(), cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     for file in parent_files {
         assert!(matches!(cell.store.read_object(&file, ObjectRead::Whole).await, Err(rtdb_blob::error::Error::MissingObject(_))));
@@ -526,7 +526,7 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
-    Reclamation::over(cell.passes.storage()).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
+    Reclamation::over(cell.passes.storage(), cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
     let expected = vec![
         (b"a/1".to_vec(), b"in-first-start".to_vec()),
@@ -543,7 +543,7 @@ async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
     assert_eq!(aggregate.groups().len(), 0);
     assert_eq!(aggregate.ungrouped(), recount_fork_byte_rows(rows.iter()));
 
-    Collector::over(cell.passes.storage()).dispose(cell.end(DATABASE).await).await.unwrap();
+    Collector::over(cell.passes.storage(), cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     let writer = cell.writer(CHILD, 1).await;
     assert_eq!(fork_byte_rows(&writer).await, expected);

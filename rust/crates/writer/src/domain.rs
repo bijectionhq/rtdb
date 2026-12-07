@@ -40,9 +40,6 @@ pub use rtdb_unit_store::crypt::StorageDomain as DomainId;
 /// What every database of the domain shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]
 pub struct DomainOptions {
-    /// Each database's `MultiOptions::drift_micros`: an ordering hint for the Store ordering clock only.
-    /// Visibility, expiry, deletion and admission take keeper-witnessed time (`Log::witness`), never this bound.
-    pub drift_micros: i64,
     pub limits: rtdb_fold_persisted::table_catalog::Limits,
     pub fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits,
     pub flush_max_age: Duration,
@@ -99,7 +96,6 @@ impl DomainOptions {
         Self {
             monotonic: inputs.monotonic,
             wall: inputs.wall,
-            drift_micros: 250_000,
             limits: rtdb_fold_persisted::table_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
             fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
             flush_max_age: Duration::from_secs(60),
@@ -145,11 +141,6 @@ pub struct DomainStorage {
     reclaim_registers: Registers,
     /// The clock this node's keyrings are leased on, which bounds how long it holds an ancestor's masking mark.
     lease_clock: Arc<dyn LeaseClock>,
-    /// Replaces each database's keeper-witnessed interval as the time timed and funded writes are decided on.
-    time_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
-    /// The keepers' time collection judges pin expiry on, from a witness round of the node's own; `time_witnesses`
-    /// judges it where this is not given.
-    collection_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
     /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
     parent_roots: Arc<crate::parent_roots::ParentRoots>,
     collection: Arc<dyn Collection>,
@@ -176,9 +167,9 @@ pub trait Collection: Send + Sync {
 
     async fn collect_parked(&self, storage: &DomainStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()>;
     async fn close_fork_edge(&self, storage: &DomainStorage, parent: &rtdb_log::DatabaseLog, child: Uuid) -> Result<()>;
-    async fn audit(&self, storage: &DomainStorage, db: Uuid) -> Result<()>;
-    async fn page_unfinished_drop(&self, storage: &DomainStorage, db: Uuid, deadline: Option<Timestamp>);
-    async fn page_unread_suspension(&self, storage: &DomainStorage, db: Uuid, end: u64, erase_by: Timestamp);
+    async fn audit(&self, storage: &DomainStorage, time: &rtdb_log::KeeperTime, db: Uuid) -> Result<()>;
+    async fn page_unfinished_drop(&self, storage: &DomainStorage, time: &rtdb_log::KeeperTime, db: Uuid, deadline: Option<Timestamp>);
+    async fn page_unread_suspension(&self, storage: &DomainStorage, time: &rtdb_log::KeeperTime, db: Uuid, end: u64, erase_by: Timestamp);
 
     /// Deletes what `db`'s roots retired that nothing current in its lineage still reaches.
     async fn collect(
@@ -187,7 +178,7 @@ pub trait Collection: Send + Sync {
     ) -> Result<()>;
 
     /// Runs the erase jobs `issuer`'s erase ledger owes.
-    async fn run_erasures(&self, storage: &DomainStorage, issuer: Uuid) -> Result<()>;
+    async fn run_erasures(&self, storage: &DomainStorage, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
 
     /// The successors the erase jobs recorded that `database`'s heads read its files through, whichever fold metadata
     /// they are at.
@@ -232,27 +223,15 @@ impl DomainStorage {
         parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, due_reporter: None, masking_marks: None, lease_clock,
-            directory_registers: None, census_fence_reader: None, terminal_cell: None, time_witnesses: None, collection_witnesses: None, parent_roots, collection,
+            directory_registers: None, census_fence_reader: None, terminal_cell: None, parent_roots, collection,
             reclaim_registers,
         })
-    }
-
-    /// Decides timed and funded writes on `witnesses` in place of each database's keeper-witnessed interval: for a
-    /// simulation that drives time itself.
-    pub fn with_witnesses(self, time_witnesses: Arc<dyn rtdb_log::WitnessSource>) -> Self {
-        Self { time_witnesses: Some(time_witnesses), ..self }
     }
 
     /// The same domain, whose databases opened from here on record `erase_inflight` on each erase: a changed cell bound,
     /// which an erase recorded before it keeps its own.
     pub fn with_erase_inflight(self, erase_inflight: rtdb_fold_core::erasure::EraseInflight) -> Self {
         Self { options: DomainOptions { erase_inflight, ..self.options.clone() }, ..self }
-    }
-
-    /// The same domain, whose collection judges each database's history pins on a fresh witness from `witnesses`
-    /// ([`rtdb_log::KeeperWitness`] over the node's log), so a parked database's expired pin lets its roots go unwoken.
-    pub fn with_collection_witnesses(self, witnesses: Arc<dyn rtdb_log::WitnessSource>) -> Self {
-        Self { collection_witnesses: Some(witnesses), ..self }
     }
 
 
@@ -369,10 +348,6 @@ impl DomainStorage {
         &self.options
     }
 
-    pub fn collection_clock(&self) -> Option<&Arc<dyn rtdb_log::WitnessSource>> {
-        self.collection_witnesses.as_ref().or(self.time_witnesses.as_ref())
-    }
-
     pub fn collection_masking_marks(&self) -> Option<&erase_ledger::MaskingMarks> {
         self.masking_marks.as_ref()
     }
@@ -395,13 +370,11 @@ impl DomainStorage {
             database: db_id,
             monotonic: Arc::clone(&self.options.monotonic),
             wall: Arc::clone(&self.options.wall),
-            drift_micros: self.options.drift_micros,
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,
             flush_max_age: self.options.flush_max_age,
             memory: Arc::clone(&self.options.memory),
             buffer_budget: Arc::clone(self.buffers.budget()),
-            time_witnesses: self.time_witnesses.clone(),
             units: self.units.clone().confined_to(rtdb_budget::kernel::LineageId(founder.into_bytes())),
             domain: self.domain.as_str().to_owned(),
             obligation_sink: self.obligation_sink.clone(),
@@ -594,16 +567,16 @@ impl DomainStorage {
         self.collection.close_fork_edge(self, parent, child).await
     }
 
-    pub async fn audit_collection(&self, db: Uuid) -> Result<()> {
-        self.collection.audit(self, db).await
+    pub async fn audit_collection(&self, time: &rtdb_log::KeeperTime, db: Uuid) -> Result<()> {
+        self.collection.audit(self, time, db).await
     }
 
-    pub async fn page_unfinished_drop(&self, db: Uuid, deadline: Option<Timestamp>) {
-        self.collection.page_unfinished_drop(self, db, deadline).await
+    pub async fn page_unfinished_drop(&self, time: &rtdb_log::KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
+        self.collection.page_unfinished_drop(self, time, db, deadline).await
     }
 
-    pub async fn page_unread_suspension(&self, db: Uuid, end: u64, erase_by: Timestamp) {
-        self.collection.page_unread_suspension(self, db, end, erase_by).await
+    pub async fn page_unread_suspension(&self, time: &rtdb_log::KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
+        self.collection.page_unread_suspension(self, time, db, end, erase_by).await
     }
 
     /// Asks the domain's [`Collection`] to collect the database of `log`.
@@ -614,8 +587,8 @@ impl DomainStorage {
     }
 
     /// Asks the domain's [`Collection`] to run the erase jobs `issuer`'s erase ledger owes.
-    pub async fn run_erasures(&self, issuer: Uuid) -> Result<()> {
-        self.collection.run_erasures(self, issuer).await
+    pub async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
+        self.collection.run_erasures(self, time, issuer).await
     }
 
     /// Asks the domain's [`Collection`] for the successors `database`'s heads read its files through.

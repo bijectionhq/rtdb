@@ -39,8 +39,6 @@ pub enum Roll {
 pub(super) struct WriterState {
     pub(super) health: Health,
     pub(super) witnessed: Arc<rtdb_log::WitnessedTime>,
-    pub(super) keepers: Arc<rtdb_log::signed_time::SeatedKeeperWitness>,
-    pub(super) time_witnesses: Arc<dyn rtdb_log::WitnessSource>,
     /// The epoch this database opened under when it won a seat.
     pub(super) epoch: Option<AppendAuthority>,
     /// Head version and opened root LSN for the currently held (or park-pending) seat.
@@ -67,14 +65,9 @@ pub(super) struct WriterState {
 
 impl WriterState {
     pub(super) fn unseated(options: &MultiOptions) -> Self {
-        let monotonic = Arc::clone(&options.monotonic);
-        let keepers = Arc::new(rtdb_log::signed_time::SeatedKeeperWitness::default());
-        let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&keepers) as Arc<dyn rtdb_log::WitnessSource>);
         Self {
             health: Health::Unloaded,
-            witnessed: Arc::new(rtdb_log::WitnessedTime::new(move || monotonic.now().into_std())),
-            keepers,
-            time_witnesses,
+            witnessed: Arc::new(rtdb_log::WitnessedTime::new(Arc::clone(&options.monotonic))),
             epoch: None,
             seat_opened: None,
             parking: false,
@@ -366,7 +359,6 @@ impl SeatLifecycle<'_> {
         }
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let writer_epoch = AppendAuthority { epoch: WriterEpoch(version.0) };
-        self.database.seat.keepers.seat(rtdb_log::KeeperWitness::new(&log));
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
             self.database.seat.fresh = Some(rtdb_log::FreshProbe::new(log.clone()));
         }

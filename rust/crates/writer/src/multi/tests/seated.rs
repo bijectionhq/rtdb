@@ -265,7 +265,7 @@ async fn park_after_a_roll(after: bool) {
 
     handle.raise_restorable_floor(handle.observe_head().await.unwrap(),
         rtdb_log::restorable_floor::RestorableFloor { position: next_base, time_micros: None }).await.unwrap();
-    rtdb_erasure::Reclamation::over(cell.passes.storage()).collect_db(&handle).await.unwrap();
+    rtdb_erasure::Reclamation::over(cell.passes.storage(), cell.keeper_time(DATABASE)).collect_db(&handle).await.unwrap();
     assert!(read_kept_cut(&cell, Lsn(first_cut)).await.unwrap().is_none());
 }
 
@@ -333,7 +333,7 @@ async fn awake_restore_at_the_floor_survives_a_crash_between_raise_and_gc() {
     assert!(matches!(raised.value, Head::Hot { .. }));
     assert_eq!(log.head().await.unwrap(), raised);
     assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_some());
-    Reclamation::over(cell.passes.storage()).collect_db(&log).await.unwrap();
+    Reclamation::over(cell.passes.storage(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
     assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_none());
 
     let (hot, capability) = seal_hot(&log, raised.version).await;
@@ -374,7 +374,7 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
     assert_eq!(RestorableFloor::from_head(&observed), Ok(floor));
     assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_some());
 
-    Reclamation::over(cell.passes.storage()).collect_db(&log).await.unwrap();
+    Reclamation::over(cell.passes.storage(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
     assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_none());
     assert!(read_kept_cut(&cell, Lsn(floor.position)).await.unwrap().is_some());
 
@@ -794,7 +794,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let store = cell.store.as_ref();
     let units = cell.units();
     let archive = Archive::new(units.as_ref(), "test", CHILD);
-    let reclaim = rtdb_erasure::Reclamation::over(cell.passes.storage());
+    let reclaim = rtdb_erasure::Reclamation::over(cell.passes.storage(), cell.keeper_time(DATABASE));
     let floor = RestorableFloor { position: through, time_micros: None };
     let cold = child.raise_restorable_floor(child.observe_head().await.unwrap(), floor).await.unwrap();
     reclaim.collect_db(&child).await.unwrap();
@@ -820,7 +820,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let ended = rtdb_store::directory::log_ended::LogEnded::checked(
         CHILD, rtdb_store::directory::log_ended::EndWitness::Drop(&ended.value),
     ).unwrap();
-    rtdb_erasure::Collector::over(cell.passes.storage()).dispose(ended).await.unwrap();
+    rtdb_erasure::Collector::over(cell.passes.storage(), cell.keeper_time(DATABASE)).dispose(ended).await.unwrap();
     assert!(archive.cut(later).await.unwrap().is_none());
 }
 
@@ -1224,7 +1224,7 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     assert_eq!(edges[&rtdb_unit_store::crypt::lineage::edge_key(COPY)].roots, [(point.at, point.root)], "the edge records the root its fork read");
     assert_eq!(parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point.root, point.root, "a repeat keeps the edge");
 
-    Reclamation::over(cell.passes.storage()).close_fork_edge(&cell.logs.observer(DATABASE), COPY).await.unwrap();
+    Reclamation::over(cell.passes.storage(), cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), COPY).await.unwrap();
     assert!(rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
 
@@ -1500,7 +1500,7 @@ async fn parked_with_two_rows(cell: &Cell, handle: &DatabaseLog, cold: Versioned
 /// the grace has passed, and wakes the child.
 async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> MultiDatabase {
     let mut parent = cell.storage.reader_state(DATABASE).await.unwrap();
-    let reclamation = Reclamation::over(cell.passes.storage());
+    let reclamation = Reclamation::over(cell.passes.storage(), cell.keeper_time(DATABASE));
     let mut forks = parent.forks();
     let (forked, pass) = futures::join!(
         forks.fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW),
@@ -1555,7 +1555,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
     fork_parked(&cell, &handle, DATABASE, CHILD).await;
-    Reclamation::over(cell.passes.storage()).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
+    Reclamation::over(cell.passes.storage(), cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
     // The parent moves on and nothing of its own names the root the child was born on.
     let mut writer = wake(&cell, &handle, sealed).await;
@@ -1563,7 +1563,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     writer.flush_writer().flush().await.unwrap();
     rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
     for db in [DATABASE, CHILD] {
-        Reclamation::over(cell.passes.storage()).collect_db(&handle.sibling(db)).await.unwrap();
+        Reclamation::over(cell.passes.storage(), cell.keeper_time(DATABASE)).collect_db(&handle.sibling(db)).await.unwrap();
     }
 
     let child = wake_db(&cell, &handle, CHILD).await;

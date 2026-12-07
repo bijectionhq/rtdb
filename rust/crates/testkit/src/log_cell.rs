@@ -101,8 +101,38 @@ macro_rules! log_cell_fixture {
                 DatabaseLog::open(log, self.verifier(), self.limits, &Self::scope(), db_id)
             }
 
-            pub(crate) fn observer(&self, db_id: Uuid) -> DatabaseLog {
+            pub fn observer(&self, db_id: Uuid) -> DatabaseLog {
                 self.database_log(Arc::new(self.handle(OBSERVER)), db_id)
+            }
+
+            pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
+                rtdb_log::KeeperTime::new(&self.observer(db_id))
+            }
+
+            /// Sets the keepers' clocks so their verified witnessed interval is `[lower, upper]`.
+            pub fn set_keeper_interval(&self, lower: i64, upper: i64) {
+                assert!(lower <= upper, "keeper interval lower bound must not exceed upper bound");
+                let mut world = self.world.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                world.set_time(lower);
+                world.skew(logkeeper_contract::KeeperId(1), 0);
+                world.skew(logkeeper_contract::KeeperId(2), upper.saturating_sub(lower));
+                world.skew(logkeeper_contract::KeeperId(3), 0);
+            }
+
+            /// A [`rtdb_log::KeeperTime`] whose clock always returns `Refusal::Unreachable`.
+            pub fn unwitnessed_keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
+                struct UnreachableClock;
+                impl Clock for UnreachableClock {
+                    fn witness<'a>(&'a self, _scope: &'a Scope, _nonce: [u8; 32]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
+                        Box::pin(async { Err(logkeeper_contract::Refusal::Unreachable) })
+                    }
+                    fn bounded_time<'a>(&'a self, _scope: &'a Scope) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
+                        Box::pin(async { Err(logkeeper_contract::Refusal::Unreachable) })
+                    }
+                }
+                let mut log = self.observer(db_id);
+                log.clock = Arc::new(UnreachableClock);
+                rtdb_log::KeeperTime::new(&log)
             }
 
             pub async fn head(&self, db_id: Uuid) -> Result<Versioned<Head>> {

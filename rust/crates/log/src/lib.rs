@@ -22,7 +22,7 @@ pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHea
 pub use limits::{CellLimits, ROLL_LEAD, roll_lead};
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 pub use refusal::{checked_head, log_anomaly, no_writer, write_anomaly, FENCE_CERTIFICATE, LOG_UNKNOWN, ROOT_UNSETTLED, fence_refused, log_error, write_error};
-pub use signed_time::{BoundedTime, FoldedWitness, KeeperWitness, SignedTime, WitnessSource, WitnessedTime};
+pub use signed_time::{FoldedWitness, WitnessedTime};
 pub use time::{Due, KeeperTime, Verdict, Witnessed, WitnessedDeadline};
 
 #[cfg(test)]

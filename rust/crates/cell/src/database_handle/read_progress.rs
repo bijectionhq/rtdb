@@ -94,11 +94,15 @@ pub(crate) async fn check_erased_since(
     writes: &WriterHandle, head: &HeadState, basis: &InflightBasis,
 ) -> Result<()> {
     let positions = head.erases_above(basis.position).into_iter().map(|(position, _)| position).collect();
-    let (current, bounds, witnesses) = writes.erase_inflight(positions).await?;
+    let (current, bounds, keeper_time) = writes.erase_inflight(positions).await?;
     let Some(missed) = basis.missed(head, current) else { return Ok(()) };
     let deadline = missed.deadline(|position| Ok(bounds[&position]))?;
-    match rtdb_log::signed_time::fresh(witnesses.as_ref()).await {
-        Ok(now) => require_within(deadline, now.lower),
+    let witnessed = match keeper_time {
+        Some(time) => time.witness(crate::timers::fresh_nonce()).await,
+        None => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed", "no seat")),
+    };
+    match witnessed {
+        Ok(now) => require_within(deadline, now.lower()),
         Err(error) => Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(
             "This work's basis predates an erase whose in-flight deadline is {}, and no keeper witness places it before it ({}): re-open it",
             deadline.0, error.code))),

@@ -60,7 +60,7 @@
         "rust/crates/writer/src/multi/erasure.rs"
       ],
       "require": {
-        "a new ledger entry over the unrooted mark requires a pass": "let\\s+newest\\s+=\\s+rtdb_fold_persisted::ledger::erase_ledger::listed\\(self\\.database\\.store\\.as_ref\\(\\),\\s+\\&self\\.database\\.options\\.domain,\\s+issuer\\)\\.await\\?\\.last\\(\\)\\.copied\\(\\);\\s+if\\s+rtdb_reclaim::erase::inherit::needs_masking\\(newest,\\s+mark\\.newest\\(\\*issuer\\.as_bytes\\(\\)\\)\\)\\s+\\{\\s+self\\.database\\.options\\.domain_storage\\.run_erasures\\(issuer\\)\\.await\\?;\\s+\\}",
+        "a new ledger entry over the unrooted mark requires a pass": "let\\s+newest\\s+=\\s+rtdb_fold_persisted::ledger::erase_ledger::listed\\(self\\.database\\.store\\.as_ref\\(\\),\\s+\\&self\\.database\\.options\\.domain,\\s+issuer\\)\\.await\\?\\.last\\(\\)\\.copied\\(\\);\\s+if\\s+rtdb_reclaim::erase::inherit::needs_masking\\(newest,\\s+mark\\.newest\\(\\*issuer\\.as_bytes\\(\\)\\)\\)\\s+\\{\\s+let\\s+time\\s+=\\s+self\\.database\\.keeper_time_source\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s+self\\.database\\.options\\.domain_storage\\.run_erasures\\(\\&time,\\s+issuer\\)\\.await\\?;\\s+\\}",
         "a failed unrooted mask pass keeps a due item or the unrooted mark": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+ran\\s+\\{\\s+if\\s+!self\\.database\\.erasure\\(\\)\\.arm_erasure\\(issuer\\)\\.await\\s+\\{\\s+self\\.database\\.flush_cut\\.unrooted\\s+=\\s+Some\\(mark\\.clone\\(\\)\\);\\s+\\}\\s+failed\\.get_or_insert\\(error\\);\\s+\\}"
       }
     },

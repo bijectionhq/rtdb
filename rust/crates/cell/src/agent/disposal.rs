@@ -28,7 +28,8 @@ impl DisposalRunner {
     pub(super) async fn audit(&self, db: DatabaseId) {
         let storage = self.databases.storage();
         let domain = Domain::new(storage.domain().as_str());
-        if let Err(error) = storage.audit_collection(db.uuid()).await {
+        let time = KeeperTime::new(&self.log.database(db.uuid()));
+        if let Err(error) = storage.audit_collection(&time, db.uuid()).await {
             tracing::warn!(domain = domain.as_str(), database = %db.uuid(), code = %error.code, "A collection audit failed");
         }
     }
@@ -63,14 +64,15 @@ impl DisposalRunner {
     /// that record cannot be read.
     async fn page_unfinished_drop(&self, db: uuid::Uuid) {
         let storage = self.databases.storage();
+        let time = KeeperTime::new(&self.log.database(db));
         match self.registers.shared().drops().dropped(&self.pool, Db(db)).await {
             Ok(Some(record)) => {
-                storage.page_unfinished_drop(db, Some(Timestamp(record.unreadable_by_micros))).await;
+                storage.page_unfinished_drop(&time, db, Some(Timestamp(record.unreadable_by_micros))).await;
             }
             Ok(None) => tracing::warn!(%db, "A disposal runs for a database whose drop records no deadline in this pool"),
             Err(error) => {
                 tracing::warn!(%db, code = %error.code, "A drop's deadline is unread; the unfinished disposal pages");
-                storage.page_unfinished_drop(db, None).await;
+                storage.page_unfinished_drop(&time, db, None).await;
             }
         }
     }
@@ -124,7 +126,10 @@ impl DisposalStorage for DisposalRunner {
     }
 
     fn erase(&self, db: Db) -> Fut<'_, ()> {
-        Box::pin(self.databases.storage().run_erasures(db.0))
+        Box::pin(async move {
+            let time = KeeperTime::new(&self.log.database(db.0));
+            self.databases.storage().run_erasures(&time, db.0).await
+        })
     }
 }
 

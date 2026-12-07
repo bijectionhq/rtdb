@@ -407,7 +407,7 @@ impl Forks<'_> {
             let t_through = root_publish.t_through;
             rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, at, root).await?;
             let parent = self.root_checkpoint(Lsn(at)).await?;
-            let birth_time = self.database.keeper_time().await?.upper;
+            let birth_time = self.database.keeper_time().await?.upper();
             let window = self.database.state().transactions.head().meta.readable_window();
             Ok(ForkOrigin { point: ForkPoint { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent, exact: exact_fork_cut(from), birth_time })
         }).await

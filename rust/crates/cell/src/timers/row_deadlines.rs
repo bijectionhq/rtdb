@@ -266,9 +266,7 @@ mod tests {
         }
 
         let objects = Arc::new(MemoryStore::default());
-        let cell = TestCell::over(objects.clone(), Arc::new(|| Timestamp(100)), Arc::new(rtdb_testkit::placed::FixedWitnesses {
-            lower: Timestamp(0), upper: Timestamp(1),
-        }));
+        let cell = TestCell::over(objects.clone(), Arc::new(|| Timestamp(100)));
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let (from, to) = (Pool::new("pool"), Pool::new("destination"));
         let cell_id = CellId::new("cell").unwrap();
@@ -457,7 +455,7 @@ mod tests {
             suspension::{Resume, ScopeRef, Suspension, SuspensionRecord},
             terminal::TerminalCut,
         };
-        use rtdb_testkit::{cell::FakeStorage, placed::{FixedWitnesses, TestCell}};
+        use rtdb_testkit::{cell::FakeStorage, placed::TestCell};
         use rtdb_tx::adapter_request::{Key, Op, Submit};
         use rtdb_value::timestamp::Timestamp;
 
@@ -476,7 +474,6 @@ mod tests {
         let cell = TestCell::over(
             objects.clone(),
             Arc::new(|| Timestamp(100)),
-            Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
         );
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
@@ -632,7 +629,7 @@ mod tests {
             row_deadlines::restored_deadline_event_id,
         };
         use rtdb_log::deadline::row::{Armed, Slot};
-        use rtdb_testkit::{cell::FakeStorage, placed::{FixedWitnesses, TestCell}};
+        use rtdb_testkit::{cell::FakeStorage, placed::TestCell};
         use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Op, Submit};
         use rtdb_value::timestamp::Timestamp;
 
@@ -658,7 +655,6 @@ mod tests {
         let cell = TestCell::over(
             objects.clone(),
             clock,
-            Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
         );
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");

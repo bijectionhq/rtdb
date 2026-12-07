@@ -28,7 +28,6 @@ use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_testkit::placed::TestCell;
-use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{ExpectedObject, ObjectRead, StoredObject};
@@ -58,7 +57,6 @@ use rtdb_native_api::deployment::DeploymentAdminAuthority;
 
 const DATABASE: &str = "xtdb";
 const UTC_ORIGIN_MICROS: i64 = 1_620_198_000_000_000;
-const WITNESS_DRIFT_MICROS: i64 = 1;
 const MEMORY: usize = 64 << 20;
 
 /// The bytes chosen at one log position.
@@ -105,17 +103,12 @@ impl Fixture {
             io: io.clone(),
             store: MemoryStore::default(),
         });
-        let time_witnesses = Arc::new(VirtualWitnesses {
-            clock: clock.clone(),
-            drift_micros: WITNESS_DRIFT_MICROS,
-        });
         let cell = TestCell::over(
             objects,
             Arc::new({
                 let clock = clock.clone();
                 move || clock.now()
             }),
-            time_witnesses,
         );
         let database = Uuid::from_u128((0x5254_4442_4453_5401 << 64) | u128::from(seed));
         cell.create(database).await;
@@ -372,24 +365,6 @@ impl VirtualClock {
 impl WallClock for VirtualClock {
     fn now(&self) -> WallTime {
         WallTime::from_micros(UTC_ORIGIN_MICROS.saturating_add(self.monotonic_micros()))
-    }
-}
-
-/// Signed time that follows the virtual clock: every challenge is answered with `[now - drift, now + drift]`.
-struct VirtualWitnesses {
-    clock: Arc<VirtualClock>,
-    drift_micros: i64,
-}
-
-#[async_trait]
-impl WitnessSource for VirtualWitnesses {
-    async fn time_witness(&self, challenge: [u8; 32]) -> rtdb_value::error::Result<SignedTime> {
-        let now = self.clock.now().as_micros();
-        Ok(SignedTime {
-            challenge,
-            lower: Timestamp(now.saturating_sub(self.drift_micros)),
-            upper: Timestamp(now.saturating_add(self.drift_micros)),
-        })
     }
 }
 

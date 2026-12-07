@@ -4,7 +4,7 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, pages::Successors, table_catalog::Limits};
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
-use rtdb_log::{DatabaseLog, WitnessSource};
+use rtdb_log::{DatabaseLog, KeeperTime};
 use rtdb_store::directory::Registers;
 use {rtdb_keys::lineage::LineageSecrets, rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, timestamp::Timestamp}};
 use uuid::Uuid;
@@ -20,11 +20,8 @@ impl WriterCollectionStorage {
         &self.0
     }
 
-    pub async fn collect(&self, log: &DatabaseLog, head: &Versioned<Head>, witnesses: Option<&Arc<dyn WitnessSource>>) -> Result<()> {
-        match witnesses {
-            Some(witnesses) => ByReachability.collect(&self.0.clone().with_collection_witnesses(witnesses.clone()), log, head).await,
-            None => ByReachability.collect(&self.0, log, head).await,
-        }
+    pub async fn collect(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
+        ByReachability.collect(&self.0, log, head).await
     }
 
     /// The real disposal pass, its step told as [`FixtureDisposal`]: the writer's own unit tests link a second copy of
@@ -45,20 +42,20 @@ impl WriterCollectionStorage {
         ByReachability.close_fork_edge(&self.0, parent, child).await
     }
 
-    pub async fn audit(&self, db: Uuid) -> Result<()> {
-        ByReachability.audit(&self.0, db).await
+    pub async fn audit(&self, time: &KeeperTime, db: Uuid) -> Result<()> {
+        ByReachability.audit(&self.0, time, db).await
     }
 
-    pub async fn page_unfinished_drop(&self, db: Uuid, deadline: Option<Timestamp>) {
-        ByReachability.page_unfinished_drop(&self.0, db, deadline).await
+    pub async fn page_unfinished_drop(&self, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
+        ByReachability.page_unfinished_drop(&self.0, time, db, deadline).await
     }
 
-    pub async fn page_unread_suspension(&self, db: Uuid, end: u64, erase_by: Timestamp) {
-        ByReachability.page_unread_suspension(&self.0, db, end, erase_by).await
+    pub async fn page_unread_suspension(&self, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
+        ByReachability.page_unread_suspension(&self.0, time, db, end, erase_by).await
     }
 
-    pub async fn run_erasures(&self, issuer: Uuid) -> Result<()> {
-        ByReachability.run_erasures(&self.0, issuer).await
+    pub async fn run_erasures(&self, time: &KeeperTime, issuer: Uuid) -> Result<()> {
+        ByReachability.run_erasures(&self.0, time, issuer).await
     }
 
     pub fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
@@ -87,12 +84,10 @@ pub fn collection_fixture(
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     lineage_secrets: Arc<dyn LineageSecrets>,
     marks: Registers,
-    witnesses: Arc<dyn WitnessSource>,
 ) -> WriterCollectionStorage {
     let options = DomainOptions {
         monotonic: crate::monotonic(),
         wall: crate::wall(),
-        drift_micros: 5,
         limits: Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
         fold_meta_limits: Default::default(),
         flush_max_age: Duration::ZERO,
@@ -114,5 +109,5 @@ pub fn collection_fixture(
     WriterCollectionStorage(DomainStorage::new(
         DomainId::new("test").unwrap(), store, keys, keyrings, options,
         Arc::new(rtdb_erasure::ByReachability),
-    ).unwrap().with_witnesses(witnesses).with_masking_marks(marks))
+    ).unwrap().with_masking_marks(marks))
 }

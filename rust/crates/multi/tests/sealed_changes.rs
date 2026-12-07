@@ -41,7 +41,7 @@ use rtdb_store::directory::{
 use rtdb_testkit::{
     log_cell::LogCell,
     memory_store::MemoryStore,
-    placed::{FixedWitnesses, TestCell},
+    placed::TestCell,
 };
 use rtdb_tx::{
     adapter_request as adapter,
@@ -190,7 +190,6 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
             let clock = Arc::clone(&clock);
             Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
         },
-        Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
     );
     let registers = Registers::new(Arc::new(MemoryStore::default()));
     let logs = Arc::new(CellLogs(cell.logs().clone()));
@@ -402,7 +401,6 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
             let clock = Arc::clone(&clock);
             Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
         },
-        Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
     );
     let registers = Registers::new(Arc::new(MemoryStore::default()));
     let logs = Arc::new(CellLogs(cell.logs().clone()));
@@ -515,7 +513,6 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
             let clock = clock.clone();
             Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
         },
-        Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
     );
     let directory = Arc::new(MemoryStore::default());
     let registers = Registers::new(directory.clone());
@@ -646,7 +643,6 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
             let clock = Arc::clone(&clock);
             Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
         },
-        Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
     );
     let registers = Registers::new(Arc::new(MemoryStore::default()));
     let logs = Arc::new(CellLogs(cell.logs().clone()));

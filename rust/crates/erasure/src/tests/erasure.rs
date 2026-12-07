@@ -53,7 +53,7 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
     assert!(applied.iter().all(|(_, decision)| *decision == Some(rtdb_fold_persisted::table_catalog::Decision::Applied)), "{applied:?}");
     assert_eq!(tainted(&child).await, 0, "the child rewrote the inherited file as its own, without the row: {applied:?}");
 
-    let outcomes = Collector::over(&cell.storage).run_erasures(CHILD).await.unwrap();
+    let outcomes = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(CHILD).await.unwrap();
     let outcome = outcomes.values().next().expect("the child's erase has a ledger entry");
     assert_eq!(outcome.reached, BTreeSet::from([CHILD]), "the child's erase is scoped to the child: {outcome:?}");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
@@ -83,7 +83,7 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
     cell.at(2_000);
     child.transact(erase(2, 1)).await.unwrap();
     child.retained_root(None).await.unwrap();
-    let outcome = Collector::over(&cell.storage).run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.reached, BTreeSet::from([CHILD]));
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 0);
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
@@ -97,7 +97,7 @@ async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_version
     child.transact(put(5, 1, "written after the erase")).await.unwrap();
     child.retained_root(None).await.unwrap();
 
-    let outcomes = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    let outcomes = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.reached.contains(&DATABASE) && outcome.reached.contains(&CHILD), "{outcome:?}");
     assert!(outcome.late.is_none());
@@ -122,16 +122,16 @@ async fn a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_cloc
     let (cell, _parent, _child) = erased_in_a_family().await;
     let deadline = puncture_deadline(&cell).await;
     cell.time.store(deadline + 1_000_000, Ordering::SeqCst);
-    cell.time_witnesses.sign(&[(deadline - 10, deadline - 5)]);
-    let outcomes = Collector::over(&cell.storage).run_erasures(DATABASE).await.expect("a node clock past the deadline raises nothing");
+    cell.set_keeper_interval(deadline - 10, deadline - 5);
+    let outcomes = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect("a node clock past the deadline raises nothing");
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.punctured > 0 && outcome.late.is_none(), "{outcome:?}");
 
     let (cell, _parent, _child) = erased_in_a_family().await;
     let deadline = puncture_deadline(&cell).await;
     assert!(cell.time.load(Ordering::SeqCst) < deadline, "the node's clock stands before the deadline");
-    cell.time_witnesses.sign(&[(deadline + 5, deadline + 10)]);
-    let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.expect_err("the keepers' time past the deadline raises it");
+    cell.set_keeper_interval(deadline + 5, deadline + 10);
+    let refused = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the keepers' time past the deadline raises it");
     assert_eq!(refused.code, crate::passes::erasure::ERASURE_INCIDENT);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("PunctureLate")), "{refused:?}");
 }
@@ -142,16 +142,16 @@ async fn punctures_no_witness_could_judge_are_judged_late_by_the_next_pass_that_
     let (cell, _parent, _child) = erased_in_a_family().await;
     let deadline = puncture_deadline(&cell).await;
     let unjudged = erasure_incidents::puncture_unjudged();
-    let outcomes = Collector::over(&cell.storage).run_erasures(DATABASE).await.expect("a pass with no witness raises nothing");
+    let outcomes = Collector::over(&cell.storage, cell.unwitnessed_keeper_time(DATABASE)).run_erasures(DATABASE).await.expect("a pass with no witness raises nothing");
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.punctured > 0 && outcome.late.is_none(), "{outcome:?}");
     assert!(erasure_incidents::puncture_unjudged() > unjudged, "the unjudged landing is counted");
 
-    cell.time_witnesses.sign(&[(deadline + 5, deadline + 10)]);
-    let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.expect_err("the next witnessed pass judges the earlier landing");
+    cell.set_keeper_interval(deadline + 5, deadline + 10);
+    let refused = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the next witnessed pass judges the earlier landing");
     assert_eq!(refused.code, crate::passes::erasure::ERASURE_INCIDENT);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("PunctureLate")), "{refused:?}");
-    let judged = Collector::over(&cell.storage).run_erasures(DATABASE).await.expect("a landing is judged once");
+    let judged = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect("a landing is judged once");
     assert!(judged.values().all(|outcome| outcome.late.is_none()), "{judged:?}");
 }
 
@@ -166,14 +166,14 @@ async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() 
         rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by
     };
 
-    let first = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    let first = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert!(first[&position].reached.contains(&CHILD), "{first:?}");
     assert_eq!(applied().await, issued);
 
     cell.at(4_000);
     child.transact(put(5, 3, "flushed after the first pass")).await.unwrap();
     child.retained_root(None).await.unwrap();
-    let second = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    let second = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert!(second[&position].reached.contains(&CHILD), "the second pass covers the child's new root: {second:?}");
     assert!(second[&position].late.is_none());
     assert_eq!(applied().await, issued, "the child's coverage applies the issuer's deadline, never one of its own");
@@ -182,7 +182,7 @@ async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() 
 #[tokio::test]
 async fn a_successor_serves_the_rows_its_file_kept() {
     let (cell, _parent, _child) = erased_in_a_family().await;
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let parent = cell.reader(DATABASE).await;
     assert_eq!(visible_docs(&parent).await, 1, "row 2 shared row 1's file and is read through its successor");
 }
@@ -190,7 +190,7 @@ async fn a_successor_serves_the_rows_its_file_kept() {
 #[tokio::test]
 async fn a_live_writer_transacts_through_the_successor_of_a_file_an_erase_pass_punctured_in_its_view() {
     let (cell, mut parent, _child) = erased_in_a_family().await;
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "the pass punctured a file the writer's view names: {outcome:?}");
     cell.at(5_000);
     parent.transact(put(7, 2, "overwrites the kept row")).await.expect("the writer reads row 2 through the successor");
@@ -208,7 +208,7 @@ async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
         backup.put(&key, raw.read_object(&key, ObjectRead::Whole).await.unwrap()).await.unwrap();
     }
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "the family alone reads the erased files");
     let copies = rtdb_unit_store::unit_store::UnitStore::open(backup, Arc::clone(&cell.keyrings), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
     let mut refused = 0;
@@ -227,7 +227,7 @@ async fn a_parked_descendant_is_covered_without_being_woken() {
     drop(child);
     drop(parent);
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "the job reached the child through its root alone");
     let child = cell.reader(CHILD).await;
     assert_eq!(visible_docs(&child).await, 1, "neither the inherited nor the child's own erased version is read");
@@ -244,7 +244,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
         cell.store.put(&root, bytes::Bytes::from_static(b"not a root")).await.unwrap();
     }
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "the pass still reaches the issuer's descendants");
     assert!(ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().values().all(EraseAudit::passed));
 }
@@ -257,12 +257,12 @@ async fn patches(cell: &Cell, issuer: Uuid) -> usize {
 async fn a_patch_is_collected_once_no_reachable_file_names_it() {
     let (cell, mut parent, child) = erased_in_a_family().await;
     drop(child);
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert!(patches(&cell, DATABASE).await > 0, "the erase wrote its patches");
     collect_all(&cell).await;
     assert!(patches(&cell, DATABASE).await > 0, "a successor of a reachable file keeps its patch");
 
-    Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).dispose(cell.end(CHILD).await).await.unwrap();
     parent.reclaim_keys().await.expect("the pass that releases the disposed child's fork pin");
     drain(&cell, DATABASE, &mut parent, 10).await;
     parent.retained_root(None).await.unwrap();
@@ -277,19 +277,19 @@ async fn a_patch_is_collected_once_no_reachable_file_names_it() {
 async fn an_erase_pass_after_a_failover_records_its_coverage() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let _failed_over = cell.writer(DATABASE, 2).await;
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.patched > 0, "{outcome:?}");
-    let again = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let again = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(again.reached.is_empty(), "the covered roots are not walked again");
 }
 
 #[tokio::test]
 async fn a_descendants_later_root_is_covered_by_the_next_pass() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     child.transact(put(6, 7, "unrelated")).await.unwrap();
     child.retained_root(None).await.unwrap();
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.reached, [CHILD].into(), "only the database with a root newer than its coverage is walked again");
 }
 
@@ -311,7 +311,7 @@ async fn a_lost_databases_successor_and_the_forks_taken_before_the_loss_are_cove
     successor.transact(erase(2, 1)).await.unwrap();
     successor.retained_root(None).await.unwrap();
 
-    let outcome = Collector::over(&cell.storage).run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert!(outcome.reached.contains(&SIBLING), "a fork taken of the lost database before the loss is the successor's family");
     let sibling = cell.reader(SIBLING).await;
@@ -329,7 +329,7 @@ async fn a_patched_file_names_no_derived_file_so_a_search_reads_it_exactly() {
             .collect::<Vec<_>>()
     };
     let before: Vec<_> = metadata(&cell.reader(DATABASE).await).await.into_iter().map(|(name, _)| name).collect();
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let reader = cell.reader(DATABASE).await;
     let patched: Vec<_> = metadata(&reader).await.into_iter().filter(|(name, _)| !before.contains(name)).collect();
     assert!(!patched.is_empty(), "the issuer reads its patched files' metadata through their successors");
@@ -466,7 +466,7 @@ async fn a_fork_taken_before_a_loss_reads_the_successors_its_lost_parents_succes
             .map(|descriptor| descriptor.data.as_ref().and_then(|data| data.name.clone())).collect::<Vec<_>>()
     };
     let before = files(&cell.reader(SIBLING).await).await;
-    Collector::over(&cell.storage).run_erasures(CHILD).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(CHILD).await.unwrap();
     let sibling = cell.reader(SIBLING).await;
     assert_ne!(files(&sibling).await, before, "the sibling reads the replacement the successor's erase scoped to its family");
     assert_eq!(visible_docs(&sibling).await, 1);
@@ -507,7 +507,7 @@ async fn a_lost_marker_places_no_database_in_a_lineage() {
     writer.retained_root(None).await.unwrap();
 
     assert!(cell.storage.loss_links([DATABASE, SIBLING]).await.unwrap().is_empty(), "reads follow no lost/ marker");
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(!outcome.reached.contains(&SIBLING), "{outcome:?}");
     assert_eq!(visible_docs(&cell.reader(SIBLING).await).await, 1);
 }
@@ -538,7 +538,7 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
     assert_eq!(visible_docs_at(&cell.reader(CHILD).await, before_the_drop).await, held - 1,
         "the dropped table's history as of before the drop no longer reads the erased row");
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     assert_eq!(visible_docs_at(&cell.reader(CHILD).await, before_the_drop).await, held - 1, "nor after the job rewrote its file");
@@ -562,7 +562,7 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     }
     assert!(raw.read_object(&key, ObjectRead::Whole).await.is_ok(), "a swap still in flight may yet name the upload");
 
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     for step in 4..7 {
         cell.at(10_000 + step * 60_000_005);
         collect_all(&cell).await;
@@ -575,7 +575,7 @@ async fn an_erase_passs_replacements_survive_a_failover_and_collection() {
     let (cell, parent, child) = erased_in_a_family().await;
     drop(child);
     drop(parent);
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let _later = cell.writer(DATABASE, 2).await;
     for step in 1..4 {
         cell.at(10_000 + step * 60_000_005);
@@ -594,7 +594,7 @@ async fn the_audit_finds_what_an_erase_left_reachable_before_its_job_and_nothing
     assert!(before.data_files > 0, "the family's files still hold the erased row: {before:?}");
     assert!(before.sketch_pages > 0, "the child's own sketch page still holds the erased table's sketches: {before:?}");
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     assert_eq!(audit().await, EraseAudit::default());
 }
@@ -611,20 +611,20 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
         .write(DATABASE, position, &crate::progress::EraseProgress::Covered { db: *CHILD.as_bytes(), through: u64::MAX }).await.unwrap();
     keys.publish().await.unwrap();
 
-    let failed = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
+    let failed = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(failed.code, "rtdb.multi/erase-audit-failed", "{failed:?}");
     let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "the child's own file still opens and holds the erased row: {audit:?}");
     let covered = crate::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").covered(DATABASE, position).await.unwrap();
     assert!(!covered.contains_key(&DATABASE), "the issuer's coverage waits for an audit that passes: {covered:?}");
 
-    assert!(Collector::over(&cell.storage).run_erasures(DATABASE).await.is_err(), "the next pass audits again and still does not complete");
+    assert!(Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.is_err(), "the next pass audits again and still does not complete");
 }
 
 #[tokio::test]
 async fn a_descendants_sketch_page_is_punctured_and_a_reader_installing_its_root_keeps_the_counts_and_reads_no_sketch() {
     let (cell, _parent, _child) = erased_in_a_family().await;
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.sketch_pages > 0, "the child's sketch page held the erased table's sketches: {outcome:?}");
 
     let child = cell.reader(CHILD).await;
@@ -662,13 +662,13 @@ async fn the_audit_reads_an_erased_version_in_a_file_whose_summary_says_it_holds
 #[tokio::test]
 async fn a_later_pass_reads_the_patches_an_earlier_one_wrote_and_patches_none_that_hold_no_erased_version() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
-    let first = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let first = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(first.patched > 0, "{first:?}");
     let written = patches(&cell, DATABASE).await;
     child.transact(put(6, 7, "unrelated")).await.unwrap();
     child.retained_root(None).await.unwrap();
 
-    let again = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let again = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(again.reached, [CHILD].into(), "the child's later root is walked");
     assert_eq!(again.patched, 0, "the child reads its erased files through patches that hold no erased version");
     assert_eq!(patches(&cell, DATABASE).await, written);
@@ -689,7 +689,7 @@ async fn a_writer_and_followers_that_saw_the_erase_job_at_different_times_publis
     let mut before = cell.reader(CHILD).await;
     assert!(sketched(&child).await && sketched(&before).await, "both read the child's stats page before the job");
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.sketch_pages > 0 && outcome.punctured > 0, "{outcome:?}");
     let mut after = cell.reader(CHILD).await;
     assert!(!sketched(&after).await, "a replica installing the root after the job reads no sketch from the punctured page");
@@ -711,7 +711,7 @@ async fn a_writer_and_followers_that_saw_the_erase_job_at_different_times_publis
 #[tokio::test]
 async fn a_replica_replaying_the_log_from_a_punctured_root_reaches_the_writers_image() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     cell.at(4_000);
     for key in 6..9u8 {
         child.transact(put(key, i64::from(key) + 1, "after the job")).await.unwrap();
@@ -745,7 +745,7 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     parent.transact(erase(4, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert!(outcome.sketch_pages > 0 && outcome.punctured > 0, "the parked root's sketch page is punctured: {outcome:?}");
 
@@ -794,13 +794,13 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
     parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     drop(parent);
-    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
 
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(3_000);
     child.transact(erase(2, 1)).await.unwrap();
     child.retained_root(None).await.unwrap();
-    let outcome = Collector::over(&cell.storage).run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
     assert!(outcome.patched > 0 && outcome.punctured > 0,
         "the ended parent's file, which a root it keeps for the child pins, is punctured: {outcome:?}");
 }
@@ -811,11 +811,11 @@ async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let before = erasure_incidents::puncture_late();
     let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
-    cell.time_witnesses.sign(&[(3_000 + bound, 3_000 + bound + 5)]);
-    let raised = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
+    cell.set_keeper_interval(3_000 + bound, 3_000 + bound + 5);
+    let raised = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(raised.code, crate::passes::erasure::ERASURE_INCIDENT, "the pass that found it fails with it");
     assert!(erasure_incidents::puncture_late() > before, "the incident is counted for rtdb-metrics");
-    let again = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let again = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(again.reached.is_empty() && again.late.is_none(), "the work was done, so the timer's next fire clears it");
 }
 
@@ -823,25 +823,25 @@ async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
 async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_by_and_raised_past_it() {
     use rtdb_observe::reclaim::erasure_incidents;
     let (cell, parent, child) = erased_in_a_family().await;
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let erase_by = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by;
     drop(parent);
     drop(child);
-    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
 
-    match Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap() {
+    match Reclamation::over(&cell.storage, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap() {
         crate::passes::collection::DisposalProgress::Remaining { until } => assert!(until <= erase_by, "the next pass runs by the erase's deadline"),
         crate::passes::collection::DisposalProgress::Gone => panic!("the live child still reaches the inherited files"),
     }
 
     let before = erasure_incidents::reached_past_deadline();
     cell.at(erase_by.0 + 1);
-    cell.time_witnesses.sign(&[(erase_by.0 - 10, erase_by.0 - 5)]);
-    assert!(Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.is_ok(), "a node clock past erase_by raises nothing while the keepers' time is before it");
+    cell.set_keeper_interval(erase_by.0 - 10, erase_by.0 - 5);
+    assert!(Reclamation::over(&cell.storage, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.is_ok(), "a node clock past erase_by raises nothing while the keepers' time is before it");
     cell.at(erase_by.0 - 1_000);
-    cell.time_witnesses.sign(&[(erase_by.0 + 1, erase_by.0 + 5)]);
-    let raised = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap_err();
+    cell.set_keeper_interval(erase_by.0 + 1, erase_by.0 + 5);
+    let raised = Reclamation::over(&cell.storage, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap_err();
     assert_eq!(raised.code, crate::passes::erasure::ERASURE_INCIDENT);
     assert!(raised.message.as_deref().unwrap_or_default().contains(&CHILD.to_string()), "the incident names the live child: {raised:?}");
     assert!(erasure_incidents::reached_past_deadline() > before, "and is counted");
@@ -944,7 +944,7 @@ async fn an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte
         .expect("the file has a page index");
     assert_eq!(holding.len(), 1, "one row is on one page: {holding:?}");
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     let opens = opening_pages(&cell, &data).await;
     let punctured: BTreeSet<u32> = (0..data.pages).filter(|page| !opens[*page as usize]).collect();
@@ -967,7 +967,7 @@ async fn an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte
 #[tokio::test]
 async fn a_read_through_the_patched_view_never_returns_the_erased_row() {
     let (cell, _writer, _data) = one_row_of_many_erased().await;
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let reader = cell.reader(DATABASE).await;
     assert_eq!(visible_docs(&reader).await, 4095, "every other row, on every page, is read, and the erased one is not");
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -1004,7 +1004,7 @@ async fn patched_metadata() -> (rtdb_format::metadata::MetadataFile, rtdb_format
     let (cell, writer, _data) = one_row_of_many_erased().await;
     let original = writer.applied_head().await.unwrap().catalog.with_successors(Arc::new(rtdb_fold_persisted::pages::NoSuccessors)).tries(&table()).await.unwrap().descriptors()[0].clone();
     let before = opened_metadata(&cell, &original).await;
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let (followed, _) = followed_file(&cell.reader(DATABASE).await).await;
     assert_ne!(followed.metadata, original.metadata, "the issuer reads the file's metadata through its successor");
     let seed = cell.storage.lineage_keys(DATABASE).await.unwrap().stats_seed();
@@ -1040,7 +1040,7 @@ async fn the_patched_metadata_recomputes_the_leaf_statistics_and_drops_the_colum
 async fn the_issuers_view_follows_the_patch_and_the_completeness_gate_records_coverage() {
     let (cell, writer, data) = one_row_of_many_erased().await;
     let through = writer.applied_head().await.unwrap().catalog.at().0;
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let (followed, view) = followed_file(&cell.reader(DATABASE).await).await;
     let overlay = followed.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.as_ref())
         .expect("the issuer's catalog view reads the file through its patch");
@@ -1061,7 +1061,7 @@ async fn a_patched_files_metadata_is_punctured_whole_and_its_data_only_where_the
     let metadata = stored(descriptor.metadata.as_ref().expect("a flushed file has a metadata object"));
     assert!(opening_pages(&cell, &metadata).await.iter().all(|opens| *opens));
 
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let opens = opening_pages(&cell, &metadata).await;
     assert!(opens.iter().all(|opens| !*opens), "the metadata built over the erased row is punctured on every page: {opens:?}");
     let opens = opening_pages(&cell, &data).await;
@@ -1072,7 +1072,7 @@ async fn a_patched_files_metadata_is_punctured_whole_and_its_data_only_where_the
 async fn only_the_issuers_scope_follows_the_successor() {
     use rtdb_unit_store::keyrings::KeyringRead;
     let (cell, _writer, data) = one_row_of_many_erased().await;
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let lineage = [*DATABASE.as_bytes()];
     let followed = cell.keyrings.page_successors(&data.key, data.seal, data.pages, &lineage, KeyringRead::Fresh).await.unwrap();
     assert!(!followed.is_empty(), "the issuer follows a successor of the file");
@@ -1095,7 +1095,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     assert_eq!(reached.iter().map(|object| (object.kind, Some(object.object.clone()))).collect::<Vec<_>>(),
         [(PageKind::Sketch, catalog.sketch_page_key(oid).unwrap())], "the child's sketch page may hold the erased row's values");
 
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let reader = cell.reader(CHILD).await;
     let after = reader.applied_head().await.unwrap().catalog.clone();
     let site = Site::Catalog { table: &table, catalog: &after, issuer: rtdb_fold_persisted::pages::database_id(DATABASE), position: Version(position) };
@@ -1123,7 +1123,7 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
     let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "the page holding the erased row still opens: {audit:?}");
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.lost.is_empty(), "a page the erase did not reach is no page it must read: {outcome:?}");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     let opens = opening_pages(&cell, &data).await;
@@ -1266,14 +1266,14 @@ async fn a_pass_that_crashes_after_publishing_its_patch_and_before_its_swap_leav
     let (_writer, data) = erased_from_a_small_file(&cell).await;
     *crash.lock().unwrap() = Crash::Before(ring_name(&data));
 
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.expect_err("the swap on the original's keyring does not land");
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the swap on the original's keyring does not land");
     assert!(opening_pages(&cell, &data).await.iter().all(|opens| *opens), "no page is punctured without its swap");
     assert!(cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap().is_empty(),
         "and no successor is named without its puncture");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the kept rows read from the original");
 
     *crash.lock().unwrap() = Crash::Never;
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     assert_eq!(opening_pages(&cell, &data).await.iter().filter(|opens| !**opens).count(), 1, "the rerun punctured the reached page");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the kept rows read through the successor");
@@ -1285,7 +1285,7 @@ async fn a_pass_that_crashes_after_its_swap_leaves_no_page_without_its_successor
     let (_writer, data) = erased_from_a_small_file(&cell).await;
     *crash.lock().unwrap() = Crash::After(ring_name(&data));
 
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.expect_err("the pass stops once its swap has landed");
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the pass stops once its swap has landed");
     assert!(crashed.load(Ordering::SeqCst), "the swap on the original's keyring landed");
     assert_eq!(opening_pages(&cell, &data).await.iter().filter(|opens| !**opens).count(), 1, "the swap punctured the reached page");
     assert!(!cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap().is_empty(),
@@ -1294,7 +1294,7 @@ async fn a_pass_that_crashes_after_its_swap_leaves_no_page_without_its_successor
 
     *crash.lock().unwrap() = Crash::Never;
     crashed.store(false, Ordering::SeqCst);
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(audit, EraseAudit::default(), "nothing erased reads after the rerun");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
@@ -1332,7 +1332,7 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
         writer.retained_root(None).await.unwrap();
         assert_eq!(visible_docs(&writer).await, 1, "{kind}: only the row the erase left reads");
 
-        let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+        let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
         assert_eq!(outcome.audit, Some(EraseAudit::default()), "{kind}: {outcome:?}");
         assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1, "{kind}: the kept row reads through the successor");
     }
@@ -1356,7 +1356,7 @@ async fn a_predicate_erase_over_string_ids_erases_every_row_in_its_range_and_the
     assert_eq!(visible_docs(&writer).await, 1, "the three string ids in the range read absent");
     writer.retained_root(None).await.unwrap();
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
 }
 
@@ -1412,7 +1412,7 @@ async fn an_adapter_erase_by_typed_id_erases_every_id_type_reports_what_it_resol
         assert_eq!((erased.resolved, erased.unmatched.clone()), (matching.len() as u64, vec![absent]), "{kind}");
         assert_eq!(visible_docs(&writer).await, 1, "{kind}: every resolved row reads absent");
         writer.retained_root(None).await.unwrap();
-        let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+        let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
         assert_eq!(outcome.audit, Some(EraseAudit::default()), "{kind}: {outcome:?}");
     }
 }
@@ -1484,7 +1484,7 @@ async fn an_adapter_erase_by_key_erases_an_entity_deleted_and_compacted_into_his
     assert_eq!((erased.resolved, erased.unmatched.len()), (1, 0), "{erased:?}");
     writer.retained_root(None).await.unwrap();
     assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, before_the_delete).await, 1, "no version of the erased entity reads");
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
 }
 
@@ -1511,7 +1511,7 @@ async fn an_adapter_erase_by_a_key_its_issuer_never_held_erases_a_childs_row_und
     assert_eq!((erased.resolved, erased.unmatched), (0, vec![key]), "the issuer holds none of it");
     parent.retained_root(None).await.unwrap();
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1, "the child's row reads absent");
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
 }
@@ -1572,8 +1572,8 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
     assert!(opened().read_object(&record, ObjectRead::Whole).await.is_ok(), "the copy opens while the database lives");
     drop(writer);
 
-    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
-    assert_eq!(Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap(), crate::passes::collection::DisposalProgress::Gone);
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
+    assert_eq!(Reclamation::over(&cell.storage, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap(), crate::passes::collection::DisposalProgress::Gone);
     assert!(opened().read_object(&record, ObjectRead::Whole).await.is_err(), "the disposal punctured the record with the erase ledger");
 }
 
@@ -1613,7 +1613,7 @@ async fn a_predicate_erase_erases_a_row_deleted_and_compacted_into_history() {
     assert_eq!(erased.resolved, 1, "{erased:?}");
     writer.retained_root(None).await.unwrap();
     assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, before_the_delete).await, 1, "no version of the deleted row reads");
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
 }
 
@@ -1681,7 +1681,7 @@ async fn a_predicate_erase_hides_a_fork_childs_own_rows_in_range_and_its_key_is_
 
     child.retained_root(None).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert!(predicate_key_destroyed(&cell, 9).await, "every database of the scope resolved and was covered");
@@ -1696,7 +1696,7 @@ async fn the_job_resolves_a_childs_root_cut_before_the_erase_and_keeps_the_key_u
     parent.retained_root(None).await.unwrap();
     let position = erased.basis.position();
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     let resolutions = rtdb_fold_persisted::ledger::erase_ledger::resolutions(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     assert!(resolutions.all().len() == 1 && !resolutions.has_writer(CHILD), "the job resolved sb from the child's root");
@@ -1708,7 +1708,7 @@ async fn the_job_resolves_a_childs_root_cut_before_the_erase_and_keeps_the_key_u
     cell.past_lease();
     child.refresh().await.unwrap();
     child.retained_root(None).await.unwrap();
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert!(predicate_key_destroyed(&cell, 9).await, "the child's writer resolved, so the key is spent");
 }
 
@@ -1746,7 +1746,7 @@ async fn a_predicate_that_names_no_row_of_its_issuer_erases_the_rows_a_fork_chil
     assert_eq!(visible_docs(&child).await, 2, "the child's own sb reads absent before any job");
     child.retained_root(None).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     assert!(outcome.reached.contains(&CHILD), "the job rewrote the child's files: {outcome:?}");
     assert!(predicate_key_destroyed(&cell, 9).await, "every database of the scope resolved and was covered");
@@ -1761,7 +1761,7 @@ async fn a_fork_cut_below_a_predicate_erase_after_its_key_is_destroyed_reads_wit
     child.refresh().await.unwrap();
     child.retained_root(None).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
     assert!(predicate_key_destroyed(&cell, 9).await);
 
     child.fork_at(rtdb_value::coord::DatabaseId::from(NINTH), early_at).await.unwrap();
@@ -1787,8 +1787,8 @@ async fn a_disposal_that_cannot_resolve_a_childs_predicate_erase_is_refused_and_
     let vault = ErasePlan::over(&cell.storage).predicate_vault(DATABASE);
     let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
     vault.revoke(key).await.unwrap();
-    cell.time_witnesses.sign(&[(3_000, 3_001)]);
-    let refused = Collector::over(&cell.storage).dispose(ended).await.unwrap_err();
+    cell.set_keeper_interval(3_000, 3_001);
+    let refused = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).dispose(ended).await.unwrap_err();
     assert_eq!((refused.code.as_str(), refused.category), (crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION, rtdb_value::error::AnomalyCategory::Busy));
     assert!(!cell.storage.disposed(CHILD).await.unwrap(), "a disposal that cannot resolve leaves the child undisposed");
 }
@@ -1820,8 +1820,8 @@ async fn an_unsealed_fork_waits_for_predicate_resolution_before_disposal() {
     let saved = cell.store.read_object(&predicate.key, ObjectRead::Whole).await.unwrap();
     cell.store.delete(&predicate.key).await.unwrap();
 
-    cell.time_witnesses.sign(&[(3_000, 3_001)]);
-    let collector = Collector::over(&cell.storage);
+    cell.set_keeper_interval(3_000, 3_001);
+    let collector = Collector::over(&cell.storage, cell.keeper_time(DATABASE));
     let refused = collector.dispose(ended).await.unwrap_err();
     assert_eq!(refused.code, crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION);
     assert!(!cell.storage.disposed(CHILD).await.unwrap());
@@ -1856,8 +1856,8 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/fork-staging-regression", CHILD.simple())).unwrap();
     collection.claim(CHILD, Claimant::WriterEpoch(0), None, object.clone()).await.unwrap();
 
-    let collector = Collector::over(&cell.storage);
-    let reclamation = Reclamation::over(&cell.storage);
+    let collector = Collector::over(&cell.storage, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.storage, cell.keeper_time(DATABASE));
     collector.dispose(LogEnded::retired_unborn(&retirement, &retirement.receipt()).unwrap()).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
@@ -1911,8 +1911,8 @@ async fn an_unborn_fork_records_its_empty_resolution_before_disposal() {
     let key = placed_roots::root_key(DATABASE, Lsn(root.root_publish.through.0)).unwrap();
     let saved = cell.store.read_object(&key, ObjectRead::Whole).await.unwrap();
     cell.store.put(&key, bytes::Bytes::from_static(b"bad root")).await.unwrap();
-    cell.time_witnesses.sign(&[(3_000, 3_001)]);
-    let collector = Collector::over(&cell.storage);
+    cell.set_keeper_interval(3_000, 3_001);
+    let collector = Collector::over(&cell.storage, cell.keeper_time(DATABASE));
     let refused = collector.dispose(ended).await.unwrap_err();
     assert_eq!(refused.code, crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION);
     assert!(!cell.storage.disposed(CHILD).await.unwrap());
@@ -1940,8 +1940,8 @@ async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_data
     let vault = ErasePlan::over(&cell.storage).predicate_vault(DATABASE);
     let key = rtdb_fold_core::erasure::predicate::key_id(DATABASE, rtdb_fold_core::erasure::predicate::request_digest(&[9; 16]));
     vault.revoke(key).await.unwrap();
-    cell.time_witnesses.sign(&[(3_000, 3_001)]);
-    let refused = Reclamation::over(&cell.storage).release_lost(lost_to(CHILD, DATABASE)).await.unwrap_err();
+    cell.set_keeper_interval(3_000, 3_001);
+    let refused = Reclamation::over(&cell.storage, cell.keeper_time(DATABASE)).release_lost(lost_to(CHILD, DATABASE)).await.unwrap_err();
     assert_eq!((refused.code.as_str(), refused.category), (crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION, rtdb_value::error::AnomalyCategory::Busy));
     assert!(!rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).has_final_retirement(CHILD).await.unwrap(), "a release that cannot resolve leaves the roots");
 }
@@ -1955,10 +1955,10 @@ async fn a_disposal_records_the_ended_childs_resolution_and_then_the_predicate_k
     let position = erased.basis.position();
     assert!(!resolved(&cell, position, CHILD, erased.system_time).await);
 
-    Collector::over(&cell.storage).dispose(ended).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).dispose(ended).await.unwrap();
     assert!(resolved(&cell, position, CHILD, erased.system_time).await, "the disposal resolved the child from the root its ended log is held at");
     parent.retained_root(None).await.unwrap();
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert!(predicate_key_destroyed(&cell, 9).await, "the disposed child counts through its recorded resolution");
 }
 
@@ -2004,7 +2004,7 @@ async fn terminal_retention_defers_disposal_but_resolves_a_later_predicate_erase
     let until = TERMINAL_RETENTION_UNTIL;
     let (pool, registers, cell_name, head) = retained_end(&cell, CHILD, until).await;
     let storage = cell.storage.clone().with_directory_registers(registers.clone()).with_terminal_cell(cell_name.clone());
-    let collector = Collector::over(&storage);
+    let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
 
     let erased = crate::erase_rows(&parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     assert!(erased.erase_by < until);
@@ -2019,12 +2019,12 @@ async fn terminal_retention_defers_disposal_but_resolves_a_later_predicate_erase
 
     let ended = LogEnded::read(&registers, &cell_name, CHILD, &head).await.unwrap();
     cell.time.store(until.0 + 1, std::sync::atomic::Ordering::SeqCst);
-    cell.time_witnesses.sign(&[(until.0 - 1, until.0 + 1)]);
+    cell.set_keeper_interval(until.0 - 1, until.0 + 1);
     assert_eq!(storage.dispose(&pool, ended).await.unwrap(), DisposalStep::Remaining { until });
     assert_eq!(collector.dispose(ended).await.unwrap_err().code, "rtdb.multi/disposal-retained");
     assert!(rtdb_fold_persisted::placed_roots::newest_cold(cell.store.as_ref(), CHILD).await.unwrap().is_some());
 
-    cell.time_witnesses.sign(&[(until.0, until.0 + 1)]);
+    cell.set_keeper_interval(until.0, until.0 + 1);
     assert_ne!(storage.dispose(&pool, ended).await.unwrap(), DisposalStep::Remaining { until });
 }
 
@@ -2045,12 +2045,12 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
     let until = TERMINAL_RETENTION_UNTIL;
     let (pool, registers, cell_name, head) = retained_end(&cell, DATABASE, until).await;
     let ended = LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap();
-    let collector = Collector::over(&cell.storage);
-    cell.time_witnesses.sign(&[(3_000, 3_001)]);
+    let collector = Collector::over(&cell.storage, cell.keeper_time(DATABASE));
+    cell.set_keeper_interval(3_000, 3_001);
     let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
     let origin = parent.cold_fork_point(CHILD, ForkFrom::Head).await.unwrap();
     cell.child(DATABASE, origin.point.at, origin.point.root).await;
-    Reclamation::over(&cell.storage).close_fork_edge(&pool.database(DATABASE), CHILD).await.unwrap();
+    Reclamation::over(&cell.storage, cell.keeper_time(DATABASE)).close_fork_edge(&pool.database(DATABASE), CHILD).await.unwrap();
     let erase = collector.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(erase.punctured > 0);
     assert!(erase.reached.contains(&CHILD));
@@ -2058,7 +2058,7 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
     assert_eq!(LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap().retain_until(), Some(until));
     assert_eq!(collector.dispose(ended).await.unwrap_err().code, "rtdb.multi/disposal-retained");
 
-    cell.time_witnesses.sign(&[(until.0, until.0 + 1)]);
+    cell.set_keeper_interval(until.0, until.0 + 1);
     collector.dispose(ended).await.unwrap();
     assert!(cell.storage.disposed(DATABASE).await.unwrap());
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
@@ -2074,8 +2074,8 @@ async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
     let until = TERMINAL_RETENTION_UNTIL;
     let (_, registers, cell_name, head) = retained_end(&cell, DATABASE, until).await;
     let ended = LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap();
-    let collector = Collector::over(&cell.storage);
-    cell.time_witnesses.sign(&[(3_000, 3_001)]);
+    let collector = Collector::over(&cell.storage, cell.keeper_time(DATABASE));
+    cell.set_keeper_interval(3_000, 3_001);
 
     let vault = PredicateVault::new(DATABASE, cell.storage.families().predicate_keys(DATABASE));
     vault.destroy([1; 16]).await.unwrap();
@@ -2087,16 +2087,16 @@ async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
 
 #[tokio::test]
 async fn terminal_retention_uses_a_monotone_keeper_lower_bound() {
-    use rtdb_log::{KeeperWitness, WitnessSource as _};
+    use rtdb_log::KeeperTime;
 
     let cell = Cell::new();
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
-    let clock = KeeperWitness::new(&log);
+    let clock = KeeperTime::new(&log);
     cell.at(10_000);
-    let first = clock.bounded_time().await.unwrap();
+    let first = clock.bounded().await.unwrap();
     cell.at(9_000);
-    let second = clock.clone().bounded_time().await;
-    assert!(second.is_err() || second.unwrap().lower >= first.lower);
+    let second = clock.clone().bounded().await;
+    assert!(second.is_err() || second.unwrap().lower() >= first.lower());
 }
 
 #[tokio::test]
@@ -2111,12 +2111,12 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
 
     let margin = i64::try_from(crate::passes::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
     let paging_from = erased.erase_by.0 - margin;
-    cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
+    cell.set_keeper_interval(paging_from - 2, paging_from - 1);
     let before = erasure_incidents::disposal_unresolved();
-    assert_eq!(Collector::over(&cell.storage).dispose(ended).await.unwrap_err().code, crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION);
+    assert_eq!(Collector::over(&cell.storage, cell.keeper_time(DATABASE)).dispose(ended).await.unwrap_err().code, crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION);
     assert_eq!(erasure_incidents::disposal_unresolved(), before, "a deferral clear of the margin waits without paging");
-    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
-    assert_eq!(Collector::over(&cell.storage).dispose(ended).await.unwrap_err().code, crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION);
+    cell.set_keeper_interval(paging_from, paging_from + 1);
+    assert_eq!(Collector::over(&cell.storage, cell.keeper_time(DATABASE)).dispose(ended).await.unwrap_err().code, crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION);
     assert!(erasure_incidents::disposal_unresolved() > before, "a deferral within the margin of the deadline pages");
 }
 
@@ -2172,7 +2172,7 @@ async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above
     parent.transact(erase(4, 3)).await.unwrap();
     parent.retained_root(None).await.unwrap();
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the parent keeps its version above the child's cap");
@@ -2257,7 +2257,7 @@ async fn a_derived_file_published_after_a_patch_stays_in_the_view_is_built_once_
     cell.at(2_000);
     writer.transact(erase(4, 1)).await.unwrap();
     writer.retained_root(None).await.unwrap();
-    let first = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().last().unwrap();
+    let first = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().last().unwrap();
     assert_eq!(first.audit, Some(EraseAudit::default()),
         "the history built over the erased row is dropped and punctured in the pass that patches its file: {first:?}");
     assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await).await.0), 0);
@@ -2270,7 +2270,7 @@ async fn a_derived_file_published_after_a_patch_stays_in_the_view_is_built_once_
     cell.at(3_000);
     writer.transact(erase(5, 2)).await.unwrap();
     writer.retained_root(None).await.unwrap();
-    let second = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().last().unwrap();
+    let second = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().last().unwrap();
     assert_eq!(second.audit, Some(EraseAudit::default()),
         "the second erase drops and punctures the history its view shows, which is all its audit reads: {second:?}");
     assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await).await.0), 0);
@@ -2288,7 +2288,7 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
     cell.at(2_000);
     writer.transact(erase(3, 1)).await.unwrap();
     writer.retained_root(None).await.unwrap();
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let (followed, _) = followed_file(&cell.reader(DATABASE).await).await;
     let overlay = followed.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.clone())
         .expect("the issuer reads the file holding both rows through a patch");
@@ -2303,7 +2303,7 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
     writer.transact(erase(4, 2)).await.unwrap();
     writer.retained_root(None).await.unwrap();
     let spent = cell.storage_with_options(|options| options.erase_audit_pages = 0);
-    let unfinished = Collector::over(&spent).run_erasures(DATABASE).await.unwrap_err();
+    let unfinished = Collector::over(&spent, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(unfinished.code, "rtdb.multi/erase-audit-unfinished", "{unfinished:?}");
     assert!(!opening_pages(&cell, &patch).await[page.patch_page.unwrap() as usize],
         "a patch page whose read the budget left undone is patched again, not left holding the second erase's row");
@@ -2344,13 +2344,13 @@ async fn a_second_erase_reaching_a_page_an_earlier_erase_patched_patches_its_pat
     cell.at(2_000);
     writer.transact(erase(3, 1)).await.unwrap();
     writer.retained_root(None).await.unwrap();
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1, "the first erase's patch holds the second row");
 
     cell.at(3_000);
     writer.transact(erase(4, 2)).await.unwrap();
     writer.retained_root(None).await.unwrap();
-    let outcomes = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    let outcomes = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let outcome = outcomes.values().last().unwrap();
     assert!(outcome.patched > 0, "{outcome:?}");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
@@ -2424,10 +2424,10 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
 
     // The child's swap on the shared file's keyring is held after it read the leaf, while the parent's pass runs whole.
     *hold.lock().unwrap() = Some(ring_name(&data));
-    let childs = Collector::over(&cell.storage);
+    let childs = Collector::over(&cell.storage, cell.keeper_time(DATABASE));
     let parents = async {
         held.notified().await;
-        let ran = Collector::over(&cell.storage).run_erasures(DATABASE).await;
+        let ran = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await;
         release.notify_one();
         ran
     };
@@ -2533,9 +2533,9 @@ async fn a_pass_that_keeps_losing_its_swap_within_the_margin_of_the_deadline_rai
     use rtdb_observe::reclaim::erasure_incidents;
     let (cell, deadline) = a_starved_erase().await;
     let paging_from = deadline.0 - i64::try_from(crate::passes::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
-    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
+    cell.set_keeper_interval(paging_from, paging_from + 1);
     let before = erasure_incidents::pass_contended();
-    let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
+    let refused = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED, "{refused:?}");
     assert!(erasure_incidents::pass_contended() > before, "a starved pass within the margin pages");
 }
@@ -2545,9 +2545,9 @@ async fn a_pass_that_keeps_losing_its_swap_clear_of_the_margin_fails_without_an_
     use rtdb_observe::reclaim::erasure_incidents;
     let (cell, deadline) = a_starved_erase().await;
     let paging_from = deadline.0 - i64::try_from(crate::passes::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
-    cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
+    cell.set_keeper_interval(paging_from - 2, paging_from - 1);
     let before = erasure_incidents::pass_contended();
-    let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
+    let refused = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED, "{refused:?}");
     assert_eq!(erasure_incidents::pass_contended(), before, "a starved pass clear of the margin waits for its timer's retry");
 }
@@ -2601,14 +2601,14 @@ async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_th
     let _logged = tracing::subscriber::set_default(MetricEvents { metric: erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, seen: Arc::clone(&seen) });
     let raised = || seen.load(std::sync::atomic::Ordering::SeqCst);
 
-    cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
-    let unfinished = Collector::over(&spent).run_erasures(DATABASE).await.unwrap_err();
+    cell.set_keeper_interval(paging_from - 2, paging_from - 1);
+    let unfinished = Collector::over(&spent, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(unfinished.code, "rtdb.multi/erase-audit-unfinished", "{unfinished:?}");
     assert_eq!(raised(), 0, "a busy pass clear of the margin waits for its timer's retry");
 
-    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
+    cell.set_keeper_interval(paging_from, paging_from + 1);
     let before = erasure_incidents::pass_failed_near_deadline();
-    let unfinished = Collector::over(&spent).run_erasures(DATABASE).await.unwrap_err();
+    let unfinished = Collector::over(&spent, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(unfinished.code, "rtdb.multi/erase-audit-unfinished", "the incident leaves the error as it was: {unfinished:?}");
     assert_eq!(raised(), 1, "a busy pass within the margin pages once for the erase it owes");
     assert!(erasure_incidents::pass_failed_near_deadline() > before, "and counts it");
@@ -2636,8 +2636,8 @@ async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_be
     let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let _logged = tracing::subscriber::set_default(MetricEvents { metric: erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, seen: Arc::clone(&seen) });
 
-    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
-    let failed = Collector::over(&spent).run_erasures(DATABASE).await.unwrap_err();
+    cell.set_keeper_interval(paging_from, paging_from + 1);
+    let failed = Collector::over(&spent, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_ne!(failed.code, "rtdb.multi/erase-audit-unfinished", "the pass stops at the erase it cannot load: {failed:?}");
     assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2,
         "the pass pages for the earlier erase whose audit did not finish and for the one whose subjects it could not read");
@@ -2660,13 +2660,13 @@ async fn an_idle_writers_erase_pass_failing_within_the_margin_raises_its_inciden
     let _logged = tracing::subscriber::set_default(MetricEvents { metric: erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, seen: Arc::clone(&seen) });
     let applied = writer.watch_applied().position();
 
-    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
-    let fired = Collector::over(&spent).run_erasures(DATABASE).await.map(drop);
+    cell.set_keeper_interval(paging_from, paging_from + 1);
+    let fired = Collector::over(&spent, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.map(drop);
     assert!(fired.is_err(), "the timer's act fails, so its marker stays armed and fires again");
     assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1, "the failing pass within the margin pages for the erase it owes");
     assert_eq!(writer.watch_applied().position(), applied, "the idle writer appended nothing for the pass");
 
-    let again = Collector::over(&spent).run_erasures(DATABASE).await.map(drop);
+    let again = Collector::over(&spent, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.map(drop);
     assert!(again.is_err());
     assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2, "each firing of the marker pages again while it fails");
 }
@@ -2685,7 +2685,7 @@ async fn an_acknowledged_erase_hides_its_rows_at_a_cut_older_than_itself() {
 #[tokio::test]
 async fn collection_retires_the_original_and_its_patches_once_compaction_supersedes_it() {
     let (cell, mut writer, data) = one_row_of_many_erased().await;
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert!(patches(&cell, DATABASE).await > 0, "the erase wrote its patches");
     drain(&cell, DATABASE, &mut writer, 10).await;
     writer.retained_root(None).await.unwrap();
@@ -2737,7 +2737,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     parent.transact(erase(20, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
     rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     let opens = opening_pages(&cell, &pinned).await;
     assert!(opens.iter().all(|opens| !*opens), "the child the edge is opened for would be born on the erased row: {opens:?}");
@@ -2757,14 +2757,14 @@ async fn a_disposed_issuer_with_a_fork_child() -> Cell {
     parent.transact(erase(2, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
     drop(parent);
-    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
     cell
 }
 
 #[tokio::test]
 async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_files() {
     let cell = a_disposed_issuer_with_a_fork_child().await;
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 0);
@@ -2780,7 +2780,7 @@ async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still
     }
 
     let before = erasure_incidents::issuer_unresolved();
-    let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
+    let refused = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(refused.code, crate::passes::erasure::ERASURE_INCIDENT, "{refused:?}");
     assert!(erasure_incidents::issuer_unresolved() > before, "the incident is counted");
 }
@@ -2876,7 +2876,7 @@ async fn erased_and_patched(cell: &Cell, parent: &WriterHandle) -> u64 {
     cell.at(3_000);
     parent.transact(erase(4, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    let outcomes = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    let outcomes = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let (position, first) = outcomes.into_iter().last().unwrap();
     assert!(first.patched > 0 && first.audit == Some(EraseAudit::default()), "{first:?}");
     position
@@ -2904,7 +2904,7 @@ async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_pat
         "no content read finds the history, and its mark below the erase fails the audit: {audit:?}");
     assert!(audit.failed());
 
-    let second = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    let second = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
     assert_eq!(second.audit, Some(EraseAudit::default()), "{second:?}");
     assert!(second.patched > 0 && second.punctured > 0, "{second:?}");
     assert!(history_objects(&cell.reader(CHILD).await).await.is_empty(), "the pass drops the history from the child's view");
@@ -2931,7 +2931,7 @@ async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_n
     let histories = history_objects(&cell.reader(CHILD).await).await;
     assert_eq!(histories.len(), 1);
 
-    let next = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    let next = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
     assert_eq!(next.audit, Some(EraseAudit::default()), "{next:?}");
     assert_eq!(next.patched, 0, "{next:?}");
     assert_eq!(history_objects(&cell.reader(CHILD).await).await, histories);
@@ -2986,7 +2986,7 @@ async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patch
     writer.transact(erase_then_reinsert(2)).await.unwrap();
     writer.retained_root(None).await.unwrap();
 
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "the audit finds no covered version left: {outcome:?}");
     let reader = cell.reader(DATABASE).await;
     assert_eq!(visible_docs(&reader).await, 1, "the pass patched row 1's earlier version and row 2's put, and kept row 1's re-insert");

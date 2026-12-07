@@ -219,7 +219,7 @@ async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fo
     assert_eq!((forbidden.category, forbidden.code.as_str()), (AnomalyCategory::Forbidden, rtdb_value::error::ERASE_FAMILY_FORBIDDEN));
     crate::erase_rows(&parent, adapter_erase(9, Family)).await.expect("the lineage root erases across its family");
     parent.retained_root(None).await.unwrap();
-    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD) && outcome.reached.contains(&SIBLING), "{outcome:?}");
     child.refresh().await.unwrap();
     assert_eq!(visible_docs(&child).await, 0, "the fork no longer reads the family's erased subject");
@@ -307,7 +307,7 @@ async fn an_adapter_erase_past_the_erase_backlog_is_overloaded_on_erase_until_th
         "two erases wait for their erase job, above a backlog of one");
 
     writer.retained_root(None).await.unwrap();
-    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     crate::erase_rows(&writer, erase(5, b"three")).await.expect("the erase job covered the waiting erases");
 }
 

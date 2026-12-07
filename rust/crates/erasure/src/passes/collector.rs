@@ -1,6 +1,6 @@
 use rtdb_reclaim::collection::disposal::{DisposalEffects, authorize_disposal, dispose};
 use rtdb_store::directory::log_ended::LogEnded;
-use rtdb_log::WitnessSource as _;
+use rtdb_log::KeeperTime;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -11,12 +11,13 @@ use super::{collection::Reclamation, erasure::plan::ErasePlan};
 #[derive(Clone)]
 pub struct Collector {
     pub(super) storage: crate::erasure_writer::domain::DomainStorage,
+    pub(super) time: KeeperTime,
 }
 
 impl Collector {
-    /// The disposal and erase passes over `storage`'s domain.
-    pub fn over(storage: &crate::erasure_writer::domain::DomainStorage) -> Self {
-        Self { storage: storage.clone() }
+    /// The disposal and erase passes over `storage`'s domain, judging deadlines on `time`.
+    pub fn over(storage: &crate::erasure_writer::domain::DomainStorage, time: KeeperTime) -> Self {
+        Self { storage: storage.clone(), time }
     }
 
     pub(super) async fn retained_disposal_until(&self, ended: LogEnded) -> Option<Timestamp> {
@@ -27,9 +28,8 @@ impl Collector {
             return None;
         }
         let until = ended.retain_until()?;
-        if let Some(clock) = self.storage.collection_clock()
-            && let Ok(now) = clock.bounded_time().await
-            && now.lower >= until
+        if let Ok(now) = self.time.bounded().await
+            && now.lower() >= until
         {
             return None;
         }
@@ -64,7 +64,7 @@ impl Collector {
     /// (`None`) cannot be judged clear of the margin, so it pages.
     pub async fn page_unfinished_drop(&self, database: Uuid, unreadable_by: Option<Timestamp>) -> bool {
         let late = match unreadable_by {
-            Some(unreadable_by) => super::erasure::within_margin(&self.storage, unreadable_by).await,
+            Some(unreadable_by) => super::erasure::within_margin(&self.time, unreadable_by).await,
             None => true,
         };
         if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(); }
@@ -74,7 +74,7 @@ impl Collector {
 
 impl DisposalEffects for Collector {
     async fn resolve_predicates(&self, ended: LogEnded) -> Result<()> {
-        ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await
+        ErasePlan::over(&self.storage).resolve_before_disposal(ended.into(), &self.time).await
     }
 
     async fn parent(&self, database: Uuid) -> Result<Option<Uuid>> {
@@ -82,7 +82,7 @@ impl DisposalEffects for Collector {
     }
 
     async fn record_retirement(&self, database: Uuid) -> Result<()> {
-        Reclamation::over(&self.storage).record_disposal(database).await
+        Reclamation::over(&self.storage, self.time.clone()).record_disposal(database).await
     }
 
     async fn mark_disposed(&self, database: Uuid, parent: Option<Uuid>) -> Result<()> {
@@ -90,6 +90,6 @@ impl DisposalEffects for Collector {
     }
 
     async fn collect(&self, database: Uuid) -> Result<()> {
-        Reclamation::over(&self.storage).collect_disposed(database).await.map(drop)
+        Reclamation::over(&self.storage, self.time.clone()).collect_disposed(database).await.map(drop)
     }
 }

@@ -2,7 +2,6 @@
 
 use std::{sync::Arc, time::Duration};
 
-use async_trait::async_trait;
 use rtdb_unit_store::crypt::StorageDomain;
 use crate::local_key_service::LocalKeyService;
 use crate::{keyrings::ManualClock, log_cell::LogCell};
@@ -19,21 +18,7 @@ use rtdb_unit_store::{ObjectStore};
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, timestamp::Timestamp}};
 use uuid::Uuid;
 
-use rtdb_log::{CellLimits, SignedTime, WitnessSource};
-
-/// A witness source that signs the same interval over whatever challenge it is given.
-#[derive(Clone, Copy, Debug)]
-pub struct FixedWitnesses {
-    pub lower: Timestamp,
-    pub upper: Timestamp,
-}
-
-#[async_trait]
-impl WitnessSource for FixedWitnesses {
-    async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
-        Ok(SignedTime { challenge, lower: self.lower, upper: self.upper })
-    }
-}
+use rtdb_log::CellLimits;
 
 /// The cell's limits every head register names, without which funded writes, timed Store appends and key rotations
 /// refuse.
@@ -48,29 +33,25 @@ pub struct TestCell {
 }
 
 impl TestCell {
-    /// A cell whose keepers sign the interval `[0, 1]` over every challenge.
+    /// A cell over an in-memory store whose keepers start at `[0, 1]`.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
-        let time_witnesses = Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) });
-        Self::over(Arc::new(MemoryStore::default()), clock, time_witnesses)
+        Self::over(Arc::new(MemoryStore::default()), clock)
     }
 
-    /// A cell whose domain objects live in `store` and whose signed time comes from `witnesses`.
-    pub fn over(
-        store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, time_witnesses: Arc<dyn WitnessSource>,
-    ) -> Self {
-        Self::building(store, clock, time_witnesses, Vec::new())
+    /// A cell whose domain objects live in `store`.
+    pub fn over(store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
+        Self::building(store, clock, Vec::new())
     }
 
     /// [`Self::over`], whose writers' job passes also build `artefact_kinds`.
     pub fn building(
-        store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, time_witnesses: Arc<dyn WitnessSource>,
+        store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
         artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>>,
     ) -> Self {
         let memory = MemoryBudget::new(64 << 20);
         let options = DomainOptions {
             monotonic: crate::monotonic(),
             wall: crate::wall(),
-            drift_micros: 1,
             limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
             flush_max_age: Duration::from_secs(60),
@@ -93,8 +74,9 @@ impl TestCell {
         let keyrings = futures::executor::block_on(crate::keyrings::memory_keyrings(lease.clone())).expect("a key home in memory opens");
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), keyrings, options, Arc::new(ByReachability),
-        ).unwrap().with_witnesses(time_witnesses).with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(crate::memory_store::MemoryStore::default())));
+        ).unwrap().with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(crate::memory_store::MemoryStore::default())));
         let logs = LogCell::new(storage, store).with_limits(LIMITS);
+        logs.set_keeper_interval(0, 1);
         Self { memory, buffers: logs.storage().buffers(), logs, lease }
     }
 
@@ -118,9 +100,18 @@ impl TestCell {
         self.logs.storage()
     }
 
+    /// Sets the keepers' clocks so their verified witnessed interval is `[lower, upper]`.
+    pub fn set_keeper_interval(&self, lower: i64, upper: i64) {
+        self.logs.set_keeper_interval(lower, upper);
+    }
+
+    pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
+        self.logs.keeper_time(db_id)
+    }
+
     /// The collection, disposal and erase passes over the cell's domain.
     pub fn collector(&self) -> Collector {
-        Collector::over(self.logs.storage())
+        Collector::over(self.logs.storage(), self.logs.keeper_time(Uuid::from_u128(1)))
     }
 
     /// The cell's head register, for its fault hooks and for a node that calls it through a wrapper.

@@ -382,14 +382,15 @@ pub(super) struct NodeWriter {
     sources: Arc<dyn SourceRuntime>,
     db_id: DatabaseId,
     serving: Arc<DatabaseHandle>,
+    keeper_time: rtdb_log::KeeperTime,
 }
 
 impl NodeWriter {
     pub(super) fn ports(
         residency: Weak<Residency>, db_id: DatabaseId, serving: Arc<DatabaseHandle>, storage: DomainStorage,
-        sources: Arc<dyn SourceRuntime>,
+        sources: Arc<dyn SourceRuntime>, keeper_time: rtdb_log::KeeperTime,
     ) -> Arc<WriterPorts> {
-        let writer = Arc::new(Self { residency, storage, sources, db_id, serving });
+        let writer = Arc::new(Self { residency, storage, sources, db_id, serving, keeper_time });
         Arc::new(WriterPorts {
             seat: writer.clone(), park: writer.clone(), forks: writer.clone(), restore: writer.clone(),
             disposal: writer.clone(), source: writer.clone(), suspension: writer.clone(),
@@ -543,7 +544,7 @@ impl SuspensionWriter for NodeWriter {
         Box::pin(async move {
             let reading = self.serving.writer().read_suspended(to, retry_from).await?;
             if let Some(rtdb_writer::SegmentReading::Unread { end, erase_by: Some(erase_by), .. }) = reading {
-                self.storage.page_unread_suspension(self.db_id.uuid(), end, erase_by).await;
+                self.storage.page_unread_suspension(&self.keeper_time, self.db_id.uuid(), end, erase_by).await;
             }
             Ok(reading)
         })

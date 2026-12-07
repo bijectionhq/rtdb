@@ -83,9 +83,6 @@ pub struct MultiOptions {
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub database: Uuid,
-    /// The bound on this node's clock error, an ordering hint for the Store ordering clock and nothing else.
-    /// Visibility, expiry, deletion and admission take keeper-witnessed time (`Log::witness`), never this bound.
-    pub drift_micros: i64,
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
     /// The caps on the fold metadata's maps.
@@ -96,9 +93,6 @@ pub struct MultiOptions {
     pub memory: Arc<MemoryBudget>,
     /// The node budget the database's buffer pool, over `units`, shares with every other database's.
     pub buffer_budget: Arc<rtdb_unit_store::cache::CacheBudget>,
-    /// Replaces the keeper-witnessed interval timed and funded writes are decided on, for a simulation that drives
-    /// time itself.
-    pub time_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
     /// The domain's key service narrowed to this database, which holds its token keys.
     pub token_key_service: DatabaseKeys,
     /// This database's erase-predicate keys, in the key home under its fork family's lineage.
@@ -284,9 +278,6 @@ impl MultiDatabase {
         db_log: SegmentLog,
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     ) -> Result<Self> {
-        if options.drift_micros < 0 {
-            return Err(Anomaly::incorrect("rtdb/invalid-clock-drift", "The clock drift bound is negative"));
-        }
         let store = options.units.store();
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));
         let token_keys = Arc::new(StoredTokenKeys::new(
@@ -586,12 +577,21 @@ impl MultiDatabase {
         Ok(())
     }
 
-    /// Keeper-witnessed time, asked after this call began: an after-T judgement needs `lower >= T`, a before-T one
-    /// `upper < T`.
-    async fn keeper_time(&self) -> Result<rtdb_log::SignedTime> {
-        let seat = self.db_log.seat().ok_or_else(no_writer)?;
-        let keepers = rtdb_log::KeeperWitness::new(&seat.log);
-        rtdb_log::signed_time::fresh(&keepers).await
+    pub(super) fn keeper_time_source(&self) -> Option<rtdb_log::KeeperTime> {
+        if let Some(writer) = &self.write_state.writer {
+            return Some(writer.keeper_time.clone());
+        }
+        if let Some(seat) = self.db_log.seat() {
+            return Some(rtdb_log::KeeperTime::new(&seat.log));
+        }
+        self.seat.fresh.as_ref().map(|fresh| rtdb_log::KeeperTime::new(fresh.log()))
+    }
+
+    /// Keeper-witnessed time, asked after this call began: an after-T judgement needs `lower() >= T`, a before-T one
+    /// `upper() < T`.
+    async fn keeper_time(&self) -> Result<rtdb_log::Witnessed> {
+        let keepers = self.keeper_time_source().ok_or_else(no_writer)?;
+        keepers.witness(fresh_nonce()).await
     }
 
     /// Reads this database's durable census read fence, if a census fence reader is attached.
@@ -609,7 +609,7 @@ impl MultiDatabase {
 
     /// Keeper-witnessed commit timestamp for the next batch, monotonic across census moments and the durable read fence.
     pub(super) async fn commit_time(&self) -> Result<Timestamp> {
-        let witnessed = self.keeper_time().await?.upper;
+        let witnessed = self.keeper_time().await?.upper();
         self.commit_time_at(witnessed).await
     }
 
@@ -620,6 +620,13 @@ impl MultiDatabase {
             .unwrap_or_else(|| self.state().transactions.head().meta.census_fold().moment_time());
         Ok(witnessed.max(fence).max(previous))
     }
+}
+
+pub(super) fn fresh_nonce() -> [u8; 32] {
+    let mut nonce = [0u8; 32];
+    nonce[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+    nonce[16..].copy_from_slice(Uuid::new_v4().as_bytes());
+    nonce
 }
 
 fn terminal_outcome(record: &Record) -> Option<(u64, &'static str)> {
