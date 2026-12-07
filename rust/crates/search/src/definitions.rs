@@ -100,7 +100,7 @@ fn malformed(column: &str) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_fold_persisted::{catalog::TrieCatalog, live::LiveIndex, read::Read, snapshot::Snapshot, catalog::TableCatalog};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::timestamp::Timestamp;
 

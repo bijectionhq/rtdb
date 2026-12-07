@@ -5,7 +5,8 @@ use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_store::{Condition, ObjectStore};
 use crate::records::{ForkDisposition, ForkName, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
 use rtdb_store::directory::registers::terminal::TerminalRegisters;
-use rtdb_testkit::{log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
+use rtdb_store::memory::MemoryStore;
+use rtdb_testkit::{log_cell::LogCell, placed::TestCell};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DomainStorage, WriterHandle};
 use uuid::Uuid;
@@ -187,7 +188,7 @@ mod drop_record_tests {
     use logkeeper_testkit::MemoryLog;
     use rtdb_log::{CellLimits, DatabaseLog, KeeperTime};
     use rtdb_store::register::{Db, Pool};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
     use crate::control::RETRY_FOR;

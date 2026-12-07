@@ -9,7 +9,7 @@ macro_rules! writer_cell_fixture {
         use rtdb_unit_store::crypt::StorageDomain;
         use rtdb_fold_persisted::catalog::Limits;
         use rtdb_unit_store::keyrings::UnitKeyrings;
-        use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock}; use $crate::memory_store::MemoryStore;
+        use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock}; use rtdb_store::memory::MemoryStore;
         use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
         use uuid::Uuid;
 
@@ -27,7 +27,7 @@ macro_rules! writer_cell_fixture {
 
         /// The directory's conditional store, whose puts fail while `failing` is set.
         pub struct Marks {
-            inner: $crate::memory_store::MemoryStore,
+            inner: rtdb_store::memory::MemoryStore,
             pub failing: std::sync::atomic::AtomicBool,
             pub reads: std::sync::atomic::AtomicU64,
             pub suspension_reads: std::sync::atomic::AtomicU64,
@@ -86,13 +86,14 @@ macro_rules! writer_cell_fixture {
                 ).unwrap()
                     .with_incidents(Arc::clone(self.storage.incidents()))
                     .with_masking_marks(rtdb_store::directory::Registers::new(self.marks.clone()))
-                    .with_row_deadline_store(rtdb_store::register::RegisterStore::new(Arc::new($crate::memory_store::MemoryStore::default())))
+                    .with_row_deadline_store(rtdb_store::register::RegisterStore::new(Arc::new(rtdb_store::memory::MemoryStore::default())))
             }
 
             pub fn ledger_lists(&self) -> u64 {
                 [DATABASE, CHILD].into_iter().map(|issuer| {
                     let [entries, revocations, ..] = rtdb_fold_persisted::ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);
-                    self.store.list_count(&entries) + self.store.list_count(&revocations)
+                    let directory = |prefix: &str| rtdb_blob::key::ObjectKey::new(prefix).expect("an erase-ledger prefix is a valid key");
+                    self.store.list_count(&directory(&entries)) + self.store.list_count(&directory(&revocations))
                 }).sum()
             }
 
@@ -165,7 +166,7 @@ macro_rules! writer_cell_fixture {
                     erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
                 };
                 let marks = Arc::new(Marks {
-                    inner: $crate::memory_store::MemoryStore::default(), failing: Default::default(),
+                    inner: rtdb_store::memory::MemoryStore::default(), failing: Default::default(),
                     reads: Default::default(), suspension_reads: Default::default(),
                 });
                 let keys = Arc::new(LocalKeyService::default());
@@ -176,7 +177,7 @@ macro_rules! writer_cell_fixture {
                 let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
                     keys.clone(), Arc::clone(&keyrings), options, Arc::new(($collection)($(&$passes)?))).unwrap()
                     .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
-                    .with_row_deadline_store(rtdb_store::register::RegisterStore::new(Arc::new($crate::memory_store::MemoryStore::default())));
+                    .with_row_deadline_store(rtdb_store::register::RegisterStore::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
                 let logs = LogCell::new(storage.clone(), store.clone()).with_limits(LIMITS);
                 // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
                 logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));

@@ -11,7 +11,7 @@ use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{Expr, TemporalFilter};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::object_store::ObjectStore;

@@ -72,7 +72,7 @@ mod tests {
     use parking_lot::Mutex;
     use crate::records::{MemberRecord, MemberRole};
     use crate::registers::Registers;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_identity::Certified;
     use tokio_util::sync::CancellationToken;
 

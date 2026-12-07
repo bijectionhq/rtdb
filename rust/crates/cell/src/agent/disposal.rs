@@ -185,7 +185,7 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
     use crate::records::{ParkedSeal, QuarantineRecord, QuarantineStatus};
     use rtdb_store::directory::registers::terminal::TerminalRegisters;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     let registers = Registers::new(Arc::new(MemoryStore::default()));
     let cell = Cell::new("c");
@@ -338,7 +338,7 @@ fn the_retired_cell_disposal_queue_key_refuses_timer_decoding() {
 #[tokio::test]
 async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     use crate::records::{DropRecord, NameRecord, NamedRecord};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     let store = Arc::new(MemoryStore::default());
     let node = Registers::new(store.clone());

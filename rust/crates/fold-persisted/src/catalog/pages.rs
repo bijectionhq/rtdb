@@ -1090,7 +1090,7 @@ mod tests {
 
     use parking_lot::Mutex;
     use rtdb_columnar::page_layout::ObjectForm;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_budget::{memory::MemoryBudget, kernel::Publication};
 
     use super::*;

@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 #[cfg(test)]
 use rtdb_store::{ExpectedObject, ObservedRead, sha256};
 #[cfg(test)]
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 
 #[derive(Clone)]
 pub struct LocalStore {

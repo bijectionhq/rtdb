@@ -7,7 +7,7 @@ use rtdb_cell::routing::CellRouter;
 use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_cell::registers::Registers;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_cell::records::{MemberRecord, MemberRole, PoolSnapshotRecord};
 use rtdb_cell::records::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

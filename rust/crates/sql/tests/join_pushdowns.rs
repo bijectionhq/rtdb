@@ -8,7 +8,7 @@ use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::Interval, id::{Keyword, TableRef}, error::Result, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;

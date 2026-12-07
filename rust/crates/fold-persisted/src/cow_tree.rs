@@ -607,7 +607,7 @@ mod packed_residency_tests {
         let root = apply(&packed, None, edits, &NoSummary, &memory).await.unwrap().unwrap();
         let bytes = Bytes::from(packed.into_bytes());
 
-        let store = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let store = Arc::new(rtdb_store::memory::MemoryStore::default());
         let object = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/ordered-index/d1/00000000000000000000000000000001.16").unwrap();
         store.put(&object, bytes).await.unwrap();
         let residency = Arc::new(Residency::new(store, 4 << 20, rtdb_effects::system::monotonic()));

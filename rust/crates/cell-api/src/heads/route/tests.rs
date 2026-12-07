@@ -20,7 +20,7 @@ use rtdb_cell::records::NameRecord;
 use rtdb_cell::PoolLogs;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell::registers::Registers;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use crate::AdapterHeadsRoute;
 use rtdb_log::{PoolLog, seat::Seat, scoped_head::{RecordedCut, ScopedHeadRegisters}};
 use rtdb_log::writer_seal::WriterSeal;
@@ -845,7 +845,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     use rtdb_cell::seal_history::{HistoryStart, SealHistory};
     use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
     use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     let fixture = Fixture::new();
     let db = fixture.create("orders", 1).await;
@@ -1669,7 +1669,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     use rtdb_cell::seal_history::SealHistory;
     use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
     use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     let fixture = Fixture::new();
     let db = fixture.create("parked", 1).await;
@@ -1961,7 +1961,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     use logkeeper_contract::chain_base;
     use rtdb_cell::seal_history::SealHistory;
     use rtdb_log::frame_header::RestoredControlFields;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use proto::seals_after_request::Start;
 
     let fixture = Fixture::new();

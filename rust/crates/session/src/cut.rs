@@ -83,7 +83,7 @@ mod tests {
     use rtdb_fold_persisted::head::HeadState;
     use rtdb_fold_persisted::meta::FoldMeta;
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::ObjectStore;
 
     use super::statement_shards;

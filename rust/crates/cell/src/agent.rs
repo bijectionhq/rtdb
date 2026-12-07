@@ -519,7 +519,7 @@ fn jittered(base: Duration) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     #[tokio::test]
     async fn member_identity_stays_on_its_cache_ring_and_publishes_conditionally() {

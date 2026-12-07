@@ -115,7 +115,7 @@ mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{EndCause, Head, Lsn, PoolId, RootBasis};
     use rtdb_log::lost_end::LostEnd;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     use super::*;
 

@@ -11,7 +11,8 @@ use rtdb_unit_store::{ObjectStore, versioned::delete_missing_ok};
 
 use std::sync::Arc;
 use uuid::Uuid;
-use rtdb_testkit::{memory_store::MemoryStore, placed::TestCell};
+use rtdb_store::memory::MemoryStore;
+use rtdb_testkit::placed::TestCell;
 use rtdb_value::timestamp::Timestamp;
 use super::{Collected, Reclamation};
 
@@ -155,7 +156,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
 
 #[tokio::test]
 async fn a_stale_tombstone_observation_leaves_the_replacement_intact() {
-    let store = rtdb_testkit::memory_store::MemoryStore::default();
+    let store = rtdb_store::memory::MemoryStore::default();
     let collection = CollectionRecords::new(&store);
     collection.write_tombstone(CHILD, Some(DATABASE)).await.unwrap();
     let mut observed = collection.tombstones(CHILD).await.unwrap();
@@ -169,7 +170,7 @@ async fn a_stale_tombstone_observation_leaves_the_replacement_intact() {
 
 #[tokio::test]
 async fn an_unversioned_disposal_tombstone_is_refused() {
-    let store = rtdb_testkit::memory_store::MemoryStore::default();
+    let store = rtdb_store::memory::MemoryStore::default();
     let key = ObjectKey::new(format!("collection/tombstone/{}", CHILD.simple())).unwrap();
     store.put(&key, Bytes::new()).await.unwrap();
     assert_eq!(CollectionRecords::new(&store).tombstones(CHILD).await.unwrap_err().code, "rtdb/collection-key");

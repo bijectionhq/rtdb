@@ -14,7 +14,7 @@ use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_plan::{Scan, VirtualRelation, VirtualRelationId};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{time::Interval, error::Result, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;

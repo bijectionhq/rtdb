@@ -437,7 +437,7 @@ mod tests {
     use std::pin::Pin;
 
     use parking_lot::Mutex;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use uuid::Uuid;
 
     use super::*;

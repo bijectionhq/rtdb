@@ -6,7 +6,7 @@ use rtdb_fold_persisted::PartitionState;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_value::{logical::LogicalType, error::Result, timestamp::Timestamp, value::Value as V};

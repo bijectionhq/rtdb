@@ -136,7 +136,7 @@ mod tests {
         deadline::{RowDeadlineRoots, row::{Edit, Slots}},
         keeper::{LogTier, Placement},
     };
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_value::id::TableRef;
     use uuid::Uuid;
 

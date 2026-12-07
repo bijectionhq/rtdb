@@ -162,7 +162,8 @@ mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{Lsn, Record};
     use rtdb_store::register::Pool;
-    use rtdb_testkit::{cell::{FakeStorage, SharedLog, wake_as}, memory_store::MemoryStore};
+    use rtdb_store::memory::MemoryStore;
+    use rtdb_testkit::cell::{FakeStorage, SharedLog, wake_as};
     use uuid::Uuid;
 
     use super::*;

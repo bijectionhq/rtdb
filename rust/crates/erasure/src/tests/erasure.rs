@@ -199,7 +199,7 @@ async fn a_live_writer_transacts_through_the_successor_of_a_file_an_erase_pass_p
 async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
-    let backup: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+    let backup: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
     let objects: Vec<String> = unit_names(&cell).await.into_iter().filter(|name| name.starts_with("~objects/")).collect();
     for name in &objects {
         let key = rtdb_blob::key::ObjectKey::new(name.clone()).unwrap();

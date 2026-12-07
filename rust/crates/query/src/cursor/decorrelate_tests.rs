@@ -4,7 +4,7 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, QualifiedTable, R
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, Field, UnaryOp};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;

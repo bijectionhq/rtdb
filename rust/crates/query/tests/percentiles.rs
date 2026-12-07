@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{AggregateExpr, AggregateFunction, ColumnId, Expr, Field, NamedExpr, PercentileFraction, PercentileKind, Relation, RelationNode, Schema, SortExpr};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;

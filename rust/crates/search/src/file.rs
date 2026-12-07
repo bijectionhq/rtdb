@@ -524,7 +524,7 @@ mod tests {
         assert_eq!(summary_max_tf, 2);
         assert_eq!(summary_min_len, stored_length(2));
 
-        let store = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let store = Arc::new(rtdb_store::memory::MemoryStore::default());
         let object = ObjectKey::new(
             "tables/docs/artefacts/l00-rc-b01/search/d1/00000000000000000000000000000001.17",
         )

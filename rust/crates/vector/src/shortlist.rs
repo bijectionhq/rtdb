@@ -520,7 +520,7 @@ mod tests {
     #[test]
     fn cluster_fanout_leaves_room_for_range_and_decode_bytes() -> Result<()> {
         let snapshot = rtdb_fold_persisted::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_keys::memory::lineage_keys()).snapshot();
-        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 0, rtdb_effects::system::monotonic()));
+        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 0, rtdb_effects::system::monotonic()));
         let memory = MemoryBudget::new(65_536);
         let cancellation = CancellationToken::new();
         let point = Interval::at(Timestamp(10))?;
@@ -687,7 +687,7 @@ mod tests {
         assert_eq!(scores.by_iid[&iid(64)], 64.0);
 
         let snapshot = rtdb_fold_persisted::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_keys::memory::lineage_keys()).snapshot();
-        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 0, rtdb_effects::system::monotonic()));
+        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_store::memory::MemoryStore::default()), 0, rtdb_effects::system::monotonic()));
         let cancellation = CancellationToken::new();
         let point = Interval::at(Timestamp(10))?;
         let cut = Cut { snapshot: &snapshot, storage: &storage, memory: &memory, cancellation: &cancellation,

@@ -173,7 +173,7 @@ impl RootRegisterWrite for PoolRegister<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_trust::{
         capability::{Coverage, LabelCoverage, PoolSigner, RootCeiling, RootRule, RootTransition},
         rights::{Right, RightSet},

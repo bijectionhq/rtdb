@@ -287,7 +287,7 @@ mod tests {
             other => panic!("expected Found from head, got {other:?}"),
         }
 
-        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
         let image = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         let db = Uuid::from_u128(7);
         super::super::root_object(db, logkeeper_contract::Lsn(0)).unwrap()

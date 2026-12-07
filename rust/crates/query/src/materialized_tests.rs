@@ -8,7 +8,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{BatchCursor, Column, ColumnBatch};
 use rtdb_plan::{ColumnId, Expr, Field, MaterializedBinding, Relation, RelationNode, Schema};
 use rtdb_query_operators::materialized::{BindingScope, ColumnReference, MaterializedWork};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::Result,

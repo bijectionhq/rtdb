@@ -1650,7 +1650,7 @@ mod tests {
     #[tokio::test]
     async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_bases() {
         let cell = TestCell::over(
-            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)),
+            Arc::new(rtdb_store::memory::MemoryStore::default()), Arc::new(|| Timestamp(10)),
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -1678,7 +1678,7 @@ mod tests {
     #[tokio::test]
     async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_the_snapshot_it_opened_at() {
         let cell = TestCell::over(
-            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)),
+            Arc::new(rtdb_store::memory::MemoryStore::default()), Arc::new(|| Timestamp(10)),
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -1704,7 +1704,7 @@ mod tests {
     async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_raises_it() {
         use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
         let cell = TestCell::over(
-            Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)),
+            Arc::new(rtdb_store::memory::MemoryStore::default()), Arc::new(|| Timestamp(10)),
         );
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -1915,7 +1915,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_returns_the_exact_answer() {
-        let raw: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let raw: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
         let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;

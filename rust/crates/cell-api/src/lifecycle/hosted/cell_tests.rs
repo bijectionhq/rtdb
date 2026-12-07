@@ -15,7 +15,7 @@ use rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, LaneCursor, Ma
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell::registers::{Registers};
 use rtdb_store::{ObjectStore, PutOutcome};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_cell::lifecycle_retries::{RetryId, RetryRecord};
 use rtdb_cell::records::{LossRecord, LossStage, NamedRecord, SurvivingCut};
 use rtdb_cell::records::NameRecord;

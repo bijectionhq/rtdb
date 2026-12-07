@@ -1048,7 +1048,7 @@ impl UploadTag for EraseUploads {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     #[test]
     fn collection_key_round_trips_every_variant_and_refuses_unknown_or_malformed_keys() {

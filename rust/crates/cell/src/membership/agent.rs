@@ -367,7 +367,7 @@ mod tests {
     use super::*;
     use crate::membership::pool::{MemberStatus, PoolMembership};
     use crate::records::PoolSnapshotRecord;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     struct RecordingDrain(AtomicBool);
     #[async_trait]

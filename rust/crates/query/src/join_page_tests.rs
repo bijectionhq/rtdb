@@ -4,7 +4,7 @@ use super::*;
 use rtdb_columnar::{BoxBatchCursor, ColumnBatch};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field,JoinKind,ScalarId};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;

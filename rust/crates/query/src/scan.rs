@@ -492,7 +492,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_fold_persisted::live::LiveIndex;
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_store::{ObjectRead, StoredObject};
     use rtdb_blob::error::Result as StorageResult;
     use rtdb_unit_store::ObjectStore;

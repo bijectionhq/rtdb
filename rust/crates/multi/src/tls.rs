@@ -113,7 +113,7 @@ mod grant_rotation_tests {
     use rtdb_trust::trust_roots::follower::TrustRootFollower;
     use rtdb_store::register::Pool;
     use rtdb_cell::registers::Registers;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use {rtdb_value::timestamp::Timestamp, rtdb_trust::capability::{AccessTarget, LabelCoverage, PoolSigner}};
 
     fn pool_tls_key() -> rcgen::KeyPair {

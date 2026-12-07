@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{BatchCursor, ColumnBatch};
 use rtdb_plan::{ColumnId, Field, PatchEndpoint, Schema};
 use rtdb_query_operators::{expression_execution::OuterRows, patch::BatchPatchGaps};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;

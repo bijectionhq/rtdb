@@ -4,7 +4,7 @@ use rtdb_store::ObjectRead;
 use std::{collections::BTreeSet, sync::atomic::Ordering};
 
 use rtdb_unit_store::keyrings::UnitKeyrings;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_tx::transact::{Cell as TxCell, Op, Receipt, Row, Transact, Window};
 use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
@@ -1587,13 +1587,14 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
     let reader = cell.reader(CHILD).await;
     assert_eq!(visible_docs(&reader).await, expected.ungrouped().live_keys);
     drop(reader);
-    cell.store.disable_row_reads();
+    let row_reads = cell.row_reads();
 
     let log = cell.logs.observer(CHILD);
     let observed = log.observe_head().await.unwrap();
     let mut reader = cell.storage.recorded_reader_state_at_head(log, observed.head.clone()).await.unwrap();
     assert_eq!(reader.recorded_census(observed.cut.time_micros.map(Timestamp)).await.unwrap(), expected);
     assert!(reader.confirm_recorded_masks(observed.head.value.recorded().0).await.unwrap());
+    assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 }
 
 #[tokio::test]

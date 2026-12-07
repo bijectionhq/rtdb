@@ -13,7 +13,7 @@ use rtdb_query::DatabaseSnapshot;
 use rtdb_cell::database_handle::read_capture::{CapturedHead, admit_cut};
 use rtdb_fold_persisted::read::AdmittedRead;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
 use rtdb_format::trie::TrieConfig;
 use {

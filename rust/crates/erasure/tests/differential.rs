@@ -12,7 +12,7 @@ use rtdb_erasure::ByReachability;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::HeadState;
 use rtdb_fold_persisted::persisted::visit_full_trie_events;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
 use {rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_budget::memory::MemoryBudget};

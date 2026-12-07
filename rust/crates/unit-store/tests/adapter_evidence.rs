@@ -6,7 +6,7 @@ use rtdb_unit_store::{unit_name::UnitName, keyrings::PublicationKeys};
 use rtdb_unit_store::{ObjectStore as _, collection::{Claimant, CollectionRecords, WriterUploadTag}, receipt_seals, unit_store::UnitStore};
 use rtdb_store::{ObjectRead, ObjectStore as _};
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use {rtdb_budget::kernel::LineageId, rtdb_blob::{error::Error, key::ObjectKey}};
 use uuid::Uuid;
 

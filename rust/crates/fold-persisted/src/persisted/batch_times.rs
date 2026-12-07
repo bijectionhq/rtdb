@@ -151,7 +151,7 @@ fn event_batch_time(operation: &StoredOperation) -> Option<Timestamp> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_value::{id::TableRef, ordered::StructFields, position::TxId, time::Interval};
 
     #[tokio::test]

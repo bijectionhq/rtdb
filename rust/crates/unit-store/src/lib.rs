@@ -12,6 +12,7 @@ pub mod unit_store;
 pub mod allocation;
 pub mod artefact_io;
 pub mod layout;
+pub mod memory;
 pub mod object_store;
 pub mod page_view;
 pub mod passthrough;
@@ -37,10 +38,6 @@ pub use object_store::{
 
 pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
 
-#[cfg(test)]
-mod memory_store {
-    rtdb_testkit::memory_store_fixture!();
-}
 
 
 pub use rtdb_keys::keyrings;

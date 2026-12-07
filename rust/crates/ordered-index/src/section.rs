@@ -315,7 +315,7 @@ mod tests {
         );
         let root = decoded_receipt.root.as_ref().expect("non-empty section");
 
-        let store = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let store = Arc::new(rtdb_store::memory::MemoryStore::default());
         let object = ObjectKey::new(
             "tables/orders/artefacts/l00-rc-b01/ordered-index/d1/00000000000000000000000000000001.16",
         )

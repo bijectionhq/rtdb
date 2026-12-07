@@ -13,7 +13,7 @@ use rtdb_fold_persisted::catalog::TrieCatalog;
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_store::StoredObject;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_unit_store::ObjectStore;

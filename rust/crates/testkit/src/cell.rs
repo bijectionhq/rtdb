@@ -11,7 +11,7 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
 use rtdb_cell::registers::Registers;
-use crate::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_cell::due_queue::{DueKind, DueMarker};
 #[cfg(test)]
 use rtdb_cell::records::{MemberRecord, MemberRole};
@@ -84,7 +84,7 @@ struct FakeWriter {
     /// Each database's newest flushed checkpoint, shared with the storage double.
     flushed: Arc<Mutex<HashMap<Db, Flushed>>>,
     /// The storage double's object store.
-    objects: Arc<crate::memory_store::MemoryStore>,
+    objects: Arc<rtdb_store::memory::MemoryStore>,
     /// The root objects storage writes, shared with the storage double.
     roots: Arc<FakeRoots>,
     /// What every database's fold holds of its source, shared with the storage double.
@@ -518,7 +518,7 @@ pub struct FakeStorage {
     flushed: Arc<Mutex<HashMap<Db, Flushed>>>,
     /// Where birth roots, birth records and lineage manifests live, written through storage's own functions: what a
     /// never-flushed database's loss reads and writes.
-    objects: Arc<crate::memory_store::MemoryStore>,
+    objects: Arc<rtdb_store::memory::MemoryStore>,
     /// The root objects storage writes, which every node's log fetches checkpoint roots from.
     roots: Arc<FakeRoots>,
     /// What every database's fold holds of its source, which its writers bind and unbind.

@@ -11,7 +11,7 @@ use rtdb_read_tiers::{DiskCache, Geometry, ReadTiers};
 use rtdb_unit_store::ObjectStore;
 use rtdb_blob::{key::ObjectKey, error::Result};
 use rtdb_unit_store::ReservedReads;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_store::{ObjectRead, StoredObject, ExpectedObject, sha256};
 use rtdb_blob::error::Error;
 use rtdb_read_tiers::peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers};

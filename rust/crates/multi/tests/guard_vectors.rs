@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use serde_json::Value as Json;
-use rtdb_testkit::{memory_store::MemoryStore, placed::TestCell};
+use rtdb_store::memory::MemoryStore;
+use rtdb_testkit::placed::TestCell;
 use rtdb_tx::{
     adapter_request::{self as adapter, Evidence, Guard, Instant, Refusal, Term},
     typed::{

@@ -1027,7 +1027,7 @@ fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<Lo
 #[test]
 fn arrow_surface_preparation_reuses_the_first_plan_across_query_budgets() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
 
     let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))].into_iter().collect(), false).unwrap();
@@ -1058,7 +1058,7 @@ fn arrow_surface_preparation_reuses_the_first_plan_across_query_budgets() {
 #[test]
 fn a_bound_plan_matches_exactly_the_options_its_arguments_bind_with() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::logical::ScalarType;
 
@@ -1101,7 +1101,7 @@ fn a_bound_plan_matches_exactly_the_options_its_arguments_bind_with() {
 #[test]
 fn statements_prepared_in_different_sessions_share_the_nodes_plan() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
 
     let node_budget = MemoryBudget::new(1 << 24);
@@ -1129,7 +1129,7 @@ mod shared_plan_tests {
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}};
     use std::collections::BTreeMap;
@@ -1604,7 +1604,7 @@ mod argument_cast_tests {
     use arrow_array::{Array, FixedSizeListArray, Float64Array, Int64Array, RecordBatch, StringArray, cast::AsArray, types::{Float32Type, Int16Type, Int32Type}};
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{logical::{ListKind, ScalarType}, timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;

@@ -838,7 +838,7 @@ mod tests {
 
     use super::*;
     use crate::registers::Registers;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_store::{ObjectRead, ObjectStore, StoredObject, Tag};
     use rtdb_blob::{key::ObjectKey, error::Result as StoreResult};
     use bytes::Bytes;

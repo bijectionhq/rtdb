@@ -34,7 +34,6 @@ rtdb-effects.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 tokio.workspace = true
-rtdb-testkit.workspace = true
 
 [lints]
 workspace = true

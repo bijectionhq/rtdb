@@ -1,7 +1,7 @@
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_store_fs::LocalStore;
 use rtdb_unit_store::{ObjectStore, ReservedReads};
@@ -375,7 +375,7 @@ async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
     local.into_reader().read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"search file");
     assert!(matches!(store.local_file(&key).await, Err(rtdb_blob::error::Error::MissingObject(_))));
-    assert!(rtdb_testkit::memory_store::MemoryStore::default().local_file(&key).await.unwrap().is_none(), "a memory store has no local file");
+    assert!(rtdb_store::memory::MemoryStore::default().local_file(&key).await.unwrap().is_none(), "a memory store has no local file");
     store.close_and_wait().await;
 }
 

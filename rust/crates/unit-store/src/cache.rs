@@ -975,7 +975,7 @@ impl Drop for BufferPool {
 mod fairness_tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
-    use crate::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use bytes::Bytes;
 
     #[tokio::test]
@@ -1063,7 +1063,7 @@ mod fairness_tests {
 mod view_tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
-    use crate::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use bytes::Bytes;
 
     struct Decoded { _reservation: Arc<MemoryReservation>, readers: Arc<()> }

@@ -13,7 +13,7 @@ use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_fold_persisted::catalog::Limits;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -31,7 +31,7 @@ const LIMITS: rtdb_log::CellLimits = rtdb_log::CellLimits::from_quiet_ms(100, 64
 
 /// The directory's conditional store, whose puts fail while `failing` is set.
 pub struct Marks {
-    inner: rtdb_testkit::memory_store::MemoryStore,
+    inner: rtdb_store::memory::MemoryStore,
     pub failing: std::sync::atomic::AtomicBool,
     pub reads: std::sync::atomic::AtomicU64,
     pub suspension_reads: std::sync::atomic::AtomicU64,
@@ -90,13 +90,19 @@ impl Cell {
         ).unwrap()
             .with_incidents(Arc::clone(self.storage.incidents()))
             .with_masking_marks(rtdb_store::directory::Registers::new(self.marks.clone()))
-            .with_row_deadline_store(rtdb_store::register::RegisterStore::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default())))
+            .with_row_deadline_store(rtdb_store::register::RegisterStore::new(Arc::new(rtdb_store::memory::MemoryStore::default())))
+    }
+
+    /// How many reads of row units (`~objects/…`) the cell's store has answered.
+    pub fn row_reads(&self) -> u64 {
+        self.store.reads_under(&rtdb_blob::key::ObjectKey::new("~objects").expect("the row-unit family is a valid key"))
     }
 
     pub fn ledger_lists(&self) -> u64 {
         [DATABASE, CHILD].into_iter().map(|issuer| {
             let [entries, revocations, ..] = rtdb_fold_persisted::ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);
-            self.store.list_count(&entries) + self.store.list_count(&revocations)
+            let directory = |prefix: &str| rtdb_blob::key::ObjectKey::new(prefix).expect("an erase-ledger prefix is a valid key");
+            self.store.list_count(&directory(&entries)) + self.store.list_count(&directory(&revocations))
         }).sum()
     }
 
@@ -165,7 +171,7 @@ impl Cell {
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
         let marks = Arc::new(Marks {
-            inner: rtdb_testkit::memory_store::MemoryStore::default(), failing: Default::default(),
+            inner: rtdb_store::memory::MemoryStore::default(), failing: Default::default(),
             reads: Default::default(), suspension_reads: Default::default(),
         });
         let keys = Arc::new(LocalKeyService::default());
@@ -177,7 +183,7 @@ impl Cell {
             keys.clone(), Arc::clone(&keyrings), options, Arc::new(FixtureCollection(passes.clone()))).unwrap()
             .with_incidents(Arc::clone(passes.storage().incidents()))
             .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
-            .with_row_deadline_store(rtdb_store::register::RegisterStore::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default())));
+            .with_row_deadline_store(rtdb_store::register::RegisterStore::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
         let logs = LogCell::new(storage.clone(), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));

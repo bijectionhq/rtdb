@@ -147,7 +147,7 @@ mod tests {
     use rtdb_format::trie::TrieConfig;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
     use rtdb_sql::PrepareOptions;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{
         id::TableRef,

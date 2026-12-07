@@ -3,7 +3,7 @@ use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{ColumnId,Field};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;

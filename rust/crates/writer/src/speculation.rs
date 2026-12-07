@@ -424,7 +424,7 @@ fn pending_error() -> Anomaly {
 mod tests {
     use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
     use rtdb_fold_persisted::catalog::PageCache;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_tx::{
         decide::WriteContext,
         request::{ErasureRequest, PublicationRequest, SourceStep},

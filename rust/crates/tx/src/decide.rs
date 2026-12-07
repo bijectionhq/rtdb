@@ -235,7 +235,7 @@ mod tests {
         source::{CredentialRef, SourceBinding},
     };
     use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::{ObjectStore, cache::BufferPool};
     use rtdb_value::{
         coord::{Lsn, Version},

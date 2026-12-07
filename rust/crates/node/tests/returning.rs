@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::PreparedSql;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_value::{timestamp::Timestamp, value::Value};

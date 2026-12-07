@@ -318,7 +318,7 @@ impl<'a> Archive<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     #[test]
     fn seal_manifest_refuses_pack_bytes_and_unknown_versions() {

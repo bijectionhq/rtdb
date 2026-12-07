@@ -33,9 +33,9 @@ use rtdb_cell::{
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, placed_roots::ForkCut};
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, writer_seal::VerifiedSeal};
 use rtdb_store::{register::{Cell, Db, Pool}, directory::registers::terminal::{ScopedTerminalRecord, TerminalCut, TerminalDecision, TerminalRecord}};
+use rtdb_store::memory::MemoryStore;
 use rtdb_testkit::{
     log_cell::LogCell,
-    memory_store::MemoryStore,
     placed::TestCell,
 };
 use rtdb_tx::{

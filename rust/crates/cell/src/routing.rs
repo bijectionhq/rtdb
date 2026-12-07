@@ -459,7 +459,7 @@ mod tests {
     use super::*;
     use crate::records::{MemberRole, PoolSnapshotRecord, RouteRecord};
     use rtdb_store::register::NodeId;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use uuid::Uuid;
 
     #[tokio::test]

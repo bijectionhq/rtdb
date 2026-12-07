@@ -414,7 +414,7 @@ pub(crate) fn interval(every: Duration) -> tokio::time::Interval {
 #[cfg(test)]
 mod tests {
     use rtdb_identity::local::LocalAuthority;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use crate::records::MemberRole;
 
     use super::*;

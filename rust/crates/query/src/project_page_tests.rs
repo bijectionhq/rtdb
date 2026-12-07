@@ -3,7 +3,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_query_operators::expression_execution::OuterRows;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
 use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};

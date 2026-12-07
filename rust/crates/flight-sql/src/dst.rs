@@ -29,7 +29,7 @@ use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_testkit::placed::TestCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_store::{ExpectedObject, ObjectRead, StoredObject};
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_unit_store::ObjectStore;

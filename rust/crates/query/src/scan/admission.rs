@@ -71,7 +71,7 @@ impl<'a> ScanAdmission<'a> {
 mod tests {
     use std::sync::Arc;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     use super::*;
     use crate::scan::tests::{descriptor_scan, live_table};

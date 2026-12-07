@@ -87,7 +87,7 @@ mod tests {
     use crate::cow_tree::{self, Edit, NoSummary};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::cow_page::Row;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     #[tokio::test]
     async fn a_published_page_is_read_by_allocation_through_storage() {

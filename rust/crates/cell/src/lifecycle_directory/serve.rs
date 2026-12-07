@@ -835,7 +835,7 @@ mod tests {
 
     use logkeeper_contract::KeyDigest;
     use crate::registers::Registers;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     use super::*;
     use crate::{control::Acts, lifecycle_directory::LifecycleOptions, peer::NodeRef, seam::Fut, wire::Acted};

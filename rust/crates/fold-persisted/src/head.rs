@@ -633,7 +633,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::{PublishRecord, event::{StoredEvent, StoredOperation}, log::proto::publication};
     use rtdb_columnar::object_keys::TrieKey;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use {
         rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value, coord::Version},
         rtdb_budget::kernel::{ObjectName, ObjectRef, Publication},

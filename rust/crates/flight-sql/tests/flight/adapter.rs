@@ -744,7 +744,7 @@ mod writer_scope {
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
     use rtdb_store::PutOutcome;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_cell::records::{Resume, ScopeRef, Suspension, SuspensionRecord};
     use rtdb_store::{register::{Cell, Db}, directory::registers::terminal::TerminalCut};
     use rtdb_cell::registers::{Registers};

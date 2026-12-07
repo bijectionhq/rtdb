@@ -3,7 +3,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{ColumnId,Expr,Field,PatchEndpoint,Relation,RelationNode,Schema};
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{calendar::CivilDate, instant_text::Instant};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, error::Result, timestamp::Timestamp, value::Value as V};

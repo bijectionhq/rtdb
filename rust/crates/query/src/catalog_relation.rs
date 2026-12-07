@@ -1178,7 +1178,7 @@ fn metric_record(
 mod tests {
     use super::*;
     use crate::context::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use tokio_util::sync::CancellationToken;
 

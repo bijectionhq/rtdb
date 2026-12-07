@@ -10,7 +10,7 @@ use rtdb_columnar::FundedBatch;
 use rtdb_format::{batch::EventBatch, event::PageEvent};
 use rtdb_search::{SearchReceipt, SearchSpec, build_packed_search_tree, read_term_postings};
 use rtdb_store::ObjectStore as _;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_text::Analyzer;
 use rtdb_unit_store::{ObjectStore, cache::BufferPool};
 use rtdb_value::{

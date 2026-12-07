@@ -290,7 +290,7 @@ impl ControlRecords {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use super::*;
 
     fn scope(writer_epoch: u64) -> ScopeRef { ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch } }

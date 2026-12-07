@@ -118,6 +118,35 @@ mod tests {
     }
 
     #[test]
+    fn memory_store_counts_lists_per_directory_and_reads_under_a_directory() {
+        let det = DeterministicEffects::new(Seed(22), FaultPlan::empty()).unwrap();
+        det.block_on(async move {
+            let mem = MemoryStore::new();
+            let rows = ObjectKey::new("~objects").unwrap();
+            let roots = ObjectKey::new("roots").unwrap();
+            let row = ObjectKey::new("~objects/a").unwrap();
+            let root = ObjectKey::new("roots/a").unwrap();
+            mem.put(&row, Bytes::from_static(b"row")).await.unwrap();
+            mem.put(&root, Bytes::from_static(b"root")).await.unwrap();
+
+            mem.read_object(&root, ObjectRead::Whole).await.unwrap();
+            assert_eq!(mem.reads_under(&rows), 0);
+            mem.read_object(&row, ObjectRead::Range(0..1)).await.unwrap();
+            assert!(mem.read_object(&ObjectKey::new("~objects/absent").unwrap(), ObjectRead::Whole).await.is_err());
+            assert_eq!(mem.reads_under(&rows), 2);
+            assert_eq!(mem.reads_under(&roots), 1);
+
+            assert_eq!(mem.list_count(&roots), 0);
+            mem.list(Some(&roots)).await.unwrap();
+            mem.list(Some(&roots)).await.unwrap();
+            mem.list(None).await.unwrap();
+            assert_eq!(mem.list_count(&roots), 2);
+            assert_eq!(mem.list_count(&rows), 0);
+            assert_eq!(mem.clone().list_count(&roots), 2, "clones share their observations");
+        });
+    }
+
+    #[test]
     fn faulty_store_injects_lose_ack_and_refuse_and_records_trace() {
         let plan = FaultPlan::empty()
             .with_call_rule(CallRule {

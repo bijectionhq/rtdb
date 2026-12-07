@@ -9,7 +9,7 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{Expr, Relation, RelationNode, Schema, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{Mutation, PrepareOptions};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_value::{time::Interval, logical::{LogicalType, TimeUnit}, error::Result, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value as V};

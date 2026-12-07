@@ -47,7 +47,7 @@ use rtdb_value::coord::DatabaseId;
 use rtdb_cell::databases::{MemberWorkers, WriterDatabases, writer_storage};
 use rtdb_host::config::NodeConfiguration;
 use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_fold_persisted::meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Receipt, Row, Transact, Window};

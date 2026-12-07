@@ -14,7 +14,7 @@ use rtdb_fold_persisted::derived::ArtefactKind;
 use rtdb_fold_persisted::catalog::Limits;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::keyrings::L_KEY;
-use crate::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, timestamp::Timestamp}};
 use uuid::Uuid;
@@ -82,7 +82,7 @@ impl TestCell {
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), keys, keyrings, options,
             Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))),
-        ).unwrap().with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(crate::memory_store::MemoryStore::default())));
+        ).unwrap().with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::memory::MemoryStore::default())));
         let logs = LogCell::new(storage, store).with_limits(LIMITS);
         logs.set_keeper_interval(0, 1);
         Self { memory, buffers: logs.storage().buffers(), logs, lease }

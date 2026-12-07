@@ -83,7 +83,7 @@ fn segment(name: &str) -> Result<&str> {
 mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
-    use crate::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use crate::unit_name::KeyFamily;
 
     #[test]

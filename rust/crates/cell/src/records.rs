@@ -1761,7 +1761,7 @@ pub enum ApplyReportOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     #[test]
     fn every_control_family_has_unique_name_and_rtdb_cell_owner() {

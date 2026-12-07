@@ -547,7 +547,7 @@ mod tests {
     use crate::meta::FoldMeta;
     use crate::catalog::PageCache;
     use rtdb_budget::kernel::DatabaseId;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::ObjectStore;
 
     fn empty_head() -> (HeadState, Arc<BufferPool>) {

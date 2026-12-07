@@ -11,7 +11,7 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_session::PreparedSql;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_pg_codec::PgType;

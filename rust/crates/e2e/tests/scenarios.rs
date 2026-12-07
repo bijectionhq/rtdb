@@ -610,7 +610,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     };
 
     let raw: Arc<dyn ObjectStore> = cell.objects().clone();
-    let backup: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+    let backup: Arc<dyn ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
     let mut units = Vec::new();
     for object in raw.list(None).await.unwrap() {
         if rtdb_unit_store::unit_name::is_unit(&object.key) {

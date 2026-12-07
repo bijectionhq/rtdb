@@ -277,7 +277,7 @@ impl LifecycleRetries {
 mod tests {
     use super::*;
     use rtdb_store::Condition;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     fn registers() -> Registers { Registers::new(Arc::new(MemoryStore::default())) }
     fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }

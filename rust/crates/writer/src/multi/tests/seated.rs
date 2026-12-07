@@ -1317,10 +1317,11 @@ async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled(
     let lineage = cell.store.as_ref();
     rtdb_unit_store::crypt::lineage::close_edge(lineage, DATABASE, CHILD).await.unwrap();
     assert!(rtdb_unit_store::crypt::lineage::birth_root_reference(lineage, DATABASE, CHILD).await.unwrap().is_some());
-    cell.store.disable_row_reads();
+    let row_reads = cell.row_reads();
 
     let reader = cell.storage.recorded_reader_state_at_head(child, observed).await.unwrap();
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
+    assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 }
 
 #[tokio::test]
@@ -1345,10 +1346,11 @@ async fn an_exact_shared_fork_opens_with_its_historical_register_and_no_row_read
     rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &image).await.unwrap();
     let child = parent.sibling(CHILD);
     let observed = child.adopt_fork(image.root, basis).await.unwrap();
-    cell.store.disable_row_reads();
+    let row_reads = cell.row_reads();
 
     let reader = cell.storage.recorded_reader_state_at_head(child, observed).await.unwrap();
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
+    assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 }
 
 #[tokio::test]
@@ -1368,9 +1370,10 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
     let predecessor = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let (cold_restored, _) = restorer.forks().restore_cold(&handle, first.system_time, predecessor.version).await.unwrap();
-    cell.store.disable_row_reads();
+    let row_reads = cell.row_reads();
     let reader = cell.storage.recorded_reader_state_at_head(handle, cold_restored).await.unwrap();
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
+    assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 
     // Sealing read: replaying an uncheckpointed Restored frame reads no rows.
     let cell = Cell::new();
@@ -1393,9 +1396,10 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
     let hot = handle.head().await.unwrap();
     let (sealing, _writer) = seal_hot(&handle, hot.version).await;
     assert!(sealing.value.recorded().0 > restored.at);
-    cell.store.disable_row_reads();
+    let row_reads = cell.row_reads();
     let reader = cell.storage.recorded_reader_state_at_head(handle, sealing).await.unwrap();
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
+    assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 }
 
 #[tokio::test]
@@ -1417,10 +1421,11 @@ async fn a_register_edit_persists_its_census_for_cold_and_sealing_reads_without_
     let expected = writer.head().meta.census_aggregate().clone();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let cold_edited = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    cell.store.disable_row_reads();
+    let row_reads = cell.row_reads();
     let reader = cell.storage.recorded_reader_state_at_head(handle, cold_edited).await.unwrap();
     assert_eq!(reader.head().meta.census_register(), &replacement);
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
+    assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 
     // Sealing read: replaying an uncheckpointed CensusRegister frame reads no rows.
     let cell = Cell::new();
@@ -1446,10 +1451,11 @@ async fn a_register_edit_persists_its_census_for_cold_and_sealing_reads_without_
     let hot = handle.head().await.unwrap();
     let (sealing, _writer) = seal_hot(&handle, hot.version).await;
     assert!(sealing.value.recorded().0 > before_through);
-    cell.store.disable_row_reads();
+    let row_reads = cell.row_reads();
     let reader = cell.storage.recorded_reader_state_at_head(handle, sealing).await.unwrap();
     assert_eq!(reader.head().meta.census_register(), &replacement);
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
+    assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 }
 
 #[tokio::test]

@@ -337,7 +337,7 @@ mod tests {
     use crate::catalog::PageCache;
     use rtdb_value::coord::TimedCut as Cut;
     use crate::meta::{BranchTable, FoldMetaEffect, FoldMetaLimits};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use {rtdb_budget::memory::MemoryBudget, rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
 
     use super::*;

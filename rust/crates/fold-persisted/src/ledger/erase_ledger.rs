@@ -778,7 +778,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_entry_records_each_subjects_erase_ordinal_and_one_whose_page_records_none_is_refused() {
-        let store = rtdb_testkit::memory_store::MemoryStore::default();
+        let store = rtdb_store::memory::MemoryStore::default();
         let (docs, issuer) = (TableRef::new("public", "docs"), Uuid::from_u128(1));
         let erased = [(docs.clone(), Iid([1; 16]), 3), (docs.clone(), Iid([2; 16]), 0), (docs.clone(), Iid([1; 16]), 5)];
         write(&store, "test", issuer, 7, Timestamp(10), Timestamp(20), &erased, &[], &[], &[issuer], None, None, EraseInflight::default())
@@ -805,15 +805,15 @@ mod tests {
             "a page written before its subjects carried their ordinals is refused");
     }
 
-    async fn sealed_store() -> (Arc<rtdb_testkit::memory_store::MemoryStore>, Arc<rtdb_unit_store::unit_store::UnitStore>) {
-        let raw = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+    async fn sealed_store() -> (Arc<rtdb_store::memory::MemoryStore>, Arc<rtdb_unit_store::unit_store::UnitStore>) {
+        let raw = Arc::new(rtdb_store::memory::MemoryStore::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).await.unwrap();
         let units = Arc::new(rtdb_unit_store::unit_store::UnitStore::open(Arc::clone(&raw) as Arc<dyn ObjectStore>, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap());
         (raw, units)
     }
 
     async fn sealing_handle(
-        raw: &Arc<rtdb_testkit::memory_store::MemoryStore>,
+        raw: &Arc<rtdb_store::memory::MemoryStore>,
         units: &Arc<rtdb_unit_store::unit_store::UnitStore>,
         issuer: Uuid,
     ) -> (Arc<rtdb_unit_store::keyrings::PublicationKeys>, Arc<dyn ObjectStore>) {

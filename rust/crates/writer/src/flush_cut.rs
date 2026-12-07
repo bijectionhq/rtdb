@@ -443,7 +443,7 @@ mod tests {
         use rtdb_fold_persisted::catalog::{CatalogEvent, PageCache};
         use rtdb_fold_persisted::live::{LiveIndex, StagedWrite};
         use rtdb_fold_persisted::catalog::TableCatalog;
-        use rtdb_testkit::memory_store::MemoryStore;
+        use rtdb_store::memory::MemoryStore;
         use {rtdb_value::{timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -552,7 +552,7 @@ mod tests {
         use rtdb_fold_persisted::live::TransactionBuffer;
         use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_fold_persisted::meta::FoldMeta;
-        use rtdb_testkit::memory_store::MemoryStore;
+        use rtdb_store::memory::MemoryStore;
         use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -617,7 +617,7 @@ mod tests {
         use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_fold_persisted::meta::FoldMeta;
         use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_testkit::memory_store::MemoryStore;
+        use rtdb_store::memory::MemoryStore;
         use {rtdb_value::{id::{PlacementClass, TableRef}, timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());

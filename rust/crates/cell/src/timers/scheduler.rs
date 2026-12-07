@@ -257,7 +257,7 @@ mod tests {
     use crate::due_queue::{DueKind, DueMarker};
     use crate::registers::Registers;
     use rtdb_store::register::{Db, Pool};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     #[tokio::test]
     async fn steady_timer_repair_is_paged_and_preserves_a_newer_cancel() {

@@ -117,7 +117,7 @@ mod tests {
     use parking_lot::Mutex;
     use rtdb_format::PublishRecord;
     use rtdb_columnar::object_keys::PhysicalObjectName;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_budget::kernel::ObjectName};
 
     use super::*;

@@ -3,7 +3,7 @@ use rtdb_query_operators::sort::{BatchSort, sort_ordinals};
 use rtdb_value::value::Value;
 use std::collections::BTreeMap;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;

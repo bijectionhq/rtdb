@@ -10,7 +10,7 @@ use rtdb_fold_persisted::{
 use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_log::frame_header::FrameStream;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_tx::{
     system_time::TimeReq,
     transact::{Op, Receipt, Transact, TransactState, Window},

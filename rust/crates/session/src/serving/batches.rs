@@ -23,7 +23,7 @@ mod tests {
         use rtdb_fold_persisted::live::IndexBatch;
         use rtdb_fold_persisted::meta::FoldMeta;
         use rtdb_fold_persisted::catalog::TableCatalog;
-        use rtdb_testkit::memory_store::MemoryStore;
+        use rtdb_store::memory::MemoryStore;
         use rtdb_blob::key::ObjectKey;
         use rtdb_unit_store::ObjectStore;
         use rtdb_format::trie::TrieConfig;

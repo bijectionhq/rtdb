@@ -66,7 +66,7 @@ mod tests {
     use std::sync::Arc;
 
     use rtdb_store::directory::Registers;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     use super::*;
 

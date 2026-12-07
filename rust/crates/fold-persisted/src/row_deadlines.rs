@@ -457,7 +457,7 @@ fn invalid(message: &str) -> Anomaly { Anomaly::fault("rtdb.fold/row-deadline-in
 mod tests {
     use super::*;
     use rtdb_log::deadline::row::Edit;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     fn row(key: &[u8]) -> RowAddress {
         RowAddress { table: TableRef::new("public", "reservations"), row_key: key.to_vec() }

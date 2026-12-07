@@ -8,7 +8,7 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::SettingValue;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
-use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_store::memory::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_value::{time::Interval, error::Result, id::TableRef, position::{TransactionKey, TxId}, timestamp::Timestamp, value::Value as V};

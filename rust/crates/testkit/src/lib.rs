@@ -9,7 +9,6 @@ pub use collection_fixture::{
 };
 pub mod filesystem;
 pub mod log_cell;
-pub mod memory_store;
 pub mod node;
 pub mod placed;
 pub mod shard;

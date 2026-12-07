@@ -268,15 +268,15 @@ mod tests {
 
     use super::*;
 
-    async fn sealed_store() -> (Arc<rtdb_testkit::memory_store::MemoryStore>, Arc<UnitStore>) {
-        let raw = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+    async fn sealed_store() -> (Arc<rtdb_store::memory::MemoryStore>, Arc<UnitStore>) {
+        let raw = Arc::new(rtdb_store::memory::MemoryStore::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).await.unwrap();
         let units = Arc::new(UnitStore::open(Arc::clone(&raw) as Arc<dyn ObjectStore>, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap());
         (raw, units)
     }
 
     async fn sealing_handle(
-        raw: &Arc<rtdb_testkit::memory_store::MemoryStore>,
+        raw: &Arc<rtdb_store::memory::MemoryStore>,
         units: &Arc<UnitStore>,
         issuer: Uuid,
     ) -> (Arc<PublicationKeys>, Arc<dyn ObjectStore>) {
@@ -345,7 +345,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_digest_mismatch_on_unsealed_body_and_malformed_keys_abort_read() {
-        let raw = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let raw = Arc::new(rtdb_store::memory::MemoryStore::default());
         let issuer = Uuid::from_u128(5);
         let records = EraseProgressRecords::new(raw.as_ref(), "test");
 

@@ -535,7 +535,7 @@ mod tests {
     use super::*;
     use crate::due::{DuePurpose, DueReporter, DueSet, ReportPosition};
     use crate::due_runner::CellDueReporter;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
 
     async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> Vec<DueMarker> {
         registers.timers().markers_of(pool, &db.to_string()).await.unwrap().into_iter()

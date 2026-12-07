@@ -1647,7 +1647,7 @@ mod tests {
     use rtdb_budget::kernel::LineageId;
 
     use super::*;
-    use crate::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 
     const LINEAGE: LineageId = LineageId([6; 16]);

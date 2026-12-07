@@ -346,7 +346,7 @@ mod tests {
     };
     use logkeeper_testkit::MemoryLog;
     use rtdb_store::directory::{registers::terminal::TerminalCut};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use uuid::Uuid;
 
     use super::*;

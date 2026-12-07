@@ -30,7 +30,6 @@ uuid.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
-rtdb-testkit.workspace = true
 
 [lints]
 workspace = true

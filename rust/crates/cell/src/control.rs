@@ -664,7 +664,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_move_between_pools_of_different_storage_domains_is_refused() {
-        use rtdb_testkit::memory_store::MemoryStore;
+        use rtdb_store::memory::MemoryStore;
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let (blue, also_blue, green, unstarted) = (Pool::new("blue"), Pool::new("blue2"), Pool::new("green"), Pool::new("idle"));
         let records = crate::records::ControlRecords::new(Arc::clone(registers.shared().objects().store()));

@@ -230,7 +230,7 @@ mod tests {
     use rtdb_value::error::HISTORY_WINDOW;
     use std::collections::BTreeMap;
 
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::ObjectStore;
     use {rtdb_value::{id::Iid, coord::Cut as Basis}, rtdb_budget::kernel::DatabaseId};
 

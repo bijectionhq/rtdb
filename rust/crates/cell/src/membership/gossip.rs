@@ -127,7 +127,7 @@ fn unavailable(error: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use rtdb_identity::{Certified, NodeIdentity, PoolAddress, NodeSubject};
     use rtdb_identity::local::LocalAuthority;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::memory::MemoryStore;
     use tokio::net::TcpListener;
     use tokio_util::sync::CancellationToken;
 

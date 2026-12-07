@@ -1,4 +1,7 @@
 //! Always-compiled in-memory [`ObjectStore`] implementation with no fault hooks (Pass O §3.2, I14-10).
+//!
+//! It observes but never alters calls: [`MemoryStore::list_count`] and [`MemoryStore::reads_under`] count the lists
+//! and object reads it has answered, so a test asserts that a path lists or reads nothing without arming a fault.
 
 use std::{collections::BTreeMap, ops::Range, path::Path, sync::Arc};
 
@@ -19,6 +22,14 @@ use crate::{
 #[derive(Clone, Default)]
 pub struct MemoryStore {
     objects: Arc<RwLock<BTreeMap<ObjectKey, Bytes>>>,
+    observed: Arc<Observed>,
+}
+
+/// What a [`MemoryStore`] has answered: lists per directory and object reads per key.
+#[derive(Default)]
+struct Observed {
+    lists: RwLock<BTreeMap<ObjectKey, u64>>,
+    reads: RwLock<BTreeMap<ObjectKey, u64>>,
 }
 
 impl MemoryStore {
@@ -28,6 +39,22 @@ impl MemoryStore {
 
     pub fn snapshot(&self) -> BTreeMap<ObjectKey, Bytes> {
         self.objects.read().clone()
+    }
+
+    /// How many times `directory` has been listed.
+    pub fn list_count(&self, directory: &ObjectKey) -> u64 {
+        self.observed.lists.read().get(directory).copied().unwrap_or_default()
+    }
+
+    /// How many object reads have been answered, found or not, for keys under `directory`.
+    pub fn reads_under(&self, directory: &ObjectKey) -> u64 {
+        self.observed
+            .reads
+            .read()
+            .iter()
+            .filter(|(key, _)| key.is_under(directory))
+            .map(|(_, count)| count)
+            .sum()
     }
 }
 
@@ -66,6 +93,7 @@ impl ObjectStore for MemoryStore {
     }
 
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
+        *self.observed.reads.write().entry(key.clone()).or_default() += 1;
         let bytes = self
             .objects
             .read()
@@ -147,6 +175,9 @@ impl ObjectStore for MemoryStore {
     }
 
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
+        if let Some(directory) = directory {
+            *self.observed.lists.write().entry(directory.clone()).or_default() += 1;
+        }
         Ok(self
             .objects
             .read()
