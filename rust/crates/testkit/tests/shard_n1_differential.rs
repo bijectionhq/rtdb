@@ -1,6 +1,6 @@
 //! SHARD-v1 §10 "Differential replay": at N = 1, today's frames, keyring unit names and store units equal those of the
 //! build before the SHARD changes, captured as golden fixtures by `rust/crates/testkit/differential/capture_n1.rs` on a
-//! checkout of `9ee473557f` (VERIFY-DEBT, SHARD-v1 F11).
+//! checkout of `1a6f6bab45` (VERIFY-DEBT, SHARD-v1 F11).
 
 use rtdb_testkit::shard::differential::{self, WORKLOADS};
 

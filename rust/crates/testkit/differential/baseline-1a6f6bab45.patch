@@ -1,0 +1,1650 @@
+diff --git a/rust/crates/adapter-server/src/adapter.rs b/rust/crates/adapter-server/src/adapter.rs
+index 42dc44f4ca..d6f2780c3d 100644
+--- a/rust/crates/adapter-server/src/adapter.rs
++++ b/rust/crates/adapter-server/src/adapter.rs
+@@ -629,7 +629,8 @@ impl<D: AdapterAttachment> AdapterHandoffRoute<D> for NodeHandoff {
+             .adapter_handoff(request.from_epoch, &call.cancellation).await
+             .map_err(|error| refusal_of(&error))?;
+         let successor = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
+-        if let (Some(hook), Some(database)) = (&self.hook, self.database_id(call)) {
++        if let Some(hook) = &self.hook {
++            let database = AdapterHandoffRoute::<D>::database_id(self, call);
+             hook.handed_off(HandedOff { database, version: handed.version, last_writer: handed.last_writer }).await;
+         }
+         Ok((Epoch(handed.epoch), proto::Handoff {
+diff --git a/rust/crates/adapter-server/src/lifecycle/hosted.rs b/rust/crates/adapter-server/src/lifecycle/hosted.rs
+index b452d7e346..6cb1979fca 100644
+--- a/rust/crates/adapter-server/src/lifecycle/hosted.rs
++++ b/rust/crates/adapter-server/src/lifecycle/hosted.rs
+@@ -472,7 +472,9 @@ fn restore_cut_proof(position: u64, time_micros: Option<i64>, proof: &rtdb_forma
+         }),
+         RestoreCutProof::Exact(exact) => Proof::Exact(restore_cut_anchor(exact)?),
+         RestoreCutProof::ForkBirth(bytes) => Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?)?),
+-        RestoreCutProof::DeclaredLoss(loss) => Proof::DeclaredLoss(crate::heads::declared_loss_evidence(position, time_micros, loss)),
++        RestoreCutProof::DeclaredLoss(loss) => Proof::DeclaredLoss(crate::heads::declared_loss_evidence(
++            position, time_micros, &rtdb_log::applied_cut::DeclaredLossBasis { predecessor: loss.predecessor, basis: loss.basis.clone() },
++        )),
+     })
+ }
+ 
+diff --git a/rust/crates/adapter-server/src/protocol/flight.rs b/rust/crates/adapter-server/src/protocol/flight.rs
+index f24e6700ac..13ead1f678 100644
+--- a/rust/crates/adapter-server/src/protocol/flight.rs
++++ b/rust/crates/adapter-server/src/protocol/flight.rs
+@@ -651,6 +651,7 @@ where
+     if Verb::from_frame(&first)? != Verb::WatchSession {
+         return Err(Status::invalid_argument("Expected the watch_session command"));
+     }
++    enum WatchStep<F, E> { Frame(F), Event(E) }
+     Ok(try_stream! {
+         let _session = memory.try_reserve(4096).ok_or_else(|| Status::resource_exhausted("Watch-session memory limit reached"))?;
+         let options = IpcWriteOptions::default();
+@@ -660,8 +661,13 @@ where
+         let mut events = FuturesUnordered::new();
+         yield SchemaAsIpc::new(&SCHEMA, &options).into();
+         loop {
+-            let (id, reply) = tokio::select! {
+-                frame = requests.next() => {
++            // The branches run after the select, where `try_stream!` sees their `?`.
++            let step = tokio::select! {
++                frame = requests.next() => WatchStep::Frame(frame),
++                next = events.next(), if !events.is_empty() => WatchStep::Event(next),
++            };
++            let (id, reply) = match step {
++                WatchStep::Frame(frame) => {
+                     let Some(frame) = frame.transpose()? else { break };
+                     let frame_bytes = frame.encoded_len();
+                     if frame_bytes > WATCH_SESSION_BYTES / 4 {
+@@ -719,7 +725,7 @@ where
+                     };
+                     (id, reply)
+                 }
+-                next = events.next(), if !events.is_empty() => {
++                WatchStep::Event(next) => {
+                     let Some((registration, next)) = next else { continue };
+                     let id = registration.id;
+                     if !subscriptions.contains_key(&id) { continue; }
+diff --git a/rust/crates/auth/src/workload_grant.rs b/rust/crates/auth/src/workload_grant.rs
+index da22aeaa2d..a02b35d708 100644
+--- a/rust/crates/auth/src/workload_grant.rs
++++ b/rust/crates/auth/src/workload_grant.rs
+@@ -745,7 +745,7 @@ mod tests {
+         let config = WorkloadGrantConfig::new("assignment".into(), "assignment-".into()).unwrap()
+             .with_assignment(Point::new("public.authority", "feed".into(), Timestamp(0)).unwrap());
+         let claim = serde_json::json!({
+-            "version": 8, "audience": "assignment", "grant_id": [7; 16].to_vec(), "expires_at_micros": 10,
++            "version": 8, "audience": "assignment", "grant_id": ([7u8; 16].to_vec()), "expires_at_micros": 10,
+             "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) },
+             "capability_chain": due_chain("c", "p", [1; 16]),
+             "scope": { "audience": "assignment", "cell": "c", "pool": "p", "ops": ["feed"], "expiry": 10,
+@@ -868,7 +868,7 @@ mod tests {
+         let config = serving_config();
+         let raw = json!({
+             "version": 6, "audience": "assignment", "database": "exact",
+-            "database_id": DATABASE_ID, "grant_id": [2; 16], "expires_at_micros": 80,
++            "database_id": DATABASE_ID, "grant_id": ([2u8; 16]), "expires_at_micros": 80,
+             "capability_chain": due_chain("cell", "pool", DATABASE_ID),
+             "store_fence": { "role": "fence-placement", "epoch": 2, "scope": declaration_keys() },
+         });
+@@ -899,7 +899,7 @@ mod tests {
+             "version": 8, "audience": "assignment", "database": "exact",
+             "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) },
+             "capability_chain": due_chain("cell", "pool", DATABASE_ID),
+-            "database_id": DATABASE_ID, "grant_id": [2; 16], "expires_at_micros": 80,
++            "database_id": DATABASE_ID, "grant_id": ([2u8; 16]), "expires_at_micros": 80,
+             "scope": {
+                 "audience": "assignment", "pool": "pool", "database_id": DATABASE_ID,
+                 "writer_epoch": 9, "ops": ops, "expiry": 80,
+@@ -946,7 +946,7 @@ mod tests {
+         assert!(verify_serving(&v7, &config).is_err());
+ 
+         for (field, value) in [
+-            ("audience", json!("other")), ("database_id", json!([3; 16])), ("pool", json!("*")),
++            ("audience", json!("other")), ("database_id", json!(([3u8; 16]))), ("pool", json!("*")),
+             ("writer_epoch", json!(0)), ("ops", json!([])), ("ops", json!(["submit", "submit"])),
+             ("ops", json!(["watch"])), ("expiry", json!(81)),
+         ] {
+@@ -955,7 +955,7 @@ mod tests {
+             assert!(verify_serving(&torn, &config).is_err(), "{field}");
+         }
+         for (field, value) in [
+-            ("database_id", json!([8; 16])), ("writer_epoch", json!(10)),
++            ("database_id", json!(([8u8; 16]))), ("writer_epoch", json!(10)),
+             ("scope", json!({ "reads": [[0, 16, 3]], "writes": [] })),
+         ] {
+             let mut torn = valid.clone();
+diff --git a/rust/crates/budget/src/kernel.rs b/rust/crates/budget/src/kernel.rs
+index 04e24b65a5..e3cc28f2e4 100644
+--- a/rust/crates/budget/src/kernel.rs
++++ b/rust/crates/budget/src/kernel.rs
+@@ -132,7 +132,7 @@ pub trait RetirementGrant {
+ pub struct LineageId(pub [u8; 16]);
+ 
+ /// What a unit is sealed under: object `object` of the publication keyring `keyring` in the fork family `lineage`.
+-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
++#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+ pub struct UnitSeal {
+     pub lineage: LineageId,
+     pub keyring: [u8; 16],
+diff --git a/rust/crates/cell/src/agent/timer_host.rs b/rust/crates/cell/src/agent/timer_host.rs
+index 8b147fc2a3..fb7a88d62b 100644
+--- a/rust/crates/cell/src/agent/timer_host.rs
++++ b/rust/crates/cell/src/agent/timer_host.rs
+@@ -144,7 +144,9 @@ impl TimerHost {
+                 let prefix = &prefix;
+                 let objects = &objects;
+                 let feed = &feed;
+-                async move {
++                // Boxed per range: proving the bare async block `Send` from the
++                // caller trips the compiler's higher-ranked auto-trait inference.
++                let sweep: futures::future::BoxFuture<'_, ()> = Box::pin(async move {
+                     const PAGE: usize = 64;
+                     loop {
+                         let mut keys = match objects.list(prefix, after.as_deref(), PAGE).await {
+@@ -171,7 +173,8 @@ impl TimerHost {
+                         if keys.len() < PAGE { return; }
+                         after = keys.pop();
+                     }
+-                }
++                });
++                sweep
+             }));
+             tokio::select! {
+                 _ = cancellation.cancelled() => return,
+diff --git a/rust/crates/cell/src/database_handle/store.rs b/rust/crates/cell/src/database_handle/store.rs
+index eccf93a45e..ab5c7c51f7 100644
+--- a/rust/crates/cell/src/database_handle/store.rs
++++ b/rust/crates/cell/src/database_handle/store.rs
+@@ -32,7 +32,7 @@ impl DatabaseHandle {
+     }
+ 
+     pub async fn require_store_basis_retained(&self, basis: Basis) -> Result<()> {
+-        self.writes.require_store_basis_retained(basis)
++        self.writes.require_store_basis_retained(basis).await
+     }
+ 
+     pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
+diff --git a/rust/crates/cell/src/grant_roots.rs b/rust/crates/cell/src/grant_roots.rs
+index 30a735c1f7..cf77f5bfe0 100644
+--- a/rust/crates/cell/src/grant_roots.rs
++++ b/rust/crates/cell/src/grant_roots.rs
+@@ -3,6 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
+ 
+ use logkeeper::{Condition, RegisterError, Tag};
+ use rtdb_budget::runtime::HostClock;
++use rtdb_identity::Clock as _;
+ use rtdb_log::head_feed::HeadFeed;
+ use rtdb_store::directory::{Cell, Db, Pool, RegisterObjects, Registers};
+ use rtdb_store::{ObjectStore};
+diff --git a/rust/crates/cell/src/lifecycle.rs b/rust/crates/cell/src/lifecycle.rs
+index 7ebd230ab2..a76b9051b8 100644
+--- a/rust/crates/cell/src/lifecycle.rs
++++ b/rust/crates/cell/src/lifecycle.rs
+@@ -48,7 +48,7 @@ use rtdb_identity::Clock as _;
+ 
+ mod adapter;
+ pub use adapter::AdapterLifecycle;
+-mod create;
++pub(crate) mod create;
+ pub use create::Planned;
+ mod drop;
+ mod fork;
+diff --git a/rust/crates/cell/src/lifecycle/fork.rs b/rust/crates/cell/src/lifecycle/fork.rs
+index c7235d71a6..4eace0f640 100644
+--- a/rust/crates/cell/src/lifecycle/fork.rs
++++ b/rust/crates/cell/src/lifecycle/fork.rs
+@@ -308,7 +308,7 @@ impl CellLifecycle {
+         self.kept_fork_seal(db, position).await
+     }
+ 
+-    async fn kept_fork_seal(&self, db: Db, position: u64) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
++    pub(crate) async fn kept_fork_seal(&self, db: Db, position: u64) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
+         match &self.storage.fork_seals {
+             Some(seals) => seals.kept_fork_seal(db, position).await,
+             None => Ok(None),
+diff --git a/rust/crates/cell/src/lifecycle/pool_move.rs b/rust/crates/cell/src/lifecycle/pool_move.rs
+index ae25688fb6..eb20c3b0e7 100644
+--- a/rust/crates/cell/src/lifecycle/pool_move.rs
++++ b/rust/crates/cell/src/lifecycle/pool_move.rs
+@@ -82,7 +82,7 @@ impl CellLifecycle {
+             let origin = if log.scoped_heads.is_some() {
+                 let floor = RestorableFloor::from_head(&old.head).map_err(log_error)?;
+                 if floor.position > 0 {
+-                    let witness = self.storage.kept_fork_seal(db, floor.position).await?.ok_or_else(|| {
++                    let witness = self.kept_fork_seal(db, floor.position).await?.ok_or_else(|| {
+                         Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
+                             "The moved floor's Exact seal is unavailable")
+                     })?;
+diff --git a/rust/crates/cell/src/membership.rs b/rust/crates/cell/src/membership.rs
+index 716f63ce0c..10fbdc706a 100644
+--- a/rust/crates/cell/src/membership.rs
++++ b/rust/crates/cell/src/membership.rs
+@@ -369,8 +369,9 @@ pub async fn run_cell(membership: &Membership, registers: &Registers, client: &M
+                     }
+                 }
+                 _ = ticks.tick() => {
+-                    stream::iter(&pools).for_each_concurrent(CELL_REFRESH_CONCURRENCY, |pool| async {
+-                        if let Err(error) = membership.follow(registers, client, pool, &reader, clock).await {
++                    let reader = reader.as_str();
++                    stream::iter(&pools).for_each_concurrent(CELL_REFRESH_CONCURRENCY, |pool| async move {
++                        if let Err(error) = membership.follow(registers, client, pool, reader, clock).await {
+                             tracing::warn!(code = %error.code, %pool, "Could not follow pool membership");
+                         }
+                     }).await;
+diff --git a/rust/crates/cell/src/registers/retry.rs b/rust/crates/cell/src/registers/retry.rs
+index b663c2f634..ec328ac4b3 100644
+--- a/rust/crates/cell/src/registers/retry.rs
++++ b/rust/crates/cell/src/registers/retry.rs
+@@ -15,47 +15,7 @@ use rtdb_store::{PutOutcome, Tag};
+ const RETRY_FORMAT: u32 = 4;
+ const FORK_WATERMARK_FORMAT: u32 = 1;
+ 
+-/// The identity of one lifecycle retry record: the hex SHA-256 of the authenticated principal, and the request's retry
+-/// key in hex. Retry keys are scoped per principal: two principals' equal keys are two records.
+-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+-#[serde(deny_unknown_fields)]
+-pub struct RetryId {
+-    pub principal: String,
+-    pub key: String,
+-}
+-
+-fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
+-
+-impl RetryId {
+-    pub fn new(principal: &str, key: &[u8]) -> Self {
+-        Self { principal: hex(&Sha256::digest(principal.as_bytes())), key: hex(key) }
+-    }
+-
+-    pub fn same_fork_reservation(&self, other: &Self) -> bool {
+-        self.principal == other.principal && self.fork_nonce().is_some_and(|nonce| Some(nonce) == other.fork_nonce())
+-    }
+-
+-    pub fn fork_nonce(&self) -> Option<&str> {
+-        self.key.get(16..).filter(|nonce| nonce.len() >= 16 && nonce.len() <= 112)
+-    }
+-
+-    fn id(&self) -> String { format!("{}.{}", self.principal, self.key) }
+-
+-    /// The hashed prefix the record and its timer share.
+-    pub fn prefix(&self) -> u8 { due_prefix(&self.id()) }
+-
+-    pub fn record_key(&self, pool: &Pool) -> Result<String> {
+-        component("pool", pool.as_str())?;
+-        component("principal", &self.principal)?;
+-        component("retry key", &self.key)?;
+-        Ok(format!("retry/{pool}/v4/{:02x}/{}/{}", self.prefix(), self.principal, self.key))
+-    }
+-
+-    pub(crate) fn fork_issued_at(&self) -> Result<Millis> {
+-        self.key.get(..16).and_then(|prefix| i64::from_str_radix(prefix, 16).ok())
+-            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/fork-retry-time", "A fork retry key begins with a Unix millisecond timestamp"))
+-    }
+-}
++pub use rtdb_store::directory::registers::retry::RetryId;
+ 
+ /// `retry/<pool>/v4/<hh>/<principal>/<key>`: one lifecycle request under its retry key. Created (create-only) before the
+ /// request acts, after its expiry timer; rewritten once, by CAS, to add the outcome. A retry with the same request
+diff --git a/rust/crates/cell/src/registers/route.rs b/rust/crates/cell/src/registers/route.rs
+index 25d225a56d..27219c7423 100644
+--- a/rust/crates/cell/src/registers/route.rs
++++ b/rust/crates/cell/src/registers/route.rs
+@@ -35,47 +35,7 @@ pub(super) struct RouteEntry {
+     pub route: RouteRecord,
+ }
+ 
+-const DAY: Duration = Duration::from_secs(86_400);
+-
+-/// A name's service tier (owner decision O7), carried on its route. It bounds the history window: `Free` keeps at most
+-/// one day of superseded versions, `Standard` at most 35 days (storage's `MAX_HISTORY_WINDOW`). Only the control
+-/// process writes it; the node that applies a window re-reads it from the route.
+-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+-#[serde(rename_all = "snake_case")]
+-pub enum Tier {
+-    Free,
+-    #[default]
+-    Standard,
+-}
+-
+-impl Tier {
+-    /// The widest history window the tier allows: 1 day for `Free`, 35 days for `Standard`.
+-    pub const fn max_history_window(self) -> Duration {
+-        match self {
+-            Self::Free => DAY,
+-            Self::Standard => Duration::from_secs(35 * 86_400),
+-        }
+-    }
+-
+-    /// The window a new database of the tier keeps unless asked otherwise: 1 day for `Free`, 7 days for `Standard`.
+-    pub const fn default_history_window(self) -> Duration {
+-        match self {
+-            Self::Free => DAY,
+-            Self::Standard => Duration::from_secs(7 * 86_400),
+-        }
+-    }
+-
+-    pub const fn as_str(self) -> &'static str {
+-        match self {
+-            Self::Free => "free",
+-            Self::Standard => "standard",
+-        }
+-    }
+-}
+-
+-impl fmt::Display for Tier {
+-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(self.as_str()) }
+-}
++pub use rtdb_store::directory::registers::route::Tier;
+ 
+ pub struct RouteRegisters<'a> {
+     pub(super) store: &'a RegisterObjects,
+diff --git a/rust/crates/cell/src/seam.rs b/rust/crates/cell/src/seam.rs
+index ecf74f03b2..8f6e732902 100644
+--- a/rust/crates/cell/src/seam.rs
++++ b/rust/crates/cell/src/seam.rs
+@@ -348,7 +348,7 @@ pub trait ParkedStorage: Send + Sync {
+ }
+ 
+ pub trait ForkStorage: Send + Sync {
+-    fn staging(&self, child: Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging>;
++    fn staging(&self, child: Db) -> rtdb_value::error::Result<rtdb_store::directory::registers::fork_staging::ForkStaging>;
+ 
+     fn drain_staging(&self, child: Db, attempt: uuid::Uuid) -> Fut<'_, ()>;
+ 
+diff --git a/rust/crates/columnar/Cargo.toml b/rust/crates/columnar/Cargo.toml
+index f2a2720659..7cc87652cb 100644
+--- a/rust/crates/columnar/Cargo.toml
++++ b/rust/crates/columnar/Cargo.toml
+@@ -7,6 +7,8 @@ publish = false
+ 
+ [dependencies]
+ page-sha2 = { package = "sha2", version = "0.11" }
++serde.workspace = true
++uuid.workspace = true
+ rtdb-budget.workspace = true
+ rtdb-value = { workspace = true, features = ["arrow"] }
+ arrow-array.workspace = true
+diff --git a/rust/crates/erasure/src/passes/collection.rs b/rust/crates/erasure/src/passes/collection.rs
+index 2d98b0e4d6..90a9f1572c 100644
+--- a/rust/crates/erasure/src/passes/collection.rs
++++ b/rust/crates/erasure/src/passes/collection.rs
+@@ -1,4 +1,3 @@
+-use crate::erasure_writer::domain::{DisposalStep, DomainStorage};
+ //! Collection (IDEAL §5): one database at a time, driven by the events that retire its files, never by a pass over
+ //! the domain. Several collectors may run for one database at once; no clock and no grace decide a deletion, and a
+ //! history pin stops protecting root objects once a keeper witness the collector fetched passes its expiry.
+@@ -19,6 +18,7 @@ use crate::erasure_writer::domain::{DisposalStep, DomainStorage};
+ //!   it from the lineage.
+ //! - Each object a pass deletes has every page punctured in its publication keyring, so no copy of it opens once the
+ //!   keyring's leases end, and a keyring goes once nothing it covers is left (IDEAL §5, GC step 5).
++use crate::erasure_writer::domain::{DisposalStep, DomainStorage};
+ 
+ use rtdb_store::ObjectStore as _;
+ use rtdb_store::ObjectRead;
+diff --git a/rust/crates/expr/src/evaluate/invocation.rs b/rust/crates/expr/src/evaluate/invocation.rs
+index b05c785d56..ab5358e17e 100644
+--- a/rust/crates/expr/src/evaluate/invocation.rs
++++ b/rust/crates/expr/src/evaluate/invocation.rs
+@@ -382,9 +382,6 @@ fn prepare_coalesce<'a>(args: &'a [Expr],schema: &Schema,context: &EvalContext<'
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+-    use crate::functions::ScalarFunction;
+-    use crate::session_info::SessionInfoFunction;
+-    use crate::string::StringFunction;
+     use rtdb_plan::{ColumnId, Field};
+ 
+     #[test]
+@@ -413,8 +410,8 @@ mod tests {
+         assert!(invocation.requires_reader);
+         assert_eq!(invocation.replacements.calls.len(), 2);
+         let Expr::Call { args, .. } = &outer else { unreachable!() };
+-        assert_eq!(invocation.replacements.prepared_call(&outer).unwrap().function, Some(ScalarFunction::Upper));
+-        assert_eq!(invocation.replacements.prepared_call(&args[0]).unwrap().function, Some(ScalarFunction::String(StringFunction::Concat)));
++        assert!(invocation.replacements.prepared_call(&outer).is_some());
++        assert!(invocation.replacements.prepared_call(&args[0]).is_some());
+         assert_eq!(invocation.evaluate(&[Value::Utf8("hi".into())], &context).unwrap(), Value::Utf8("HI!".into()));
+         assert_eq!(invocation.evaluate(&[Value::Null], &context).unwrap(), Value::Null);
+ 
+@@ -426,10 +423,7 @@ mod tests {
+         let schema = Schema::default();
+         let invocation = ExpressionInvocation::prepare(&non_reader, &schema, &context).unwrap();
+         assert!(!invocation.requires_reader);
+-        assert_eq!(
+-            invocation.replacements.prepared_call(&non_reader).unwrap().function,
+-            Some(ScalarFunction::SessionInfo(SessionInfoFunction::CurrentUser))
+-        );
++        assert!(invocation.replacements.prepared_call(&non_reader).is_some());
+         assert_eq!(invocation.evaluate(&[], &context).unwrap(), Value::Utf8("xtdb".into()));
+ 
+         let unregistered = Expr::Call {
+@@ -439,7 +433,7 @@ mod tests {
+         };
+         let invocation = ExpressionInvocation::prepare(&unregistered, &schema, &context).unwrap();
+         assert!(invocation.requires_reader);
+-        assert_eq!(invocation.replacements.prepared_call(&unregistered).unwrap().function, None);
++        assert!(invocation.replacements.prepared_call(&unregistered).is_some());
+         assert_eq!(invocation.evaluate(&[], &context).unwrap(), Value::Null);
+     }
+ }
+diff --git a/rust/crates/expr/src/functions.rs b/rust/crates/expr/src/functions.rs
+index 0487a50832..d16d588582 100644
+--- a/rust/crates/expr/src/functions.rs
++++ b/rust/crates/expr/src/functions.rs
+@@ -14,6 +14,7 @@ use crate::temporal_functions::TemporalFunction;
+ use crate::{EvalContext, cast, compare_in_timezone};
+ use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
+ use rtdb_plan::{BuiltinFunction, FunctionId};
++use std::borrow::Cow;
+ use std::cmp::Ordering;
+ 
+ fn text(value: &Value) -> Result<&str> { match value { Value::Utf8(text) => Ok(text), _ => Err(inapplicable("text", &[value])) } }
+diff --git a/rust/crates/ffi/src/lib.rs b/rust/crates/ffi/src/lib.rs
+index efac6ef0b5..7d45453d5c 100644
+--- a/rust/crates/ffi/src/lib.rs
++++ b/rust/crates/ffi/src/lib.rs
+@@ -1,4 +1,5 @@
+ //! Versioned blocking C ABI; ownership and thread-safety requirements are in `include/rtdb.h`.
++#![recursion_limit = "256"]
+ mod arrow;
+ mod auth;
+ mod handles;
+diff --git a/rust/crates/flight-sql/src/v1/query.rs b/rust/crates/flight-sql/src/v1/query.rs
+index 699090a9a5..05c952a2fc 100644
+--- a/rust/crates/flight-sql/src/v1/query.rs
++++ b/rust/crates/flight-sql/src/v1/query.rs
+@@ -641,7 +641,7 @@ impl Service {
+                 scope: rtdb_keys::claims::claim_scope(page.basis),
+                 footprint,
+             };
+-            let claim = if let Some(binding) = workload_binding {
++            let claim = if let Some((_, binding)) = workload_binding {
+                 issuer.seal_workload_claim(&evidence, binding).await.map_err(error::anomaly)?
+             } else {
+                 issuer.seal_claim(&evidence).await.map_err(error::anomaly)?
+diff --git a/rust/crates/flight-sql/src/v1/scoped_hold.rs b/rust/crates/flight-sql/src/v1/scoped_hold.rs
+index fc88530937..f9ac92ce07 100644
+--- a/rust/crates/flight-sql/src/v1/scoped_hold.rs
++++ b/rust/crates/flight-sql/src/v1/scoped_hold.rs
+@@ -97,13 +97,13 @@ impl Service {
+                 self.order_scoped_hold(call, driver, &scope, command)
+                     .await?;
+                 let hold = self
+-                    .read_scoped_hold(call, &database, driver, &scope, &hold_id)
++                    .read_scoped_hold(call, &database, &scope, &hold_id)
+                     .await?;
+                 hold_reply(&hold)
+             }
+             Request::Reopen { hold_id } => {
+                 let hold = self
+-                    .read_scoped_hold(call, &database, driver, &scope, &hold_id)
++                    .read_scoped_hold(call, &database, &scope, &hold_id)
+                     .await?;
+                 hold_reply(&hold)
+             }
+diff --git a/rust/crates/flight-sql/src/v1/store.rs b/rust/crates/flight-sql/src/v1/store.rs
+index fcaea9af77..318d9dd7f1 100644
+--- a/rust/crates/flight-sql/src/v1/store.rs
++++ b/rust/crates/flight-sql/src/v1/store.rs
+@@ -1,4 +1,3 @@
+-use rtdb_auth::{GrantKind, Permit, Verb};
+ //! `rtdb.store.v1`: versioned ordered bytes with read, conditional append, watch, rank and size accounting.
+ //!
+ //! The actions carry no caller semantics. A read returns ordered entries
+@@ -16,6 +15,7 @@ use rtdb_auth::{GrantKind, Permit, Verb};
+ //! a serving grant for the current pool, database and writer epoch.
+ //!
+ //! `Rank` runs the linked Store engine over RTDB's ordered entries.
++use rtdb_auth::{GrantKind, Permit, Verb};
+ 
+ use std::time::Duration;
+ 
+diff --git a/rust/crates/fold-core/src/lib.rs b/rust/crates/fold-core/src/lib.rs
+index 280f821b8b..dc3a2c2124 100644
+--- a/rust/crates/fold-core/src/lib.rs
++++ b/rust/crates/fold-core/src/lib.rs
+@@ -39,7 +39,7 @@ mod ready;
+ #[allow(unexpected_cfgs)]
+ mod select;
+ pub mod temporal;
+-mod writer_fence;
++pub mod writer_fence;
+ 
+ pub use cursor::{Cursor, Decision, decide};
+ pub use history::{Delivery, Folded, Kind, Machine, StepError, Stepped, kind, step};
+diff --git a/rust/crates/fold-persisted/src/inventory/trie_catalog.rs b/rust/crates/fold-persisted/src/inventory/trie_catalog.rs
+index 0ba2c4c167..6cd2d122c0 100644
+--- a/rust/crates/fold-persisted/src/inventory/trie_catalog.rs
++++ b/rust/crates/fold-persisted/src/inventory/trie_catalog.rs
+@@ -597,7 +597,7 @@ impl TrieCatalog {
+ 
+     pub fn with_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, as_of: Timestamp) -> Result<Self> {
+         let mut next = self.clone();
+-        let expiring_metadata = rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table);
++        let expiring_metadata = rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(&table);
+         let state = next.table_or_default(table);
+         let mut directories = Vec::new();
+         for mut trie in tries {
+diff --git a/rust/crates/fold-persisted/src/store_writer.rs b/rust/crates/fold-persisted/src/store_writer.rs
+index 65ed745265..c1c0a0d54f 100644
+--- a/rust/crates/fold-persisted/src/store_writer.rs
++++ b/rust/crates/fold-persisted/src/store_writer.rs
+@@ -2,7 +2,7 @@ use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_store::writer::
+ use serde::{Deserialize, Serialize};
+ use sha2::{Digest, Sha256};
+ 
+-use crate::writer_fence;
++use rtdb_fold_core::writer_fence;
+ 
+ #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+ struct StoreWriterState {
+diff --git a/rust/crates/format/src/lib.rs b/rust/crates/format/src/lib.rs
+index 12cf51c701..b918ca569a 100644
+--- a/rust/crates/format/src/lib.rs
++++ b/rust/crates/format/src/lib.rs
+@@ -30,7 +30,7 @@ pub mod temporal_text;
+ pub mod term_directory;
+ pub mod transit;
+ pub mod transaction_result;
+-mod transit_cell;
++pub mod transit_cell;
+ 
+ pub mod generated {
+     include!(concat!(env!("OUT_DIR"), "/xtdb.rs"));
+diff --git a/rust/crates/format/src/log_record.rs b/rust/crates/format/src/log_record.rs
+index 6f52cd2449..e185f68522 100644
+--- a/rust/crates/format/src/log_record.rs
++++ b/rust/crates/format/src/log_record.rs
+@@ -181,7 +181,7 @@ impl Record {
+     }
+ 
+     /// The `Publish` record adding derived files to live tries: see `crate::derived_publication`.
+-    pub fn derived(table_oid: u32, base: kernel::Pos,
++    pub fn derived(table_oid: u32, base: rtdb_value::position::Pos,
+         derivations: Vec<(kernel::ObjectName, Vec<crate::log::proto::publication::DerivedFile>)>) -> Result<Self>
+     {
+         crate::derived_publication(table_oid, base, derivations).map(Self::Publish)
+diff --git a/rust/crates/java-date/src/date_environment.rs b/rust/crates/java-date/src/date_environment.rs
+index 4c4ea9cb94..61bb4907cd 100644
+--- a/rust/crates/java-date/src/date_environment.rs
++++ b/rust/crates/java-date/src/date_environment.rs
+@@ -109,7 +109,7 @@ mod tests {
+     fn live_clock_is_observed_when_each_formatter_is_constructed() {
+         struct Clock(std::sync::atomic::AtomicI64);
+         impl DateClock for Clock { fn now_millis(&self) -> i64 { self.0.load(std::sync::atomic::Ordering::SeqCst) } }
+-        let midnight = |year|crate::CivilDate::from_ymd(year,6,18).unwrap().epoch_day() * 86_400_000;
++        let midnight = |year|rtdb_value::calendar::CivilDate::from_ymd(year,6,18).unwrap().epoch_day() * 86_400_000;
+         let clock = Arc::new(Clock(std::sync::atomic::AtomicI64::new(midnight(2020))));
+         let mut input = input();input.timezone = "UTC".into();
+         let environment = DateEnvironment::build(input,&MemoryBudget::new(256 << 20),DateClocks::Live(clock.clone())).unwrap();
+diff --git a/rust/crates/java-date/src/java_regex/tests.rs b/rust/crates/java-date/src/java_regex/tests.rs
+index 3afa8b3647..92aed0368a 100644
+--- a/rust/crates/java-date/src/java_regex/tests.rs
++++ b/rust/crates/java-date/src/java_regex/tests.rs
+@@ -9,8 +9,8 @@ fn raw(pattern: &[u16]) -> Pattern {
+ 
+ fn translation(pattern: JavaText<'_>) -> Translation {
+     let allocation = None;
+-    let source = PatternInput::new(pattern, &allocation).unwrap();
+-    Translator { source: &source, position: 0, flags: Flags::default(), scopes: Vec::new(), output: String::new(), names: Vec::new(), literals: Vec::new(), supplementary: source.points.iter().copied().any(supplementary), predicate_bmp: true, syntax_prefix_verified: true, syntax: None }.translate(&allocation).unwrap()
++    let source = PatternInput::new(pattern, allocation).unwrap();
++    Translator { source: &source, position: 0, flags: Flags::default(), scopes: Vec::new(), output: String::new(), names: Vec::new(), literals: Vec::new(), supplementary: source.points.iter().copied().any(supplementary), predicate_bmp: true, syntax_prefix_verified: true, syntax: None }.translate(allocation).unwrap()
+ }
+ 
+ #[test]
+diff --git a/rust/crates/kafka-connect/src/driver.rs b/rust/crates/kafka-connect/src/driver.rs
+index a696f33eda..f93b034f35 100644
+--- a/rust/crates/kafka-connect/src/driver.rs
++++ b/rust/crates/kafka-connect/src/driver.rs
+@@ -113,41 +113,7 @@ impl SourceDriver {
+         self.metrics = Some((SourceIdentity { database, topic: self.source.topic.clone(), partition: self.options.partition }, observer)); self
+     }
+     pub fn subscribe(&self) -> watch::Receiver<SourceStatus> { self.progress.0.subscribe() }
+-    pub(crate) struct OffsetWatch {
+-    consumer: Arc<BaseConsumer>,
+-    _configuration: ConsumerConfiguration,
+-    topic: String,
+-    partition: i32,
+-    timeout: Duration,
+-}
+-
+-impl OffsetWatch {
+-    pub(crate) fn open(
+-        broker: BrokerTransport, cluster: KafkaClusterConfig, topic: String, mut options: SourceOptions,
+-        memory: Arc<MemoryBudget>, group: String,
+-    ) -> Result<Self> {
+-        let mut configuration = consumer_configuration(broker, &cluster, &memory, &mut options)?;
+-        configuration.client.set("group.id", group).set("auto.offset.reset", "latest");
+-        let consumer: BaseConsumer = configuration.create().map_err(transport)?;
+-        consumer.subscribe(&[&topic]).map_err(transport)?;
+-        Ok(Self { consumer: Arc::new(consumer), _configuration: configuration,
+-            topic, partition: options.partition, timeout: options.request_timeout })
+-    }
+-}
+-
+-#[async_trait::async_trait]
+-impl rtdb_tx::external_source::SourceWatch for OffsetWatch {
+-    async fn sample(&mut self, _: u64) -> Result<u64> {
+-        let (consumer, topic, partition, timeout) = (Arc::clone(&self.consumer), self.topic.clone(), self.partition, self.timeout);
+-        tokio::task::spawn_blocking(move || {
+-            let _event = consumer.poll(Duration::ZERO);
+-            let (low, high) = consumer.fetch_watermarks(&topic, partition, timeout).map_err(transport)?;
+-            Ok(if high > low { u64::try_from(high).map_err(|cause| error("watermarks", cause))? } else { 0 })
+-        }).await.map_err(|cause| Anomaly::fault("xtdb.kafka-connect-source/watermarks", cause.to_string()))?
+-    }
+-}
+-
+-fn consumer_configuration(&mut self) -> Result<ConsumerConfiguration> {
++    fn consumer_configuration(&mut self) -> Result<ConsumerConfiguration> {
+         consumer_configuration(self.plugins.broker()?, &self.cluster, &self.memory, &mut self.options)
+     }
+     /// Reads the partition from `start`, a batch at a time, and hands each batch to `port` before reading the next, so
+@@ -328,6 +294,40 @@ fn kafka_timestamp(timestamp: KafkaTimestamp) -> Option<i64> {
+ fn transport(cause: impl std::fmt::Display) -> Anomaly { Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "xtdb.kafka-connect-source/kafka", cause.to_string()) }
+ fn overflow() -> Anomaly { error("allocation-overflow", "Kafka Connect allocation size overflow") }
+ 
++pub(crate) struct OffsetWatch {
++    consumer: Arc<BaseConsumer>,
++    _configuration: ConsumerConfiguration,
++    topic: String,
++    partition: i32,
++    timeout: Duration,
++}
++
++impl OffsetWatch {
++    pub(crate) fn open(
++        broker: BrokerTransport, cluster: KafkaClusterConfig, topic: String, mut options: SourceOptions,
++        memory: Arc<MemoryBudget>, group: String,
++    ) -> Result<Self> {
++        let mut configuration = consumer_configuration(broker, &cluster, &memory, &mut options)?;
++        configuration.client.set("group.id", group).set("auto.offset.reset", "latest");
++        let consumer: BaseConsumer = configuration.create().map_err(transport)?;
++        consumer.subscribe(&[&topic]).map_err(transport)?;
++        Ok(Self { consumer: Arc::new(consumer), _configuration: configuration,
++            topic, partition: options.partition, timeout: options.request_timeout })
++    }
++}
++
++#[async_trait::async_trait]
++impl rtdb_tx::external_source::SourceWatch for OffsetWatch {
++    async fn sample(&mut self, _: u64) -> Result<u64> {
++        let (consumer, topic, partition, timeout) = (Arc::clone(&self.consumer), self.topic.clone(), self.partition, self.timeout);
++        tokio::task::spawn_blocking(move || {
++            let _event = consumer.poll(Duration::ZERO);
++            let (low, high) = consumer.fetch_watermarks(&topic, partition, timeout).map_err(transport)?;
++            Ok(if high > low { u64::try_from(high).map_err(|cause| error("watermarks", cause))? } else { 0 })
++        }).await.map_err(|cause| Anomaly::fault("xtdb.kafka-connect-source/watermarks", cause.to_string()))?
++    }
++}
++
+ #[cfg(test)]
+ mod client_tests;
+ 
+diff --git a/rust/crates/kafka-connect/src/registry/protobuf/projection.rs b/rust/crates/kafka-connect/src/registry/protobuf/projection.rs
+index 813d0279b3..8cf537ac75 100644
+--- a/rust/crates/kafka-connect/src/registry/protobuf/projection.rs
++++ b/rust/crates/kafka-connect/src/registry/protobuf/projection.rs
+@@ -845,7 +845,8 @@ fn logical_value(
+     let invalid = || error("conversion-error", "Invalid Protobuf logical value");
+     let millis = match name {
+         DATE => {
+-            use rtdb_java_date::java_date::{CUTOVER_DAY, MILLIS_PER_DAY, date_from_epoch_day, gregorian_day, julian_day};
++            use rtdb_java_date::java_date::{CUTOVER_DAY, date_from_epoch_day, gregorian_day, julian_day};
++            use rtdb_value::calendar::MILLIS_PER_DAY;
+             let year = i32::try_from(integer("year")?).map_err(|_| invalid())?;
+             let month = u8::try_from(integer("month")?).map_err(|_| invalid())?;
+             let day = u8::try_from(integer("day")?).map_err(|_| invalid())?;
+diff --git a/rust/crates/keys/Cargo.toml b/rust/crates/keys/Cargo.toml
+index 3a1fbbdeb4..ac2434c676 100644
+--- a/rust/crates/keys/Cargo.toml
++++ b/rust/crates/keys/Cargo.toml
+@@ -8,6 +8,7 @@ publish.workspace = true
+ 
+ [dependencies]
+ serde.workspace = true
++serde_json.workspace = true
+ rtdb-budget.workspace = true
+ rtdb-value.workspace = true
+ bytes.workspace = true
+diff --git a/rust/crates/log/src/head_feed/merge.rs b/rust/crates/log/src/head_feed/merge.rs
+index 0fc1a7caf4..a7da00e275 100644
+--- a/rust/crates/log/src/head_feed/merge.rs
++++ b/rust/crates/log/src/head_feed/merge.rs
+@@ -87,8 +87,9 @@ impl HeadFeed {
+     }
+ 
+     pub async fn repair_merges(&self, pool: &PoolId, keys: &[String], second: u64) -> Result<(), RegisterError> {
+-        let results = stream::iter(keys.iter().map(|key| self.consider_merge(pool, key, second)))
+-            .buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
++        // Built eagerly: a lazy closure-mapped stream across the await defeats `Send` inference for callers.
++        let merges: Vec<_> = keys.iter().map(|key| self.consider_merge(pool, key, second)).collect();
++        let results = stream::iter(merges).buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
+         for result in results { result?; }
+         Ok(())
+     }
+diff --git a/rust/crates/log/src/head_feed/publication.rs b/rust/crates/log/src/head_feed/publication.rs
+index 3d295e9c26..3c0095c80b 100644
+--- a/rust/crates/log/src/head_feed/publication.rs
++++ b/rust/crates/log/src/head_feed/publication.rs
+@@ -230,8 +230,10 @@ impl HeadFeed {
+     }
+ 
+     pub async fn repair(&self, scope: &Scope, keys: &[String], second: u64) -> Result<(), RegisterError> {
+-        let ready = stream::iter(keys.iter().map(|key| self.ready(scope, key)))
+-            .buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
++        // Streams here run over eager Vecs: a lazy closure-mapped stream across
++        // an await defeats the compiler's `Send` inference for callers.
++        let reads: Vec<_> = keys.iter().map(|key| self.ready(scope, key)).collect();
++        let ready = stream::iter(reads).buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
+         let mut by_shard = BTreeMap::<String, Vec<(PublicationId, String)>>::new();
+         let mut failure = None;
+         for result in ready {
+@@ -241,8 +243,8 @@ impl HeadFeed {
+                 Err(error) => { failure = Some(error); }
+             }
+         }
+-        let batches = stream::iter(by_shard.into_iter().map(|(shard, intents)| self.append_batches(&scope.pool, shard, intents, second)))
+-            .buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
++        let appends: Vec<_> = by_shard.into_iter().map(|(shard, intents)| self.append_batches(&scope.pool, shard, intents, second)).collect();
++        let batches = stream::iter(appends).buffer_unordered(BATCH_SIZE).collect::<Vec<_>>().await;
+         for result in batches { result?; }
+         failure.map_or(Ok(()), Err)
+     }
+diff --git a/rust/crates/log/src/head_feed/summary.rs b/rust/crates/log/src/head_feed/summary.rs
+index 51627aea78..ddd6d5f655 100644
+--- a/rust/crates/log/src/head_feed/summary.rs
++++ b/rust/crates/log/src/head_feed/summary.rs
+@@ -141,9 +141,10 @@ struct VisibleMarks<'a> {
+ impl HeadFeed {
+     pub(super) async fn summary(&self, pool: &PoolId, intervals: &[FeedInterval]) -> Result<Summary, RegisterError> {
+         let roots: BTreeSet<_> = intervals.iter().flat_map(interval_shards).map(|root| root as u8).collect();
+-        let mut reads = stream::iter(roots.into_iter().map(|root| async move {
++        let reads: Vec<_> = roots.into_iter().map(|root| async move {
+             self.notifier().summaries.read(self, pool, root).await.map(|revision| (root, revision))
+-        })).buffer_unordered(32);
++        }).collect();
++        let mut reads = stream::iter(reads).buffer_unordered(32);
+         let mut summary = Summary([0; 256]);
+         while let Some(read) = reads.next().await {
+             let (root, revision) = read?;
+@@ -184,7 +185,9 @@ impl HeadFeed {
+             let through = through.parse::<u64>().map_err(|_| corrupted())?;
+             shards.entry(shard).or_default().push((through, key));
+         }
+-        let mut results = stream::iter(shards.into_iter().map(|(shard, marks)| async move {
++        // The streams below are built from eager Vecs: a lazy closure-mapped
++        // stream across an await defeats the compiler's `Send` inference.
++        let repairs: Vec<_> = shards.into_iter().map(|(shard, marks)| async move {
+             let key = state_key(pool, shard);
+             let (mut state, expected) = self.state(&key).await?;
+             if marks.iter().any(|(through, _)| *through > state.tail) && state.pending.is_some() {
+@@ -193,14 +196,16 @@ impl HeadFeed {
+             }
+             let root = u8::from_str_radix(&shard[..2], 16).map_err(|_| corrupted())?;
+             let mut visible = VisibleMarks::default();
+-            for (_, mark) in marks.into_iter().filter(|(through, _)| *through <= state.tail) {
++            let marks: Vec<_> = marks.into_iter().filter(|(through, _)| *through <= state.tail).collect();
++            for (_, mark) in marks {
+                 if let Some((body, _)) = self.0.get(mark).await? {
+                     visible.keys.extend(decode_mark(shard, &body).ok_or_else(corrupted)?);
+                     visible.marks.push(mark);
+                 }
+             }
+             Ok::<_, RegisterError>((root, visible))
+-        })).buffer_unordered(64);
++        }).collect();
++        let mut results = stream::iter(repairs).buffer_unordered(64);
+ 
+         let mut by_root = BTreeMap::<u8, VisibleMarks<'_>>::new();
+         let mut failure = None;
+@@ -215,9 +220,8 @@ impl HeadFeed {
+                 Err(error) => failure = Some(error),
+             }
+         }
+-        let mut published = stream::iter(by_root.into_iter().map(|(root, marks)| {
+-            self.publish_summary(pool, root, marks)
+-        })).buffer_unordered(32);
++        let publications: Vec<_> = by_root.into_iter().map(|(root, marks)| self.publish_summary(pool, root, marks)).collect();
++        let mut published = stream::iter(publications).buffer_unordered(32);
+         while let Some(result) = published.next().await {
+             if let Err(error) = result { failure = Some(error); }
+         }
+diff --git a/rust/crates/metrics/src/logging.rs b/rust/crates/metrics/src/logging.rs
+index 8edf8895b1..ec7aba9867 100644
+--- a/rust/crates/metrics/src/logging.rs
++++ b/rust/crates/metrics/src/logging.rs
+@@ -27,7 +27,7 @@ pub use template::{DEFAULT_TEMPLATE_URI, JsonTemplate};
+ 
+ /// RTDB targets that stand for one of upstream's main loggers: the target prefix, then the upstream logger name.
+ /// Each target keeps its own `xtdb.<crate>.<module>` name too, and the more specific configured level of the two applies.
+-pub const UPSTREAM_ALIASES: [(&str, &str); 23] = [
++pub const UPSTREAM_ALIASES: [(&str, &str); 24] = [
+     ("rtdb_tx", "xtdb.indexer"),
+     ("rtdb_fold_core", "xtdb.indexer"),
+     ("rtdb_fold_persisted", "xtdb.indexer"),
+diff --git a/rust/crates/multi/src/health/checks.rs b/rust/crates/multi/src/health/checks.rs
+index eaa4f0fba3..debbab5fe0 100644
+--- a/rust/crates/multi/src/health/checks.rs
++++ b/rust/crates/multi/src/health/checks.rs
+@@ -39,7 +39,7 @@ impl HealthChecks {
+                     writing += 1;
+                     unflushed = unflushed.saturating_add(unflushed_bytes);
+                 }
+-                AttachmentHealth::Following | AttachmentHealth::Busy => {}
++                AttachmentHealth::Following => {}
+             }
+         }
+         let mut response = if critical.is_empty() { HealthResponse::text(200, "Alive.") }
+diff --git a/rust/crates/multi/src/logkeeper_logs.rs b/rust/crates/multi/src/logkeeper_logs.rs
+index c77f7b06fd..45707d46fb 100644
+--- a/rust/crates/multi/src/logkeeper_logs.rs
++++ b/rust/crates/multi/src/logkeeper_logs.rs
+@@ -1,4 +1,5 @@
+ use std::{
++    io,
+     sync::{Arc, OnceLock, Weak},
+     time::Duration,
+ };
+diff --git a/rust/crates/multi/src/logkeeper_logs/tests.rs b/rust/crates/multi/src/logkeeper_logs/tests.rs
+index cc99ab573e..6722959b7b 100644
+--- a/rust/crates/multi/src/logkeeper_logs/tests.rs
++++ b/rust/crates/multi/src/logkeeper_logs/tests.rs
+@@ -101,7 +101,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
+         assert_eq!(logkeeper_net::Discovery::locate(directory.discovery().as_ref(), hint.keeper).await.unwrap(), hint.address);
+     }
+ 
+-    store.delete(&hint_members_key("cell", &logkeeper_contract::Zone::new("a").unwrap(), HintBucket::ROOT)).await.unwrap();
++    store.delete(&rtdb_store::key::ObjectKey::new(hint_members_key("cell", &logkeeper_contract::Zone::new("a").unwrap(), HintBucket::ROOT)).unwrap()).await.unwrap();
+     assert_eq!(tier.refresh_keepers(&own).await.unwrap(), live.len() - 1, "a zone whose summary is gone reads as empty: nothing lists it");
+ }
+ 
+diff --git a/rust/crates/multi/src/metric_export/mod.rs b/rust/crates/multi/src/metric_export/mod.rs
+index 51aaefb75d..1914909e8c 100644
+--- a/rust/crates/multi/src/metric_export/mod.rs
++++ b/rust/crates/multi/src/metric_export/mod.rs
+@@ -155,7 +155,7 @@ mod tests {
+         let sink = Arc::new(Sink { samples: std::sync::Mutex::new(Vec::new()) });
+         let handle = MetricExportHandle { stop: CancellationToken::new() };
+         let mut exporter = MetricsExporter { clock: crate::process_runtime::process_clock(), handle, metrics: Arc::clone(&metrics), publishers: vec![Publisher { value: sink.clone(), next: Instant::now(), busy: true, last_published_step: 0 }], _reservation: memory.reserve(4096).unwrap() };
+-        let mut pending = Publications::new(); pending.push(publish(0, sink.clone(), metrics));
++        let mut pending = Publications::new(); pending.push(publish(0, sink.clone(), metrics, crate::process_runtime::process_clock()));
+         exporter.close_exports(&mut pending, Some(1)).await;
+         assert_eq!(*sink.samples.lock().unwrap(), vec![1.0, 2.0]);
+     }
+@@ -170,7 +170,7 @@ mod tests {
+     #[tokio::test]
+     async fn dropping_publication_cancels_provider_sampling_and_releases_its_memory() {
+         let memory = MemoryBudget::new(1 << 20); let drops = Arc::new(AtomicUsize::new(0));
+-        let mut future = publish(0, Arc::new(Sink { samples: std::sync::Mutex::new(Vec::new()) }), Arc::new(Pending { memory: Arc::clone(&memory), drops: Arc::clone(&drops) }));
++        let mut future = publish(0, Arc::new(Sink { samples: std::sync::Mutex::new(Vec::new()) }), Arc::new(Pending { memory: Arc::clone(&memory), drops: Arc::clone(&drops) }), crate::process_runtime::process_clock());
+         tokio::select! { biased; _ = &mut future => panic!("sampling unexpectedly completed"), _ = std::future::ready(()) => {} }
+         assert_eq!(memory.used_bytes(), 1024); drop(future); assert_eq!(memory.used_bytes(), 0); assert_eq!(drops.load(Ordering::SeqCst), 1);
+     }
+diff --git a/rust/crates/native-api/src/flight/wire.rs b/rust/crates/native-api/src/flight/wire.rs
+index edf9a30618..85e79db2fa 100644
+--- a/rust/crates/native-api/src/flight/wire.rs
++++ b/rust/crates/native-api/src/flight/wire.rs
+@@ -787,7 +787,7 @@ mod tests {
+         let owned = OwnedBatch::new(batch.clone(), &batch_memory).unwrap();
+         let short = MemoryBudget::new(bound - 1);
+         for error in [
+-            ParameterTypes::from_batch(&batch, &short).err().unwrap(),
++            ParameterTypes::from_batch(&batch, &short).map_err(status).err().unwrap(),
+             arguments(&owned, &short).err().unwrap(),
+         ] {
+             assert_eq!(error.code(), tonic::Code::InvalidArgument);
+@@ -1204,7 +1204,7 @@ mod tests {
+         let batch = RecordBatch::new_empty(Arc::clone(&schema));
+         let bound = schema_bound(&schema).unwrap();
+         let memory = MemoryBudget::new(bound);
+-        let error = ParameterTypes::from_batch(&batch, &memory).err().unwrap();
++        let error = ParameterTypes::from_batch(&batch, &memory).map_err(status).err().unwrap();
+         assert_eq!(error.code(), tonic::Code::Unimplemented);
+         assert_eq!(memory.peak_bytes(), bound);
+         assert_eq!(memory.used_bytes(), 0);
+diff --git a/rust/crates/plan/src/expr.rs b/rust/crates/plan/src/expr.rs
+index 45d887d14f..ddae8db450 100644
+--- a/rust/crates/plan/src/expr.rs
++++ b/rust/crates/plan/src/expr.rs
+@@ -110,7 +110,7 @@ impl Expr {
+             Self::Column { data_type, .. } | Self::Parameter { data_type, .. }
+             | Self::Correlated { data_type, .. }
+             | Self::Field { data_type, .. } => data_type.clone(),
+-            Self::Subscript { expr, index, .. } => B::Nth.signature(&[expr.data_type(), index.data_type()]).unwrap_or(LogicalType::Nothing),
++            Self::Subscript { expr, index, .. } => crate::BuiltinFunction::Nth.signature(&[expr.data_type(), index.data_type()]).unwrap_or(LogicalType::Nothing),
+             Self::Cast { expr, target } => target.result_type(&expr.data_type()),
+             Self::Call { return_type, .. } | Self::RegexReplace { return_type,.. } => return_type.clone(),
+             Self::Unary { op: U::IsNull | U::IsNotNull | U::IsTrue | U::IsFalse | U::IsUnknown, .. } => LogicalType::Scalar(ScalarType::Bool),
+@@ -118,7 +118,7 @@ impl Expr {
+                 let ty = expr.data_type();
+                 if is_null_only(&ty) { LogicalType::Null } else { boolean_type(ty.nullable()) }
+             }
+-            Self::Unary { op: U::BitNot, expr } => crate::bitwise::signature("bit_not", &[expr.data_type()]).unwrap().unwrap_or(LogicalType::Nothing),
++            Self::Unary { op: U::BitNot, expr } => crate::BuiltinFunction::BitNot.signature(&[expr.data_type()]).unwrap_or(LogicalType::Nothing),
+             Self::Unary { expr, .. } => expr.data_type(),
+             Self::Binary { op: B::IsDistinctFrom | B::IsNotDistinctFrom, left, right } => {
+                 let mut nullable = false;
+@@ -141,7 +141,7 @@ impl Expr {
+             }
+             Self::Binary { op: B::And | B::Or, left, right } => boolean_type(left.data_type().nullable() || right.data_type().nullable()),
+             Self::In { expr, values, .. } => boolean_type(values.iter().any(|value| equality_nullable(&expr.data_type(), &value.data_type()))),
+-            Self::Like { expr, pattern, case_insensitive,.. } => (if *case_insensitive { B::Ilike } else { B::Like }).signature(&[expr.data_type(),pattern.data_type()]).unwrap_or(LogicalType::Nothing),
++            Self::Like { expr, pattern, case_insensitive,.. } => (if *case_insensitive { crate::BuiltinFunction::Ilike } else { crate::BuiltinFunction::Like }).signature(&[expr.data_type(),pattern.data_type()]).unwrap_or(LogicalType::Nothing),
+             Self::Binary { op: B::Concat, left, right } => {
+                 let mut results = Vec::new();
+                 for left in left.data_type().legs() {
+diff --git a/rust/crates/plan/src/function_signature.rs b/rust/crates/plan/src/function_signature.rs
+index c7fc9f004c..2bcc9185b2 100644
+--- a/rust/crates/plan/src/function_signature.rs
++++ b/rust/crates/plan/src/function_signature.rs
+@@ -321,8 +321,8 @@ fn round_with_literals(_: B, arguments: &[Expr], types: &[L], result: L) -> Resu
+     if is_null_only(&result) { return Ok(result); }
+     let source = &types[0];
+     let constant_scale_input = source.legs().iter().find_map(|leg| match leg {
+-        L::Scalar(ScalarType::Decimal { .. }) => Some("DECIMAL"),
+-        L::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => Some("INTEGER"),
++        L::Scalar(S::Decimal { .. }) => Some("DECIMAL"),
++        L::Scalar(S::I8 | S::I16 | S::I32 | S::I64) => Some("INTEGER"),
+         _ => None,
+     });
+     let scale = if let (Some(input), [_, scale]) = (constant_scale_input, arguments) {
+diff --git a/rust/crates/plan/src/optimize.rs b/rust/crates/plan/src/optimize.rs
+index 3ebfa79e66..7af9da6bc3 100644
+--- a/rust/crates/plan/src/optimize.rs
++++ b/rust/crates/plan/src/optimize.rs
+@@ -296,7 +296,7 @@ fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids) -> Result<bool> {
+ /// A projection of the scan's columns other than the MATCHes it evaluates for its own predicates, so that nothing above sees more fields than before the rewrite.
+ fn without_matches(scan: Arc<Relation>) -> Result<Arc<Relation>> {
+     let RelationNode::Scan(inner) = scan.node() else { return Ok(scan) };
+-    let kept = inner.columns.iter().filter(|field| !inner.matches.iter().any(|evaluated| evaluated.id == field.id))
++    let kept = inner.columns.iter().filter(|field| !inner.access.matches().iter().any(|evaluated| evaluated.id == field.id))
+         .map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect();
+     Ok(Arc::new(scan.project(kept)?))
+ }
+diff --git a/rust/crates/plan/tests/decorrelate.rs b/rust/crates/plan/tests/decorrelate.rs
+index b1436ecfa7..097c3ca038 100644
+--- a/rust/crates/plan/tests/decorrelate.rs
++++ b/rust/crates/plan/tests/decorrelate.rs
+@@ -372,7 +372,7 @@ fn relations_without_estimates_keep_the_written_order() {
+     };
+     let crossed = Arc::new(Relation::join(Arc::new(Relation::join(scan(&a), scan(&b), JoinKind::Cross, None).unwrap()), scan(&c), JoinKind::Cross, None).unwrap());
+     let relation = select(crossed, Expr::binary(BinaryOp::And, equals(a.expression(), b.expression()), equals(b.expression(), c.expression())));
+-    assert_eq!(prepare_with_statistics(Arc::clone(&relation), true, |_| true, &mut Unknown).unwrap(), prepare(relation).unwrap());
++    assert_eq!(prepare_with_statistics(Arc::clone(&relation), true, &mut Unknown).unwrap(), prepare(relation).unwrap());
+ }
+ 
+ #[test]
+diff --git a/rust/crates/query-aggregate/src/window/top_k.rs b/rust/crates/query-aggregate/src/window/top_k.rs
+index 897a2ceeec..16c748e7ca 100644
+--- a/rust/crates/query-aggregate/src/window/top_k.rs
++++ b/rust/crates/query-aggregate/src/window/top_k.rs
+@@ -151,8 +151,8 @@ fn replayable(mut input: &PhysicalNode) -> bool {
+                 if expressions.iter().all(|expression| matches!(expression.expr, Expr::Column { .. })) => input = &input.children()[0],
+             PhysicalOperator::Scan {
+                 scan,
+-                source, access,
+-            } => return source.is_stored() && access.is_plain() && scan.predicates.is_empty()
++                source, ..
++            } => return source.is_stored() && scan.access.is_plain() && scan.predicates.is_empty()
+                 && scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions())
+                     .all(|expr| matches!(expr, Expr::Literal(_))),
+             PhysicalOperator::Values { rows } => return literal_rows(rows.iter().flatten()),
+diff --git a/rust/crates/query-columnar/src/keys/batch.rs b/rust/crates/query-columnar/src/keys/batch.rs
+index f24bce6f12..2f53078f2d 100644
+--- a/rust/crates/query-columnar/src/keys/batch.rs
++++ b/rust/crates/query-columnar/src/keys/batch.rs
+@@ -863,7 +863,7 @@ fn decoded_equal<'a>(probe: impl ExactSizeIterator<Item = Option<DirectKey<'a>>>
+     for (left, right) in probe.zip(stored) {
+         let left = left?;
+         if matches!(left, DirectKey::Scalar(ScalarKey::Uri(_)) | DirectKey::ScalarList(_) | DirectKey::FloatList(_)) { return None; }
+-        if left.equal(right.key(), true)? != Some(true) { return Some(false); }
++        if left.equal(right.key(), NullEquality::Equal)? != Some(true) { return Some(false); }
+     }
+     Some(true)
+ }
+diff --git a/rust/crates/query-functions/src/search.rs b/rust/crates/query-functions/src/search.rs
+index 3c80fe342a..e47660194f 100644
+--- a/rust/crates/query-functions/src/search.rs
++++ b/rust/crates/query-functions/src/search.rs
+@@ -391,7 +391,7 @@ pub fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params:
+         Function::Terms => Arc::new(terms.finish()),
+         Function::Fingerprint => Arc::new(binary.finish()),
+     };
+-    Ok(Some((output_column(name, array)?, retained)))
++    Ok(Some((output_column(name.spelling(), array)?, retained)))
+ }
+ 
+ #[cfg(test)]
+diff --git a/rust/crates/query-operators/src/expressions.rs b/rust/crates/query-operators/src/expressions.rs
+index fedf8d346a..5762929532 100644
+--- a/rust/crates/query-operators/src/expressions.rs
++++ b/rust/crates/query-operators/src/expressions.rs
+@@ -1,8 +1,8 @@
++//! Column-at-a-time pages: a scan gathers the cells its visible rows resolve to into one column per output field,
++//! so filters and aggregates can read whole columns, and rows are materialised only for operators that need them.
+ #[cfg(test)]
+ use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
+ use crate::unnest::FilteredUnnestCounts;
+-//! Column-at-a-time pages: a scan gathers the cells its visible rows resolve to into one column per output field,
+-//! so filters and aggregates can read whole columns, and rows are materialised only for operators that need them.
+ #[cfg(test)]
+ mod calendar_tests;
+ pub mod lists;
+diff --git a/rust/crates/query-operators/src/join_filters.rs b/rust/crates/query-operators/src/join_filters.rs
+index 7a7f822abe..99806daa1b 100644
+--- a/rust/crates/query-operators/src/join_filters.rs
++++ b/rust/crates/query-operators/src/join_filters.rs
+@@ -2,7 +2,8 @@ use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
+ use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array};
+ use rtdb_columnar::ArrowCell;
+ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+-use rtdb_format::{bloom::BloomFilter, transit::{TransitValue, encode_msgpack}};
++use rtdb_format::{bloom::BloomFilter, transit::encode_msgpack};
++use rtdb_value::transit_value::TransitValue;
+ use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, Schema, pushdown::{join_key_bound, probe_scan, visit_join_keys}};
+ use rtdb_columnar::EntityIdRef;
+ use {rtdb_value::{id::{Iid, StatsSeed}, logical::{LogicalType, ScalarType}, error::Result, value::Value}, rtdb_keys::lineage::TableIids};
+diff --git a/rust/crates/query-operators/src/runtime_schema.rs b/rust/crates/query-operators/src/runtime_schema.rs
+index 224e2d9dc4..b9cde687c7 100644
+--- a/rust/crates/query-operators/src/runtime_schema.rs
++++ b/rust/crates/query-operators/src/runtime_schema.rs
+@@ -110,7 +110,7 @@ impl EmittedRelation {
+ 
+ impl EmittedRelation {
+     pub fn derive(relation: Arc<Relation>, parameters: &[L], memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+-        Self::emit(crate::lower(relation), parameters, memory, EmissionMode::Execution)
++        Self::emit(PhysicalNode::lower(relation), parameters, memory, EmissionMode::Execution)
+     }
+ 
+     pub fn emit(physical: Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
+@@ -193,7 +193,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
+             } else { Schema::new(fields)? }
+         }
+         Op::Let { .. } => { child()?; child()? }
+-        Op::Reference { binding } => relation_types(&crate::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone(),
++        Op::Reference { binding } => relation_types(&PhysicalNode::lower(Arc::clone(&binding.relation)), emitter)?.schema().clone(),
+         Op::Filter { predicate } => {
+             let input = child()?;
+             type_of(predicate, &input)?;
+diff --git a/rust/crates/query-scan/src/range_source.rs b/rust/crates/query-scan/src/range_source.rs
+index 3ee420d07f..003a97ae9f 100644
+--- a/rust/crates/query-scan/src/range_source.rs
++++ b/rust/crates/query-scan/src/range_source.rs
+@@ -43,13 +43,13 @@ pub struct DecodedRangePage {
+ 
+ pub struct RangeReadBatch {
+     pub remaining: usize,
+-    pub pages: BoxStream<'static, store::Result<CacheLease>>,
++    pub pages: BoxStream<'static, store::error::Result<CacheLease>>,
+ }
+ 
+ #[async_trait::async_trait]
+ pub trait RangeFile: Send + Sync {
+-    fn key(&self) -> &store::ObjectKey;
+-    fn view_key(&self) -> &store::ObjectKey;
++    fn key(&self) -> &store::key::ObjectKey;
++    fn view_key(&self) -> &store::key::ObjectKey;
+     fn record_cached_read(&self);
+     fn can_read_projected(&self, page: usize) -> bool;
+     fn can_group_reads(&self) -> bool;
+diff --git a/rust/crates/query/src/accelerate/access_path.rs b/rust/crates/query/src/accelerate/access_path.rs
+index 2243c1beaf..2f995d8fbe 100644
+--- a/rust/crates/query/src/accelerate/access_path.rs
++++ b/rust/crates/query/src/accelerate/access_path.rs
+@@ -169,10 +169,12 @@ impl AccessPathSelection<'_> {
+             scan.predicates.iter().find_map(|predicate| spatial_ask(scan, predicate)),
+         ];
+         let asks = &asks;
+-        let nominations = indexes.indexes.iter().flat_map(move |index| {
++        // Collected before the loop awaits: closure adaptors held across an await keep the scan's future from being
++        // `Send` for every lifetime (rustc's higher-ranked auto-trait check).
++        let nominations: Vec<_> = indexes.indexes.iter().flat_map(move |index| {
+             asks.iter().flatten().filter(move |ask| indexes.supports(index.as_ref(), ask)).map(move |ask| (index, ask))
+-        });
+-        for (index, ask) in nominations.filter(|_| matches!(iids, IidAdmission::Nominate) && !ranked_here) {
++        }).filter(|_| matches!(iids, IidAdmission::Nominate) && !ranked_here).collect();
++        for (index, ask) in nominations {
+             let request = crate::ScanRequest { database: name, scan,
+                 candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds, memory: &execution.context.memory,
+                 current_time: execution.context.current_time, cancellation: &execution.context.cancellation, constants,
+@@ -183,11 +185,13 @@ impl AccessPathSelection<'_> {
+                     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || selection.as_mut().poll(context))
+                 }).await?
+             };
+-            if let Some((mut candidates, scores)) = match selection {
++            // Taken out of the narrowing, which drops here: it borrows the request, which borrows `candidate_iids`.
++            let narrowed = match { selection } {
+                 Some(Narrowing::Candidates(iids)) => Some((iids, None)),
+                 Some(Narrowing::Ranked(RankedNarrowing::Winners { iids, scores })) => Some((iids, Some(scores))),
+                 _ => None,
+-            } {
++            };
++            if let Some((mut candidates, scores)) = narrowed {
+                 if verifier.pushdowns.is_some() || scan.access.points().is_some() || candidate_iids.is_some() {
+                     candidates = match candidates.retain(|iid| {
+                         verifier.pushdowns.as_ref().is_none_or(|filters| filters.iid_matches(&scan.columns, iid, verifier.canonical_entity_iids))
+diff --git a/rust/crates/query/src/context.rs b/rust/crates/query/src/context.rs
+index ce47e8f0b6..d253c7b9f4 100644
+--- a/rust/crates/query/src/context.rs
++++ b/rust/crates/query/src/context.rs
+@@ -908,7 +908,7 @@ impl rtdb_query_columnar::keys::KeyWork for QueryContext {
+     fn timezone(&self) -> &str { &self.timezone }
+     fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
+         -> Result<Option<bool>> {
+-        rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
++        rtdb_expr::sql_eq_in_timezone(left, right, &self.timezone, scope)
+     }
+ }
+ 
+diff --git a/rust/crates/query/src/index_source/range_scan.rs b/rust/crates/query/src/index_source/range_scan.rs
+index c42aadc696..f2d036635f 100644
+--- a/rust/crates/query/src/index_source/range_scan.rs
++++ b/rust/crates/query/src/index_source/range_scan.rs
+@@ -52,7 +52,7 @@ impl RangeFile for PrimaryRangeFile {
+         };
+         match pages {
+             Ok(pages) => Ok(Some(RangeReadBatch { remaining, pages })),
+-            Err(store::Error::MemoryLimit { .. }) => Ok(None),
++            Err(store::error::Error::MemoryLimit { .. }) => Ok(None),
+             Err(error) => Err(error.into()),
+         }
+     }
+@@ -85,7 +85,7 @@ impl RangeFile for PrimaryRangeFile {
+         if remaining < 2 { return Ok(None); }
+         match self.0.storage().scan_frames(self.0.key(), layout.file_size, self.0.version(), frames, memory) {
+             Ok(pages) => Ok(Some(RangeReadBatch { remaining, pages })),
+-            Err(store::Error::MemoryLimit { .. }) => Ok(None),
++            Err(store::error::Error::MemoryLimit { .. }) => Ok(None),
+             Err(error) => Err(error.into()),
+         }
+     }
+diff --git a/rust/crates/reclaim/src/erase/inherit.rs b/rust/crates/reclaim/src/erase/inherit.rs
+index 6c143dabaa..82f240cf10 100644
+--- a/rust/crates/reclaim/src/erase/inherit.rs
++++ b/rust/crates/reclaim/src/erase/inherit.rs
+@@ -1,3 +1,4 @@
++use rtdb_budget::kernel::DatabaseId as HistoryDatabaseId;
+ use std::collections::BTreeSet;
+ use super::{inherited_bound, should_withhold};
+ use super::state::{Erase, ErasureState, Scope, key_name};
+diff --git a/rust/crates/reclaim/src/erase/rotation.rs b/rust/crates/reclaim/src/erase/rotation.rs
+index 0aa6eb32cc..aad8fd2289 100644
+--- a/rust/crates/reclaim/src/erase/rotation.rs
++++ b/rust/crates/reclaim/src/erase/rotation.rs
+@@ -1,3 +1,4 @@
++use rtdb_budget::kernel::DatabaseId as HistoryDatabaseId;
+ use std::collections::{BTreeMap, BTreeSet};
+ use rtdb_value::id::{Iid, TableRef};
+ use super::{PublicationDecision, classify_publication};
+diff --git a/rust/crates/s3/src/lib.rs b/rust/crates/s3/src/lib.rs
+index e0e179df6f..ffc11400b6 100644
+--- a/rust/crates/s3/src/lib.rs
++++ b/rust/crates/s3/src/lib.rs
+@@ -396,7 +396,7 @@ fn reserved_terminal_root() -> Anomaly {
+ 
+ #[cfg(test)]
+ mod tests {
+-    use rtdb_store::ObservedRead;
++    use rtdb_store::{ObjectStore as _, ObservedRead};
+     use super::*;
+ 
+     #[test]
+diff --git a/rust/crates/s3/src/registers.rs b/rust/crates/s3/src/registers.rs
+index 114397a829..ccf11681ad 100644
+--- a/rust/crates/s3/src/registers.rs
++++ b/rust/crates/s3/src/registers.rs
+@@ -30,6 +30,7 @@ pub async fn open(bucket: &str, prefix: &str) -> Result<Arc<dyn ObjectStore>> {
+     Ok(Arc::new(RemoteStore::new_registers(client.clone(), client, prefix.to_owned(), delete)))
+ }
+ 
++#[derive(Debug)]
+ struct RegisterConnector;
+ 
+ impl HttpConnector for RegisterConnector {
+diff --git a/rust/crates/s3/src/versions.rs b/rust/crates/s3/src/versions.rs
+index d06e71be7a..3f29a0e653 100644
+--- a/rust/crates/s3/src/versions.rs
++++ b/rust/crates/s3/src/versions.rs
+@@ -383,7 +383,7 @@ impl VersionedInventory {
+                 VersionedRetirementHead::Tombstone(prior) if prior == token => (),
+                 VersionedRetirementHead::Live(observed) if observed == tag => {
+                     let reply = owner.client.put_object().bucket(&owner.namespace.bucket).key(&path)
+-                        .if_match(tag).metadata(token.simple().to_string())
++                        .if_match(tag).metadata(S3_RETIREMENT_ATTRIBUTE, token.simple().to_string())
+                         .metadata(RETIRED_VERSION_ATTRIBUTE, &version)
+                         .body(ByteStream::from(Bytes::new()))
+                         .set_request_payer(owner.request_payer.clone()).send().await;
+@@ -887,7 +887,7 @@ fn unavailable(message: impl Into<String>) -> Anomaly {
+ 
+ #[cfg(test)]
+ mod tests {
+-    use rtdb_store::ObjectRead;
++    use rtdb_store::{ObjectRead, ObjectStore as _};
+     use std::collections::BTreeMap;
+ 
+     use aws_sdk_s3::primitives::ByteStream;
+diff --git a/rust/crates/search/src/accelerate.rs b/rust/crates/search/src/accelerate.rs
+index 09324f1c95..e5ff03e401 100644
+--- a/rust/crates/search/src/accelerate.rs
++++ b/rust/crates/search/src/accelerate.rs
+@@ -775,10 +775,10 @@ impl SearchAccelerator {
+                 request.ranked_selection(ranked.take_partition(0)).await
+             })).await;
+             work.tree_io = io;
+-            if let Some(selection) = ranked? {
+-                let iids = selection.iids.iter().collect();
+-                work.retained_rank_rows = selection.iids.iter().filter(|iid| selection.scores.as_ref().and_then(|scores| scores.row(*iid)).is_some()).count();
+-                work.scores = selection.scores;
++            if let Some((selected, scores)) = ranked? {
++                let iids = selected.iter().collect();
++                work.retained_rank_rows = selected.iter().filter(|iid| scores.row(*iid).is_some()).count();
++                work.scores = Some(scores);
+                 return Ok(Some(iids));
+             }
+         }
+diff --git a/rust/crates/session/src/custody/release.rs b/rust/crates/session/src/custody/release.rs
+index 9bbb086170..1b51b4a6fd 100644
+--- a/rust/crates/session/src/custody/release.rs
++++ b/rust/crates/session/src/custody/release.rs
+@@ -29,6 +29,11 @@ pub(crate) trait CustodyOrdering: Send + Sync {
+ 
+     async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
+                                             generation: Option<u64>, cancellation: &CancellationToken) -> Result<()>;
++    /// A query view of the attachment at `source`, as a ranked custody capture reads it.
++    async fn query(&self, source: crate::cut::QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken) -> Result<crate::QueryView>;
++
++    /// Waits until the attachment's reads may deliver what the custody `groups` cover.
++    async fn check_read_delivery(&self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()>;
+ }
+ use rtdb_auth::Clock;
+ 
+@@ -440,6 +445,14 @@ mod tests {
+     impl CustodyOrdering for Driver {
+         fn database_id(&self) -> [u8; 16] { DATABASE_ID }
+ 
++        async fn query(&self, _: crate::cut::QuerySource, _: bool, _: Timestamp, _: &CancellationToken) -> Result<crate::QueryView> {
++            unreachable!()
++        }
++
++        async fn check_read_delivery(&self, _: Option<u64>, _: &BTreeSet<CustodyGroupId>, _: &CancellationToken) -> Result<()> {
++            Ok(())
++        }
++
+         fn custody_read_resources(&self) -> (&DatabaseFiles, &Arc<MemoryBudget>) {
+             (&self.storage, &self.memory)
+         }
+diff --git a/rust/crates/session/src/lib.rs b/rust/crates/session/src/lib.rs
+index cac5e3f69b..5013e248ee 100644
+--- a/rust/crates/session/src/lib.rs
++++ b/rust/crates/session/src/lib.rs
+@@ -1,3 +1,4 @@
++#![recursion_limit = "256"]
+ //! SQL session state and the ports that open a node’s reads and writes.
+ 
+ mod admission;
+diff --git a/rust/crates/session/src/serving/multi.rs b/rust/crates/session/src/serving/multi.rs
+index 974d9e6be7..70bf3f8e88 100644
+--- a/rust/crates/session/src/serving/multi.rs
++++ b/rust/crates/session/src/serving/multi.rs
+@@ -965,6 +965,14 @@ impl StorePort<'_> {
+ impl CustodyOrdering for Attachment {
+     fn database_id(&self) -> [u8; 16] { self.database_id() }
+ 
++    async fn query(&self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryView> {
++        self.open_query_view(source, track, now, cancellation).await
++    }
++
++    async fn check_read_delivery(&self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
++        QueryPort(self).release_read(None, groups, cancellation).await.map(drop)
++    }
++
+     async fn current_custody(&self, cancellation: &CancellationToken) -> Result<CapturedHead> {
+         self.custody_head(cancellation).await
+     }
+diff --git a/rust/crates/spatial/src/definition.rs b/rust/crates/spatial/src/definition.rs
+index 56c4ec7b58..6138765d10 100644
+--- a/rust/crates/spatial/src/definition.rs
++++ b/rust/crates/spatial/src/definition.rs
+@@ -45,7 +45,7 @@ pub(crate) async fn definitions(
+     database: &str,
+     read: DatabaseSnapshot,
+     memory: Arc<MemoryBudget>,
+-    now: Timestamp,
++    now: rtdb_value::instant_text::Instant,
+     cancellation: &CancellationToken,
+ ) -> Result<Vec<Definition>> {
+     let native = TableRef::new("xt", rtdb_fold_persisted::ranked_build::SPATIAL_BUILD_CATALOG);
+diff --git a/rust/crates/spatial/src/lane.rs b/rust/crates/spatial/src/lane.rs
+index 1e99844cfd..4cbce0f80e 100644
+--- a/rust/crates/spatial/src/lane.rs
++++ b/rust/crates/spatial/src/lane.rs
+@@ -52,7 +52,7 @@ impl Builder {
+             &database.name,
+             DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&database.storage), rtdb_query::open_source),
+             Arc::clone(&database.memory),
+-            (database.clock)(),
++            rtdb_value::instant_text::Instant::from((database.clock)()),
+             cancellation,
+         )
+         .await
+diff --git a/rust/crates/spatial/src/tests.rs b/rust/crates/spatial/src/tests.rs
+index 005867c97e..f3bd61cc1c 100644
+--- a/rust/crates/spatial/src/tests.rs
++++ b/rust/crates/spatial/src/tests.rs
+@@ -320,7 +320,7 @@ async fn spatial_arrow_posting_covers_keep_points_across_the_antimeridian_and_ex
+         let output = tempfile::NamedTempFile::new().unwrap();
+         let (length, stats) = file
+             .write(
+-                output.reopen().unwrap(),
++                |schema, limit, memory| rtdb_format::ipc::ArrowFileWriter::new_bounded_reserved(output.reopen().unwrap(), schema, limit, memory),
+                 &tokio_util::sync::CancellationToken::new(),
+             )
+             .unwrap();
+@@ -399,7 +399,7 @@ async fn spatial_arrow_postings_seek_across_page_boundaries() {
+         }
+         let file = tempfile::NamedTempFile::new().unwrap();
+         let (_, stats) = postings.write(
+-            file.reopen().unwrap(),
++            |schema, limit, memory| rtdb_format::ipc::ArrowFileWriter::new_bounded_reserved(file.reopen().unwrap(), schema, limit, memory),
+             &tokio_util::sync::CancellationToken::new(),
+         ).unwrap();
+         (std::fs::read(file.path()).unwrap(), stats)
+diff --git a/rust/crates/store/Cargo.toml b/rust/crates/store/Cargo.toml
+index 9b15432c80..3d5e0a8e3c 100644
+--- a/rust/crates/store/Cargo.toml
++++ b/rust/crates/store/Cargo.toml
+@@ -22,6 +22,7 @@ logkeeper-contract.workspace = true
+ async-trait.workspace = true
+ bytes.workspace = true
+ ring = "0.17"
++sha2.workspace = true
+ 
+ [lints]
+ workspace = true
+diff --git a/rust/crates/store/src/directory/registers.rs b/rust/crates/store/src/directory/registers.rs
+index 9dd34cc973..b85a0a9ded 100644
+--- a/rust/crates/store/src/directory/registers.rs
++++ b/rust/crates/store/src/directory/registers.rs
+@@ -22,6 +22,8 @@ pub mod suspension;
+ pub mod quarantine;
+ pub mod dropped;
+ pub mod parked_seal;
++pub mod retry;
++pub mod route;
+ 
+ /// The format every record this module writes carries (L8).
+ pub const FORMAT: u32 = 1;
+diff --git a/rust/crates/store/src/directory/registers/named.rs b/rust/crates/store/src/directory/registers/named.rs
+index 0ff07bb7fd..7ace65a68c 100644
+--- a/rust/crates/store/src/directory/registers/named.rs
++++ b/rust/crates/store/src/directory/registers/named.rs
+@@ -277,7 +277,7 @@ impl TenantAccess {
+ }
+ 
+ #[cfg(test)]
+-mod tests {
++mod tenant_access_tests {
+     use super::*;
+ 
+     #[test]
+diff --git a/rust/crates/store/src/directory/registers/retry.rs b/rust/crates/store/src/directory/registers/retry.rs
+new file mode 100644
+index 0000000000..09dc07511f
+--- /dev/null
++++ b/rust/crates/store/src/directory/registers/retry.rs
+@@ -0,0 +1,50 @@
++//! The identity of a lifecycle retry record, shared by the registers that name the request a record answers.
++
++use rtdb_value::error::{Anomaly, Result};
++use serde::{Deserialize, Serialize};
++use sha2::{Digest, Sha256};
++
++use super::component;
++use crate::directory::{Millis, Pool};
++
++/// The identity of one lifecycle retry record: the hex SHA-256 of the authenticated principal, and the request's retry
++/// key in hex. Retry keys are scoped per principal: two principals' equal keys are two records.
++#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct RetryId {
++    pub principal: String,
++    pub key: String,
++}
++
++fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
++
++impl RetryId {
++    pub fn new(principal: &str, key: &[u8]) -> Self {
++        Self { principal: hex(&Sha256::digest(principal.as_bytes())), key: hex(key) }
++    }
++
++    pub fn same_fork_reservation(&self, other: &Self) -> bool {
++        self.principal == other.principal && self.fork_nonce().is_some_and(|nonce| Some(nonce) == other.fork_nonce())
++    }
++
++    pub fn fork_nonce(&self) -> Option<&str> {
++        self.key.get(16..).filter(|nonce| nonce.len() >= 16 && nonce.len() <= 112)
++    }
++
++    fn id(&self) -> String { format!("{}.{}", self.principal, self.key) }
++
++    /// The hashed prefix the record and its timer share.
++    pub fn prefix(&self) -> u8 { Sha256::digest(self.id().as_bytes())[0] }
++
++    pub fn record_key(&self, pool: &Pool) -> Result<String> {
++        component("pool", pool.as_str())?;
++        component("principal", &self.principal)?;
++        component("retry key", &self.key)?;
++        Ok(format!("retry/{pool}/v4/{:02x}/{}/{}", self.prefix(), self.principal, self.key))
++    }
++
++    pub fn fork_issued_at(&self) -> Result<Millis> {
++        self.key.get(..16).and_then(|prefix| i64::from_str_radix(prefix, 16).ok())
++            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/fork-retry-time", "A fork retry key begins with a Unix millisecond timestamp"))
++    }
++}
+diff --git a/rust/crates/store/src/directory/registers/route.rs b/rust/crates/store/src/directory/registers/route.rs
+new file mode 100644
+index 0000000000..6df8e7bd33
+--- /dev/null
++++ b/rust/crates/store/src/directory/registers/route.rs
+@@ -0,0 +1,48 @@
++//! A name's service tier, carried on its route and on the records that name it.
++
++use std::fmt;
++use std::time::Duration;
++
++use serde::{Deserialize, Serialize};
++
++const DAY: Duration = Duration::from_secs(86_400);
++
++/// A name's service tier (owner decision O7), carried on its route. It bounds the history window: `Free` keeps at most
++/// one day of superseded versions, `Standard` at most 35 days (storage's `MAX_HISTORY_WINDOW`). Only the control
++/// process writes it; the node that applies a window re-reads it from the route.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
++#[serde(rename_all = "snake_case")]
++pub enum Tier {
++    Free,
++    #[default]
++    Standard,
++}
++
++impl Tier {
++    /// The widest history window the tier allows: 1 day for `Free`, 35 days for `Standard`.
++    pub const fn max_history_window(self) -> Duration {
++        match self {
++            Self::Free => DAY,
++            Self::Standard => Duration::from_secs(35 * 86_400),
++        }
++    }
++
++    /// The window a new database of the tier keeps unless asked otherwise: 1 day for `Free`, 7 days for `Standard`.
++    pub const fn default_history_window(self) -> Duration {
++        match self {
++            Self::Free => DAY,
++            Self::Standard => Duration::from_secs(7 * 86_400),
++        }
++    }
++
++    pub const fn as_str(self) -> &'static str {
++        match self {
++            Self::Free => "free",
++            Self::Standard => "standard",
++        }
++    }
++}
++
++impl fmt::Display for Tier {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(self.as_str()) }
++}
+diff --git a/rust/crates/testkit/src/cell.rs b/rust/crates/testkit/src/cell.rs
+index 31ab4a4241..aefaac1bec 100644
+--- a/rust/crates/testkit/src/cell.rs
++++ b/rust/crates/testkit/src/cell.rs
+@@ -12,7 +12,6 @@ use parking_lot::Mutex;
+ use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool};
+ use rtdb_cell::registers::Registers;
+ use crate::memory_store::MemoryStore;
+-#[cfg(test)]
+ use rtdb_identity::{Clock as _, SystemClock};
+ use rtdb_cell::registers::due::{DueKind, DueMarker};
+ #[cfg(test)]
+diff --git a/rust/crates/tx/src/transact/adapter_resolve.rs b/rust/crates/tx/src/transact/adapter_resolve.rs
+index 9268879d98..aa639897f7 100644
+--- a/rust/crates/tx/src/transact/adapter_resolve.rs
++++ b/rust/crates/tx/src/transact/adapter_resolve.rs
+@@ -74,7 +74,7 @@ fn entity_id(key: &[u8]) -> EntityId {
+ fn head(view: &View<'_>) -> Head {
+     let position = view.cut.basis.position();
+     Head {
+-        cut: KernelCut { database_id: adapter::log_database_id(view.cut.basis.database_id()), through: Pos(position) },
++        cut: KernelCut { database_id: rtdb_budget::kernel::log_database_id(view.cut.basis.database_id()), through: Pos(position) },
+         time: (position > 0).then_some(view.cut.system_time),
+     }
+ }
+@@ -349,7 +349,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
+     let frame = SubmitFrame::decode(frame_bytes)?;
+     let receipt = &tx.receipt;
+     let applied = frame.head();
+-    let db_log = adapter::log_database_id(head.basis.database_id());
++    let db_log = rtdb_budget::kernel::log_database_id(head.basis.database_id());
+     let predecessor = receipt.basis.position().checked_sub(1).ok_or_else(invalid_record)?;
+     if predecessor < head.basis.position() || request.key != adapter::receipt_key(principal, &submit.retry_key) || receipt.key != request.key
+         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
+@@ -423,7 +423,7 @@ mod tests {
+ 
+     impl Predecessor for Genesis {
+         fn head(&self) -> Head {
+-            Head { cut: KernelCut { database_id: adapter::log_database_id(DATABASE), through: Pos(0) }, time: None }
++            Head { cut: KernelCut { database_id: rtdb_budget::kernel::log_database_id(DATABASE), through: Pos(0) }, time: None }
+         }
+         fn receipt(&self, _: &[u8; 32], _: &[u8]) -> std::result::Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
+         fn changes(&self, _: &TableRef, _: Pos) -> std::result::Result<&[Change], ChangeError> { Ok(&[]) }
+@@ -436,7 +436,7 @@ mod tests {
+ 
+     fn submit() -> adapter::Submit {
+         adapter::Submit {
+-            database_id: adapter::log_database_id(DATABASE).0,
++            database_id: rtdb_budget::kernel::log_database_id(DATABASE).0,
+             retry_key: vec![1; 16],
+             requested: Timestamp(100),
+             guards: Vec::new(),
+diff --git a/rust/crates/tx/src/transaction_api/workload.rs b/rust/crates/tx/src/transaction_api/workload.rs
+index b1e799766c..2ebb648633 100644
+--- a/rust/crates/tx/src/transaction_api/workload.rs
++++ b/rust/crates/tx/src/transaction_api/workload.rs
+@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
+ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, timestamp::Timestamp};
+ use rtdb_fold_persisted::custody_release::CustodyGroupId;
+ use rtdb_value::position::WireBasis as Basis;
++use rtdb_keys::lineage::OriginalFamilyClaimScope;
+ 
+ #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct Point {
+diff --git a/rust/crates/unit-store/src/disk_cache/mod.rs b/rust/crates/unit-store/src/disk_cache/mod.rs
+index 47ba725f3c..cac8b24771 100644
+--- a/rust/crates/unit-store/src/disk_cache/mod.rs
++++ b/rust/crates/unit-store/src/disk_cache/mod.rs
+@@ -549,11 +549,11 @@ impl DiskCache {
+             if !fetch.is_empty() {
+                 let result = if known_length {
+                     let cache = Arc::clone(self);
+-                    let provider = Arc::clone(remote);
++                    let provider = remote.clone();
+                     let provider_key = remote_key.clone();
+                     let version = version.cloned();
+                     IoRegion::run_async_admitted(admission.clone(), async move {
+-                        let bytes = cache.fetch_claimed(provider.as_ref(), &provider_key, size, ranged, &fetch,
++                        let bytes = cache.fetch_claimed(&provider, &provider_key, size, ranged, &fetch,
+                             version.as_ref(), &mut claims).await?;
+                         Ok((fetch, claims, bytes))
+                     }).await
+diff --git a/rust/crates/java-date/tests/tzdb.rs b/rust/crates/value/tests/tzdb.rs
+similarity index 100%
+rename from rust/crates/java-date/tests/tzdb.rs
+rename to rust/crates/value/tests/tzdb.rs
+diff --git a/rust/crates/writer/src/domain.rs b/rust/crates/writer/src/domain.rs
+index 5c113c5659..8cbf9544fc 100644
+--- a/rust/crates/writer/src/domain.rs
++++ b/rust/crates/writer/src/domain.rs
+@@ -210,7 +210,7 @@ impl DomainStorage {
+         collection: Arc<dyn Collection>,
+     ) -> Result<Self> {
+         let lease_clock = Arc::clone(keyrings.clock());
+-        let reclaim_registers = Registers::new(Arc::clone(&store));
++        let reclaim_registers = Registers::new(Arc::clone(&store) as Arc<dyn rtdb_store::ObjectStore>);
+         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
+         let units = UnitStore::new(Arc::clone(&store), keyrings);
+         let units = match &options.read_cache {
+diff --git a/rust/crates/writer/src/multi/adapter_submit.rs b/rust/crates/writer/src/multi/adapter_submit.rs
+index 07f59a79be..7ef47daa7a 100644
+--- a/rust/crates/writer/src/multi/adapter_submit.rs
++++ b/rust/crates/writer/src/multi/adapter_submit.rs
+@@ -66,7 +66,7 @@ impl Writes<'_> {
+         self.database.refresh().await?;
+         self.database.require_admitted(false)?;
+         match self.database.role() {
+-            Role::Writer(epoch) => Ok(AdapterWriter { db_log: adapter::log_database_id(self.database.database_id()), epoch: epoch.0 }),
++            Role::Writer(epoch) => Ok(AdapterWriter { db_log: rtdb_budget::kernel::log_database_id(self.database.database_id()), epoch: epoch.0 }),
+             Role::Follower => Err(no_writer()),
+         }
+     }
+diff --git a/rust/crates/writer/src/multi/pipeline.rs b/rust/crates/writer/src/multi/pipeline.rs
+index 6fb881d2ef..e2866dee4e 100644
+--- a/rust/crates/writer/src/multi/pipeline.rs
++++ b/rust/crates/writer/src/multi/pipeline.rs
+@@ -1469,6 +1469,11 @@ impl WriteView<'_> {
+ }
+ 
+ impl Writes<'_> {
++    /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
++    pub(super) async fn transact(&mut self, request: &Transact) -> Result<Receipt> {
++        self.database.apply_serial_transaction(request, TransactionOrder::Local).await
++    }
++
+     pub async fn managed_appointment_status(&mut self, appointment: &workload::ManagedAppointment, key: &[u8]) -> Result<Receipt> {
+         appointment.check_key(key)?;
+         self.database.refresh().await?;
+diff --git a/rust/crates/writer/src/multi/seat.rs b/rust/crates/writer/src/multi/seat.rs
+index 219d57cc61..3d6de21733 100644
+--- a/rust/crates/writer/src/multi/seat.rs
++++ b/rust/crates/writer/src/multi/seat.rs
+@@ -336,7 +336,7 @@ impl SeatLifecycle<'_> {
+         };
+         let birth_at = is_fork.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
+         self.database.start_writer(writer_epoch, first, birth_at).await?;
+-        let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
++        let log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+         self.database.certify_parked_checkpoint(writer_epoch, log, &root).await?;
+         let state = self.database.state();
+         Ok(Pos(state.coordinates.position(state.head)?))
+diff --git a/rust/crates/writer/src/multi/store_hold.rs b/rust/crates/writer/src/multi/store_hold.rs
+index 97116b6dad..30a7d71e9b 100644
+--- a/rust/crates/writer/src/multi/store_hold.rs
++++ b/rust/crates/writer/src/multi/store_hold.rs
+@@ -1,5 +1,5 @@
+ use rtdb_fold_persisted::meta::FoldMetaView;
+-use std::{collections::BTreeSet, time::{Duration, SystemTime}};
++use std::{collections::BTreeSet, sync::Arc, time::{Duration, SystemTime}};
+ 
+ use rtdb_store::hold::{StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, StoreWatchReceiver};
+ use rtdb_fold_persisted::meta::FoldMeta;

@@ -11,14 +11,14 @@
 //! - every frame on home's stream at its log position: offset 0, ordinal 0 (the header's offset is signed since F2, and
 //!   an aligned frame keeps its pre-SHARD bytes).
 //!
-//! The format version moved on since the baseline (142 there, [`rtdb_format::FORMAT_VERSION`] here), and a
+//! The format version moved on since the baseline (171 there, [`rtdb_format::FORMAT_VERSION`] here), and a
 //! `FormatFloor` frame and any unit that records it carry it: a plaintext difference that vanishes once the baseline's
 //! version, encoded as a protobuf varint or a big-endian `u32` or `u64`, is replaced by today's is not a difference.
 //!
 //! A workload is a request stream of `Transact`s and flushes at fixed clock readings. [`capture`] runs one through
 //! today's writer on a [`crate::placed::TestCell`] and records it as JSON; [`compare`] diffs that against the golden
 //! fixture the capture tool (`rust/crates/testkit/differential/capture_n1.rs`) records on a checkout of [`BASELINE`].
-//! The fixtures live in [`fixture_dir`]; capturing them is a final-pass step (VERIFY-DEBT, SHARD-v1 F11).
+//! The fixtures live in [`fixture_dir`].
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -37,12 +37,12 @@ use rtdb_value::value::Value;
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
-/// The last build before the SHARD changes (the parent line of `f5fd092042`, SHARD-v1 F1): golden fixtures are captured
-/// on a checkout of this commit.
-pub const BASELINE: &str = "9ee473557f";
+/// The last build before the SHARD changes, the parent of `f5fd092042` (SHARD-v1 F1): golden fixtures are captured on a
+/// checkout of this commit.
+pub const BASELINE: &str = "1a6f6bab45";
 
 /// `FORMAT_VERSION` at [`BASELINE`], for a golden fixture that does not record its own.
-pub const BASELINE_FORMAT_VERSION: u64 = 142;
+pub const BASELINE_FORMAT_VERSION: u64 = 171;
 
 /// The one database every workload writes.
 pub const DATABASE: Uuid = Uuid::from_u128(0x5ea7_0000_0000_4000_8000_0000_0000_0001);

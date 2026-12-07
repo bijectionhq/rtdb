@@ -1,0 +1,31 @@
+diff --git a/contract/src/verify.rs b/contract/src/verify.rs
+index a8f66121..9b00446e 100644
+--- a/contract/src/verify.rs
++++ b/contract/src/verify.rs
+@@ -22,6 +22,8 @@ use crate::segment::{
+     Admit, BatchSeal, Digest32, EMPTY_CHAIN, FenceCertificate, Lsn, QUORUM, SegmentHeader, SegmentId,
+     chain_base, chain_fold_leaves,
+ };
++use crate::feed_key::FeedKey;
++use crate::head::Cut;
+ use logkeeper_law as law;
+ 
+ impl Birth {
+diff --git a/testkit/src/fault.rs b/testkit/src/fault.rs
+index 5a7e01c9..58f522cd 100644
+--- a/testkit/src/fault.rs
++++ b/testkit/src/fault.rs
+@@ -198,6 +198,13 @@ impl<L: Heads> Heads for FaultLog<L> {
+             self.inner.set_annex(db, expected, annex).await
+         })
+     }
++
++    fn retire_unborn(
++        &self,
++        order: logkeeper_contract::RetireUnborn,
++    ) -> BoxFuture<'_, WriteResult<logkeeper_contract::RetireUnbornOutcome>> {
++        self.inner.retire_unborn(order)
++    }
+ }
+ 
+ fn wrap_sealed(sealed: Sealed, faults: &Arc<Faults>) -> Sealed {

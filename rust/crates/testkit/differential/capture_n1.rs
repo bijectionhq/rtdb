@@ -1,22 +1,30 @@
 //! The N = 1 golden-fixture capture tool (SHARD-v1 §10 "Differential replay", F11).
 //!
-//! It is written against the crate layout of `9ee473557f` (before the SHARD changes, when the log, keys and value types
-//! lived in `rtdb-types`, `rtdb-keys` and `rtdb-log::db_log`), so it is not compiled in this tree. To capture:
+//! It is written against the crate layout of `1a6f6bab45`, the parent of the first SHARD commit `f5fd092042`, so it is
+//! not compiled in this tree. That checkout does not build as it stands: `baseline-1a6f6bab45.patch` here is the
+//! compile-only repair it needs (the library halves of the later `fix(build)` commits 6847e9dfdc, f16e64d67d, 386c13ee4e
+//! and 067e093180, plus a handful of imports and visibilities), and `logkeeper-827288c9.patch` the two imports its
+//! Logkeeper pin lacks (`FeedKey` and `Cut` in `contract/src/verify.rs`) and the `FaultLog::retire_unborn` pass-through.
+//! Neither touches a frame, a unit or a request. To capture:
 //!
 //! ```text
-//! git -C <rtdb> worktree add /tmp/rtdb-n1-baseline 9ee473557f
+//! git -C <rtdb> worktree add --detach /tmp/rtdb-n1-baseline 1a6f6bab45
+//! git -C /tmp/rtdb-n1-baseline apply <this tree>/rust/crates/testkit/differential/baseline-1a6f6bab45.patch
+//! git clone <logkeeper> /tmp/lk-n1-baseline && git -C /tmp/lk-n1-baseline checkout 827288c9
+//! git -C /tmp/lk-n1-baseline apply <this tree>/rust/crates/testkit/differential/logkeeper-827288c9.patch
+//! # add a [patch."https://github.com/bijectionhq/logkeeper.git"] section pointing every logkeeper crate at /tmp/lk-n1-baseline
+//! mkdir -p /tmp/rtdb-n1-baseline/rust/crates/testkit/tests
 //! cp rust/crates/testkit/differential/capture_n1.rs /tmp/rtdb-n1-baseline/rust/crates/testkit/tests/capture_n1.rs
 //! cd /tmp/rtdb-n1-baseline/rust
 //! RTDB_N1_FIXTURES=<this tree>/rust/crates/testkit/tests/fixtures/shard-n1 \
-//!     cargo test --locked -p rtdb-testkit --test capture_n1 -- --ignored --nocapture
-//! git -C <rtdb> worktree remove /tmp/rtdb-n1-baseline
+//!     cargo test -p rtdb-testkit --test capture_n1 -- --ignored --nocapture
 //! ```
 //!
 //! The workloads below are a copy of `rtdb_testkit::shard::differential::WORKLOADS`; the comparison checks that the
 //! recorded request streams agree, so a drift between the copies fails it. Each fixture records, per workload: the
 //! request stream; every committed frame's log position, kind, recorded time, opened plaintext and keyring unit name
 //! (`log-records/{db}/{lsn:016x}` in this build); every store unit's name and opened plaintext; and the build's
-//! `FORMAT_VERSION` (142 at the baseline), so the comparison can tell a format-version bump from any other change.
+//! `FORMAT_VERSION` (171 at the baseline), so the comparison can tell a format-version bump from any other change.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -26,12 +34,12 @@ use logkeeper_contract::Lsn;
 use rtdb_store::ObjectStore as _;
 use rtdb_testkit::placed::TestCell;
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
-use rtdb_types::frame_header::FrameKind;
-use rtdb_types::{EntityId, StructFields, TableRef, Timestamp, Value};
+use rtdb_log::frame_header::FrameKind;
+use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
-const BASELINE: &str = "9ee473557f";
+const BASELINE: &str = "1a6f6bab45";
 const DATABASE: Uuid = Uuid::from_u128(0x5ea7_0000_0000_4000_8000_0000_0000_0001);
 const START_MICROS: i64 = 1_700_000_000_000_000;
 
@@ -119,7 +127,7 @@ async fn capture(workload: &Workload) -> Json {
     keepers(START_MICROS);
     cell.create(DATABASE).await;
     let writer = cell.writer(DATABASE, 1).await;
-    let pipeline = rtdb_writer::WritePipeline::new(Arc::new(tokio::sync::Mutex::new(writer)));
+    let pipeline = rtdb_writer::WritePipeline::new(writer);
     let mut requests = Vec::new();
     for (index, write) in workload.writes.iter().enumerate() {
         time.store(at(index), Ordering::SeqCst);
@@ -138,13 +146,13 @@ async fn capture(workload: &Workload) -> Json {
 
     let logs = cell.logs();
     let committed = logs.committed(DATABASE).await.unwrap();
-    let keys = rtdb_keys::record_payload::RecordKeys::new(
-        Arc::clone(cell.storage().units().keys()), rtdb_types::kernel::LineageId(DATABASE.into_bytes()), DATABASE,
+    let keys = rtdb_unit_store::record_payload::RecordKeys::new(
+        Arc::clone(cell.storage().units().keys()), rtdb_budget::kernel::LineageId(DATABASE.into_bytes()), DATABASE,
     );
     let mut frames = Vec::new();
     for position in 1..=committed.0 {
         let Some(record) = logs.record(DATABASE, Lsn(position)).await.unwrap() else { continue };
-        let stored = rtdb_log::db_log::commitment::StoredFrame::decode(&record.bytes).unwrap();
+        let stored = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap();
         let header = &stored.opening.header;
         let plaintext = keys.open(position, header, &record.plain_commit, stored.ciphertext).await.unwrap()
             .map(|payload| hex(payload.plaintext()));
@@ -161,7 +169,7 @@ async fn capture(workload: &Workload) -> Json {
     let units_store = cell.storage().units();
     let mut units = BTreeMap::new();
     for object in units_store.list(None).await.unwrap() {
-        if !rtdb_keys::is_unit(&object.key) { continue; }
+        if !rtdb_unit_store::unit_name::is_unit(&object.key) { continue; }
         let plaintext = units_store.read_object(&object.key, rtdb_store::ObjectRead::Whole).await.unwrap();
         units.insert(object.key.as_str().to_owned(), hex(&plaintext));
     }
