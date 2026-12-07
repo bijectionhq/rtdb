@@ -423,8 +423,13 @@ impl RegistryConverter {
         if writer.version == reader.version { return Ok((Vec::new(), Vec::new())); }
         let (first, last, mode) = if writer.version < reader.version { (writer, reader, rules::Mode::Upgrade) } else { (reader, writer, rules::Mode::Downgrade) };
         let count = usize::try_from(i64::from(last.version) - i64::from(first.version) + 1).map_err(|_| error("allocation-overflow", "Migration version range exceeds addressable memory"))?;
-        let range_charge = context.reserve(count.checked_mul(128).ok_or_else(|| error("allocation-overflow", "Migration version range allocation overflow"))?)?;
-        let mut versions = vec![Arc::clone(first)];
+        let bytes = count.checked_mul(
+            std::mem::size_of::<Arc<SchemaDocument>>() + std::mem::size_of::<Arc<MemoryReservation>>(),
+        ).and_then(|bytes| bytes.checked_add((count - 1).checked_mul(std::mem::size_of::<rules::ReadRules>())?))
+            .ok_or_else(|| error("allocation-overflow", "Migration version range allocation overflow"))?;
+        let range_charge = context.reserve(bytes)?;
+        let mut versions = Vec::with_capacity(count);
+        versions.push(Arc::clone(first));
         for version in i64::from(first.version) + 1..i64::from(last.version) {
             let value = self.request_query(&["subjects".into(), writer.subject.clone(), "versions".into(), version.to_string()], &[("deleted".into(), "true".into())], None, context).await?;
             let returned = value.get("version").and_then(Json::as_i64).and_then(|version| i32::try_from(version).ok()).ok_or_else(|| error("schema-registry", "Migration schema has no valid version"))?;
@@ -438,8 +443,9 @@ impl RegistryConverter {
             versions.push(document);
         }
         versions.push(Arc::clone(last));
-        let mut migrations = Vec::new();
-        let mut charges = vec![range_charge];
+        let mut migrations = Vec::with_capacity(count - 1);
+        let mut charges = Vec::with_capacity(count);
+        charges.push(range_charge);
         for pair in versions.windows(2) {
             let document = &pair[1];
             let target = if mode == rules::Mode::Upgrade { &pair[1] } else { &pair[0] };

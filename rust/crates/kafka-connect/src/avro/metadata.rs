@@ -125,11 +125,8 @@ pub(super) fn coerce(value: Value, schema: &ConnectSchema) -> Result<Value> {
         (Value::List(values), SchemaKind::Array(element)) if values.array().is_some() => {
             let element = element.resolved();
             if matches!(element.kind, SchemaKind::I8 | SchemaKind::I16) {
-                if let Some(narrowed) = super::super::numeric::narrow_ints(&values, &element.kind) {
-                    Value::List(narrowed)
-                } else {
-                    Value::list(values.into_values().into_iter().map(|value| coerce(value, &element)).collect::<Result<_>>()?)
-                }
+                Value::list(values.into_values().into_iter()
+                    .map(|value| coerce(value, element)).collect::<Result<_>>()?)
             } else {
                 Value::List(values)
             }
@@ -277,5 +274,19 @@ mod tests {
             let Value::F32(value)=node.default.as_ref().unwrap() else { panic!("expected JsonNode Float default") };
             assert_eq!(value.to_bits(),bits);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn in_memory_avro_oracle_narrows_mixed_nullable_array_cells() {
+        let element = ConnectSchema::new(SchemaKind::I8);
+        let schema = ConnectSchema::new(SchemaKind::Array(Arc::new(element)));
+        let input = Value::list(vec![Value::I32(257), Value::Null, Value::I8(2), Value::F32(-0.0)]);
+        let output = coerce(input, &schema).unwrap();
+        assert_eq!(output, Value::list(vec![Value::I8(1), Value::Null, Value::I8(2), Value::F32(-0.0)]));
     }
 }

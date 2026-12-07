@@ -5590,7 +5590,6 @@ dependencies = [
  "apache-avro",
  "arrow-array",
  "arrow-schema",
- "arrow-select",
  "async-trait",
  "base64 0.22.1",
  "bigdecimal",
