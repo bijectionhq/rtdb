@@ -10,7 +10,7 @@ use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_store::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_store::page_view::PageView;
+use rtdb_unit_store::page_view::PageView;
 use rtdb_unit_store::keyrings::{L_KEY, ObjectErasure, PageSuccessor, PublicationKeys, Puncture, Successor};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_budget::kernel::{KeyringId, UnitSeal}};
 use rtdb_log::WitnessSource as _;

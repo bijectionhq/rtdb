@@ -26,8 +26,6 @@ pub mod key;
 
 pub mod hold;
 
-pub mod page_view;
-
 pub mod read;
 
 pub mod scope;

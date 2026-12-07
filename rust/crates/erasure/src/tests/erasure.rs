@@ -1047,7 +1047,7 @@ async fn the_issuers_view_follows_the_patch_and_the_completeness_gate_records_co
         .expect("the issuer's catalog view reads the file through its patch");
     let patch = overlay.pages[0].patch.clone().unwrap();
     assert!(patch.starts_with(&format!("data/test/patches/{}/", DATABASE.simple())) && patch.ends_with(".pages"), "{patch}");
-    let parsed = rtdb_store::page_view::PageView::parse(&view).unwrap().expect("a page view");
+    let parsed = rtdb_unit_store::page_view::PageView::parse(&view).unwrap().expect("a page view");
     assert_eq!(parsed.base(), &data.key, "the catalog still names the original");
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let covered = crate::passes::erase_progress::covered(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();

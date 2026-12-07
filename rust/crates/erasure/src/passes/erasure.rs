@@ -27,7 +27,7 @@ use rtdb_fold_persisted::pages::Successors;
 use rtdb_store::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_store::page_view::{PageView, PatchPage};
+use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{ObjectName, UnitSeal}};
 use rtdb_log::WitnessSource as _;

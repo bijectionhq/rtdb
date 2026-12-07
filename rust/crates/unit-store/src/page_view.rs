@@ -1,15 +1,15 @@
 //! A patched view of a unit: the unit as stored, with some of its pages read from the patch pages an erase recorded
 //! as their successors. A patch page holds exactly its original's plaintext length, so every byte offset into the unit
-//! stands and the view is read below the page reader, through a key of its own.
+//! stands and the view is read through the unit store's typed view API.
 //!
-//! The key names the base unit and the overlay, so that two readers of different overlays of one unit never share a
-//! cached page, and a reader that follows a later successor reads under a new key.
+//! Each overlay carries its base unit and patched pages, so two readers of different overlays of one unit never share
+//! a cached page, and writing to a view is unrepresentable in the unit-write API.
 
 use std::collections::BTreeMap;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
-use crate::{error::{Error, Result}, key::ObjectKey};
+use rtdb_store::{error::{Error, Result}, key::ObjectKey};
 
 /// The path segment that separates a view key's base unit from its encoded overlay.
 const VIEW: &str = "~view";
@@ -30,6 +30,22 @@ pub struct PageView {
     pages: BTreeMap<u32, PatchPage>,
 }
 
+/// A typed unit read source: either a plain unit key or an overlaid [`PageView`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitSource<'a> {
+    Unit(&'a ObjectKey),
+    View(&'a PageView),
+}
+
+impl<'a> UnitSource<'a> {
+    pub fn base(&self) -> &'a ObjectKey {
+        match self {
+            Self::Unit(key) => key,
+            Self::View(view) => view.base(),
+        }
+    }
+}
+
 impl PageView {
     /// `base` read through `pages`, refusing an empty overlay, which is no view but the unit itself.
     pub fn new(base: ObjectKey, pages: BTreeMap<u32, PatchPage>) -> Result<Self> {
@@ -43,7 +59,7 @@ impl PageView {
 
     pub fn pages(&self) -> &BTreeMap<u32, PatchPage> { &self.pages }
 
-    /// The key the view is read under: its base's, then the overlay, encoded.
+    /// The cache key identifying this base unit and overlay.
     pub fn key(&self) -> Result<ObjectKey> {
         let mut patches: Vec<&ObjectKey> = Vec::new();
         let mut entries = Vec::with_capacity(self.pages.len());
@@ -142,6 +158,8 @@ mod tests {
         assert!(named.as_str().starts_with("~objects/a/7/~view/"));
         assert_eq!(PageView::parse(&named).unwrap(), Some(view.clone()));
         assert_eq!(PageView::parse(&key("~objects/a/7")).unwrap(), None);
+        assert_eq!(UnitSource::View(&view).base(), view.base());
+        assert_eq!(UnitSource::Unit(view.base()).base(), view.base());
     }
 
     #[test]

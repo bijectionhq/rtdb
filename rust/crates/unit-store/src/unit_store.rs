@@ -26,7 +26,7 @@ use crate::{keyrings::ObjectErasure, keyrings::PublicationKeys, keyrings::UnitKe
 use rtdb_store::{ExpectedObject, ObjectRead, Condition, StoredObject, digest_mismatch, sha256};
 use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use crate::unit_name::{KeyFamily, UnitName};
-use rtdb_store::page_view::PageView;
+use crate::page_view::{PageView, UnitSource};
 use crate::{ObjectStore, SealedPages, StoredUnit};
 use crate::read_tiers::ReadTiers;
 
@@ -392,13 +392,21 @@ impl UnitStore {
         UnitHeader::parse(key, &bytes)
     }
 
+    /// The stored unit `source`'s header, read at the provider: its seal, its pages and the plaintext each covers.
+    /// A page view's is its base unit's, whose pages and plaintext each covers it keeps.
+    pub async fn header_of_source(&self, source: UnitSource<'_>) -> Result<UnitHeader> {
+        let base = source.base();
+        if !sealed_family(base)? { return Err(Error::Task(format!("{base} is not a unit"))); }
+        Self::header(&self.inner, base).await
+    }
+
     /// The stored unit `key`'s header, read at the provider: its seal, its pages and the plaintext each covers.
     /// A page view's is its base unit's, whose pages and plaintext each covers it keeps.
     pub async fn header_of(&self, key: &ObjectKey) -> Result<UnitHeader> {
         if !sealed_family(key)? { return Err(Error::Task(format!("{key} is not a unit"))); }
         match PageView::parse(key)? {
-            Some(view) => Self::header(&self.inner, view.base()).await,
-            None => Self::header(&self.inner, key).await,
+            Some(view) => self.header_of_source(UnitSource::View(&view)).await,
+            None => self.header_of_source(UnitSource::Unit(key)).await,
         }
     }
 
@@ -428,7 +436,7 @@ impl UnitStore {
     /// `range` of `view`: each page its overlay names read from the patch page in its place, every other page from
     /// its base. A view is authenticated page by page by the seals it opens under, since its bytes match no one stored
     /// digest.
-    async fn view_range(&self, view: &PageView, range: Range<u64>) -> Result<Bytes> {
+    pub async fn read_view_range(&self, view: &PageView, range: Range<u64>) -> Result<Bytes> {
         let base = view.base();
         let header = self.tiered(base, move |store| async move { Self::header(store, base).await }).await?;
         if range.start > range.end || range.end > header.length {
@@ -468,14 +476,24 @@ impl UnitStore {
         Ok(bytes.freeze())
     }
 
-    async fn view_length(&self, view: &PageView) -> Result<u64> {
+    pub async fn view_length(&self, view: &PageView) -> Result<u64> {
         let base = view.base();
         Ok(self.tiered(base, move |store| async move { Self::header(store, base).await }).await?.length)
     }
 
-    async fn read_view(&self, view: &PageView) -> Result<Bytes> {
+    pub async fn read_view(&self, view: &PageView) -> Result<Bytes> {
         let length = self.view_length(view).await?;
-        self.view_range(view, 0..length).await
+        self.read_view_range(view, 0..length).await
+    }
+
+    /// Reads either a plain unit or a typed [`PageView`], whole or over `range`.
+    pub async fn read_source(&self, source: UnitSource<'_>, range: Option<Range<u64>>) -> Result<Bytes> {
+        match (source, range) {
+            (UnitSource::Unit(key), None) => self.read_whole(key).await,
+            (UnitSource::Unit(key), Some(range)) => self.read_range(key, range).await,
+            (UnitSource::View(view), None) => self.read_view(view).await,
+            (UnitSource::View(view), Some(range)) => self.read_view_range(view, range).await,
+        }
     }
 
     /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
@@ -629,7 +647,7 @@ impl UnitStore {
 
     async fn read_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         if !sealed_family(key)? { return self.inner.read_object(key, ObjectRead::Range(range)).await; }
-        if let Some(view) = PageView::parse(key)? { return self.view_range(&view, range).await }
+        if let Some(view) = PageView::parse(key)? { return self.read_view_range(&view, range).await }
         let range = &range;
         self.tiered(key, move |store| async move {
             let header = Self::header(store, key).await?;
@@ -1017,7 +1035,7 @@ mod tests {
     async fn a_page_view_reads_its_patched_page_from_the_patch_and_every_other_page_from_its_base_once_that_page_is_punctured() {
         use std::collections::{BTreeMap, BTreeSet};
         use crate::keyrings::Puncture;
-        use rtdb_store::page_view::PatchPage;
+        use crate::page_view::PatchPage;
         let page = rtdb_budget::page_layout::FIXED_PAGE_BYTES as usize;
         let (raw, store, _) = store().await;
         let (base, patch) = (ObjectKey::new("~objects/b/1").unwrap(), ObjectKey::new("data/d/patches/i/0000000000000001-p.pages").unwrap());
@@ -1026,13 +1044,20 @@ mod tests {
         let replacement: Vec<u8> = (0..2 * page).map(|byte| if byte < page { 0 } else { 0xee }).collect();
         store.untagged_publication(LINEAGE).put_unit(&name(&patch), ObjectForm::Opaque, Bytes::from(replacement)).await.unwrap();
 
-        let view = PageView::new(base.clone(), BTreeMap::from([(1, PatchPage { patch, page: 1 })])).unwrap().key().unwrap();
+        let page_view = PageView::new(base.clone(), BTreeMap::from([(1, PatchPage { patch, page: 1 })])).unwrap();
+        let view = page_view.key().unwrap();
         let seal = UnitHeader::parse(&base, &raw.read_object(&base, ObjectRead::Whole).await.unwrap()).unwrap().seal;
         store.erase(seal.ring(), &[ObjectErasure { object: base.clone(), seal, successors: Vec::new(), puncture: Puncture::Pages(BTreeSet::from([1])) }])
             .await.unwrap();
 
         let mut expected = original.clone();
         expected[page..2 * page].fill(0xee);
+        assert_eq!(&store.read_view(&page_view).await.unwrap()[..], &expected[..]);
+        assert_eq!(&store.read_source(UnitSource::View(&page_view), None).await.unwrap()[..], &expected[..]);
+        assert_eq!(store.view_length(&page_view).await.unwrap(), original.len() as u64);
+        assert_eq!(&store.read_view_range(&page_view, (page as u64 - 4)..(page as u64 + 4)).await.unwrap()[..], &[1, 1, 1, 1, 0xee, 0xee, 0xee, 0xee]);
+        assert_eq!(&store.read_source(UnitSource::View(&page_view), Some((page as u64 - 4)..(page as u64 + 4))).await.unwrap()[..], &[1, 1, 1, 1, 0xee, 0xee, 0xee, 0xee]);
+        assert_eq!(store.header_of_source(UnitSource::View(&page_view)).await.unwrap().seal, seal);
         assert_eq!(&store.read_object(&view, ObjectRead::Whole).await.unwrap()[..], &expected[..]);
         assert_eq!(store.head(&view).await.unwrap().size, original.len() as u64);
         assert_eq!(&store.read_object(&view, ObjectRead::Range((page as u64 - 4)..(page as u64 + 4))).await.unwrap()[..], &[1, 1, 1, 1, 0xee, 0xee, 0xee, 0xee]);
