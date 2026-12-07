@@ -103,6 +103,19 @@ impl AdmittedSchemas {
         self.0.schemas()
     }
 
+    pub fn eligible<'a>(
+        &self,
+        candidate: &SchemaInventory,
+        unexpired_members: impl IntoIterator<Item = &'a SchemaInventory>,
+    ) -> bool {
+        let reads_admitted = |member: &SchemaInventory| {
+            self.schemas().all(|(family, schema)| member.reads(family, schema))
+        };
+        reads_admitted(candidate) && unexpired_members.into_iter()
+            .filter(|member| reads_admitted(member))
+            .all(|member| candidate.write_schemas().all(|(family, schema)| member.reads(family, schema)))
+    }
+
     pub fn admissions(&self, candidate: &SchemaInventory) -> Result<Option<SchemaAdmitted>> {
         candidate.require_reads(&self.0)?;
         let schemas: BTreeMap<_, _> = candidate.write_schemas().filter(|(family, schema)| {
@@ -202,6 +215,21 @@ mod tests {
         let snapshots = Entry::new(folded.snapshots().unwrap()).unwrap();
         assert_eq!(<(AdmittedSchemas,)>::restore(&snapshots, &inventory).unwrap(), folded);
         assert_eq!(<(AdmittedSchemas, AdmittedSchemas)>::families().unwrap_err().code, "rtdb.history/duplicate-claim");
+    }
+
+    #[test]
+    fn an_unexpired_member_blocks_admission_only_while_it_reads_the_admitted_head() {
+        let mut old = SchemaInventory::default();
+        old.add::<Earlier>().unwrap();
+        let mut new = SchemaInventory::default();
+        new.add::<Current>().unwrap();
+        let empty = AdmittedSchemas::default();
+        let earlier = empty.apply(empty.admissions(&old).unwrap().unwrap(), &new).unwrap();
+        assert!(!earlier.eligible(&new, [&old, &new]));
+        assert!(earlier.eligible(&new, [&new]));
+        let advanced = earlier.apply(earlier.admissions(&new).unwrap().unwrap(), &new).unwrap();
+        assert!(advanced.eligible(&new, [&old, &new]));
+        assert!(!advanced.eligible(&old, [&old]));
     }
 
     #[test]

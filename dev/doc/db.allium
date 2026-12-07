@@ -16,6 +16,9 @@
 -- In the section history, a schema admission names the write schema of each family it advances.
 -- Replay and snapshot restore require the build to read each admitted schema.
 -- A build reads its write schema and the ancestors it can upgrade into its current type.
+-- A candidate reads every schema admitted by the head it folded.
+-- Election counts members still unexpired at keeper-witnessed time that read each admitted schema.
+-- Each counted member reads every schema the candidate writes.
 -- In the section history, the index folds its sections before the host registers fold theirs against the index result.
 -- An unclaimed section refuses the entry as a whole.
 -- The published head carries one generation of the index and host registers.
