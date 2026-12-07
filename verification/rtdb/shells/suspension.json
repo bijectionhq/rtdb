@@ -148,7 +148,8 @@
         "reads check the writer scope after capturing each chunk": "reading\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+read\\s*=\\s*match\\s+route\\.read\\(&reading,\\s*request\\)\\.await[\\s\\S]*?read\\.chunks\\.then\\(move \\|chunk\\| \\{[\\s\\S]*?let snapshot = reading\\.monotonic\\.now\\(\\);\\s*reading\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*let page = chunk\\?;\\s*\\*published_delivery\\.lock\\(\\)\\.unwrap\\(\\) = Some\\(view\\);",
         "changes check the writer scope before polling and after capturing the page": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+page\\s*=\\s*self\\.route\\.changes\\(&self\\.call,\\s*request,\\s*wait\\)\\.await;\\s*let snapshot = self\\.call\\.monotonic\\.now\\(\\);\\s*self\\.call\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*page",
         "the final scope check follows the snapshot": "async fn bound_scope_after_snapshot\\([\\s\\S]*?assert!\\(snapshot <= self\\.monotonic\\.now\\(\\), [^\\n]+\\);\\s*self\\.bound_scope\\(\\)\\.await",
-        "erases check the writer scope before dispatch": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.erase\\(\\&self\\.call,\\s+request\\)\\.await"
+        "erases check the writer scope before dispatch": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.erase_status\\(&self\\.call,\\s+request\\)\\.await",
+        "typed erases check the writer scope before dispatch": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.submit\\(&self\\.call,\\s*writer,\\s*request,\\s*wire_bytes\\)\\.await"
       }
     },
     {

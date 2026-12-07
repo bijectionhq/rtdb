@@ -26,7 +26,8 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the adapter routes erasure under the selected writer lock": "async\\s+fn\\s+erase_rows\\(&self,\\s*request:\\s*rtdb_tx::adapter_erase::EraseRows,\\s*_cancellation:\\s*&CancellationToken\\)\\s*->\\s*Result<rtdb_tx::adapter_erase::ErasedRows>\\s*\\{\\s*self\\.serve\\(async\\s*\\{\\s*self\\.handle\\.erase_rows\\(request\\)\\.await\\s*\\}\\)\\.await\\s*\\}"
+        "the adapter routes erasure under the selected writer lock": "async\\s+fn\\s+adapter_submit\\([^)]*\\)\\s*->\\s*Result<\\(rtdb_tx::adapter_request::AdapterReceipt,\\s*Option<rtdb_log::writer_seal::WriterSeal>\\)>\\s*\\{\\s*self\\.serve\\(async\\s*\\{\\s*cancellation\\.run_until_cancelled\\(self\\.handle\\.adapter_submit\\(epoch,\\s*principal,\\s*submit,\\s*seal,\\s*grant_expiry\\)\\)",
+        "the adapter answers erase status under the selected writer lock": "async\\s+fn\\s+erase_status\\(&self,\\s*position:\\s*u64,\\s*_cancellation:\\s*&CancellationToken\\)\\s*->\\s*Result<rtdb_cell::ErasureState>\\s*\\{\\s*self\\.serve\\(async\\s*\\{"
       }
     },
     {

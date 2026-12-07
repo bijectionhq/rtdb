@@ -175,7 +175,8 @@
         "rust/crates/data-api/src/adapter.rs"
       ],
       "require": {
-        "adapter erase requires the lifecycle role before calling it": "impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase \\{\\s*async fn erase\\(&self, call: &AdapterWriteCall<D>, request: EraseRequest\\)[\\s\\S]*?let erased = call\\.lifecycle\\(\\)\\s*\\.erase_rows\\(erase, &call\\.cancellation\\)\\.await",
+        "adapter erase requires the lifecycle role before calling it": "impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase \\{\\s*async fn erase_status\\(&self, call: &AdapterWriteCall<D>, request: proto::EraseStatusRequest\\)[\\s\\S]*?let state = call\\.lifecycle\\(\\)\\s*\\.erase_status\\(position\\.0, &call\\.cancellation\\)\\.await",
+        "a typed erase is submitted only through an attachment with the lifecycle role": "impl<D: AdapterLifecycleAttachment> AdapterSubmitRoute<D> for NodeSubmit \\{",
         "only a catalog write call can obtain the required lifecycle port": "pub type AdapterWriteCall<D> = AdapterCall<Arc<D>>;[\\s\\S]*?impl<D: AdapterLifecycleAttachment> AdapterWriteCall<D> \\{\\s*fn lifecycle\\(&self\\) -> &dyn AdapterLifecycle \\{ self\\.database\\.lifecycle\\(\\) \\}\\s*\\}"
       }
     },

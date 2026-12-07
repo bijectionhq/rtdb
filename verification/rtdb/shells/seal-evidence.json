@@ -274,7 +274,7 @@
         "rust/proto/rtdb.data.v1.proto"
       ],
       "require": {
-        "erase records carry the writer seal type": "^message ReadCutEvidence \\{[\\s\\S]*?^  SealEvidence sealed = 3;\\s*^\\}[\\s\\S]*?^message EraseRecorded \\{[^}]*?^  ReadCutEvidence evidence = 5;"
+        "erase records carry the writer seal type": "^message Applied \\{[^}]*?^  SealEvidence sealed = 4;[^}]*?^  repeated bytes erasures = 7;\\s*^\\}[\\s\\S]*?^message ReadCutEvidence \\{[\\s\\S]*?^  SealEvidence sealed = 3;\\s*^\\}"
       }
     },
     {

@@ -2723,8 +2723,11 @@ class ShellTests(unittest.TestCase):
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
         for law, original, replacement in (
             ("the adapter routes erasure under the selected writer lock",
-             "self.serve(async { self.handle.erase_rows(request).await }).await",
-             "self.handle.erase_rows(request).await"),
+             "self.serve(async {\n            cancellation.run_until_cancelled(self.handle.adapter_submit(",
+             "(async {\n            cancellation.run_until_cancelled(self.handle.adapter_submit("),
+            ("the adapter answers erase status under the selected writer lock",
+             "self.serve(async {\n            let head = self.current_head().await?;\n            let current = head.cut();",
+             "(async {\n            let head = self.current_head().await?;\n            let current = head.cut();"),
             ("the writer decides submitted erasure requests through apply_erasure",
              "database.writes().apply_erasure(&request).await",
              "database.writes().apply_erasure(other).await"),
@@ -2737,7 +2740,21 @@ class ShellTests(unittest.TestCase):
     def test_adapter_erase_cannot_bypass_lifecycle_admission(self):
         self.check_rejected_replacements(
             "view-cache", "adapter erase requires the lifecycle role before calling it",
-            "let erased = call.lifecycle()", ("let erased = call.database",),
+            "let state = call.lifecycle()", ("let state = call.database",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "a typed erase is submitted only through an attachment with the lifecycle role",
+            "impl<D: AdapterLifecycleAttachment> AdapterSubmitRoute<D> for NodeSubmit",
+            ("impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit",),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", "erase records carry the writer seal type",
+            "  repeated bytes erasures = 7;", ("",),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", "erase records carry the writer seal type",
+            "  // An Exact seal always inlines the segment genesis.\n  SealEvidence sealed = 4;",
+            ("  // An Exact seal always inlines the segment genesis.\n",),
         )
         self.check_rejected_replacements(
             "view-cache", "only a catalog write call can obtain the required lifecycle port",
@@ -3829,8 +3846,11 @@ class ShellTests(unittest.TestCase):
              "let snapshot = self.call.monotonic.now();\n        self.call.bound_scope_after_snapshot(snapshot).await?;",
              ""),
             ("erases check the writer scope before dispatch",
-             "self.call.bound_scope().await?;\n        self.route.erase(&self.call, request).await",
-             "self.route.erase(&self.call, request).await"),
+             "self.call.bound_scope().await?;\n        self.route.erase_status(&self.call, request).await",
+             "self.route.erase_status(&self.call, request).await"),
+            ("typed erases check the writer scope before dispatch",
+             "self.call.bound_scope().await?;\n        self.route.submit(&self.call, writer, request, wire_bytes).await",
+             "self.route.submit(&self.call, writer, request, wire_bytes).await"),
             ("a suspended transaction checks both operation branches",
              "Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }))",
              "Op::EraseIids { .. } | Op::EraseScope { .. }))"),
