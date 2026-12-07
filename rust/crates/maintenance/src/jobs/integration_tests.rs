@@ -132,36 +132,14 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
 }
 
 #[tokio::test]
-async fn a_revocation_rewrites_alone_only_the_files_that_may_hold_its_group() {
-    use rtdb_value::coord::TimedCut as Cut;
-    use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
-    use rtdb_value::coord::Cut as Basis;
-    let group = [5; 16];
-    let unprotected = publication::File {
-        summary: Some(publication::Summary::default().with_custody(&rtdb_format::CustodyIndex::none())), ..file(2, 2, &[2])
-    };
-    let listed = publication::File {
-        summary: Some(publication::Summary::default().with_custody(&rtdb_format::CustodyIndex::of([group]))), ..file(3, 2, &[3])
-    };
-    let flushed = catalog(vec![file(1, 2, &[1]), unprotected, listed]);
-    assert!(available_jobs(&flushed).await.unwrap().is_empty());
-
-    let cut = |position, time| Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) };
-    let meta = FoldMeta::new([1; 16]).advance(cut(1, 10)).unwrap()
-        .apply(FoldMetaEffect::CreateCustodyGroup { group }).unwrap()
-        .advance(cut(5, 50)).unwrap()
-        .apply(FoldMetaEffect::RevokeCustodyGroup { group }).unwrap();
-    let revoke = rtdb_fold_persisted::pages::Revocation::of(&meta, group, Version(5)).unwrap().unwrap();
-    let revoked = flushed.step(Version(5), &revoke).unwrap().with_fold_meta(&meta).unwrap();
-    let jobs = available_jobs(&revoked).await.unwrap();
-    assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1], vec![3]],
-        "the file of any group and the file listing the group are rewritten; the file listing none is not");
-    for job in &jobs {
-        assert_eq!(job.output().epoch(), job.inputs()[0].trie().key.epoch() + 1, "the rewrite replaces the file in place");
-        assert_eq!(job.recency_mode(), RecencyMode::Preserve);
-        assert_eq!(job.filtered_custody(), &std::collections::BTreeSet::from([group]),
-            "the rewrite records the group it masks, so that an output past its bound may exclude it");
-    }
+async fn per_reason_planners_do_not_schedule_erasure_alone_rewrites_above_level_zero() {
+    let catalog = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])]);
+    let table = TableRef::new("public", "foo");
+    let (taints, _notice) = Taint::erased(Version(5), rtdb_value::timestamp::Timestamp(0), vec![(table.clone(), rtdb_value::id::Iid([0; 16]), 0)]);
+    let erased = catalog.step(Version(5), &taints[0]).unwrap();
+    let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
+    assert!(available_jobs_erasing(&erased, &source, None).await.unwrap().is_empty(),
+        "tainted files above level 0 wait for ordinary merges or fork-cap rewrites rather than erasure-alone jobs");
 }
 
 #[tokio::test]

@@ -82,10 +82,10 @@ struct Retirement { kind: String, store: Arc<dyn ObjectStore>, publisher: Arc<dy
 
 impl Retirement {
     /// Retires the artefacts of every table whose definitions changed since the last look or that is to be looked at again, or of every table on the first look.
-    async fn retire(&mut self, snapshot: &PartitionValue, definitions: &[ArtefactDefinition], builder: &dyn ArtefactBuilder<PartitionValue>) {
+    async fn retire(&mut self, snapshot: &PartitionValue, definitions: &[ArtefactDefinition], builder: &dyn ArtefactBuilder<PartitionValue>) -> Result<()> {
         let mut current: BTreeMap<TableRef, BTreeSet<(ArtefactId, i64)>> = BTreeMap::new();
         for definition in definitions { current.entry(definition.table.clone()).or_default().insert((definition.id.clone(), definition.version)); }
-        let base = match snapshot.head() { Ok(head) => head.catalog.at(), Err(_) => return };
+        let base = snapshot.head()?.catalog.at();
         let snapshot = snapshot.snapshot();
         let tables: BTreeSet<TableRef> = match &self.looked {
             None => snapshot.tables(),
@@ -94,6 +94,7 @@ impl Retirement {
         self.again.clear();
         let basis = snapshot.tx_basis().map_or(i64::MIN, |basis| basis.tx_id.0);
         let mut looked = self.looked.take().unwrap_or_default();
+        let mut first_error = None;
         for table in tables {
             let Some(entry) = snapshot.table_entry(&table) else { continue };
             let outcome: Result<()> = async {
@@ -107,10 +108,19 @@ impl Retirement {
                 }
                 Ok(())
             }.await;
-            if outcome.is_err() { self.again.insert(table.clone()); }
+            if let Err(error) = outcome {
+                self.again.insert(table.clone());
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
+            }
             match current.get(&table) { Some(definitions) => { looked.insert(table, definitions.clone()); } None => { looked.remove(&table); } }
         }
         self.looked = Some(looked);
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 }
 
@@ -139,7 +149,7 @@ impl ArtefactDriver {
         let snapshot = self.snapshots.snapshot();
         let mut jobs = self.builder.repairs(&snapshot, cancellation).await?;
         let definitions = self.builder.definitions(&snapshot, cancellation).await?;
-        if idle { self.retirement.retire(&snapshot, &self.builder.retained_definitions(&definitions), self.builder.as_ref()).await; }
+        if idle { self.retirement.retire(&snapshot, &self.builder.retained_definitions(&definitions), self.builder.as_ref()).await?; }
         jobs.extend(available_artefact_jobs(snapshot.trie_catalog(), &definitions));
         Ok(jobs)
     }
@@ -206,5 +216,45 @@ impl ArtefactDriver {
         let error = outcome.as_ref().err().cloned().unwrap_or_else(crate::closed);
         for request in pending { let _ = request.send(Err(error.clone())); }
         outcome
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use rtdb_fold_persisted::derived::DerivedPublisher;
+    use rtdb_format::PublishRecord;
+    use rtdb_value::coord::Version;
+
+    struct NoopPublisher;
+
+    #[async_trait]
+    impl ArtefactPublisher for NoopPublisher {
+        async fn publish_derived(&self, _: PublishRecord) -> Result<Decision> { Ok(Decision::Applied) }
+    }
+
+    struct NoopBuilder;
+
+    #[async_trait]
+    impl ArtefactBuilder<PartitionValue> for NoopBuilder {
+        async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> { Ok(Vec::new()) }
+        async fn build_derived(&self, _: &ArtefactJob, _: ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Version, _: &dyn DerivedPublisher, _: &CancellationToken) -> Result<Decision> {
+            Ok(Decision::Applied)
+        }
+    }
+
+    #[tokio::test]
+    async fn artefact_retirement_propagates_missing_head_errors() {
+        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let mut retirement = Retirement {
+            kind: "search".into(),
+            store,
+            publisher: Arc::new(NoopPublisher),
+            looked: None,
+            again: BTreeSet::new(),
+        };
+        let unheaded = PartitionValue::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
+        assert!(retirement.retire(&unheaded, &[], &NoopBuilder).await.is_err());
     }
 }

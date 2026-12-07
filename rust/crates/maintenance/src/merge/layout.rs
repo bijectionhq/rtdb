@@ -264,11 +264,11 @@ impl StreamingTrie {
     }
 }
 
-pub(super) struct Normalized {
-    pub(super) data: SpilledFile,
-    pub(super) metadata: SpilledFile,
-    pub(super) summary: rtdb_format::log::proto::publication::Summary,
-    pub(super) run_index: RunIndexRef,
+pub(crate) struct Normalized {
+    pub(crate) data: SpilledFile,
+    pub(crate) metadata: SpilledFile,
+    pub(crate) summary: rtdb_format::log::proto::publication::Summary,
+    pub(crate) run_index: RunIndexRef,
 }
 
 pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,

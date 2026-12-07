@@ -2606,3 +2606,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(resolve): fund alternating mutation document gathers` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-resolve --lib alternating_mutation_run`.
 
 - Per commit: `refactor(tx): bound source concatenation and fund transaction inventories` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-tx --lib delete_and_erase_replay_the_submitted_ids`.
+- Per commit: `refactor(maintenance,erasure): move page_values to maintenance, un-#[path] merge, return Result from artefact retirement, expose rewrite, and drop erasure-alone/revocation rewrites` (dx-erasure, Pass D §2, §3.1, §4, I01-69, I05-49, I05-50, I05-52, I05-53, N1). Built: no. From `rust/`, run `cargo test --locked -p rtdb-maintenance`, `cargo test --locked -p rtdb-erasure`, and `cargo check --locked -p rtdb-writer --all-targets`.

@@ -5,12 +5,10 @@ use rtdb_columnar::page_layout::ObjectForm;
 use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_budget::kernel::{ObjectRef, Publication}};
 use tokio_util::sync::CancellationToken;
 
-use crate::CompactionJob;
-
-use super::{MergeOutput, SegmentCompactor, allocation::FreshNames, layout::Normalized};
+use crate::{CompactionJob, allocation::FreshNames, merge::{MergeOutput, SegmentCompactor, layout::Normalized}};
 
 impl SegmentCompactor {
-    pub(super) async fn publish_outputs(
+    pub(crate) async fn publish_outputs(
         &self,
         job: &CompactionJob,
         entry: &TableEntry,
@@ -52,12 +50,11 @@ impl SegmentCompactor {
                 return Err(crate::closed());
             }
             let meta = self.put_fresh(&mut names, ObjectForm::Opaque, meta_file).await?;
-            let custody = summary.custody()?.filtered(&job.filtered_custody);
             files.push(publication::File {
                 data: Some(data),
                 metadata: Some(meta),
                 trie_key: Some(key.to_string()),
-                summary: Some(summary.with_custody(&custody)),
+                summary: Some(summary),
                 run_index: Some(run_index.into()),
                 ..Default::default()
             });
@@ -72,6 +69,6 @@ impl SegmentCompactor {
             absorbs_erase: job.erasure.as_ref().map(|mask| mask.witness()),
             horizon: job.horizon,
         };
-        PublishRecord::new(&publication, files)?.filtering(&job.filtered_custody)
+        PublishRecord::new(&publication, files)
     }
 }

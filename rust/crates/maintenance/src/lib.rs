@@ -1,4 +1,6 @@
+pub(crate) mod allocation;
 mod artefact;
+mod compact;
 mod driver;
 mod entity_history;
 mod erase_mask;
@@ -6,10 +8,11 @@ mod failure;
 pub mod gc;
 mod job;
 pub mod jobs;
+mod key_tables;
 mod merge;
+pub mod page_values;
 mod publication;
-#[cfg(test)]
-mod rewrite;
+pub mod rewrite;
 
 pub use artefact::{ArtefactDriver, ArtefactHandle, available_artefact_jobs, retired_artefacts, stray_artefacts};
 pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDriver, CycleHandle, CycleWorker};
@@ -18,8 +21,9 @@ pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserv
 pub use gc::CollectionObserver;
 pub use erase_mask::{EraseMask, MaskCursor, ScopedErase};
 pub use job::{
-    CapRewrite, CompactionInput, CompactionJob, ERASURE_REWRITES_PER_PLAN, FORK_CAP_REWRITES_PER_PLAN, JobRank, RecencyMode,
+    CapRewrite, CompactionInput, CompactionJob, FORK_CAP_REWRITES_PER_PLAN, JobRank, RecencyMode,
     available_jobs, available_jobs_erasing, cap_rewrite, capped_files_remain, inherited_files_remain,
+    plan_compaction_jobs, plan_fork_cap_jobs,
 };
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
 pub use publication::{CatalogSource, CompactionPublisher};

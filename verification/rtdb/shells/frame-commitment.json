@@ -102,7 +102,7 @@
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/erasure/page_values.rs"
+        "rust/crates/maintenance/src/page_values.rs"
       ],
       "require": {
         "redaction rebuilds the arrow batch under its own schema": "let\\s+batch\\s+=\\s+RecordBatch::try_new\\(schema,\\s+columns\\)\\.map_err\\(invalid\\)\\?;\\s+EventBatch::new\\(batch\\.clone\\(\\)\\)\\?;\\s+let\\s+leaf\\s+=\\s+rtdb_format::columns_for_event_page\\(\\&batch,\\s+calculate_blooms,\\s+seed\\)\\?;\\s+Ok\\(Some\\(PageRedaction\\s+\\{\\s+batch,\\s+slots,\\s+leaf\\s+\\}\\)\\)",

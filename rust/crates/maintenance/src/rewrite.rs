@@ -19,16 +19,16 @@ use tokio_util::sync::CancellationToken;
 const COPY_CHUNK: u64 = 8 << 20;
 
 /// The publication that replaces each of `files`, live in `table` of `catalog`, with a copy written through `store`,
-/// which seals under the rewrite's publication keyring. Returns `None` if any requested file is absent, or tainted by an
-/// erase or a custody revocation: a copy masks neither.
+/// which seals under the rewrite's publication keyring. Returns `None` if any requested file is absent or tainted by an
+/// erase: a copy masks none.
 pub async fn rewrite(
     catalog: &BoundedCatalog, store: &Arc<dyn ObjectStore>, table: &TableRef, files: &[ObjectName], base: Version,
     cancellation: &CancellationToken,
 ) -> Result<Option<PublishRecord>> {
     let tries = catalog.tries(table).await?;
     let descriptors = files.iter().map(|name| {
-        let index = tries.files().iter().zip(tries.tainted()).zip(tries.revoked())
-            .position(|((file, tainted), revoked)| file.object.name == *name && !tainted && !revoked)?;
+        let index = tries.files().iter().zip(tries.tainted())
+            .position(|(file, tainted)| file.object.name == *name && !tainted)?;
         tries.descriptors().get(index)
     }).collect::<Option<Vec<_>>>();
     let Some(descriptors) = descriptors else { return Ok(None); };

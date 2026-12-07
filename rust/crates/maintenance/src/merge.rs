@@ -1,12 +1,5 @@
-#[path = "allocation.rs"]
-pub(crate) mod allocation;
-#[path = "compact/mod.rs"]
-mod compact;
-#[path = "key_tables.rs"]
-mod key_tables;
-
 use rtdb_format::{PublishRecord, run_index::RunIndexRef};
-mod layout;
+pub(crate) mod layout;
 mod planner;
 mod row_heap;
 
@@ -36,9 +29,9 @@ use rtdb_fold_persisted::derived::SnapshotSource;
 use rtdb_fold_persisted::io::{open_input, read_page};
 use rtdb_unit_store::artefact_io::{download_to, read_input_bytes, try_reserve_input_read};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
-use compact::key::same_time_key;
-pub use compact::route::{RecencyPartition, recency_partition};
-use compact::step::{MergeStep, needs_same_time_resolution, resolve_same_time};
+use crate::compact::key::same_time_key;
+pub use crate::compact::route::{RecencyPartition, recency_partition};
+use crate::compact::step::{MergeStep, needs_same_time_resolution, resolve_same_time};
 
 #[derive(Clone, Debug)]
 pub struct MergeConfig {
@@ -57,10 +50,10 @@ impl Default for MergeConfig {
 
 #[derive(Clone)]
 pub struct SegmentCompactor {
-    store: Arc<dyn ObjectStore>,
+    pub(crate) store: Arc<dyn ObjectStore>,
     snapshots: Arc<dyn SnapshotSource<PartitionValue>>,
-    memory: Arc<MemoryBudget>,
-    config: MergeConfig,
+    pub(crate) memory: Arc<MemoryBudget>,
+    pub(crate) config: MergeConfig,
 }
 
 impl SegmentCompactor {
@@ -96,13 +89,13 @@ impl AsRef<[u8]> for LentWindow {
 
 const RETAINED_INPUT_METADATA_BYTES: usize = 1024 * 1024;
 
-struct MergeOutput {
+pub(crate) struct MergeOutput {
     spill: Arc<SpillRegion>,
     part: Vec<u8>,
-    recency: Option<CivilDate>,
+    pub(crate) recency: Option<CivilDate>,
     schema: OutputSchema,
     pages: MergePages,
-    leaves: Vec<layout::Leaf>,
+    pub(crate) leaves: Vec<layout::Leaf>,
 }
 
 enum MergePages {
@@ -727,9 +720,6 @@ impl SegmentCompactor {
                 } else { 0 };
                 bucket_charges.push(self.memory.reserve(row_bytes(event)?.checked_mul(2).ok_or_else(|| crate::invalid("Output row allocation overflow"))?)?);
                 let mut event = event.clone();
-                if revoked_custody(&event, &job.revoked_custody)? {
-                    event.op = EventOp::Delete;
-                }
                 event.recency = match (outputs[target].schema.recency, job.recency_mode) {
                     (false, _) => None,
                     (true, RecencyMode::Partition) => Some(recency),
@@ -749,18 +739,6 @@ impl SegmentCompactor {
         }
         Ok(outputs)
     }
-}
-
-/// Whether `event` is a version of a protected row in one of `revoked`, which a read already takes as erased: written
-/// as a delete over the same valid time, it keeps masking the versions beneath it without its sealed cells.
-fn revoked_custody(event: &PageEvent, revoked: &std::collections::BTreeSet<[u8; 16]>) -> Result<bool> {
-    if revoked.is_empty() || event.op != EventOp::Put { return Ok(false); }
-    Ok(match event.put_cell(rtdb_format::CUSTODY_GROUP_COLUMN, &LogicalType::Nothing)?.as_ref() {
-        rtdb_value::value::Value::Binary(group) | rtdb_value::value::Value::FixedSizeBinary(group) => {
-            <[u8; 16]>::try_from(group.as_slice()).is_ok_and(|group| revoked.contains(&group))
-        }
-        _ => false,
-    })
 }
 
 fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
@@ -841,7 +819,7 @@ impl MergeOutput {
         self.leaves.push(layout::Leaf { page: self.leaves.len(), path, rows: events.len(), min_recency: events.iter().filter_map(|event| event.recency).min(), max_recency: events.iter().filter_map(|event| event.recency).max() });
     }
 
-    fn finish(mut self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Self> {
+    pub(crate) fn finish(mut self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Self> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         if matches!(&self.pages, MergePages::Retained(retained) if retained.batches.is_empty()) {
             self.start_spill(memory, cancellation)?;
@@ -853,7 +831,7 @@ impl MergeOutput {
         Ok(self)
     }
 
-    fn normalize(mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+    pub(crate) fn normalize(mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
         cancellation: &CancellationToken) -> Result<layout::Normalized> {
         let result = layout::normalize(&self, config, memory, seed, cancellation);
         if !matches!(self.pages, MergePages::Retained(_)) || !result.as_ref().is_err_and(|error| error.is(AnomalyKind::ResourceExhausted)) {
@@ -941,7 +919,7 @@ mod tests {
             let job = CompactionJob {
                 table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
-                revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: None, horizon: None, scoped_erases: Vec::new(),
+                erasure: None, horizon: None, scoped_erases: Vec::new(),
             };
             let initial = MergeOutput::pending(spill_region(0), None, &[], schema.clone());
             let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
@@ -985,7 +963,7 @@ mod tests {
         let job = CompactionJob {
             table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: None, horizon, scoped_erases: Vec::new(),
+            erasure: None, horizon, scoped_erases: Vec::new(),
         };
         let initial = MergeOutput::pending(spill_region(0), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
@@ -1038,7 +1016,7 @@ mod tests {
         let job = CompactionJob {
             table: TableRef::new("public", "docs"), base: Version(5), inputs: vec![input], part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: Some(erasure), horizon: None, scoped_erases: Vec::new(),
+            erasure: Some(erasure), horizon: None, scoped_erases: Vec::new(),
         };
         let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
@@ -1527,25 +1505,6 @@ mod tests {
     }
 
     fn page(events: &[StoredEvent]) -> Vec<PageEvent> { EventBatch::new(build_event_batch(events, None, None).unwrap()).unwrap().page_events().unwrap() }
-
-    #[test]
-    fn only_the_revoked_groups_version_of_a_key_is_written_as_a_delete() {
-        let fields = StructFields::from([(rtdb_format::CUSTODY_GROUP_COLUMN.into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
-        let event = |system_from, group: [u8; 16]| StoredEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
-            system_from: Timestamp(system_from), valid_time: Interval::from_micros(10, 20).unwrap(),
-            operation: StoredOperation::Put(StructFields::from([
-                (rtdb_format::CUSTODY_GROUP_COLUMN.into(), rtdb_value::value::Value::Binary(group.to_vec())),
-            ])),
-            recency: None,
-        };
-        let events = EventBatch::new(build_event_batch(&[event(100, [5; 16]), event(200, [6; 16])], Some(fields), None).unwrap())
-            .unwrap().page_events().unwrap();
-        let revoked = [[5; 16]].into();
-        assert!(revoked_custody(&events[0], &revoked).unwrap());
-        assert!(!revoked_custody(&events[1], &revoked).unwrap(), "another group's version of the same key is kept");
-        assert!(!revoked_custody(&events[0], &Default::default()).unwrap());
-    }
 
     #[test]
     fn unique_ordered_l0_events_keep_their_original_intervals() {
@@ -2087,7 +2046,7 @@ mod tests {
         streams: &[Vec<rtdb_format::trie::EventRow<R>>],
     ) -> Option<Vec<&rtdb_format::trie::EventRow<R>>> {
         let key = |(stream, row): row_heap::Head| {
-            compact::key::row_key(streams[stream][row].header, stream, row, stream)
+            crate::compact::key::row_key(streams[stream][row].header, stream, row, stream)
         };
         let mut heads = row_heap::from_pages(streams.len(), |stream| streams[stream].len(), key)?;
         let mut events = Vec::new();

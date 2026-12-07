@@ -8,13 +8,13 @@ use rtdb_columnar::object_keys::legacy_database_id;
 use rtdb_value::error::Result;
 use rtdb_budget::kernel::ObjectName;
 
-use super::SegmentCompactor;
+use crate::merge::SegmentCompactor;
 
 /// Output names under a producer database id drawn for one job, so a retried job never reuses a name.
-pub(super) struct FreshNames { database_id: uuid::Uuid, sequence: u64 }
+pub(crate) struct FreshNames { database_id: uuid::Uuid, sequence: u64 }
 
 impl FreshNames {
-    pub(super) fn new() -> Self { Self { database_id: uuid::Uuid::new_v4(), sequence: 0 } }
+    pub(crate) fn new() -> Self { Self { database_id: uuid::Uuid::new_v4(), sequence: 0 } }
 
     fn next(&mut self) -> PhysicalObjectName {
         let name = PhysicalObjectName { database_id: self.database_id, sequence: self.sequence };
@@ -26,7 +26,7 @@ impl FreshNames {
 impl SegmentCompactor {
     /// Writes a finished output file of `form` under a fresh name, sealed if the store seals, and describes it by that
     /// name, the digest of the bytes stored and its plaintext length.
-    pub(super) async fn put_fresh(&self, names: &mut FreshNames, form: ObjectForm, file: ScratchFile) -> Result<publication::PhysicalObject> {
+    pub(crate) async fn put_fresh(&self, names: &mut FreshNames, form: ObjectForm, file: ScratchFile) -> Result<publication::PhysicalObject> {
         let name = names.next();
         let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(crate::invalid)?;
         let stored = self.store.put_unit_scratch(&unit, form, &file).await.map_err(|error| {
