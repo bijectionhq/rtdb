@@ -84,6 +84,7 @@ macro_rules! writer_cell_fixture {
                     self.storage.domain(), self.store.clone(), self.keys.clone(),
                     Arc::clone(&self.keyrings), options, Arc::new(($collection)($(&self.$passes)?)),
                 ).unwrap()
+                    .with_incidents(Arc::clone(self.storage.incidents()))
                     .with_masking_marks(rtdb_store::directory::Registers::new(self.marks.clone()))
                     .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new($crate::memory_store::MemoryStore::default())))
             }

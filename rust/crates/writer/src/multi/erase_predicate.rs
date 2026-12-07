@@ -65,6 +65,7 @@ impl ErasureView<'_> {
             writer: self.database.write_state.writer.is_some().then(|| self.database.flush_read().publications()),
             domain: self.database.options.domain.clone(),
             database: self.database.options.database,
+            incidents: Arc::clone(self.database.options.domain_storage.incidents()),
         })
     }
 }
@@ -78,11 +79,16 @@ pub(crate) struct HeadPredicates {
     writer: Option<Publications>,
     domain: String,
     database: Uuid,
+    incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
 }
 
 #[async_trait::async_trait]
 impl erase_ledger::PredicateResolver for HeadPredicates {
     fn writer(&self) -> bool { self.writer.is_some() }
+
+    fn record_predicate_spent(&self) {
+        self.incidents.record_predicate_spent();
+    }
 
     async fn open(&self, issuer: Uuid, request: [u8; 32], sealed: &[u8]) -> Result<Option<ErasePredicate>> {
         let (vault, group) = (vault(issuer, &self.predicate_keys), key_id(issuer, request));

@@ -27,7 +27,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Times
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_observe::reclaim::erasure_incidents::{PREDICATE_SPENT_TOTAL, record_predicate_spent};
+use rtdb_observe::reclaim::erasure_incidents::PREDICATE_SPENT_TOTAL;
 
 /// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
 pub const LEDGER_PAGE_SUBJECTS: usize = 4096;
@@ -664,6 +664,9 @@ pub trait PredicateResolver: Send + Sync {
 
     /// Records `iids` as this database's writer's resolution of `issuer`'s predicate erase at `position`.
     async fn record(&self, issuer: Uuid, position: u64, iids: &BTreeSet<Iid>) -> Result<()>;
+
+    /// Counts a spent-predicate incident on the owning storage's incident counters.
+    fn record_predicate_spent(&self) {}
 }
 
 /// What `own`, whose ancestors are `ancestors`, masks for `issuer`'s erase by predicate at `position` beyond what its
@@ -682,7 +685,7 @@ async fn resolve_predicate(
     let sealed = sealed_predicate(store, domain, issuer, request).await?
         .ok_or_else(|| corrupt(format!("The erase at {position} names a sealed predicate its ledger does not hold")))?;
     let Some(predicate) = resolver.open(issuer, request, &sealed).await? else {
-        record_predicate_spent();
+        resolver.record_predicate_spent();
         tracing::error!(metric = PREDICATE_SPENT_TOTAL, reader = %own, %issuer, position,
             "A read had to resolve a predicate whose key was destroyed before its chain resolved it, and was refused");
         return Err(Anomaly::fault(PREDICATE_SPENT,

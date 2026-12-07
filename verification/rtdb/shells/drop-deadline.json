@@ -87,7 +87,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "the disposal collector pages within the margin or with an unreadable deadline": "let\\s+late\\s+=\\s+match\\s+unreadable_by\\s+\\{\\s*Some\\(unreadable_by\\)\\s+=>\\s+super::erasure::within_margin\\(\\&self\\.time,\\s*unreadable_by\\)\\.await,\\s*None\\s+=>\\s+true,\\s*\\};\\s*if\\s+late\\s+\\{\\s*super::erasure::ErasureIncident::DropUnreadableLate\\s+\\{\\s*database,\\s*unreadable_by\\s*\\}\\.raise\\(\\);\\s*\\}\\s*late"
+        "the disposal collector pages within the margin or with an unreadable deadline": "let\\s+late\\s+=\\s+match\\s+unreadable_by\\s+\\{\\s*Some\\(unreadable_by\\)\\s+=>\\s+super::erasure::within_margin\\(\\&self\\.time,\\s*unreadable_by\\)\\.await,\\s*None\\s+=>\\s+true,\\s*\\};\\s*if\\s+late\\s+\\{\\s*super::erasure::ErasureIncident::DropUnreadableLate\\s+\\{\\s*database,\\s*unreadable_by\\s*\\}\\.raise\\(self\\.storage\\.incidents\\(\\)\\);\\s*\\}\\s*late"
       }
     },
     {

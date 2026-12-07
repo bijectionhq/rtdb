@@ -257,7 +257,7 @@ impl<'a> ErasureAudit<'a> {
                     // holding an erased version must no longer open.
                     let originals = catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?;
                     for descriptor in originals.descriptors() {
-                        let Some((key, _, _)) = data_object(descriptor)? else { continue };
+                        let Some((key, _, _)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         if outside.contains(&key) { continue; }
                         if content.data_file(table, &slug, descriptor).await? == Read::Holds {
                             files.insert(key.clone());

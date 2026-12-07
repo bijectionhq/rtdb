@@ -9,6 +9,7 @@ use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_head
 pub(crate) struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
     pub(crate) registers: Option<rtdb_store::directory::Registers>,
+    pub(crate) incidents: std::sync::Arc<rtdb_observe::reclaim::ReclaimIncidents>,
 }
 
 impl LogRecordProtection {
@@ -103,7 +104,7 @@ impl RecordProtection for LogRecordProtection {
     async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal) {
         use rtdb_store::directory::{Cell, Db, registers::quarantine::{QuarantineRecord, QuarantineStatus}};
         let db = Db(rtdb_log::log_address::database(&segment.genesis.db));
-        rtdb_observe::reclaim::writer_incidents::record_writer_equivocated();
+        self.incidents.record_writer_equivocated();
         tracing::error!(target: "rtdb::incident", database = %db, position = at.0, code = rtdb_log::WRITER_EQUIVOCATED,
             "A committed log record does not open its writer's plaintext commitment");
         if let Some(registers) = &self.registers {
@@ -139,6 +140,7 @@ mod tests {
         let protection = LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
             registers: None,
+            incidents: Arc::default(),
         };
         let record = Record::Restored {
             cap: 200,
@@ -206,6 +208,7 @@ mod tests {
         let protection = Arc::new(LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
             registers: Some(registers.clone()),
+            incidents: Arc::default(),
         });
 
         let encoded_record = Record::Beacon.encode().unwrap();

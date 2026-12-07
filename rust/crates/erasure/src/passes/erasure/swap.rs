@@ -119,14 +119,14 @@ impl<'a> EraseSwap<'a> {
                     let tries = catalog.tries(table).await?;
                     let mut published = BTreeSet::new();
                     for descriptor in catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?.descriptors() {
-                        published.extend(data_object(descriptor)?.map(|(key, _, _)| key));
+                        published.extend(data_object(descriptor, self.storage.incidents())?.map(|(key, _, _)| key));
                     }
                     let index = RootPages {
                         catalog, units: self.storage.units(), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes),
                         memory: Arc::clone(&self.storage.options().memory),
                     };
                     for descriptor in tries.descriptors() {
-                        let Some((original, seal, pages)) = data_object(descriptor)? else { continue };
+                        let Some((original, seal, pages)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         let trie = CatalogTrie::published(descriptor)?;
                         let (view, metadata) = (trie.data_key(&slug)?, trie.metadata_key(&slug)?);
                         if seen.contains(&view) || seen.contains(&metadata) { continue; }
@@ -252,7 +252,7 @@ impl<'a> EraseSwap<'a> {
             Err(error) if outcome.punctured > 0 => {
                 let landing = format!("{:032x}", u128::from_be_bytes(rand_landing()?));
                 progress.write(issuer, position, &EraseProgress::Landed { landing }).await?;
-                rtdb_observe::reclaim::erasure_incidents::record_puncture_unjudged();
+                self.storage.incidents().record_puncture_unjudged();
                 tracing::error!(metric = rtdb_observe::reclaim::erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, %issuer, position,
                     code = %error.code, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY; a later pass judges them");
             }

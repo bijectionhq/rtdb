@@ -340,7 +340,7 @@ impl<'a> ErasePlan<'a> {
                 }
                 if let Err(error) = self.resolve_ended(issuer, position, &entry, request, ended).await {
                     if within_margin(time, entry.erase_by).await {
-                        ErasureIncident::DisposalUnresolved { database, issuer, position, erase_by: entry.erase_by }.raise();
+                        ErasureIncident::DisposalUnresolved { database, issuer, position, erase_by: entry.erase_by }.raise(self.storage.incidents());
                     }
                     return Err(Anomaly::new(AnomalyCategory::Busy, DISPOSAL_AWAITS_RESOLUTION, format!(
                         "{database} is not disposed until it resolves the predicate erase at {position} of {issuer} ({})", error.code)));
@@ -427,7 +427,7 @@ impl<'a> ErasePlan<'a> {
             return Ok(());
         }
         let incident = ErasureIncident::IssuerUnresolved { issuer, positions };
-        incident.raise();
+        incident.raise(self.storage.incidents());
         Err(ErasureIncident::failure(&[incident]))
     }
 

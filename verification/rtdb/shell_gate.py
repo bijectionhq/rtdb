@@ -401,7 +401,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_drop_paging_uses_the_keeper_margin(self):
-        gate = "if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(); }"
+        gate = "if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(self.storage.incidents()); }"
         self.check_rejected_replacements(
             "drop-deadline", "the disposal collector pages within the margin or with an unreadable deadline",
             gate, (gate.replace("if late", "if !late"), ""),
@@ -1443,7 +1443,7 @@ class ShellTests(unittest.TestCase):
              ("let owed = owed.unwrap_or_default();",)),
             ("Some(erase_by) => within_margin(&self.time, erase_by).await,\n                None => true,",
              ("Some(_) => true,\n                None => true,", "Some(erase_by) => within_margin(&self.time, erase_by).await,\n                None => false,")),
-            ("incident.raise();\n            }\n        }\n        Err(error)", ("incident.raise();\n            }\n        }\n        Ok(BTreeMap::new())",)),
+            ("incident.raise(self.storage.incidents());\n            }\n        }\n        Err(error)", ("incident.raise(self.storage.incidents());\n            }\n        }\n        Ok(BTreeMap::new())",)),
         ):
             self.check_rejected_replacements(
                 "page-successors", "the incident path checks only owed deadlines and returns the original error",
@@ -3121,7 +3121,7 @@ class ShellTests(unittest.TestCase):
              "(SuspensionRecord::Suspended { non_erase_at: Some(position), .. }, _) => return Err(non_erase(name, *position)),",
              ""),
             ("a non erasure increments the incident metric and names its position",
-             "rtdb_observe::reclaim::writer_incidents::record_suspension_non_erase_record();", ""),
+             "self.database.options.domain_storage.incidents().record_suspension_non_erase_record();", ""),
             ("the cold restore refuses a head changed since admission",
              "registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch)",
              "registers.begin_restore(&log.db, log.head().await?.version, retry, scope.predecessor_epoch)"),

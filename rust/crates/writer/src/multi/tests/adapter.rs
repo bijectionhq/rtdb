@@ -785,7 +785,6 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
 async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_writer_replacement() {
     use logkeeper_contract::{UnknownCause, WriteError};
     use logkeeper_testkit::{FaultLog, LogCall};
-    use rtdb_observe::reclaim::writer_incidents::writer_equivocated;
     use rtdb_value::error::{AnomalyCategory, WRITER_QUARANTINED};
 
     let cell = Cell::new();
@@ -795,14 +794,14 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
     writer.apply_transaction(&put(1, 1, "history")).await.unwrap();
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let seal = writer.write_view().tip_seal().await.unwrap().and_then(|tip| tip.seal).expect("a committed batch");
-    let before = writer_equivocated();
+    let before = cell.storage.incidents().writer_equivocated();
 
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Equivocated { held: Some(Box::new(seal)), sent: Box::new(seal) }));
     let interrupted = writer.writes().adapter_submit(epoch, PRINCIPAL, write.clone()).await.unwrap_err();
     assert_eq!((interrupted.category, interrupted.code.as_ref()), (AnomalyCategory::Interrupted, rtdb_log::WRITER_EQUIVOCATED),
         "{interrupted:?}");
-    assert!(writer_equivocated() > before, "the incident is counted");
+    assert!(cell.storage.incidents().writer_equivocated() > before, "the incident is counted");
     assert!(writer.write_state.writer.is_none(), "the writer is withdrawn");
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, write).await.unwrap_err();
     assert_eq!((refused.category, refused.code.as_ref()), (AnomalyCategory::Conflict, WRITER_QUARANTINED));

@@ -2678,7 +2678,7 @@ pub(crate) struct WriterEquivocation {
 impl WriterEquivocation {
     /// Counts and logs the incident with both seals, and answers the anomaly the write fails with.
     pub(crate) fn raise(&self) -> Anomaly {
-        rtdb_observe::reclaim::writer_incidents::record_writer_equivocated();
+        self.database.options.domain_storage.incidents().record_writer_equivocated();
         let seal = |seal: &logkeeper_contract::BatchSeal| {
             let mut bytes = Vec::new();
             seal.put(&mut bytes);

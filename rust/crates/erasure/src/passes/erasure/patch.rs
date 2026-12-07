@@ -99,11 +99,11 @@ pub(crate) async fn put_metadata_patch(
 
 /// The metadata object and derived files of `file`, as their keys and seals. An object stored unsealed refuses and
 /// raises [`ErasureIncident::Unsealed`].
-pub(crate) fn derived_objects(file: &publication::File) -> Result<Vec<(ObjectKey, UnitSeal)>> {
+pub(crate) fn derived_objects(file: &publication::File, incidents: &rtdb_observe::reclaim::ReclaimIncidents) -> Result<Vec<(ObjectKey, UnitSeal)>> {
     let objects = file.metadata.iter().chain(file.artefacts.iter().filter_map(|artefact| artefact.object.as_ref()));
     objects.map(|object| match sealed_object(Some(object))? {
         Some((key, seal, _)) => Ok((key, seal)),
-        None => Err(unsealed(object)),
+        None => Err(unsealed(object, incidents)),
     }).collect()
 }
 
@@ -230,7 +230,7 @@ impl<'a> Patcher<'a> {
         let record = Replacement { file: replacement }.encode()?;
         let record_key = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Metadata)?;
         erase_ledger::put_unit(sealing, record_key.clone(), Bytes::from(record)).await?;
-        let derived = derived_objects(site.descriptor)?.into_iter().filter(|(object, _)| object != site.metadata).collect();
+        let derived = derived_objects(site.descriptor, self.storage.incidents())?.into_iter().filter(|(object, _)| object != site.metadata).collect();
         let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
             .ok_or_else(|| corrupt("a patched file has no sealed metadata object"))?;
         let over = successors_over(self.storage.units(), site.metadata, metadata_seal, 0, site.follows).await?;

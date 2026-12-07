@@ -67,7 +67,7 @@ impl Collector {
             Some(unreadable_by) => super::erasure::within_margin(&self.time, unreadable_by).await,
             None => true,
         };
-        if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(); }
+        if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(self.storage.incidents()); }
         late
     }
 }

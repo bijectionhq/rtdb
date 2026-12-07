@@ -87,6 +87,7 @@ impl Cell {
             self.storage.domain(), self.store.clone(), self.keys.clone(),
             Arc::clone(&self.keyrings), options, Arc::new(FixtureCollection(self.passes.clone())),
         ).unwrap()
+            .with_incidents(Arc::clone(self.storage.incidents()))
             .with_masking_marks(rtdb_store::directory::Registers::new(self.marks.clone()))
             .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default())))
     }
@@ -175,6 +176,7 @@ impl Cell {
         );
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             keys.clone(), Arc::clone(&keyrings), options, Arc::new(FixtureCollection(passes.clone()))).unwrap()
+            .with_incidents(Arc::clone(passes.storage().incidents()))
             .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
             .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default())));
         let logs = LogCell::new(storage.clone(), store.clone()).with_limits(LIMITS);

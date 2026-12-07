@@ -144,6 +144,7 @@ pub struct DomainStorage {
     /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
     parent_roots: Arc<crate::parent_roots::ParentRoots>,
     collection: Arc<dyn Collection>,
+    incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -224,8 +225,16 @@ impl DomainStorage {
         Ok(Self {
             domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, due_reporter: None, masking_marks: None, lease_clock,
             directory_registers: None, census_fence_reader: None, terminal_cell: None, parent_roots, collection,
-            reclaim_registers,
+            reclaim_registers, incidents: Arc::default(),
         })
+    }
+
+    pub fn incidents(&self) -> &Arc<rtdb_observe::reclaim::ReclaimIncidents> {
+        &self.incidents
+    }
+
+    pub fn with_incidents(self, incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>) -> Self {
+        Self { incidents, ..self }
     }
 
     /// The same domain, whose databases opened from here on record `erase_inflight` on each erase: a changed cell bound,
@@ -390,6 +399,7 @@ impl DomainStorage {
         };
         let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(crate::record_protection::LogRecordProtection {
             keys: self.log_record_keys(db_id, founder), registers: self.directory_registers.clone(),
+            incidents: Arc::clone(&self.incidents),
         }));
         MultiDatabase::open(options, db_log, Arc::clone(&self.options.clock))
     }
@@ -448,6 +458,7 @@ impl DomainStorage {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
         let protection = crate::record_protection::LogRecordProtection {
             keys: self.log_record_keys(database, founder), registers: self.directory_registers.clone(),
+            incidents: Arc::clone(&self.incidents),
         };
         let at = birth.witness.genesis.base;
         let frame = &birth.frame.opening;

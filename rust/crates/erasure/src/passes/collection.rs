@@ -197,8 +197,8 @@ impl crate::erasure_writer::domain::Collection for ByReachability {
         Collector::over(storage, time.clone()).page_unfinished_drop(db, deadline).await;
     }
 
-    async fn page_unread_suspension(&self, _storage: &DomainStorage, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
-        super::erasure::raise_if_suspended_segment_late(time, db, end, erase_by).await;
+    async fn page_unread_suspension(&self, storage: &DomainStorage, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
+        super::erasure::raise_if_suspended_segment_late(storage.incidents(), time, db, end, erase_by).await;
     }
 
     async fn collect(
@@ -1217,7 +1217,7 @@ impl Reclamation<'_> {
                 && let Some(reader) = family.reader(db_id, &key, Readers::Live).await?
             {
                 let incident = super::erasure::ErasureIncident::ReachedPastDeadline { object: key.clone(), erase_by, reader };
-                incident.raise();
+                incident.raise(self.storage.incidents());
                 incidents.push(incident);
             }
             condemned = Some(condemned.map_or(erase_by, |until| until.min(erase_by)));

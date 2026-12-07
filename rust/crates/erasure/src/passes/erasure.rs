@@ -83,21 +83,21 @@ fn sealed_object(object: Option<&publication::PhysicalObject>) -> Result<Option<
 
 /// The data object of `file` an erase or its audit reaches, as its key, seal and page count; `None` for a file with no
 /// data object. A data object stored unsealed refuses and raises [`ErasureIncident::Unsealed`].
-pub(crate) fn data_object(file: &publication::File) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
+pub(crate) fn data_object(file: &publication::File, incidents: &rtdb_observe::reclaim::ReclaimIncidents) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
     let Some(data) = &file.data else { return Ok(None) };
     match sealed_object(Some(data))? {
         Some(sealed) => Ok(Some(sealed)),
-        None => Err(unsealed(data)),
+        None => Err(unsealed(data, incidents)),
     }
 }
 
 /// The refusal of an erase or audit that reaches `object` stored unsealed: no puncture can make it unreadable, so the
 /// erase cannot complete. Raised as [`ErasureIncident::Unsealed`].
-fn unsealed(object: &publication::PhysicalObject) -> Anomaly {
+fn unsealed(object: &publication::PhysicalObject, incidents: &rtdb_observe::reclaim::ReclaimIncidents) -> Anomaly {
     let object = object.name.clone().and_then(|name| ObjectName::try_from(name).ok())
         .and_then(|name| published_object_key(name).ok()).unwrap_or_else(|| "an unnamed object".to_owned());
     let incident = ErasureIncident::Unsealed { object };
-    incident.raise();
+    incident.raise(incidents);
     ErasureIncident::failure(&[incident])
 }
 
@@ -387,56 +387,56 @@ pub const DEADLINE_MARGIN: std::time::Duration = std::time::Duration::from_secs(
 
 impl ErasureIncident {
     /// Counts the incident and logs it, once, where it is found.
-    pub(crate) fn raise(&self) {
+    pub(crate) fn raise(&self, incidents: &rtdb_observe::reclaim::ReclaimIncidents) {
         use rtdb_observe::reclaim::erasure_incidents;
         match self {
             Self::PunctureLate { issuer, position, erase_by, landed } => {
-                erasure_incidents::record_puncture_late();
+                incidents.record_puncture_late();
                 tracing::error!(metric = erasure_incidents::PUNCTURE_LATE_TOTAL, %issuer, position, erase_by = erase_by.0,
                     landed = landed.0, "An erase's punctures landed after erase_by - L_KEY");
             }
             Self::ReachedPastDeadline { object, erase_by, reader } => {
-                erasure_incidents::record_reached_past_deadline();
+                incidents.record_reached_past_deadline();
                 tracing::error!(metric = erasure_incidents::REACHED_PAST_DEADLINE_TOTAL, %object, erase_by = erase_by.0, %reader,
                     "A live database still reaches a file an erase condemned, past the erase's deadline");
             }
             Self::LostPage { issuer, position, object, pages, erase_by } => {
-                erasure_incidents::record_lost_page();
+                incidents.record_lost_page();
                 tracing::error!(metric = erasure_incidents::LOST_PAGE_TOTAL, %issuer, position, %object, ?pages, erase_by = erase_by.0,
                     "An erase job cannot patch a file holding an erased version: pages of it are punctured with no successor");
             }
             Self::Unsealed { object } => {
-                erasure_incidents::record_unsealed();
+                incidents.record_unsealed();
                 tracing::error!(metric = erasure_incidents::UNSEALED_TOTAL, %object,
                     "An erase job or its audit reached an object stored unsealed, which no puncture can make unreadable");
             }
             Self::IssuerUnresolved { issuer, positions } => {
-                erasure_incidents::record_issuer_unresolved();
+                incidents.record_issuer_unresolved();
                 tracing::error!(metric = erasure_incidents::ISSUER_UNRESOLVED_TOTAL, %issuer, ?positions,
                     "An erase job cannot scope a disposed issuer's erases while a descendant still reads its files");
             }
             Self::DisposalUnresolved { database, issuer, position, erase_by } => {
-                erasure_incidents::record_disposal_unresolved();
+                incidents.record_disposal_unresolved();
                 tracing::error!(metric = erasure_incidents::DISPOSAL_UNRESOLVED_TOTAL, %database, %issuer, position, erase_by = erase_by.0,
                     "A disposal deferred for want of a predicate erase's resolution is within the margin of the erase's deadline");
             }
             Self::PassContended { issuer, position, erase_by, rebuilds } => {
-                erasure_incidents::record_pass_contended();
+                incidents.record_pass_contended();
                 tracing::error!(metric = erasure_incidents::PASS_CONTENDED_TOTAL, %issuer, position, erase_by = ?erase_by.map(|at| at.0), rebuilds,
                     "An erase pass within the margin of its deadline lost every swap to another pass and landed nothing");
             }
             Self::PassFailedNearDeadline { issuer, position, erase_by, code } => {
-                erasure_incidents::record_pass_failed_near_deadline();
+                incidents.record_pass_failed_near_deadline();
                 tracing::error!(metric = erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, %issuer, position, erase_by = ?erase_by.map(|at| at.0), %code,
                     "An erase pass within the margin of its deadline failed before completing the erase");
             }
             Self::DropUnreadableLate { database, unreadable_by } => {
-                erasure_incidents::record_drop_unreadable_late();
+                incidents.record_drop_unreadable_late();
                 tracing::error!(metric = erasure_incidents::DROP_UNREADABLE_LATE_TOTAL, %database, unreadable_by = ?unreadable_by.map(|at| at.0),
                     "A dropped database's disposal is unfinished within the margin of the drop's legal deadline");
             }
             Self::SuspendedSegmentUnread { database, end, erase_by } => {
-                erasure_incidents::record_suspended_segment_unread();
+                incidents.record_suspended_segment_unread();
                 tracing::error!(metric = erasure_incidents::SUSPENDED_SEGMENT_UNREAD_TOTAL, %database, end, erase_by = erase_by.0,
                     "A suspended database's segment is still unread, so undropped, within the margin of an open erase's deadline");
             }
@@ -473,9 +473,11 @@ pub(super) async fn within_margin(time: &KeeperTime, erase_by: Timestamp) -> boo
 /// Raises [`ErasureIncident::SuspendedSegmentUnread`] where the suspended `database`'s segment ending at `end`, still
 /// unread and so undropped, waits within [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds
 /// open: its drop, which destroys its key, is what makes their erased plaintext unreadable. Answers whether it raised it.
-pub(super) async fn raise_if_suspended_segment_late(time: &KeeperTime, database: Uuid, end: u64, erase_by: Timestamp) -> bool {
+pub(super) async fn raise_if_suspended_segment_late(
+    incidents: &rtdb_observe::reclaim::ReclaimIncidents, time: &KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
+) -> bool {
     if !within_margin(time, erase_by).await { return false; }
-    ErasureIncident::SuspendedSegmentUnread { database, end, erase_by }.raise();
+    ErasureIncident::SuspendedSegmentUnread { database, end, erase_by }.raise(incidents);
     true
 }
 
@@ -523,7 +525,7 @@ impl Collector {
                 } else {
                     ErasureIncident::PassFailedNearDeadline { issuer, position, erase_by, code: error.code.clone() }
                 };
-                incident.raise();
+                incident.raise(self.storage.incidents());
             }
         }
         Err(error)
@@ -582,12 +584,12 @@ impl Collector {
             swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
             for (object, pages) in &outcome.lost {
                 let incident = ErasureIncident::LostPage { issuer, position, object: object.clone(), pages: pages.clone(), erase_by: entry.erase_by };
-                incident.raise();
+                incident.raise(self.storage.incidents());
                 incidents.push(incident);
             }
             if let Some(landed) = outcome.late {
                 let incident = ErasureIncident::PunctureLate { issuer, position, erase_by: entry.erase_by, landed };
-                incident.raise();
+                incident.raise(self.storage.incidents());
                 incidents.push(incident);
             }
             if !outcome.reached.is_empty() {
