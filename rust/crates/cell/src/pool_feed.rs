@@ -1,22 +1,33 @@
 //! Single pool-feed reader (`PoolFeed`) and per-subscriber Active Object (`FeedSubscription`)
 //! over Logkeeper's head-advance stream ONLY
-//! (Pass C §1.8, §2, §3.3, §3.5, T27, T28, T29, T31, T32, binding Amendment 7 & Amendment 11).
+//! (Pass C §1.8, §2, §3.3, §3.5, T27, T28, T29, T31, T32, binding Amendment 7 & Amendment 11,
+//! and coordinator C5 definition against Logkeeper LKVIEW-v1).
 //!
-//! Binding Amendment 11 (LKVIEW-v1):
-//! - Logkeeper owns ranges and membership in one view epoch (`view_epoch`).
-//! - [`FeedPosition`] is an opaque wrapper over per-range cursors (`RangeCursor`) and their
-//!   split/merge successors.
-//! - Closed ranges stay readable through retention before advancing to successors.
-//! - `keeper_floor` replay is lossless, returning a repaired [`FeedPosition`].
-//! - Clients only ever ask by feed-key interval (`FeedInterval`); there is no first-key-byte
-//!   shard rule.
+//! Binding LKVIEW-v1 / C5 contract:
+//! - [`PoolFeed`] and [`FeedSubscription`] read keeper advances ONLY through the passive
+//!   [`KeeperAdvanceSource`] port (`lookup`, `read`, `replay`).
+//! - [`RangeCursor`] holds `{ range_id, at }` where `at` is Logkeeper's opaque position in that
+//!   range; RTDB never assumes sequence 0 and never synthesises a start cursor.
+//! - A range is closed for a client ONLY when a page ends with [`RangePageEnd::Successors`]; a
+//!   change of view epoch never closes a range by itself.
+//! - A cursor is drained when every entry up to its terminal [`RangePageEnd::Successors`] page
+//!   has been consumed. [`expand_drained`] replaces a drained predecessor with interval-filtered
+//!   successors at the exact `start_cursors` carried by the terminal page.
+//! - A merged successor starts ONLY after every predecessor intersecting the client's interval
+//!   has drained.
+//! - On `CursorExpired` (or keeper floor past cursor), inline lossless repair invokes `replay`
+//!   from the exact cursor position (never skipping `[at, keeper_floor)`), replays a closed
+//!   predecessor's certified tail up to its terminal page, and descends into successors by their
+//!   exact `start_cursors`. A replay refusal produces an explicit
+//!   [`Continuity::Reset`] with [`ResetReason::Gap`] and never advances past the gap silently.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use logkeeper_contract::{DbRef, EndCause, Head, OwnerCursor, Refusal};
+use logkeeper_contract::{DbRef, EndCause, Head, Refusal};
 use rtdb_log::feed_key::FeedInterval;
 use rtdb_log::head_annex::HeadAnnex;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -28,57 +39,53 @@ use crate::standing::{Service, Standing, TerminalDecision};
 
 const POSITION_TAG: &[u8] = b"rtdb/pool-feed-pos/v1\0";
 
-/// One LKVIEW-v1 range cursor inside [`FeedPosition`]: the feed-key interval, its active
-/// Logkeeper owner cursor, and any split/merge successor cursors handed off when the range closes.
+/// Identity of one Logkeeper LKVIEW-v1 stream range: `(interval, birth_view)`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RangeId {
+    pub interval: FeedInterval,
+    pub birth_view: u64,
+}
+
+/// Cursor within one Logkeeper LKVIEW-v1 range.
+///
+/// `at` is Logkeeper's opaque position in that range (e.g. owner cursor / exact source vector).
+/// Logkeeper numbers successor sub-streams from 1; RTDB never assumes 0 and never synthesises `at`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RangeCursor {
-    pub interval_start: Vec<u8>,
-    pub interval_end: Option<Vec<u8>>,
-    pub owner_id: u64,
-    pub epoch: u64,
-    pub sequence: u64,
-    #[serde(default)]
-    pub closed: bool,
-    #[serde(default)]
-    pub successors: Vec<RangeCursor>,
+    pub range_id: RangeId,
+    pub at: Vec<u8>,
 }
 
-impl RangeCursor {
-    pub fn from_owner_cursor(interval: &FeedInterval, cursor: &OwnerCursor, closed: bool) -> Self {
-        Self {
-            interval_start: interval.start.to_vec(),
-            interval_end: interval.end.as_ref().map(|e| e.to_vec()),
-            owner_id: cursor.owner,
-            epoch: cursor.epoch,
-            sequence: cursor.seq,
-            closed,
-            successors: Vec::new(),
-        }
-    }
-
-    /// Replaces a closed, drained range with its split/merge successors (Amendment 11).
-    pub fn expand_drained(self) -> Vec<RangeCursor> {
-        if self.closed && !self.successors.is_empty() {
-            self.successors
-        } else {
-            vec![self]
-        }
-    }
+/// Range reference returned by [`KeeperAdvanceSource::lookup`] or [`RangePageEnd::Successors`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RangeRef {
+    pub range_id: RangeId,
+    pub start_cursor: RangeCursor,
 }
 
-/// Opaque pool-feed position wrapping LKVIEW-v1 view epoch, per-range cursors, and split/merge
-/// successors (Pass C §1.8, Amendment 11).
+/// Opaque pool-feed position covering the client's interval.
+///
+/// Every key in the client's interval is covered by one live cursor in `cursors`, except during a
+/// merge while sibling predecessors are still draining; the merged successor waits in
+/// `pending_merges` at its exact terminal start cursor until every intersecting predecessor drains.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FeedPosition {
-    pub view_epoch: u64,
-    pub ranges: Vec<RangeCursor>,
+    pub cursors: Vec<RangeCursor>,
+    #[serde(default)]
+    pub pending_merges: Vec<RangeCursor>,
 }
 
 impl FeedPosition {
-    pub fn new(view_epoch: u64, ranges: Vec<RangeCursor>) -> Self {
-        Self { view_epoch, ranges }
+    pub fn new(cursors: Vec<RangeCursor>) -> Self {
+        Self { cursors, pending_merges: Vec::new() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.cursors.is_empty() && self.pending_merges.is_empty()
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
@@ -97,23 +104,134 @@ impl FeedPosition {
         serde_json::from_slice(body)
             .map_err(|e| Anomaly::incorrect("rtdb.pool_feed/malformed-position", e.to_string()))
     }
+}
 
-    /// Repairs a range cursor to `keeper_floor` for lossless replay (Amendment 11).
-    pub fn repair_floor(&self, owner_id: u64, epoch: u64, keeper_floor: u64) -> Self {
-        let mut repaired = self.clone();
-        for range in &mut repaired.ranges {
-            if range.owner_id == owner_id && range.epoch == epoch && range.sequence < keeper_floor {
-                range.sequence = keeper_floor;
-            }
+/// Pure intersection test restricted to keys within `client_interval`.
+pub fn ranges_overlap_in_interval(
+    left: &FeedInterval,
+    right: &FeedInterval,
+    client_interval: &FeedInterval,
+) -> bool {
+    let Some(left_clipped) = left.intersect(client_interval) else {
+        return false;
+    };
+    let Some(right_clipped) = right.intersect(client_interval) else {
+        return false;
+    };
+    left_clipped.intersects(&right_clipped)
+}
+
+/// Pure step: advances a non-closed range cursor to `next_cursor` after a [`RangePageEnd::More`]
+/// page. Never closes the range (a view epoch change never closes a range).
+pub fn apply_more(
+    position: &FeedPosition,
+    range_id: &RangeId,
+    next_cursor: RangeCursor,
+) -> std::result::Result<FeedPosition, String> {
+    if &next_cursor.range_id != range_id {
+        return Err(format!(
+            "More cursor range mismatch: expected {:?}, got {:?}",
+            range_id, next_cursor.range_id
+        ));
+    }
+    let mut next = position.clone();
+    let Some(slot) = next.cursors.iter_mut().find(|c| &c.range_id == range_id) else {
+        return Err(format!("Cursor for range {:?} not present in FeedPosition", range_id));
+    };
+    *slot = next_cursor;
+    Ok(next)
+}
+
+/// Pure step: replaces a drained predecessor with its interval-filtered successors using ONLY the
+/// exact `start_cursors` carried by the terminal [`RangePageEnd::Successors`] page.
+///
+/// A merged successor is held in `pending_merges` and activated only once NO live cursor in
+/// `position.cursors` still overlaps that successor within `client_interval`.
+pub fn expand_drained(
+    position: &FeedPosition,
+    client_interval: &FeedInterval,
+    drained_id: &RangeId,
+    ranges: &[RangeRef],
+    start_cursors: &[RangeCursor],
+) -> std::result::Result<(FeedPosition, Vec<RangeId>), String> {
+    if ranges.len() != start_cursors.len() {
+        return Err(format!(
+            "Terminal Successors length mismatch: {} ranges vs {} start_cursors",
+            ranges.len(),
+            start_cursors.len()
+        ));
+    }
+    for (range_ref, cursor) in ranges.iter().zip(start_cursors.iter()) {
+        if range_ref.range_id != cursor.range_id || range_ref.start_cursor != *cursor {
+            return Err(format!(
+                "Terminal Successors cursor mismatch for range {:?}",
+                range_ref.range_id
+            ));
         }
-        repaired
+    }
+    if !position.cursors.iter().any(|c| &c.range_id == drained_id) {
+        return Err(format!("Drained range {:?} not live in FeedPosition", drained_id));
     }
 
-    /// Expands any closed ranges that have finished draining into their successor ranges.
-    pub fn advance_closed_ranges(self) -> Self {
-        let ranges = self.ranges.into_iter().flat_map(RangeCursor::expand_drained).collect();
-        Self { view_epoch: self.view_epoch, ranges }
+    let mut next = position.clone();
+    next.cursors.retain(|c| &c.range_id != drained_id);
+
+    for cursor in start_cursors {
+        if !cursor.range_id.interval.intersects(client_interval) {
+            continue;
+        }
+        let already_live = next.cursors.iter().any(|c| c.range_id == cursor.range_id);
+        let already_pending = next.pending_merges.iter().any(|c| c.range_id == cursor.range_id);
+        if !already_live && !already_pending {
+            next.pending_merges.push(cursor.clone());
+        }
     }
+
+    let mut ready = Vec::new();
+    let mut still_pending = Vec::new();
+    for candidate in next.pending_merges.drain(..) {
+        let blocked_by_live = next.cursors.iter().any(|live| {
+            ranges_overlap_in_interval(
+                &live.range_id.interval,
+                &candidate.range_id.interval,
+                client_interval,
+            )
+        });
+        if blocked_by_live {
+            still_pending.push(candidate);
+        } else {
+            ready.push(candidate);
+        }
+    }
+    next.pending_merges = still_pending;
+    let activated: Vec<RangeId> = ready.iter().map(|c| c.range_id.clone()).collect();
+    next.cursors.extend(ready);
+    next.cursors.sort_by(|a, b| a.range_id.cmp(&b.range_id));
+    Ok((next, activated))
+}
+
+/// Pure step: builds an initial [`FeedPosition`] from [`KeeperAdvanceSource::lookup`] results,
+/// keeping only ranges intersecting `client_interval` and using their exact `start_cursor`s.
+pub fn initial_position_from_lookup(
+    client_interval: &FeedInterval,
+    ranges: &[RangeRef],
+) -> std::result::Result<FeedPosition, String> {
+    let mut cursors = Vec::new();
+    for range_ref in ranges {
+        if range_ref.start_cursor.range_id != range_ref.range_id {
+            return Err(format!(
+                "Lookup RangeRef cursor mismatch for range {:?}",
+                range_ref.range_id
+            ));
+        }
+        if range_ref.range_id.interval.intersects(client_interval)
+            && !cursors.iter().any(|c: &RangeCursor| c.range_id == range_ref.range_id)
+        {
+            cursors.push(range_ref.start_cursor.clone());
+        }
+    }
+    cursors.sort_by(|a, b| a.range_id.cmp(&b.range_id));
+    Ok(FeedPosition::new(cursors))
 }
 
 /// Pure classification of a committed head transition (Pass C §3.3, T28, T31, T32, Amendment 7).
@@ -145,12 +263,15 @@ pub fn classify_head(
     }
     if let Head::End { end, cause, .. } = head {
         let decision = match cause {
-            EndCause::Moved { to, .. } => TerminalDecision::Moved {
-                to_pool: to.as_str().to_owned(),
+            EndCause::Moved { to: (pool, _), .. } => TerminalDecision::Moved {
+                to_pool: pool.as_str().to_owned(),
                 end_position: end.0,
             },
             EndCause::Lost { successor, .. } => TerminalDecision::Lost {
-                successor: uuid::Uuid::from_u128(successor.0),
+                successor: successor
+                    .as_ref()
+                    .map(|(_, id)| uuid::Uuid::from_u128(id.0))
+                    .unwrap_or_else(uuid::Uuid::nil),
                 end_position: end.0,
             },
             EndCause::Terminal { memo, .. } if memo.is_empty() => {
@@ -190,19 +311,25 @@ pub struct FeedChange {
     pub db: DbRef,
     pub feed_key: Bytes,
     pub head_version: u64,
+    pub source_id: u64,
+    pub source_seq: u64,
     pub kind: FeedChangeKind,
 }
 
-/// Why a [`FeedPage`] lost continuity (Pass C §2, §3.5, I09-50).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Why a [`FeedPage`] lost continuity (Pass C §3.5, LKVIEW-v1 lossless repair).
+/// No path advances past a gap silently; the subscriber handles `Gap` explicitly by re-deriving
+/// from heads.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResetReason {
-    HistoryLost,
-    EpochChanged,
-    CursorRepaired,
+    Gap {
+        range: RangeId,
+        from: Vec<u8>,
+        to: Vec<u8>,
+    },
 }
 
 /// Continuity indicator carried by every [`FeedPage`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Continuity {
     Continuous,
     Reset { reason: ResetReason },
@@ -216,8 +343,8 @@ pub struct FeedPage {
     pub continuity: Continuity,
 }
 
-/// One raw advance delivered by Logkeeper's head-advance stream (Pass L/C boundary).
-#[derive(Clone, Debug)]
+/// One raw advance entry returned by [`KeeperAdvanceSource::read`] or [`KeeperAdvanceSource::replay`].
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeeperAdvance {
     pub db: DbRef,
     pub feed_key: Bytes,
@@ -225,36 +352,120 @@ pub struct KeeperAdvance {
     pub head: Head,
     pub annex_bytes: Bytes,
     pub previous_fired_root: Option<[u8; 32]>,
+    pub source_id: u64,
+    pub source_seq: u64,
 }
 
-/// Raw batch returned by Logkeeper's advance stream for a feed-key interval.
-#[derive(Clone, Debug)]
-pub enum KeeperAdvanceBatch {
-    Advances {
-        advances: Vec<KeeperAdvance>,
-        next_position: FeedPosition,
-        repaired_floor: bool,
-    },
-    HistoryLost {
-        repaired_position: FeedPosition,
-    },
-    MalformedFrame {
-        detail: String,
+/// Terminal or continuing end of a single range page from Logkeeper LKVIEW-v1.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RangePageEnd {
+    /// Range remains open; resume from `next_cursor`.
+    /// A change in view epoch never closes a range by itself.
+    More { next_cursor: RangeCursor },
+    /// Range is closed after this page's entries; `ranges` and `start_cursors` carry the
+    /// split/merge successors and their exact start cursors (numbered from 1 per successor
+    /// sub-stream by Logkeeper).
+    Successors {
+        ranges: Vec<RangeRef>,
+        start_cursors: Vec<RangeCursor>,
     },
 }
 
-/// Passive keeper advance-stream port backing [`PoolFeed`].
+/// One page returned by [`KeeperAdvanceSource::read`] or [`KeeperAdvanceSource::replay`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RangePage {
+    pub entries: Vec<KeeperAdvance>,
+    pub end: RangePageEnd,
+}
+
+/// Exact gap reported when keeper-floor replay refuses a span (removed prefix or source backfill gap).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplayGap {
+    pub range: RangeId,
+    pub from: Vec<u8>,
+    pub to: Vec<u8>,
+}
+
+/// Span requested from [`KeeperAdvanceSource::replay`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplaySpan {
+    /// Upper bound hint (keeper floor) the live read reported; replay starts from `cursor`'s
+    /// exact source vector and never skips `[cursor.at, keeper_floor)`.
+    pub to: Option<Vec<u8>>,
+    pub limit: usize,
+}
+
+/// Outcome of [`KeeperAdvanceSource::replay`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReplayOutcome {
+    Page(RangePage),
+    ReplayRefused { gap: ReplayGap },
+}
+
+/// Error from [`KeeperAdvanceSource::read`] or [`KeeperAdvanceSource::replay`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadRangeError {
+    /// Live read fell behind retention or keeper floor passed `cursor`: repair must call `replay`
+    /// from `cursor`'s exact position without skipping `[cursor.at, keeper_floor)`.
+    CursorExpired { keeper_floor: Vec<u8> },
+    /// Malformed keeper frame that ends the subscription immediately.
+    MalformedFrame { detail: String },
+    /// Transient keeper unavailability (subject to bounded backoff).
+    Unavailable(Refusal),
+}
+
+/// Passive keeper advance-stream port backing [`PoolFeed`] and [`FeedSubscription`] (LKVIEW-v1).
+///
+/// [`PoolFeed`] and [`FeedSubscription`] use ONLY these three operations.
 #[async_trait]
 pub trait KeeperAdvanceSource: Send + Sync {
-    async fn read_advances(
+    /// Returns the intersecting ranges for `interval`, plus any predecessors still held.
+    async fn lookup(&self, interval: &FeedInterval) -> std::result::Result<Vec<RangeRef>, Refusal>;
+
+    /// Reads up to `limit` advances from `cursor` in its range.
+    async fn read(
         &self,
-        interval: &FeedInterval,
-        position: Option<&FeedPosition>,
+        cursor: &RangeCursor,
         limit: usize,
-    ) -> std::result::Result<KeeperAdvanceBatch, Refusal>;
+    ) -> std::result::Result<RangePage, ReadRangeError>;
+
+    /// Keeper-floor replay from `cursor`'s exact source vector over `span`.
+    async fn replay(
+        &self,
+        cursor: &RangeCursor,
+        span: &ReplaySpan,
+    ) -> std::result::Result<ReplayOutcome, ReadRangeError>;
 }
 
-/// The single cell pool-feed reader (Pass C §1.8, §2, §3.3, I05-19, I09-50).
+fn decode_advances(
+    interval: &FeedInterval,
+    entries: Vec<KeeperAdvance>,
+    out: &mut Vec<FeedChange>,
+) -> std::result::Result<(), FeedPollError> {
+    for adv in entries {
+        if !interval.contains(&adv.feed_key) {
+            continue;
+        }
+        let annex = HeadAnnex::decode(&adv.annex_bytes).ok_or_else(|| {
+            FeedPollError::MalformedFrame { detail: "Invalid HeadAnnex bytes on keeper advance".into() }
+        })?;
+        let standing = Standing::decode(&annex.control).map_err(|e| {
+            FeedPollError::MalformedFrame { detail: e.to_string() }
+        })?;
+        let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root);
+        out.push(FeedChange {
+            db: adv.db,
+            feed_key: adv.feed_key,
+            head_version: adv.head_version,
+            source_id: adv.source_id,
+            source_seq: adv.source_seq,
+            kind,
+        });
+    }
+    Ok(())
+}
+
+/// The single cell pool-feed reader (Pass C §1.8, §2, §3.3, §3.5, I05-19, I09-50).
 pub struct PoolFeed {
     source: Arc<dyn KeeperAdvanceSource>,
     advance_signal: Arc<Notify>,
@@ -267,56 +478,128 @@ impl PoolFeed {
 
     pub fn advance_signal(&self) -> &Arc<Notify> { &self.advance_signal }
 
+    async fn lookup_initial(
+        &self,
+        interval: &FeedInterval,
+    ) -> std::result::Result<FeedPosition, FeedPollError> {
+        let ranges = self
+            .source
+            .lookup(interval)
+            .await
+            .map_err(FeedPollError::Unavailable)?;
+        initial_position_from_lookup(interval, &ranges)
+            .map_err(|detail| FeedPollError::MalformedFrame { detail })
+    }
+
     /// Reads one [`FeedPage`] for `interval` starting at `position` (clients ask only by
-    /// feed-key interval, Amendment 11).
+    /// feed-key interval, Amendment 11), performing inline lossless replay repair whenever a live
+    /// read reports `CursorExpired`.
     pub async fn read_page(
         &self,
         interval: &FeedInterval,
         position: Option<&FeedPosition>,
         limit: usize,
     ) -> std::result::Result<FeedPage, FeedPollError> {
-        let batch = self
-            .source
-            .read_advances(interval, position, limit)
-            .await
-            .map_err(FeedPollError::Unavailable)?;
+        let mut pos = match position {
+            Some(existing) if !existing.is_empty() => existing.clone(),
+            _ => self.lookup_initial(interval).await?,
+        };
+        let mut changes = Vec::new();
+        let mut remaining = limit.max(1);
+        let mut idle: BTreeSet<RangeId> = BTreeSet::new();
 
-        match batch {
-            KeeperAdvanceBatch::MalformedFrame { detail } => Err(FeedPollError::MalformedFrame { detail }),
-            KeeperAdvanceBatch::HistoryLost { repaired_position } => Ok(FeedPage {
-                changes: Vec::new(),
-                position: repaired_position.advance_closed_ranges(),
-                continuity: Continuity::Reset { reason: ResetReason::HistoryLost },
-            }),
-            KeeperAdvanceBatch::Advances { advances, next_position, repaired_floor } => {
-                let mut changes = Vec::with_capacity(advances.len());
-                for adv in advances {
-                    let annex = HeadAnnex::decode(&adv.annex_bytes).ok_or_else(|| {
-                        FeedPollError::MalformedFrame { detail: "Invalid HeadAnnex bytes on keeper advance".into() }
-                    })?;
-                    let standing = Standing::decode(&annex.control).map_err(|e| {
-                        FeedPollError::MalformedFrame { detail: e.to_string() }
-                    })?;
-                    let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root);
-                    changes.push(FeedChange {
-                        db: adv.db,
-                        feed_key: adv.feed_key,
-                        head_version: adv.head_version,
-                        kind,
-                    });
+        while remaining > 0 {
+            let Some(cursor) = pos
+                .cursors
+                .iter()
+                .find(|c| !idle.contains(&c.range_id))
+                .cloned()
+            else {
+                break;
+            };
+
+            let read_result = self.source.read(&cursor, remaining).await;
+            let (page, from_replay) = match read_result {
+                Ok(page) => (page, false),
+                Err(ReadRangeError::CursorExpired { keeper_floor }) => {
+                    let span = ReplaySpan { to: Some(keeper_floor), limit: remaining };
+                    match self.source.replay(&cursor, &span).await {
+                        Ok(ReplayOutcome::Page(page)) => (page, true),
+                        Ok(ReplayOutcome::ReplayRefused { gap }) => {
+                            if !changes.is_empty() {
+                                // Deliver continuous changes consumed prior to the gap first;
+                                // do not advance `cursor`, so the next read surfaces `Reset`.
+                                return Ok(FeedPage {
+                                    changes,
+                                    position: pos,
+                                    continuity: Continuity::Continuous,
+                                });
+                            }
+                            return Ok(FeedPage {
+                                changes: Vec::new(),
+                                position: pos,
+                                continuity: Continuity::Reset {
+                                    reason: ResetReason::Gap {
+                                        range: gap.range,
+                                        from: gap.from,
+                                        to: gap.to,
+                                    },
+                                },
+                            });
+                        }
+                        Err(ReadRangeError::MalformedFrame { detail }) => {
+                            return Err(FeedPollError::MalformedFrame { detail });
+                        }
+                        Err(ReadRangeError::Unavailable(r)) => {
+                            return Err(FeedPollError::Unavailable(r));
+                        }
+                        Err(ReadRangeError::CursorExpired { .. }) => {
+                            return Err(FeedPollError::MalformedFrame {
+                                detail: "Replay returned CursorExpired instead of ReplayRefused".into(),
+                            });
+                        }
+                    }
                 }
-                let continuity = if repaired_floor {
-                    Continuity::Reset { reason: ResetReason::CursorRepaired }
-                } else {
-                    Continuity::Continuous
-                };
-                Ok(FeedPage {
-                    changes,
-                    position: next_position.advance_closed_ranges(),
-                    continuity,
-                })
+                Err(ReadRangeError::MalformedFrame { detail }) => {
+                    return Err(FeedPollError::MalformedFrame { detail });
+                }
+                Err(ReadRangeError::Unavailable(r)) => {
+                    return Err(FeedPollError::Unavailable(r));
+                }
+            };
+
+            let consumed = page.entries.len();
+            decode_advances(interval, page.entries, &mut changes)?;
+            remaining = remaining.saturating_sub(consumed);
+
+            match page.end {
+                RangePageEnd::More { next_cursor } => {
+                    let stalled = consumed == 0 && next_cursor == cursor;
+                    if stalled && from_replay {
+                        return Err(FeedPollError::MalformedFrame {
+                            detail: "Replay made no progress on expired cursor".into(),
+                        });
+                    }
+                    if stalled {
+                        idle.insert(cursor.range_id.clone());
+                    }
+                    pos = apply_more(&pos, &cursor.range_id, next_cursor)
+                        .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
+                }
+                RangePageEnd::Successors { ranges, start_cursors } => {
+                    let (next_pos, _activated) =
+                        expand_drained(&pos, interval, &cursor.range_id, &ranges, &start_cursors)
+                            .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
+                    pos = next_pos;
+                }
             }
         }
+
+        Ok(FeedPage {
+            changes,
+            position: pos,
+            continuity: Continuity::Continuous,
+        })
     }
 }
 
@@ -380,7 +663,7 @@ impl Default for SubscriptionConfig {
 }
 
 /// Per-subscriber Active Object selecting over the keeper advance signal, bounded backoff
-/// deadline, and cancellation (Pass C §2, §3.3).
+/// deadline, and cancellation, with inline lossless repair (Pass C §2, §3.3, §3.5).
 pub struct FeedSubscription {
     feed: Arc<PoolFeed>,
     interval: FeedInterval,
@@ -401,7 +684,11 @@ impl FeedSubscription {
     pub fn position(&self) -> Option<&FeedPosition> { self.position.as_ref() }
 
     /// Runs the subscription until bounded unavailability, malformed frame, or cancellation,
-    /// delivering each non-empty or reset [`FeedPage`] to `deliver`.
+    /// delivering each non-empty or [`Continuity::Reset`] [`FeedPage`] to `deliver`.
+    ///
+    /// Inline lossless repair runs inside [`PoolFeed::read_page`]. When a continuous page carries
+    /// changes (backlog still draining), the next page is polled immediately; once caught up (an
+    /// empty continuous page) or after a `Reset`, the loop awaits cancellation or `advance_signal`.
     pub async fn run<F, Fut>(
         mut self,
         cancellation: CancellationToken,
@@ -413,18 +700,23 @@ impl FeedSubscription {
     {
         let mut consecutive_failures: u32 = 0;
         loop {
+            if cancellation.is_cancelled() {
+                return FeedEnd::Cancelled;
+            }
             match self.feed.read_page(&self.interval, self.position.as_ref(), self.config.page_limit).await {
                 Ok(page) => {
                     consecutive_failures = 0;
-                    let empty_continuous =
-                        page.changes.is_empty() && page.continuity == Continuity::Continuous;
+                    let is_reset = matches!(page.continuity, Continuity::Reset { .. });
+                    let empty_continuous = page.changes.is_empty() && !is_reset;
                     self.position = Some(page.position.clone());
                     if !empty_continuous && !deliver(page).await {
                         return FeedEnd::Cancelled;
                     }
-                    tokio::select! {
-                        _ = cancellation.cancelled() => return FeedEnd::Cancelled,
-                        _ = self.feed.advance_signal().notified() => {}
+                    if empty_continuous || is_reset {
+                        tokio::select! {
+                            _ = cancellation.cancelled() => return FeedEnd::Cancelled,
+                            _ = self.feed.advance_signal().notified() => {}
+                        }
                     }
                 }
                 Err(FeedPollError::MalformedFrame { detail }) => {
@@ -453,70 +745,217 @@ impl FeedSubscription {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, VecDeque};
+
+    use logkeeper_contract::{CellId, ColdImage, Cut, DbId, EMPTY_CHAIN, Lsn, PoolId, RootBasis};
     use parking_lot::Mutex;
-    use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, Lsn, RootBasis};
     use rtdb_log::deadline::RowDeadlineRoots;
 
     use super::*;
 
-    struct StubSource {
-        batches: Mutex<std::collections::VecDeque<std::result::Result<KeeperAdvanceBatch, Refusal>>>,
+    fn interval(start: &[u8], end: Option<&[u8]>) -> FeedInterval {
+        FeedInterval { start: start.to_vec(), end: end.map(|e| e.to_vec()) }
+    }
+
+    fn range_id(start: &[u8], end: Option<&[u8]>, birth_view: u64) -> RangeId {
+        RangeId { interval: interval(start, end), birth_view }
+    }
+
+    fn cursor(range_id: &RangeId, seq: u64) -> RangeCursor {
+        RangeCursor { range_id: range_id.clone(), at: seq.to_be_bytes().to_vec() }
+    }
+
+    fn cursor_seq(at: &[u8]) -> u64 {
+        u64::from_be_bytes(at.try_into().expect("8-byte test cursor"))
+    }
+
+    fn range_ref(range_id: &RangeId, start_seq: u64) -> RangeRef {
+        RangeRef { range_id: range_id.clone(), start_cursor: cursor(range_id, start_seq) }
+    }
+
+    fn advance(feed_key: &[u8], head_version: u64, source_id: u64, source_seq: u64) -> KeeperAdvance {
+        KeeperAdvance {
+            db: DbRef {
+                cell: CellId::new("cell").unwrap(),
+                pool: PoolId::new("pool").unwrap(),
+                db: DbId(head_version as u128),
+            },
+            feed_key: Bytes::copy_from_slice(feed_key),
+            head_version,
+            head: Head::Cold(ColdImage {
+                cut: Cut { through: Lsn(head_version), chain: EMPTY_CHAIN, last_masking: Lsn(0) },
+                root: None,
+                basis: RootBasis::Empty,
+            }),
+            annex_bytes: Bytes::new(),
+            previous_fired_root: None,
+            source_id,
+            source_seq,
+        }
+    }
+
+    /// Simulated LKVIEW-v1 range state for deterministic C5 tests.
+    /// Each range stores entries starting at `first_seq` (Logkeeper numbers successor sub-streams
+    /// from 1), a `live_floor` below which `read` returns `CursorExpired`, a `replay_floor` below
+    /// which `replay` returns `ReplayRefused`, and an optional terminal `successors` list.
+    struct MockRange {
+        first_seq: u64,
+        live_floor: u64,
+        replay_floor: u64,
+        entries: Vec<KeeperAdvance>,
+        successors: Option<Vec<RangeRef>>,
+        /// Optional scripted limit on how many entries are currently visible (to stagger drains).
+        visible_len: Option<usize>,
+    }
+
+    impl MockRange {
+        fn new(first_seq: u64, entries: Vec<KeeperAdvance>) -> Self {
+            Self {
+                first_seq,
+                live_floor: first_seq,
+                replay_floor: first_seq,
+                entries,
+                successors: None,
+                visible_len: None,
+            }
+        }
+
+        fn serve_from(&self, range_id: &RangeId, at: u64, limit: usize) -> RangePage {
+            let visible = self.visible_len.unwrap_or(self.entries.len()).min(self.entries.len());
+            let offset = at.saturating_sub(self.first_seq) as usize;
+            let end = (offset + limit).min(visible);
+            let slice = if offset < end { self.entries[offset..end].to_vec() } else { Vec::new() };
+            let next_seq = self.first_seq + end as u64;
+            let reached_full_end = end == self.entries.len();
+            if reached_full_end {
+                if let Some(successors) = &self.successors {
+                    let start_cursors = successors.iter().map(|r| r.start_cursor.clone()).collect();
+                    return RangePage {
+                        entries: slice,
+                        end: RangePageEnd::Successors {
+                            ranges: successors.clone(),
+                            start_cursors,
+                        },
+                    };
+                }
+            }
+            RangePage {
+                entries: slice,
+                end: RangePageEnd::More { next_cursor: cursor(range_id, next_seq) },
+            }
+        }
+    }
+
+    struct MockSource {
+        initial: Mutex<Vec<RangeRef>>,
+        ranges: Mutex<BTreeMap<RangeId, MockRange>>,
+        read_log: Mutex<Vec<(RangeId, u64)>>,
+        replay_log: Mutex<Vec<(RangeId, u64, Option<u64>)>>,
+        scripted_errors: Mutex<VecDeque<ReadRangeError>>,
+    }
+
+    impl MockSource {
+        fn new(initial: Vec<RangeRef>, ranges: BTreeMap<RangeId, MockRange>) -> Self {
+            Self {
+                initial: Mutex::new(initial),
+                ranges: Mutex::new(ranges),
+                read_log: Mutex::new(Vec::new()),
+                replay_log: Mutex::new(Vec::new()),
+                scripted_errors: Mutex::new(VecDeque::new()),
+            }
+        }
     }
 
     #[async_trait]
-    impl KeeperAdvanceSource for StubSource {
-        async fn read_advances(
-            &self,
-            _interval: &FeedInterval,
-            _position: Option<&FeedPosition>,
-            _limit: usize,
-        ) -> std::result::Result<KeeperAdvanceBatch, Refusal> {
-            self.batches
+    impl KeeperAdvanceSource for MockSource {
+        async fn lookup(&self, interval: &FeedInterval) -> std::result::Result<Vec<RangeRef>, Refusal> {
+            Ok(self
+                .initial
                 .lock()
-                .pop_front()
-                .unwrap_or(Err(Refusal::Unreachable))
+                .iter()
+                .filter(|r| r.range_id.interval.intersects(interval))
+                .cloned()
+                .collect())
+        }
+
+        async fn read(
+            &self,
+            cur: &RangeCursor,
+            limit: usize,
+        ) -> std::result::Result<RangePage, ReadRangeError> {
+            if let Some(err) = self.scripted_errors.lock().pop_front() {
+                return Err(err);
+            }
+            let seq = cursor_seq(&cur.at);
+            self.read_log.lock().push((cur.range_id.clone(), seq));
+            let ranges = self.ranges.lock();
+            let range = ranges
+                .get(&cur.range_id)
+                .ok_or(ReadRangeError::Unavailable(Refusal::NotFound))?;
+            if seq < range.live_floor {
+                return Err(ReadRangeError::CursorExpired {
+                    keeper_floor: range.live_floor.to_be_bytes().to_vec(),
+                });
+            }
+            Ok(range.serve_from(&cur.range_id, seq, limit))
+        }
+
+        async fn replay(
+            &self,
+            cur: &RangeCursor,
+            span: &ReplaySpan,
+        ) -> std::result::Result<ReplayOutcome, ReadRangeError> {
+            let seq = cursor_seq(&cur.at);
+            let to = span.to.as_deref().map(cursor_seq);
+            self.replay_log.lock().push((cur.range_id.clone(), seq, to));
+            let ranges = self.ranges.lock();
+            let range = ranges
+                .get(&cur.range_id)
+                .ok_or(ReadRangeError::Unavailable(Refusal::NotFound))?;
+            if seq < range.replay_floor {
+                return Ok(ReplayOutcome::ReplayRefused {
+                    gap: ReplayGap {
+                        range: cur.range_id.clone(),
+                        from: cur.at.clone(),
+                        to: range.replay_floor.to_be_bytes().to_vec(),
+                    },
+                });
+            }
+            Ok(ReplayOutcome::Page(range.serve_from(&cur.range_id, seq, span.limit)))
         }
     }
 
     #[test]
-    fn feed_position_wraps_lkview_ranges_successors_and_repairs_keeper_floor() {
-        let child_a = RangeCursor {
-            interval_start: vec![0],
-            interval_end: Some(vec![128]),
-            owner_id: 2,
-            epoch: 2,
-            sequence: 0,
-            closed: false,
-            successors: Vec::new(),
-        };
-        let child_b = RangeCursor {
-            interval_start: vec![128],
-            interval_end: None,
-            owner_id: 3,
-            epoch: 2,
-            sequence: 0,
-            closed: false,
-            successors: Vec::new(),
-        };
-        let parent = RangeCursor {
-            interval_start: vec![0],
-            interval_end: None,
-            owner_id: 1,
-            epoch: 1,
-            sequence: 10,
-            closed: true,
-            successors: vec![child_a.clone(), child_b.clone()],
-        };
-        let pos = FeedPosition::new(7, vec![parent]);
+    fn feed_position_encode_decode_roundtrip_and_malformed_tag() {
+        let p = range_id(b"", None, 1);
+        let pos = FeedPosition::new(vec![cursor(&p, 7)]);
         let encoded = pos.encode().unwrap();
         assert_eq!(FeedPosition::decode(&encoded).unwrap(), pos);
         assert!(FeedPosition::decode(b"bad-tag").is_err());
 
-        let repaired = pos.repair_floor(1, 1, 15);
-        assert_eq!(repaired.ranges[0].sequence, 15);
+        // `apply_more` advances a range cursor without closing it, and refuses a mismatched range id.
+        let advanced = apply_more(&pos, &p, cursor(&p, 9)).unwrap();
+        assert_eq!(advanced.cursors, vec![cursor(&p, 9)]);
+        let other = range_id(b"\x80", None, 2);
+        assert!(apply_more(&pos, &p, cursor(&other, 1)).is_err());
 
-        let expanded = pos.advance_closed_ranges();
-        assert_eq!(expanded.ranges, vec![child_a, child_b]);
+        // A client whose interval touches only one side of a merge activates the merged successor
+        // immediately once that single intersecting predecessor drains.
+        let narrow = interval(b"\x00", Some(b"\x40"));
+        let p1 = range_id(b"\x00", Some(b"\x80"), 1);
+        let merged = range_id(b"\x00", None, 2);
+        let m_ref = range_ref(&merged, 1);
+        let (next, activated) = expand_drained(
+            &FeedPosition::new(vec![cursor(&p1, 5)]),
+            &narrow,
+            &p1,
+            &[m_ref.clone()],
+            &[m_ref.start_cursor.clone()],
+        )
+        .unwrap();
+        assert_eq!(activated, vec![merged]);
+        assert_eq!(next.cursors, vec![m_ref.start_cursor]);
+        assert!(next.pending_merges.is_empty());
     }
 
     #[test]
@@ -546,21 +985,336 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn subscription_ends_in_typed_unavailable_or_malformed_frame() {
-        let interval = FeedInterval { start: Bytes::new(), end: None };
+    async fn split_drained_mid_page_hands_off_to_successors_at_exact_start_cursors() {
+        let client_interval = interval(b"\x00", Some(b"\xc0"));
+        let parent = range_id(b"\x00", None, 1);
+        let left = range_id(b"\x00", Some(b"\x80"), 2);
+        let mid = range_id(b"\x80", Some(b"\xc0"), 2);
+        let outside = range_id(b"\xc0", None, 2);
 
-        // Bounded backoff ends in typed Unavailable carrying resumable position.
-        let pos = FeedPosition::new(1, Vec::new());
-        let src = Arc::new(StubSource {
-            batches: Mutex::new(std::collections::VecDeque::from([
-                Err(Refusal::Unreachable),
-                Err(Refusal::Unreachable),
-            ])),
-        });
+        let mut p_range = MockRange::new(
+            1,
+            vec![
+                advance(b"\x10", 1, 1, 1),
+                advance(b"\x90", 2, 1, 2),
+            ],
+        );
+        // Logkeeper numbers successor sub-streams from 1 (and here uses exact start cursors 1, 1, 1).
+        p_range.successors = Some(vec![
+            range_ref(&left, 1),
+            range_ref(&mid, 1),
+            range_ref(&outside, 1),
+        ]);
+        let l_range = MockRange::new(1, vec![advance(b"\x20", 3, 1, 3), advance(b"\x30", 4, 1, 4)]);
+        let m_range = MockRange::new(1, vec![advance(b"\x95", 5, 1, 5)]);
+        let o_range = MockRange::new(1, vec![advance(b"\xd0", 99, 1, 99)]);
+
+        let mut map = BTreeMap::new();
+        map.insert(parent.clone(), p_range);
+        map.insert(left.clone(), l_range);
+        map.insert(mid.clone(), m_range);
+        map.insert(outside.clone(), o_range);
+
+        let src = Arc::new(MockSource::new(vec![range_ref(&parent, 1)], map));
+        let feed = PoolFeed::new(src.clone(), Arc::new(Notify::new()));
+
+        // Page limit 6 drains parent mid-page (2 entries) and continues into left (2) and mid (1),
+        // skipping `outside` because it does not intersect `client_interval`.
+        let page = feed.read_page(&client_interval, None, 6).await.unwrap();
+        assert_eq!(page.continuity, Continuity::Continuous);
+        let seqs: Vec<u64> = page.changes.iter().map(|c| c.source_seq).collect();
+        assert_eq!(seqs, vec![1, 2, 3, 4, 5]);
+        assert_eq!(page.position.cursors, vec![cursor(&left, 3), cursor(&mid, 2)]);
+        assert!(page.position.pending_merges.is_empty());
+        // Verify exact start cursors (1, never synthesised 0) were used on successors, and `outside` was never read.
+        let reads = src.read_log.lock().clone();
+        assert!(reads.contains(&(left.clone(), 1)));
+        assert!(reads.contains(&(mid.clone(), 1)));
+        assert!(!reads.iter().any(|(r, _)| r == &outside));
+    }
+
+    #[tokio::test]
+    async fn merge_starts_successor_only_after_every_intersecting_predecessor_is_drained() {
+        let client_interval = interval(b"\x00", None);
+        let p1 = range_id(b"\x00", Some(b"\x80"), 1);
+        let p2 = range_id(b"\x80", None, 1);
+        let merged = range_id(b"\x00", None, 2);
+
+        let mut r1 = MockRange::new(1, vec![advance(b"\x10", 1, 1, 1)]);
+        r1.successors = Some(vec![range_ref(&merged, 1)]);
+
+        // P2 initially exposes only 1 of its 2 entries so it stays open while P1 drains.
+        let mut r2 = MockRange::new(
+            1,
+            vec![advance(b"\x90", 2, 2, 1), advance(b"\xa0", 3, 2, 2)],
+        );
+        r2.visible_len = Some(1);
+        r2.successors = Some(vec![range_ref(&merged, 1)]);
+
+        let rm = MockRange::new(
+            1,
+            vec![advance(b"\x20", 4, 1, 2), advance(b"\xb0", 5, 2, 3)],
+        );
+
+        let mut map = BTreeMap::new();
+        map.insert(p1.clone(), r1);
+        map.insert(p2.clone(), r2);
+        map.insert(merged.clone(), rm);
+
+        let src = Arc::new(MockSource::new(vec![range_ref(&p1, 1), range_ref(&p2, 1)], map));
+        let feed = PoolFeed::new(src.clone(), Arc::new(Notify::new()));
+
+        // First read: P1 drains completely, P2 delivers 1 entry and stays open (`More`).
+        // `merged` MUST stay in `pending_merges` and MUST NOT be read yet.
+        let page1 = feed.read_page(&client_interval, None, 10).await.unwrap();
+        assert_eq!(page1.continuity, Continuity::Continuous);
+        assert_eq!(page1.changes.len(), 2);
+        assert_eq!(page1.position.cursors, vec![cursor(&p2, 2)]);
+        assert_eq!(page1.position.pending_merges, vec![cursor(&merged, 1)]);
+        assert!(!src.read_log.lock().iter().any(|(r, _)| r == &merged));
+
+        // Now release P2's final entry so P2 drains into `merged`.
+        src.ranges.lock().get_mut(&p2).unwrap().visible_len = None;
+        let page2 = feed.read_page(&client_interval, Some(&page1.position), 10).await.unwrap();
+        assert_eq!(page2.continuity, Continuity::Continuous);
+        let versions: Vec<u64> = page2.changes.iter().map(|c| c.head_version).collect();
+        assert_eq!(versions, vec![3, 4, 5]);
+        assert_eq!(page2.position.cursors, vec![cursor(&merged, 3)]);
+        assert!(page2.position.pending_merges.is_empty());
+        assert!(src.read_log.lock().contains(&(merged.clone(), 1)));
+    }
+
+    #[tokio::test]
+    async fn expiry_across_closed_predecessor_replays_certified_tail_and_descends_into_successors() {
+        let client_interval = interval(b"\x00", None);
+        let pred = range_id(b"\x00", None, 1);
+        let s1 = range_id(b"\x00", Some(b"\x80"), 2);
+        let s2 = range_id(b"\x80", None, 2);
+
+        // Predecessor closed after seq 4; live_floor moved past cursor (to 6) while replay_floor is 1.
+        let mut r_pred = MockRange::new(
+            1,
+            vec![
+                advance(b"\x10", 1, 1, 1),
+                advance(b"\x20", 2, 1, 2),
+                advance(b"\x30", 3, 1, 3),
+                advance(b"\x40", 4, 1, 4),
+            ],
+        );
+        r_pred.live_floor = 6;
+        r_pred.replay_floor = 1;
+        r_pred.successors = Some(vec![range_ref(&s1, 1), range_ref(&s2, 1)]);
+
+        // Successor S1 is also expired at seq 1..2; S2 is live at seq 1.
+        let mut r_s1 = MockRange::new(
+            1,
+            vec![advance(b"\x15", 5, 1, 5), advance(b"\x25", 6, 1, 6)],
+        );
+        r_s1.live_floor = 3;
+        r_s1.replay_floor = 1;
+        let r_s2 = MockRange::new(1, vec![advance(b"\x90", 7, 1, 7)]);
+
+        let mut map = BTreeMap::new();
+        map.insert(pred.clone(), r_pred);
+        map.insert(s1.clone(), r_s1);
+        map.insert(s2.clone(), r_s2);
+
+        let src = Arc::new(MockSource::new(vec![range_ref(&pred, 1)], map));
+        let feed = Arc::new(PoolFeed::new(src.clone(), Arc::new(Notify::new())));
+        let initial = FeedPosition::new(vec![cursor(&pred, 2)]);
+        let sub = FeedSubscription::new(
+            feed,
+            client_interval,
+            Some(initial),
+            SubscriptionConfig { page_limit: 2, ..SubscriptionConfig::default() },
+        );
+
+        let cancel = CancellationToken::new();
+        let delivered = Arc::new(Mutex::new(Vec::<FeedPage>::new()));
+        let delivered_cb = Arc::clone(&delivered);
+        let cancel_cb = cancel.clone();
+        let end = sub
+            .run(cancel, move |page| {
+                let mut guard = delivered_cb.lock();
+                guard.push(page);
+                let total: usize = guard.iter().map(|p| p.changes.len()).sum();
+                if total >= 6 {
+                    cancel_cb.cancel();
+                }
+                async { true }
+            })
+            .await;
+        assert_eq!(end, FeedEnd::Cancelled);
+
+        let pages = delivered.lock();
+        assert!(pages.iter().all(|p| p.continuity == Continuity::Continuous));
+        let seqs: Vec<u64> = pages.iter().flat_map(|p| &p.changes).map(|c| c.source_seq).collect();
+        // Starting from cursor seq 2, ZERO entries skipped across closed predecessor or expired successor!
+        assert_eq!(seqs, vec![2, 3, 4, 5, 6, 7]);
+        let replays = src.replay_log.lock().clone();
+        assert_eq!(replays[0].0, pred);
+        assert_eq!(replays[0].1, 2, "replay must start from exact cursor 2, never skipping to live_floor 6");
+        assert!(replays.iter().any(|(r, from, _)| r == &s1 && *from == 1));
+    }
+
+    #[tokio::test]
+    async fn replay_refusal_produces_explicit_reset_gap_without_advancing_cursor() {
+        let client_interval = interval(b"\x00", None);
+        let pred = range_id(b"\x00", None, 1);
+
+        let mut r_pred = MockRange::new(1, vec![advance(b"\x10", 1, 1, 1)]);
+        r_pred.live_floor = 10;
+        r_pred.replay_floor = 8;
+
+        let mut map = BTreeMap::new();
+        map.insert(pred.clone(), r_pred);
+
+        let src = Arc::new(MockSource::new(vec![range_ref(&pred, 1)], map));
+        let feed = Arc::new(PoolFeed::new(src, Arc::new(Notify::new())));
+        let stuck_cursor = cursor(&pred, 3);
+        let sub = FeedSubscription::new(
+            feed,
+            client_interval,
+            Some(FeedPosition::new(vec![stuck_cursor.clone()])),
+            SubscriptionConfig::default(),
+        );
+
+        let seen = Arc::new(Mutex::new(Vec::<FeedPage>::new()));
+        let seen_cb = Arc::clone(&seen);
+        let end = sub
+            .run(CancellationToken::new(), move |page| {
+                seen_cb.lock().push(page);
+                // Subscriber handles explicit Reset by stopping to re-derive from heads.
+                async { false }
+            })
+            .await;
+        assert_eq!(end, FeedEnd::Cancelled);
+
+        let pages = seen.lock();
+        assert_eq!(pages.len(), 1);
+        assert!(pages[0].changes.is_empty());
+        assert_eq!(
+            pages[0].continuity,
+            Continuity::Reset {
+                reason: ResetReason::Gap {
+                    range: pred.clone(),
+                    from: 3u64.to_be_bytes().to_vec(),
+                    to: 8u64.to_be_bytes().to_vec(),
+                }
+            }
+        );
+        // Cursor was NOT silently advanced past the gap.
+        assert_eq!(pages[0].position.cursors, vec![stuck_cursor]);
+    }
+
+    #[tokio::test]
+    async fn consumed_sequences_are_contiguous_per_source_across_splits_merges_and_repairs() {
+        let client_interval = interval(b"\x00", None);
+        let root = range_id(b"\x00", None, 1);
+        let s1 = range_id(b"\x00", Some(b"\x80"), 2);
+        let s2 = range_id(b"\x80", None, 2);
+        let merged = range_id(b"\x00", None, 3);
+
+        // Two sources (1 and 2) interleave across root -> split (s1, s2) -> merge (merged).
+        // Source 1: seq 1..=6; Source 2: seq 1..=5.
+        let mut r_root = MockRange::new(
+            1,
+            vec![
+                advance(b"\x10", 1, 1, 1),
+                advance(b"\x90", 2, 2, 1),
+                advance(b"\x20", 3, 1, 2),
+            ],
+        );
+        r_root.successors = Some(vec![range_ref(&s1, 1), range_ref(&s2, 1)]);
+
+        // S1 expires behind live_floor=3 so inline repair replays seq 1..=3 without skipping.
+        let mut r_s1 = MockRange::new(
+            1,
+            vec![
+                advance(b"\x30", 4, 1, 3),
+                advance(b"\x40", 5, 1, 4),
+                advance(b"\x50", 6, 2, 2),
+            ],
+        );
+        r_s1.live_floor = 3;
+        r_s1.replay_floor = 1;
+        r_s1.successors = Some(vec![range_ref(&merged, 1)]);
+
+        // S2 drains after S1.
+        let mut r_s2 = MockRange::new(
+            1,
+            vec![
+                advance(b"\xa0", 7, 2, 3),
+                advance(b"\xb0", 8, 1, 5),
+                advance(b"\xc0", 9, 2, 4),
+            ],
+        );
+        r_s2.successors = Some(vec![range_ref(&merged, 1)]);
+
+        let r_merged = MockRange::new(
+            1,
+            vec![
+                advance(b"\x60", 10, 1, 6),
+                advance(b"\xd0", 11, 2, 5),
+            ],
+        );
+
+        let mut map = BTreeMap::new();
+        map.insert(root.clone(), r_root);
+        map.insert(s1.clone(), r_s1);
+        map.insert(s2.clone(), r_s2);
+        map.insert(merged.clone(), r_merged);
+
+        let src = Arc::new(MockSource::new(vec![range_ref(&root, 1)], map));
         let feed = Arc::new(PoolFeed::new(src, Arc::new(Notify::new())));
         let sub = FeedSubscription::new(
             feed,
-            interval.clone(),
+            client_interval,
+            None,
+            SubscriptionConfig { page_limit: 2, ..SubscriptionConfig::default() },
+        );
+
+        let cancel = CancellationToken::new();
+        let per_source = Arc::new(Mutex::new(BTreeMap::<u64, Vec<u64>>::new()));
+        let per_source_cb = Arc::clone(&per_source);
+        let cancel_cb = cancel.clone();
+        let end = sub
+            .run(cancel, move |page| {
+                assert_eq!(page.continuity, Continuity::Continuous);
+                let mut guard = per_source_cb.lock();
+                for change in page.changes {
+                    guard.entry(change.source_id).or_default().push(change.source_seq);
+                }
+                let total: usize = guard.values().map(Vec::len).sum();
+                if total >= 11 {
+                    cancel_cb.cancel();
+                }
+                async { true }
+            })
+            .await;
+        assert_eq!(end, FeedEnd::Cancelled);
+
+        let guard = per_source.lock();
+        assert_eq!(guard.get(&1).cloned(), Some(vec![1, 2, 3, 4, 5, 6]));
+        assert_eq!(guard.get(&2).cloned(), Some(vec![1, 2, 3, 4, 5]));
+    }
+
+    #[tokio::test]
+    async fn subscription_ends_in_typed_unavailable_or_malformed_frame() {
+        let client_interval = interval(b"", None);
+        let p = range_id(b"", None, 1);
+        let pos = FeedPosition::new(vec![cursor(&p, 1)]);
+
+        // Bounded backoff ends in typed Unavailable carrying resumable position.
+        let mut map = BTreeMap::new();
+        map.insert(p.clone(), MockRange::new(1, Vec::new()));
+        let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
+        src.scripted_errors.lock().push_back(ReadRangeError::Unavailable(Refusal::Unreachable));
+        src.scripted_errors.lock().push_back(ReadRangeError::Unavailable(Refusal::Unreachable));
+        let feed = Arc::new(PoolFeed::new(src, Arc::new(Notify::new())));
+        let sub = FeedSubscription::new(
+            feed,
+            client_interval.clone(),
             Some(pos.clone()),
             SubscriptionConfig {
                 max_consecutive_failures: 2,
@@ -569,16 +1323,20 @@ mod tests {
                 page_limit: 10,
             },
         );
-        assert_eq!(sub.run(CancellationToken::new(), |_| async { true }).await, FeedEnd::Unavailable { position: Some(pos) });
+        assert_eq!(
+            sub.run(CancellationToken::new(), |_| async { true }).await,
+            FeedEnd::Unavailable { position: Some(pos.clone()) }
+        );
 
         // Malformed frame ends immediately in typed MalformedFrame.
-        let src = Arc::new(StubSource {
-            batches: Mutex::new(std::collections::VecDeque::from([Ok(KeeperAdvanceBatch::MalformedFrame {
-                detail: "corrupt".into(),
-            })])),
-        });
+        let mut map = BTreeMap::new();
+        map.insert(p.clone(), MockRange::new(1, Vec::new()));
+        let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
+        src.scripted_errors
+            .lock()
+            .push_back(ReadRangeError::MalformedFrame { detail: "corrupt".into() });
         let feed = Arc::new(PoolFeed::new(src, Arc::new(Notify::new())));
-        let sub = FeedSubscription::new(feed, interval, None, SubscriptionConfig::default());
+        let sub = FeedSubscription::new(feed, client_interval, Some(pos), SubscriptionConfig::default());
         assert_eq!(
             sub.run(CancellationToken::new(), |_| async { true }).await,
             FeedEnd::MalformedFrame { detail: "corrupt".into() }
