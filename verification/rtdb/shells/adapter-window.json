@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter_request.rs"
+      ],
+      "require": {
+        "a history window refuses an assigned time below not_before as Early and at or past before as Late": "pub\\s+fn\\s+judge\\(self,\\s*assigned:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\),\\s*WindowSide>\\s*\\{\\s*match\\s+self\\s*\\{\\s*Self::NotBefore\\(not_before\\)\\s*=>\\s*\\{\\s*if\\s+assigned\\s*<\\s*not_before\\s*\\{\\s*Err\\(WindowSide::Early\\)\\s*\\}\\s*else\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*\\}\\s*Self::Before\\(before\\)\\s*=>\\s*\\{\\s*if\\s+assigned\\s*>=\\s*before\\s*\\{\\s*Err\\(WindowSide::Late\\)\\s*\\}\\s*else\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*\\}\\s*Self::Between\\s*\\{\\s*not_before,\\s*before\\s*\\}\\s*=>\\s*\\{\\s*if\\s+assigned\\s*<\\s*not_before\\s*\\{\\s*Err\\(WindowSide::Early\\)\\s*\\}\\s*else\\s+if\\s+assigned\\s*>=\\s*before\\s*\\{\\s*Err\\(WindowSide::Late\\)\\s*\\}\\s*else\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter.rs"
+      ],
+      "require": {
+        "a submission's window is judged on its assigned time, and a time outside it is an appended refusal": "let\\s+time\\s*=\\s*assign_time\\(previous\\)\\?;\\s*let\\s+fingerprint\\s*=\\s*fingerprint\\(submit\\)\\?;\\s*if\\s+let\\s+Some\\(window\\)\\s*=\\s*submit\\.within\\s*&&\\s*let\\s+Err\\(side\\)\\s*=\\s*window\\.judge\\(time\\)\\s*\\{\\s*return\\s+Ok\\(Resolution::Append\\(PreparedBatch\\s*\\{\\s*predecessor:\\s*head,\\s*position,\\s*time,\\s*observed,\\s*principal,\\s*retry_key:\\s*submit\\.retry_key\\.clone\\(\\),\\s*fingerprint,\\s*outcome:\\s*BatchOutcome::Refused\\(Refusal::OutsideWindow\\(side\\)\\),\\s*\\}\\)\\);\\s*\\}\\s*let\\s+\\(branch,\\s*writes,\\s*ops\\)\\s*=\\s*selected\\(view,\\s*head,\\s*submit\\)\\?;[\\s\\S]*?BatchIdentity\\s*\\{\\s*fingerprint:\\s*&fingerprint,\\s*time,\\s*position,\\s*\\},\\s*\\)\\?;\\s*Ok\\(Resolution::Append\\(PreparedBatch\\s*\\{\\s*predecessor:\\s*head,\\s*position,\\s*time,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "an appended submission is recorded at its judged time with its receipt, and a refused one writes nothing": "let\\s+cut\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(view\\.cut\\.basis\\.database_id\\(\\),\\s*position\\),\\s*system_time:\\s*batch\\.time\\(\\)\\s*\\};\\s*let\\s+\\(outcome,\\s*effects\\)\\s*=\\s*match\\s+batch\\.outcome\\(\\)\\s*\\{[\\s\\S]*?BatchOutcome::Refused\\(_\\)\\s*=>\\s*\\(Outcome::Refused\\s*\\{\\s*error:\\s*clock_refused\\(\\)\\s*\\},\\s*Vec::new\\(\\)\\),\\s*\\};\\s*let\\s+receipt\\s*=\\s*Receipt\\s*\\{\\s*key:\\s*request\\.key\\.clone\\(\\),\\s*basis:\\s*cut\\.basis,\\s*system_time:\\s*cut\\.system_time,\\s*outcome,[\\s\\S]*?Ok\\(Decision::Append\\s*\\{\\s*position,\\s*tx:\\s*ResolvedTransact\\s*\\{\\s*fingerprint:\\s*\\*batch\\.fingerprint\\(\\),\\s*receipt,\\s*effects,"
+      }
+    }
+  ]
+}

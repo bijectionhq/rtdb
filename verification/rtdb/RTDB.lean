@@ -28,6 +28,7 @@ import RTDB.Writer.Handoff
 import RTDB.Writer.Outcome
 import RTDB.Writer.Kafka
 import RTDB.Writer.Window
+import RTDB.Writer.AdapterWindow
 import RTDB.Multi.Activation
 import RTDB.Multi.ShardRestore
 import RTDB.Multi.GlobalStamp

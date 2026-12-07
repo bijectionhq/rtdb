@@ -3334,6 +3334,25 @@ class ShellTests(unittest.TestCase):
             ("",),
         )
 
+    def test_an_adapter_submission_commits_only_inside_its_window_on_its_assigned_time(self):
+        judged = "a history window refuses an assigned time below not_before as Early and at or past before as Late"
+        appended = "a submission's window is judged on its assigned time, and a time outside it is an appended refusal"
+        recorded = "an appended submission is recorded at its judged time with its receipt, and a refused one writes nothing"
+        for law, original, replacement in (
+            (judged, "if assigned < not_before { Err(WindowSide::Early) } else { Ok(()) }",
+             "if false { Err(WindowSide::Early) } else { Ok(()) }"),
+            (judged, "if assigned >= before { Err(WindowSide::Late) } else { Ok(()) }",
+             "if assigned > before { Err(WindowSide::Late) } else { Ok(()) }"),
+            (judged, "} else if assigned >= before {", "} else if false {"),
+            (appended, "&& let Err(side) = window.judge(time)", "&& let Err(side) = window.judge(observed)"),
+            (appended, "            return Ok(Resolution::Append(PreparedBatch {",
+             "            return Err(Refusal::OutsideWindow(side));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
+            (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
+            (recorded, "BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Vec::new()),",
+             "BatchOutcome::Refused(_) => return Err(clock_refused()),"),
+        ):
+            self.check_rejected_replacements("adapter-window", law, original, (replacement,))
+
     def test_empty_glob_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "matched no files"):
