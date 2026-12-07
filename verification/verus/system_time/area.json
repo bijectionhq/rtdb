@@ -22,7 +22,9 @@
     "proof::laws::the_funded_clock_verdict_does_not_depend_on_extra_predecessors": "verification/verus/system_time/laws.rs",
     "proof::laws::distinct_publications_admit_the_same_funded_grid_reading": "verification/verus/system_time/laws.rs",
     "proof::laws::the_offered_reading_requires_the_original_clock_lineage": "verification/verus/system_time/laws.rs",
-    "proof::laws::funded_seat_and_receipt_name_one_advertised_reading": "verification/verus/system_time/laws.rs"
+    "proof::laws::funded_seat_and_receipt_name_one_advertised_reading": "verification/verus/system_time/laws.rs",
+    "proof::laws::a_witnessed_time_is_the_least_time_at_the_witness_and_after_the_predecessor": "verification/verus/system_time/laws.rs",
+    "proof::laws::a_witness_behind_the_speculative_predecessor_steps_one_past_it": "verification/verus/system_time/laws.rs"
   },
   "controls": {
     "substitute_the_ordered_funded_booking": {

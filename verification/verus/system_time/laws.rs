@@ -1,4 +1,4 @@
-use crate::production::{TimeRefusal, TimeReq, assign};
+use crate::production::{TimeRefusal, TimeReq, assign, after, step_past};
 use crate::production::{accepts_clock_lineage, clock_slot_admits, next_grid_reading, owned_deadline_is_live, original_funded_seat, advances, automatic_time};
 use vstd::prelude::*;
 
@@ -172,6 +172,39 @@ pub fn distinct_publications_admit_the_same_funded_grid_reading(
     let left = clock_slot_admits(1, left_predecessor, 1_000_000, left_append, 1_000_001);
     let right = clock_slot_admits(1, right_predecessor, 1_000_000, right_append, 1_899_999);
     assert(left && right);
+}
+
+
+// LAW TIME-WITNESSED (Pass E-assign, §3.2, X1). `rtdb_tx::time::assign` gives a deadline-free row or catalog write
+// this assignment with the keepers' witnessed upper bound as its observation and the pipeline's speculative
+// predecessor: the least addressable time at least the witnessed upper bound and strictly after the predecessor, and a
+// refusal only when no addressable time is both.
+pub fn a_witnessed_time_is_the_least_time_at_the_witness_and_after_the_predecessor(previous: Option<i64>, upper: i64) {
+    let assigned = assign(None, previous, TimeReq::Observed(upper));
+    match assigned {
+        Ok(time) => {
+            assert(upper <= time);
+            assert(after(previous, time));
+            assert(time < i64::MAX);
+            assert(time as int == step_past(previous, upper as int));
+        }
+        Err(refusal) => {
+            assert(refusal == TimeRefusal::Exhausted);
+            assert(step_past(previous, upper as int) >= i64::MAX as int);
+        }
+    }
+}
+
+// A witness at or behind the speculative predecessor steps one past it instead of waiting; one ahead is used as is.
+pub fn a_witness_behind_the_speculative_predecessor_steps_one_past_it() {
+    let behind = assign(None, Some(500), TimeReq::Observed(100));
+    let tied = assign(None, Some(500), TimeReq::Observed(500));
+    let ahead = assign(None, Some(100), TimeReq::Observed(500));
+    let first = assign(None, None, TimeReq::Observed(500));
+    assert(behind == Ok(501));
+    assert(tied == Ok(501));
+    assert(ahead == Ok(500));
+    assert(first == Ok(500));
 }
 
 

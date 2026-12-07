@@ -45,15 +45,11 @@ pub fn assign(predecessor: Option<SystemTime>, witnessed: &Witnessed) -> Result<
     Ok(SystemTime(Timestamp(assigned)))
 }
 
+/// The verified automatic assignment (`verification/verus/system_time`, `system_time::assign`) with the witnessed
+/// upper bound as its observation: the least addressable time at least `witnessed_upper` and after `predecessor`.
 fn assign_micros(predecessor: Option<i64>, witnessed_upper: i64) -> Result<i64> {
-    let assigned = match predecessor {
-        Some(prev) if witnessed_upper <= prev => prev.checked_add(1).ok_or_else(exhausted)?,
-        _ => witnessed_upper,
-    };
-    if assigned == i64::MAX {
-        return Err(exhausted());
-    }
-    Ok(assigned)
+    crate::system_time::assign(None, predecessor, crate::system_time::TimeReq::Observed(witnessed_upper))
+        .map_err(|_| exhausted())
 }
 
 fn exhausted() -> Anomaly {

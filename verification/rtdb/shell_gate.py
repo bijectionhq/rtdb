@@ -453,6 +453,32 @@ class ShellTests(unittest.TestCase):
             "self.witnesses.range(original..).next()", ("self.witnesses.range(original..).next_back()",),
         )
 
+    def test_a_witnessed_write_is_assigned_after_its_speculative_predecessor_at_its_next_position(self):
+        shell = "witnessed-assignment"
+        group = '                    grant.frame().with_commit_ts(commit_ts),\n                    now,\n                    rtdb_tx::decide::WriteContext::new(features, claims, None),'
+        for law, original, replacement in (
+            ("a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor",
+             "assign(None, predecessor,", "assign(None, None,"),
+            ("the predecessor is the newest staged decision while any is staged",
+             "else { self.meta.head() }", "else { self.durable.head().cut() }"),
+            ("a witnessed time steps past the pipeline's predecessor",
+             "let predecessor = self.predecessor();", "let predecessor = self.durable.head().cut();"),
+            ("a witnessed grant proposes the writer's next log position in the active stream with the witnessed time",
+             "let version = stream.version(self.next)?;", "let version = stream.version(self.acknowledged)?;"),
+            ("a witnessed grant proposes the writer's next log position in the active stream with the witnessed time",
+             "time: self.pipeline.assign_witnessed_time(witnessed)", "time: Ok(witnessed.upper())"),
+            ("a decision takes its grant only at the granted position, aligned with the next log position",
+             "if *position != grant.version.0 {", "if false {"),
+            ("a deadline-free row or catalog write is witnessed by the keepers",
+             "if !(request.is_row_or_catalog_write() || physical_erase)", "if !physical_erase"),
+            ("a single witnessed write decides at its witnessed grant's frame",
+             "DecisionContext::for_write(grant.frame().with_commit_ts(commit_ts), now, write_ctx)",
+             "DecisionContext::for_write(Frame::at(grant.version).with_commit_ts(commit_ts), now, write_ctx)"),
+            ("a grouped witnessed write decides at its witnessed grant's frame",
+             group, group.replace("grant.frame()", "Frame::at(grant.version)")),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_named_or_pinned_child_keeps_its_tombstone(self):
         law = "a child tombstone stays while the parent names or pins the child"
         children = " || lineage::has_child(store, parent, child).await?"

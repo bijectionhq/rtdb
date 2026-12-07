@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/time.rs"
+      ],
+      "require": {
+        "a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor": "pub\\s*fn\\s*assign\\(predecessor:\\s*Option<SystemTime>,\\s*witnessed:\\s*\\&Witnessed\\)\\s*\\->\\s*Result<SystemTime>\\s*\\{\\s*let\\s*assigned\\s*=\\s*assign_micros\\(predecessor\\.map\\(\\|prev\\|\\s*prev\\.0\\.0\\),\\s*witnessed\\.upper\\(\\)\\.0\\)\\?;[\\s\\S]*?fn\\s*assign_micros\\(predecessor:\\s*Option<i64>,\\s*witnessed_upper:\\s*i64\\)\\s*\\->\\s*Result<i64>\\s*\\{\\s*crate::system_time::assign\\(None,\\s*predecessor,\\s*crate::system_time::TimeReq::Observed\\(witnessed_upper\\)\\)\\s*\\.map_err\\(\\|_\\|\\s*exhausted\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/pipeline.rs"
+      ],
+      "require": {
+        "the predecessor is the newest staged decision while any is staged": "pub\\s*fn\\s*predecessor\\(\\&self\\)\\s*\\->\\s*Cut\\s*\\{\\s*if\\s*self\\.staged\\.is_empty\\(\\)\\s*\\{\\s*self\\.durable\\.head\\(\\)\\.cut\\(\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.meta\\.head\\(\\)\\s*\\}\\s*\\}",
+        "a witnessed time steps past the pipeline's predecessor": "pub\\s*fn\\s*assign_witnessed_time\\(\\&self,\\s*witnessed:\\s*\\&rtdb_log::Witnessed\\)\\s*\\->\\s*GrantedTime\\s*\\{[\\s\\S]*?let\\s*predecessor\\s*=\\s*self\\.predecessor\\(\\);\\s*let\\s*previous\\s*=\\s*\\(predecessor\\.basis\\.position\\(\\)\\s*>\\s*0\\)\\s*\\.then\\(\\|\\|\\s*SystemTime::from_persisted\\(predecessor\\.system_time\\)\\)[\\s\\S]*?assign\\(previous,\\s*witnessed\\)\\.map\\(SystemTime::into_persisted\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi.rs"
+      ],
+      "require": {
+        "a witnessed grant proposes the writer's next log position in the active stream with the witnessed time": "fn\\s*grant_witnessed\\(\\&self,\\s*stream:\\s*FrameCoordinates,\\s*witnessed:\\s*\\&rtdb_log::Witnessed\\)\\s*\\->\\s*Result<Grant>\\s*\\{\\s*let\\s*version\\s*=\\s*stream\\.version\\(self\\.next\\)\\?;\\s*if\\s*version\\s*<=\\s*self\\.sequencer\\.last\\(\\)\\s*\\{[\\s\\S]*?Ok\\(Grant\\s*\\{\\s*version,\\s*terminal:\\s*None,\\s*time:\\s*self\\.pipeline\\.assign_witnessed_time\\(witnessed\\),\\s*fallback:\\s*None,",
+        "a decision takes its grant only at the granted position, aligned with the next log position": "if\\s*let\\s*Decision::Append\\s*\\{\\s*position,\\s*\\.\\.\\s*\\}\\s*=\\s*decision\\s*\\{\\s*if\\s*\\*position\\s*!=\\s*grant\\.version\\.0\\s*\\{\\s*return\\s*Err\\([\\s\\S]*?stream\\.check_aligned\\(self\\.next,\\s*grant\\.version\\)\\?;\\s*self\\.sequencer\\.took\\(grant\\.last\\(\\)\\);\\s*self\\.next\\s*=\\s*next\\(stream\\.own_lsn\\(grant\\.last\\(\\)\\)\\?\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a deadline-free row or catalog write is witnessed by the keepers": "if\\s*!\\(request\\.is_row_or_catalog_write\\(\\)\\s*\\|\\|\\s*physical_erase\\)\\s*\\|\\|\\s*request\\.window\\.before\\.is_some\\(\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*let\\s*writer\\s*=\\s*self\\.database\\.write_state\\.writer\\.as_ref\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*writer\\.keeper_time\\.bounded\\(\\)\\.await\\.map\\(Some\\)",
+        "a single witnessed write decides at its witnessed grant's frame": "Some\\(time\\)\\s*=>\\s*writer\\.grant_witnessed\\(stream,\\s*\\&time\\)\\?,\\s*None\\s*=>\\s*writer\\.grant\\(stream,\\s*GrantRequest::of\\(request,\\s*now,\\s*request\\.takes_terminal\\(None\\)\\)\\)\\?,\\s*\\};\\s*let\\s*\\(head,\\s*reads\\)\\s*=\\s*writer\\.pipeline\\.read_keys_for\\(\\&kernel,\\s*scope\\)\\?;\\s*let\\s*context\\s*=\\s*rtdb_tx::decide::DecisionContext::for_write\\(grant\\.frame\\(\\)\\.with_commit_ts\\(commit_ts\\),\\s*now,\\s*write_ctx\\);[\\s\\S]*?writer\\.took\\(stream,\\s*grant,\\s*\\&decision\\)\\?;",
+        "a grouped witnessed write decides at its witnessed grant's frame": "Some\\(time\\)\\s*=>\\s*writer\\.grant_witnessed\\(stream,\\s*\\&time\\)\\?,\\s*None\\s*=>\\s*writer\\.grant\\(stream,\\s*GrantRequest::of\\(request,\\s*now,\\s*request\\.takes_terminal\\(None\\)\\)\\)\\?,\\s*\\};\\s*let\\s*kernel\\s*=\\s*Request::Write\\(Box::new\\(request\\.clone\\(\\)\\)\\);\\s*let\\s*\\(head,\\s*reads\\)\\s*=\\s*writer\\.pipeline\\.read_keys_for\\(\\&kernel,\\s*None\\)\\?;\\s*let\\s*context\\s*=\\s*rtdb_tx::decide::DecisionContext::for_write\\(\\s*grant\\.frame\\(\\)\\.with_commit_ts\\(commit_ts\\),\\s*now,\\s*rtdb_tx::decide::WriteContext::new\\(features,\\s*claims,\\s*None\\),\\s*\\);[\\s\\S]*?writer\\.took\\(stream,\\s*grant,\\s*\\&decision\\)\\?;"
+      }
+    }
+  ]
+}
