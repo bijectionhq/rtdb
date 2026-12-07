@@ -15,7 +15,7 @@ pub struct AppliedProgress(AppliedWatch, Vec<ShardWake>);
 /// One shard writer's progress, and the head a waiter last saw.
 struct ShardWake {
     reader: rtdb_writer::shard::ShardReader,
-    seen: rtdb_value::position::Version,
+    seen: rtdb_value::coord::Version,
 }
 
 impl AppliedProgress {

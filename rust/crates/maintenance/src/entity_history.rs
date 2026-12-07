@@ -12,7 +12,7 @@ use rtdb_fold_persisted::artefact_contracts::StagedDerived;
 use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::spill::LocalSpillStorage;
-use rtdb_value::{error::Result, id::TableRef, position::Pos};
+use rtdb_value::{error::Result, id::TableRef, coord::Version};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_fold_persisted::io::read_page;
@@ -48,7 +48,7 @@ impl ArtefactBuilder<PartitionValue> for EntityHistoryBuilder {
         Ok(value.table_catalog().entries().map(|entry| definition(entry.table.clone())).collect())
     }
 
-    async fn build_derived(&self, job: &ArtefactJob, source: ArtefactSource<'_>, value: &Arc<PartitionValue>, base: Pos,
+    async fn build_derived(&self, job: &ArtefactJob, source: ArtefactSource<'_>, value: &Arc<PartitionValue>, base: Version,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let staged = self.stage(job, source, value, cancellation).await?;
         let sha256 = rtdb_unit_store::artefact_io::staged_file_sha256(&staged.output)?;

@@ -426,7 +426,7 @@ mod tests {
     fn a_retired_search_run_is_collected_after_the_horizon_whatever_a_reader_holds() {
         use rtdb_format::log::proto::{SearchRun, SearchRunChange};
         use rtdb_columnar::object_keys::TrieKey;
-        use rtdb_value::{position::Pos, id::TableRef};
+        use rtdb_value::{coord::Version, id::TableRef};
 
 
         fn run(id: u8, blocks: &[i64]) -> SearchRun {
@@ -437,7 +437,7 @@ mod tests {
 
         let state = crate::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
-        let key = TrieKey::l0(Pos(0)).unwrap();
+        let key = TrieKey::l0(Version(0)).unwrap();
         let source = CatalogTrie::notification(key.clone(), 1024, None).unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![source])]), Timestamp(1)).unwrap();
         let notify = |run, replaces| SearchRunChange { run: Some(run), replaces, ..Default::default() }.to_artefact().unwrap();

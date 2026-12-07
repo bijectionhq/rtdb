@@ -30,8 +30,8 @@ fn listed_root(head: &HeadState, shard: ShardId, frontier: Version) -> ShardRoot
     let catalog_id = rtdb_fold_persisted::pages::shard_catalog_id(head.catalog.database_id(), shard);
     ShardRoot {
         shard, places: vec![quarter(0x40)],
-        root: ObjectRef { name: root_name(catalog_id, rtdb_value::position::Lsn(frontier.0)), digest: [7; 32] },
-        frontier, through: rtdb_value::position::Lsn(frontier.0),
+        root: ObjectRef { name: root_name(catalog_id, rtdb_value::coord::Lsn(frontier.0)), digest: [7; 32] },
+        frontier, through: rtdb_value::coord::Lsn(frontier.0),
     }
 }
 
@@ -217,8 +217,8 @@ async fn a_database_of_two_shards_merges_into_home_to_park_and_wakes_at_one_shar
     ok(one.transact(&[delete(b"a", ONE)]).await);
     let listed = ShardRoot {
         shard: ShardId(1), places: vec![quarter(0x40)],
-        root: ObjectRef { name: root_name(home.head().catalog.database_id(), rtdb_value::position::Lsn(1)), digest: [7; 32] },
-        frontier: Version(1), through: rtdb_value::position::Lsn(1),
+        root: ObjectRef { name: root_name(home.head().catalog.database_id(), rtdb_value::coord::Lsn(1)), digest: [7; 32] },
+        frontier: Version(1), through: rtdb_value::coord::Lsn(1),
     };
     let catalog = home.head().catalog.with_shard_roots(vec![listed.clone()]).unwrap();
     home.rebase_catalog(catalog).unwrap();
@@ -300,7 +300,7 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_listing_each_shard_s_root() {
 
 async fn restored(database: &Database, cap: i64, shards: &[ShardId]) -> Record {
     let census = database.persist_empty_census(Timestamp(cap), shards).await;
-    Record::Restored { cap, position: Version(0), at: rtdb_value::position::Lsn(0), root: [0; 32], kept: None, scope_change: None, previous_marker: None, census }
+    Record::Restored { cap, position: Version(0), at: rtdb_value::coord::Lsn(0), root: [0; 32], kept: None, scope_change: None, previous_marker: None, census }
 }
 
 #[tokio::test]
@@ -373,7 +373,7 @@ async fn home_refuses_overloaded_the_frames_of_shards_other_than_the_laggard_pas
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
-    let ledger = TrimLedger::new(1, rtdb_value::position::Lsn(3));
+    let ledger = TrimLedger::new(1, rtdb_value::coord::Lsn(3));
     let gate = Arc::new(TrimGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, ledger));
     let port = Arc::clone(&gate) as Arc<dyn ShardPort>;
     let mut one = ShardWriter::open(ShardWriterParts { port: Arc::clone(&port), ..parts(&database, ShardId(1), 1) }).await.unwrap();

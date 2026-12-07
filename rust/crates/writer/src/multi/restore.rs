@@ -98,8 +98,8 @@ impl Forks<'_> {
             let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let record = Record::Restored {
-                cap: point.cap.0, position: rtdb_value::position::Version(position), at: rtdb_value::position::Lsn(point.at), root: point.root, kept: kept.clone(), scope_change: None,
-                previous_marker: previous_marker.map(rtdb_value::position::Version),
+                cap: point.cap.0, position: rtdb_value::coord::Version(position), at: rtdb_value::coord::Lsn(point.at), root: point.root, kept: kept.clone(), scope_change: None,
+                previous_marker: previous_marker.map(rtdb_value::coord::Version),
                 census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest }],
             };
             self.database.writes().append_control(writer_epoch, record).await?;
@@ -303,9 +303,9 @@ impl Forks<'_> {
                 let mut entry = Entry {
                     epoch: Epoch(scope.successor_epoch), witnessed: Vec::new(), fork_filter_digest: None, coordinates: Default::default(),
                     record: Record::Restored {
-                        cap: cap_time.0, position: rtdb_value::position::Version(to.position), at: parked.root_publish.through,
+                        cap: cap_time.0, position: rtdb_value::coord::Version(to.position), at: parked.root_publish.through,
                         root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
-                        previous_marker: previous_marker.map(rtdb_value::position::Version),
+                        previous_marker: previous_marker.map(rtdb_value::coord::Version),
                         census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest }],
                     },
                 };
@@ -738,7 +738,7 @@ impl ForkHistory<'_> {
             return Ok(Some(birth));
         }
         // The child's first record follows the predecessor root's cut on its version line (engine audit A9).
-        let Some(through) = self.database.state().stream.lsn(rtdb_value::position::Version(basis)) else { return Ok(None) };
+        let Some(through) = self.database.state().stream.lsn(rtdb_value::coord::Version(basis)) else { return Ok(None) };
         let at = next(through)?;
         if at > self.database.state().head { return Ok(None); }
         let Some(segment) = log.segment_holding_from(&observed.head.value, at).await.map_err(log_anomaly)? else { return Ok(None); };

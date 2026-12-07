@@ -12,7 +12,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{position::{Pos, TransactionKey, TxId}, id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value},
+    rtdb_value::{coord::Version, position::{TransactionKey, TxId}, id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value},
     rtdb_keys::lineage::LineageKeys,
 };
 
@@ -244,7 +244,7 @@ fn an_absorbed_flush_cut_hides_live_rows_but_keeps_pinned_snapshots() {
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let held = state.open_snapshot(None);
     let frozen = state.freeze().unwrap();
-    let additions = BTreeMap::from([(table(), vec![CatalogTrie::notification(TrieKey::l0(Pos(0)).unwrap(), 10, None).unwrap()])]);
+    let additions = BTreeMap::from([(table(), vec![CatalogTrie::notification(TrieKey::l0(Version(0)).unwrap(), 10, None).unwrap()])]);
     state.add_tries(&additions, Timestamp(101)).unwrap();
     state.absorb(frozen.hi()).unwrap();
     let after = state.open_snapshot(None);

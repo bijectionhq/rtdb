@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::id::Place;
-use rtdb_value::position::Version;
+use rtdb_value::coord::Version;
 
 use super::harness::{self, Bugs, Config, Faults, Run};
 use super::history::{Ack, Body, History, LogRecord};

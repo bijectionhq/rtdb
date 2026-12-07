@@ -21,7 +21,7 @@ use rtdb_fold_core::erase_mask::{LineageErasures, ErasedSubjects};
 use rtdb_fold_core::erase_mask::LedgerMark;
 use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
-use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, position::Pos}, crate::erase_predicate::ErasePredicate};
+use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, coord::Version}, crate::erase_predicate::ErasePredicate};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -813,7 +813,7 @@ pub struct LedgerErasures {
 
 impl LedgerErasures {
     /// The database whose entry the shared position `at` names.
-    fn owner(&self, at: Pos) -> Uuid {
+    fn owner(&self, at: Version) -> Uuid {
         let mut owner = self.database;
         for ancestor in &self.ancestors {
             if at.0 > ancestor.forked_at { break; }
@@ -831,7 +831,7 @@ impl LedgerErasures {
 
 #[async_trait::async_trait]
 impl rtdb_fold_core::erase_mask::ErasedSource for LedgerErasures {
-    async fn erases(&self, table: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<rtdb_fold_core::erase_mask::Erased>>> {
+    async fn erases(&self, table: &TableRef, since: Version, through: Version) -> Result<Option<Vec<rtdb_fold_core::erase_mask::Erased>>> {
         let mut erases = Vec::new();
         for (database, shared) in self.chain() {
             for position in listed(self.store.as_ref(), &self.domain, database).await? {
@@ -840,7 +840,7 @@ impl rtdb_fold_core::erase_mask::ErasedSource for LedgerErasures {
                 if let Some((_, pages)) = tables.into_iter().find(|(erased, _)| erased == table) {
                     // An erase by predicate's recorded resolutions read as one page past the entry's own.
                     let pages = pages + u32::from(predicate.is_some());
-                    erases.push(rtdb_fold_core::erase_mask::Erased { at: Pos(position), pages });
+                    erases.push(rtdb_fold_core::erase_mask::Erased { at: Version(position), pages });
                 }
             }
         }
@@ -848,7 +848,7 @@ impl rtdb_fold_core::erase_mask::ErasedSource for LedgerErasures {
         Ok(Some(erases))
     }
 
-    async fn subjects(&self, table: &TableRef, at: Pos, number: u32) -> Result<Vec<Iid>> {
+    async fn subjects(&self, table: &TableRef, at: Version, number: u32) -> Result<Vec<Iid>> {
         let owner = self.owner(at);
         let Entry { tables, predicate, .. } = entry(self.store.as_ref(), &self.domain, owner, at.0).await?;
         let index = tables.iter().position(|(erased, _)| erased == table)

@@ -21,7 +21,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, position::Pos},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, coord::Version},
     rtdb_budget::{memory::MemoryBudget, kernel::ObjectRef},
 };
 use tokio_util::sync::CancellationToken;
@@ -61,7 +61,7 @@ impl Erased<'_> {
     pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();
         for table in self.subjects.tables.keys() {
-            let site = Site::Catalog { table, catalog, issuer: rtdb_fold_persisted::pages::database_id(self.issuer), position: Pos(self.position) };
+            let site = Site::Catalog { table, catalog, issuer: rtdb_fold_persisted::pages::database_id(self.issuer), position: Version(self.position) };
             let reached = footprint(&site, self.subjects, &Unrouted).await?;
             pages.extend(reached.into_iter().filter(|object| object.kind == PageKind::Sketch).map(|object| object.object));
         }
@@ -504,7 +504,7 @@ mod tests {
     /// The level-0 file through position 4 carrying `artefacts`, whose summary bounds its iids to `first..=last`.
     fn file(first: u8, last: u8, artefacts: Vec<publication::DerivedFile>) -> publication::File {
         publication::File {
-            trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(Pos(4)).unwrap().to_string()),
+            trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(Version(4)).unwrap().to_string()),
             summary: Some(publication::Summary {
                 metadata: Some(TrieMetadata {
                     temporal_metadata: Some(TemporalMetadata { min_system_from: Some(50), ..Default::default() }),

@@ -3,7 +3,7 @@ use {crate::{Cuts, Epoch, Grant, LocalId, Position, SourcePosition}, rtdb_budget
 use crate::{DisposalImage, erase::disposal::TerminalReadback};
 use rtdb_observe::diagnostic_trace;
 use rtdb_value::ordered_hex::hex_bytes;
-use {rtdb_value::{error::Result, position::Pos}, rtdb_budget::kernel::{Cut, Intake, KeyName, ObjectName, Settled}};
+use {rtdb_value::{error::Result, coord::Version}, rtdb_budget::kernel::{Cut, Intake, KeyName, ObjectName, Settled}};
 use serde_json::{Value, json};
 
 pub(super) enum CasChange {
@@ -300,7 +300,7 @@ fn name(name: &Name) -> Value {
         Name::Key(KeyName { domain, generation }) => {
             json!({"key": {"domain": database_id(*domain), "generation": generation}})
         }
-        Name::Pos(Pos(position)) => json!({"replica": position}),
+        Name::Version(Version(position)) => json!({"replica": position}),
         Name::Cut(Cut {
             database_id: database,
             through,

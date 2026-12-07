@@ -14,7 +14,7 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, Pos}, value::Value},
+    rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId}, value::Value},
     rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication},
 };
 
@@ -51,10 +51,10 @@ fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
             length: Some(32),
             version: None,
         }),
-        trie_key: Some(TrieKey::l0(Pos(hi)).unwrap().to_string()),
+        trie_key: Some(TrieKey::l0(Version(hi)).unwrap().to_string()),
         ..Default::default()
     };
-    let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::position::Lsn(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
+    let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
         drop_markers_below: None, absorbs_erase: None, horizon: None };
     CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
 }
@@ -68,9 +68,9 @@ async fn installed_head() -> HeadState {
     let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
     let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
     let flushed = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_testkit::keys::lineage_keys()).unwrap()
-        .step(Pos(3), &flush(docs(), 2, 10)).unwrap()
-        .step(Pos(4), &flush(other(), 2, 11)).unwrap();
-    let delta = flushed.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty.catalog, rtdb_value::position::Lsn(4)).unwrap();
+        .step(Version(3), &flush(docs(), 2, 10)).unwrap()
+        .step(Version(4), &flush(other(), 2, 11)).unwrap();
+    let delta = flushed.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty.catalog, rtdb_value::coord::Lsn(4)).unwrap();
     for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
     HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)),
         LiveIndex::new(None, TrieConfig::default()), rtdb_testkit::keys::lineage_keys()).await.unwrap()

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_cell::database_handle::history::{ReadFloorRefusal, check_read_floor};
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{Digest, HistoryFloor, Hold, HoldId, HoldTarget, Time}};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Digest, HistoryFloor, Hold, HoldId, HoldTarget, Time}};
 use tonic::Status;
 
 use crate::protocol::{
@@ -14,7 +14,7 @@ use crate::protocol::{
 pub struct FeedHoldRequest {
     pub database: DatabaseId,
     pub client_id: HoldId,
-    pub after: Pos,
+    pub after: Version,
     pub until: Time,
 }
 
@@ -30,7 +30,7 @@ impl TryFrom<HoldRequest> for FeedHoldRequest {
         Ok(Self {
             database,
             client_id: request.hold_id,
-            after: Pos(request.after),
+            after: Version(request.after),
             until: Timestamp(until),
         })
     }
@@ -141,7 +141,7 @@ mod tests {
         let request = FeedHoldRequest {
             database,
             client_id: 7,
-            after: Pos(41),
+            after: Version(41),
             until: Timestamp(-1),
         };
         assert_eq!(
@@ -151,7 +151,7 @@ mod tests {
                 target: HoldTarget::FeedCursor {
                     principal: [11; 32],
                     client_id: 7,
-                    after: Pos(41),
+                    after: Version(41),
                     until: Timestamp(-1),
                 },
             }),

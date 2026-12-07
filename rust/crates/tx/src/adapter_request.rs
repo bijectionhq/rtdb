@@ -4,7 +4,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{Cut, Digest, DatabaseId}};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Cut, Digest, DatabaseId}};
 
 /// The cell an adapter row holds its bytes in.
 pub const VALUE_CELL: &str = "v";
@@ -274,14 +274,14 @@ impl Submit {
     }
 
     /// Every `(table, since)` an unchanged guard reads the changes of, in either branch.
-    pub fn unchanged(&self) -> impl Iterator<Item = (&TableRef, Pos)> {
+    pub fn unchanged(&self) -> impl Iterator<Item = (&TableRef, Version)> {
         let conditional: &[Guard] = match self.alternative.as_ref().map(|alternative| &alternative.condition) {
             Some(Condition::Assert(guard)) => std::slice::from_ref(guard),
             Some(Condition::AssertAll(group)) => &group.0,
             _ => &[],
         };
         self.guards.iter().chain(conditional).filter_map(|guard| match guard {
-            Guard::Unchanged { table, since, .. } => Some((table, Pos(*since))),
+            Guard::Unchanged { table, since, .. } => Some((table, Version(*since))),
             Guard::Absent(_) => None,
         })
     }
@@ -304,13 +304,13 @@ pub enum Refusal {
     NotAfterPredecessor { predecessor: Timestamp },
     LeadsTooFar,
     ClockExhausted,
-    BasisRetired { guard: usize, floor: Pos },
-    BasisAfterPredecessor { guard: usize, predecessor: Pos },
+    BasisRetired { guard: usize, floor: Version },
+    BasisAfterPredecessor { guard: usize, predecessor: Version },
     AssertFailed { guard: usize },
     CounterBound { mutation: usize },
     CounterType { mutation: usize },
     RowDeadline { mutation: usize },
-    RetryUnverifiable { position: Pos },
+    RetryUnverifiable { position: Version },
     KeyConflict,
     KeyExpired,
     InvalidKey,
@@ -341,7 +341,7 @@ pub enum RetainedReceipt {
         recorded: Recorded,
     },
     Redacted {
-        position: Pos,
+        position: Version,
     },
     Expired,
 }
@@ -360,13 +360,13 @@ pub enum Touch {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Change {
-    pub at: Pos,
+    pub at: Version,
     pub touch: Touch,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChangeError {
-    Retired { floor: Pos },
+    Retired { floor: Version },
     Unavailable,
 }
 
@@ -377,7 +377,7 @@ pub enum ChangeError {
 pub trait Predecessor {
     fn head(&self) -> Head;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
-    fn changes(&self, table: &TableRef, after: Pos) -> Result<&[Change], ChangeError>;
+    fn changes(&self, table: &TableRef, after: Version) -> Result<&[Change], ChangeError>;
     fn value(&self, key: &Key) -> Result<Option<&Value>, Refusal>;
 }
 

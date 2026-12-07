@@ -1,6 +1,6 @@
 use std::{borrow::Borrow, collections::BTreeSet};
 
-use {rtdb_budget::kernel::{Intake, Settled}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{Intake, Settled}, rtdb_value::coord::Version};
 
 use crate::graph::{Reach, reach};
 use crate::state::AllocationStatus;
@@ -149,7 +149,7 @@ pub fn grant_trim(
     }
     let bound = trim_bound(state, edges);
     if through > state.floor && through > bound {
-        return Err(Refusal::Retired(Name::Pos(Pos(through))));
+        return Err(Refusal::Retired(Name::Version(Version(through))));
     }
     let mut next = state.clone();
     next.floor = state.floor.max(through);

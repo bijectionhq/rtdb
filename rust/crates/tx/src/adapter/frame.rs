@@ -1,4 +1,4 @@
-use {rtdb_budget::kernel::{Cut, Digest, DatabaseId}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{Cut, Digest, DatabaseId}, rtdb_value::coord::Version};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -88,7 +88,7 @@ impl SubmitFrame {
         let predecessor = Head {
             cut: Cut {
                 database_id: DatabaseId(frame.database_id),
-                through: Pos(frame.predecessor_position),
+                through: Version(frame.predecessor_position),
             },
             time: frame.predecessor_time,
         };
@@ -130,7 +130,7 @@ impl SubmitFrame {
         };
         Ok(Self(PreparedBatch {
             predecessor,
-            position: Pos(frame.position),
+            position: Version(frame.position),
             time: frame.time,
             observed: frame.observed,
             principal: frame.principal,

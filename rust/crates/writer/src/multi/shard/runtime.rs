@@ -8,7 +8,7 @@ use rtdb_fold_persisted::table_catalog::UnpublishedBudget;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::{replay::FoldScope, transact::TransactState};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use super::super::{MultiDatabase, Role};
 use super::{ClaimOpener, Home, HomeLog, HomeResume, SHARD_UNSUPPORTED, SegmentHomeLog, ShardPort, ShardWriter, ShardWriterParts, TokenClaims};

@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_unit_store::ObjectStore;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId, Pos, WireBasis as Basis}},
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId, WireBasis as Basis}},
     rtdb_keys::lineage::LineageKeys,
     rtdb_budget::kernel::{DatabaseId, ObjectRef},
 };
@@ -208,7 +208,7 @@ impl HeadState {
         if self.live().row_count() != 0 {
             return Err(Anomaly::incorrect("rtdb/restore-unflushed", "A restore folds only over a head with every row flushed"));
         }
-        let catalog = Arc::new(self.catalog.step(Pos(restore.at), &CatalogEvent::Advance)
+        let catalog = Arc::new(self.catalog.step(Version(restore.at), &CatalogEvent::Advance)
             .map_err(|CatalogRefusal(decision)| Anomaly::fault("rtdb/restore-catalog",
                 format!("The catalog refused to advance to a restore: {decision:?}")))?);
         let meta = Arc::new(self.meta.restored(restore)?);
@@ -386,13 +386,13 @@ impl HeadState {
     /// `giver`, the head of the shard merging into this one, re-admitted as this catalog's own with `first` unchanged
     /// ([`BoundedCatalog::readmit`]). A table of which the giver holds no live file is skipped, and so is one already
     /// re-admitted, so a replayed merge changes nothing. The giver's unflushed tail comes over as its `Adopted` frames.
-    pub async fn readmitted(&self, at: Pos, giver: &HeadState) -> Result<Self> {
+    pub async fn readmitted(&self, at: Version, giver: &HeadState) -> Result<Self> {
         let mut census = self.meta.census_fold().clone();
         census.readmit(giver.meta.census_fold())?;
         self.readmitted_with_census(at, giver, census).await
     }
 
-    pub async fn readmitted_with_census(&self, at: Pos, giver: &HeadState, census: crate::census::CensusFold) -> Result<Self> {
+    pub async fn readmitted_with_census(&self, at: Version, giver: &HeadState, census: crate::census::CensusFold) -> Result<Self> {
         let tables: Vec<TableRef> = giver.catalog.tables()
             .filter(|table| giver.catalog.flushed(table).is_some() && giver.catalog.retirement(table).is_none())
             .cloned().collect();
@@ -434,7 +434,7 @@ impl HeadState {
     }
 
     /// Applies an ordered catalog event with its authenticated leaves loaded on demand.
-    pub async fn apply_catalog_event(&self, at: Pos, event: &CatalogEvent) -> Result<CatalogApplyOutcome> {
+    pub async fn apply_catalog_event(&self, at: Version, event: &CatalogEvent) -> Result<CatalogApplyOutcome> {
         match self.with_staged_allocations()?.step_loaded(at, event, &PublishedSketches).await? {
             Ok(catalog) => self.with_catalog_event(catalog, event).map(CatalogApplyOutcome::Applied),
             Err(refusal) => Ok(CatalogApplyOutcome::Unchanged(refusal)),
@@ -447,7 +447,7 @@ impl HeadState {
     /// table holding live rows at or below `hi` has published that tail: a flush cut appends one `Publish` per table,
     /// and absorbing on the first would hide the other tables' rows until theirs is folded.
     /// The live index is keyed by version and a tail is a version range, so `hi` is the transaction the cut ends at.
-    pub fn step(&self, at: Pos, event: &CatalogEvent) -> Result<HeadState> {
+    pub fn step(&self, at: Version, event: &CatalogEvent) -> Result<HeadState> {
         let catalog = self.with_staged_allocations()?.step(at, event)
             .map_err(|refusal| Anomaly::fault("rtdb.index/head-step", format!("The catalog refused an event: {:?}", refusal.0)))?;
         self.with_catalog_event(catalog, event)
@@ -462,8 +462,8 @@ impl HeadState {
     /// `catalog` with the statistics of the rows a flush's `Publish` of `table` moved out of the live index folded into
     /// its stats page: the row count, the column types and the column sketches under the lineage's stats seed.
     /// Writer and follower fold the same frozen rows, so their stats pages agree.
-    fn with_tail_statistics(&self, catalog: BoundedCatalog, table: &TableRef, lo: Pos, hi: Pos) -> Result<BoundedCatalog> {
-        let tx = |at: Pos| i64::try_from(at.0).map(TxId)
+    fn with_tail_statistics(&self, catalog: BoundedCatalog, table: &TableRef, lo: Version, hi: Version) -> Result<BoundedCatalog> {
+        let tx = |at: Version| i64::try_from(at.0).map(TxId)
             .map_err(|_| Anomaly::fault("rtdb.index/head-step", "A publication tail exceeds the transaction id range"));
         let tail = self.live().tail_tables(table, tx(lo)?, tx(hi)?);
         if tail.is_empty() { return Ok(catalog); }
@@ -592,7 +592,7 @@ impl crate::meta::erase_inflight::EraseHead for HeadState {
     fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)> { self.meta.erasure().erases_above(position) }
 }
 
-fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Pos) -> Result<Option<LiveIndex>> {
+fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<Option<LiveIndex>> {
     let tx_id = i64::try_from(hi.0).map(TxId)
         .map_err(|_| Anomaly::fault("rtdb.index/head-step", "A publication tail exceeds the transaction id range"))?;
     if live.flushed().is_some_and(|flushed| flushed.tx_id >= tx_id)
@@ -626,7 +626,7 @@ mod tests {
     use rtdb_columnar::object_keys::TrieKey;
     use rtdb_testkit::memory_store::MemoryStore;
     use {
-        rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value, position::Pos},
+        rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value, coord::Version},
         rtdb_budget::kernel::{ObjectName, ObjectRef, Publication},
     };
 
@@ -665,10 +665,10 @@ mod tests {
                 length: Some(32),
                 version: None,
             }),
-            trie_key: Some(TrieKey::l0(Pos(hi)).unwrap().to_string()),
+            trie_key: Some(TrieKey::l0(Version(hi)).unwrap().to_string()),
             ..Default::default()
         };
-        let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::position::Lsn(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
+        let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
             drop_markers_below: None, absorbs_erase: None, horizon: None };
         CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
     }
@@ -685,8 +685,8 @@ mod tests {
         let empty = empty(store);
         let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_testkit::keys::lineage_keys()).unwrap();
-        let first = head.step(Pos(3), &flush(docs(), 2, 10)).unwrap();
-        (first.clone(), first.step(Pos(4), &flush(other(), 2, 11)).unwrap())
+        let first = head.step(Version(3), &flush(docs(), 2, 10)).unwrap();
+        (first.clone(), first.step(Version(4), &flush(other(), 2, 11)).unwrap())
     }
 
     #[test]
@@ -714,7 +714,7 @@ mod tests {
         assert_eq!(first.restored(restore.clone()).unwrap_err().code, "rtdb/restore-unflushed");
 
         let restored = both.restored(restore).unwrap();
-        assert_eq!(restored.catalog.at(), Pos(5));
+        assert_eq!(restored.catalog.at(), Version(5));
         let indexes = restored.snapshot.trie_catalog().restoring_indexes();
         for table in [docs(), other()] {
             assert_eq!(indexes.table(&table), 1);
@@ -727,13 +727,13 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (first, _) = flushed_head(&store);
         let [trie] = first.snapshot.trie_entries(&docs())[..] else { panic!("one flushed file") };
-        assert_eq!(trie.first, Some(Pos(1)), "the file holds the rows of its tail, (0, 2]");
-        assert_eq!(first.snapshot.trie_entries_covering(&docs(), Pos(0), Pos(2)).len(), 1);
-        assert!(first.snapshot.trie_entries_covering(&docs(), Pos(2), Pos(9)).is_empty(), "the file ends at the feed's start");
-        assert!(first.snapshot.trie_entries_covering(&docs(), Pos(1), Pos(1)).is_empty());
-        let later = (*trie).clone().with_first(Pos(2));
-        assert!(!later.covers(Pos(0), Pos(1)));
-        assert!(later.covers(Pos(0), Pos(2)));
+        assert_eq!(trie.first, Some(Version(1)), "the file holds the rows of its tail, (0, 2]");
+        assert_eq!(first.snapshot.trie_entries_covering(&docs(), Version(0), Version(2)).len(), 1);
+        assert!(first.snapshot.trie_entries_covering(&docs(), Version(2), Version(9)).is_empty(), "the file ends at the feed's start");
+        assert!(first.snapshot.trie_entries_covering(&docs(), Version(1), Version(1)).is_empty());
+        let later = (*trie).clone().with_first(Version(2));
+        assert!(!later.covers(Version(0), Version(1)));
+        assert!(later.covers(Version(0), Version(2)));
     }
 
     /// A successor that reads every file's metadata under its data object's name, so a test sees which descriptor a
@@ -766,7 +766,7 @@ mod tests {
         let empty = empty(&store);
         let catalog = empty.catalog.with_allocations_of(&registry()).unwrap().with_successors(Arc::new(Followed));
         let head = HeadState::from_parts(catalog, Arc::clone(&empty.meta), live, rtdb_testkit::keys::lineage_keys()).unwrap();
-        let stepped = head.step(Pos(3), &flush(docs(), 1, 10)).unwrap();
+        let stepped = head.step(Version(3), &flush(docs(), 1, 10)).unwrap();
         assert!(!reads_unfollowed(&stepped), "the step does not put the unfollowed file in the view");
         let restored = HeadState::from_parts((*stepped.catalog).clone(), Arc::clone(&stepped.meta), LiveIndex::new(None, TrieConfig::default()),
             rtdb_testkit::keys::lineage_keys()).unwrap();
@@ -784,10 +784,10 @@ mod tests {
         let (_, both) = flushed_head(&store);
         let before = both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap();
         let event = flush(docs(), 2, 10);
-        let verdict = both.apply_catalog_event(Pos(5), &event).await.unwrap();
+        let verdict = both.apply_catalog_event(Version(5), &event).await.unwrap();
         assert!(matches!(verdict, CatalogApplyOutcome::Unchanged(CatalogRefusal(Decision::AlreadyApplied))));
         assert_eq!(both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap(), before);
-        assert_eq!(both.catalog.at(), Pos(4));
+        assert_eq!(both.catalog.at(), Version(4));
         assert_eq!(both.snapshot.trie_entries(&docs()).len(), 1);
     }
 
@@ -795,11 +795,11 @@ mod tests {
     async fn an_installed_table_enters_the_scan_view_once_made_resident() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let bare = both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, rtdb_value::position::Lsn(4)).unwrap();
+        let bare = both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, rtdb_value::coord::Lsn(4)).unwrap();
         for (key, bytes) in bare.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), rtdb_testkit::keys::lineage_keys()).await.is_err(),
             "an image without fold metadata cannot be resumed");
-        let delta = both.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, rtdb_value::position::Lsn(4)).unwrap();
+        let delta = both.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, rtdb_value::coord::Lsn(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
 
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
@@ -840,9 +840,9 @@ mod tests {
         let empty = empty_with(store, cache);
         let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_testkit::keys::lineage_keys()).unwrap();
-        let flushed = head.step(Pos(4), &flush(docs(), 3, 10)).unwrap();
-        let (taints, _notice) = crate::pages::Taint::erased(Pos(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
-        let erased = flushed.step(Pos(5), &taints[0]).unwrap();
+        let flushed = head.step(Version(4), &flush(docs(), 3, 10)).unwrap();
+        let (taints, _notice) = crate::pages::Taint::erased(Version(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
+        let erased = flushed.step(Version(5), &taints[0]).unwrap();
         (flushed, erased)
     }
 
@@ -866,11 +866,11 @@ mod tests {
         let descriptor = publication::File {
             data: Some(publication::PhysicalObject { sealed: None, name: Some(data.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
             metadata: Some(publication::PhysicalObject { sealed: None, name: Some(meta.into()), sha256: Some(digest.to_vec()), length: Some(length), version: None }),
-            trie_key: Some(TrieKey::l0(Pos(20)).unwrap().to_string()),
+            trie_key: Some(TrieKey::l0(Version(20)).unwrap().to_string()),
             ..Default::default()
         };
-        let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: rtdb_value::position::Lsn(4), inputs: vec![flushed_docs()], tail: None,
-            outputs: vec![output], drop_markers_below: None, absorbs_erase: Some(Pos(5)), horizon: None };
+        let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: rtdb_value::coord::Lsn(4), inputs: vec![flushed_docs()], tail: None,
+            outputs: vec![output], drop_markers_below: None, absorbs_erase: Some(Version(5)), horizon: None };
         (CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()), key)
     }
 
@@ -890,9 +890,9 @@ mod tests {
         assert!(sketches(&erased).is_empty(), "the erase drops the sketches that may hold row 2");
 
         let (rewrite, key) = masked_rewrite(&store, &[1, 3]).await;
-        assert_eq!(erased.step(Pos(6), &rewrite).unwrap_err().code, "rtdb.index/head-step",
+        assert_eq!(erased.step(Version(6), &rewrite).unwrap_err().code, "rtdb.index/head-step",
             "an erase-absorbing publication is folded only once its outputs' sketches are read");
-        let rewritten = erased.make_event_resident(&rewrite).await.unwrap().step(Pos(6), &rewrite).unwrap();
+        let rewritten = erased.make_event_resident(&rewrite).await.unwrap().step(Version(6), &rewrite).unwrap();
         let output = rtdb_format::metadata::MetadataFile::read(store.read_object(&key, ObjectRead::Whole).await.unwrap().to_vec().into()).unwrap();
         assert_eq!(Some(sketches(&rewritten)), output.column_sketches().unwrap());
         assert_eq!(estimate(&sketches(&rewritten), "_id"), 2.0);
@@ -903,8 +903,8 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, erased) = erased_head(&store);
         let (rewrite, key) = masked_rewrite(&store, &[1, 3]).await;
-        let replayed = erased.make_event_resident(&rewrite).await.unwrap().step(Pos(6), &rewrite).unwrap();
-        let CatalogApplyOutcome::Applied(applied) = erased.apply_catalog_event(Pos(6), &rewrite).await.unwrap() else {
+        let replayed = erased.make_event_resident(&rewrite).await.unwrap().step(Version(6), &rewrite).unwrap();
+        let CatalogApplyOutcome::Applied(applied) = erased.apply_catalog_event(Version(6), &rewrite).await.unwrap() else {
             panic!("the rewrite absorbs the erase it witnesses");
         };
         assert!(!sketches(&applied).is_empty());
@@ -922,13 +922,13 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (rewrite, _) = masked_rewrite(&store, &[1, 3]).await;
         let (_, funded) = erased_head_with(&store, PageCache::funding_reads_from(MemoryBudget::new(0), MemoryBudget::new(1 << 24)));
-        let rewritten = funded.make_event_resident(&rewrite).await.unwrap().step(Pos(6), &rewrite).unwrap();
+        let rewritten = funded.make_event_resident(&rewrite).await.unwrap().step(Version(6), &rewrite).unwrap();
         assert_eq!(estimate(&sketches(&rewritten), "_id"), 2.0);
 
         let (_, unfunded) = erased_head_with(&store, PageCache::new(MemoryBudget::new(0)));
         let refused = unfunded.make_event_resident(&rewrite).await.unwrap_err();
         assert!(refused.is(rtdb_value::error::AnomalyKind::ResourceExhausted), "a retryable refusal, not a fold without the sketches");
-        let refused = unfunded.apply_catalog_event(Pos(6), &rewrite).await.unwrap_err();
+        let refused = unfunded.apply_catalog_event(Version(6), &rewrite).await.unwrap_err();
         assert!(refused.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
     }
 
@@ -953,9 +953,9 @@ mod tests {
 
         let oid = descendant.catalog.table_catalog().entry(&docs()).unwrap().oid;
         let drop = CatalogEvent::DropSketches(vec![rtdb_format::catalog::entry::DroppedSketches { oid, through: 5 }]);
-        let dropped = descendant.step(Pos(1_000), &drop).unwrap();
+        let dropped = descendant.step(Version(1_000), &drop).unwrap();
         let meta = dropped.catalog.table_catalog().metadata(&docs()).cloned().unwrap();
-        assert_eq!(meta.sketches_dropped, Some(crate::table_catalog::SketchDrop { at: Pos(1_000), through: Timestamp(5) }));
+        assert_eq!(meta.sketches_dropped, Some(crate::table_catalog::SketchDrop { at: Version(1_000), through: Timestamp(5) }));
         assert_eq!(dropped.snapshot.column_sketches(&docs()).map(BTreeMap::len), Some(0),
             "planning reads the table's sketches again once its log drops them for the erase");
     }

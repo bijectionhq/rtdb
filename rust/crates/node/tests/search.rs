@@ -1337,7 +1337,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
 #[tokio::test]
 async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and_source_tries() {
     use rtdb_store::key::ObjectKey;
-    use rtdb_value::position::Pos;
+    use rtdb_value::coord::Version;
 
     let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
@@ -1357,7 +1357,7 @@ async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and
     placed.compact_all("xtdb").await;
     let snapshot = placed.head("xtdb").await.snapshot;
     let entry = snapshot.table_entry(&table).unwrap();
-    let removed = snapshot.trie_catalog().l0_source(&table, Pos(0), Pos(u64::MAX))
+    let removed = snapshot.trie_catalog().l0_source(&table, Version(0), Version(u64::MAX))
         .map(|trie| {
             assert!(matches!(trie.state, rtdb_fold_persisted::inventory::TrieState::Garbage { .. }));
             trie.key.clone()

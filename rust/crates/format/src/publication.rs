@@ -1,6 +1,6 @@
 use prost::Message;
 use crate::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, position::{Lsn, Pos}}, rtdb_budget::kernel::{self, Digest, DatabaseId, ObjectRef}};
+use {rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{self, Digest, DatabaseId, ObjectRef}};
 use sha2::{Digest as _, Sha256};
 
 use crate::log::proto::{self, publication};
@@ -308,7 +308,7 @@ impl From<&Retirement> for publication::DerivedRetirement {
 /// It has no inputs, tail or outputs: each trie keeps its data and metadata objects, and gains the derived files, which are
 /// stored under fresh object names.
 /// A log `Publish` record and a chained publication frame both carry it.
-pub fn derived_publication(table_oid: u32, base: Pos, derivations: Vec<(kernel::ObjectName, Vec<publication::DerivedFile>)>)
+pub fn derived_publication(table_oid: u32, base: Version, derivations: Vec<(kernel::ObjectName, Vec<publication::DerivedFile>)>)
     -> Result<PublishRecord>
 {
     PublishRecord::try_from(proto::Publication {
@@ -324,7 +324,7 @@ pub fn derived_publication(table_oid: u32, base: Pos, derivations: Vec<(kernel::
 /// The derived publication dropping every derived file of each of `retirements` from every live trie of `table`, then
 /// adding `derivations`' derived files, planned against the catalog at `base`.
 /// Carrying both makes replacing one definition version with the next a single step.
-pub fn derived_retirement(table_oid: u32, base: Pos, retirements: Vec<Retirement>,
+pub fn derived_retirement(table_oid: u32, base: Version, retirements: Vec<Retirement>,
     derivations: Vec<(kernel::ObjectName, Vec<publication::DerivedFile>)>) -> Result<PublishRecord>
 {
     PublishRecord::try_from(proto::Publication {
@@ -374,7 +374,7 @@ impl PublishRecord {
 
     pub fn wire(&self) -> &proto::Publication { &self.wire }
 
-    pub fn ordered_index_erase(&self) -> Option<Pos> { self.wire.ordered_index_erase.map(Pos) }
+    pub fn ordered_index_erase(&self) -> Option<Version> { self.wire.ordered_index_erase.map(Version) }
 
     /// The custody groups the plan masked whose revocations still tainted an input: an output's index may exclude only
     /// these.
@@ -485,8 +485,8 @@ impl TryFrom<&proto::Publication> for kernel::Publication {
     fn try_from(wire: &proto::Publication) -> Result<Self> {
         let table_oid = wire.table_oid.filter(|oid| *oid > 0).ok_or_else(|| missing("publication table oid"))?;
         let tail = wire.tail.as_ref().map(|tail| -> Result<_> {
-            let lower = Pos(tail.lower.ok_or_else(|| missing("publication tail lower bound"))?);
-            let upper = Pos(tail.upper.ok_or_else(|| missing("publication tail upper bound"))?);
+            let lower = Version(tail.lower.ok_or_else(|| missing("publication tail lower bound"))?);
+            let upper = Version(tail.upper.ok_or_else(|| missing("publication tail upper bound"))?);
             if lower >= upper {
                 return Err(invalid_publication("Publication tail is empty or reversed"));
             }
@@ -498,8 +498,8 @@ impl TryFrom<&proto::Publication> for kernel::Publication {
             inputs: wire.inputs.iter().cloned().map(kernel::ObjectName::try_from).collect::<Result<_>>()?,
             tail,
             outputs: wire.outputs.iter().map(ObjectRef::try_from).collect::<Result<_>>()?,
-            drop_markers_below: wire.drop_markers_below.map(Pos),
-            absorbs_erase: wire.absorbs_erase.map(Pos),
+            drop_markers_below: wire.drop_markers_below.map(Version),
+            absorbs_erase: wire.absorbs_erase.map(Version),
             horizon: wire.horizon.map(Timestamp),
         })
     }
@@ -592,8 +592,8 @@ mod tests {
     fn outputs() -> Vec<publication::File> {
         let recency = rtdb_value::calendar::CivilDate::from_epoch_day(19_000).unwrap();
         vec![
-            descriptor(7, TrieKey::new(1, None, vec![], rtdb_value::position::Pos(4)).unwrap()),
-            descriptor(8, TrieKey::new(2, Some(recency), vec![3, 0], rtdb_value::position::Pos(4)).unwrap()),
+            descriptor(7, TrieKey::new(1, None, vec![], rtdb_value::coord::Version(4)).unwrap()),
+            descriptor(8, TrieKey::new(2, Some(recency), vec![3, 0], rtdb_value::coord::Version(4)).unwrap()),
         ]
     }
 
@@ -602,9 +602,9 @@ mod tests {
             table_oid: 7,
             base: Lsn(4),
             inputs: vec![name(1), name(2)],
-            tail: Some((Pos(4), Pos(9))),
+            tail: Some((Version(4), Version(9))),
             outputs: outputs().iter().map(|file| ObjectRef::try_from(file).unwrap()).collect(),
-            drop_markers_below: Some(Pos(2)),
+            drop_markers_below: Some(Version(2)),
             absorbs_erase: None, horizon: None,
         }
     }
@@ -705,7 +705,7 @@ mod tests {
 
         let with = |first: Option<Vec<u8>>, last: Option<Vec<u8>>| publication::File {
             summary: Some(publication::Summary { first_iid: first, last_iid: last, ..Default::default() }),
-            ..descriptor(1, TrieKey::l0(Pos(1)).unwrap())
+            ..descriptor(1, TrieKey::l0(Version(1)).unwrap())
         };
         assert!(file_meta(&with(summary.first_iid.clone(), summary.last_iid.clone())).is_ok());
         assert!(file_meta(&with(None, None)).is_ok(), "a summary may record no iid range");
@@ -724,7 +724,7 @@ mod tests {
     fn a_descriptor_whose_summary_lists_a_malformed_custody_index_is_refused() {
         let with = |groups: Vec<Vec<u8>>| publication::File {
             summary: Some(publication::Summary { custody: Some(publication::CustodyGroups { groups }), ..Default::default() }),
-            ..descriptor(1, TrieKey::l0(Pos(1)).unwrap())
+            ..descriptor(1, TrieKey::l0(Version(1)).unwrap())
         };
         let listed = with(vec![vec![1; 16], vec![2; 16]]);
         assert_eq!(publication::File::decode_descriptor_body(&listed.descriptor_body()).unwrap(), listed);
@@ -769,7 +769,7 @@ mod tests {
         assert!(PublishRecord::new(&publication, files.clone()).is_ok());
         assert!(derived_publication(
             publication.table_oid,
-            Pos(6),
+            Version(6),
             vec![(name(7), vec![derived.clone()])],
         ).is_ok());
 
@@ -799,21 +799,21 @@ mod tests {
             candidates[0].artefacts[0] = derived.clone();
             assert!(publication::File::decode_descriptor_body(&candidates[0].descriptor_body()).is_err());
             assert!(PublishRecord::new(&publication, candidates).is_err());
-            assert!(derived_publication(publication.table_oid, Pos(6), vec![(name(7), vec![derived])]).is_err());
+            assert!(derived_publication(publication.table_oid, Version(6), vec![(name(7), vec![derived])]).is_err());
         }
     }
 
     #[test]
     fn a_derived_publication_round_trips_with_no_outputs_and_names_its_derived_objects() {
         let table = 7;
-        let record = derived_publication(table, Pos(6), vec![(name(7), vec![derived_file(40)])]).unwrap();
+        let record = derived_publication(table, Version(6), vec![(name(7), vec![derived_file(40)])]).unwrap();
         let decoded = PublishRecord::try_from(proto::Publication::decode(proto::Publication::from(&record).encode_to_vec().as_slice()).unwrap()).unwrap();
         assert_eq!(decoded, record);
         assert!(decoded.publication().outputs.is_empty() && decoded.files().is_empty());
         assert_eq!(decoded.derivations()[0].trie(), name(7));
         assert_eq!(decoded.derivations()[0].artefacts()[0].0, name(40));
 
-        let mut with_file = descriptor(7, TrieKey::l0(rtdb_value::position::Pos(1)).unwrap());
+        let mut with_file = descriptor(7, TrieKey::l0(rtdb_value::coord::Version(1)).unwrap());
         with_file.artefacts.push(derived_file(40));
         assert_eq!(with_file.object_names().collect::<Vec<_>>(), vec![name(7), name(107), name(40)]);
     }
@@ -822,7 +822,7 @@ mod tests {
     fn a_retirement_round_trips_and_refuses_outputs_a_repeated_version_or_a_file_of_a_version_it_retires() {
         let table = 7;
         let geo = |version| Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version };
-        let record = derived_retirement(table, Pos(6), vec![geo(1)], Vec::new()).unwrap();
+        let record = derived_retirement(table, Version(6), vec![geo(1)], Vec::new()).unwrap();
         let decoded = PublishRecord::try_from(proto::Publication::decode(proto::Publication::from(&record).encode_to_vec().as_slice()).unwrap()).unwrap();
         assert_eq!(decoded, record);
         assert_eq!(decoded.retirements(), [geo(1)]);
@@ -832,9 +832,9 @@ mod tests {
         let wire = proto::Publication::from(&record);
         assert!(PublishRecord::try_from(proto::Publication { outputs: outputs(), ..wire.clone() }).is_err());
         assert!(PublishRecord::try_from(proto::Publication { tail: Some(publication::Tail { lower: Some(1), upper: Some(2) }), ..wire }).is_err());
-        assert!(derived_retirement(table, Pos(6), vec![geo(1), geo(1)], Vec::new()).is_err());
-        assert!(derived_retirement(table, Pos(6), vec![geo(1)], vec![(name(7), vec![derived_file(40)])]).is_err());
-        assert!(derived_retirement(table, Pos(6), vec![geo(2)], vec![(name(7), vec![derived_file(40)])]).is_ok());
+        assert!(derived_retirement(table, Version(6), vec![geo(1), geo(1)], Vec::new()).is_err());
+        assert!(derived_retirement(table, Version(6), vec![geo(1)], vec![(name(7), vec![derived_file(40)])]).is_err());
+        assert!(derived_retirement(table, Version(6), vec![geo(2)], vec![(name(7), vec![derived_file(40)])]).is_ok());
     }
 
     #[test]
@@ -842,11 +842,11 @@ mod tests {
         let table = 7;
         let (input, other) = (derived_file(40), derived_file(41));
         assert!(Retirement::File(name(40)).matches(&input) && !Retirement::File(name(40)).matches(&other));
-        let merge = derived_retirement(table, Pos(6), vec![Retirement::File(name(40)), Retirement::File(name(41))],
+        let merge = derived_retirement(table, Version(6), vec![Retirement::File(name(40)), Retirement::File(name(41))],
             vec![(name(7), vec![derived_file(42)])]).unwrap();
         let decoded = PublishRecord::try_from(proto::Publication::from(&merge)).unwrap();
         assert_eq!(decoded.retirements(), [Retirement::File(name(40)), Retirement::File(name(41))]);
-        assert!(derived_retirement(table, Pos(6), vec![Retirement::File(name(40))], vec![(name(7), vec![derived_file(40)])]).is_err(),
+        assert!(derived_retirement(table, Version(6), vec![Retirement::File(name(40))], vec![(name(7), vec![derived_file(40)])]).is_err(),
             "a publication does not retire the file it adds");
         let both = publication::DerivedRetirement { file: Some(name(40).into()),
             ..publication::DerivedRetirement::from(&Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version: 1 }) };
@@ -855,13 +855,13 @@ mod tests {
 
     #[test]
     fn only_a_pack_built_after_the_witnessed_erase_can_decode_with_a_witness() {
-        let record = derived_publication(7, Pos(6), vec![(name(7), vec![derived_file(40)])]).unwrap();
+        let record = derived_publication(7, Version(6), vec![(name(7), vec![derived_file(40)])]).unwrap();
         let mut wire = proto::Publication::from(&record);
         wire.ordered_index_erase = Some(5);
         assert!(PublishRecord::try_from(wire.clone()).is_err());
         wire.derivations[0].artefacts[0].metadata.as_mut().unwrap().kind = Some(rtdb_columnar::object_keys::ORDERED_INDEX_ARTEFACT_KIND.into());
         let accepted = PublishRecord::try_from(wire.clone()).unwrap();
-        assert_eq!(accepted.ordered_index_erase(), Some(Pos(5)));
+        assert_eq!(accepted.ordered_index_erase(), Some(Version(5)));
         wire.ordered_index_erase = Some(7);
         assert!(PublishRecord::try_from(wire).is_err());
     }
@@ -869,14 +869,14 @@ mod tests {
     #[test]
     fn a_derived_publication_refuses_outputs_a_repeated_trie_or_no_derived_file() {
         let table = 7;
-        let wire = proto::Publication::from(&derived_publication(table, Pos(6), vec![(name(7), vec![derived_file(40)])]).unwrap());
+        let wire = proto::Publication::from(&derived_publication(table, Version(6), vec![(name(7), vec![derived_file(40)])]).unwrap());
         assert!(PublishRecord::try_from(proto::Publication { outputs: outputs(), ..wire.clone() }).is_err());
         assert!(PublishRecord::try_from(proto::Publication { inputs: vec![name(1).into()], ..wire.clone() }).is_err());
-        assert!(derived_publication(table, Pos(6), vec![(name(7), vec![derived_file(40)]), (name(7), vec![derived_file(41)])]).is_err());
-        assert!(derived_publication(table, Pos(6), vec![(name(7), vec![])]).is_err());
+        assert!(derived_publication(table, Version(6), vec![(name(7), vec![derived_file(40)]), (name(7), vec![derived_file(41)])]).is_err());
+        assert!(derived_publication(table, Version(6), vec![(name(7), vec![])]).is_err());
         let mut unnamed = derived_file(40);
         unnamed.object.as_mut().unwrap().name = None;
-        assert!(derived_publication(table, Pos(6), vec![(name(7), vec![unnamed])]).is_err());
+        assert!(derived_publication(table, Version(6), vec![(name(7), vec![unnamed])]).is_err());
     }
 
     #[test]

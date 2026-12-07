@@ -13,7 +13,7 @@ struct View {
     head: Head,
     values: BTreeMap<Key, Value>,
     changes: BTreeMap<TableRef, Vec<Change>>,
-    floor: Pos,
+    floor: Version,
     receipt: Option<RetainedReceipt>,
     receipt_expires_at: Option<Timestamp>,
     unavailable: Option<Key>,
@@ -27,7 +27,7 @@ impl Default for View {
             head: head(5, Some(100)),
             values: BTreeMap::new(),
             changes: BTreeMap::new(),
-            floor: Pos(0),
+            floor: Version(0),
             receipt: None,
             receipt_expires_at: None,
             unavailable: None,
@@ -58,7 +58,7 @@ impl Predecessor for View {
         }))
     }
 
-    fn changes(&self, table: &TableRef, after: Pos) -> Result<&[Change], ChangeError> {
+    fn changes(&self, table: &TableRef, after: Version) -> Result<&[Change], ChangeError> {
         self.change_reads.set(self.change_reads.get() + 1);
         if after < self.floor {
             return Err(ChangeError::Retired { floor: self.floor });
@@ -79,7 +79,7 @@ fn head(position: u64, time: Option<i64>) -> Head {
     Head {
         cut: Cut {
             database_id: DATABASE_ID,
-            through: Pos(position),
+            through: Version(position),
         },
         time: time.map(Timestamp),
     }
@@ -204,11 +204,11 @@ fn per_guard_basis_counts_erases_and_the_first_conflicting_position() {
         key(b"").table,
         vec![
             Change {
-                at: Pos(2),
+                at: Version(2),
                 touch: Touch::Key(b"x".to_vec()),
             },
             Change {
-                at: Pos(4),
+                at: Version(4),
                 touch: Touch::Erase(range(b"a", b"c")),
             },
         ],
@@ -230,7 +230,7 @@ fn per_guard_basis_counts_erases_and_the_first_conflicting_position() {
         Ok(Resolution::Validated {
             head: Head {
                 cut: Cut {
-                    through: Pos(5),
+                    through: Version(5),
                     ..
                 },
                 ..
@@ -238,12 +238,12 @@ fn per_guard_basis_counts_erases_and_the_first_conflicting_position() {
             ..
         })
     ));
-    view.floor = Pos(3);
+    view.floor = Version(3);
     assert_eq!(
         decide(&view, &request),
         Err(Refusal::BasisRetired {
             guard: 1,
-            floor: Pos(3)
+            floor: Version(3)
         })
     );
     request.guards[1] = unchanged(b"x", b"y", 6);
@@ -251,7 +251,7 @@ fn per_guard_basis_counts_erases_and_the_first_conflicting_position() {
         decide(&view, &request),
         Err(Refusal::BasisAfterPredecessor {
             guard: 1,
-            predecessor: Pos(5)
+            predecessor: Version(5)
         })
     );
 }
@@ -259,7 +259,7 @@ fn per_guard_basis_counts_erases_and_the_first_conflicting_position() {
 #[test]
 fn failed_assert_selects_only_the_fallback_and_unavailable_evidence_refuses() {
     let view = View {
-        floor: Pos(2),
+        floor: Version(2),
         ..Default::default()
     };
     let mut request = submit();
@@ -272,7 +272,7 @@ fn failed_assert_selects_only_the_fallback_and_unavailable_evidence_refuses() {
         decide(&view, &request),
         Err(Refusal::BasisRetired {
             guard: 0,
-            floor: Pos(2)
+            floor: Version(2)
         })
     );
     let mut view = View::default();
@@ -357,7 +357,7 @@ fn validation_uses_the_confirmed_cut_and_resend_revalidates_without_time_assignm
     view.changes.insert(
         key(b"k").table,
         vec![Change {
-            at: Pos(2),
+            at: Version(2),
             touch: Touch::Key(b"k".to_vec()),
         }],
     );
@@ -387,7 +387,7 @@ fn an_explicit_time_is_recorded_exactly_and_replays_before_guard_or_clock() {
     request.ops.push(put(b"body"));
     request.guards.push(Guard::Absent(key(b"body")));
     let prepared = append(decide(&view, &request));
-    assert_eq!(prepared.position, Pos(6));
+    assert_eq!(prepared.position, Version(6));
     assert_eq!(prepared.time, Timestamp(110));
     assert_eq!(prepared.observed, Timestamp(120));
     let recorded = Recorded::Applied {
@@ -408,10 +408,10 @@ fn an_explicit_time_is_recorded_exactly_and_replays_before_guard_or_clock() {
     assert_eq!(view.value_reads.get(), 0);
     request.requested = Timestamp(999);
     assert_eq!(decide(&view, &request), Err(Refusal::KeyConflict));
-    view.receipt = Some(RetainedReceipt::Redacted { position: Pos(6) });
+    view.receipt = Some(RetainedReceipt::Redacted { position: Version(6) });
     assert_eq!(
         decide(&view, &request),
-        Err(Refusal::RetryUnverifiable { position: Pos(6) })
+        Err(Refusal::RetryUnverifiable { position: Version(6) })
     );
     assert_eq!(view.value_reads.get(), 0);
 }
@@ -820,7 +820,7 @@ fn submit_frame_refuses_invalid_bytes_and_mismatched_application_identity() {
     let foreign = Head {
         cut: Cut {
             database_id: DatabaseId([7; 32]),
-            through: Pos(6),
+            through: Version(6),
         },
         time: Some(Timestamp(110)),
     };
@@ -861,14 +861,14 @@ fn a_row_deadline_receipt_replays_its_original_arming_decision() {
     let mut request = submit();
     request.ops = vec![Op::Put { key: row.clone(), value: Bytes::from_static(b"reserved") }, edit.clone()];
     let mut view = View::default();
-    let prepared = append(decide(&view, &request)).at_log_position(Pos(8)).unwrap();
+    let prepared = append(decide(&view, &request)).at_log_position(Version(8)).unwrap();
     let bytes = prepared.encode_frame().unwrap();
     let frame = SubmitFrame::decode(&bytes).unwrap();
     let BatchOutcome::Writes { row_deadlines, .. } = frame.outcome() else { panic!("expected an applied frame"); };
     let armed = row_deadlines[0].armed.unwrap();
     assert_eq!(row_deadlines[0].mutation_ordinal, 1);
     assert_eq!(armed.at_micros, 123_456);
-    assert_eq!(armed.event_id, deadline_event(frame.fingerprint(), prepared.time(), Pos(8), 1));
+    assert_eq!(armed.event_id, deadline_event(frame.fingerprint(), prepared.time(), Version(8), 1));
 
     let recorded = frame.evidence([4; 32]).recorded(frame.head()).unwrap();
     view.receipt = Some(RetainedReceipt::Comparable { fingerprint: *frame.fingerprint(), recorded: recorded.clone() });

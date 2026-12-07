@@ -121,7 +121,7 @@ impl ErasureView<'_> {
         let (start, floor, head) = {
             let state = self.database.state();
             // Below the stream's first record, the log may not hold every record above `from`.
-            let Some(start) = state.stream.lsn(rtdb_value::position::Version(from)) else { return Ok(None) };
+            let Some(start) = state.stream.lsn(rtdb_value::coord::Version(from)) else { return Ok(None) };
             (start, state.log_floor, state.head)
         };
         if start < floor || head.0.saturating_sub(start.0) > ATTEMPT_SCAN_RECORDS { return Ok(None); }

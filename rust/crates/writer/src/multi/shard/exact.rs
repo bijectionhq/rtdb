@@ -11,7 +11,7 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_fold_persisted::{meta::{KeptFork, RestoreRecord, place_effect}, pages::{ShardRoot, exact_read_root}};
 use rtdb_tx::{replay::StreamIndexes, transact::{Effect, TransactState, TransactionRecord}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, timestamp::Timestamp};
 
 use super::port::{CommittedFrame, GlobalRecord};
 use super::topology::{StreamTail, global_records};

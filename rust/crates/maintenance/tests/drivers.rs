@@ -8,7 +8,7 @@ use rtdb_fold_persisted::table_catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionJob, CompactionPublisher, CycleDriver, CycleWorker, available_jobs};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
@@ -40,7 +40,7 @@ impl Catalogs {
 
     fn step(&self, record: PublishRecord) -> Decision {
         let mut catalog = self.catalog.lock().unwrap();
-        let at = Pos(catalog.at().0 + 2);
+        let at = Version(catalog.at().0 + 2);
         let decision = catalog.decide(at, &record);
         if decision == Decision::Applied {
             *catalog = Arc::new(catalog.step(at, &CatalogEvent::Publish(record)).unwrap());
@@ -51,11 +51,11 @@ impl Catalogs {
     /// Flushes one level-0 file of `public.foo`.
     fn flush(&self, seq: u64) {
         let table = TableRef::new("public", "foo");
-        let flushed = self.current().flushed(&table).unwrap_or(Pos(0));
+        let flushed = self.current().flushed(&table).unwrap_or(Version(0));
         let table_oid = self.current().table_catalog().entry(&table).unwrap().oid;
-        let publication = Publication { table_oid, base: rtdb_value::position::Lsn(flushed.0), inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
+        let publication = Publication { table_oid, base: rtdb_value::coord::Lsn(flushed.0), inputs: Vec::new(), tail: Some((flushed, Version(flushed.0 + 1))),
             outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None, horizon: None };
-        let file = descriptor(seq, &TrieKey::l0(Pos(seq)).unwrap());
+        let file = descriptor(seq, &TrieKey::l0(Version(seq)).unwrap());
         assert_eq!(self.step(record(publication, vec![file])), Decision::Applied);
     }
 }
@@ -101,7 +101,7 @@ struct NamingExecutor(AtomicUsize);
 impl CompactionExecutor for NamingExecutor {
     async fn execute(&self, job: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
         let seq = 1000 + self.0.fetch_add(1, Ordering::SeqCst) as u64;
-        let publication = Publication { table_oid: rtdb_format::catalog::entry::FIRST_TABLE_OID, base: rtdb_value::position::Lsn(job.base().0), inputs: job.names().collect(),
+        let publication = Publication { table_oid: rtdb_format::catalog::entry::FIRST_TABLE_OID, base: rtdb_value::coord::Lsn(job.base().0), inputs: job.names().collect(),
             tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None, horizon: None };
         Ok(record(publication, vec![descriptor(seq, job.output())]))
     }

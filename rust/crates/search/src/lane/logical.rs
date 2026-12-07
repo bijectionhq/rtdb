@@ -20,7 +20,7 @@ use rtdb_unit_store::{HeldView, IoRegion};
 use rtdb_store::key::ObjectKey;
 use {
     rtdb_budget::kernel::ObjectName,
-    rtdb_value::{position::Pos, error::{AnomalyCategory, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp},
+    rtdb_value::{coord::Version, error::{AnomalyCategory, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp},
 };
 use rtdb_value::error::AnomalyKind;
 use sha2::{Digest, Sha256};
@@ -593,7 +593,7 @@ impl SearchBuilder {
             let Some(last) = snapshot.trie_catalog().l0_max_through(&index.table) else { continue; };
             let Some(entry) = snapshot.table_entry(&index.table) else { continue; };
             let covered = index.records(&snapshot).into_iter().flat_map(SearchRun::sources).collect::<std::collections::BTreeSet<_>>();
-            for trie in snapshot.trie_catalog().l0_source(&index.table, Pos(0), last)
+            for trie in snapshot.trie_catalog().l0_source(&index.table, Version(0), last)
                 .filter(|trie| !covered.contains(&trie.key.through())) {
                 if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
                 let directory = self.runtime.stager.directory("rtdb-search-").map_err(fault)?;
@@ -737,7 +737,7 @@ impl SearchBuilder {
         let mut charge = self.memory.reserve(4096)?;
         let mut count = 0i64;
         for &block in blocks {
-            let trie = TrieKey::l0(Pos(u64::try_from(block).map_err(|_| fault("A search source precedes the log"))?))?;
+            let trie = TrieKey::l0(Version(u64::try_from(block).map_err(|_| fault("A search source precedes the log"))?))?;
             let key = catalog.trie(table, &trie).ok_or_else(|| fault("A search source block is not catalogued"))?.data_key(slug)?;
             let directory = self.runtime.stager.directory("rtdb-search-").map_err(fault)?;
             let input = download(self.store.as_ref(), &self.memory, &key, &directory.path().join("repair.arrow"), cancellation).await?;
@@ -958,7 +958,7 @@ struct RunDocuments {
 
 /// The data file of the trie through `source` that a logical run indexes, of `size` bytes.
 struct TrieInput {
-    source: Pos,
+    source: Version,
     path: std::path::PathBuf,
     directory: Box<dyn StagingDirectory>,
     size: i64,
@@ -1168,7 +1168,7 @@ mod tests {
         let mut fresh = || { sequence += 1; sequence };
         let mut files = tables.iter().map(|table| {
             let tries = (0..=through).map(|source| publication::File { data: object(fresh()), metadata: object(fresh()),
-                trie_key: Some(TrieKey::l0(Pos(source)).unwrap().to_string()), ..Default::default() }).collect::<Vec<_>>();
+                trie_key: Some(TrieKey::l0(Version(source)).unwrap().to_string()), ..Default::default() }).collect::<Vec<_>>();
             (table.clone(), tries)
         }).collect::<BTreeMap<_, _>>();
         for (table, run) in runs.iter_mut() {
@@ -1283,7 +1283,7 @@ mod tests {
                 } else {
                     HistoryRow::Header { header: batch.header(0)?, origin: batch.origin(0)?, page_row: 0 }
                 };
-                visit(Pos(source as u64), history)?;
+                visit(Version(source as u64), history)?;
             }
             Ok(Some(HistoryCoverage::Native { lineage: "native/log".into(), through: REPLAY_THROUGH }))
         }
@@ -1626,7 +1626,7 @@ mod tests {
         let memory = rtdb_budget::memory::MemoryBudget::new(8 << 20);
         let columns = ["body".to_owned(), "absent".to_owned()];
         let text = "AΣ İ audit audit";
-        let rows = [StoredEvent { position: None, origin: Some(EventOrigin::at([7; 16], 1, Pos(0))), commit_position: 0,
+        let rows = [StoredEvent { position: None, origin: Some(EventOrigin::at([7; 16], 1, Version(0))), commit_position: 0,
             entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(2), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(text.into()))])) }];
         let fields = StructFields::from([("body".into(), LogicalType::Scalar(ScalarType::Utf8))]);

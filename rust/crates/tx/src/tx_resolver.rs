@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::PlacedAttempt;
 use rtdb_fold_persisted::read::{Read, Suffix, read};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, Pos}}, rtdb_budget::position::SourcePosition};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey}, rtdb_budget::position::SourcePosition};
 
 use crate::{
     PredecessorHead, Resolve, ResolveInput, ResolveRequest, control_order, overflow, tx_id,
@@ -62,9 +62,9 @@ impl TxResolver {
 
     pub fn resolved_head(&self) -> Option<TransactionKey> { self.resolved_head.as_ref().map(|head| head.key) }
     /// The position after the resolved head: the next batch's position where nothing else is appended between batches.
-    pub fn next_position(&self) -> Result<Pos> {
+    pub fn next_position(&self) -> Result<Version> {
         let next = self.resolved_head().map_or(Ok(0), |head| head.tx_id.0.checked_add(1).ok_or_else(overflow))?;
-        u64::try_from(next).map(Pos).map_err(|_| overflow())
+        u64::try_from(next).map(Version).map_err(|_| overflow())
     }
     fn observed_receipt_time(&self) -> Option<Option<Timestamp>> {
         self.resolved_head.as_ref().map_or(Some(None), |head| head.receipt_time)
@@ -119,24 +119,24 @@ impl TxResolver {
         Ok(resolving)
     }
 
-    pub async fn resolve_placed_fence(&mut self, durable: Read, at: Pos, attempt: PlacedAttempt, log_time: Timestamp) -> Result<Arc<ResolvedTx>> {
+    pub async fn resolve_placed_fence(&mut self, durable: Read, at: Version, attempt: PlacedAttempt, log_time: Timestamp) -> Result<Arc<ResolvedTx>> {
         let reason = Anomaly::new(rtdb_value::error::AnomalyCategory::Conflict, "rtdb/attempt-fenced",
             "The receiver closed the original attempt before it could apply");
         self.resolve_source_abort(durable, at, attempt.position(), log_time, Some(attempt), reason, true).await
     }
 
-    pub async fn resolve_source_abort(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, reason: Anomaly, fenced: bool) -> Result<Arc<ResolvedTx>> {
+    pub async fn resolve_source_abort(&mut self, durable: Read, at: Version, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, reason: Anomaly, fenced: bool) -> Result<Arc<ResolvedTx>> {
         let read = self.resolving_read(durable)?;
         let input = ResolveInput::SourceAbort { position, log_time, attempt, reason, fenced };
         let outcome = self.resolve.resolve(ResolveRequest { read, at, predecessor: self.predecessor(), input }).await?;
         self.stage_resolved(outcome.resolved, outcome.receipt_time)
     }
 
-    pub async fn resolve_source(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction) -> Result<Arc<ResolvedTx>> {
+    pub async fn resolve_source(&mut self, durable: Read, at: Version, position: SourcePosition, log_time: Timestamp, request: SourceTransaction) -> Result<Arc<ResolvedTx>> {
         rtdb_budget::future::boxed_with(self, |this| this.resolve_source_for_writer(durable, at, position, log_time, request, None)).await
     }
 
-    pub async fn resolve_source_for_writer(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction,
+    pub async fn resolve_source_for_writer(&mut self, durable: Read, at: Version, position: SourcePosition, log_time: Timestamp, request: SourceTransaction,
         writer: Option<WriterPublication<'_>>,
     ) -> Result<Arc<ResolvedTx>> {
         rtdb_budget::future::boxed_with(self, |this| this.resolve_source_at(durable, at, position, log_time, request, writer)).await
@@ -145,7 +145,7 @@ impl TxResolver {
 
     /// `at` is the log position reserved for the batch, which is its transaction id; `position` is where its request
     /// was read from the source log.
-    async fn resolve_source_at(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp,
+    async fn resolve_source_at(&mut self, durable: Read, at: Version, position: SourcePosition, log_time: Timestamp,
         request: SourceTransaction, writer: Option<WriterPublication<'_>>,
     ) -> std::result::Result<Arc<ResolvedTx>, SourceFailure> {
         let read = self.resolving_read(durable)?;
@@ -157,7 +157,7 @@ impl TxResolver {
     pub async fn resolve_external(
         &mut self,
         durable: Read,
-        at: Pos,
+        at: Version,
         now: Timestamp,
         system_time: Option<Timestamp>,
         token: Option<Vec<u8>>,
@@ -169,7 +169,7 @@ impl TxResolver {
         self.stage_resolved(outcome.resolved, outcome.receipt_time)
     }
 
-    pub fn prepared_publication_key(&self, at: Pos, appended: Timestamp) -> Result<TransactionKey> {
+    pub fn prepared_publication_key(&self, at: Version, appended: Timestamp) -> Result<TransactionKey> {
         Ok(TransactionKey { tx_id: tx_id(at)?, system_time: self.predecessor().smooth(appended)? })
     }
 

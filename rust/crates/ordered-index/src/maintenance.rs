@@ -944,7 +944,7 @@ mod tests {
 
     #[test]
     fn a_rebuild_over_more_live_data_than_its_budget_is_refused_and_counted() -> Result<()> {
-        let trie = |through: u64, size: i64| CatalogTrie::notification(TrieKey::l0(rtdb_value::position::Pos(through)).unwrap(), size, None);
+        let trie = |through: u64, size: i64| CatalogTrie::notification(TrieKey::l0(rtdb_value::coord::Version(through)).unwrap(), size, None);
         let (small, large) = (trie(1, 100)?, trie(2, 1 << 20)?);
         let memory = MemoryBudget::new(1 << 12);
         assert_eq!(admit_rebuild(&[&small], &memory), Ok(()));

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use prost::Message;
-use rtdb_value::{position::Pos, error::{Anomaly, Result}};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::log::proto::{ArtefactRecord, SearchRun, SearchRunChange, SourceReceipt};
 
@@ -52,8 +52,8 @@ impl SearchRun {
     }
 
     /// The tail positions of the L0 tries the run covers; `validate` admits only non-negative ones.
-    pub fn sources(&self) -> impl Iterator<Item = Pos> + '_ {
-        self.blocks.iter().map(|&source| Pos(source as u64))
+    pub fn sources(&self) -> impl Iterator<Item = Version> + '_ {
+        self.blocks.iter().map(|&source| Version(source as u64))
     }
 
     /// The store key of the object the run was published as: a fresh allocation, so the name carries neither the

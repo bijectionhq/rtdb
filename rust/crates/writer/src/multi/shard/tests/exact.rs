@@ -16,8 +16,8 @@ fn root(shard: ShardId, frontier: Version) -> ShardRoot {
     let places = vec![if shard == ShardId(1) { quarter(0x40) } else { quarter(0x80) }];
     ShardRoot {
         shard, places,
-        root: ObjectRef { name: root_name(catalog_id, rtdb_value::position::Lsn(frontier.0)), digest: [7; 32] },
-        frontier, through: rtdb_value::position::Lsn(frontier.0),
+        root: ObjectRef { name: root_name(catalog_id, rtdb_value::coord::Lsn(frontier.0)), digest: [7; 32] },
+        frontier, through: rtdb_value::coord::Lsn(frontier.0),
     }
 }
 
@@ -93,7 +93,7 @@ async fn an_exact_read_across_a_restore_reads_the_shard_s_undone_batches_as_neve
     let census = database.persist_empty_census(cap, &[ShardId::HOME, ShardId(1)]).await;
     // Home's global `Restored` back to shard 1's first batch; the shard writer itself never applies it here.
     let restored = database.home.begin_global(Record::Restored {
-        cap: cap.0, position: Version(kept), at: rtdb_value::position::Lsn(0), root: [0; 32], kept: None, scope_change: None,
+        cap: cap.0, position: Version(kept), at: rtdb_value::coord::Lsn(0), root: [0; 32], kept: None, scope_change: None,
         previous_marker: None, census,
     }).unwrap().commit().await.unwrap().through;
     assert!(kept < undone && undone < restored.0);

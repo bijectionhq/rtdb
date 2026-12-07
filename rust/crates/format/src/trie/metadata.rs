@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
 use {
-    rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp, value::Value, position::Pos},
+    rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp, value::Value, coord::Version},
     rtdb_budget::kernel::ObjectRef,
 };
 
@@ -10,10 +10,10 @@ use super::bloom::Bloom;
 use super::summary_step::{Bounds, BoundsSummary, join_position, join_summary};
 
 /// The inclusive span of two authenticated position ranges.
-pub fn cover_position_ranges(left: (Pos, Pos), right: (Pos, Pos)) -> (Pos, Pos) {
-    let bounds = |(first, last): (Pos, Pos)| Bounds { lower: first.0, upper: last.0 };
+pub fn cover_position_ranges(left: (Version, Version), right: (Version, Version)) -> (Version, Version) {
+    let bounds = |(first, last): (Version, Version)| Bounds { lower: first.0, upper: last.0 };
     let joined = join_position(bounds(left), bounds(right));
-    (Pos(joined.lower), Pos(joined.upper))
+    (Version(joined.lower), Version(joined.upper))
 }
 
 /// Header of one stored piece in a table's history.
@@ -23,7 +23,7 @@ pub struct PieceHeader {
     pub valid_time: Interval,
     pub system_from: Timestamp,
     pub recency: Option<Timestamp>,
-    pub position: Option<Pos>,
+    pub position: Option<Version>,
     pub op: EventOp,
 }
 
@@ -62,10 +62,10 @@ impl Summary {
     }
 
     /// The inclusive range, or unknown if any row lacks an authenticated history position.
-    pub fn position_range(self) -> Option<(Pos, Pos)> {
+    pub fn position_range(self) -> Option<(Version, Version)> {
         self.0
             .positions
-            .map(|range| (Pos(range.lower), Pos(range.upper)))
+            .map(|range| (Version(range.lower), Version(range.upper)))
     }
 
     pub fn valid_from_range(self) -> (Timestamp, Timestamp) {
@@ -420,7 +420,7 @@ mod tests {
         assert_eq!(select_point_pages(&pages, Iid([9; 16])), [&pages[1]]);
     }
 
-    fn summary_row(id: u8, position: Option<Pos>, from: i64, to: i64) -> PieceHeader {
+    fn summary_row(id: u8, position: Option<Version>, from: i64, to: i64) -> PieceHeader {
         PieceHeader {
             iid: Iid([id; 16]),
             valid_time: Interval::from_micros(from, to).unwrap(),
@@ -433,13 +433,13 @@ mod tests {
 
     #[test]
     fn metadata_summary_covers_rows_after_the_first() {
-        let a = summary_row(5, Some(Pos(40)), 10, 11);
-        let b = summary_row(1, Some(Pos(60)), -3, 35);
+        let a = summary_row(5, Some(Version(40)), 10, 11);
+        let b = summary_row(1, Some(Version(60)), -3, 35);
         let summary = summarize([a, b]).unwrap();
 
         assert_eq!(summary.iid_range(), (b.iid, a.iid));
-        assert_eq!(summary.position_range(), Some((Pos(40), Pos(60))));
-        assert_eq!(cover_position_ranges((Pos(50), Pos(60)), (Pos(40), Pos(45))),
+        assert_eq!(summary.position_range(), Some((Version(40), Version(60))));
+        assert_eq!(cover_position_ranges((Version(50), Version(60)), (Version(40), Version(45))),
             summary.position_range().unwrap());
         assert_eq!(summary.valid_from_range(), (Timestamp(-3), Timestamp(10)));
         assert_eq!(summary.valid_to_range(), (Timestamp(11), Timestamp(35)));
@@ -460,7 +460,7 @@ mod tests {
         let mut erase = summary_row(2, None, 0, 1);
         erase.op = EventOp::Erase;
         erase.recency = None;
-        let known = summarize([summary_row(1, Some(Pos(9)), -1, 0)]).unwrap();
+        let known = summarize([summary_row(1, Some(Version(9)), -1, 0)]).unwrap();
         let unknown = summarize([erase]).unwrap();
         let summary = summarize_derived([known, unknown]).unwrap();
 

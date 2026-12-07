@@ -412,7 +412,7 @@ mod tests {
     #[test]
     fn a_restore_caps_every_file_before_its_record_and_keeps_the_fold_monotone() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        assert_eq!(restored.lineage().inherited_cap(rtdb_value::position::Pos(10)), Some(Timestamp(300)));
+        assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(10)), Some(Timestamp(300)));
         let kept = Restore { kept: Some(KeptFork { child: [7; 16], name: "orders-before".into() }), ..restore(300) };
         let kept = at(9, 900).restored(kept)?;
         assert_eq!(kept.retention().fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
@@ -422,7 +422,7 @@ mod tests {
         let mut encoded = Vec::new();
         ciborium::into_writer(&kept, &mut encoded).unwrap();
         assert!(!encoded.windows(13).any(|window| window == b"orders-before"), "the fold metadata holds no kept fork's name");
-        assert_eq!(restored.lineage().inherited_cap(rtdb_value::position::Pos(11)), None, "a file admitted after the restore is its own");
+        assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(11)), None, "a file admitted after the restore is its own");
         assert_eq!(restored.lineage().restores(), &[restore::<[u8; 16]>(300)]);
         assert_eq!(restored.lineage().id(), rtdb_budget::kernel::LineageId([1; 16]), "a restore in place keeps its fork family");
         assert_eq!(at(9, 900).restored(restore(900)).unwrap_err().code, "rtdb/restore-past-head");

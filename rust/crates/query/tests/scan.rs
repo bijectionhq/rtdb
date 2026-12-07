@@ -19,7 +19,7 @@ use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_value::{position::{Pos, TransactionKey, TxId}, id::{EntityId, Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
+use rtdb_value::{coord::Version, position::{TransactionKey, TxId}, id::{EntityId, Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -810,7 +810,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, b
 
     let frozen = state.freeze().unwrap();
     let hi = frozen.hi();
-    let key = TrieKey::l0(Pos(u64::try_from(hi.tx_id.0).unwrap())).unwrap();
+    let key = TrieKey::l0(Version(u64::try_from(hi.tx_id.0).unwrap())).unwrap();
     let snapshot = state.snapshot();
     let seed = snapshot.stats_seed();
     let catalog = snapshot.table_catalog();

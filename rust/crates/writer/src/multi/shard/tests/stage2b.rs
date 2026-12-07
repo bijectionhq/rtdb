@@ -117,7 +117,7 @@ async fn an_own_log_shard_s_root_and_trim_are_its_own_log_s() {
         };
         let shard = if shards == 2 { ShardId(1) } else { ShardId(shards - 1) };
         let anchor = Place::At([0x40 * u8::try_from(shard.0).unwrap() + 0x10, 0, 0, 0]);
-        let gate = Arc::new(TrimGate::new(Arc::clone(&port) as Arc<dyn ShardPort>, TrimLedger::new(64, rtdb_value::position::Lsn(1))));
+        let gate = Arc::new(TrimGate::new(Arc::clone(&port) as Arc<dyn ShardPort>, TrimLedger::new(64, rtdb_value::coord::Lsn(1))));
         let mut writer = database.writer_on(shard, 1, Arc::clone(&gate) as Arc<dyn ShardPort>).await;
         let mut last = 0;
         for key in 0..8u8 {
@@ -131,7 +131,7 @@ async fn an_own_log_shard_s_root_and_trim_are_its_own_log_s() {
         assert_eq!(gate.must_flush(), vec![shard], "past U of its own frames above its root, the shard flushes");
 
         // A root through the last frame, as `Sharded`'s flush records it in the shard's own gate.
-        gate.rooted_at(shard, rtdb_value::position::Lsn(frame_lsn.0));
+        gate.rooted_at(shard, rtdb_value::coord::Lsn(frame_lsn.0));
         assert!(gate.must_flush().is_empty(), "the root covers its own log through its last frame");
     }
 }

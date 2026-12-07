@@ -10,7 +10,7 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::frame_header::{FrameCoordinates, FrameHeader, FrameKind, FrameStream};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::position::Version;
+use rtdb_value::coord::Version;
 
 use super::placement::{Owner, Span, Unit};
 use super::workload::{Results, State, Txn, TxnId};

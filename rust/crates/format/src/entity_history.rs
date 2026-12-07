@@ -40,12 +40,12 @@ fn schema() -> &'static SchemaRef {
 mod ranged_artefact_tests {
     use super::*;
     use rtdb_columnar::object_keys::ArtefactId;
-    use rtdb_value::position::Pos;
+    use rtdb_value::coord::Version;
 
     #[test]
     fn ranged_artefact_checks_the_builtin_identity_and_version() {
         let slug = TableSlug::recorded("docs").unwrap();
-        let trie = TrieKey::l0(Pos(1)).unwrap();
+        let trie = TrieKey::l0(Version(1)).unwrap();
         let key = |kind: &str, artefact: &ArtefactId, version| slug.artefact_key(&trie, kind, artefact, version).unwrap();
 
         assert!(is_ranged_artefact(&key(KIND, &id(), VERSION)));

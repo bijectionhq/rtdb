@@ -14,7 +14,7 @@ use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind};
 use rtdb_fold_persisted::artefact::ArtefactDatabase;
 use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_budget::kernel::Digest};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::Digest};
 use tokio_util::sync::CancellationToken;
 
 use crate::{definition::{self, Definitions, VectorDefinition}, file, kmeans, rows::IndexedRows};
@@ -59,7 +59,7 @@ impl ArtefactBuilder<PartitionValue> for Builder {
         Ok(definitions.iter().flat_map(Definitions::rows).map(|definition| definition.artefact()).collect())
     }
 
-    async fn build_derived(&self, job: &ArtefactJob, source: ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
+    async fn build_derived(&self, job: &ArtefactJob, source: ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Version,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
         let entry = snapshot.table_catalog().require_entry(&staged.table)?;

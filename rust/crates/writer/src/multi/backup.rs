@@ -44,8 +44,8 @@ impl Forks<'_> {
             let pinned = self.database.state().transactions.head().meta.apply(effect)?;
             let held = pinned.pin(name).ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
             self.database.writes().append_control(writer_epoch, Record::HistoryPin {
-                name: name.to_owned(), time: time.0, expires: held.expires.0, after: after.map(rtdb_value::position::Version),
-                original_at: held.at.map(rtdb_value::position::Version),
+                name: name.to_owned(), time: time.0, expires: held.expires.0, after: after.map(rtdb_value::coord::Version),
+                original_at: held.at.map(rtdb_value::coord::Version),
             }).await?;
             Ok(held)
         }).await

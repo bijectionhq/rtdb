@@ -620,7 +620,7 @@ impl EventBatch {
     /// Summarizes one page using authenticated history positions supplied by its caller.
     pub fn summary(
         &self,
-        mut position_of: impl FnMut(EventHeader) -> Option<rtdb_value::position::Pos>,
+        mut position_of: impl FnMut(EventHeader) -> Option<rtdb_value::coord::Version>,
     ) -> Result<Option<crate::trie::Summary>> {
         let read = self.prepare_page_events()?;
         crate::trie::try_summarize((0..self.len()).map(|index| {
@@ -1837,7 +1837,7 @@ mod tests {
     #[test]
     fn canonical_compaction_preserves_governed_identity_and_origin() -> Result<()> {
         let memory = MemoryBudget::new(1 << 20);
-        let origin = EventOrigin::at([7; 16], 12, rtdb_value::position::Pos(19));
+        let origin = EventOrigin::at([7; 16], 12, rtdb_value::coord::Version(19));
         let entity = b"complete identity".as_slice();
         let events = [StoredEvent {
             position: None,
@@ -1996,8 +1996,8 @@ mod tests {
         let batch = EventBatch::new(build_event_batch(&events, None, None).unwrap()).unwrap();
         let summary = batch
             .summary(|header| match header.position?.transaction.0 {
-                17 => Some(rtdb_value::position::Pos(40)),
-                19 => Some(rtdb_value::position::Pos(85)),
+                17 => Some(rtdb_value::coord::Version(40)),
+                19 => Some(rtdb_value::coord::Version(85)),
                 _ => None,
             })
             .unwrap()
@@ -2005,7 +2005,7 @@ mod tests {
 
         assert_eq!(
             summary.position_range(),
-            Some((rtdb_value::position::Pos(40), rtdb_value::position::Pos(85)))
+            Some((rtdb_value::coord::Version(40), rtdb_value::coord::Version(85)))
         );
         assert_eq!(summary.iid_range(), (events[0].iid, events[1].iid));
         assert!(summary.may_hold_erase());

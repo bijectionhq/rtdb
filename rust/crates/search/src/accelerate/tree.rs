@@ -78,7 +78,7 @@ impl Nomination {
 pub(super) struct LogicalCoverage<'a> {
     runs: Vec<&'a SearchRun>,
     directory: Option<&'a TermDirectoryRoot>,
-    covered: BTreeSet<rtdb_value::position::Pos>,
+    covered: BTreeSet<rtdb_value::coord::Version>,
     complete: bool,
 }
 
@@ -94,12 +94,12 @@ pub(super) fn logical_runs<'a>(runtime: &SearchRuntime, request: &ScanRequest<'a
     let source_rows = runs.iter().try_fold(0i64, |count, run| count.checked_add(run.source_rows()))?;
     let durable = request.snapshot.table_catalog().metadata(&definition.table).map_or(0, |meta| meta.row_count);
     let complete = request.snapshot.trie_catalog().l0_max_through(&definition.table).is_none_or(|block| {
-        request.snapshot.trie_catalog().l0_source(&definition.table, rtdb_value::position::Pos(0), block)
+        request.snapshot.trie_catalog().l0_source(&definition.table, rtdb_value::coord::Version(0), block)
             .map(|trie| trie.key.through()).eq(covered.iter().copied())
     }) && source_rows == durable;
     if source_rows > durable { covered.clear(); }
     if !complete && !covered.is_empty() && request.snapshot.trie_catalog().l0_max_through(&definition.table).is_some_and(|block| {
-        request.snapshot.trie_catalog().l0_source(&definition.table, rtdb_value::position::Pos(0), block)
+        request.snapshot.trie_catalog().l0_source(&definition.table, rtdb_value::coord::Version(0), block)
             .map(|trie| trie.key.through()).eq(covered.iter().copied())
     }) {
         covered.clear();
@@ -253,7 +253,7 @@ pub(super) struct PartitionRankSource<'a> {
     logical: Vec<&'a rtdb_format::log::proto::SearchRun>,
     logical_ranks: Vec<Option<TreeRanked>>,
     logical_seed: Vec<(RankKey, usize)>,
-    coverage: BTreeSet<rtdb_value::position::Pos>,
+    coverage: BTreeSet<rtdb_value::coord::Version>,
     gap_queued: bool,
     segments: Vec<&'a Arc<rtdb_fold_persisted::live::LiveTable>>,
     visibility: Option<super::point::PackedVisibility>,

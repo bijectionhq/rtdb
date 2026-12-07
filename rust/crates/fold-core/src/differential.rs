@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fmt::Write};
 
-use {rtdb_value::{timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{RootPublish, Batch, Coord, Entry, Framed, Header, DatabaseId, Src, StoredEntry}};
+use {rtdb_value::{timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{RootPublish, Batch, Coord, Entry, Framed, Header, DatabaseId, Src, StoredEntry}};
 use serde_json::Value;
 
 use crate::{
@@ -60,7 +60,7 @@ fn sigma_encoding(through: u64, variant: u64) -> String {
     let metadata = CatalogMetadata {
         catalog: [variant as u8; 32],
         intake: &intake,
-        history_floor: Pos(through),
+        history_floor: Version(through),
     };
     let mut bytes = String::new();
     sigma_fields(&metadata, |chunk| {
@@ -83,7 +83,7 @@ impl Machine for Sum {
         Ok(())
     }
 
-    fn apply(self, position: Pos, _: ()) -> Result<Self, ()> {
+    fn apply(self, position: Version, _: ()) -> Result<Self, ()> {
         Ok(Self(self.0 + position.0))
     }
 }
@@ -91,10 +91,10 @@ impl Machine for Sum {
 fn next(cursor: &Cursor, entry: Entry<()>) -> Delivery<()> {
     let at = cursor.cut() + 1;
     Delivery::Admitted(Framed {
-        at: Pos(at),
+        at: Version(at),
         header: Header {
             prev: cursor.chain(),
-            replay_from: cursor.replay_from().map(Pos),
+            replay_from: cursor.replay_from().map(Version),
         },
         stored: StoredEntry {
             entry,
@@ -124,8 +124,8 @@ fn install_sum(through: u64, tail: u64) -> u64 {
     }
     let base = capture(folded.cursor()).into_anchor();
     let root_publication = RootPublish {
-        frontier: rtdb_value::position::Version(through),
-        through: rtdb_value::position::Lsn(through),
+        frontier: rtdb_value::coord::Version(through),
+        through: rtdb_value::coord::Lsn(through),
         root: [21; 32],
         codec: 4,
         chain: base.chain,

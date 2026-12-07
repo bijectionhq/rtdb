@@ -1,4 +1,4 @@
-use {rtdb_budget::position::{ReplicaPosition, SourcePosition, StorageEpoch}, rtdb_value::position::Pos};
+use {rtdb_budget::position::{ReplicaPosition, SourcePosition, StorageEpoch}, rtdb_value::coord::Version};
 
 const LAST_OFFSET: i64 = (1 << 48) - 1;
 const EPOCHS: [StorageEpoch; 3] = [StorageEpoch(0), StorageEpoch(1), StorageEpoch(32767)];
@@ -72,12 +72,12 @@ fn log_positions_reject_unrepresentable_epochs() {
 fn log_positions_convert_nonnegative_offsets_to_one_based_ordinals() {
     for offset in [0, 1, LAST_OFFSET, i64::MAX] {
         assert_eq!(
-            Pos::from_zero_based_offset(offset),
-            Some(Pos(offset as u64 + 1))
+            Version::from_zero_based_offset(offset),
+            Some(Version(offset as u64 + 1))
         );
     }
     for offset in [i64::MIN, -2, -1] {
-        assert_eq!(Pos::from_zero_based_offset(offset), None);
+        assert_eq!(Version::from_zero_based_offset(offset), None);
     }
 }
 

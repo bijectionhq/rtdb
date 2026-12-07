@@ -1,4 +1,4 @@
-use {rtdb_value::{error::Result, position::Pos}, rtdb_budget::kernel::{Cut, Digest, DatabaseId, ForkEdge}};
+use {rtdb_value::{error::Result, coord::Version}, rtdb_budget::kernel::{Cut, Digest, DatabaseId, ForkEdge}};
 
 use crate::RTDB_EXTENSION_LOG_HEADER;
 
@@ -38,7 +38,7 @@ impl LineageBootstrap {
             lineage: ForkEdge {
                 predecessor: Cut {
                     database_id: DatabaseId(*database_id),
-                    through: Pos(u64::from_be_bytes(*through)),
+                    through: Version(u64::from_be_bytes(*through)),
                 },
                 evidence: evidence.try_into().map_err(|_| invalid())?,
             },
@@ -57,7 +57,7 @@ mod tests {
             lineage: ForkEdge {
                 predecessor: Cut {
                     database_id: DatabaseId([4; 32]),
-                    through: Pos(0x0012_3456_7890_abcd),
+                    through: Version(0x0012_3456_7890_abcd),
                 },
                 evidence: [9; 32],
             },

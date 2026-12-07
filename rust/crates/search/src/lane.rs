@@ -20,7 +20,7 @@ use rtdb_query::DatabaseSnapshot;
 use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{error::{Anomaly, Result}, time::EventOp, position::Pos}, rtdb_budget::kernel::Digest};
+use {rtdb_value::{error::{Anomaly, Result}, time::EventOp, coord::Version}, rtdb_budget::kernel::Digest};
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchRow, file::{BuildMode, FileSpec, IndexedRow, SearchPage, artefact_identity, write_group_as}, definitions::SearchDefinition};
@@ -248,7 +248,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
 
     async fn wait_for_work(&self) { self.runtime.repairs().reported(&self.database).await }
 
-    async fn build_derived(&self, job: &ArtefactJob, source: rtdb_fold_persisted::artefact_contracts::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
+    async fn build_derived(&self, job: &ArtefactJob, source: rtdb_fold_persisted::artefact_contracts::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Version,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let definition = &job.definition;
         let staged = if definition.id.encoding.ends_with("f16w") {

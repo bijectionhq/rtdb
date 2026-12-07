@@ -5,6 +5,7 @@ pub mod calendar;
 #[cfg(feature = "arrow")]
 pub mod calendar_value;
 pub mod clojure_hash;
+pub mod coord;
 #[cfg(feature = "arrow")]
 pub mod decimal_arrow;
 pub mod decimal_float;

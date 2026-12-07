@@ -28,7 +28,7 @@ use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{StatsSeed, TableRef}, timestamp::Timestamp, position::{TxId, Pos}},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{StatsSeed, TableRef}, timestamp::Timestamp, coord::Version, position::TxId},
     rtdb_budget::{memory::MemoryBudget, kernel::{RootPublish, ObjectName, ObjectRef}},
 };
 
@@ -51,7 +51,7 @@ pub(super) const DROP_ATTEMPTS: usize = 4;
 /// What a root covers: a flush cut's `FlushCut`, with the fold metadata frozen there, or the head as it stands.
 #[derive(Clone)]
 pub(super) enum RootCut {
-    Flush { through: Pos, meta: Arc<FoldMeta> },
+    Flush { through: Version, meta: Arc<FoldMeta> },
     Head,
 }
 
@@ -78,7 +78,7 @@ pub(crate) enum Trigger {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Parked {
     /// The version the root covers.
-    pub frontier: Pos,
+    pub frontier: Version,
     /// The log position of the record the root covers.
     pub through: Lsn,
     pub root: ObjectRef,
@@ -113,10 +113,10 @@ impl FlushCut {
     /// into it, with the image the root is of: `catalog` holding its sketch pages as stored. The pages' names are recorded in the root's keyring before it returns, so the caller may append the
     /// `RootPublish` at once.
     pub(crate) async fn root_publish(
-        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, frontier: Pos, through: Lsn, t_through: Timestamp, chain: Digest,
+        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, frontier: Version, through: Lsn, t_through: Timestamp, chain: Digest,
         reader_lease_floor: Timestamp, writer_history_floor: u64, publication: &Publication,
     ) -> Result<(RootPublish, BoundedCatalog)> {
-        let through = rtdb_value::position::Lsn(through.0);
+        let through = rtdb_value::coord::Lsn(through.0);
         let (root, image) = write_root(catalog, since, through, &publication.store).await?;
         publication.keys.publish().await?;
         let root_publish = RootPublish { frontier, through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through, reader_lease_floor, writer_history_floor };
@@ -209,7 +209,7 @@ impl CutUpload {
         let publications = if self.frozen.is_empty() && self.frozen.batches().is_empty() {
             Vec::new()
         } else {
-            let tx_through = Pos(u64::try_from(self.frozen.hi().tx_id.0)
+            let tx_through = Version(u64::try_from(self.frozen.hi().tx_id.0)
                 .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
             let records = flush_cut(&self.frozen, tx_through, &self.catalog, &stores, &self.memory, self.seed).await?;
             let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
@@ -332,7 +332,7 @@ impl FlushWriter<'_> {
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
             let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?;
             let seal = self.seal_tip(writer_epoch).await?;
-            self.database.writes().append_group(writer_epoch, vec![Record::FlushCut { through_tx: Pos(position), seal }]).await?;
+            self.database.writes().append_group(writer_epoch, vec![Record::FlushCut { through_tx: Version(position), seal }]).await?;
         }
         self.cut_upload().await.map(Some)
     }
@@ -370,7 +370,7 @@ impl FlushWriter<'_> {
         let state = self.database.state();
         let catalog = &state.transactions.head().catalog;
         let at = state.stream.version(next(state.head)?)?;
-        let absorbed: BTreeMap<u32, Pos> = uploaded.publications.iter()
+        let absorbed: BTreeMap<u32, Version> = uploaded.publications.iter()
             .filter_map(|record| match record {
                 Record::Publish(record) => match catalog.decide(at, record) {
                     Decision::ErasedSincePlan(erase) => Some((record.publication().table_oid, erase)),
@@ -423,7 +423,7 @@ impl FlushWriter<'_> {
         if !uploaded.publications.is_empty() {
             self.database.writes().append_group(writer_epoch, uploaded.publications).await?;
         }
-        let root_published = self.publish_root(writer_epoch, RootCut::Flush { through: Pos(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
+        let root_published = self.publish_root(writer_epoch, RootCut::Flush { through: Version(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
         self.drop_covered_segments(writer_epoch).await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
         Ok(Some(root_published))
@@ -471,7 +471,7 @@ impl FlushWriter<'_> {
         let (store, domain, database) = (Arc::clone(&self.database.store), self.database.options.domain.clone(), self.database.options.database);
         for issuer in chain {
             for erase in rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
-                self.database.writes().append_control(writer_epoch, Record::Punctured { issuer, erase: rtdb_value::position::Version(erase) }).await?;
+                self.database.writes().append_control(writer_epoch, Record::Punctured { issuer, erase: rtdb_value::coord::Version(erase) }).await?;
                 let publication = self.database.flush_read().publications().publication();
                 rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
                 publication.keys.publish().await?;
@@ -800,7 +800,7 @@ impl FlushRead<'_> {
         self.database.reader_leases.horizon(history.read_floor())
     }
 
-    async fn writer_history_floor(&self, meta: &FoldMeta, through: Pos, reader_lease_floor: Timestamp) -> Result<u64> {
+    async fn writer_history_floor(&self, meta: &FoldMeta, through: Version, reader_lease_floor: Timestamp) -> Result<u64> {
         if !meta.has_store_writer_fences() || reader_lease_floor == Timestamp::MIN {
             return Ok(0);
         }
@@ -971,7 +971,7 @@ impl FlushRead<'_> {
     }
 
     /// Links the retained frames between the newest root and the cut the next root covers.
-    pub(super) async fn chain_at(&self, through: Pos) -> Result<Digest> {
+    pub(super) async fn chain_at(&self, through: Version) -> Result<Digest> {
         let state = self.database.state();
         let target = state.stream.own_lsn(through)?;
         if target > state.head {

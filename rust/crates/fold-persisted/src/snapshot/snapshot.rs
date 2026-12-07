@@ -6,7 +6,7 @@ use std::any::Any;
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
 
 use {
-    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableRef}, timestamp::Timestamp, position::{TransactionKey, Pos}},
+    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableRef}, timestamp::Timestamp, coord::Version, position::TransactionKey},
     rtdb_budget::position::{CatalogCheckpoint, CatalogCut},
     rtdb_keys::lineage::{LineageKeys, TableIids},
 };
@@ -291,9 +291,9 @@ impl Snapshot {
     pub fn trie_entries(&self, table: &TableRef) -> Vec<&CatalogTrie> { self.visible.trie_catalog.current_tries(table) }
     /// The files of `table` that may hold rows of a position in `(after, upper]`, the one starting lowest first, so a
     /// change feed from an old position reads no file that ends before it.
-    pub fn trie_entries_covering(&self, table: &TableRef, after: Pos, upper: Pos) -> Vec<&CatalogTrie> {
+    pub fn trie_entries_covering(&self, table: &TableRef, after: Version, upper: Version) -> Vec<&CatalogTrie> {
         let mut tries = self.trie_entries(table).into_iter().filter(|trie| trie.covers(after, upper)).collect::<Vec<_>>();
-        tries.sort_by_key(|trie| (trie.first.unwrap_or(Pos(0)), trie.key.through()));
+        tries.sort_by_key(|trie| (trie.first.unwrap_or(Version(0)), trie.key.through()));
         tries
     }
     pub fn tables(&self) -> BTreeSet<TableRef> {

@@ -19,7 +19,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_fold_persisted::pages::ShardRoot;
 use rtdb_log::segment_log::Epoch;
-use rtdb_value::{error::{Anomaly, OverloadCause, Result}, position::{Lsn, Version}};
+use rtdb_value::{error::{Anomaly, OverloadCause, Result}, coord::{Lsn, Version}};
 
 use super::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, Reopened, ShardPort, ShardWriter, StreamRound};
 

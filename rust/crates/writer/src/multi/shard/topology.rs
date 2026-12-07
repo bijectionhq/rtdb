@@ -22,7 +22,7 @@ use rtdb_format::log_record::shard::{AdoptedTail, PlaceRange, ShardId};
 use rtdb_fold_persisted::{meta::{PlacedRange, ShardPlacement}, pages::ShardRoot};
 use rtdb_log::frame_header::FrameStream;
 use rtdb_tx::transact::TransactState;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version};
 
 use super::{Bound, CommittedFrame, GlobalRecord, Home, MemoryHomeLog, SHARD_TAIL_BELOW_HEAD, ShardFlush, ShardWriter};
 

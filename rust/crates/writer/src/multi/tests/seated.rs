@@ -2186,7 +2186,7 @@ async fn home_appends_the_shard_streams_to_its_seated_log_in_arrival_order() {
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
     use rtdb_log::frame_header::FrameStream;
     use rtdb_tx::log_entry::RecordLog as _;
-    use rtdb_value::{position::Version, timestamp::Timestamp};
+    use rtdb_value::{coord::Version, timestamp::Timestamp};
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -2281,7 +2281,7 @@ rtdb_testkit::shard_matrix! {
         use rtdb_format::log_record::shard::ShardId;
         use rtdb_testkit::shard::{history::{Ack, History}, laws, rng::{Rng, component}, runtime as recorder, workload::Shape};
         use rtdb_tx::log_entry::RecordLog as _;
-        use rtdb_value::position::Version;
+        use rtdb_value::coord::Version;
 
         let cell = Cell::new();
         let log = Mem::new();
@@ -2364,7 +2364,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     use crate::multi::shard::{CatalogFlush, ShardFlush, ShardWriter};
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
     use rtdb_tx::replay::Committed;
-    use rtdb_value::{id::Place, position::Version};
+    use rtdb_value::{id::Place, coord::Version};
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -2569,7 +2569,7 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
 async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_logkeeper_database() {
     use crate::multi::shard::{HomeLog as _, ShardDatabases as _, SHARD_UNSUPPORTED};
     use rtdb_format::log_record::shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord};
-    use rtdb_value::{id::Place, position::Version};
+    use rtdb_value::{id::Place, coord::Version};
 
     for shards in [2u32, 4] {
         let cell = Cell::new();
@@ -2640,7 +2640,7 @@ async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_lo
 async fn a_lost_append_to_a_shard_s_own_logkeeper_database_is_resolved_by_a_takeover() {
     use crate::multi::shard::{HomeLog as _, ShardDatabases as _};
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_value::{id::Place, position::Version};
+    use rtdb_value::{id::Place, coord::Version};
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -2678,7 +2678,7 @@ async fn a_lost_append_to_a_shard_s_own_logkeeper_database_is_resolved_by_a_take
 async fn a_database_whose_shard_writes_its_own_logkeeper_database_wakes_intact_and_trims_that_log_below_its_root() {
     use crate::multi::shard::{HomeLog as _, ShardDatabases as _};
     use rtdb_format::log_record::shard::{ShardId, ShardRecord};
-    use rtdb_value::{id::Place, position::Version};
+    use rtdb_value::{id::Place, coord::Version};
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -2756,7 +2756,7 @@ async fn a_trim_flush_under_u_reads_no_ledger_and_appends_nothing() {
 async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_offset() {
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_tx::replay::{Committed, StreamMap};
-    use rtdb_value::{id::Place, position::Version};
+    use rtdb_value::{id::Place, coord::Version};
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -2879,7 +2879,7 @@ async fn two_shards_written(cell: &Cell, log: &Mem) -> (DatabaseLog, MultiDataba
 #[tokio::test]
 async fn a_read_at_two_shards_bounded_to_one_place_reads_that_shard_alone() {
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_value::position::Version;
+    use rtdb_value::coord::Version;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -2897,7 +2897,7 @@ async fn a_read_at_two_shards_bounded_to_one_place_reads_that_shard_alone() {
 #[tokio::test]
 async fn an_unbounded_read_at_two_shards_reads_every_shard_at_one_version() {
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_value::position::Version;
+    use rtdb_value::coord::Version;
 
     let cell = Cell::new();
     let log = Mem::new();

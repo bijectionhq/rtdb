@@ -216,17 +216,17 @@ pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
 /// One frame of stage 2's copied adopted tail (SHARD-v1 §8 step 2, `AdoptedTail::Copied`): the giver's frame at
 /// `version`, as its version in eight big-endian bytes and then its record's encoding. A stage-2 giver's frames lie in
 /// its own log, which the receiver's log cannot reference, so the receiver copies them, at most `U` bytes.
-pub fn copied_frame(version: rtdb_value::position::Version, record: &Record) -> Result<Vec<u8>> {
+pub fn copied_frame(version: rtdb_value::coord::Version, record: &Record) -> Result<Vec<u8>> {
     let mut bytes = version.0.to_be_bytes().to_vec();
     bytes.extend(record.encode()?);
     Ok(bytes)
 }
 
 /// The version and record of one frame of a copied adopted tail ([`copied_frame`]).
-pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::position::Version, Record)> {
+pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record)> {
     let (version, record) = bytes.split_first_chunk::<8>()
         .ok_or_else(|| Anomaly::incorrect(SHARD_SHARE_INVALID, "A copied adopted frame is shorter than its version"))?;
-    Ok((rtdb_value::position::Version(u64::from_be_bytes(*version)), Record::decode(record)?))
+    Ok((rtdb_value::coord::Version(u64::from_be_bytes(*version)), Record::decode(record)?))
 }
 
 /// The transaction a participant's share folds (SHARD-v1 §6): the resolved transaction an `Apply` carries, encoded.
@@ -340,7 +340,7 @@ pub fn gates_shard_grants(record: &Record, settled: Option<&[Effect]>) -> Result
 mod tests {
     use rtdb_format::log_record::BATCH_SEAL_BYTES;
     use rtdb_log::QuorumHead;
-    use rtdb_value::position::Version;
+    use rtdb_value::coord::Version;
 
     use super::*;
 
@@ -450,7 +450,7 @@ mod tests {
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0 });
         assert!(gates_shard_grants(&place, None).unwrap());
         assert!(gates_shard_grants(&Record::Restored {
-            cap: 4, position: Version(3), at: rtdb_value::position::Lsn(10), root: [1; 32], kept: None, scope_change: None,
+            cap: 4, position: Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
             previous_marker: None,
             census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
         }, None).unwrap());
@@ -511,7 +511,7 @@ mod tests {
         assert!(head.agrees_through(committed).unwrap());
 
         let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored {
-            cap: 4, position: rtdb_value::position::Version(3), at: rtdb_value::position::Lsn(10), root: [1; 32], kept: None, scope_change: None,
+            cap: 4, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
             previous_marker: None,
             census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
         }];
@@ -521,7 +521,7 @@ mod tests {
 
     fn root_publish() -> Record {
         Record::RootPublish(rtdb_budget::kernel::RootPublish {
-            frontier: rtdb_value::position::Version(1), through: rtdb_value::position::Lsn(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
+            frontier: rtdb_value::coord::Version(1), through: rtdb_value::coord::Lsn(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
             t_through: rtdb_value::timestamp::Timestamp(4),
             reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
             writer_history_floor: 0,

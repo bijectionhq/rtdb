@@ -18,7 +18,7 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::segment_log::Epoch;
 use rtdb_tx::{replay::StreamMap, system_time::{self, TimeRefusal, TimeReq}, transact::{Frame, GrantedTime}};
-use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 /// How many versions one transaction takes: its own, and the adjacent one of a timed or funded terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

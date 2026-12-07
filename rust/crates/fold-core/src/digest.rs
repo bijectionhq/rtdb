@@ -1,5 +1,5 @@
 use rtdb_budget::kernel::Digest;
-use {rtdb_budget::kernel::{DatabaseId, Src}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{DatabaseId, Src}, rtdb_value::coord::Version};
 use sha2::{Digest as _, Sha256};
 
 use crate::intake::Watermarks;
@@ -29,7 +29,7 @@ pub struct CatalogMetadata<'a> {
     /// The digest of the catalog's top page.
     pub catalog: Digest,
     pub intake: &'a Watermarks,
-    pub history_floor: Pos,
+    pub history_floor: Version,
 }
 
 pub fn sigma_cat(metadata: &CatalogMetadata<'_>) -> Digest {
@@ -76,15 +76,15 @@ mod tests {
         let mut metadata = CatalogMetadata {
             catalog: [1; 32],
             intake: &intake,
-            history_floor: Pos(5),
+            history_floor: Version(5),
         };
         let empty = sigma_cat(&metadata);
         metadata.catalog = [2; 32];
         assert_ne!(sigma_cat(&metadata), empty);
         metadata.catalog = [1; 32];
-        metadata.history_floor = Pos(6);
+        metadata.history_floor = Version(6);
         assert_ne!(sigma_cat(&metadata), empty);
-        metadata.history_floor = Pos(5);
+        metadata.history_floor = Version(5);
         let coordinate = Coord {
             t: Timestamp(10),
             ord: 2,

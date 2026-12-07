@@ -910,7 +910,7 @@ mod tests {
 
     #[tokio::test]
     async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<()> {
-        use rtdb_value::position::Pos;
+        use rtdb_value::coord::Version;
 
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
@@ -937,9 +937,9 @@ mod tests {
             (TableRef::new("public", "docs"), RecencyMode::Partition),
         ] {
             let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-            let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))?, cap: None }];
+            let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None }];
             let job = CompactionJob {
-                table, base: Pos(4), inputs: Vec::new(), part: Vec::new(),
+                table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
                 revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: None, horizon: None, scoped_erases: Vec::new(),
             };
@@ -964,7 +964,7 @@ mod tests {
 
     /// [`merged_under`], with the input a fork ancestor's file read under `cap`.
     async fn merged_capped(rows: &[StoredEvent], horizon: Option<Timestamp>, cap: Option<Timestamp>) -> Result<Vec<StoredEvent>> {
-        use rtdb_value::position::Pos;
+        use rtdb_value::coord::Version;
 
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
@@ -981,9 +981,9 @@ mod tests {
         };
         let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_positions: false };
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-        let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))?, cap }];
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap }];
         let job = CompactionJob {
-            table: TableRef::new("xt", "idempotency_receipts"), base: Pos(4), inputs: Vec::new(), part: Vec::new(),
+            table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
             revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: None, horizon, scoped_erases: Vec::new(),
         };
@@ -1004,7 +1004,7 @@ mod tests {
     #[tokio::test]
     async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set() -> Result<()> {
         use rtdb_format::{bloom::BloomFilter, metadata::MetadataNode};
-        use rtdb_value::position::Pos;
+        use rtdb_value::coord::Version;
         use crate::erase_mask::tests::{Paged, mask};
 
         let memory = MemoryBudget::new(8 << 20);
@@ -1030,13 +1030,13 @@ mod tests {
             source_precedence: vec![0],
         };
         let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_positions: false };
-        let erasure = mask(Paged::new(16, vec![(Pos(5), vec![Iid([1; 16]), Iid([4; 16])])]), Pos(5)).await;
+        let erasure = mask(Paged::new(16, vec![(Version(5), vec![Iid([1; 16]), Iid([4; 16])])]), Version(5)).await;
         let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
         assert!(input.admitted() < erasure.witness(), "the input is tainted by the erase");
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-        let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))?, cap: None }];
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None }];
         let job = CompactionJob {
-            table: TableRef::new("public", "docs"), base: Pos(5), inputs: vec![input], part: Vec::new(),
+            table: TableRef::new("public", "docs"), base: Version(5), inputs: vec![input], part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
             revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: Some(erasure), horizon: None, scoped_erases: Vec::new(),
         };
@@ -1623,7 +1623,7 @@ mod tests {
 
     #[test]
     fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
-        use rtdb_value::{time::{EventOrigin, EventPosition}, logical::TimeUnit, position::{TxId, Pos}};
+        use rtdb_value::{time::{EventOrigin, EventPosition}, logical::TimeUnit, coord::Version, position::TxId};
 
         let memory = MemoryBudget::new(32 << 20);
         let config = MergeConfig { page_size: 3, ..Default::default() };
@@ -1665,7 +1665,7 @@ mod tests {
                 iid: Iid([[0, 1, 16, 64, 65][row]; 16]), system_from: Timestamp(10 + row as i64),
                 valid_time: Interval::from_micros(row as i64, 100).unwrap(),
                 entity_key: None, commit_position: 0,
-                origin: (row >= 2).then(|| EventOrigin::at([1; 16], row as u64, Pos(1))),
+                origin: (row >= 2).then(|| EventOrigin::at([1; 16], row as u64, Version(1))),
                 position: Some(EventPosition { transaction: TxId(1), ordinal: row as u64 }), recency: None, operation,
             }
         }).collect::<Vec<_>>();

@@ -8,7 +8,7 @@ use rtdb_unit_store::{ObjectStore, allocation::ObjectAllocator};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_columnar::page_layout::ObjectForm;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_budget::kernel::ObjectName};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::ObjectName};
 use crate::artefact_contracts::{DerivedCatalog, DerivedInput, StagedDerived};
 
 use crate::table_catalog::Decision;
@@ -49,7 +49,7 @@ pub enum DerivedOutput<'a> {
 /// version: a rebuild replaces the file it rebuilds.
 /// Returns the catalog's decision: on `InputNotLive` a trie was compacted away meanwhile, and the stored object is an orphan.
 pub async fn publish_derived_file(output: DerivedOutput<'_>, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
-    table: &TableEntry, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>) -> Result<Decision>
+    table: &TableEntry, base: Version, tries: &[TrieKey], staged: StagedDerived<'_>) -> Result<Decision>
 {
     let rebuilt = tries.iter().flat_map(|key| catalog.rebuilt_files(&table.table, key, &staged.record))
         .collect::<std::collections::BTreeSet<_>>();
@@ -61,7 +61,7 @@ pub async fn publish_derived_file(output: DerivedOutput<'_>, publisher: &dyn Der
 /// Returns the catalog's decision, as `publish_derived_file` does.
 #[allow(clippy::too_many_arguments)]
 pub async fn publish_derived_run(output: DerivedOutput<'_>, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
-    entry: &TableEntry, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>, erase: Option<Pos>) -> Result<Decision>
+    entry: &TableEntry, base: Version, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>, erase: Option<Version>) -> Result<Decision>
 {
     let table = &entry.table;
     let extends = tries.iter().map(|key| match catalog.derived_input(table, key) {
@@ -104,7 +104,7 @@ pub async fn publish_derived_run(output: DerivedOutput<'_>, publisher: &dyn Deri
 /// Publishes the retirement of every derived file each of `retirements` names from the live tries of `table`, planned
 /// against the catalog at `base`: a definition version that has left force, or single files.
 /// The dropped files' objects are reachable from the catalog no longer, so garbage collection reclaims them.
-pub async fn retire_derived(publisher: &dyn DerivedPublisher, table: &TableEntry, base: Pos, retirements: Vec<Retirement>)
+pub async fn retire_derived(publisher: &dyn DerivedPublisher, table: &TableEntry, base: Version, retirements: Vec<Retirement>)
     -> Result<Decision>
 {
     publisher.publish_derived(derived_retirement(table.oid, base, retirements, Vec::new())?).await
@@ -126,7 +126,7 @@ mod tests {
     use rtdb_format::PublishRecord;
     use rtdb_columnar::object_keys::PhysicalObjectName;
     use rtdb_testkit::memory_store::MemoryStore;
-    use {rtdb_value::{position::Pos, timestamp::Timestamp}, rtdb_budget::kernel::ObjectName};
+    use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_budget::kernel::ObjectName};
 
     use super::*;
     use crate::inventory::{CatalogTrie, TrieCatalog};
@@ -155,7 +155,7 @@ mod tests {
     async fn a_derived_file_is_stored_under_a_fresh_name_and_published_onto_its_trie() {
         let table = TableRef::new("public", "docs");
         let entry = TableEntry::new(7, table.clone()).unwrap();
-        let key = TrieKey::l0(Pos(4)).unwrap();
+        let key = TrieKey::l0(Version(4)).unwrap();
         let descriptor = publication::File { data: object(1), metadata: object(2), trie_key: Some(key.to_string()), ..Default::default() };
         let catalog = TrieCatalog::default()
             .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();
@@ -168,7 +168,7 @@ mod tests {
             length: file.metadata().unwrap().len(), record: record.clone() };
         assert_eq!(staged.length, 8);
 
-        assert_eq!(publish_derived_file(DerivedOutput::Unit(&store), &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
+        assert_eq!(publish_derived_file(DerivedOutput::Unit(&store), &publisher, &TriePublication(&catalog), &entry, Version(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.publication().outputs.is_empty());
         let derivation = &published.derivations()[0];
@@ -186,10 +186,10 @@ mod tests {
 
         let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie], Timestamp(0)).unwrap();
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_file(DerivedOutput::Unit(&store), &publisher, &TriePublication(&rebuilt_over), &entry, Pos(4), &[key.clone()], staged).await.unwrap();
+        publish_derived_file(DerivedOutput::Unit(&store), &publisher, &TriePublication(&rebuilt_over), &entry, Version(4), &[key.clone()], staged).await.unwrap();
         assert_eq!(publisher.0.lock().pop().unwrap().retirements(), [Retirement::File(*fresh)], "a rebuild retires the file it rebuilds");
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_run(DerivedOutput::Unit(&store), &publisher, &TriePublication(&rebuilt_over), &entry, Pos(4), &[key.clone()], staged, Vec::new(), None).await.unwrap();
+        publish_derived_run(DerivedOutput::Unit(&store), &publisher, &TriePublication(&rebuilt_over), &entry, Version(4), &[key.clone()], staged, Vec::new(), None).await.unwrap();
         assert!(publisher.0.lock().pop().unwrap().retirements().is_empty(), "a run is added beside the files of its definition version");
 
         let keyed = TrieCatalog::default();
@@ -202,7 +202,7 @@ mod tests {
     async fn a_search_run_without_a_required_provider_publication_is_not_published() {
         let table = TableRef::new("public", "docs");
         let entry = TableEntry::new(7, table.clone()).unwrap();
-        let key = TrieKey::l0(Pos(4)).unwrap();
+        let key = TrieKey::l0(Version(4)).unwrap();
         let descriptor = publication::File { data: object(1), metadata: object(2), trie_key: Some(key.to_string()), ..Default::default() };
         let catalog = TrieCatalog::default()
             .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();
@@ -213,11 +213,11 @@ mod tests {
         let staged = |kind: &str| StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8,
             record: ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), ..Default::default() } };
 
-        let refused = publish_derived_run(DerivedOutput::Provider(&store), &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key.clone()],
+        let refused = publish_derived_run(DerivedOutput::Provider(&store), &publisher, &TriePublication(&catalog), &entry, Version(3), &[key.clone()],
             staged(rtdb_format::search_manifest::RECORD_KIND), Vec::new(), None).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.index/search-publication");
         assert!(publisher.0.lock().is_empty());
-        assert_eq!(publish_derived_run(DerivedOutput::Provider(&store), &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key], staged("spatial"), Vec::new(), None).await.unwrap(),
+        assert_eq!(publish_derived_run(DerivedOutput::Provider(&store), &publisher, &TriePublication(&catalog), &entry, Version(3), &[key], staged("spatial"), Vec::new(), None).await.unwrap(),
             Decision::Applied, "only search runs need a provider publication");
         std::fs::remove_file(&file).unwrap();
     }
@@ -228,12 +228,12 @@ mod tests {
         let entry = TableEntry::new(7, table.clone()).unwrap();
         let publisher = Recording::default();
         let retirement = Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version: 1 };
-        assert_eq!(retire_derived(&publisher, &entry, Pos(3), vec![retirement.clone()]).await.unwrap(), Decision::Applied);
+        assert_eq!(retire_derived(&publisher, &entry, Version(3), vec![retirement.clone()]).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.is_derived());
         assert!(published.derivations().is_empty());
         assert_eq!(published.retirements(), [retirement]);
-        assert_eq!(published.publication().base, rtdb_value::position::Lsn(3));
+        assert_eq!(published.publication().base, rtdb_value::coord::Lsn(3));
         assert_eq!(published.publication().table_oid, 7, "the publication names its table by oid alone");
     }
 }

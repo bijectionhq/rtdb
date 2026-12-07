@@ -9,7 +9,7 @@ use prost::Message;
 use crate::log_record::restore::RestoreScopeChange;
 use crate::log_record::shard::{RecordScope, ShardRecord};
 use rtdb_value::lineage::ForkFilter;
-use {rtdb_value::{error::{Anomaly, Result}, position::{Lsn, Pos, Version, WireBasis as Basis}}, rtdb_budget::kernel};
+use {rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, position::WireBasis as Basis}, rtdb_budget::kernel};
 use uuid::Uuid;
 
 use crate::PublishRecord;
@@ -223,7 +223,7 @@ impl Record {
     }
 
     /// The `Publish` record adding derived files to live tries: see `crate::derived_publication`.
-    pub fn derived(table_oid: u32, base: Pos,
+    pub fn derived(table_oid: u32, base: Version,
         derivations: Vec<(kernel::ObjectName, Vec<crate::log::proto::publication::DerivedFile>)>) -> Result<Self>
     {
         crate::derived_publication(table_oid, base, derivations).map(Self::Publish)

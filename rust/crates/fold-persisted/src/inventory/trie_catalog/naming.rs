@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_value::{position::Pos, error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{TrieCatalog, TrieState, invalid};
 
@@ -22,7 +22,7 @@ impl TrieCatalog {
     pub fn reset_from_primary(
         &self,
         mut primary: Self,
-        through: Pos,
+        through: Version,
         as_of: Timestamp,
     ) -> Result<(Self, u64)> {
         let files_epoch = reset_epochs::recovery_file_epoch(through.0 as i64)

@@ -35,7 +35,7 @@ use rtdb_fold_core::erase_mask::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_fold_persisted::meta::FoldMetaView as _;
 use rtdb_unit_store::{ObjectStore, keyrings::PublicationKeys};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::{Lsn, Pos, Version}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{Lsn, Version}, timestamp::Timestamp};
 
 use crate::flush_cut::{PublicationStores, flush_cut};
 use super::super::flush::{CATALOG_CODEC, Publications};
@@ -141,7 +141,7 @@ impl CatalogFlush {
         let Some(hi) = live.latest_completed_tx().filter(|_| !live.last_writes().is_empty() || !live.batch_times().is_empty()) else {
             return Ok(Written { records: Vec::new(), keys: Vec::new(), hi: None });
         };
-        let through = Pos(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
+        let through = Version(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
         let (erased, mark) = self.erased.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         // No version an entry read before the flush erases reaches its files; the mark is held until a root covers them.
         let frozen = live.freeze(hi)?.masking_erased(&erased, &self.memory)?;

@@ -5,7 +5,7 @@ use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
 
-use rtdb_value::position::Pos;
+use rtdb_value::coord::Version;
 
 use crate::passes::erasure::{audit::{EraseAudit, ErasureAudit}, plan::ErasePlan};
 
@@ -1090,7 +1090,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let table = table();
     let catalog = child.head().catalog.clone();
-    let site = Site::Catalog { table: &table, catalog: &catalog, issuer: rtdb_fold_persisted::pages::database_id(DATABASE), position: Pos(position) };
+    let site = Site::Catalog { table: &table, catalog: &catalog, issuer: rtdb_fold_persisted::pages::database_id(DATABASE), position: Version(position) };
     let reached = SketchLocator.reach(&site, &subjects, &crate::passes::erasure::plan::Unrouted).await.unwrap();
     let oid = catalog.table_catalog().entry(&table).unwrap().oid;
     assert_eq!(reached.iter().map(|object| (object.kind, Some(object.object.clone()))).collect::<Vec<_>>(),
@@ -1099,7 +1099,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let reader = cell.reader(CHILD).await;
     let after = reader.head().catalog.clone();
-    let site = Site::Catalog { table: &table, catalog: &after, issuer: rtdb_fold_persisted::pages::database_id(DATABASE), position: Pos(position) };
+    let site = Site::Catalog { table: &table, catalog: &after, issuer: rtdb_fold_persisted::pages::database_id(DATABASE), position: Version(position) };
     assert!(SketchLocator.reach(&site, &subjects, &crate::passes::erasure::plan::Unrouted).await.unwrap().is_empty()
         || after.table_catalog().metadata(&table).is_some_and(|meta| meta.hlls.is_empty()),
         "once punctured, the child reads no sketch of the erased table");

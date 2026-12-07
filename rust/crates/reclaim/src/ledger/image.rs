@@ -5,7 +5,7 @@ use {
     crate::{AllocationRecord, AllocationStatus, Cuts, EdgeSet, Epoch, Owner, Position, Reason, Root, RootId, Scope, SourcePosition, State, StateImage, Target},
     rtdb_budget::kernel::{Digest, DatabaseId, Name, Src},
 };
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{Coord, Cut, Edge, Intake, KeyName, ObjectName}};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Coord, Cut, Edge, Intake, KeyName, ObjectName}};
 use serde::{Deserialize, Serialize};
 
 pub(super) type KeySettlements = BTreeMap<KeyName, u64>;
@@ -291,7 +291,7 @@ impl From<Name> for WireName {
     fn from(name: Name) -> Self {
         match name {
             Name::Obj(ObjectName { database_id, seq }) => Self::Object(database_id.0, seq),
-            Name::Pos(Pos(position)) => Self::Position(position),
+            Name::Version(Version(position)) => Self::Position(position),
             Name::Src(Intake { src, coord }) => Self::Source(src.into(), coord.t.0, coord.ord),
             Name::Cut(Cut {
                 database_id,
@@ -309,7 +309,7 @@ impl From<WireName> for Name {
                 database_id: DatabaseId(producer),
                 seq: sequence,
             }),
-            WireName::Position(position) => Self::Pos(Pos(position)),
+            WireName::Position(position) => Self::Version(Version(position)),
             WireName::Source(source, time, ordinal) => Self::Src(Intake {
                 src: source.into(),
                 coord: Coord {
@@ -319,7 +319,7 @@ impl From<WireName> for Name {
             }),
             WireName::Cut(database_id, position) => Self::Cut(Cut {
                 database_id: DatabaseId(database_id),
-                through: Pos(position),
+                through: Version(position),
             }),
             WireName::Key(domain, generation) => Self::Key(KeyName {
                 domain: DatabaseId(domain),
@@ -610,7 +610,7 @@ mod tests {
             }),
             Name::Cut(Cut {
                 database_id: identity,
-                through: Pos(u64::MAX - 1),
+                through: Version(u64::MAX - 1),
             }),
             Name::Key(KeyName {
                 domain: identity,

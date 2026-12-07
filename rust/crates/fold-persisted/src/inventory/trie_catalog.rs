@@ -6,7 +6,7 @@ use rtdb_columnar::object_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug
 use rtdb_store::ExpectedObject;
 use rtdb_store::key::ObjectKey;
 use rtdb_budget::kernel::ObjectName;
-use rtdb_value::{position::Pos, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 mod edges;
 mod naming;
@@ -32,7 +32,7 @@ pub struct CatalogTrie {
     /// The lowest position whose rows the file holds, as the bounded catalog records it; with `key.through()`, the
     /// file's position range. `None` for a trie the catalog did not record one for, which covers every position below
     /// its `through`.
-    pub first: Option<Pos>,
+    pub first: Option<Version>,
     /// For a fork ancestor's file, the fork's cap: its events above this system time belong to no state of the fork, and
     /// every read and merge skips them, its erases apart.
     pub fork_cap: Option<Timestamp>,
@@ -129,7 +129,7 @@ impl CatalogTrie {
     }
 
     /// This trie with the lowest position whose rows it holds.
-    pub fn with_first(mut self, first: Pos) -> Self {
+    pub fn with_first(mut self, first: Version) -> Self {
         self.first = Some(first);
         self
     }
@@ -147,7 +147,7 @@ impl CatalogTrie {
     }
 
     /// Whether the file may hold rows of a position in the nonempty interval `(after, upper]`.
-    pub fn covers(&self, after: Pos, upper: Pos) -> bool {
+    pub fn covers(&self, after: Version, upper: Version) -> bool {
         after < upper && self.key.through() > after && self.first.is_none_or(|first| first <= upper)
     }
 
@@ -239,7 +239,7 @@ impl Shard {
 }
 
 #[derive(Clone, Debug)]
-struct ShardValue { max_through: Option<Pos>, tries: imbl::OrdMap<Pos, CatalogTrie> }
+struct ShardValue { max_through: Option<Version>, tries: imbl::OrdMap<Version, CatalogTrie> }
 impl Default for ShardValue {
     fn default() -> Self { Self { max_through: None, tries: imbl::OrdMap::new() } }
 }
@@ -248,12 +248,12 @@ impl ShardValue {
         self.max_through = self.max_through.max(Some(trie.key.through()));
         self.tries.insert(trie.key.through(), trie);
     }
-    fn promote(&mut self, block: Pos) {
+    fn promote(&mut self, block: Version) {
         if let Some(trie) = self.tries.get_mut(&block) {
             if trie.state == TrieState::Nascent { trie.state = TrieState::Live; }
         }
     }
-    fn supersede(&mut self, block: Pos, partial_limit: Option<i64>, as_of: Timestamp) {
+    fn supersede(&mut self, block: Version, partial_limit: Option<i64>, as_of: Timestamp) {
         let covered: Vec<_> = self.tries.range(..=block).filter_map(|(block, trie)| {
             (trie.state == TrieState::Live && partial_limit.is_none_or(|limit| trie.data_file_size < limit)).then_some(*block)
         }).collect();
@@ -270,7 +270,7 @@ impl ShardValue {
 #[derive(Clone, Debug, Default)]
 struct TableTries {
     shards: BTreeMap<Shard, ShardValue>,
-    l1h_recencies: BTreeMap<Pos, BTreeSet<CivilDate>>,
+    l1h_recencies: BTreeMap<Version, BTreeSet<CivilDate>>,
     search: std::sync::Arc<crate::inventory::search_manifest::SearchManifest>,
     /// When the table's relation was retired: every trie it holds or later receives is garbage from then on.
     retired: Option<Timestamp>,
@@ -318,10 +318,10 @@ impl TableTries {
         Ok(())
     }
 
-    fn shard_with_floor(&mut self, shard: Shard, block: Pos) -> &mut ShardValue {
+    fn shard_with_floor(&mut self, shard: Shard, block: Version) -> &mut ShardValue {
         self.shards.entry(shard).or_insert_with(|| ShardValue { max_through: Some(block), ..ShardValue::default() })
     }
-    fn cover_l0(&mut self, block: Pos, as_of: Timestamp) {
+    fn cover_l0(&mut self, block: Version, as_of: Timestamp) {
         // Compaction stops primary scans using these tries. Their immutable
         // descriptors still certify the original input to derived indexes.
         self.shard_with_floor(Shard::root(0, None), block).supersede(block, None, as_of);
@@ -487,18 +487,18 @@ impl TrieCatalog {
 
     pub fn file_size_target(&self) -> i64 { self.file_size_target }
     /// The highest tail position a trie of `shard` holds, if any.
-    pub fn max_through(&self, table: &TableRef, shard: &Shard) -> Option<Pos> {
+    pub fn max_through(&self, table: &TableRef, shard: &Shard) -> Option<Version> {
         self.tables.get(table).and_then(|table| table.shards.get(shard)).and_then(|state| state.max_through)
     }
-    pub fn l0_max_through(&self, table: &TableRef) -> Option<Pos> { self.max_through(table, &Shard::root(0, None)) }
+    pub fn l0_max_through(&self, table: &TableRef) -> Option<Version> { self.max_through(table, &Shard::root(0, None)) }
     /// The adopted source tries whose tails end after `after` and through `through`, in order, including ones covered by
     /// primary compaction.
-    /// Positions start at 1, so `Pos(0)` as `after` takes every trie through `through`.
+    /// Positions start at 1, so `Version(0)` as `after` takes every trie through `through`.
     pub fn l0_source(
         &self,
         table: &TableRef,
-        after: Pos,
-        through: Pos,
+        after: Version,
+        through: Version,
     ) -> impl Iterator<Item = &CatalogTrie> {
         self.tables.get(table)
             .and_then(|table| table.shards.get(&Shard::root(0, None)))
@@ -729,7 +729,7 @@ mod published_tests {
     fn a_published_trie_reads_its_files_under_the_descriptor_object_names() {
         let descriptor = log_pb::publication::File {
             data: object(1), metadata: object(2),
-            trie_key: Some(TrieKey::l0(Pos(4)).unwrap().to_string()),
+            trie_key: Some(TrieKey::l0(Version(4)).unwrap().to_string()),
             artefacts: vec![log_pb::publication::DerivedFile { object: object(3), metadata: Some(record("entity-history")), planned: None }],
             ..Default::default()
         };
@@ -759,7 +759,7 @@ mod published_tests {
     fn two_search_runs_over_one_published_trie_are_both_active_and_read_under_their_own_objects() {
         let table = TableRef::new("public", "docs");
         let descriptor = log_pb::publication::File {
-            data: object(1), metadata: object(2), trie_key: Some(TrieKey::l0(Pos(4)).unwrap().to_string()),
+            data: object(1), metadata: object(2), trie_key: Some(TrieKey::l0(Version(4)).unwrap().to_string()),
             artefacts: vec![search_run(1), search_run(2)], ..Default::default()
         };
         let catalog = TrieCatalog::default()
@@ -781,7 +781,7 @@ mod restoring_tests {
 
     fn tries(capped: &[bool]) -> Vec<CatalogTrie> {
         capped.iter().zip(1..).map(|(capped, through)| {
-            CatalogTrie::notification(TrieKey::l0(Pos(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(Timestamp(5)))
+            CatalogTrie::notification(TrieKey::l0(Version(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(Timestamp(5)))
         }).collect()
     }
 

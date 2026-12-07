@@ -4,6 +4,8 @@
 --
 -- The processing model of a single database within an XTDB node: transaction submission → log processing → block flushing → query.
 -- RTDB replaces block flushing with flush cuts that publish catalog roots in one position space; see the section "RTDB: one position space, flush cuts and catalog roots".
+-- RTDB history versions name logical database cuts.
+-- Log sequence numbers name physical positions in a log segment.
 -- Compaction job selection and the merge algorithm are compaction.allium's; the compaction message flow is here.
 --
 -- Scope: one database (e.g. "xtdb" or a secondary).

@@ -9,7 +9,7 @@ use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_log::segment_log::{Entry, Epoch, Retained, SegmentLog, log_error, next, segment_log_error};
 use rtdb_tx::{log_entry::RecordLog, transact::Effect};
-use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use super::port::CommittedFrame;

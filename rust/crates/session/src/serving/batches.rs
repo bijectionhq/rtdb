@@ -5,7 +5,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::applied_cut::Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, position::{Pos, WireBasis as Basis}}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Version, position::WireBasis as Basis}, rtdb_budget::memory::MemoryBudget};
 
 #[cfg(test)]
 mod tests {
@@ -50,13 +50,13 @@ mod tests {
         };
         let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let stores = |_: &TableRef| Arc::clone(&store);
-        for (at, record) in (3..).zip(rtdb_writer::flush_cut::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed()).await.unwrap()) {
-            catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
+        for (at, record) in (3..).zip(rtdb_writer::flush_cut::flush_cut(&frozen(None, [1, 2]), Version(2), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed()).await.unwrap()) {
+            catalog = catalog.step(Version(at), &CatalogEvent::Publish(record)).unwrap();
         }
-        let later = rtdb_writer::flush_cut::flush_cut(&frozen(Some(key(2)), [5, 6]), Pos(6), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed()).await.unwrap();
+        let later = rtdb_writer::flush_cut::flush_cut(&frozen(Some(key(2)), [5, 6]), Version(6), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed()).await.unwrap();
         let data = later.iter().find(|record| catalog.published_table(record).unwrap() == &docs()).unwrap().publication().outputs[0].name;
         for (at, record) in (7..).zip(later) {
-            catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
+            catalog = catalog.step(Version(at), &CatalogEvent::Publish(record)).unwrap();
         }
         store.delete(&ObjectKey::new(published_object_key(data).unwrap()).unwrap()).await.unwrap();
         let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap();

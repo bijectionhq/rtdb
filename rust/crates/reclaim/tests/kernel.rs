@@ -4,7 +4,7 @@ use std::ops::RangeInclusive;
 use rtdb_budget::kernel::{Edge, ErasureProfile, Settled};
 use rtdb_reclaim::erase::{arm::{Arm, ArmPolicy, ArmSample}, disposal::{DisposalRecord, TerminalReadback, arm_disposal, authorize_disposal, confirm_disposal, disposal_inventory}, state::{EraseRestoreError, ErasureState}};
 use rtdb_reclaim::*;
-use {rtdb_budget::kernel::{Cut, HistoryFloor, Intake, KeyName, ObjectName}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{Cut, HistoryFloor, Intake, KeyName, ObjectName}, rtdb_value::coord::Version};
 
 const DATABASE: DatabaseId = DatabaseId([10; 32]);
 const PRODUCER: DatabaseId = DatabaseId([11; 32]);
@@ -289,8 +289,8 @@ fn recovery_covers_the_replica_suffix_and_bounds_source_trim() {
         Err(Refusal::LastRecoveryRoot)
     );
     assert_eq!(trim_bound(&state, &history), 4);
-    assert!(reach(&state, &history).contains(Name::Pos(Pos(9))));
-    assert!(!reach(&state, &history).contains(Name::Pos(Pos(10))));
+    assert!(reach(&state, &history).contains(Name::Version(Version(9))));
+    assert!(!reach(&state, &history).contains(Name::Version(Version(10))));
     assert_eq!(trim_bound_src(&state, &history, &Src::Source), None);
     let (state, replica) =
         grant_trim(state.require_installed(EPOCH).unwrap(), &history, 4).unwrap();
@@ -929,7 +929,7 @@ fn shared_names_preserve_full_database_ids_and_external_source_ids() {
     let foreign_database = DatabaseId(foreign_id);
     let foreign = Name::Cut(Cut {
         database_id: foreign_database,
-        through: Pos(1),
+        through: Version(1),
     });
     let local_object = Name::Obj(ObjectName {
         database_id: DATABASE,

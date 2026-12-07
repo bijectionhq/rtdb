@@ -17,7 +17,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ord
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, meta::ShardPlacement};
 use rtdb_log::segment_log::Epoch;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version};
 use tokio::sync::watch;
 
 use super::port::ShardPort;

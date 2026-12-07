@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, fmt, sync::Arc};
 
 use rtdb_fold_core::erase_mask::{Erased, ErasedSource};
-use {rtdb_value::{id::{Iid, TableRef}, error::Result, timestamp::Timestamp, position::Pos}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 /// An erase a successor applies (IDEAL §6.2): every version of its subjects ordered at or below its admission time
 /// `t_e` and its event `ordinal` there is dropped, whichever database wrote it, and every later version, a put later in
@@ -23,24 +23,24 @@ impl ScopedErase {
 /// stay in the source: a merge streams them through a [`MaskCursor`].
 #[derive(Clone)]
 pub struct EraseMask {
-    witness: Pos,
+    witness: Version,
     table: TableRef,
     erases: Arc<[Erased]>,
     source: Arc<dyn ErasedSource>,
 }
 
 impl EraseMask {
-    pub fn new(witness: Pos, table: TableRef, erases: Vec<Erased>, source: Arc<dyn ErasedSource>) -> Self {
+    pub fn new(witness: Version, table: TableRef, erases: Vec<Erased>, source: Arc<dyn ErasedSource>) -> Self {
         Self { witness, table, erases: erases.into(), source }
     }
 
-    pub fn witness(&self) -> Pos { self.witness }
+    pub fn witness(&self) -> Version { self.witness }
 
     /// `None` unless `erases` reaches `witness`, or `witness` is the position of an ancestor's custody group revoked
     /// in `revocations`, which owes no notice: a mask without the table's latest erase is missing a notice, and a
     /// publication that witnessed it would carry the rows that notice names under a new generation.
     pub(crate) fn from_window(
-        since: Pos, witness: Pos, table: TableRef, erases: Vec<Erased>, source: Arc<dyn ErasedSource>, revocations: &BTreeSet<Pos>,
+        since: Version, witness: Version, table: TableRef, erases: Vec<Erased>, source: Arc<dyn ErasedSource>, revocations: &BTreeSet<Version>,
     ) -> Result<Option<Self>> {
         if since >= witness || erases.iter().any(|erase| erase.at <= since || erase.at > witness) {
             return Err(crate::invalid("Erasure mask contains a notice outside its captured range"));
@@ -106,7 +106,7 @@ struct Loaded {
 impl MaskCursor {
     /// For each of `iids`, ascending, the latest erase that removed it, if any. Successive calls in ascending order read
     /// each page once; a call that goes back restarts every erase from its first page.
-    pub async fn latest(&mut self, iids: &[Iid]) -> Result<BTreeMap<Iid, Pos>> {
+    pub async fn latest(&mut self, iids: &[Iid]) -> Result<BTreeMap<Iid, Version>> {
         let mut latest = BTreeMap::new();
         let Some(first) = iids.first() else { return Ok(latest) };
         if iids.windows(2).any(|pair| pair[0] > pair[1]) {
@@ -169,34 +169,34 @@ pub(crate) mod tests {
 
     /// One erase per entry, its subjects split into pages of `page` IIDs.
     pub(crate) struct Paged {
-        pub(crate) erases: Vec<(Pos, Vec<Iid>)>,
+        pub(crate) erases: Vec<(Version, Vec<Iid>)>,
         pub(crate) page: usize,
         pub(crate) reads: AtomicUsize,
     }
 
     impl Paged {
-        pub(crate) fn new(page: usize, erases: Vec<(Pos, Vec<Iid>)>) -> Arc<Self> {
+        pub(crate) fn new(page: usize, erases: Vec<(Version, Vec<Iid>)>) -> Arc<Self> {
             Arc::new(Self { erases: erases.into_iter().map(|(at, mut iids)| { iids.sort_unstable(); (at, iids) }).collect(), page, reads: AtomicUsize::new(0) })
         }
     }
 
     #[async_trait::async_trait]
     impl ErasedSource for Paged {
-        async fn erases(&self, _: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<Erased>>> {
+        async fn erases(&self, _: &TableRef, since: Version, through: Version) -> Result<Option<Vec<Erased>>> {
             Ok(Some(self.erases.iter().filter(|(at, _)| *at > since && *at <= through)
                 .map(|(at, iids)| Erased { at: *at, pages: u32::try_from(iids.len().div_ceil(self.page)).unwrap() }).collect()))
         }
 
-        async fn subjects(&self, _: &TableRef, at: Pos, page: u32) -> Result<Vec<Iid>> {
+        async fn subjects(&self, _: &TableRef, at: Version, page: u32) -> Result<Vec<Iid>> {
             self.reads.fetch_add(1, Ordering::Relaxed);
             let (_, iids) = self.erases.iter().find(|(erased, _)| *erased == at).unwrap();
             Ok(iids.chunks(self.page).nth(page as usize).unwrap_or_default().to_vec())
         }
     }
 
-    pub(crate) async fn mask(source: Arc<Paged>, witness: Pos) -> EraseMask {
+    pub(crate) async fn mask(source: Arc<Paged>, witness: Version) -> EraseMask {
         let table = TableRef::new("public", "docs");
-        let erases = source.erases(&table, Pos(0), witness).await.unwrap().unwrap();
+        let erases = source.erases(&table, Version(0), witness).await.unwrap().unwrap();
         EraseMask::new(witness, table, erases, source)
     }
 
@@ -208,26 +208,26 @@ pub(crate) mod tests {
 
     #[test]
     fn erase_mask_refuses_notices_outside_its_captured_range() {
-        for at in [Pos(3), Pos(10)] {
+        for at in [Version(3), Version(10)] {
             let table = TableRef::new("public", "docs");
             let invalid = vec![Erased { at, pages: 1 }];
-            assert!(EraseMask::from_window(Pos(3), Pos(9), table, invalid, Arc::new(NoErasures), &BTreeSet::new()).is_err());
+            assert!(EraseMask::from_window(Version(3), Version(9), table, invalid, Arc::new(NoErasures), &BTreeSet::new()).is_err());
         }
     }
 
     #[test]
     fn erase_mask_refuses_an_erase_with_zero_pages() {
         let table = TableRef::new("public", "docs");
-        let erase = Erased { at: Pos(5), pages: 0 };
-        assert!(EraseMask::from_window(Pos(3), Pos(9), table, vec![erase], Arc::new(NoErasures), &BTreeSet::new()).is_err());
+        let erase = Erased { at: Version(5), pages: 0 };
+        assert!(EraseMask::from_window(Version(3), Version(9), table, vec![erase], Arc::new(NoErasures), &BTreeSet::new()).is_err());
     }
 
     #[test]
     fn erase_mask_requires_unique_ascending_notice_positions() {
         for positions in [[6, 5, 9], [5, 5, 9]] {
             let table = TableRef::new("public", "docs");
-            let erases = positions.into_iter().map(|at| Erased { at: Pos(at), pages: 1 }).collect();
-            assert!(EraseMask::from_window(Pos(3), Pos(9), table, erases, Arc::new(NoErasures), &BTreeSet::new()).is_err());
+            let erases = positions.into_iter().map(|at| Erased { at: Version(at), pages: 1 }).collect();
+            assert!(EraseMask::from_window(Version(3), Version(9), table, erases, Arc::new(NoErasures), &BTreeSet::new()).is_err());
         }
     }
 
@@ -236,13 +236,13 @@ pub(crate) mod tests {
         let table = TableRef::new("public", "docs");
         let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
         let none = BTreeSet::new();
-        for erases in [vec![], vec![Erased { at: Pos(5), pages: 1 }]] {
-            assert!(EraseMask::from_window(Pos(3), Pos(9), table.clone(), erases, Arc::clone(&source), &none).unwrap().is_none());
+        for erases in [vec![], vec![Erased { at: Version(5), pages: 1 }]] {
+            assert!(EraseMask::from_window(Version(3), Version(9), table.clone(), erases, Arc::clone(&source), &none).unwrap().is_none());
         }
-        let complete = vec![Erased { at: Pos(5), pages: 1 }, Erased { at: Pos(9), pages: 1 }];
-        assert!(EraseMask::from_window(Pos(3), Pos(9), table.clone(), complete, Arc::clone(&source), &none).unwrap().is_some());
-        let revoked = BTreeSet::from([Pos(9)]);
-        assert!(EraseMask::from_window(Pos(3), Pos(9), table, Vec::new(), source, &revoked).unwrap().is_some(),
+        let complete = vec![Erased { at: Version(5), pages: 1 }, Erased { at: Version(9), pages: 1 }];
+        assert!(EraseMask::from_window(Version(3), Version(9), table.clone(), complete, Arc::clone(&source), &none).unwrap().is_some());
+        let revoked = BTreeSet::from([Version(9)]);
+        assert!(EraseMask::from_window(Version(3), Version(9), table, Vec::new(), source, &revoked).unwrap().is_some(),
             "an ancestor's custody revocation taints without a notice");
     }
 
@@ -255,7 +255,7 @@ pub(crate) mod tests {
             (1, vec![iid(1), iid(1)]),
             (2, vec![iid(1), iid(1)]),
         ] {
-            let at = Pos(5);
+            let at = Version(5);
             let pages = subjects.len().div_ceil(page).max(1) as u32;
             let source = Arc::new(Paged { erases: vec![(at, subjects)], page, reads: AtomicUsize::new(0) });
             let table = TableRef::new("public", "docs");
@@ -267,23 +267,23 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn the_latest_erase_of_each_subject_is_found_across_pages() {
-        let source = Paged::new(2, vec![(Pos(5), vec![iid(1), iid(3), iid(5), iid(7)]), (Pos(9), vec![iid(3), iid(8)])]);
-        let mask = mask(source, Pos(9)).await;
+        let source = Paged::new(2, vec![(Version(5), vec![iid(1), iid(3), iid(5), iid(7)]), (Version(9), vec![iid(3), iid(8)])]);
+        let mask = mask(source, Version(9)).await;
         let mut cursor = mask.cursor(&MemoryBudget::new(1 << 20));
         let found = cursor.latest(&[iid(0), iid(1), iid(3), iid(4)]).await.unwrap();
-        assert_eq!(found, BTreeMap::from([(iid(1), Pos(5)), (iid(3), Pos(9))]));
+        assert_eq!(found, BTreeMap::from([(iid(1), Version(5)), (iid(3), Version(9))]));
         let found = cursor.latest(&[iid(7), iid(8), iid(9)]).await.unwrap();
-        assert_eq!(found, BTreeMap::from([(iid(7), Pos(5)), (iid(8), Pos(9))]));
+        assert_eq!(found, BTreeMap::from([(iid(7), Version(5)), (iid(8), Version(9))]));
         let found = cursor.latest(&[iid(5)]).await.unwrap();
-        assert_eq!(found, BTreeMap::from([(iid(5), Pos(5))]), "going back restarts the erases");
+        assert_eq!(found, BTreeMap::from([(iid(5), Version(5))]), "going back restarts the erases");
     }
 
     #[tokio::test]
     async fn a_mask_of_100k_subjects_streams_within_one_page_of_memory() {
         const SUBJECTS: u32 = 100_000;
         const PAGE: usize = 1_000;
-        let source = Paged::new(PAGE, vec![(Pos(5), (0..SUBJECTS).map(|n| iid(n * 2)).collect())]);
-        let mask = mask(Arc::clone(&source), Pos(5)).await;
+        let source = Paged::new(PAGE, vec![(Version(5), (0..SUBJECTS).map(|n| iid(n * 2)).collect())]);
+        let mask = mask(Arc::clone(&source), Version(5)).await;
         let memory = MemoryBudget::new(PAGE * size_of::<Iid>());
         let mut cursor = mask.cursor(&memory);
         let mut masked = 0;

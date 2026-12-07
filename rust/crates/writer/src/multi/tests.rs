@@ -717,7 +717,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
         .find(|request| matches!(&request.job, JobKind::Compaction { .. }))
         .expect("the tainted file is offered for compaction");
     let built = worker.build(&rewrite, &cancellation).await.unwrap().expect("offered");
-    assert_eq!(built.publication().absorbs_erase, Some(rtdb_value::position::Pos(erased)),
+    assert_eq!(built.publication().absorbs_erase, Some(rtdb_value::coord::Version(erased)),
         "the rewrite applies the erase's mask and witnesses it");
     let keyrings = output_keyrings(&built);
     assert_eq!(keyrings.len(), 1, "the rewrite seals its outputs under its own publication's keyring");
@@ -1715,7 +1715,7 @@ async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
     let successor = cell.writer(DATABASE, 2).await;
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(pending));
     assert!(successor.state().records.contains(&Record::EraseRecorded {
-        at: rtdb_value::position::Version(pending), ledger_at: pending, masked_through: pending,
+        at: rtdb_value::coord::Version(pending), ledger_at: pending, masked_through: pending,
     }));
     let history = cell.storage.placed_reclaim(DATABASE).unwrap().history().await.unwrap().unwrap();
     assert!(history.authorizes_ledger_entry(pending));

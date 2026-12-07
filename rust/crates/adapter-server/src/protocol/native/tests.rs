@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_array::{BinaryArray, Int64Array, RecordBatch};
-use {rtdb_budget::kernel::{Cut, Epoch, DatabaseId as KernelDatabaseId}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{Cut, Epoch, DatabaseId as KernelDatabaseId}, rtdb_value::coord::Version};
 
 use super::*;
 
@@ -38,7 +38,7 @@ impl tx::Predecessor for View {
         Ok(self.receipt.clone())
     }
 
-    fn changes(&self, _: &TableRef, _: Pos) -> Result<&[tx::Change], tx::ChangeError> {
+    fn changes(&self, _: &TableRef, _: Version) -> Result<&[tx::Change], tx::ChangeError> {
         Ok(&[])
     }
 
@@ -51,7 +51,7 @@ fn head(position: u64, micros: i64) -> tx::Head {
     tx::Head {
         cut: Cut {
             database_id: KernelDatabaseId(DATABASE_ID),
-            through: Pos(position),
+            through: Version(position),
         },
         time: Some(Timestamp(micros)),
     }
@@ -212,7 +212,7 @@ fn adapter_native_submit_returns_the_original_frame_identity_on_replay() {
         panic!("expected a prepared append")
     };
     assert_eq!(batch.predecessor(), head(3, 83));
-    assert_eq!(batch.position(), Pos(4));
+    assert_eq!(batch.position(), Version(4));
     assert_eq!(batch.time(), Timestamp(87));
 
     view.head = head(52, 1400);

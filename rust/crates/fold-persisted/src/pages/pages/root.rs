@@ -7,7 +7,7 @@ use rtdb_format::catalog::entry::TableEntry;
 use rtdb_columnar::object_keys::TableSlug;
 use rtdb_store::ObjectStore;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{Pos, Version}},
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version},
     rtdb_keys::lineage::ObjectNameKey,
     rtdb_budget::kernel::{DatabaseId, Digest, ObjectName, ObjectRef},
 };
@@ -54,7 +54,7 @@ const META_PAGE_BYTES: usize = if cfg!(test) { 32 } else { 256 << 10 };
 #[derive(Clone, Debug)]
 pub(super) struct RootImage {
     pub(super) database_id: DatabaseId,
-    pub(super) at: Pos,
+    pub(super) at: Version,
     pub(super) next_page: u64,
     pub(super) fold: FoldImage,
     pub(super) fold_meta: MetaImage,
@@ -71,7 +71,7 @@ pub(super) struct RootImage {
 impl RootImage {
     pub(super) fn empty(database_id: DatabaseId) -> Self {
         Self {
-            database_id, at: Pos(0), next_page: 0, fold: FoldImage::default(),
+            database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
             fold_meta: MetaImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
             places: None, shards: Vec::new(),
         }
@@ -284,7 +284,7 @@ impl InstalledImage {
         };
         let census = CensusPages::read(store, top.census.map(WireRef::into_ref), &mut weight).await?;
         let image = RootImage {
-            database_id: root.name.database_id, at: Pos(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
+            database_id: root.name.database_id, at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
             fold_meta, census, schema_page, stats_page, places, shards,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
@@ -333,7 +333,7 @@ impl BoundedCatalog {
     /// The image must be one whose pages are all stored, as an installed one's are.
     /// The child's own positions run from `basis` up, so the image stands at `basis`: the `Publish` records above the
     /// parent root's cut that it folded are the parent's, and their files are judged by their data-through.
-    pub fn reincarnate(&self, child: DatabaseId, basis: Pos) -> Self {
+    pub fn reincarnate(&self, child: DatabaseId, basis: Version) -> Self {
         let mut next = self.clone();
         next.root.database_id = child;
         next.root.next_page = 0;
@@ -421,7 +421,7 @@ impl BoundedCatalog {
     /// Refuses as [`BoundedCatalog::top_digest`] does.
     pub fn fold_digest(&self) -> Result<Digest> {
         Ok(sigma_cat(&CatalogMetadata {
-            catalog: self.top_digest()?, intake: &self.root.fold.intake(), history_floor: Pos(self.root.fold.history_floor),
+            catalog: self.top_digest()?, intake: &self.root.fold.intake(), history_floor: Version(self.root.fold.history_floor),
         }))
     }
 
@@ -429,7 +429,7 @@ impl BoundedCatalog {
     /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.
     /// Sketch pages are not among them: [`BoundedCatalog::with_sealed_sketches`] stores them first, since the top page
     /// names each by the digest storing it gives.
-    pub fn write_delta(&self, since: &BoundedCatalog, through: rtdb_value::position::Lsn) -> Result<CatalogDelta> {
+    pub fn write_delta(&self, since: &BoundedCatalog, through: rtdb_value::coord::Lsn) -> Result<CatalogDelta> {
         if since.root.database_id != self.root.database_id || since.root.next_page > self.root.next_page {
             return Err(Anomaly::incorrect("rtdb.catalog/delta-base", "A catalog delta must start from an earlier image of the same catalog"));
         }

@@ -19,7 +19,7 @@ use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob};
 use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::{ObjectStore, catalog_authority::CatalogAuthority};
 use rtdb_format::trie::TrieConfig;
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_budget::{position::{StorageEpoch, StorageVersion}, kernel::DatabaseId}};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::{position::{StorageEpoch, StorageVersion}, kernel::DatabaseId}};
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -69,7 +69,7 @@ struct Builder { state: Arc<PartitionState>, built: Mutex<Vec<ArtefactJob>> }
 #[async_trait]
 impl ArtefactBuilder<PartitionValue> for Builder {
     async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> { Ok(vec![definition("body")]) }
-    async fn build_derived(&self, job: &ArtefactJob, _: rtdb_fold_persisted::artefact_contracts::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
+    async fn build_derived(&self, job: &ArtefactJob, _: rtdb_fold_persisted::artefact_contracts::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Version,
         _: &dyn DerivedPublisher, _: &CancellationToken) -> Result<Decision> {
         self.built.lock().unwrap().push(job.clone());
         self.state.add_artefacts(&job.definition.table, job.tries().into_iter().map(|trie| (trie, record(&job.definition.id.encoding))).collect());
@@ -112,7 +112,7 @@ async fn a_stored_artefact_build_registers_no_catalog() {
         async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {
             Ok(vec![definition("body")])
         }
-        async fn build_derived(&self, _: &ArtefactJob, _: rtdb_fold_persisted::artefact_contracts::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
+        async fn build_derived(&self, _: &ArtefactJob, _: rtdb_fold_persisted::artefact_contracts::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Version,
             _: &dyn DerivedPublisher, _: &CancellationToken,
         ) -> Result<Decision> {
             self.started.notify_one();
@@ -237,7 +237,7 @@ struct Deciding(Decision);
 #[async_trait]
 impl ArtefactBuilder<PartitionValue> for Deciding {
     async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> { Ok(vec![definition("body")]) }
-    async fn build_derived(&self, _: &ArtefactJob, _: rtdb_fold_persisted::artefact_contracts::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
+    async fn build_derived(&self, _: &ArtefactJob, _: rtdb_fold_persisted::artefact_contracts::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Version,
         _: &dyn DerivedPublisher, _: &CancellationToken) -> Result<Decision> { Ok(self.0.clone()) }
 }
 

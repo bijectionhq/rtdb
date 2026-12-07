@@ -29,7 +29,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, timestamp::Timestamp};
 
 use super::super::home_log::HomeLog;
 use super::super::port::{CommittedFrame, FrameBatch};

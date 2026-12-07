@@ -2,7 +2,7 @@
 //! ancestors and their caps, the loss it succeeds and the restores done in place.
 
 use rtdb_log::applied_cut::RestoreMark;
-use {rtdb_value::{timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{ForkEdge as KernelEdge, LineageId}};
+use {rtdb_value::{timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{ForkEdge as KernelEdge, LineageId}};
 
 use super::{Ancestor, ForkCap, ForkEdge, Map, Restore};
 
@@ -69,7 +69,7 @@ impl Lineage {
     /// The system time above which the events of a file a cap judges at `capped_at`
     /// are invisible here: the lowest cap of a fork whose basis root holds the file. `None` for a file of this database
     /// id's own written since.
-    pub fn inherited_cap(&self, capped_at: Pos) -> Option<Timestamp> {
+    pub fn inherited_cap(&self, capped_at: Version) -> Option<Timestamp> {
         self.caps.iter().filter(|cap| capped_at.0 <= cap.at).map(|cap| cap.system_time).min()
     }
 }

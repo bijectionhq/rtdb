@@ -1,4 +1,4 @@
-use {rtdb_value::{id::TableRef, position::Pos}, rtdb_budget::kernel::ObjectName};
+use {rtdb_value::{id::TableRef, coord::Version}, rtdb_budget::kernel::ObjectName};
 
 /// The outcome of deciding a publication against a table's catalog.
 /// Every variant other than `Applied` leaves the catalog unchanged.
@@ -12,14 +12,14 @@ pub enum Decision {
     InputNotLive(ObjectName),
     OutputNotFresh(ObjectName),
     TailMismatch,
-    InvalidErasureWitness(Pos),
-    InvalidErasurePosition { erase: Pos, applying: Pos, catalog: Pos },
-    ErasedSincePlan(Pos),
-    TaintedInput { name: ObjectName, erase: Pos },
+    InvalidErasureWitness(Version),
+    InvalidErasurePosition { erase: Version, applying: Version, catalog: Version },
+    ErasedSincePlan(Version),
+    TaintedInput { name: ObjectName, erase: Version },
     /// An output's custody index excludes a group its publication's filter set does not name.
     UnbackedCustodyExclusion(ObjectName),
     MarkerAboveFloor,
-    FloorBeyondCut { floor: Pos, at: Pos },
+    FloorBeyondCut { floor: Version, at: Version },
     IncompleteBelow(ObjectName),
     HorizonInputMissing(ObjectName),
     /// A `Removed` record names a file that is still live.

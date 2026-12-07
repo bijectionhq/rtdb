@@ -7,7 +7,7 @@ use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
 use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use {rtdb_value::{position::Pos, error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, time::{EventHeader, EventOp}, id::Iid}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{coord::Version, error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, time::{EventHeader, EventOp}, id::Iid}, rtdb_budget::memory::MemoryBudget};
 
 use crate::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
 
@@ -179,7 +179,7 @@ pub(crate) fn charge_history(charge: &mut Arc<rtdb_budget::memory::MemoryReserva
 pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query/cancelled", "Entity history read cancelled") }
 
 /// `None` when more than `limit` IIDs, or more events than their budget, are uncovered.
-pub async fn uncovered_history_iids(request: &ScanRequest<'_>, covered: &BTreeSet<Pos>,
+pub async fn uncovered_history_iids(request: &ScanRequest<'_>, covered: &BTreeSet<Version>,
     scope: Option<IidScope<'_>>, limit: usize) -> Result<Option<BTreeSet<Iid>>> {
     read_uncovered(request, covered, scope, limit).await
 }
@@ -217,7 +217,7 @@ pub(crate) async fn visit_trie_events(request: &ScanRequest<'_>, slug: &rtdb_col
     Ok(Some(inspected))
 }
 
-async fn read_uncovered(request: &ScanRequest<'_>, covered: &BTreeSet<Pos>,
+async fn read_uncovered(request: &ScanRequest<'_>, covered: &BTreeSet<Version>,
     scope: Option<IidScope<'_>>, limit: usize) -> Result<Option<BTreeSet<Iid>>> {
     if request.cancellation.is_cancelled() { return Err(cancelled()); }
     let table = &request.scan.table.name.table;

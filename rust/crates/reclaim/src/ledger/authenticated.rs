@@ -1247,17 +1247,17 @@ mod tests {
 
     #[tokio::test]
     async fn io_region_a_catalog_permit_requires_the_exact_database_id_and_cut() {
-        use {rtdb_budget::kernel::Cut, rtdb_value::position::Pos};
+        use {rtdb_budget::kernel::Cut, rtdb_value::coord::Version};
 
         let (ledger, roots) = acknowledged_session().await;
         let older = roots.admit(2, 0).unwrap();
         let newer = roots.admit(3, 0).unwrap();
         let earlier_catalog = Cut {
             database_id: ledger.database(),
-            through: Pos(2),
+            through: Version(2),
         };
         let later_catalog = Cut {
-            through: Pos(3),
+            through: Version(3),
             ..earlier_catalog
         };
         let mut foreign_catalog = earlier_catalog;

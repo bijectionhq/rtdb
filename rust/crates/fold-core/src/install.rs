@@ -488,18 +488,18 @@ mod tests {
             Ok(())
         }
 
-        fn apply(self, _: rtdb_value::position::Pos, _: ()) -> Result<Self, ()> {
+        fn apply(self, _: rtdb_value::coord::Version, _: ()) -> Result<Self, ()> {
             Ok(Self(self.0 + 1))
         }
     }
 
     fn framed(at: u64, cursor: &Cursor, entry: Entry<()>) -> Delivery<()> {
-        use {rtdb_budget::kernel::{Framed, Header, StoredEntry}, rtdb_value::position::Pos};
+        use {rtdb_budget::kernel::{Framed, Header, StoredEntry}, rtdb_value::coord::Version};
         Delivery::Admitted(Framed {
-            at: Pos(at),
+            at: Version(at),
             header: Header {
                 prev: cursor.chain(),
-                replay_from: cursor.replay_from().map(Pos),
+                replay_from: cursor.replay_from().map(Version),
             },
             stored: StoredEntry {
                 entry,
@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn install_replays_only_the_certified_suffix_from_the_decoded_image() {
-        use {rtdb_budget::kernel::RootPublish, rtdb_value::position::{Lsn, Version}};
+        use {rtdb_budget::kernel::RootPublish, rtdb_value::coord::{Lsn, Version}};
 
         let database_id = DatabaseId([1; 32]);
         let folded = Folded::start(database_id, Count(0));
@@ -612,7 +612,7 @@ mod tests {
 
     #[test]
     fn successor_requires_a_fresh_database_id_and_the_exact_predecessor_cut() {
-        use {rtdb_budget::kernel::{Cut, ForkEdge}, rtdb_value::position::Pos};
+        use {rtdb_budget::kernel::{Cut, ForkEdge}, rtdb_value::coord::Version};
 
         let predecessor = DatabaseId([1; 32]);
         let successor = DatabaseId([2; 32]);
@@ -666,15 +666,15 @@ mod tests {
                 }),
             )
         };
-        let initialized = genesis(verified_predecessor(), successor, &lineage(Pos(0))).unwrap();
+        let initialized = genesis(verified_predecessor(), successor, &lineage(Version(0))).unwrap();
         assert_eq!(initialized.cursor().database_id(), successor);
         assert_eq!(initialized.cursor().cut(), 1);
         assert!(matches!(
-            genesis(verified_predecessor(), successor, &lineage(Pos(1))),
+            genesis(verified_predecessor(), successor, &lineage(Version(1))),
             Err(InstallError::Refused(Refusal::InvalidLineage))
         ));
         assert!(matches!(
-            genesis(verified_predecessor(), predecessor, &lineage(Pos(0))),
+            genesis(verified_predecessor(), predecessor, &lineage(Version(0))),
             Err(InstallError::Refused(Refusal::ReusedDatabaseId))
         ));
     }

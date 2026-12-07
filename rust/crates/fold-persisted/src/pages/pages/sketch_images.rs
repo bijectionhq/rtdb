@@ -245,7 +245,7 @@ async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchIma
 
 impl crate::sketch::SketchCatalog for BoundedCatalog {
     fn reached_sketch(
-        &self, table: &TableRef, issuer: rtdb_budget::kernel::DatabaseId, position: rtdb_value::position::Pos, t_e: Timestamp,
+        &self, table: &TableRef, issuer: rtdb_budget::kernel::DatabaseId, position: rtdb_value::coord::Version, t_e: Timestamp,
     ) -> Result<Option<ObjectKey>> {
         let Some(oid) = self.table_catalog().entry(table).map(|entry| entry.oid) else { return Ok(None); };
         let undropped = if self.database_id() != issuer {

@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::log_record::{Record, shard::{Hold, Share, ShardId, ShardOutcome, ShardRecord}};
-use rtdb_value::{error::{Anomaly, Result}, position::Version};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use super::port::stale;
 

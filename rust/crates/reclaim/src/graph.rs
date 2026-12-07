@@ -3,7 +3,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
 };
 
-use {rtdb_budget::kernel::Intake, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::Intake, rtdb_value::coord::Version};
 
 use crate::state::State;
 use {crate::{Cuts, EdgeSet, Edges, Owner, Position, RootId, Scope, SourcePosition, Target}, rtdb_budget::kernel::{DatabaseId, Name, Src}};
@@ -68,7 +68,7 @@ pub struct Reach {
 impl Reach {
     pub fn contains(&self, name: impl Borrow<Name>) -> bool {
         match name.borrow() {
-            Name::Pos(Pos(at)) => {
+            Name::Version(Version(at)) => {
                 (1..=self.head).contains(at)
                     && (self.database || self.replica_from.is_some_and(|first| first <= *at))
             }
@@ -101,7 +101,7 @@ impl Reach {
 
     pub(crate) fn first_trimmed(&self, state: &State) -> Option<Name> {
         if let Some(position) = self.replica_from().filter(|&first| first <= state.floor) {
-            return Some(Name::Pos(Pos(position)));
+            return Some(Name::Version(Version(position)));
         }
         state.source_floors.iter().find_map(|(source, &floor)| {
             self.first_source(source)
@@ -119,7 +119,7 @@ impl Reach {
         target.names.iter().all(|name| self.contains(name))
             && target
                 .from
-                .is_none_or(|first| first > head || self.contains(Name::Pos(Pos(first))))
+                .is_none_or(|first| first > head || self.contains(Name::Version(Version(first))))
             && target.cuts.is_none_or(|cuts| {
                 let last = u128::from(cuts.last().unwrap_or(head));
                 let mut at = u128::from(cuts.first());
@@ -265,7 +265,7 @@ impl<'a> Closure<'a> {
                 for edge in edges {
                     let valid_position = match &edge.name {
                         Name::Cut(_) => false,
-                        Name::Pos(Pos(at)) => (1..=self.state.head).contains(at),
+                        Name::Version(Version(at)) => (1..=self.state.head).contains(at),
                         Name::Src(intake) => self
                             .edges
                             .source_heads()
@@ -351,7 +351,7 @@ impl<'a> Closure<'a> {
                             self.cut_range(Cuts::point(cut.through.0), parent);
                         }
                         Name::Cut(_) => self.unknown(Scope::Database, parent),
-                        Name::Pos(Pos(at)) => self.push(Work::Replica(*at), parent),
+                        Name::Version(Version(at)) => self.push(Work::Replica(*at), parent),
                         Name::Src(intake) => {
                             let at = SourcePosition::from(intake.coord);
                             self.push(Work::Source(intake.src.clone(), at, at), parent);

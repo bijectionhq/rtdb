@@ -87,7 +87,7 @@ impl DomainStorage {
     /// head does, or `None` once collection has removed it.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
         if disposed(self.store.as_ref(), db_id).await? { return Ok(None); }
-        let name = root_name(rtdb_fold_persisted::pages::database_id(db_id), rtdb_value::position::Lsn(root.through));
+        let name = root_name(rtdb_fold_persisted::pages::database_id(db_id), rtdb_value::coord::Lsn(root.through));
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, self.store.clone(), names, Arc::clone(self.page_cache())).await {
             Ok(catalog) => {

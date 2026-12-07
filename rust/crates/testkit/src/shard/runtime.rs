@@ -52,7 +52,7 @@ use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_value::id::{EntityId, Place, PlacementClass, TableRef};
 use rtdb_value::ordered::StructFields;
-use rtdb_value::position::Version;
+use rtdb_value::coord::Version;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::value::Value;
 use rtdb_writer::shard::{

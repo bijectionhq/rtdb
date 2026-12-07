@@ -220,7 +220,7 @@ mod tests {
         let epoch = StorageEpoch(0);
         let ledger = LocalCatalogLedger::new(Arc::new(root.path().to_owned()), epoch, AppleSync::Full, is_compacted_primary_file);
         let name = |block| TableSlug::recorded("public$docs").unwrap()
-            .data_key(&TrieKey::new(1, None, Vec::new(), rtdb_value::position::Pos(block)).unwrap());
+            .data_key(&TrieKey::new(1, None, Vec::new(), rtdb_value::coord::Version(block)).unwrap());
         let (retired, other) = (name(2), name(3));
         assert_eq!(ledger.close_admission(cut(epoch, 8), &[Some(&retired), None]).unwrap(), [true, true]);
         assert!(ledger.publication_gate(&rtdb_store::key::ObjectKey::new(retired).unwrap()).is_err(), "a retired name is never published again");

@@ -1,4 +1,4 @@
-use {rtdb_budget::kernel::{Batch, Entry, Framed, DatabaseId}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{Batch, Entry, Framed, DatabaseId}, rtdb_value::coord::Version};
 
 use {crate::{cursor::{Cursor, Decision, FrameIdentity}, intake::{IntakeDecision, Watermarks}}, rtdb_budget::kernel::Digest};
 
@@ -9,7 +9,7 @@ pub trait Machine: Sized {
     type Invalid;
 
     fn prepare(&self, batch: &Batch<Self::Value>) -> Result<Self::Prepared, Self::Retry>;
-    fn apply(self, at: Pos, prepared: Self::Prepared) -> Result<Self, Self::Invalid>;
+    fn apply(self, at: Version, prepared: Self::Prepared) -> Result<Self, Self::Invalid>;
 }
 
 pub struct Folded<M> {
@@ -63,11 +63,11 @@ pub fn kind<V>(entry: &Entry<V>) -> Kind {
 
 pub enum Delivery<V> {
     Admitted(Framed<V>),
-    Inert { at: Pos, stored: Digest },
+    Inert { at: Version, stored: Digest },
 }
 
 impl<V> Delivery<V> {
-    pub fn at(&self) -> Pos {
+    pub fn at(&self) -> Version {
         match self {
             Self::Admitted(frame) => frame.at,
             Self::Inert { at, .. } => *at,
@@ -185,7 +185,7 @@ mod tests {
 
     #[derive(Debug, Default)]
     struct Resolved {
-        applied: Vec<Pos>,
+        applied: Vec<Version>,
         temporarily_unreadable: bool,
     }
 
@@ -203,7 +203,7 @@ mod tests {
             }
         }
 
-        fn apply(mut self, at: Pos, _: Self::Prepared) -> Result<Self, Self::Invalid> {
+        fn apply(mut self, at: Version, _: Self::Prepared) -> Result<Self, Self::Invalid> {
             self.applied.push(at);
             Ok(self)
         }
@@ -213,10 +213,10 @@ mod tests {
         let cursor = state.cursor();
         let at = cursor.cut() + 1;
         Delivery::Admitted(Framed {
-            at: Pos(at),
+            at: Version(at),
             header: Header {
                 prev: cursor.chain(),
-                replay_from: cursor.replay_from().map(Pos),
+                replay_from: cursor.replay_from().map(Version),
             },
             stored: StoredEntry {
                 entry: Entry::Batch(Batch {
@@ -251,7 +251,7 @@ mod tests {
         let (applied, kind) = step(applied, &retry).ok().unwrap();
         assert_eq!(kind, Stepped::SkippedIntake);
         assert_eq!(applied.cursor().cut(), 2);
-        assert_eq!(applied.machine().applied, [Pos(1)]);
+        assert_eq!(applied.machine().applied, [Version(1)]);
         assert_eq!(applied.intake().hw(&Src::Source), Some(&coordinate));
         assert_eq!(
             applied.intake().resume_point(&Src::Source),
@@ -293,15 +293,15 @@ mod tests {
         let state = Folded::start(DatabaseId([1; 32]), Resolved::default());
         let root_publish = |through, chain| {
             Delivery::Admitted(Framed {
-                at: Pos(1),
+                at: Version(1),
                 header: Header {
                     prev: state.cursor().chain(),
                     replay_from: None,
                 },
                 stored: StoredEntry {
                     entry: Entry::<()>::RootPublish(RootPublish {
-                        frontier: rtdb_value::position::Version(through),
-                        through: rtdb_value::position::Lsn(through),
+                        frontier: rtdb_value::coord::Version(through),
+                        through: rtdb_value::coord::Lsn(through),
                         root: [2; 32],
                         codec: 4,
                         chain,

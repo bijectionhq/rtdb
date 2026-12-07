@@ -1,4 +1,4 @@
-use crate::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, interval_step, position::Pos};
+use crate::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, interval_step, coord::Version};
 use serde::{Deserialize, Serialize};
 
 /// Exclusive log cutoff bound to the exact clock certificate that authorized it.
@@ -192,7 +192,7 @@ impl EventOrigin {
     pub const WIDTH: i32 = 32;
 
     /// The event `ordinal` of the commit `commit`, whose rows the L0 trie of the tail ending at `source` holds.
-    pub fn at(commit: [u8; 16], ordinal: u64, source: Pos) -> Self {
+    pub fn at(commit: [u8; 16], ordinal: u64, source: Version) -> Self {
         let mut value = [0; 32];
         value[..16].copy_from_slice(&commit);
         value[16..24].copy_from_slice(&ordinal.to_be_bytes());
@@ -205,8 +205,8 @@ impl EventOrigin {
     }
 
     /// The tail position of the L0 trie the event was first flushed into.
-    pub fn source(self) -> Pos {
-        Pos(u64::from_be_bytes(self.0[24..].try_into().expect("event source width")))
+    pub fn source(self) -> Version {
+        Version(u64::from_be_bytes(self.0[24..].try_into().expect("event source width")))
     }
 }
 

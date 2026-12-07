@@ -13,7 +13,7 @@ use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind};
 use rtdb_fold_persisted::artefact::ArtefactDatabase;
 use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_budget::kernel::Digest};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::Digest};
 use tokio_util::sync::CancellationToken;
 
 use crate::{definition, kernel, postings};
@@ -79,7 +79,7 @@ impl ArtefactBuilder<PartitionValue> for Builder {
         job: &ArtefactJob,
         source: ArtefactSource<'_>,
         snapshot: &Arc<PartitionValue>,
-        base: Pos,
+        base: Version,
         publisher: &dyn DerivedPublisher,
         cancellation: &CancellationToken,
     ) -> Result<Decision> {

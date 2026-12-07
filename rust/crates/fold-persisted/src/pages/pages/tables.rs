@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_format::{CustodyGroup, CustodyIndex};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::ObjectName};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::ObjectName};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -14,10 +14,10 @@ use crate::table_catalog::TableCatalog;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Scalars {
-    pub(super) flushed: Pos,
-    pub(super) last_write: Pos,
-    pub(super) last_erase: Option<Pos>,
-    pub(super) floor: Pos,
+    pub(super) flushed: Version,
+    pub(super) last_write: Version,
+    pub(super) last_erase: Option<Version>,
+    pub(super) floor: Version,
     pub(super) retired: Option<TableRetirement>,
     pub(super) l0: u32,
     pub(super) retiring: u64,
@@ -57,8 +57,8 @@ impl TopTables {
         let tables = entries.into_iter().map(|wire| {
             let table = by_oid.get(&wire.oid).cloned().ok_or_else(|| corrupt("A catalog table's oid is not in its schema page"))?;
             let scalars = Scalars {
-                flushed: Pos(wire.flushed), last_write: Pos(wire.last_write), last_erase: wire.last_erase.map(Pos),
-                floor: Pos(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Pos(at), as_of }),
+                flushed: Version(wire.flushed), last_write: Version(wire.last_write), last_erase: wire.last_erase.map(Version),
+                floor: Version(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Version(at), as_of }),
                 l0: wire.l0, retiring: wire.retiring,
             };
             let custody = custody_of_wire(wire.custody, wire.custody_excluding)?;
@@ -159,17 +159,17 @@ impl TopTables {
 
 impl BoundedCatalog {
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
-    pub fn flushed(&self, table: &TableRef) -> Option<Pos> { self.tables.get(table).map(|slot| slot.scalars.flushed) }
-    pub fn last_write(&self, table: &TableRef) -> Option<Pos> { self.tables.get(table).map(|slot| slot.scalars.last_write) }
-    pub fn last_erase(&self, table: &TableRef) -> Option<Pos> { self.tables.get(table)?.scalars.last_erase }
+    pub fn flushed(&self, table: &TableRef) -> Option<Version> { self.tables.get(table).map(|slot| slot.scalars.flushed) }
+    pub fn last_write(&self, table: &TableRef) -> Option<Version> { self.tables.get(table).map(|slot| slot.scalars.last_write) }
+    pub fn last_erase(&self, table: &TableRef) -> Option<Version> { self.tables.get(table)?.scalars.last_erase }
 
-    pub fn history_floor(&self, table: &TableRef) -> Option<Pos> {
+    pub fn history_floor(&self, table: &TableRef) -> Option<Version> {
         self.tables.get(table).map(|slot| slot.scalars.floor)
     }
 
     /// `image_complete` (FL-3(a)): every table's last write is flushed, and nothing is flushed past `frontier`, the
     /// version the root covers.
-    pub fn image_complete(&self, frontier: Pos) -> bool {
+    pub fn image_complete(&self, frontier: Version) -> bool {
         self.tables.0.values().all(|slot| slot.scalars.last_write <= slot.scalars.flushed && slot.scalars.flushed <= frontier)
     }
 
@@ -249,7 +249,7 @@ fn revocations_of_wire(revocations: Vec<(u64, CustodyGroup)>) -> Result<Vec<Revo
     if revocations.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
         return Err(corrupt("A catalog table's custody revocations are not in position order"));
     }
-    Ok(revocations.into_iter().map(|(at, group)| Revocation::recorded(Pos(at), group)).collect())
+    Ok(revocations.into_iter().map(|(at, group)| Revocation::recorded(Version(at), group)).collect())
 }
 
 /// The custody index a top page records for a table: its listed or excluded groups strictly ascending and within the

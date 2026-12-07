@@ -13,7 +13,7 @@ use std::fmt;
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
-use rtdb_value::position::Version;
+use rtdb_value::coord::Version;
 
 use super::history::{Body, History, LogRecord};
 use super::placement::{Placement, Unit};

@@ -5,7 +5,7 @@ use std::{any::Any, collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration
 type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, position::{Pos, WireBasis as Basis}},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, position::WireBasis as Basis},
     rtdb_budget::kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId},
 };
 use {rtdb_fold_core::ancestry::Ancestor, rtdb_format::source::{SourceBinding, SourceCursor}};
@@ -310,7 +310,7 @@ impl From<KernelEdge> for ForkEdge {
 impl From<ForkEdge> for KernelEdge {
     fn from(lineage: ForkEdge) -> Self {
         Self {
-            predecessor: KernelCut { database_id: DatabaseId(lineage.predecessor), through: Pos(lineage.through) },
+            predecessor: KernelCut { database_id: DatabaseId(lineage.predecessor), through: Version(lineage.through) },
             evidence: lineage.evidence,
         }
     }
@@ -468,7 +468,7 @@ impl crate::root_metadata::RootMetadata for FoldMeta {
 }
 
 impl crate::root_metadata::CustodyRevocations for FoldMeta {
-    fn revoked_at(&self, group: CustodyGroupId) -> Option<rtdb_value::position::Pos> {
+    fn revoked_at(&self, group: CustodyGroupId) -> Option<rtdb_value::coord::Version> {
         self.custody().revoked_positions().find(|(revoked, _)| *revoked == group).map(|(_, at)| at)
     }
 }

@@ -314,10 +314,10 @@ mod tests {
 
     #[test]
     fn located_point_preserves_breakpoints_and_witness_without_a_ceiling_allocation() {
-        use rtdb_value::{position::Pos, time::{EventOp, Interval}, timestamp::Timestamp};
+        use rtdb_value::{coord::Version, time::{EventOp, Interval}, timestamp::Timestamp};
 
         let iid = Iid([1; 16]);
-        let trie = TrieKey::l0(Pos(0)).unwrap();
+        let trie = TrieKey::l0(Version(0)).unwrap();
         let events = [(5, 0, 100, EventOp::Redacted), (20, 0, 40, EventOp::Put),
             (10, 0, 100, EventOp::Put), (20, 60, 100, EventOp::Delete), (30, 40, 60, EventOp::Put)]
             .into_iter().enumerate().map(|(ordinal, (system, lower, upper, op))| {

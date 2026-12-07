@@ -706,7 +706,7 @@ impl CellLifecycle {
 
     /// The record `db`'s cut at version `position` ends at, through the stream map `head` shows.
     pub(crate) async fn parent_cut_lsn(&self, db: Db, head: &Head, position: u64) -> Result<Lsn> {
-        self.stream_of(db, head).await?.own_lsn(rtdb_value::position::Version(position))
+        self.stream_of(db, head).await?.own_lsn(rtdb_value::coord::Version(position))
     }
 
     pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {

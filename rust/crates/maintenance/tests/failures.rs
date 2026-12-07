@@ -20,7 +20,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::ReservedReads;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value, position::Pos},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value, coord::Version},
     rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication},
 };
 use sha2::{Digest, Sha256};
@@ -58,18 +58,18 @@ fn stored_object(name: ObjectName, bytes: &[u8]) -> publication::PhysicalObject 
 fn flushed_catalog(store: &Arc<dyn ObjectStore>, tables: TableCatalog, file: publication::File) -> Arc<FixedCatalog> {
     let table_oid = tables.entry(&TableRef::new("public", "foo")).unwrap().oid;
     let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), tables, store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
-    let flush = Publication { table_oid, base: rtdb_value::position::Lsn(1), inputs: Vec::new(),
-        tail: Some((Pos(0), Pos(1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
+    let flush = Publication { table_oid, base: rtdb_value::coord::Lsn(1), inputs: Vec::new(),
+        tail: Some((Version(0), Version(1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
         drop_markers_below: None, absorbs_erase: None, horizon: None };
     let record = PublishRecord::new(&flush, vec![file]).unwrap();
-    Arc::new(FixedCatalog(Arc::new(catalog.step(Pos(2), &CatalogEvent::Publish(record)).unwrap())))
+    Arc::new(FixedCatalog(Arc::new(catalog.step(Version(2), &CatalogEvent::Publish(record)).unwrap())))
 }
 
 fn one_flushed_job() -> Arc<FixedCatalog> {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let file = publication::File { data: Some(stored_object(input_name(1), &[1])),
         metadata: Some(stored_object(input_name(2), &[2])),
-        trie_key: Some(TrieKey::l0(Pos(1)).unwrap().to_string()), ..Default::default() };
+        trie_key: Some(TrieKey::l0(Version(1)).unwrap().to_string()), ..Default::default() };
     flushed_catalog(&store, TableCatalog::default().with_entries_for([TableRef::new("public", "foo")]).unwrap(), file)
 }
 
@@ -251,7 +251,7 @@ struct SuccessfulJob;
 #[async_trait]
 impl CompactionExecutor for SuccessfulJob {
     async fn execute(&self, job: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
-        PublishRecord::new(&Publication { table_oid: rtdb_format::catalog::entry::FIRST_TABLE_OID, base: rtdb_value::position::Lsn(job.base().0), inputs: job.names().collect(),
+        PublishRecord::new(&Publication { table_oid: rtdb_format::catalog::entry::FIRST_TABLE_OID, base: rtdb_value::coord::Lsn(job.base().0), inputs: job.names().collect(),
             tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None, horizon: None }, Vec::new())
     }
 }
@@ -353,7 +353,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
     for local in [false, true] {
         let temporary = tempfile::tempdir().unwrap();
         let table = TableRef::new("public", "foo");
-        let input = TrieKey::l0(Pos(1)).unwrap();
+        let input = TrieKey::l0(Version(1)).unwrap();
         let output = TrieKey::compacted(1, None, Vec::new(), [&input]).unwrap();
         let store = Arc::new(DenyUpload { inner: MemoryStore::default(), local, uploads: Mutex::new(Vec::new()) });
         let rows = [StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,

@@ -40,7 +40,7 @@ impl SketchGeneration {
 /// Every sketch the table holds after it was taken from rows applied after `at`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SketchDrop {
-    pub at: rtdb_value::position::Pos,
+    pub at: rtdb_value::coord::Version,
     pub through: rtdb_value::timestamp::Timestamp,
 }
 
@@ -383,7 +383,7 @@ impl TableCatalog {
     }
     /// This registry after a `SketchesDropped` at `at` that names `table` through `through`: its column sketches
     /// dropped, and the drop recorded. A table the registry holds no statistics for has no sketch to drop.
-    pub fn with_sketches_dropped(&self, table: &TableRef, at: rtdb_value::position::Pos, through: rtdb_value::timestamp::Timestamp) -> Self {
+    pub fn with_sketches_dropped(&self, table: &TableRef, at: rtdb_value::coord::Version, through: rtdb_value::timestamp::Timestamp) -> Self {
         let mut next = self.clone();
         if let Some(meta) = next.tables.get_mut(table) {
             meta.hlls.clear();
@@ -450,7 +450,7 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtd
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, position::Pos};
+    use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
 
     use super::*;
     use rtdb_fold_core::erase_mask::{LineageErasures, ErasedSubjects};
@@ -544,11 +544,11 @@ mod tests {
         };
         assert_eq!(drops(&registry, 10), vec![rtdb_format::catalog::entry::DroppedSketches { oid, through: 10 }]);
 
-        let dropped = registry.with_sketches_dropped(&docs(), Pos(7), Timestamp(10));
+        let dropped = registry.with_sketches_dropped(&docs(), Version(7), Timestamp(10));
         let meta = dropped.metadata(&docs()).unwrap();
         assert!(meta.hlls.is_empty());
         assert_eq!(meta.row_count, 2, "no value derives a row count");
-        assert_eq!(meta.sketches_dropped, Some(SketchDrop { at: Pos(7), through: Timestamp(10) }));
+        assert_eq!(meta.sketches_dropped, Some(SketchDrop { at: Version(7), through: Timestamp(10) }));
         assert!(drops(&dropped, 10).is_empty(), "a drop covers the erase it names");
         assert_eq!(drops(&dropped, 11).len(), 1, "a newer erase is dropped again");
     }

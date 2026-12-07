@@ -9,7 +9,7 @@ use logkeeper_contract::{
 };
 use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, SeatWriter, segment_log::Epoch};
 use rtdb_unit_store::ObjectStore;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::Pos};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version};
 use uuid::Uuid;
 
 use super::{MultiDatabase, MultiOptions, WriterEpoch};
@@ -276,7 +276,7 @@ impl SeatLifecycle<'_> {
     /// right after the parent root's `through`.
     /// When the genesis names the root it opens from, the root's basis is checked as [`SeatLifecycle::check_root_basis`]
     /// checks it.
-    pub async fn open_writer(&mut self, won: Won) -> Result<Pos> {
+    pub async fn open_writer(&mut self, won: Won) -> Result<Version> {
         self.database.check_quarantine(&won.log).await?;
         if self.database.write_state.writer.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/open-writer",
@@ -383,7 +383,7 @@ impl SeatLifecycle<'_> {
                     return Err(rtdb_log::seal_pack::malformed());
                 }
                 Some(rtdb_format::log_record::Record::Forked {
-                    parent: fork.parent, at: rtdb_value::position::Lsn(fork.at), root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter,
+                    parent: fork.parent, at: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter,
                 })
             }
             _ => None,

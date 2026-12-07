@@ -1,4 +1,4 @@
-use {rtdb_budget::kernel::Op, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::Op, rtdb_value::coord::Version};
 use super::{PPM, arm_timely, rearm_due};
 use super::state::{Erase, ErasureState, Scope};
 use super::rotation::Rotation;
@@ -177,7 +177,7 @@ pub struct CommittedErase {
 /// Call with the batch and stored digest from the same applied log record.
 pub fn committed_batch_erase<V>(
     database_id: HistoryDatabaseId,
-    position: Pos,
+    position: Version,
     stored_digest: rtdb_budget::kernel::Digest,
     batch: &rtdb_budget::kernel::Batch<V>,
 ) -> Result<Option<(Erase, CommittedErase)>, ArmRefusal> {

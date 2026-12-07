@@ -1,5 +1,5 @@
 use super::*;
-use {rtdb_value::{timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{DatabaseId, ObjectRef}};
+use {rtdb_value::{timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectRef}};
 
 fn object(kind: ObjectKind) -> ObjectId {
     ObjectId {
@@ -26,17 +26,17 @@ fn record_kinds_round_trip_with_fixed_tags() {
         },
         Record::Pin(pin.clone()),
         Record::Unpin { id: pin.id },
-        Record::Settle { tx: rtdb_value::position::Version(1) },
-        Record::Refuse { tx: rtdb_value::position::Version(u64::MAX) },
+        Record::Settle { tx: rtdb_value::coord::Version(1) },
+        Record::Refuse { tx: rtdb_value::coord::Version(u64::MAX) },
         Record::Commissioned,
         Record::Created { database: Uuid::from_u128(12), history: Uuid::from_u128(13), writer_epoch: 2 },
         Record::StorePurgeFloor {
             since: Basis::new([0xab; 16], u64::MAX),
-            keep_from: rtdb_value::position::Version(u64::MAX - 1),
+            keep_from: rtdb_value::coord::Version(u64::MAX - 1),
         },
         Record::StorePurgeReclaim {
             since: Basis::new([0xab; 16], u64::MAX),
-            keep_from: rtdb_value::position::Version(u64::MAX - 1),
+            keep_from: rtdb_value::coord::Version(u64::MAX - 1),
             clock: StorePurgeClock { census_micros: 7, lower_bound_micros: 8 },
         },
         Record::publish(&publication(), files()).unwrap(),
@@ -64,7 +64,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
             }]).unwrap(),
             census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [13; 32] }],
         },
-        Record::FlushCut { through_tx: rtdb_value::position::Version(u64::MAX), seal: [12; BATCH_SEAL_BYTES] },
+        Record::FlushCut { through_tx: rtdb_value::coord::Version(u64::MAX), seal: [12; BATCH_SEAL_BYTES] },
         Record::Beacon,
         Record::HistoryPin { name: "nightly".into(), time: 150, expires: 300, after: None, original_at: None },
         Record::HistoryPin { name: "feed".into(), time: 150, expires: 300, after: Some(Version(7)), original_at: None },
@@ -243,7 +243,7 @@ fn a_publish_adding_a_derived_file_with_no_planned_mark_is_refused() {
         metadata: Some(ArtefactRecord { kind: Some("entity-history".into()), ..Default::default() }),
         planned: None,
     };
-    let unplanned = crate::derived_publication(1, Pos(6), vec![(name(7), vec![derived])]).unwrap();
+    let unplanned = crate::derived_publication(1, Version(6), vec![(name(7), vec![derived])]).unwrap();
     assert!(Record::Publish(unplanned.clone()).encode().is_err(), "a writer never appends a derived file with no mark");
 
     let mut format87 = RECORD_HEADER.to_vec();
@@ -266,12 +266,12 @@ fn name(seq: u64) -> kernel::ObjectName {
 fn publication() -> kernel::Publication {
     kernel::Publication {
         table_oid: 1,
-        base: rtdb_value::position::Lsn(3),
+        base: rtdb_value::coord::Lsn(3),
         inputs: vec![],
-        tail: Some((Pos(3), Pos(8))),
+        tail: Some((Version(3), Version(8))),
         outputs: vec![ObjectRef { name: name(4), digest: [5; 32] }],
         drop_markers_below: None,
-        absorbs_erase: Some(Pos(2)), horizon: None,
+        absorbs_erase: Some(Version(2)), horizon: None,
     }
 }
 
@@ -279,15 +279,15 @@ fn files() -> Vec<crate::log::proto::publication::File> {
     use crate::log::proto::publication;
     vec![publication::File {
         data: Some(publication::PhysicalObject { sealed: None, name: Some(name(4).into()), sha256: Some(vec![5; 32]), length: Some(16), version: None }),
-        trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::position::Pos(8)).unwrap().to_string()),
+        trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::coord::Version(8)).unwrap().to_string()),
         ..Default::default()
     }]
 }
 
 fn root_publish() -> kernel::RootPublish {
     kernel::RootPublish {
-        frontier: rtdb_value::position::Version(8),
-        through: rtdb_value::position::Lsn(8),
+        frontier: rtdb_value::coord::Version(8),
+        through: rtdb_value::coord::Lsn(8),
         root: [1; 32],
         codec: 2,
         chain: [3; 32],
@@ -302,7 +302,7 @@ fn root_publish() -> kernel::RootPublish {
 fn store_purge_census_requires_ordered_clock_coverage() {
     let since = Basis::new([0xab; 16], 8);
     let record = |census_micros, lower_bound_micros| Record::StorePurgeReclaim {
-        since, keep_from: rtdb_value::position::Version(7), clock: StorePurgeClock { census_micros, lower_bound_micros },
+        since, keep_from: rtdb_value::coord::Version(7), clock: StorePurgeClock { census_micros, lower_bound_micros },
     };
     assert!(record(7, 6).encode().is_err());
     assert!(record(-1, 6).encode().is_err());
@@ -322,7 +322,7 @@ fn a_flush_cut_carrying_a_format_88_seal_is_refused() {
 
 #[test]
 fn malformed_record_envelopes_are_refused() {
-    let mut bytes = Record::Settle { tx: rtdb_value::position::Version(10) }.encode().unwrap();
+    let mut bytes = Record::Settle { tx: rtdb_value::coord::Version(10) }.encode().unwrap();
     for end in 0..bytes.len() {
         assert!(Record::decode(&bytes[..end]).is_err());
     }
@@ -343,7 +343,7 @@ fn malformed_record_envelopes_are_refused() {
     assert!(Record::decode(&missing_floor_basis).is_err());
     assert!(Record::Pin(Pin { id: Uuid::from_u128(1), manifest: object(ObjectKind::File), until: None }).encode().is_err());
     let mut reversed_tail = publication();
-    reversed_tail.tail = Some((Pos(8), Pos(3)));
+    reversed_tail.tail = Some((Version(8), Version(3)));
     assert!(Record::publish(&reversed_tail, files()).is_err());
 }
 
@@ -478,10 +478,10 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::publish(&publication(), files()).unwrap(), Stream),
         (Record::RootPublish(root_publish()), Stream),
         (Record::Removed { names: vec![name(1)] }, Stream),
-        (Record::FlushCut { through_tx: rtdb_value::position::Version(1), seal: [0; BATCH_SEAL_BYTES] }, Stream),
+        (Record::FlushCut { through_tx: rtdb_value::coord::Version(1), seal: [0; BATCH_SEAL_BYTES] }, Stream),
         (Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 1 }] }, Stream),
-        (Record::Settle { tx: rtdb_value::position::Version(1) }, Stream),
-        (Record::Refuse { tx: rtdb_value::position::Version(1) }, Stream),
+        (Record::Settle { tx: rtdb_value::coord::Version(1) }, Stream),
+        (Record::Refuse { tx: rtdb_value::coord::Version(1) }, Stream),
         (Record::StorePurgeFloor { since, keep_from: Version(1) }, Stream),
         (Record::StorePurgeReclaim { since, keep_from: Version(1), clock: StorePurgeClock { census_micros: 0, lower_bound_micros: 0 } }, Stream),
         (Record::Beacon, Stream),

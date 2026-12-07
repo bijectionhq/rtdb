@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::read::Read;
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, TxId, Pos}}, rtdb_budget::position::SourcePosition};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId}}, rtdb_budget::position::SourcePosition};
 use rtdb_format::PlacedAttempt;
 
 use crate::system_time::{TimeReq, assign, time_refusal};
@@ -26,7 +26,7 @@ pub struct ResolveRequest<'a> {
     /// The durable state with every staged transaction ahead of this one, whose basis is the predecessor's head.
     pub read: Read,
     /// The log position reserved for the transaction, which is its transaction id.
-    pub at: Pos,
+    pub at: Version,
     pub predecessor: PredecessorHead,
     pub input: ResolveInput<'a>,
 }
@@ -86,4 +86,4 @@ pub struct ResolveOutcome {
     pub receipt_time: Timestamp,
 }
 
-pub fn tx_id(at: Pos) -> Result<TxId> { i64::try_from(at.0).map(TxId).map_err(|_| crate::overflow()) }
+pub fn tx_id(at: Version) -> Result<TxId> { i64::try_from(at.0).map(TxId).map_err(|_| crate::overflow()) }

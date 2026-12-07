@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use rtdb_value::id::{Iid, TableRef};
-use {rtdb_budget::kernel::{Edge, ErasureProfile, Op, Receipt, Settled}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{Edge, ErasureProfile, Op, Receipt, Settled}, rtdb_value::coord::Version};
 use super::inherited_bound;
 use super::state::{Erase, EraseRestoreError, ErasureIdentity, ErasureState, Scope, key_name};
 use super::arm::{Arm, ArmAttempt, ArmPolicy, ArmRefusal, ArmSample, CommittedErase, LedgerArm, LedgerArmRefusal, admit_erase_recorded, arm, arm_in_ledger, committed_batch_erase, confirm_arm};
@@ -36,7 +36,7 @@ fn erase_readback_unions_resolved_entities_at_one_bound() {
 
     let people = TableRef::new("public", "people");
     let books = TableRef::new("public", "books");
-    let at = Pos(9);
+    let at = Version(9);
     let mut batch = Batch::<()> {
         t: rtdb_value::timestamp::Timestamp(10),
         ops: vec![
@@ -75,7 +75,7 @@ fn erase_readback_unions_resolved_entities_at_one_bound() {
     );
     assert_eq!(erase.scope.iids(&books), Some(&[Iid([2; 16])].into()));
     if let Op::Erase { bound, .. } = &mut batch.ops[1] {
-        *bound = Pos(8);
+        *bound = Version(8);
     }
     assert_eq!(
         committed_batch_erase(IDENTITY, at, ERASE.digest, &batch),

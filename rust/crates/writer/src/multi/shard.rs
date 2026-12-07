@@ -84,7 +84,7 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_log::segment_log::Epoch;
 use rtdb_tx::replay::StreamMap;
-use rtdb_value::{error::Result, position::Version};
+use rtdb_value::{error::Result, coord::Version};
 
 /// Home over a log held in memory, for an in-process database of N shards that never split before: its stream offset
 /// is 0, its log starts at position 1, and its placement map starts from `meta`'s. The N-shard testkit builds on it.

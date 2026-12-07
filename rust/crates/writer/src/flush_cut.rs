@@ -22,7 +22,7 @@ use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::log_record::shard::places_part;
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use {
-    rtdb_value::{error::{Anomaly, Result}, time::{EventPosition, Interval}, id::{StatsSeed, TableRef}, ordered::StructFields, logical::TimeUnit, position::{TxId, Pos}, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, time::{EventPosition, Interval}, id::{StatsSeed, TableRef}, ordered::StructFields, logical::TimeUnit, coord::Version, position::TxId, value::Value},
     rtdb_budget::kernel::{ObjectName, ObjectRef, Publication},
 };
 use tokio_util::sync::CancellationToken;
@@ -71,7 +71,7 @@ impl<F: Fn(&TableRef) -> Arc<dyn ObjectStore> + Send + Sync> PublicationStores f
 /// `catalog`'s registry holds every frozen table's oid, which its publication names it by.
 pub async fn flush_cut(
     frozen: &FrozenLive,
-    through: Pos,
+    through: Version,
     catalog: &BoundedCatalog,
     stores: &dyn PublicationStores,
     memory: &Arc<MemoryBudget>,
@@ -134,7 +134,7 @@ pub async fn flush_cut(
         let publication = Publication {
             table_oid,
             // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
-            base: rtdb_value::position::Lsn(through.0),
+            base: rtdb_value::coord::Lsn(through.0),
             inputs: Vec::new(),
             tail: Some((flushed, through)),
             outputs: vec![ObjectRef::try_from(&file)?],
@@ -202,7 +202,7 @@ fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<Li
 pub(crate) async fn write_l0(
     live: &LiveTable,
     part: Vec<u8>,
-    through: Pos,
+    through: Version,
     store: &Arc<dyn ObjectStore>,
     memory: &Arc<MemoryBudget>,
     seed: StatsSeed,
@@ -495,20 +495,20 @@ mod tests {
         );
 
         let stores = |_: &TableRef| Arc::clone(&store);
-        let error = flush_cut(&frozen, Pos(2), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed())
+        let error = flush_cut(&frozen, Version(2), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed())
             .await
             .unwrap_err();
         assert_eq!(error.code, "rtdb.replication/invalid-flush");
-        let records = flush_cut(&frozen, Pos(3), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed())
+        let records = flush_cut(&frozen, Version(3), &catalog, &stores, &memory, rtdb_testkit::keys::stats_seed())
             .await
             .unwrap();
         assert_eq!(records.len(), 1);
         let record = records.into_iter().next().unwrap();
         assert_eq!(catalog.published_table(&record).unwrap(), &batches_table());
-        assert_eq!(record.publication().tail, Some((Pos(0), Pos(3))));
+        assert_eq!(record.publication().tail, Some((Version(0), Version(3))));
         assert_eq!(
             record.wire().outputs[0].trie_key.as_deref(),
-            Some(TrieKey::l0(Pos(3)).unwrap().to_string().as_str()),
+            Some(TrieKey::l0(Version(3)).unwrap().to_string().as_str()),
         );
         assert_eq!(
             record.wire().outputs[0]
@@ -539,10 +539,10 @@ mod tests {
         assert_eq!(summary.may_hold_erase, Some(false));
         assert_eq!(summary.custody().unwrap(), rtdb_format::CustodyIndex::none(), "a file of no protected row lists no custody group");
         let applied = catalog
-            .step(Pos(4), &CatalogEvent::Publish(record))
+            .step(Version(4), &CatalogEvent::Publish(record))
             .unwrap();
         assert!(
-            flush_cut(&frozen, Pos(3), &applied, &stores, &memory, rtdb_testkit::keys::stats_seed())
+            flush_cut(&frozen, Version(3), &applied, &stores, &memory, rtdb_testkit::keys::stats_seed())
                 .await
                 .unwrap()
                 .is_empty()
@@ -590,7 +590,7 @@ mod tests {
         let stores = |_: &TableRef| Arc::clone(&store);
         let records = flush_cut(
             &frozen,
-            Pos(1),
+            Version(1),
             &catalog,
             &stores,
             &memory,
@@ -650,11 +650,11 @@ mod tests {
             (catalog.published_table(record).unwrap().clone(), key.part().to_vec())
         }).collect::<BTreeMap<_, _>>();
 
-        let records = flush_cut(&frozen, Pos(1), &one, &stores, &memory, head.snapshot.stats_seed()).await.unwrap();
+        let records = flush_cut(&frozen, Version(1), &one, &stores, &memory, head.snapshot.stats_seed()).await.unwrap();
         assert!(parts(&records, &one).values().all(Vec::is_empty), "a catalog owning every place names no partition");
 
         let shard = one.with_places(Some(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) }])).unwrap();
-        let records = flush_cut(&frozen, Pos(1), &shard, &stores, &memory, head.snapshot.stats_seed()).await.unwrap();
+        let records = flush_cut(&frozen, Version(1), &shard, &stores, &memory, head.snapshot.stats_seed()).await.unwrap();
         let parts = parts(&records, &shard);
         assert_eq!(parts[&placed], vec![1, 0]);
         assert!(parts[&home].is_empty(), "a table not placed keeps the empty partition");

@@ -13,7 +13,7 @@ use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_columnar::object_keys::legacy_database_id;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_budget::kernel::{ObjectName, ObjectRef, Publication}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::{ObjectName, ObjectRef, Publication}};
 use tokio_util::sync::CancellationToken;
 
 const COPY_CHUNK: u64 = 8 << 20;
@@ -22,7 +22,7 @@ const COPY_CHUNK: u64 = 8 << 20;
 /// which seals under the rewrite's publication keyring. Returns `None` if any requested file is absent, or tainted by an
 /// erase or a custody revocation: a copy masks neither.
 pub async fn rewrite(
-    catalog: &BoundedCatalog, store: &Arc<dyn ObjectStore>, table: &TableRef, files: &[ObjectName], base: Pos,
+    catalog: &BoundedCatalog, store: &Arc<dyn ObjectStore>, table: &TableRef, files: &[ObjectName], base: Version,
     cancellation: &CancellationToken,
 ) -> Result<Option<PublishRecord>> {
     let tries = catalog.tries(table).await?;
@@ -49,7 +49,7 @@ pub async fn rewrite(
     }
     let publication = Publication {
         table_oid: catalog.table_catalog().require_entry(table)?.oid,
-        base: rtdb_value::position::Lsn(base.0),
+        base: rtdb_value::coord::Lsn(base.0),
         inputs: files.to_vec(),
         tail: None,
         outputs: outputs.iter().map(ObjectRef::try_from).collect::<Result<_>>()?,

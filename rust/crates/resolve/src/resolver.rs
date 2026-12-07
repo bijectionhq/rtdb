@@ -18,7 +18,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::Interval, id::TableRef, logical::TimeUnit, timestamp::Timestamp, position::{TransactionKey, TxId, Pos}, value::Value},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::Interval, id::TableRef, logical::TimeUnit, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId}, value::Value},
     rtdb_budget::position::SourcePosition,
 };
 use rtdb_format::PlacedAttempt;
@@ -151,7 +151,7 @@ impl Resolving<'_> {
     fn latest_receipt_time(&self) -> Option<Timestamp> { self.predecessor.latest_receipt_time() }
     fn smooth(&self, observed: Timestamp) -> Result<Timestamp> { self.predecessor.smooth(observed) }
 
-    async fn source_abort(&self, base: Read, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, reason: Anomaly, fenced: bool) -> Result<(ResolvedTx, Timestamp)> {
+    async fn source_abort(&self, base: Read, at: Version, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, reason: Anomaly, fenced: bool) -> Result<(ResolvedTx, Timestamp)> {
         let context = self.context;
         let _span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_observe::TraceValue::Unsigned(0))]);
         context.check_cancelled()?;
@@ -178,7 +178,7 @@ impl Resolving<'_> {
     async fn build_source(
         &self,
         base: Read,
-        at: Pos,
+        at: Version,
         position: SourcePosition,
         log_time: Timestamp,
         mut request: SourceTransaction,
@@ -383,7 +383,7 @@ impl Resolving<'_> {
     async fn external(
         &self,
         base: Read,
-        at: Pos,
+        at: Version,
         position: SourcePosition,
         now: Timestamp,
         system_time: Option<Timestamp>,
@@ -819,7 +819,7 @@ mod tests {
         drop(cursor);
 
         let request = SourceTransaction::new(Vec::new(), SubmitOptions::default(), &memory).unwrap();
-        resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101), request).await
+        resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::coord::Version(1), SourcePosition(1), Timestamp(101), request).await
             .expect("a catalog older than the latest retirement is resolved without a storage admission");
         assert_eq!(tickets(), 0);
     }
@@ -844,7 +844,7 @@ mod tests {
         let mut resolve_sql = async |resolver: &mut TxResolver, sql: &str, args: Option<Vec<Value>>| {
             let args = args.map(|args| rtdb_tx::SqlArguments::from_rows(vec![args], &memory).unwrap());
             let request = SourceTransaction::new(vec![rtdb_tx::TxOp::Sql { sql: sql.into(), args }], SubmitOptions::default(), &memory).unwrap();
-            let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), request).await.unwrap();
+            let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::coord::Version(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), request).await.unwrap();
             assert!(resolved.result().committed(), "{sql}: {:?}", resolved.result().error());
             state.apply(resolved.writes()).unwrap();
             resolver.take_head().unwrap();
@@ -908,7 +908,7 @@ mod tests {
             let request = SourceTransaction::new(operations, options, &memory).unwrap();
             let input = ResolveInput::Source { position: SourcePosition(0), log_time: Timestamp(1_000), request, writer: None };
             let predecessor = PredecessorHead { head: None, receipt_time: Some(None), staged: false, system_time_lead_micros: DEFAULT_SYSTEM_TIME_LEAD_MICROS };
-            let outcome = port.resolve(ResolveRequest { read: over_bare_snapshot(state.snapshot()), at: Pos(0), predecessor, input }).await.unwrap();
+            let outcome = port.resolve(ResolveRequest { read: over_bare_snapshot(state.snapshot()), at: Version(0), predecessor, input }).await.unwrap();
             assert!(outcome.resolved.result().committed(), "{:?}", outcome.resolved.result().error());
             let body = outcome.resolved.to_replica_body(&memory).unwrap();
             let rtdb_format::envelope::ReplicaBody::ResolvedTx(wire) = body.body() else { panic!("Expected a resolved transaction") };

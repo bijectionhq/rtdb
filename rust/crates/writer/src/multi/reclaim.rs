@@ -12,7 +12,7 @@ use rtdb_format::log_record::Record;
 use rtdb_reclaim::erase::{receipt::armed_deadline, rotation::retirement_deadline};
 use rtdb_tx::transact::{Op, Receipt, ScopedTransact, Transact, Window};
 use rtdb_reclaim::erase::settlement::Erasure;
-use rtdb_value::{error::Result, timestamp::Timestamp, position::Pos};
+use rtdb_value::{error::Result, timestamp::Timestamp, coord::Version};
 
 use super::{erasure::{ErasureView, ErasureWork}, erasure_pending};
 
@@ -99,7 +99,7 @@ impl ErasureWork<'_> {
                 let at = basis.position();
                 let (ledger_at, masked_through) = self.database.erasure().ensure_pending_ledger_entry(at).await?;
                 self.refresh_ledgers_now().await?;
-                self.database.writes().append_control(writer_epoch, Record::EraseRecorded { at: rtdb_value::position::Version(at), ledger_at, masked_through }).await
+                self.database.writes().append_control(writer_epoch, Record::EraseRecorded { at: rtdb_value::coord::Version(at), ledger_at, masked_through }).await
             }.await;
             self.database.erasure().arm_obligations().await;
             recorded
@@ -249,7 +249,7 @@ impl ErasureView<'_> {
 
     /// The δ_e of the erase at `erase`: its folded legal deadline; one whose deadline has passed is due now. Refuses
     /// where the fold holds none, as for an erase inherited through a fork.
-    pub(super) fn erasure_deadline(&self, erase: Pos) -> Result<Timestamp> {
+    pub(super) fn erasure_deadline(&self, erase: Version) -> Result<Timestamp> {
         let deadline = self.database.state().transactions.head().meta.erase_by(erase.0);
         retirement_deadline(deadline).ok_or_else(|| rtdb_value::error::Anomaly::fault(
             "rtdb.multi/erasure-deadline-unknown", format!("The erase at {} has no legal deadline", erase.0),

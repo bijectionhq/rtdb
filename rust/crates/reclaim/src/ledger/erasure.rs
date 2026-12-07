@@ -12,7 +12,7 @@ use crate::{
         inherit::{InheritedErase, InheritedOp},
     },
 };
-use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, position::Pos}, rtdb_budget::kernel::{Digest, DatabaseId, Op, Receipt}};
+use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, coord::Version}, rtdb_budget::kernel::{Digest, DatabaseId, Op, Receipt}};
 use serde::{Deserialize, Serialize};
 
 use super::ReclamationSnapshot;
@@ -203,7 +203,7 @@ impl ArmImage {
         let receipt = self.receipt.map(|(position, evidence)| {
             let (cut, generation) = self.rotation?;
             let operation = Op::<()>::Receipt(Receipt::Erasure {
-                erase_at: Pos(self.at),
+                erase_at: Version(self.at),
                 evidence,
             });
             CommittedReceipt::from_erasure_op(
@@ -418,7 +418,7 @@ mod tests {
             panic!("expected arm proposal");
         };
         let operation = Op::<()>::Receipt(Receipt::Erasure {
-            erase_at: Pos(0),
+            erase_at: Version(0),
             evidence: [6; 32],
         });
         let receipt = CommittedReceipt::from_erasure_op(committed, 1, 6, 2, &operation).unwrap();

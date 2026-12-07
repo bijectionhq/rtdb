@@ -7,7 +7,7 @@ use imbl::OrdMap;
 use rtdb_format::{PublishRecord, log::proto::publication};
 use crate::table_catalog::Decision;
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::{Lsn, Pos}}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 
 use rtdb_fold_core::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, exclusion_backed_by_plan, input_available, output_excludes_revoked_group, revocation_carried, revocation_witness_covers_input};
 use super::Revocation;
@@ -17,25 +17,25 @@ use super::Revocation;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Life {
     /// A position in the producer's log; a reader compares it only as [`Life::admitted_in`] its own.
-    pub(super) admitted: Pos,
-    pub removed: Option<Pos>,
-    pub first: Pos,
+    pub(super) admitted: Version,
+    pub removed: Option<Version>,
+    pub first: Version,
     /// A catalog that reads a file another database id admitted has inherited it.
     pub producer: DatabaseId,
     /// For a file whose publication carried an input's revocation taint: that input's revocation position, which a
     /// revocation judges the file by in place of its admission.
-    pub(super) carried: Option<Pos>,
+    pub(super) carried: Option<Version>,
 }
 
 impl Life {
     /// The position the file was admitted at in `own`'s log. An inherited file's admission is a position in an
     /// ancestor's log, which can lie above where `own`'s began, though the file was live from its start.
-    pub fn admitted_in(&self, own: DatabaseId) -> Pos { if self.producer == own { self.admitted } else { Pos(0) } }
+    pub fn admitted_in(&self, own: DatabaseId) -> Version { if self.producer == own { self.admitted } else { Version(0) } }
 
     /// The position a custody revocation judges the file by in `own`'s log: its admission, or the position of the
     /// input whose revocation taint its publication carried.
-    pub fn revocation_admitted_in(&self, own: DatabaseId) -> Pos {
-        if self.producer == own { self.carried.unwrap_or(self.admitted) } else { Pos(0) }
+    pub fn revocation_admitted_in(&self, own: DatabaseId) -> Version {
+        if self.producer == own { self.carried.unwrap_or(self.admitted) } else { Version(0) }
     }
 }
 
@@ -63,7 +63,7 @@ pub struct Leaf {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TableRetirement {
-    pub at: Pos,
+    pub at: Version,
     pub as_of: Timestamp,
 }
 
@@ -76,12 +76,12 @@ impl Leaf {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCat {
     pub leaves: OrdMap<Vec<u8>, Arc<Leaf>>,
-    pub flushed: Pos,
-    pub last_write: Pos,
-    pub last_erase: Option<Pos>,
+    pub flushed: Version,
+    pub last_write: Version,
+    pub last_erase: Option<Version>,
     /// The custody revocations that still taint a live file, oldest first.
     pub revocations: Vec<Revocation>,
-    pub floor: Pos,
+    pub floor: Version,
     pub retired: Option<TableRetirement>,
 }
 
@@ -95,7 +95,7 @@ pub struct CatalogRefusal(pub Decision);
 pub enum CatalogEvent {
     Publish(PublishRecord),
     Removed(Vec<ObjectName>),
-    BatchTouch { tables: Vec<TableRef>, at: Pos },
+    BatchTouch { tables: Vec<TableRef>, at: Version },
     /// Steps a table's `last_erase`; only [`super::Taint`]'s constructors build one.
     Erase(super::Taint),
     /// Taints, in every table, the files a custody revocation reaches; only [`Revocation::of`] builds one.
@@ -104,8 +104,8 @@ pub enum CatalogEvent {
     Advance,
     /// Drops the column sketches of the tables a `SketchesDropped` names by oid.
     DropSketches(Vec<rtdb_format::catalog::entry::DroppedSketches>),
-    Floor(Pos),
-    TableFloor { table: TableRef, through: Pos },
+    Floor(Version),
+    TableFloor { table: TableRef, through: Version },
 }
 
 impl CatalogEvent {
@@ -133,7 +133,7 @@ impl TableCat {
         self.live().filter(|file| file.class == FileClass::L0).count().try_into().unwrap_or(u32::MAX)
     }
 
-    fn might_cover_below(&self, file: &FileMeta, bound: Pos) -> bool {
+    fn might_cover_below(&self, file: &FileMeta, bound: Version) -> bool {
         self.life_of(&file.object.name).is_some_and(|life| life.first <= bound)
     }
     /// Files consumed by a publication but not yet `Removed`: the second term of CB-4's bound.
@@ -159,7 +159,7 @@ impl TableCat {
 
     /// The decision on `record` at `at` in the catalog of `own`: a derived publication's by `decide_derived`, any
     /// other's by `decide_files`.
-    pub fn decide(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> Decision {
+    pub fn decide(&self, at: Version, own: DatabaseId, record: &PublishRecord) -> Decision {
         if record.is_derived() { self.decide_derived(at, own, record) } else { self.decide_files(at, own, record) }
     }
 
@@ -170,7 +170,7 @@ impl TableCat {
     /// to a trie admitted before it without a witness to the erasure it masked. A trie a custody revocation taints is
     /// refused even with an erase witness, since the trie still
     /// holds the revoked group's clear columns.
-    fn decide_derived(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> Decision {
+    fn decide_derived(&self, at: Version, own: DatabaseId, record: &PublishRecord) -> Decision {
         if self.retired.is_some() { return Decision::TableRetired; }
         let mut extended = Vec::with_capacity(record.derivations().len());
         for derivation in record.derivations() {
@@ -217,7 +217,7 @@ impl TableCat {
         Decision::Applied
     }
 
-    fn decide_files(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> Decision {
+    fn decide_files(&self, at: Version, own: DatabaseId, record: &PublishRecord) -> Decision {
         let p = record.publication();
         if self.retired.is_some() { return Decision::TableRetired; }
         let output_names: Vec<_> = p.outputs.iter().map(|output| output.name).collect();
@@ -278,7 +278,7 @@ impl TableCat {
     /// with a full filter set that leaves the group out, as a plan keeps the newest revocations past the bound.
     /// Any other is refused, as is an output whose index excludes a group the filter set does not name; an accepted
     /// record yields the lowest revocation position it carries.
-    fn revocation_carry(&self, own: DatabaseId, record: &PublishRecord) -> std::result::Result<Option<Pos>, Decision> {
+    fn revocation_carry(&self, own: DatabaseId, record: &PublishRecord) -> std::result::Result<Option<Version>, Decision> {
         let p = record.publication();
         let filtered = record.filtered_custody();
         let full = filtered.len() == rtdb_format::CUSTODY_INDEX_GROUPS;
@@ -290,7 +290,7 @@ impl TableCat {
         }
         let excluded = |group: &rtdb_format::CustodyGroup| outputs.iter()
             .all(|index| output_excludes_revoked_group(index.listed().is_some(), index.may_hold(group), filtered.contains(group)));
-        let mut carried: Option<Pos> = None;
+        let mut carried: Option<Version> = None;
         for name in &p.inputs {
             let (Some(live), Some(life)) = (self.live_entry(name), self.life_of(name)) else { continue };
             let position = life.revocation_admitted_in(own);
@@ -307,7 +307,7 @@ impl TableCat {
     }
 
     /// Applies `record` at `at` in the catalog of `own`, which admits each of its outputs.
-    pub fn publish(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> std::result::Result<Self, CatalogRefusal> {
+    pub fn publish(&self, at: Version, own: DatabaseId, record: &PublishRecord) -> std::result::Result<Self, CatalogRefusal> {
         let p = record.publication();
         match self.decide(at, own, record) {
             Decision::Applied => {}
@@ -316,7 +316,7 @@ impl TableCat {
         if record.is_derived() { return Ok(self.derive(record)); }
         let carried = self.revocation_carry(own, record).map_err(CatalogRefusal)?;
         let first = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first)
-            .chain(p.tail.map(|(lo, _)| Pos(lo.0.saturating_add(1)))).min().unwrap_or(at);
+            .chain(p.tail.map(|(lo, _)| Version(lo.0.saturating_add(1)))).min().unwrap_or(at);
         let mut next = self.clone();
         for input in &p.inputs {
             next.edit_leaf_of(input, |leaf| {
@@ -345,7 +345,7 @@ impl TableCat {
     /// revocation position 0, and the giver's revocations join this catalog's. This catalog's scalars stay its own: the
     /// giver's unflushed tail comes over as `Adopted`, not through these files.
     /// Refuses `AlreadyApplied` when every file is already re-admitted, so a replayed step changes nothing.
-    pub fn readmit(&self, at: Pos, own: DatabaseId, giver: &TableCat, giver_id: DatabaseId) -> std::result::Result<Self, CatalogRefusal> {
+    pub fn readmit(&self, at: Version, own: DatabaseId, giver: &TableCat, giver_id: DatabaseId) -> std::result::Result<Self, CatalogRefusal> {
         if self.retired.is_some() { return Err(CatalogRefusal(Decision::TableRetired)); }
         let given: Vec<(&LiveFile, &Life)> = giver.live_files()
             .filter_map(|file| Some((file, giver.life_of(&file.meta().object.name)?))).collect();
@@ -364,8 +364,8 @@ impl TableCat {
             let revoked = giver.revoked_by(&name, giver_id).is_some();
             let leaf = Arc::make_mut(next.leaves.entry(file.meta().part.clone()).or_default());
             leaf.life.insert(name, Life {
-                admitted: if erased { Pos(0) } else { at }, removed: None, first: life.first, producer: own,
-                carried: revoked.then_some(Pos(0)),
+                admitted: if erased { Version(0) } else { at }, removed: None, first: life.first, producer: own,
+                carried: revoked.then_some(Version(0)),
             });
             leaf.live.insert(name, file.clone());
         }
@@ -461,14 +461,14 @@ mod tests {
             data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), version: None,
             }),
-            trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::position::Pos(output.name.seq)).unwrap().to_string()),
+            trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::coord::Version(output.name.seq)).unwrap().to_string()),
             ..Default::default()
         }).collect();
         PublishRecord::new(&p, outputs).unwrap()
     }
     const TABLE: u32 = 1;
     fn flush(lo: u64, hi: u64, out: u64) -> Publication {
-        Publication { table_oid: TABLE, base: Lsn(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))), outputs: vec![object(out)],
+        Publication { table_oid: TABLE, base: Lsn(hi), inputs: vec![], tail: Some((Version(lo), Version(hi))), outputs: vec![object(out)],
             drop_markers_below: None, absorbs_erase: None, horizon: None }
     }
     fn compact(base: u64, inputs: &[u64], out: u64) -> Publication {
@@ -479,65 +479,65 @@ mod tests {
     #[test]
     fn a_tail_publication_advances_flushed_and_a_replay_is_already_applied() {
         let empty = TableCat::default();
-        let flushed = empty.publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
-        assert_eq!(flushed.flushed, Pos(5));
+        let flushed = empty.publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
+        assert_eq!(flushed.flushed, Version(5));
         assert_eq!(flushed.l0_count(), 1);
-        assert_eq!(flushed.decide(Pos(7), PRODUCER, &record(flush(0, 5, 1))), Decision::AlreadyApplied);
-        assert_eq!(flushed.decide(Pos(9), PRODUCER, &record(flush(4, 8, 2))), Decision::TailMismatch);
+        assert_eq!(flushed.decide(Version(7), PRODUCER, &record(flush(0, 5, 1))), Decision::AlreadyApplied);
+        assert_eq!(flushed.decide(Version(9), PRODUCER, &record(flush(4, 8, 2))), Decision::TailMismatch);
     }
 
     #[test]
     fn compaction_retires_its_inputs_and_removed_forgets_only_retired_names() {
-        let catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
-            .publish(Pos(8), PRODUCER, &record(flush(5, 7, 2))).unwrap();
-        let compacted = catalog.publish(Pos(10), PRODUCER, &record(compact(9, &[1, 2], 3))).unwrap();
+        let catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
+            .publish(Version(8), PRODUCER, &record(flush(5, 7, 2))).unwrap();
+        let compacted = catalog.publish(Version(10), PRODUCER, &record(compact(9, &[1, 2], 3))).unwrap();
         assert_eq!(compacted.retiring(), 2);
         assert_eq!(compacted.remove(&[name(3)]), Err(CatalogRefusal(Decision::RemovedLive(name(3)))));
         let removed = compacted.remove(&[name(1), name(2)]).unwrap();
         assert_eq!(removed.retiring(), 0);
-        assert_eq!(removed.decide(Pos(11), PRODUCER, &record(compact(9, &[1, 2], 3))), Decision::InputNotLive(name(1)),
+        assert_eq!(removed.decide(Version(11), PRODUCER, &record(compact(9, &[1, 2], 3))), Decision::InputNotLive(name(1)),
             "a re-applied publication whose receipt names are removed refuses without change (CB-2)");
-        assert_eq!(removed.decide(Pos(11), PRODUCER, &record(compact(10, &[3], 1))), Decision::Applied,
+        assert_eq!(removed.decide(Version(11), PRODUCER, &record(compact(10, &[3], 1))), Decision::Applied,
             "a removed name is forgotten: its freshness rests on the writer's create-only naming (FreshOutputs)");
     }
 
     #[test]
     fn retiring_a_table_closes_only_its_open_file_lifetimes() {
-        let catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
-            .publish(Pos(8), PRODUCER, &record(compact(6, &[1], 2))).unwrap();
-        let retired = catalog.retire(TableRetirement { at: Pos(9), as_of: Timestamp(0) });
+        let catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
+            .publish(Version(8), PRODUCER, &record(compact(6, &[1], 2))).unwrap();
+        let retired = catalog.retire(TableRetirement { at: Version(9), as_of: Timestamp(0) });
         assert_eq!(retired.live_files().count(), 0);
-        assert_eq!(retired.life_of(&name(1)).unwrap().removed, Some(Pos(8)));
-        assert_eq!(retired.life_of(&name(2)).unwrap().removed, Some(Pos(9)));
+        assert_eq!(retired.life_of(&name(1)).unwrap().removed, Some(Version(8)));
+        assert_eq!(retired.life_of(&name(2)).unwrap().removed, Some(Version(9)));
         assert_eq!(catalog.life_of(&name(2)).unwrap().removed, None);
     }
 
     #[test]
     fn an_erase_after_the_plan_refuses_unless_witnessed() {
-        let mut catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
-        catalog.last_erase = Some(Pos(8));
-        assert_eq!(catalog.decide(Pos(10), PRODUCER, &record(compact(7, &[1], 2))), Decision::ErasedSincePlan(Pos(8)));
-        let witnessed = Publication { absorbs_erase: Some(Pos(8)), ..compact(7, &[1], 2) };
-        assert_eq!(catalog.decide(Pos(10), PRODUCER, &record(witnessed)), Decision::Applied);
-        let early = Publication { absorbs_erase: Some(Pos(9)), ..compact(7, &[1], 2) };
-        assert_eq!(catalog.decide(Pos(10), PRODUCER, &record(early)), Decision::InvalidErasureWitness(Pos(9)));
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
+        catalog.last_erase = Some(Version(8));
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &record(compact(7, &[1], 2))), Decision::ErasedSincePlan(Version(8)));
+        let witnessed = Publication { absorbs_erase: Some(Version(8)), ..compact(7, &[1], 2) };
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &record(witnessed)), Decision::Applied);
+        let early = Publication { absorbs_erase: Some(Version(9)), ..compact(7, &[1], 2) };
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &record(early)), Decision::InvalidErasureWitness(Version(9)));
     }
 
     #[test]
     fn a_publish_planned_after_erase_cannot_clear_taint_without_its_mask() {
-        let mut catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
-        catalog.last_erase = Some(Pos(8));
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
+        catalog.last_erase = Some(Version(8));
         let ordinary = compact(9, &[1], 2);
-        let stale = Publication { absorbs_erase: Some(Pos(7)), ..ordinary.clone() };
-        let witnessed = Publication { absorbs_erase: Some(Pos(8)), ..ordinary.clone() };
-        let refusal = CatalogRefusal(Decision::TaintedInput { name: name(1), erase: Pos(8) });
-        assert_eq!(catalog.publish(Pos(10), PRODUCER, &record(ordinary)), Err(refusal.clone()));
-        assert_eq!(catalog.publish(Pos(10), PRODUCER, &record(stale)), Err(refusal));
+        let stale = Publication { absorbs_erase: Some(Version(7)), ..ordinary.clone() };
+        let witnessed = Publication { absorbs_erase: Some(Version(8)), ..ordinary.clone() };
+        let refusal = CatalogRefusal(Decision::TaintedInput { name: name(1), erase: Version(8) });
+        assert_eq!(catalog.publish(Version(10), PRODUCER, &record(ordinary)), Err(refusal.clone()));
+        assert_eq!(catalog.publish(Version(10), PRODUCER, &record(stale)), Err(refusal));
         assert!(catalog.live_file(&name(1)).is_some());
         assert!(catalog.live_file(&name(2)).is_none());
 
-        let next = catalog.publish(Pos(10), PRODUCER, &record(witnessed)).unwrap();
-        assert_eq!(next.life_of(&name(1)).unwrap().removed, Some(Pos(10)));
+        let next = catalog.publish(Version(10), PRODUCER, &record(witnessed)).unwrap();
+        assert_eq!(next.life_of(&name(1)).unwrap().removed, Some(Version(10)));
         assert!(next.live_file(&name(2)).is_some());
     }
 
@@ -545,40 +545,40 @@ mod tests {
 
     #[test]
     fn re_admission_makes_a_merged_shard_s_files_this_catalog_s_own() {
-        let giver = TableCat::default().publish(Pos(6), GIVER, &record(flush(0, 5, 1))).unwrap();
+        let giver = TableCat::default().publish(Version(6), GIVER, &record(flush(0, 5, 1))).unwrap();
         let mut home = TableCat::default();
-        home.last_erase = Some(Pos(8));
+        home.last_erase = Some(Version(8));
         let inherited = TableCat { leaves: giver.leaves.clone(), ..home.clone() };
-        assert_eq!(inherited.life_of(&name(1)).unwrap().admitted_in(PRODUCER), Pos(0), "another catalog's file is inherited");
-        assert_eq!(inherited.decide(Pos(12), PRODUCER, &record(compact(11, &[1], 2))), Decision::TaintedInput { name: name(1), erase: Pos(8) },
+        assert_eq!(inherited.life_of(&name(1)).unwrap().admitted_in(PRODUCER), Version(0), "another catalog's file is inherited");
+        assert_eq!(inherited.decide(Version(12), PRODUCER, &record(compact(11, &[1], 2))), Decision::TaintedInput { name: name(1), erase: Version(8) },
             "an inherited file is tainted by an erase of this catalog that holds none of its rows");
 
-        let merged = home.readmit(Pos(10), PRODUCER, &giver, GIVER).unwrap();
+        let merged = home.readmit(Version(10), PRODUCER, &giver, GIVER).unwrap();
         let life = merged.life_of(&name(1)).unwrap();
-        assert_eq!((life.producer, life.admitted_in(PRODUCER), life.first), (PRODUCER, Pos(10), giver.life_of(&name(1)).unwrap().first));
+        assert_eq!((life.producer, life.admitted_in(PRODUCER), life.first), (PRODUCER, Version(10), giver.life_of(&name(1)).unwrap().first));
         assert_eq!(merged.live_file(&name(1)), giver.live_file(&name(1)));
-        assert_eq!((merged.flushed, merged.last_erase), (home.flushed, Some(Pos(8))), "this catalog's scalars stay its own");
-        assert_eq!(merged.decide(Pos(12), PRODUCER, &record(compact(11, &[1], 2))), Decision::Applied);
-        assert_eq!(merged.readmit(Pos(11), PRODUCER, &giver, GIVER), Err(CatalogRefusal(Decision::AlreadyApplied)));
-        assert_eq!(home.readmit(Pos(10), PRODUCER, &TableCat::default(), GIVER), Err(CatalogRefusal(Decision::Empty)));
+        assert_eq!((merged.flushed, merged.last_erase), (home.flushed, Some(Version(8))), "this catalog's scalars stay its own");
+        assert_eq!(merged.decide(Version(12), PRODUCER, &record(compact(11, &[1], 2))), Decision::Applied);
+        assert_eq!(merged.readmit(Version(11), PRODUCER, &giver, GIVER), Err(CatalogRefusal(Decision::AlreadyApplied)));
+        assert_eq!(home.readmit(Version(10), PRODUCER, &TableCat::default(), GIVER), Err(CatalogRefusal(Decision::Empty)));
     }
 
     #[test]
     fn a_file_an_erase_of_the_giver_still_taints_stays_tainted_after_re_admission() {
-        let mut giver = TableCat::default().publish(Pos(6), GIVER, &record(flush(0, 5, 1))).unwrap();
-        giver.last_erase = Some(Pos(7));
-        let merged = TableCat::default().readmit(Pos(10), PRODUCER, &giver, GIVER).unwrap();
-        assert_eq!(merged.life_of(&name(1)).unwrap().admitted_in(PRODUCER), Pos(0));
-        assert_eq!(merged.last_erase, Some(Pos(7)), "the giver's erase joins this catalog's");
-        assert_eq!(merged.decide(Pos(12), PRODUCER, &record(compact(11, &[1], 2))), Decision::TaintedInput { name: name(1), erase: Pos(7) });
-        let witnessed = Publication { absorbs_erase: Some(Pos(7)), ..compact(11, &[1], 2) };
-        assert_eq!(merged.decide(Pos(12), PRODUCER, &record(witnessed)), Decision::Applied);
+        let mut giver = TableCat::default().publish(Version(6), GIVER, &record(flush(0, 5, 1))).unwrap();
+        giver.last_erase = Some(Version(7));
+        let merged = TableCat::default().readmit(Version(10), PRODUCER, &giver, GIVER).unwrap();
+        assert_eq!(merged.life_of(&name(1)).unwrap().admitted_in(PRODUCER), Version(0));
+        assert_eq!(merged.last_erase, Some(Version(7)), "the giver's erase joins this catalog's");
+        assert_eq!(merged.decide(Version(12), PRODUCER, &record(compact(11, &[1], 2))), Decision::TaintedInput { name: name(1), erase: Version(7) });
+        let witnessed = Publication { absorbs_erase: Some(Version(7)), ..compact(11, &[1], 2) };
+        assert_eq!(merged.decide(Version(12), PRODUCER, &record(witnessed)), Decision::Applied);
 
-        let retired = TableCat::default().retire(TableRetirement { at: Pos(9), as_of: Timestamp(0) });
-        assert_eq!(retired.readmit(Pos(10), PRODUCER, &giver, GIVER), Err(CatalogRefusal(Decision::TableRetired)));
-        let clashing = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
-            .publish(Pos(8), PRODUCER, &record(compact(7, &[1], 2))).unwrap();
-        assert_eq!(clashing.readmit(Pos(10), PRODUCER, &giver, GIVER), Err(CatalogRefusal(Decision::OutputNotFresh(name(1)))),
+        let retired = TableCat::default().retire(TableRetirement { at: Version(9), as_of: Timestamp(0) });
+        assert_eq!(retired.readmit(Version(10), PRODUCER, &giver, GIVER), Err(CatalogRefusal(Decision::TableRetired)));
+        let clashing = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
+            .publish(Version(8), PRODUCER, &record(compact(7, &[1], 2))).unwrap();
+        assert_eq!(clashing.readmit(Version(10), PRODUCER, &giver, GIVER), Err(CatalogRefusal(Decision::OutputNotFresh(name(1)))),
             "a name this catalog already holds is never re-admitted over");
     }
 
@@ -595,57 +595,57 @@ mod tests {
 
     #[test]
     fn every_job_kind_planned_before_the_latest_erase_is_refused_at_publish() {
-        let mut catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
-            .publish(Pos(7), PRODUCER, &record(flush(5, 6, 3))).unwrap();
-        catalog.last_erase = Some(Pos(8));
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
+            .publish(Version(7), PRODUCER, &record(flush(5, 6, 3))).unwrap();
+        catalog.last_erase = Some(Version(8));
         for (kind, publication) in every_kind(7) {
-            assert_eq!(catalog.decide(Pos(10), PRODUCER, &record(publication)), Decision::ErasedSincePlan(Pos(8)), "{kind}");
+            assert_eq!(catalog.decide(Version(10), PRODUCER, &record(publication)), Decision::ErasedSincePlan(Version(8)), "{kind}");
         }
     }
 
     #[test]
     fn every_job_kind_planned_after_the_erase_over_a_file_admitted_before_it_is_refused_without_the_witness() {
-        let mut catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
-            .publish(Pos(7), PRODUCER, &record(flush(5, 6, 3))).unwrap();
-        catalog.last_erase = Some(Pos(8));
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
+            .publish(Version(7), PRODUCER, &record(flush(5, 6, 3))).unwrap();
+        catalog.last_erase = Some(Version(8));
         for (kind, publication) in every_kind(9) {
-            assert_eq!(catalog.decide(Pos(10), PRODUCER, &record(publication.clone())), Decision::TaintedInput { name: name(1), erase: Pos(8) }, "{kind}");
-            let witnessed = Publication { absorbs_erase: Some(Pos(8)), ..publication };
-            assert_eq!(catalog.decide(Pos(10), PRODUCER, &record(witnessed)), Decision::Applied, "{kind} that applied the erase's mask");
+            assert_eq!(catalog.decide(Version(10), PRODUCER, &record(publication.clone())), Decision::TaintedInput { name: name(1), erase: Version(8) }, "{kind}");
+            let witnessed = Publication { absorbs_erase: Some(Version(8)), ..publication };
+            assert_eq!(catalog.decide(Version(10), PRODUCER, &record(witnessed)), Decision::Applied, "{kind} that applied the erase's mask");
         }
     }
 
     #[test]
     fn a_replacement_input_must_have_been_live_at_the_planning_cut() {
-        let catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
+        let catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
         let too_early = record(compact(5, &[1], 2));
-        assert_eq!(catalog.decide(Pos(7), PRODUCER, &too_early), Decision::InputNotLive(name(1)));
-        assert_eq!(catalog.decide(Pos(7), PRODUCER, &record(compact(6, &[1], 2))), Decision::Applied);
+        assert_eq!(catalog.decide(Version(7), PRODUCER, &too_early), Decision::InputNotLive(name(1)));
+        assert_eq!(catalog.decide(Version(7), PRODUCER, &record(compact(6, &[1], 2))), Decision::Applied);
     }
 
     #[test]
     fn a_stale_live_entry_cannot_overrule_its_recorded_removal() {
-        let mut catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
         catalog.edit_leaf_of(&name(1), |leaf| {
-            leaf.life.get_mut(&name(1)).unwrap().removed = Some(Pos(7));
+            leaf.life.get_mut(&name(1)).unwrap().removed = Some(Version(7));
         });
         let replacement = record(compact(7, &[1], 2));
         assert!(catalog.live_file(&name(1)).is_some());
-        assert_eq!(catalog.publish(Pos(8), PRODUCER, &replacement),
+        assert_eq!(catalog.publish(Version(8), PRODUCER, &replacement),
             Err(CatalogRefusal(Decision::InputNotLive(name(1)))));
-        assert_eq!(catalog.publish(Pos(7), PRODUCER, &record(compact(6, &[1], 2))),
+        assert_eq!(catalog.publish(Version(7), PRODUCER, &record(compact(6, &[1], 2))),
             Err(CatalogRefusal(Decision::InputNotLive(name(1)))));
     }
 
     #[test]
     fn a_publication_requires_a_position_after_the_catalog_erase() {
-        let mut catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
-        catalog.last_erase = Some(Pos(8));
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
+        catalog.last_erase = Some(Version(8));
         let before_erase = record(compact(6, &[1], 2));
-        assert_eq!(catalog.publish(Pos(7), PRODUCER, &before_erase),
-            Err(CatalogRefusal(Decision::ErasedSincePlan(Pos(8)))));
-        assert_eq!(catalog.publish(Pos(8), PRODUCER, &before_erase),
-            Err(CatalogRefusal(Decision::ErasedSincePlan(Pos(8)))));
+        assert_eq!(catalog.publish(Version(7), PRODUCER, &before_erase),
+            Err(CatalogRefusal(Decision::ErasedSincePlan(Version(8)))));
+        assert_eq!(catalog.publish(Version(8), PRODUCER, &before_erase),
+            Err(CatalogRefusal(Decision::ErasedSincePlan(Version(8)))));
     }
 
     fn derived(trie: u64, seq: u64, version: i64) -> publication::DerivedFile {
@@ -657,7 +657,7 @@ mod tests {
         }
     }
     fn derive(base: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
-        rtdb_format::derived_publication(TABLE, Pos(base),
+        rtdb_format::derived_publication(TABLE, Version(base),
             extends.iter().map(|(trie, artefact)| (name(*trie), vec![artefact.clone()])).collect()).unwrap()
     }
     fn artefacts_of(cat: &TableCat, trie: u64) -> Vec<ObjectName> {
@@ -667,49 +667,49 @@ mod tests {
 
     #[test]
     fn a_derived_publication_records_its_files_on_the_live_trie_and_a_replay_is_already_applied() {
-        let catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
+        let catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
         let publication = derive(6, &[(1, derived(1, 50, 1))]);
-        let extended = catalog.publish(Pos(8), PRODUCER, &publication).unwrap();
+        let extended = catalog.publish(Version(8), PRODUCER, &publication).unwrap();
         assert_eq!(artefacts_of(&extended, 1), vec![name(50)]);
         assert_eq!(extended.live_file(&name(1)), catalog.live_file(&name(1)), "the trie's objects and class are unchanged");
         assert_eq!(extended.life_of(&name(1)), catalog.life_of(&name(1)));
         assert_eq!(extended.flushed, catalog.flushed);
-        assert_eq!(extended.decide(Pos(9), PRODUCER, &publication), Decision::AlreadyApplied);
+        assert_eq!(extended.decide(Version(9), PRODUCER, &publication), Decision::AlreadyApplied);
 
-        let second = extended.publish(Pos(10), PRODUCER, &derive(9, &[(1, derived(1, 51, 1))])).unwrap();
+        let second = extended.publish(Version(10), PRODUCER, &derive(9, &[(1, derived(1, 51, 1))])).unwrap();
         assert_eq!(artefacts_of(&second, 1), vec![name(50), name(51)], "two files of one definition version are told apart by name");
-        let merge = rtdb_format::derived_retirement(TABLE, Pos(10),
+        let merge = rtdb_format::derived_retirement(TABLE, Version(10),
             vec![rtdb_format::Retirement::File(name(50)), rtdb_format::Retirement::File(name(51))],
             vec![(name(1), vec![derived(1, 52, 1)])]).unwrap();
-        assert_eq!(second.decide(Pos(11), PRODUCER, &merge), Decision::Applied);
-        let merged = second.publish(Pos(11), PRODUCER, &merge).unwrap();
+        assert_eq!(second.decide(Version(11), PRODUCER, &merge), Decision::Applied);
+        let merged = second.publish(Version(11), PRODUCER, &merge).unwrap();
         assert_eq!(artefacts_of(&merged, 1), vec![name(52)], "a merge retires its inputs and adds its output in one step");
-        assert_eq!(merged.decide(Pos(12), PRODUCER, &merge), Decision::AlreadyApplied);
+        assert_eq!(merged.decide(Version(12), PRODUCER, &merge), Decision::AlreadyApplied);
     }
 
     #[test]
     fn a_derived_publication_refuses_a_compacted_trie_a_reused_name_or_a_future_base() {
-        let catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
-            .publish(Pos(8), PRODUCER, &record(flush(5, 7, 2))).unwrap();
-        let compacted = catalog.publish(Pos(10), PRODUCER, &record(compact(9, &[1, 2], 3))).unwrap();
-        assert_eq!(compacted.decide(Pos(11), PRODUCER, &derive(8, &[(1, derived(1, 50, 1))])), Decision::InputNotLive(name(1)),
+        let catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
+            .publish(Version(8), PRODUCER, &record(flush(5, 7, 2))).unwrap();
+        let compacted = catalog.publish(Version(10), PRODUCER, &record(compact(9, &[1, 2], 3))).unwrap();
+        assert_eq!(compacted.decide(Version(11), PRODUCER, &derive(8, &[(1, derived(1, 50, 1))])), Decision::InputNotLive(name(1)),
             "the builder retries on the compaction's output");
-        assert_eq!(compacted.decide(Pos(11), PRODUCER, &derive(10, &[(3, derived(3, 2, 1))])), Decision::OutputNotFresh(name(2)),
+        assert_eq!(compacted.decide(Version(11), PRODUCER, &derive(10, &[(3, derived(3, 2, 1))])), Decision::OutputNotFresh(name(2)),
             "a name with a lifetime is not fresh");
-        assert_eq!(catalog.decide(Pos(9), PRODUCER, &derive(8, &[(1, derived(1, 2, 1))])), Decision::OutputNotFresh(name(2)),
+        assert_eq!(catalog.decide(Version(9), PRODUCER, &derive(8, &[(1, derived(1, 2, 1))])), Decision::OutputNotFresh(name(2)),
             "a live trie's data object is not fresh");
-        let extended = catalog.publish(Pos(9), PRODUCER, &derive(8, &[(1, derived(1, 50, 1))])).unwrap();
-        assert_eq!(extended.decide(Pos(10), PRODUCER, &derive(9, &[(2, derived(2, 50, 1))])), Decision::OutputNotFresh(name(50)),
+        let extended = catalog.publish(Version(9), PRODUCER, &derive(8, &[(1, derived(1, 50, 1))])).unwrap();
+        assert_eq!(extended.decide(Version(10), PRODUCER, &derive(9, &[(2, derived(2, 50, 1))])), Decision::OutputNotFresh(name(50)),
             "another trie's derived file is not fresh");
-        assert_eq!(catalog.decide(Pos(9), PRODUCER, &derive(9, &[(1, derived(1, 50, 1))])), Decision::BaseNotBeforePublication);
-        assert_eq!(catalog.decide(Pos(9), PRODUCER, &derive(8, &[(1, derived(1, 50, 1)), (2, derived(2, 50, 1))])), Decision::Applied,
+        assert_eq!(catalog.decide(Version(9), PRODUCER, &derive(9, &[(1, derived(1, 50, 1))])), Decision::BaseNotBeforePublication);
+        assert_eq!(catalog.decide(Version(9), PRODUCER, &derive(8, &[(1, derived(1, 50, 1)), (2, derived(2, 50, 1))])), Decision::Applied,
             "a group artefact is one object recorded on each trie it covers");
     }
 
     #[test]
     fn an_ordered_index_can_publish_over_a_patched_trie_with_the_current_erase_witness() {
-        let mut catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
-        catalog.last_erase = Some(Pos(8));
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
+        catalog.last_erase = Some(Version(8));
         let mut pack = derived(1, 50, 1);
         pack.metadata.as_mut().unwrap().kind = Some(rtdb_columnar::object_keys::ORDERED_INDEX_ARTEFACT_KIND.into());
         let build = derive(9, &[(1, pack)]);
@@ -718,28 +718,28 @@ mod tests {
             wire.ordered_index_erase = Some(erase);
             PublishRecord::try_from(wire).unwrap()
         };
-        assert_eq!(catalog.decide(Pos(10), PRODUCER, &build), Decision::TaintedInput { name: name(1), erase: Pos(8) });
-        assert_eq!(catalog.decide(Pos(10), PRODUCER, &witnessed(7)), Decision::TaintedInput { name: name(1), erase: Pos(8) });
-        assert_eq!(catalog.decide(Pos(10), PRODUCER, &witnessed(9)), Decision::InvalidErasureWitness(Pos(9)));
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &build), Decision::TaintedInput { name: name(1), erase: Version(8) });
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &witnessed(7)), Decision::TaintedInput { name: name(1), erase: Version(8) });
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &witnessed(9)), Decision::InvalidErasureWitness(Version(9)));
 
-        let rebuilt = catalog.publish(Pos(10), PRODUCER, &witnessed(8)).unwrap();
+        let rebuilt = catalog.publish(Version(10), PRODUCER, &witnessed(8)).unwrap();
         assert_eq!(artefacts_of(&rebuilt, 1), [name(50)]);
-        catalog.last_erase = Some(Pos(10));
-        assert_eq!(catalog.decide(Pos(11), PRODUCER, &witnessed(8)), Decision::ErasedSincePlan(Pos(10)));
+        catalog.last_erase = Some(Version(10));
+        assert_eq!(catalog.decide(Version(11), PRODUCER, &witnessed(8)), Decision::ErasedSincePlan(Version(10)));
     }
 
     #[test]
     fn a_derived_publication_over_data_from_before_the_latest_erase_is_refused() {
-        let mut catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
-        catalog.last_erase = Some(Pos(8));
-        assert_eq!(catalog.decide(Pos(10), PRODUCER, &derive(7, &[(1, derived(1, 50, 1))])), Decision::ErasedSincePlan(Pos(8)),
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
+        catalog.last_erase = Some(Version(8));
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &derive(7, &[(1, derived(1, 50, 1))])), Decision::ErasedSincePlan(Version(8)),
             "planned before the erase");
-        assert_eq!(catalog.decide(Pos(10), PRODUCER, &derive(9, &[(1, derived(1, 50, 1))])), Decision::TaintedInput { name: name(1), erase: Pos(8) },
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &derive(9, &[(1, derived(1, 50, 1))])), Decision::TaintedInput { name: name(1), erase: Version(8) },
             "planned after it, over a trie admitted before it");
-        let rewritten = catalog.publish(Pos(10), PRODUCER, &record(Publication { absorbs_erase: Some(Pos(8)), ..compact(9, &[1], 2) })).unwrap();
-        assert_eq!(rewritten.decide(Pos(12), PRODUCER, &derive(11, &[(2, derived(2, 50, 1))])), Decision::Applied,
+        let rewritten = catalog.publish(Version(10), PRODUCER, &record(Publication { absorbs_erase: Some(Version(8)), ..compact(9, &[1], 2) })).unwrap();
+        assert_eq!(rewritten.decide(Version(12), PRODUCER, &derive(11, &[(2, derived(2, 50, 1))])), Decision::Applied,
             "the erasure rewrite's output takes derived files");
-        assert_eq!(catalog.decide(Pos(10), PRODUCER, &retire(9, 1, &[])), Decision::AlreadyApplied,
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &retire(9, 1, &[])), Decision::AlreadyApplied,
             "a retirement adds nothing and is not refused for the erase");
     }
 
@@ -752,38 +752,38 @@ mod tests {
         rtdb_format::Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version }
     }
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
-        rtdb_format::derived_retirement(TABLE, Pos(base), vec![retirement(version)],
+        rtdb_format::derived_retirement(TABLE, Version(base), vec![retirement(version)],
             extends.iter().map(|(trie, artefact)| (name(*trie), vec![artefact.clone()])).collect()).unwrap()
     }
 
     #[test]
     fn a_retirement_drops_its_definition_versions_files_from_every_live_trie_and_a_replay_is_already_applied() {
-        let catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
-            .publish(Pos(8), PRODUCER, &record(flush(5, 7, 2))).unwrap()
-            .publish(Pos(9), PRODUCER, &derive(8, &[(1, shared(50, 1)), (2, shared(51, 1))])).unwrap()
-            .publish(Pos(10), PRODUCER, &derive(9, &[(1, derived(1, 52, 1))])).unwrap();
+        let catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
+            .publish(Version(8), PRODUCER, &record(flush(5, 7, 2))).unwrap()
+            .publish(Version(9), PRODUCER, &derive(8, &[(1, shared(50, 1)), (2, shared(51, 1))])).unwrap()
+            .publish(Version(10), PRODUCER, &derive(9, &[(1, derived(1, 52, 1))])).unwrap();
         let retirement = retire(10, 1, &[]);
-        assert_eq!(catalog.decide(Pos(11), PRODUCER, &retirement), Decision::Applied);
-        let retired = catalog.publish(Pos(11), PRODUCER, &retirement).unwrap();
+        assert_eq!(catalog.decide(Version(11), PRODUCER, &retirement), Decision::Applied);
+        let retired = catalog.publish(Version(11), PRODUCER, &retirement).unwrap();
         assert_eq!(artefacts_of(&retired, 1), vec![name(52)], "another definition's file stays");
         assert_eq!(artefacts_of(&retired, 2), Vec::<ObjectName>::new());
         assert_eq!(retired.live_file(&name(1)), catalog.live_file(&name(1)), "the trie's objects and class are unchanged");
-        assert_eq!(retired.decide(Pos(12), PRODUCER, &retirement), Decision::AlreadyApplied);
-        assert_eq!(TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap().decide(Pos(7), PRODUCER, &retire(6, 1, &[])),
+        assert_eq!(retired.decide(Version(12), PRODUCER, &retirement), Decision::AlreadyApplied);
+        assert_eq!(TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap().decide(Version(7), PRODUCER, &retire(6, 1, &[])),
             Decision::AlreadyApplied, "a version no trie records is already retired");
-        let retired = catalog.retire(TableRetirement { at: Pos(11), as_of: Timestamp(0) });
-        assert_eq!(retired.decide(Pos(12), PRODUCER, &retirement), Decision::TableRetired);
+        let retired = catalog.retire(TableRetirement { at: Version(11), as_of: Timestamp(0) });
+        assert_eq!(retired.decide(Version(12), PRODUCER, &retirement), Decision::TableRetired);
     }
 
     #[test]
     fn a_retirement_with_derivations_replaces_one_version_with_the_next_in_one_step() {
-        let catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
-            .publish(Pos(7), PRODUCER, &derive(6, &[(1, shared(50, 1))])).unwrap();
+        let catalog = TableCat::default().publish(Version(6), PRODUCER, &record(flush(0, 5, 1))).unwrap()
+            .publish(Version(7), PRODUCER, &derive(6, &[(1, shared(50, 1))])).unwrap();
         let replacement = retire(7, 1, &[(1, shared(51, 2))]);
-        let replaced = catalog.publish(Pos(8), PRODUCER, &replacement).unwrap();
+        let replaced = catalog.publish(Version(8), PRODUCER, &replacement).unwrap();
         assert_eq!(artefacts_of(&replaced, 1), vec![name(51)]);
-        assert_eq!(replaced.decide(Pos(9), PRODUCER, &replacement), Decision::AlreadyApplied);
-        assert!(rtdb_format::derived_retirement(TABLE, Pos(7), vec![retirement(2)], vec![(name(1), vec![shared(51, 2)])]).is_err(),
+        assert_eq!(replaced.decide(Version(9), PRODUCER, &replacement), Decision::AlreadyApplied);
+        assert!(rtdb_format::derived_retirement(TABLE, Version(7), vec![retirement(2)], vec![(name(1), vec![shared(51, 2)])]).is_err(),
             "a publication does not add a file of a version it retires");
     }
 }

@@ -31,7 +31,7 @@ impl WriteView<'_> {
     /// carries the version, at the position home appended it in arrival order, which no one offset gives.
     pub(super) fn cut_lsn(&self, position: u64) -> Result<Lsn> {
         let state = self.database.state();
-        let version = rtdb_value::position::Version(position);
+        let version = rtdb_value::coord::Version(position);
         if state.multiplexed() {
             return state.streams.lsn(version)
                 .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A version names no record of home's log"));

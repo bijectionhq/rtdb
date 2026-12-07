@@ -10,7 +10,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EventRef, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_format::trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
 use {
-    rtdb_value::{position::{Pos, TransactionKey}, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
+    rtdb_value::{coord::Version, position::TransactionKey, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
     rtdb_keys::lineage::TableIids,
 };
 
@@ -849,7 +849,7 @@ impl StagedWrite {
         self.segments.take();
         let commit = rtdb_value::time::EventOrigin::new_commit();
         // An origin's source coordinate is the batch's position now that the live index has no block numbering.
-        let block = Pos(u64::try_from(self.tx_key.tx_id.0).map_err(|_| invalid("A transaction precedes the log"))?);
+        let block = Version(u64::try_from(self.tx_key.tx_id.0).map_err(|_| invalid("A transaction precedes the log"))?);
         let mut first = 0u64;
         for table in self.tables.values_mut() {
             let Some(batch) = &table.batch else { continue; };

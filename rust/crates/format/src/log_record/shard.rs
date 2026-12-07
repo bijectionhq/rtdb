@@ -192,12 +192,12 @@ mod tests {
     #[test]
     fn a_level_0_key_names_its_places_partition_and_home_s_is_today_s() {
         use rtdb_columnar::object_keys::TrieKey;
-        use rtdb_value::position::Pos;
+        use rtdb_value::coord::Version;
         let sixteenth = PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) };
-        let key = TrieKey::l0_in(sixteenth.part(), Pos(5)).unwrap();
+        let key = TrieKey::l0_in(sixteenth.part(), Version(5)).unwrap();
         assert_eq!(key.part(), &[1, 0][..]);
         assert_eq!(key.level(), 0);
         assert_eq!(key.to_string().parse::<TrieKey>().unwrap(), key);
-        assert_eq!(TrieKey::l0_in(PlaceRange::Home.part(), Pos(5)).unwrap(), TrieKey::l0(Pos(5)).unwrap());
+        assert_eq!(TrieKey::l0_in(PlaceRange::Home.part(), Version(5)).unwrap(), TrieKey::l0(Version(5)).unwrap());
     }
 }

@@ -42,7 +42,7 @@ use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}}
 use rtdb_fold_persisted::meta::{FoldMeta, PlaceOwner, PlacedRange, ShardPlacement, place_effect};
 use rtdb_log::{frame_header::{FrameCoordinates, FrameStream}, segment_log::Epoch};
 use rtdb_tx::replay::StreamMap;
-use rtdb_value::{error::{Anomaly, Result}, id::Place, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 use tokio::sync::{Notify, oneshot, watch};
 
 use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
@@ -1573,7 +1573,7 @@ impl ShardPort for Home {
 mod group_tests {
     use rtdb_format::log_record::{Record, shard::ShardId};
     use rtdb_log::segment_log::Epoch;
-    use rtdb_value::position::Version;
+    use rtdb_value::coord::Version;
     use tokio::sync::oneshot;
 
     use super::super::{AppendTerms, FrameBatch, ShardFrame};

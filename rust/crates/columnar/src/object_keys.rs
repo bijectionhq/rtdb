@@ -2,7 +2,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use rtdb_budget::kernel::{DatabaseId, ObjectName};
-use rtdb_value::{error::{Anomaly, Result}, position::Pos, ordered_hex::lex_hex};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, ordered_hex::lex_hex};
 use rtdb_value::calendar::CivilDate;
 use serde::Serialize;
 use uuid::{Uuid, Variant};
@@ -243,13 +243,13 @@ pub struct TrieKey {
     recency: Option<CivilDate>,
     part: Vec<u8>,
     /// The `hi` of the tail the trie's rows were first flushed from.
-    through: Pos,
+    through: Version,
     /// The naming epoch the trie was planned in; a compactor reset starts a new one, so no name is ever published twice.
     epoch: u64,
 }
 
 impl TrieKey {
-    pub fn new(level: i64, recency: Option<CivilDate>, part: Vec<u8>, through: Pos) -> Result<Self> {
+    pub fn new(level: i64, recency: Option<CivilDate>, part: Vec<u8>, through: Version) -> Result<Self> {
         nonnegative(level, "trie level")?;
         if part.iter().any(|bucket| *bucket > 3) || recency.is_some_and(|date| date.year() < 0) {
             return Err(Anomaly::incorrect("rtdb.format/invalid-trie-key", "Trie partitions use base-four buckets and recency years must be non-negative"));
@@ -272,17 +272,17 @@ impl TrieKey {
     pub fn with_epoch(self, epoch: u64) -> Self { Self { epoch, ..self } }
     pub fn epoch(&self) -> u64 { self.epoch }
 
-    pub fn l0(through: Pos) -> Result<Self> { Self::l0_in(Vec::new(), through) }
+    pub fn l0(through: Version) -> Result<Self> { Self::l0_in(Vec::new(), through) }
     /// The key of a level-0 file all of whose rows fall in the trie partition `part`: a shard flushing placed rows names
     /// its places' common prefix (SHARD-v1 §11 F7), and every other flush the empty partition, as [`TrieKey::l0`] does.
-    pub fn l0_in(part: Vec<u8>, through: Pos) -> Result<Self> { Self::new(0, None, part, through) }
+    pub fn l0_in(part: Vec<u8>, through: Version) -> Result<Self> { Self::new(0, None, part, through) }
     pub fn level(&self) -> i64 { self.level }
     pub fn recency(&self) -> Option<CivilDate> { self.recency }
     pub fn part(&self) -> &[u8] { &self.part }
-    pub fn through(&self) -> Pos { self.through }
+    pub fn through(&self) -> Version { self.through }
 
     /// The precedence of this persisted source when event IID and system time are equal.
-    pub fn scan_precedence(&self) -> (i64, Pos, CivilDate, &[u8]) {
+    pub fn scan_precedence(&self) -> (i64, Version, CivilDate, &[u8]) {
         (self.level, self.through, self.recency.unwrap_or(CivilDate::MAX), &self.part)
     }
 
@@ -307,7 +307,7 @@ pub struct PartGroup { parent: TrieKey }
 impl PartGroup {
     pub fn level(&self) -> i64 { self.parent.level }
     pub fn recency(&self) -> Option<CivilDate> { self.parent.recency }
-    pub fn through(&self) -> Pos { self.parent.through }
+    pub fn through(&self) -> Version { self.parent.through }
     /// In bucket order.
     pub fn members(&self) -> Vec<TrieKey> {
         (0..BRANCH_FACTOR).map(|bucket| {
@@ -447,7 +447,7 @@ impl FromStr for TrieKey {
             digits.bytes().map(|c| c - b'0').collect()
         } else { Vec::new() };
         let through = parse_lex_hex(parts.last().unwrap().strip_prefix('b').ok_or_else(|| invalid_key(key))?)?;
-        Ok(Self::new(level, recency, part, Pos(through))?.with_epoch(epoch))
+        Ok(Self::new(level, recency, part, Version(through))?.with_epoch(epoch))
     }
 }
 

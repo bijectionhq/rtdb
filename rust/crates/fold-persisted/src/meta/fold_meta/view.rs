@@ -5,7 +5,7 @@ use super::{
     FoldMeta, ForkCap, PinnedRoot, Restore, RestoreCoverage, SourcePhase,
 };
 use {
-    rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, position::{Pos, WireBasis as Basis}},
+    rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Version, position::WireBasis as Basis},
     rtdb_log::applied_cut::FeedBound,
     rtdb_budget::kernel::{ForkEdge, LineageId, EraseBy},
     rtdb_fold_core::ancestry::Ancestor,
@@ -27,7 +27,7 @@ pub trait FoldMetaView {
     fn fork_caps(&self) -> &[ForkCap];
     fn fork_depth(&self) -> u32;
     fn lineage_id(&self) -> LineageId;
-    fn inherited_cap(&self, capped_at: Pos) -> Option<Timestamp>;
+    fn inherited_cap(&self, capped_at: Version) -> Option<Timestamp>;
     fn kept_name(&self, child: &[u8; 16]) -> Option<&str>;
     fn last_restore_marker(&self) -> Option<u64>;
     fn restore_coverage(&self, floor: u64) -> RestoreCoverage;
@@ -62,7 +62,7 @@ pub trait FoldMetaView {
     fn custody_releases_drained(&self, group: CustodyGroupId) -> bool;
     fn custody_revocation(&self, group: CustodyGroupId) -> Option<Basis>;
     fn custody_revocations(&self) -> impl Iterator<Item = (CustodyGroupId, Basis)> + '_;
-    fn revoked_custody_positions(&self) -> impl Iterator<Item = (CustodyGroupId, Pos)> + '_;
+    fn revoked_custody_positions(&self) -> impl Iterator<Item = (CustodyGroupId, Version)> + '_;
 
     fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot>;
     fn fork_pins(&self) -> impl Iterator<Item = ([u8; 16], PinnedRoot)> + '_;
@@ -114,7 +114,7 @@ impl FoldMetaView for FoldMeta {
 
     fn lineage_id(&self) -> LineageId { self.lineage.id() }
 
-    fn inherited_cap(&self, capped_at: Pos) -> Option<Timestamp> { self.lineage.inherited_cap(capped_at) }
+    fn inherited_cap(&self, capped_at: Version) -> Option<Timestamp> { self.lineage.inherited_cap(capped_at) }
 
     fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.lineage.kept_name(child) }
 
@@ -197,7 +197,7 @@ impl FoldMetaView for FoldMeta {
 
     fn custody_revocations(&self) -> impl Iterator<Item = (CustodyGroupId, Basis)> + '_ { self.custody.revocations() }
 
-    fn revoked_custody_positions(&self) -> impl Iterator<Item = (CustodyGroupId, Pos)> + '_ {
+    fn revoked_custody_positions(&self) -> impl Iterator<Item = (CustodyGroupId, Version)> + '_ {
         self.custody.revoked_positions()
     }
 

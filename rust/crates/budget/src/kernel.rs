@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
-use rtdb_value::{zone::ZoneId, position::{Lsn, Pos, Version}};
+use rtdb_value::{zone::ZoneId, coord::{Lsn, Version}};
 
 pub type Time = Timestamp;
 pub type Digest = [u8; 32];
@@ -56,7 +56,7 @@ pub struct RetryKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Cut {
     pub database_id: DatabaseId,
-    pub through: Pos,
+    pub through: Version,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,8 +70,8 @@ pub enum Selector {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Basis {
-    pub cut: Pos,
-    pub seen: Pos,
+    pub cut: Version,
+    pub seen: Version,
     pub cap: Time,
     pub valid: Selector,
 }
@@ -156,7 +156,7 @@ pub struct KeyringId {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Name {
     Obj(ObjectName),
-    Pos(Pos),
+    Version(Version),
     Cut(Cut),
     Key(KeyName),
     Src(Intake),
@@ -167,7 +167,7 @@ pub enum Owner {
     Session(DatabaseId),
     Hold(HoldId),
     Fork(DatabaseId),
-    Recovery(Pos),
+    Recovery(Version),
     Head,
 }
 
@@ -180,7 +180,7 @@ pub struct EraseScope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Receipt {
     Erasure {
-        erase_at: Pos,
+        erase_at: Version,
         evidence: Digest,
     },
     DisposalPlan {
@@ -204,10 +204,10 @@ pub enum Op<V> {
     },
     Erase {
         scope: EraseScope,
-        bound: Pos,
+        bound: Version,
     },
     Floor {
-        through: Pos,
+        through: Version,
     },
     DropTable {
         table: TableRef,
@@ -301,13 +301,13 @@ pub struct Release {
 pub enum HoldTarget {
     Retention {
         names: Vec<Name>,
-        cuts: Option<(Pos, Option<Pos>)>,
-        from: Option<Pos>,
+        cuts: Option<(Version, Option<Version>)>,
+        from: Option<Version>,
     },
     FeedCursor {
         principal: Digest,
         client_id: HoldId,
-        after: Pos,
+        after: Version,
         until: Time,
     },
 }
@@ -349,7 +349,7 @@ impl<V> Entry<V> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {
     pub prev: Digest,
-    pub replay_from: Option<Pos>,
+    pub replay_from: Option<Version>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -360,7 +360,7 @@ pub struct StoredEntry<V> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Framed<V> {
-    pub at: Pos,
+    pub at: Version,
     pub header: Header,
     pub stored: StoredEntry<V>,
 }
@@ -372,8 +372,8 @@ mod tests {
     #[test]
     fn kernel_basis_and_context_retain_read_admission_inputs() {
         let basis = Basis {
-            cut: Pos(5),
-            seen: Pos(9),
+            cut: Version(5),
+            seen: Version(9),
             cap: Timestamp(-7),
             valid: Selector::At(Timestamp(15)),
         };
@@ -385,8 +385,8 @@ mod tests {
             zone: ZoneId::parse("UTC").unwrap(),
             labels: labels.clone(),
         };
-        assert_eq!(basis.seen, Pos(9));
-        assert_eq!(basis.cut, Pos(5));
+        assert_eq!(basis.seen, Version(9));
+        assert_eq!(basis.cut, Version(5));
         assert_eq!(basis.cap, Timestamp(-7));
         assert_eq!(basis.valid, Selector::At(Timestamp(15)));
         assert_eq!(ctx.labels, labels);
@@ -414,7 +414,7 @@ mod tests {
         let entry = Entry::<()>::Batch(Batch {
             t: Timestamp(1),
             ops: vec![Op::Receipt(Receipt::Erasure {
-                erase_at: Pos(1),
+                erase_at: Version(1),
                 evidence: [0; 32],
             })],
             key: None,
@@ -438,10 +438,10 @@ mod tests {
     #[test]
     fn kernel_control_frames_have_replay_headers() {
         let frame = Framed::<()> {
-            at: Pos(4),
+            at: Version(4),
             header: Header {
                 prev: [1; 32],
-                replay_from: Some(Pos(2)),
+                replay_from: Some(Version(2)),
             },
             stored: StoredEntry {
                 entry: Entry::Claim(Claim {
@@ -452,7 +452,7 @@ mod tests {
             },
         };
         assert!(!frame.stored.entry.is_batch());
-        assert_eq!(frame.header.replay_from, Some(Pos(2)));
+        assert_eq!(frame.header.replay_from, Some(Version(2)));
     }
 }
 

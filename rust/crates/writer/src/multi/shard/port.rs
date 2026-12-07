@@ -8,7 +8,7 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{Hold, ShardId}};
 use rtdb_log::segment_log::Epoch;
 use rtdb_tx::{system_time::TimeReq, transact::{Frame, GrantedTime}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, timestamp::Timestamp};
 
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
 /// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names

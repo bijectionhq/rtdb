@@ -301,13 +301,13 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use {rtdb_budget::kernel::KeyName, rtdb_value::position::Pos};
+    use {rtdb_budget::kernel::KeyName, rtdb_value::coord::Version};
 
     #[test]
     fn certified_ranges_join_adjacent_coverage_without_inventing_edges_at_gaps() {
         let database = DatabaseId([6; 32]);
         let frame_key = Edge { name: Name::Key(KeyName { domain: database, generation: 1 }), digest: [3; 32] };
-        let record = Edge { name: Name::Pos(Pos(11)), digest: [4; 32] };
+        let record = Edge { name: Name::Version(Version(11)), digest: [4; 32] };
         let mut history = CertifiedHistory::default();
         let range = |first, last, at, edge| EdgeRange::checked(first, last, [8; 32], [(at, vec![edge])].into()).unwrap();
         history.record(12, Certification::Replica(range(7, 9, 8, frame_key.clone()))).unwrap();

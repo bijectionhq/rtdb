@@ -22,7 +22,7 @@ use crate::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
 use crate::driver::Completion;
 
 /// Drops every derived file of the definition versions `records` were built for, which have left force, from the table's live tries.
-async fn retire_derived(publisher: &dyn ArtefactPublisher, entry: &rtdb_format::catalog::entry::TableEntry, base: rtdb_value::position::Pos, records: &[(TrieKey, ArtefactRecord)]) -> Result<()> {
+async fn retire_derived(publisher: &dyn ArtefactPublisher, entry: &rtdb_format::catalog::entry::TableEntry, base: rtdb_value::coord::Version, records: &[(TrieKey, ArtefactRecord)]) -> Result<()> {
     let table = &entry.table;
     let retirements = records.iter().map(|(_, record)| rtdb_format::Retirement::of(record).ok_or_else(|| Anomaly::fault(
         "rtdb.maintenance/derived-version-invalid", format!("A derived file of {table} names a negative definition version"))))

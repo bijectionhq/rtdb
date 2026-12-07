@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
 use rtdb_fold_persisted::{head::HeadState, meta::PlacedRange, pages::BoundedCatalog};
 use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, coord::Version, timestamp::Timestamp};
 
 use super::ShardWriter;
 use super::super::port::{Ask, Bound, CommittedFrame, FrameBatch, GlobalRecord, GrantAsk, ShardFrame};

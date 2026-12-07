@@ -669,7 +669,7 @@ mod tests {
     fn a_point_read_selects_files_by_the_iid_prefixes_their_summaries_record() {
         use rtdb_format::IidPrefixRange;
         use rtdb_format::trie::select_point_pages;
-        use rtdb_value::position::Pos;
+        use rtdb_value::coord::Version;
 
         let iid = |prefix: [u8; 4], rest: u8| {
             let mut bytes = [rest; 16];
@@ -677,7 +677,7 @@ mod tests {
             Iid(bytes)
         };
         let file = |seq: u64, part: Vec<u8>, iids: Option<IidPrefixRange>| {
-            let key = if part.is_empty() { TrieKey::l0(Pos(seq)).unwrap() } else { TrieKey::new(1, None, part, Pos(seq)).unwrap() };
+            let key = if part.is_empty() { TrieKey::l0(Version(seq)).unwrap() } else { TrieKey::new(1, None, part, Version(seq)).unwrap() };
             CatalogTrie { iids, ..CatalogTrie::notification(key, 1, None).unwrap() }
         };
         let files = [
@@ -734,7 +734,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_store::error::Result as StorageResult;
     use rtdb_unit_store::ObjectStore;
     use rtdb_format::trie::TrieConfig;
-    use rtdb_value::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, position::{TransactionKey, TxId, Pos}};
+    use rtdb_value::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, coord::Version, position::{TransactionKey, TxId}};
     use tokio_util::sync::CancellationToken;
 
 
@@ -959,7 +959,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     fn fixture_l0(live: &rtdb_fold_persisted::live::LiveIndex) -> TrieKey {
         let committed = live.latest_completed_tx().expect("the fixture has a committed cut");
-        TrieKey::l0(rtdb_value::position::Pos(u64::try_from(committed.tx_id.0).unwrap())).unwrap()
+        TrieKey::l0(rtdb_value::coord::Version(u64::try_from(committed.tx_id.0).unwrap())).unwrap()
     }
 
     pub(super) fn live_table() -> (PartitionState, TableRef, Vec<StoredEvent>) {

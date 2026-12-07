@@ -15,7 +15,7 @@ use rtdb_log::SegmentLogError;
 use rtdb_log::segment_log::Epoch;
 use crate::transact::{Effect, Receipt, TransactState, TransactionRecord};
 use {
-    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, Pos, Version, WireBasis as Basis}},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::{TransactionKey, WireBasis as Basis}},
     rtdb_budget::kernel::{RootPublish, Cut, ForkEdge, ObjectRef},
 };
 use sha2::{Digest, Sha256};
@@ -1254,7 +1254,7 @@ impl Committed {
                 let expected = ForkEdge {
                     predecessor: Cut {
                         database_id: rtdb_fold_persisted::pages::database_id(*parent),
-                        through: Pos(at.0),
+                        through: Version(at.0),
                     },
                     evidence: *root,
                 };
@@ -1842,7 +1842,7 @@ mod stream_map_tests {
     #[test]
     fn a_root_fixes_the_offset_between_its_frontier_and_its_through() {
         let root = |frontier, through| RootPublish {
-            frontier: Version(frontier), through: rtdb_value::position::Lsn(through), root: [1; 32], codec: 0, chain: [2; 32],
+            frontier: Version(frontier), through: rtdb_value::coord::Lsn(through), root: [1; 32], codec: 0, chain: [2; 32],
             fold: [3; 32], t_through: Timestamp(4), reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
         assert_eq!(StreamMap::of_root(&root(7, 7)), Some(StreamMap::NEVER_SPLIT));

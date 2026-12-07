@@ -813,8 +813,8 @@ impl RestoreStorage for FakeStorage {
                 .map(|(_, recorded)| recorded.restore.at)
                 .max();
             let bytes = rtdb_format::log_record::Record::Restored {
-                position: rtdb_value::position::Version(to.position), cap: cap.0, at: rtdb_value::position::Lsn(through.0), root, kept: None, scope_change: Some(scope_change.clone()),
-                previous_marker: previous_marker.map(rtdb_value::position::Version),
+                position: rtdb_value::coord::Version(to.position), cap: cap.0, at: rtdb_value::coord::Lsn(through.0), root, kept: None, scope_change: Some(scope_change.clone()),
+                previous_marker: previous_marker.map(rtdb_value::coord::Version),
                 census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [0; 32] }],
             }.encode()?;
             let frame_digest = rtdb_fold_core::digest::stored_frame_digest(&bytes);

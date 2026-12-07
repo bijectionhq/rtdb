@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_fold_persisted::{meta::ShardPlacement, pages::{BoundedCatalog, ShardRoot}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version};
 
 use super::{Bound, Home, ShardFlush, ShardWriter, TOPOLOGY_INVALID};
 

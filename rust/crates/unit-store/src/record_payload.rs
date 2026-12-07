@@ -120,7 +120,7 @@ mod tests {
     async fn record_keys_return_only_plaintext_and_punctured_ciphertext_stops_opening() {
         let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
-        let position = FrameAddress { stream: 0, version: rtdb_value::position::Version(1), ordinal: 0 };
+        let position = FrameAddress { stream: 0, version: rtdb_value::coord::Version(1), ordinal: 0 };
         let plain = b"record".as_slice();
         let payload = RecordPayload::new(plain).unwrap();
         let opening = payload.opening(10, FrameKind::Batch, FrameCoordinates::default(), None).unwrap();
@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn a_frame_unit_names_its_database_stream_version_and_ordinal_and_never_its_log_position() {
-        use rtdb_value::position::Version;
+        use rtdb_value::coord::Version;
         let database = uuid::Uuid::from_u128(1);
         let name = record_object(database, FrameAddress { stream: 2, version: Version(0x41), ordinal: 1 }).unwrap();
         assert_eq!(name.as_str(), format!("log-records/{}/00000002/0000000000000041/00000001", database.simple()));
@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn a_payload_sealed_at_one_address_refuses_to_open_at_another_version_stream_ordinal_or_database() {
-        use rtdb_value::position::Version;
+        use rtdb_value::coord::Version;
         let keys = Keyring::new().unwrap();
         let database = uuid::Uuid::from_u128(1);
         let sealed_at = FrameAddress { stream: 0, version: Version(7), ordinal: 0 };
@@ -170,7 +170,7 @@ mod tests {
 
     #[tokio::test]
     async fn puncturing_a_frame_by_its_address_spares_another_frame_at_the_same_version() {
-        use rtdb_value::position::Version;
+        use rtdb_value::coord::Version;
         let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
         let first = FrameAddress { stream: 0, version: Version(5), ordinal: 0 };

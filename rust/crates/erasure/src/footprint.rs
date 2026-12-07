@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use rtdb_format::log::proto::publication;
 use rtdb_columnar::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, published_object_key};
 use rtdb_store::key::ObjectKey;
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 
 use rtdb_fold_persisted::sketch::SketchCatalog;
 use rtdb_fold_core::erase_mask::ErasedSubjects;
@@ -81,7 +81,7 @@ pub enum Site<'a> {
     /// One live file of `table`, as a database's root publishes it.
     File { table: &'a TableRef, file: &'a publication::File },
     /// The table-level pages a root names for `table`, read for the erase at `position` of `issuer`'s log.
-    Catalog { table: &'a TableRef, catalog: &'a dyn SketchCatalog, issuer: DatabaseId, position: Pos },
+    Catalog { table: &'a TableRef, catalog: &'a dyn SketchCatalog, issuer: DatabaseId, position: Version },
 }
 
 /// The page index a [`DataLocator`] routes subjects through, which its caller reads from storage.
@@ -412,7 +412,7 @@ mod tests {
             };
             let record = rtdb_format::log::proto::SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();
             publication::File {
-                trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(Pos(through as u64)).unwrap().to_string()),
+                trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(Version(through as u64)).unwrap().to_string()),
                 artefacts: vec![publication::DerivedFile { object: Some(sealed(1, 5)), metadata: Some(record), planned: None }],
                 ..Default::default()
             }

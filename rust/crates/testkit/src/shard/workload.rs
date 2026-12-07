@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_value::id::{EntityId, Iid, Place, PlacementClass, TableRef};
-use rtdb_value::position::Version;
+use rtdb_value::coord::Version;
 
 use super::rng::Rng;
 

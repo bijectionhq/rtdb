@@ -20,7 +20,7 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::pages::ShardRoot;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::segment_log::{Epoch, SegmentLogError, segment_log_error};
-use rtdb_value::{error::{Anomaly, Result}, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::home::{admit_terms, coordinates};

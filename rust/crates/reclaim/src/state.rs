@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use {rtdb_budget::kernel::Cut, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::Cut, rtdb_value::coord::Version};
 
 use {rtdb_budget::kernel::{Digest, DatabaseId, Name, Src}, crate::{DisposalImage, EdgeSet, Epoch, Owner, Position, Reason, Refusal, RootId, SourcePosition, Target}};
 
@@ -64,7 +64,7 @@ impl State {
     pub fn cut_name(&self, cut: Position) -> Name {
         Name::Cut(Cut {
             database_id: self.database,
-            through: Pos(cut),
+            through: Version(cut),
         })
     }
 

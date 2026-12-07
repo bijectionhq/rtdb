@@ -1,6 +1,6 @@
 use bytes::{BufMut, Bytes};
 use prost::Message;
-use {rtdb_value::{error::Result, position::{Lsn, Pos, Version}}, crate::term::{Term, TermSequence}, rtdb_budget::kernel::{RootPublish, Header, Removed}};
+use {rtdb_value::{error::Result, coord::{Lsn, Version}}, crate::term::{Term, TermSequence}, rtdb_budget::kernel::{RootPublish, Header, Removed}};
 
 use super::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, decoder::replica_coordinates};
 use crate::{RTDB_EXTENSION_LOG_HEADER, log::proto};
@@ -21,7 +21,7 @@ pub fn sketch_drop_encoded_len_bound(tables: usize) -> Option<usize> {
 }
 
 pub(super) fn encode_header(header: Header, output: &mut impl BufMut) -> Result<()> {
-    if header.replay_from == Some(Pos(0)) {
+    if header.replay_from == Some(Version(0)) {
         return Err(super::invalid(
             "Chained replica publish pointer names the empty prefix",
         ));
@@ -50,7 +50,7 @@ pub fn decode_header(frame: &[u8]) -> Result<(Header, &[u8])> {
     Ok((
         Header {
             prev: *prev,
-            replay_from: (pointer != 0).then_some(Pos(pointer)),
+            replay_from: (pointer != 0).then_some(Version(pointer)),
         },
         body,
     ))
@@ -402,9 +402,9 @@ mod tests {
         let publication = crate::PublishRecord::new(
             &rtdb_budget::kernel::Publication {
                 table_oid: 7,
-                base: rtdb_value::position::Lsn(12),
+                base: rtdb_value::coord::Lsn(12),
                 inputs: vec![],
-                tail: Some((Pos(12), Pos(14))),
+                tail: Some((Version(12), Version(14))),
                 outputs: vec![output],
                 drop_markers_below: None,
                 absorbs_erase: None, horizon: None,
@@ -417,7 +417,7 @@ mod tests {
                     version: None,
                 }),
                 trie_key: Some(
-                    rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::position::Pos(14))
+                    rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::coord::Version(14))
                         .unwrap()
                         .to_string(),
                 ),
@@ -428,7 +428,7 @@ mod tests {
         let frame = ChainedReplicaFrame {
             header: Header {
                 prev: [7; DIGEST_LENGTH],
-                replay_from: Some(Pos(9)),
+                replay_from: Some(Version(9)),
             },
             term: Term(2),
             sequence: TermSequence(1),
@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn envelope_chained_sketch_drop_round_trips_and_names_a_table() {
         let frame = ChainedReplicaFrame {
-            header: Header { prev: [7; DIGEST_LENGTH], replay_from: Some(Pos(9)) },
+            header: Header { prev: [7; DIGEST_LENGTH], replay_from: Some(Version(9)) },
             term: Term(2),
             sequence: TermSequence(1),
             body: ChainedBody::SketchesDropped(vec![
@@ -496,7 +496,7 @@ mod tests {
             .collect();
         let bound = sketch_drop_encoded_len_bound(tables.len()).unwrap();
         let frame = ChainedReplicaFrame {
-            header: Header { prev: [7; DIGEST_LENGTH], replay_from: Some(Pos(u64::MAX)) },
+            header: Header { prev: [7; DIGEST_LENGTH], replay_from: Some(Version(u64::MAX)) },
             term: Term(i64::MAX),
             sequence: TermSequence(i64::MAX),
             body: ChainedBody::SketchesDropped(tables),
@@ -525,7 +525,7 @@ mod tests {
         let frame = ChainedReplicaFrame {
             header: Header {
                 prev: [7; DIGEST_LENGTH],
-                replay_from: Some(Pos(1)),
+                replay_from: Some(Version(1)),
             },
             term: Term(2),
             sequence: TermSequence(3),
@@ -619,7 +619,7 @@ mod tests {
             message: ReplicaBody::NoOp(Default::default()),
         };
         let payload = envelope.encode();
-        for replay_from in [None, Some(Pos(u64::MAX))] {
+        for replay_from in [None, Some(Version(u64::MAX))] {
             let header = Header {
                 prev: [0xa5; DIGEST_LENGTH],
                 replay_from,
@@ -723,7 +723,7 @@ mod tests {
     fn envelope_chained_claim_has_its_own_sequence_zero_frame() {
         let header = Header {
             prev: [7; DIGEST_LENGTH],
-            replay_from: Some(Pos(2)),
+            replay_from: Some(Version(2)),
         };
         let claim = ChainedReplicaFrame {
             header,
@@ -772,7 +772,7 @@ mod tests {
         assert!(
             encode_header(
                 Header {
-                    replay_from: Some(Pos(0)),
+                    replay_from: Some(Version(0)),
                     ..header
                 },
                 &mut frame

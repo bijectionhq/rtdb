@@ -48,7 +48,7 @@ use rtdb_tx::transact::{
     workload,
 };
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
 
 use super::super::pipeline::{CUSTODY_FEATURES, FEATURES, log_record};
 use super::claims::{ClaimOpener, placed};

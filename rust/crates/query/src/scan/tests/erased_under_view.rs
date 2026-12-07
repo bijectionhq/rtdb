@@ -12,7 +12,7 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{id::{EntityId, Iid, TableRef}, time::Interval, logical::LogicalType, error::Result, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, Pos}, value::Value},
+    rtdb_value::{id::{EntityId, Iid, TableRef}, time::Interval, logical::LogicalType, error::Result, ordered::StructFields, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId}, value::Value},
     rtdb_budget::kernel::{Cut, DatabaseId},
 };
 use tokio_util::sync::CancellationToken;
@@ -38,12 +38,12 @@ impl IndexAccess for LegacyAccelerator {
 fn erased_under_view_admission_allows_control_positions_without_batch_times() -> Result<()> {
     let cut = |position| Cut {
         database_id: DatabaseId([3; 32]),
-        through: Pos(position),
+        through: Version(position),
     };
-    let empty = ReadAdmission::from_capture(cut(1), None, Pos(2), None, Arc::from([]))?;
+    let empty = ReadAdmission::from_capture(cut(1), None, Version(2), None, Arc::from([]))?;
     assert_eq!(empty.cut_time(), None);
     let batch = Some(Timestamp(100));
-    let same_batch = ReadAdmission::from_capture(cut(3), batch, Pos(4), batch, Arc::from([]))?;
+    let same_batch = ReadAdmission::from_capture(cut(3), batch, Version(4), batch, Arc::from([]))?;
     assert_eq!(same_batch.cut_time(), batch);
     assert_eq!(same_batch.seen_time(), batch);
     Ok(())
@@ -74,12 +74,12 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     let (scan, _, memory) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
     let cut = Cut {
         database_id: DatabaseId([3; 32]),
-        through: Pos(1),
+        through: Version(1),
     };
     let erase = ErasureWitness {
         table,
         iid: keys[1],
-        at: Pos(2),
+        at: Version(2),
         time: Timestamp(110),
         ordinal: 0,
     };
@@ -93,7 +93,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
             ReadAdmission::from_capture(
                 cut,
                 Some(Timestamp(100)),
-                Pos(seen),
+                Version(seen),
                 Some(Timestamp(seen_time)),
                 erasures,
             )?,
@@ -214,12 +214,12 @@ async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keep
     state.apply(&write.stage()?)?;
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
     let (scan, _, memory) = descriptor_scan(state.value().snapshot(), table.clone(), Arc::clone(&storage));
-    let cut = Cut { database_id: DatabaseId([3; 32]), through: Pos(1) };
-    let erase = |iid, ordinal| ErasureWitness { table: table.clone(), iid, at: Pos(1), time: Timestamp(100), ordinal };
+    let cut = Cut { database_id: DatabaseId([3; 32]), through: Version(1) };
+    let erase = |iid, ordinal| ErasureWitness { table: table.clone(), iid, at: Version(1), time: Timestamp(100), ordinal };
     let erasures = Arc::from([erase(keys[0], 1), erase(keys[1], 0)]);
     let database = AdmittedDatabase::from_capture(
         DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage, crate::open_source),
-        ReadAdmission::from_capture(cut, Some(Timestamp(100)), Pos(1), Some(Timestamp(100)), erasures)?,
+        ReadAdmission::from_capture(cut, Some(Timestamp(100)), Version(1), Some(Timestamp(100)), erasures)?,
     );
     let catalog = CatalogSnapshot::new_admitted("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
     let context = QueryContext::new(catalog, memory, Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new())?;
@@ -249,7 +249,7 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
     let erasure = ErasureWitness {
         table: table.clone(),
         iid: events[1].iid,
-        at: Pos(2),
+        at: Version(2),
         time: Timestamp(110),
         ordinal: 0,
     };

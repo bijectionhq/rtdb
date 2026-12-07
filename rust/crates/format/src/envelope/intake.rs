@@ -1,5 +1,5 @@
 use prost::Message;
-use {rtdb_value::{error::Result, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{Coord, Intake, Src}};
+use {rtdb_value::{error::Result, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Coord, Intake, Src}};
 
 use crate::log::proto;
 
@@ -35,8 +35,8 @@ impl ExternalBatch {
         })
     }
 
-    pub fn outcome_position(&self) -> Pos {
-        Pos(self.outcome.tx_id.expect("validated replica position") as u64)
+    pub fn outcome_position(&self) -> Version {
+        Version(self.outcome.tx_id.expect("validated replica position") as u64)
     }
 
     pub fn system_time(&self) -> Timestamp {
@@ -237,7 +237,7 @@ mod tests {
         let ChainedBody::External(decoded) = decoded.body else {
             panic!("expected a sequenced external intake batch");
         };
-        assert_eq!(decoded.outcome_position(), Pos(12));
+        assert_eq!(decoded.outcome_position(), Version(12));
         assert_eq!(decoded.system_time(), Timestamp(120));
         let (intake, original) = decoded.into_parts();
         assert_eq!(

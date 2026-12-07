@@ -39,7 +39,7 @@ use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_observe::diagnostic_trace::{self, StoreGate};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, position::{Version, WireBasis as Basis}},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, coord::Version, position::WireBasis as Basis},
     rtdb_budget::{memory::MemoryReservation, kernel::LabelScope},
     rtdb_log::selection::At,
     rtdb_keys::claims::ClaimVerifier,
@@ -1199,7 +1199,7 @@ pub(super) enum DerivedClass {
 impl DerivedClass {
     /// `rewrite` is what [`rtdb_maintenance::cap_rewrite`] answered for `record`.
     pub(super) fn of(
-        record: &PublishRecord, deadline_of: impl Fn(rtdb_value::position::Pos) -> Result<Timestamp>, rewrite: Option<CapRewrite>,
+        record: &PublishRecord, deadline_of: impl Fn(rtdb_value::coord::Version) -> Result<Timestamp>, rewrite: Option<CapRewrite>,
     ) -> Self {
         let publication = record.publication();
         if let Some(erase) = publication.absorbs_erase {
@@ -2773,7 +2773,7 @@ async fn project_scoped_receipt(
 
 #[cfg(test)]
 mod waiting_tests {
-    use {rtdb_budget::kernel::{DatabaseId, ObjectName, Publication}, rtdb_value::position::Pos};
+    use {rtdb_budget::kernel::{DatabaseId, ObjectName, Publication}, rtdb_value::coord::Version};
 
     use super::*;
 
@@ -2801,10 +2801,10 @@ mod waiting_tests {
         assert_eq!(gate.0.load(Ordering::Relaxed), 1);
     }
 
-    fn record(inputs: u64, absorbs_erase: Option<Pos>) -> Box<PublishRecord> {
+    fn record(inputs: u64, absorbs_erase: Option<Version>) -> Box<PublishRecord> {
         let publication = Publication {
             table_oid: 1,
-            base: rtdb_value::position::Lsn(1),
+            base: rtdb_value::coord::Lsn(1),
             inputs: (0..inputs).map(|seq| ObjectName { database_id: DatabaseId([1; 32]), seq }).collect(),
             tail: None,
             outputs: Vec::new(),
@@ -2843,7 +2843,7 @@ mod waiting_tests {
     fn an_erasure_rewrite_is_admitted_before_a_compaction_that_waited_longer() {
         let mut waiting = Waiting::default();
         offer(&mut waiting, record(2, None), None);
-        offer(&mut waiting, record(0, Some(Pos(1))), Some(Timestamp(10)));
+        offer(&mut waiting, record(0, Some(Version(1))), Some(Timestamp(10)));
         let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
         assert_eq!(classes, [DerivedClass::Erasure { deadline: Timestamp(10) }, DerivedClass::Compaction]);
         assert!(waiting.drain().is_empty(), "one gap admits every waiting publication");
@@ -2852,18 +2852,18 @@ mod waiting_tests {
     #[test]
     fn the_erasure_rewrite_with_the_earlier_deadline_is_admitted_first_whatever_the_arrival_order() {
         let mut waiting = Waiting::default();
-        offer(&mut waiting, record(0, Some(Pos(1))), Some(Timestamp(20)));
-        offer(&mut waiting, record(0, Some(Pos(2))), Some(Timestamp(10)));
-        offer(&mut waiting, record(0, Some(Pos(3))), None);
-        offer(&mut waiting, record(0, Some(Pos(4))), Some(Timestamp(10)));
+        offer(&mut waiting, record(0, Some(Version(1))), Some(Timestamp(20)));
+        offer(&mut waiting, record(0, Some(Version(2))), Some(Timestamp(10)));
+        offer(&mut waiting, record(0, Some(Version(3))), None);
+        offer(&mut waiting, record(0, Some(Version(4))), Some(Timestamp(10)));
         let admitted = waiting.drain().into_iter()
             .map(|(class, derived, _)| (class, derived.record.publication().absorbs_erase))
             .collect::<Vec<_>>();
         assert_eq!(admitted, [
-            (DerivedClass::Erasure { deadline: Timestamp::MIN }, Some(Pos(3))),
-            (DerivedClass::Erasure { deadline: Timestamp(10) }, Some(Pos(2))),
-            (DerivedClass::Erasure { deadline: Timestamp(10) }, Some(Pos(4))),
-            (DerivedClass::Erasure { deadline: Timestamp(20) }, Some(Pos(1))),
+            (DerivedClass::Erasure { deadline: Timestamp::MIN }, Some(Version(3))),
+            (DerivedClass::Erasure { deadline: Timestamp(10) }, Some(Version(2))),
+            (DerivedClass::Erasure { deadline: Timestamp(10) }, Some(Version(4))),
+            (DerivedClass::Erasure { deadline: Timestamp(20) }, Some(Version(1))),
         ], "an unknown deadline is due now, then earliest deadline first, arrival order within a tie");
     }
 
@@ -2885,7 +2885,7 @@ mod waiting_tests {
         let expired = Publication { horizon: Some(Timestamp(5)), ..record(1, None).publication().clone() };
         offer(&mut waiting, Box::new(PublishRecord::new(&expired, Vec::new()).unwrap()), None);
         offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Indexed));
-        offer(&mut waiting, record(0, Some(Pos(1))), Some(Timestamp(10)));
+        offer(&mut waiting, record(0, Some(Version(1))), Some(Timestamp(10)));
         let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
         assert_eq!(classes, [
             DerivedClass::Erasure { deadline: Timestamp(10) }, DerivedClass::RestoreIndexes,

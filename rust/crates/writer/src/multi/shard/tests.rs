@@ -13,7 +13,7 @@ use rtdb_tx::{
     transact::{Op, Receipt, Transact, TransactState, Window},
 };
 use rtdb_unit_store::ObjectStore;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, position::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
 
 use super::*;
 
@@ -663,7 +663,7 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
     }
     let barrier = Arc::new(tokio::sync::Barrier::new(4));
     let routes = Arc::new(Routes::new(Arc::clone(&database.home)));
-    let trim = Arc::new(TrimGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, TrimLedger::new(1 << 40, rtdb_value::position::Lsn(1))));
+    let trim = Arc::new(TrimGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, TrimLedger::new(1 << 40, rtdb_value::coord::Lsn(1))));
     let due = Arc::new(tokio::sync::Notify::new());
     let mut lanes = Vec::new();
     for shard in 0..4 {

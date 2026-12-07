@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use {rtdb_budget::kernel::Digest, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::timestamp::Timestamp;
 use crate::adapter_request::{BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Key, Op, Predecessor, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, SaturatingAddResult, Submit, Touch, Value, Write};
 use bytes::Bytes;
@@ -27,7 +27,7 @@ pub enum BatchOutcome {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PreparedBatch {
     predecessor: Head,
-    position: Pos,
+    position: Version,
     time: Timestamp,
     observed: Timestamp,
     principal: Digest,
@@ -38,9 +38,9 @@ pub struct PreparedBatch {
 
 impl PreparedBatch {
     /// Binds the decided batch to its reserved log position without changing the cut its guards observed.
-    pub(crate) fn at_log_position(mut self, position: Pos) -> Option<Self> {
+    pub(crate) fn at_log_position(mut self, position: Version) -> Option<Self> {
         if position < self.position { return None; }
-        self.predecessor.cut.through = Pos(position.0 - 1);
+        self.predecessor.cut.through = Version(position.0 - 1);
         self.position = position;
         if let BatchOutcome::Writes { row_deadlines, .. } = &mut self.outcome {
             for edit in row_deadlines {
@@ -55,7 +55,7 @@ impl PreparedBatch {
     pub fn predecessor(&self) -> Head {
         self.predecessor
     }
-    pub fn position(&self) -> Pos {
+    pub fn position(&self) -> Version {
         self.position
     }
     pub fn time(&self) -> Timestamp {
@@ -110,7 +110,7 @@ fn guard_conflict(
     head: Head,
     guard: &Guard,
     index: usize,
-) -> Result<Option<Pos>, Refusal> {
+) -> Result<Option<Version>, Refusal> {
     match guard {
         Guard::Absent(key) => Ok(view.value(key)?.map(|_| head.cut.through)),
         Guard::Unchanged {
@@ -118,7 +118,7 @@ fn guard_conflict(
             range,
             since,
         } => {
-            let since = Pos(*since);
+            let since = Version(*since);
             let predecessor = head.cut.through;
             if predecessor < since {
                 return Err(Refusal::BasisAfterPredecessor {
@@ -250,7 +250,7 @@ fn selected<'a>(
     })
 }
 
-pub(crate) fn deadline_event(fingerprint: &Digest, time: Timestamp, position: Pos, ordinal: u32) -> uuid::Uuid {
+pub(crate) fn deadline_event(fingerprint: &Digest, time: Timestamp, position: Version, ordinal: u32) -> uuid::Uuid {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.adapter.v1/row-deadline\0");
     digest.update(fingerprint);
@@ -262,7 +262,7 @@ pub(crate) fn deadline_event(fingerprint: &Digest, time: Timestamp, position: Po
 }
 
 pub(crate) fn row_deadline_receipt(
-    edit: &RowDeadlineEdit, ordinal: usize, fingerprint: &Digest, time: Timestamp, position: Pos,
+    edit: &RowDeadlineEdit, ordinal: usize, fingerprint: &Digest, time: Timestamp, position: Version,
 ) -> Result<RowDeadlineEdited, Refusal> {
     use rtdb_log::deadline::{row::{Armed, Edit, valid_time}, valid_role};
     let invalid = || Refusal::RowDeadline { mutation: ordinal };
@@ -281,7 +281,7 @@ pub(crate) fn row_deadline_receipt(
 struct BatchIdentity<'a> {
     fingerprint: &'a Digest,
     time: Timestamp,
-    position: Pos,
+    position: Version,
 }
 
 fn materialize(
@@ -485,7 +485,7 @@ pub fn resolve_at(
         .through
         .0
         .checked_add(1)
-        .map(Pos)
+        .map(Version)
         .ok_or(Refusal::EvidenceUnavailable)?;
     let previous = head.time.map(|time| time.0);
     let fingerprint = fingerprint(submit)?;

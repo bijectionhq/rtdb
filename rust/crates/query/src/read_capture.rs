@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_fold_persisted::read::Read;
 use rtdb_fold_core::erase_mask::EraseMark;
 use rtdb_fold_core::temporal::basis::Basis;
-use {rtdb_value::{id::{Iid, TableRef}, error::Result, position::Pos}, rtdb_budget::kernel::{Cut, Time}};
+use {rtdb_value::{id::{Iid, TableRef}, error::Result, coord::Version}, rtdb_budget::kernel::{Cut, Time}};
 
 use crate::{DatabaseSnapshot, invalid};
 
@@ -11,7 +11,7 @@ use crate::{DatabaseSnapshot, invalid};
 pub struct ErasureWitness {
     pub table: TableRef,
     pub iid: Iid,
-    pub at: Pos,
+    pub at: Version,
     pub time: Time,
     /// The erase's event ordinal at `time`: a put of `iid` later in the same system time re-inserts it.
     pub ordinal: u64,
@@ -21,7 +21,7 @@ pub struct ErasureWitness {
 #[derive(Clone)]
 pub struct ReadAdmission {
     cut: Cut,
-    seen: Pos,
+    seen: Version,
     basis: Basis,
     erasures: Arc<[ErasureWitness]>,
 }
@@ -31,17 +31,17 @@ impl ReadAdmission {
     pub fn from_capture(
         cut: Cut,
         cut_time: Option<Time>,
-        seen: Pos,
+        seen: Version,
         seen_time: Option<Time>,
         erasures: Arc<[ErasureWitness]>,
     ) -> Result<Self> {
         if seen < cut.through
             || seen_time < cut_time
             || (seen == cut.through && seen_time != cut_time)
-            || (cut.through == Pos(0) && cut_time.is_some())
-            || (seen == Pos(0) && seen_time.is_some())
+            || (cut.through == Version(0) && cut_time.is_some())
+            || (seen == Version(0) && seen_time.is_some())
             || erasures.iter().any(|erase| {
-                erase.at == Pos(0)
+                erase.at == Version(0)
                     || erase.time == Time::MAX
                     || (erase.at <= cut.through) != (Some(erase.time) <= cut_time)
                     || (erase.at <= seen) != (Some(erase.time) <= seen_time)
@@ -75,7 +75,7 @@ impl ReadAdmission {
     pub fn cut(&self) -> Cut {
         self.cut
     }
-    pub fn seen(&self) -> Pos {
+    pub fn seen(&self) -> Version {
         self.seen
     }
     pub fn cut_time(&self) -> Option<Time> {

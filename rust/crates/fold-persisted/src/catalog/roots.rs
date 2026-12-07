@@ -11,7 +11,7 @@ use crate::meta::{FoldMeta};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::{TransactionKey, TxId, Pos, WireBasis as Basis}},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId, WireBasis as Basis}},
     rtdb_budget::kernel::{RootPublish, Cut as KernelCut, ForkEdge, ObjectRef},
 };
 use uuid::Uuid;
@@ -169,7 +169,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
 pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
-    let name = root_name(database_id(parent), rtdb_value::position::Lsn(pin.at));
+    let name = root_name(database_id(parent), rtdb_value::coord::Lsn(pin.at));
     let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
         .map_err(|error| match error.category {
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
@@ -190,10 +190,10 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
         (None, Some(time)) => Some(capped_cut(&catalog, &parent_meta, *parent.as_bytes(), pin.at, time, catalogs).await?),
         (None, None) => None,
     };
-    let catalog = catalog.reincarnate(database_id(database), Pos(pin.at))
+    let catalog = catalog.reincarnate(database_id(database), Version(pin.at))
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
-    let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(parent), through: Pos(pin.at) }, evidence: pin.root };
+    let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(parent), through: Version(pin.at) }, evidence: pin.root };
     let mut meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
@@ -215,11 +215,11 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
     ).await?;
     let mut meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused("the fork root records no fold metadata"))?;
     FormatFloor::require(meta.format_floor().into())?;
-    let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(fork.parent), through: Pos(fork.at) }, evidence: fork.root };
+    let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(fork.parent), through: Version(fork.at) }, evidence: fork.root };
     let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
     if meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != depth
         || meta.head().basis != Basis::new(*owner.as_bytes(), fork.at)
-        || catalog.at() != Pos(fork.at)
+        || catalog.at() != Version(fork.at)
     {
         return Err(refused("the catalog does not match the fork it belongs to"));
     }
@@ -244,7 +244,7 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
             birth.aggregate = meta.census_fold().aggregate().clone();
             meta = meta.with_filtered_birth_census(birth);
         }
-        catalog = catalog.reincarnate(database_id(database), Pos(fork.at));
+        catalog = catalog.reincarnate(database_id(database), Version(fork.at));
     } else if meta.census_fold().moment_time() != fork.birth_time {
         return Err(refused("the fork root's census moment time does not match its birth time"));
     }
@@ -298,7 +298,7 @@ pub fn catalog_event(record: &Record) -> Option<CatalogEvent> {
 pub async fn write_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
-    through: rtdb_value::position::Lsn,
+    through: rtdb_value::coord::Lsn,
     store: &Arc<dyn ObjectStore>,
 ) -> Result<(ObjectRef, BoundedCatalog)> {
     let sealed = catalog.with_sealed_sketches(store.as_ref()).await?;
@@ -376,7 +376,7 @@ mod tests {
     async fn pinned(catalogs: &Catalogs, meta: &FoldMeta) -> ForkPin {
         let at = meta.head().basis.position();
         let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
-        let (root, _) = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, rtdb_value::position::Lsn(at), &catalogs.store).await.unwrap();
+        let (root, _) = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, rtdb_value::coord::Lsn(at), &catalogs.store).await.unwrap();
         ForkPin { at, root: root.digest, cap: None, exact: None }
     }
 

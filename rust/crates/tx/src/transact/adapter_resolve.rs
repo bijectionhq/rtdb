@@ -7,7 +7,7 @@
 
 use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_format::{census::COUNTER_FIELD, data::{StoredEvent, StoredOperation}};
-use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::coord::Version};
 
 use super::candidate::Candidate;
 use super::decide::Decision;
@@ -75,7 +75,7 @@ fn entity_id(key: &[u8]) -> EntityId {
 fn head(view: &View<'_>) -> Head {
     let position = view.cut.basis.position();
     Head {
-        cut: KernelCut { database_id: rtdb_budget::kernel::log_database_id(view.cut.basis.database_id()), through: Pos(position) },
+        cut: KernelCut { database_id: rtdb_budget::kernel::log_database_id(view.cut.basis.database_id()), through: Version(position) },
         time: (position > 0).then_some(view.cut.system_time),
     }
 }
@@ -87,7 +87,7 @@ struct ViewPredecessor {
     key: Vec<u8>,
     receipt: Option<RetainedReceipt>,
     values: BTreeMap<adapter::Key, Option<adapter::Value>>,
-    changes: BTreeMap<(TableRef, Pos), std::result::Result<Vec<Change>, ChangeError>>,
+    changes: BTreeMap<(TableRef, Version), std::result::Result<Vec<Change>, ChangeError>>,
 }
 
 impl ViewPredecessor {
@@ -113,10 +113,10 @@ impl ViewPredecessor {
                 values.insert(key.clone(), value(view, key)?);
             }
         }
-        let mut ranges: BTreeMap<(TableRef, Pos), Vec<&ByteRange>> = BTreeMap::new();
+        let mut ranges: BTreeMap<(TableRef, Version), Vec<&ByteRange>> = BTreeMap::new();
         for guard in submit.guards.iter().chain(conditional_guards(submit)) {
             if let adapter::Guard::Unchanged { table, range, since } = guard {
-                ranges.entry((table.clone(), Pos(*since))).or_default().push(range);
+                ranges.entry((table.clone(), Version(*since))).or_default().push(range);
             }
         }
         for ((table, since), ranges) in ranges {
@@ -139,7 +139,7 @@ impl Predecessor for ViewPredecessor {
         Ok(self.receipt.clone())
     }
 
-    fn changes(&self, table: &TableRef, after: Pos) -> std::result::Result<&[Change], ChangeError> {
+    fn changes(&self, table: &TableRef, after: Version) -> std::result::Result<&[Change], ChangeError> {
         match self.changes.get(&(table.clone(), after)) {
             Some(Ok(changes)) => Ok(changes),
             Some(Err(error)) => Err(*error),
@@ -155,7 +155,7 @@ impl Predecessor for ViewPredecessor {
 /// A stored receipt as the adapter retains it. A receipt whose body was redacted answers only its position.
 fn retained(stored: &StoredReceipt, db_log: rtdb_budget::kernel::DatabaseId) -> Result<RetainedReceipt> {
     let receipt = &stored.receipt;
-    let position = Pos(receipt.basis.position());
+    let position = Version(receipt.basis.position());
     let Some(fingerprint) = stored.fingerprint.digest() else { return Ok(RetainedReceipt::Redacted { position }); };
     let head = Head { cut: KernelCut { database_id: db_log, through: position }, time: Some(receipt.system_time) };
     let recorded = receipt.adapter.as_ref().and_then(|evidence| evidence.recorded(head)).ok_or_else(conflicting_key)?;
@@ -183,7 +183,7 @@ fn value(view: &View<'_>, key: &adapter::Key) -> Result<Option<adapter::Value>> 
 /// subjects by iid alone, so the scope is the whole table. A put names its position by its written basis; a delete,
 /// an erase or a restore names the head, the latest it can be.
 fn table_changes(
-    view: &View<'_>, table: &TableRef, since: Pos, ranges: &[&ByteRange],
+    view: &View<'_>, table: &TableRef, since: Version, ranges: &[&ByteRange],
 ) -> Result<std::result::Result<Vec<Change>, ChangeError>> {
     let head = view.cut;
     let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
@@ -193,9 +193,9 @@ fn table_changes(
     };
     let window = i64::try_from(view.meta().readable_window().as_micros()).unwrap_or(i64::MAX);
     if since.0 > 0 && after.0 < head.system_time.0.saturating_sub(window) {
-        return Ok(Err(ChangeError::Retired { floor: Pos(head.basis.position()) }));
+        return Ok(Err(ChangeError::Retired { floor: Version(head.basis.position()) }));
     }
-    let latest = Pos(head.basis.position());
+    let latest = Version(head.basis.position());
     let mut changes = Vec::new();
     let mut seen = BTreeSet::new();
     for range in ranges {
@@ -216,7 +216,7 @@ fn table_changes(
     Ok(Ok(changes))
 }
 
-fn event_change(key: &[u8], event: &StoredEvent, latest: Pos) -> Change {
+fn event_change(key: &[u8], event: &StoredEvent, latest: Version) -> Change {
     match &event.operation {
         StoredOperation::Erase => Change {
             at: latest,
@@ -230,9 +230,9 @@ fn event_change(key: &[u8], event: &StoredEvent, latest: Pos) -> Change {
     }
 }
 
-fn written_position(cells: &StructFields<Value>) -> Option<Pos> {
+fn written_position(cells: &StructFields<Value>) -> Option<Version> {
     match cells.get(WRITTEN_BASIS_COLUMN)? {
-        Value::Binary(bytes) => Basis::from_bytes(bytes).ok().map(|basis| Pos(basis.position())),
+        Value::Binary(bytes) => Basis::from_bytes(bytes).ok().map(|basis| Version(basis.position())),
         _ => None,
     }
 }
@@ -291,7 +291,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         }
         Resolution::Append(batch) => batch,
     };
-    let batch = batch.at_log_position(Pos(position)).ok_or_else(||
+    let batch = batch.at_log_position(Version(position)).ok_or_else(||
         Anomaly::fault("rtdb/transaction-order", "The adapter batch must follow the applied prefix"))?;
     let frame = batch.encode_frame()?;
     let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
@@ -365,7 +365,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     if predecessor < head.basis.position() || request.key != adapter::receipt_key(principal, &submit.retry_key) || receipt.key != request.key
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint
-        || frame.predecessor().cut != (KernelCut { database_id: db_log, through: Pos(predecessor) })
+        || frame.predecessor().cut != (KernelCut { database_id: db_log, through: Version(predecessor) })
         || frame.predecessor().time != (head.basis.position() > 0).then_some(head.system_time)
         || applied.cut.through.0 != receipt.basis.position() || applied.time != Some(receipt.system_time)
         || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
@@ -440,10 +440,10 @@ mod tests {
 
     impl Predecessor for Genesis {
         fn head(&self) -> Head {
-            Head { cut: KernelCut { database_id: rtdb_budget::kernel::log_database_id(DATABASE), through: Pos(0) }, time: None }
+            Head { cut: KernelCut { database_id: rtdb_budget::kernel::log_database_id(DATABASE), through: Version(0) }, time: None }
         }
         fn receipt(&self, _: &[u8; 32], _: &[u8]) -> std::result::Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
-        fn changes(&self, _: &TableRef, _: Pos) -> std::result::Result<&[Change], ChangeError> { Ok(&[]) }
+        fn changes(&self, _: &TableRef, _: Version) -> std::result::Result<&[Change], ChangeError> { Ok(&[]) }
         fn value(&self, _: &adapter::Key) -> std::result::Result<Option<&adapter::Value>, Refusal> { Ok(None) }
     }
 

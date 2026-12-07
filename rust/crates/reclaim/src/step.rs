@@ -1,7 +1,7 @@
 use rtdb_budget::kernel::Edge;
 use std::collections::BTreeSet;
 
-use {rtdb_budget::kernel::KeyName, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::KeyName, rtdb_value::coord::Version};
 
 use crate::graph::{clip_target, reach, reach_target};
 use crate::state::{AllocationRecord, AllocationStatus};
@@ -38,7 +38,7 @@ pub fn create(
             Name::Obj(..) | Name::Key(..) if existing.is_none() => {
                 return Err(Refusal::InvalidEdge(edge.name.clone()));
             }
-            Name::Pos(Pos(at)) if *at <= state.floor || state.head < *at => {
+            Name::Version(Version(at)) if *at <= state.floor || state.head < *at => {
                 return Err(Refusal::InvalidEdge(edge.name.clone()));
             }
             Name::Src(intake)
@@ -236,10 +236,10 @@ pub(crate) fn validate_target(state: &State, target: &Target) -> Result<(), Refu
                 }
                 validate_cut(state, cut.through.0)?;
             }
-            Name::Pos(Pos(at)) if *at <= state.floor => {
+            Name::Version(Version(at)) if *at <= state.floor => {
                 return Err(Refusal::BelowFloor { floor: state.floor });
             }
-            Name::Pos(Pos(at)) if state.head < *at => {
+            Name::Version(Version(at)) if state.head < *at => {
                 return Err(Refusal::BeyondHead { head: state.head });
             }
             Name::Src(intake)

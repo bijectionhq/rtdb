@@ -4,7 +4,7 @@
 
 use rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-use rtdb_value::{error::Result, position::{Lsn, Version}};
+use rtdb_value::{error::Result, coord::{Lsn, Version}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 

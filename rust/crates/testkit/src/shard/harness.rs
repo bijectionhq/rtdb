@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::position::Version;
+use rtdb_value::coord::Version;
 
 use super::history::{Ack, Applied, Body, History, LogRecord, Read};
 use super::laws::{self, Violation};

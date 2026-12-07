@@ -5,7 +5,7 @@ use std::sync::{
 
 use parking_lot::Mutex;
 use {crate::{Age, Cuts, Dropped, Edges, IoPermit, LocalId, Position, Proposal, ReadOutcome, RootError, RootId, RootTable, Target}, rtdb_budget::kernel::DatabaseId};
-use {rtdb_value::{error::Anomaly, position::Pos}, rtdb_budget::kernel::Cut, rtdb_columnar::object_keys::legacy_database_id};
+use {rtdb_value::{error::Anomaly, coord::Version}, rtdb_budget::kernel::Cut, rtdb_columnar::object_keys::legacy_database_id};
 use uuid::Uuid;
 
 use rtdb_store::error::{Error, Result};
@@ -283,7 +283,7 @@ impl ReadRoot {
     pub fn begin_io_for(&self, expected: Cut) -> Result<Arc<RootIo>> {
         let held = Cut {
             database_id: self.session.ledger.database(),
-            through: Pos(self.cut),
+            through: Version(self.cut),
         };
         if held != expected {
             return Err(Error::Closed(

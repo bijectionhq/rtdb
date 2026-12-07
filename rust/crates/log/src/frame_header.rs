@@ -4,7 +4,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use logkeeper_contract::Lsn;
-use rtdb_value::{error::{Anomaly, Result}, lineage::ForkFilter, position::Version};
+use rtdb_value::{error::{Anomaly, Result}, lineage::ForkFilter, coord::Version};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CreatedBirth {

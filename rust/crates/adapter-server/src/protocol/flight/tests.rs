@@ -304,14 +304,14 @@ impl HandoffBackend for TestBackend {
 #[async_trait::async_trait]
 impl HoldBackend for TestBackend {
     async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
-        use rtdb_value::{timestamp::Timestamp, position::Pos};
+        use rtdb_value::{timestamp::Timestamp, coord::Version};
 
         assert_eq!(
             request,
             FeedHoldRequest {
                 database: BOUND,
                 client_id: 3,
-                after: Pos(1),
+                after: Version(1),
                 until: Timestamp(99),
             }
         );

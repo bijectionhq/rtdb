@@ -428,7 +428,7 @@ impl MetadataBuilder {
     ) -> Result<(usize, Arc<MemoryReservation>, Option<crate::trie::Summary>)> {
         let reservation = memory.reserve(page_metadata_reservation(batch, self.is_sketching())?)?;
         let summary = crate::data::EventBatch::new(batch.clone())?.summary(|header| {
-            u64::try_from(header.position?.transaction.0).ok().map(rtdb_value::position::Pos)
+            u64::try_from(header.position?.transaction.0).ok().map(rtdb_value::coord::Version)
         })?;
         let (index, reservation) = self.write_charged_leaf(batch, reservation)?;
         Ok((index, reservation, summary))
@@ -1323,7 +1323,7 @@ mod metadata_wave_tests {
 
     #[test]
     fn metadata_page_summary_preserves_the_exact_position_range_or_leaves_it_unknown() {
-        use rtdb_value::{time::EventPosition, position::{TxId, Pos}};
+        use rtdb_value::{time::EventPosition, coord::Version, position::TxId};
 
         let event = |iid, transaction: Option<i64>, operation| StoredEvent {
             position: transaction.map(|transaction| EventPosition { transaction: TxId(transaction), ordinal: 0 }),
@@ -1346,7 +1346,7 @@ mod metadata_wave_tests {
         let known = summary.unwrap();
         assert_eq!(first, 0);
         assert_eq!(known.iid_range(), (Iid([1; 16]), Iid([2; 16])));
-        assert_eq!(known.position_range(), Some((Pos(4), Pos(7))));
+        assert_eq!(known.position_range(), Some((Version(4), Version(7))));
         assert!(known.may_hold_erase());
 
         let incomplete = crate::data::build_event_batch(&[

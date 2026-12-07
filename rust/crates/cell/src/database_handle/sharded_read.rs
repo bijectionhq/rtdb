@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, id::TableRef, position::{Version, WireBasis as Basis}};
+use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, id::TableRef, coord::Version, position::WireBasis as Basis};
 use rtdb_log::{applied_cut::Cut, selection::At};
 
 pub use rtdb_writer::shard::{FreshRead, SHARD_CROSS_SHARD, SHARD_INCOMPLETE, ShardHead, ShardReads};

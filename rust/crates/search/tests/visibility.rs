@@ -94,7 +94,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
     use rtdb_fold_persisted::meta::{RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
     use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
     use rtdb_vector::{HeldVectorOverlay, NativeNearest, NearestQuery};
-    use {rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::position::Pos};
+    use {rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::coord::Version};
 
     let snapshot = history(false)?;
     let memory = MemoryBudget::new(1 << 24);
@@ -103,12 +103,12 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
     let table = TableRef::new("public", "docs");
     let cut = Cut {
         database_id: DatabaseId([3; 32]),
-        through: Pos(2),
+        through: Version(2),
     };
     let erased = ErasureWitness {
         table: table.clone(),
         iid: rtdb_testkit::keys::lineage_keys().table(&table).of(&EntityId::Integer(1)),
-        at: Pos(3),
+        at: Version(3),
         time: system.next()?,
         ordinal: 0,
     };
@@ -180,15 +180,15 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
 #[tokio::test]
 async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
     use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
-    use {rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::position::Pos};
+    use {rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::coord::Version};
 
     let snapshot = history(false)?;
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
-    let cut = Cut { database_id: DatabaseId([3; 32]), through: Pos(2) };
+    let cut = Cut { database_id: DatabaseId([3; 32]), through: Version(2) };
     let erased = ErasureWitness {
         table: docs(),
         iid: rtdb_testkit::keys::lineage_keys().table(&docs()).of(&EntityId::Integer(1)),
-        at: Pos(3),
+        at: Version(3),
         time: SYSTEM,
         ordinal: 0,
     };
@@ -198,7 +198,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
         let storage = Arc::clone(&storage);
         async move {
             let memory = MemoryBudget::new(1 << 24);
-            let admission = ReadAdmission::from_capture(cut, Some(Timestamp(2)), Pos(3), Some(SYSTEM), erasures)?;
+            let admission = ReadAdmission::from_capture(cut, Some(Timestamp(2)), Version(3), Some(SYSTEM), erasures)?;
             let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], storage, rtdb_query::open_source);
             let catalog = CatalogSnapshot::new_admitted(
                 "xtdb",

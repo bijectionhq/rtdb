@@ -8,7 +8,7 @@ use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_store::ExpectedObject;
 use rtdb_budget::kernel::{Edge, Name};
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::ObjectName};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::ObjectName};
 
 use rtdb_fold_core::erase_mask::{ErasedSource, NoErasures};
 use crate::erase_mask::{EraseMask, ScopedErase};
@@ -21,7 +21,7 @@ pub enum RecencyMode { Partition, Preserve }
 pub struct CompactionInput {
     meta: FileMeta,
     /// When the catalog admitted the file: an erase after it may have removed rows the file still holds.
-    admitted: Pos,
+    admitted: Version,
     trie: CatalogTrie,
     edges: [Edge; 2],
     /// The digest of the data object `trie` names: a replacement's where an erase replaced the catalog's file, whose
@@ -35,7 +35,7 @@ pub struct CompactionInput {
 }
 
 impl CompactionInput {
-    fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, (admitted, capped_at): (Pos, Pos), fold: Option<&FoldMeta>) -> Result<Self> {
+    fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, (admitted, capped_at): (Version, Version), fold: Option<&FoldMeta>) -> Result<Self> {
         let metadata = descriptor.metadata.as_ref()
             .ok_or_else(|| crate::invalid("A compaction input must name its metadata object"))?;
         let metadata_name: ObjectName = metadata.name.clone()
@@ -76,7 +76,7 @@ impl CompactionInput {
         ExpectedObject { sha256: self.edges[1].digest, length: self.trie.metadata_file_size }
     }
 
-    pub fn admitted(&self) -> Pos {
+    pub fn admitted(&self) -> Version {
         self.admitted
     }
 
@@ -90,7 +90,7 @@ impl CompactionInput {
 pub struct CompactionJob {
     pub(crate) table: TableRef,
     /// The catalog position the job was planned at: its `Publish` is refused if an ERASE has since landed.
-    pub(crate) base: Pos,
+    pub(crate) base: Version,
     pub(crate) inputs: Vec<CompactionInput>,
     pub(crate) part: Vec<u8>,
     pub(crate) output: TrieKey,
@@ -156,7 +156,7 @@ impl CompactionJob {
     }
     pub fn table(&self) -> &TableRef { &self.table }
 
-    pub fn base(&self) -> Pos { self.base }
+    pub fn base(&self) -> Version { self.base }
 
     pub fn inputs(&self) -> &[CompactionInput] { &self.inputs }
 
@@ -209,7 +209,7 @@ pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &FoldMeta, record: &Pub
     let tries = catalog.tries(table).await?;
     let Some(index) = tries.files().iter().position(|file| file.object.name == *input) else { return Ok(None) };
     if meta.inherited_cap(tries.capped_at()[index]).is_none()
-        && !(meta.fork_edge().is_some() && tries.admitted()[index] == Pos(0))
+        && !(meta.fork_edge().is_some() && tries.admitted()[index] == Version(0))
     {
         return Ok(None)
     }
@@ -233,7 +233,7 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
     let meta = catalog.fold_meta::<FoldMeta>()?;
-    let (revoked, revocations): (BTreeSet<[u8; 16]>, BTreeSet<Pos>) =
+    let (revoked, revocations): (BTreeSet<[u8; 16]>, BTreeSet<Version>) =
         meta.as_ref().map(|meta| meta.revoked_custody_positions().unzip()).unwrap_or_default();
     let mut jobs = Vec::new();
     let mut indexed = BTreeSet::new();
@@ -255,7 +255,7 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
 
 pub async fn inherited_files_remain(catalog: &BoundedCatalog) -> Result<bool> {
     for table in catalog.tables() {
-        if catalog.tries(table).await?.admitted().contains(&Pos(0)) {
+        if catalog.tries(table).await?.admitted().contains(&Version(0)) {
             return Ok(true);
         }
     }
@@ -285,7 +285,7 @@ pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bo
 /// no other job takes is rewritten alone the same way, at most [`FORK_CAP_REWRITES_PER_PLAN`] of them, so that the
 /// fork's capped image materializes.
 fn table_jobs(
-    tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, mask: Option<&EraseMask>, horizon: Option<Timestamp>,
+    tries: &TableTries, base: Version, revoked: &BTreeSet<[u8; 16]>, mask: Option<&EraseMask>, horizon: Option<Timestamp>,
     fold: Option<&FoldMeta>,
 ) -> Result<Vec<CompactionJob>> {
     let mut jobs = masked_jobs(tries, base, revoked, mask, fold)?;
@@ -297,7 +297,7 @@ fn table_jobs(
 }
 
 fn masked_jobs(
-    tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, mask: Option<&EraseMask>, fold: Option<&FoldMeta>,
+    tries: &TableTries, base: Version, revoked: &BTreeSet<[u8; 16]>, mask: Option<&EraseMask>, fold: Option<&FoldMeta>,
 ) -> Result<Vec<CompactionJob>> {
     let tainted: BTreeSet<ObjectName> = tries.files().iter().zip(tries.tainted())
         .filter(|(_, tainted)| *tainted).map(|(meta, _)| meta.object.name).collect();
@@ -333,7 +333,7 @@ pub const FORK_CAP_REWRITES_PER_PLAN: usize = 16;
 /// partition under the next epoch of its trie key. A tainted file waits for the erasure rewrite, which applies the cap
 /// too.
 fn cap_rewrites(
-    tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, jobs: &[CompactionJob], tainted: &BTreeSet<ObjectName>,
+    tries: &TableTries, base: Version, revoked: &BTreeSet<[u8; 16]>, jobs: &[CompactionJob], tainted: &BTreeSet<ObjectName>,
     fold: Option<&FoldMeta>,
 ) -> Result<Vec<CompactionJob>> {
     let Some(fold) = fold.filter(|fold| fold.fork_edge().is_some() || !fold.fork_caps().is_empty()) else { return Ok(Vec::new()) };
@@ -341,7 +341,7 @@ fn cap_rewrites(
     tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at()))
         .filter(|((meta, _), (admitted, capped_at))| {
             let must_rewrite = fold.inherited_cap(**capped_at).is_some()
-                || fold.fork_edge().is_some() && **admitted == Pos(0);
+                || fold.fork_edge().is_some() && **admitted == Version(0);
             meta.level >= 1 && !taken.contains(&meta.object.name) && must_rewrite
                 && !tainted.contains(&meta.object.name)
         })
@@ -362,7 +362,7 @@ fn cap_rewrites(
 /// deletes; at most [`ERASURE_REWRITES_PER_PLAN`] of them. A file an erase taints waits for the erasure rewrite, which
 /// masks the revoked groups too.
 fn revocation_rewrites(
-    tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, jobs: &[CompactionJob], tainted: &BTreeSet<ObjectName>,
+    tries: &TableTries, base: Version, revoked: &BTreeSet<[u8; 16]>, jobs: &[CompactionJob], tainted: &BTreeSet<ObjectName>,
     fold: Option<&FoldMeta>,
 ) -> Result<Vec<CompactionJob>> {
     let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
@@ -382,11 +382,11 @@ fn revocation_rewrites(
         .collect()
 }
 
-fn oldest_tainted(tries: &TableTries) -> Option<Pos> {
+fn oldest_tainted(tries: &TableTries) -> Option<Version> {
     tries.admitted().iter().zip(tries.tainted()).filter(|(_, tainted)| *tainted).map(|(admitted, _)| *admitted).min()
 }
 
-fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, masked: bool, fold: Option<&FoldMeta>) -> Result<Vec<CompactionJob>> {
+fn merge_jobs(tries: &TableTries, base: Version, revoked: &BTreeSet<[u8; 16]>, masked: bool, fold: Option<&FoldMeta>) -> Result<Vec<CompactionJob>> {
     let table = tries.table();
     let mut files = tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at())).zip(tries.tainted())
         .filter(|(_, tainted)| masked || !*tainted)
@@ -436,8 +436,8 @@ pub(crate) mod tests {
         let metadata = ObjectName { database_id: DatabaseId([2; 32]), seq };
         CompactionInput {
             meta: FileMeta { object: ObjectRef { name, digest: [0; 32] }, level: 1, part: Vec::new(), class },
-            admitted: Pos(1),
-            trie: CatalogTrie::notification(TrieKey::l0(Pos(seq)).unwrap(), 0, None).unwrap(),
+            admitted: Version(1),
+            trie: CatalogTrie::notification(TrieKey::l0(Version(seq)).unwrap(), 0, None).unwrap(),
             edges: [Edge { name: Name::Obj(name), digest: [0; 32] }, Edge { name: Name::Obj(metadata), digest: [0; 32] }],
             cap,
             data_digest: [0; 32],
@@ -448,7 +448,7 @@ pub(crate) mod tests {
     fn job(table: &str, inputs: Vec<CompactionInput>, erasure: Option<EraseMask>, horizon: Option<Timestamp>) -> CompactionJob {
         let table = TableRef::new("public", table);
         CompactionJob {
-            output: TrieKey::l0(Pos(99)).unwrap(), table, base: Pos(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
+            output: TrieKey::l0(Version(99)).unwrap(), table, base: Version(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
             revoked_custody: BTreeSet::new(), filtered_custody: BTreeSet::new(), erasure, horizon, scoped_erases: Vec::new(),
         }
     }
@@ -486,7 +486,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_indexed_tables_cap_rewrites_are_planned_after_erasures_and_before_compaction_and_an_unindexed_tables_last() {
-        let mask = EraseMask::new(Pos(1), TableRef::new("public", "plain"), Vec::new(), Arc::new(NoErasures));
+        let mask = EraseMask::new(Version(1), TableRef::new("public", "plain"), Vec::new(), Arc::new(NoErasures));
         let capped = Some(Timestamp(5));
         let mut jobs = vec![
             job("plain", vec![input(1, FileClass::Current, capped)], None, None),

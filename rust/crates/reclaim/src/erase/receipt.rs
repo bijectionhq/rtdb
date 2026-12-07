@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use {rtdb_budget::kernel::{ErasureProfile, Op, Receipt}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{ErasureProfile, Op, Receipt}, rtdb_value::coord::Version};
 use super::receipt_is_after_rotation;
 use super::state::{ErasureState, key_name};
 use super::arm::CommittedErase;
@@ -34,7 +34,7 @@ impl ErasureReceipt {
 
     pub fn erasure_op<V>(&self, digest: impl FnOnce(&[u8]) -> rtdb_budget::kernel::Digest) -> Op<V> {
         Op::Receipt(Receipt::Erasure {
-            erase_at: Pos(self.erase.position),
+            erase_at: Version(self.erase.position),
             evidence: digest(&self.canonical_bytes()),
         })
     }

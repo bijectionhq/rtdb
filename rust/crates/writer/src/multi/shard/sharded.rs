@@ -32,7 +32,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::log_record::{PersistedCensus, Record, shard::{PlaceRange, ShardId}};
 use rtdb_tx::{replay::{Committed, ReplayError}, transact::{Receipt, Transact, TransactState}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{Lsn, Version}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::{Lsn, Version}};
 
 use super::super::{MultiDatabase, Parked, flush::Publications};
 use super::lane::{Job, Lane, Queue, Reply, Routes};

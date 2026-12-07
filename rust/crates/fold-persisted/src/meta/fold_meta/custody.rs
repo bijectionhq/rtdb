@@ -259,8 +259,8 @@ impl Custody {
 
     /// Each revoked custody group, whoever created it, with the revocation's position: the groups whose protected
     /// versions every read hides and every rewrite drops.
-    pub fn revoked_positions(&self) -> impl Iterator<Item = (CustodyGroupId, rtdb_value::position::Pos)> + '_ {
-        self.groups.iter().filter_map(|(id, group)| Some((*id, rtdb_value::position::Pos(group.revoked?.position()))))
+    pub fn revoked_positions(&self) -> impl Iterator<Item = (CustodyGroupId, rtdb_value::coord::Version)> + '_ {
+        self.groups.iter().filter_map(|(id, group)| Some((*id, rtdb_value::coord::Version(group.revoked?.position()))))
     }
 
     pub fn revocation(&self, group: CustodyGroupId) -> Option<Basis> {

@@ -1366,7 +1366,7 @@ mod accelerator_tests {
     use rtdb_columnar::object_keys::TrieKey;
     use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog};
     use rtdb_fold_persisted::PartitionState;
-    use rtdb_value::position::Pos;
+    use rtdb_value::coord::Version;
 
     use super::*;
 
@@ -1382,7 +1382,7 @@ mod accelerator_tests {
 
     fn view(capped: &[bool]) -> Arc<TrieCatalog> {
         let tries = capped.iter().zip(1..).map(|(capped, through)| {
-            CatalogTrie::notification(TrieKey::l0(Pos(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(Timestamp(5)))
+            CatalogTrie::notification(TrieKey::l0(Version(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(Timestamp(5)))
         });
         Arc::new(TrieCatalog::default().with_live_tries(docs(), tries, Timestamp(10)).unwrap())
     }

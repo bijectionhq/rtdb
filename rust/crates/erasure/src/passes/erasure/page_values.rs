@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn a_governed_slot_keeps_no_entity_key() {
         let governed = |entity: &'static [u8], iid: Iid, at: i64, name: &str| StoredEvent {
-            entity_key: Some(Arc::from(entity)), origin: Some(rtdb_value::time::EventOrigin::at([2; 16], 1, rtdb_value::position::Pos(u64::try_from(at).unwrap()))),
+            entity_key: Some(Arc::from(entity)), origin: Some(rtdb_value::time::EventOrigin::at([2; 16], 1, rtdb_value::coord::Version(u64::try_from(at).unwrap()))),
             ..put(iid, at, name)
         };
         let batch = build_event_batch(&[governed(b"kept", Iid([1; 16]), 10, "alpha"), governed(b"erased identity", ERASED, 20, "secret")],

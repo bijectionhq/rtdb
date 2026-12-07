@@ -93,7 +93,7 @@ impl Forks<'_> {
     pub async fn filtered_birth(&mut self, child: Uuid, origin: &ForkOrigin, window: Duration, filter: &ForkFilter, cut: Cut) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
         use rtdb_fold_persisted::pages::CatalogEvent;
-        use rtdb_value::position::Pos;
+        use rtdb_value::coord::Version;
 
         filter.check()?;
         let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
@@ -107,7 +107,7 @@ impl Forks<'_> {
         let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of(), exact: origin.exact };
         let head = open_fork(child, fork.parent, pin, fork.birth_time, &self.database.catalogs).await?;
         let head = self.database.erasure().masked(&head);
-        let through = Pos(fork.at);
+        let through = Version(fork.at);
         let empty = head.catalog.empty_fork_image();
         let mut catalog = empty.with_fold(head.catalog.fold().clone()).step(through, &CatalogEvent::Advance)
             .map_err(|error| Anomaly::fault("rtdb/fork-catalog", format!("The fork catalog could not start at its cut: {error:?}")))?;
@@ -134,7 +134,7 @@ impl Forks<'_> {
         let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
         let catalog = catalog.with_fold_meta(&meta)?;
         let (keys, output) = self.database.options.units.publication(tag);
-        let (root, _) = write_root(&catalog, &empty, rtdb_value::position::Lsn(fork.at), &output).await?;
+        let (root, _) = write_root(&catalog, &empty, rtdb_value::coord::Lsn(fork.at), &output).await?;
         keys.publish().await?;
         let at = rtdb_log::segment_log::next(Lsn(fork.at))?;
         let (filter_digest, sealed_filter) = self.database.options.domain_storage
@@ -175,7 +175,7 @@ impl Forks<'_> {
         let head = head.with_census(census);
         let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), child, Some(0));
         let (keys, output) = self.database.options.units.publication(tag);
-        let (root, _) = write_root(&head.image()?, &head.catalog, rtdb_value::position::Lsn(fork.at), &output).await?;
+        let (root, _) = write_root(&head.image()?, &head.catalog, rtdb_value::coord::Lsn(fork.at), &output).await?;
         keys.publish().await?;
         fork.shared = Some(CappedFork { owner: child, digest: root.digest, time });
         ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
@@ -239,7 +239,7 @@ impl Forks<'_> {
             {
                 return Ok(true);
             }
-            self.database.writes().append_control(writer_epoch, Record::ForkMaterialized { at: rtdb_value::position::Version(at) }).await?;
+            self.database.writes().append_control(writer_epoch, Record::ForkMaterialized { at: rtdb_value::coord::Version(at) }).await?;
             Ok(false)
         }).await
     }
@@ -261,7 +261,7 @@ impl Forks<'_> {
             };
             let pin = PinnedRoot { at: through, root };
             self.database.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0.into_bytes(), pin })?;
-            self.database.writes().append_control(writer_epoch, Record::Fork { child: child.0, at: rtdb_value::position::Lsn(through), root }).await?;
+            self.database.writes().append_control(writer_epoch, Record::Fork { child: child.0, at: rtdb_value::coord::Lsn(through), root }).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             Ok((through, root))
         }).await

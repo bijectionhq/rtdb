@@ -7,7 +7,7 @@ use logkeeper_contract::Lsn;
 use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
 use rtdb_format::log_record::Record;
 use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, next, segment_log_error}};
-use rtdb_value::{error::{Anomaly, Result}, position::Version};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure};
 

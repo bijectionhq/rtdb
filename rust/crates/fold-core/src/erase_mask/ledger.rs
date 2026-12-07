@@ -1,4 +1,4 @@
-use rtdb_value::{id::{Iid, TableRef}, error::Result, position::{Pos, Version}};
+use rtdb_value::{id::{Iid, TableRef}, error::Result, coord::Version};
 use serde::{Deserialize, Serialize};
 
 /// One erase of a table: where it committed, and how many pages of the subjects it removed its source holds.
@@ -14,11 +14,11 @@ pub struct Erased {
 pub trait ErasedSource: Send + Sync {
     /// The erases of `table` in `(since, through]` in strictly increasing position order.
     /// Returns `None` if an erase becomes unreadable, so the table's tainted files wait.
-    async fn erases(&self, table: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<Erased>>>;
+    async fn erases(&self, table: &TableRef, since: Version, through: Version) -> Result<Option<Vec<Erased>>>;
 
     /// Page `page` of the subjects the erase at `at` removed from `table`, ascending, every IID of it above every IID
     /// of the page before.
-    async fn subjects(&self, table: &TableRef, at: Pos, page: u32) -> Result<Vec<Iid>>;
+    async fn subjects(&self, table: &TableRef, at: Version, page: u32) -> Result<Vec<Iid>>;
 }
 
 /// A source with no erases to offer: tainted files are left to a planner that has one.
@@ -26,8 +26,8 @@ pub struct NoErasures;
 
 #[async_trait::async_trait]
 impl ErasedSource for NoErasures {
-    async fn erases(&self, _: &TableRef, _: Pos, _: Pos) -> Result<Option<Vec<Erased>>> { Ok(None) }
-    async fn subjects(&self, _: &TableRef, _: Pos, _: u32) -> Result<Vec<Iid>> { Ok(Vec::new()) }
+    async fn erases(&self, _: &TableRef, _: Version, _: Version) -> Result<Option<Vec<Erased>>> { Ok(None) }
+    async fn subjects(&self, _: &TableRef, _: Version, _: u32) -> Result<Vec<Iid>> { Ok(Vec::new()) }
 }
 
 /// The newest entry of each erase ledger of a lineage chain, by issuer, ascending; `None` for a ledger with no entry.
