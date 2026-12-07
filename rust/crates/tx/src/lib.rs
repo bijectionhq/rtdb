@@ -29,6 +29,7 @@ pub mod resolved_tx;
 pub mod writer;
 pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, tx_id};
 pub mod system_time;
+pub mod time;
 #[cfg(test)]
 mod inspection;
 

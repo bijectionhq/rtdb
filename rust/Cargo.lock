@@ -5828,6 +5828,7 @@ dependencies = [
  "logkeeper-proto",
  "logkeeper-testkit",
  "ring",
+ "rtdb-effects",
  "rtdb-value",
  "serde",
  "serde_json",

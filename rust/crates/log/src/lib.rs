@@ -16,6 +16,7 @@ pub mod seat_writer;
 pub mod segment_continuity;
 pub mod signed_time;
 pub mod terminal;
+pub mod time;
 
 pub use database_scope::{DatabaseLog, PoolLog, fenced_end, fork_child};
 pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, Epoch, QuorumHead, SEGMENT_EXPIRED, WRITER_EQUIVOCATED};
@@ -24,6 +25,7 @@ pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 pub use refusal::{checked_head, log_anomaly, no_writer, write_anomaly, FENCE_CERTIFICATE, LOG_UNKNOWN, ROOT_UNSETTLED, fence_refused, log_error, write_error};
 pub use seat_writer::{SeatWriter, Stand};
 pub use signed_time::{BoundedTime, FoldedWitness, KeeperWitness, SignedTime, WitnessSource, WitnessedTime};
+pub use time::{Due, KeeperTime, Verdict, Witnessed, WitnessedDeadline};
 
 #[cfg(test)]
 fn test_runtime_now() -> std::time::Instant { tokio::time::Instant::now().into_std() }
