@@ -31,11 +31,41 @@ structure Opening where
   digest : Bytes
   leaf : Bytes
 
+/-- The sub-salt domains of `restore_open_salt` (`rtdb/restore-open-salt/v1\0`) and `fork_filter_salt`
+(`rtdb/fork-filter-salt/v1\0`). -/
+inductive SaltDomain where
+  | restoreOpenSalt
+  | forkFilterSalt
+  deriving DecidableEq
+
+/-- The keyless opening digest domains: `restore_digest` (`rtdb/restore-open/v1\0`), the refused
+`rtdb/fork-filter/v1\0`, and `fork_filter_digest` (`rtdb/fork-filter/v2\0`). -/
+inductive OpeningDomain where
+  | restoreOpen
+  | forkFilterV1
+  | forkFilterV2
+  deriving DecidableEq
+
 structure Hashes where
   hidingDigest : Bytes32 → Bytes → Bytes
   recordLeaf : Bytes32 → Bytes → Bytes
   commitment : Opening → Bytes
-  forkFilterDigest : Bytes32 → Bytes → Bytes32
+  /-- `H(tag || record_salt)`. -/
+  subSalt : SaltDomain → Bytes32 → Bytes32
+  /-- `H(tag || sub_salt || body)`. -/
+  domainDigest : OpeningDomain → Bytes32 → Bytes → Bytes32
+
+def Hashes.restoreOpenSalt (hashes : Hashes) (recordSalt : Bytes32) : Bytes32 :=
+  hashes.subSalt .restoreOpenSalt recordSalt
+
+def Hashes.forkFilterSalt (hashes : Hashes) (recordSalt : Bytes32) : Bytes32 :=
+  hashes.subSalt .forkFilterSalt recordSalt
+
+def Hashes.restoreDigest (hashes : Hashes) (saltR : Bytes32) (canonical : Bytes) : Bytes32 :=
+  hashes.domainDigest .restoreOpen saltR canonical
+
+def Hashes.forkFilterDigest (hashes : Hashes) (saltF : Bytes32) (filter : Bytes) : Bytes32 :=
+  hashes.domainDigest .forkFilterV2 saltF filter
 
 def openFields (hashes : Hashes) (meta : Metadata) (payload : Payload) : Opening :=
   ⟨meta, hashes.hidingDigest payload.salt payload.plaintext, hashes.recordLeaf payload.salt payload.plaintext⟩
@@ -142,13 +172,13 @@ structure FilterOpening where
   canonicalFilter : Bytes
 
 def birthWithFilter (hashes : Hashes) (cut : BirthCut) (payload : Payload) (filter : Option Bytes) : ForkBirth :=
-  ⟨cut, filter.map (hashes.forkFilterDigest payload.salt)⟩
+  ⟨cut, filter.map (hashes.forkFilterDigest (hashes.forkFilterSalt payload.salt))⟩
 
-theorem the_public_birth_digest_and_record_leaf_use_the_payload_salt
+theorem the_public_birth_digest_uses_the_filter_sub_salt_and_the_leaf_the_record_salt
     (hashes : Hashes) (cut : BirthCut) (payload : Payload) (filter : Bytes) (time : Int) (kind : Nat) :
     let birth := birthWithFilter hashes cut payload (some filter)
     let opening := openFields hashes ⟨time, kind, some birth⟩ payload
-    birth.filterDigest = some (hashes.forkFilterDigest payload.salt filter) ∧
+    birth.filterDigest = some (hashes.forkFilterDigest (hashes.forkFilterSalt payload.salt) filter) ∧
       opening.leaf = hashes.recordLeaf payload.salt payload.plaintext := ⟨rfl, rfl⟩
 
 def verifyFilterOpening (hashes : Hashes) (signedBirth : Bool) (birth : ForkBirth)
@@ -213,16 +243,23 @@ theorem the_disclosed_filter_is_from_the_checked_birth_payload
       exact ⟨first, last, pool, rfl, valid.1, valid.2⟩
     · simp [Option.filter, verifyFilterOpening, valid] at checked
 
+/-- A staged fork filter as `open_staged_raw` reads it: the staged payload's own record salt and its filter. -/
 structure StagedFilter where
   leaf : Nat
-  opening : FilterOpening
+  salt : Bytes32
+  filter : Bytes
+
+/-- `open_staged`: the keyless opening of a staged filter carries `fork_filter_salt` of its record salt. -/
+def StagedFilter.opening (hashes : Hashes) (staged : StagedFilter) : FilterOpening :=
+  ⟨hashes.forkFilterSalt staged.salt, staged.filter⟩
 
 structure CommittedBirth where
   leaf : Nat
   payload : Payload
 
+/-- `seal_fork_birth`: the birth record reuses the staged payload's record salt, so both share one leaf. -/
 def commitBirth (staged : StagedFilter) (plain : Bytes) : CommittedBirth :=
-  ⟨staged.leaf, ⟨staged.opening.salt, plain⟩⟩
+  ⟨staged.leaf, ⟨staged.salt, plain⟩⟩
 
 def openLeaf (revoked leaf : Nat) (readable : Option Value) : Option Value :=
   if leaf = revoked then none else readable
@@ -230,10 +267,10 @@ def openLeaf (revoked leaf : Nat) (readable : Option Value) : Option Value :=
 theorem puncturing_the_birth_leaf_closes_both_ciphertexts (staged : StagedFilter) (plain : Bytes)
     (hashes : Hashes) (signedBirth : Bool) (birth : ForkBirth) (before delivery : FilterGrant) (samePool : Bool) :
     let born := commitBirth staged plain
-    openLeaf born.leaf staged.leaf (some staged.opening) = none ∧
+    openLeaf born.leaf staged.leaf (some (staged.opening hashes)) = none ∧
       openLeaf born.leaf born.leaf (some born.payload) = none ∧
       discloseCheckedFilter hashes signedBirth birth before delivery samePool
-        (openLeaf born.leaf born.leaf (some staged.opening)) = none := by
+        (openLeaf born.leaf born.leaf (some (staged.opening hashes))) = none := by
   simp [commitBirth, openLeaf, discloseCheckedFilter, discloseFilter, Option.filter]
 
 def redactMaterializedPage (hides : Key → RTDB.Core.Coord → Bool)
@@ -272,5 +309,135 @@ theorem keeper_trim_preserves_each_original_commitment (kept : KeeperCommits) (c
   simp [plainCommit, KeeperCommits.trim, List.append_assoc, List.take_append_drop]
 
 theorem a_dropped_slot_has_no_frame_commitment (offset : Nat) : plainCommit none offset = none := rfl
+
+/-! SUBSALT-HIDING: every keyless opening carries a domain-separated sub-salt derived from the record salt, never
+the record salt itself (`frame_header.rs` `restore_open_salt`, `restore_digest`; `lineage.rs` `fork_filter_salt`,
+`fork_filter_digest`; `record_payload.rs` `RecordPayload::{restored_opening, fork_filter_opening}`,
+`RecordKeys::open_staged`). -/
+
+/-- The SHA-256 assumptions the hiding argument rests on, as premises: the tagged sub-salt and opening hashes are
+collision-free across their domains and inputs, and no sub-salt equals the record salt it is derived from. -/
+structure Separated (hashes : Hashes) : Prop where
+  subSalt_injective : ∀ (domain other : SaltDomain) (salt salt' : Bytes32),
+    hashes.subSalt domain salt = hashes.subSalt other salt' → domain = other ∧ salt = salt'
+  domainDigest_injective : ∀ (domain other : OpeningDomain) (salt salt' : Bytes32) (body body' : Bytes),
+    hashes.domainDigest domain salt body = hashes.domainDigest other salt' body' →
+      domain = other ∧ salt = salt' ∧ body = body'
+  subSalt_moves : ∀ (domain : SaltDomain) (salt : Bytes32), hashes.subSalt domain salt ≠ salt
+
+/-- A keyless restore opening: the sub-salt and the canonical control fields. -/
+structure RestoredOpening where
+  salt : Bytes32
+  canonical : Bytes
+
+/-- `RecordPayload::restored_opening`. -/
+def restoredOpening (hashes : Hashes) (payload : Payload) (canonical : Bytes) : RestoredOpening :=
+  ⟨hashes.restoreOpenSalt payload.salt, canonical⟩
+
+/-- `RecordPayload::fork_filter_opening`. -/
+def forkFilterOpening (hashes : Hashes) (payload : Payload) (filter : Bytes) : FilterOpening :=
+  ⟨hashes.forkFilterSalt payload.salt, filter⟩
+
+theorem every_keyless_opening_carries_its_domain_sub_salt
+    (hashes : Hashes) (payload : Payload) (canonical filter : Bytes) (staged : StagedFilter) :
+    (restoredOpening hashes payload canonical).salt = hashes.subSalt .restoreOpenSalt payload.salt ∧
+      (forkFilterOpening hashes payload filter).salt = hashes.subSalt .forkFilterSalt payload.salt ∧
+      (staged.opening hashes).salt = hashes.subSalt .forkFilterSalt staged.salt := ⟨rfl, rfl, rfl⟩
+
+theorem the_staged_opening_is_the_committed_birth_payload_opening
+    (hashes : Hashes) (staged : StagedFilter) (plain : Bytes) :
+    staged.opening hashes = forkFilterOpening hashes (commitBirth staged plain).payload staged.filter := rfl
+
+theorem the_birth_digest_verifies_the_opening_of_its_payload
+    (hashes : Hashes) (cut : BirthCut) (payload : Payload) (filter : Bytes) :
+    verifyFilterOpening hashes true (birthWithFilter hashes cut payload (some filter))
+      (forkFilterOpening hashes payload filter) = some filter := by
+  unfold verifyFilterOpening
+  exact if_pos ⟨rfl, rfl⟩
+
+theorem no_keyless_opening_carries_the_record_salt
+    {hashes : Hashes} (separated : Separated hashes) (payload : Payload) (canonical filter : Bytes)
+    (staged : StagedFilter) (plain : Bytes) :
+    (restoredOpening hashes payload canonical).salt ≠ payload.salt ∧
+      (forkFilterOpening hashes payload filter).salt ≠ payload.salt ∧
+      (staged.opening hashes).salt ≠ (commitBirth staged plain).payload.salt :=
+  ⟨separated.subSalt_moves .restoreOpenSalt payload.salt,
+    separated.subSalt_moves .forkFilterSalt payload.salt,
+    separated.subSalt_moves .forkFilterSalt staged.salt⟩
+
+theorem restore_and_fork_filter_sub_salts_are_separated
+    {hashes : Hashes} (separated : Separated hashes) (salt salt' : Bytes32) :
+    hashes.restoreOpenSalt salt ≠ hashes.forkFilterSalt salt' := by
+  intro same
+  have domains := (separated.subSalt_injective .restoreOpenSalt .forkFilterSalt salt salt' same).1
+  cases domains
+
+theorem restore_and_fork_filter_digests_are_separated
+    {hashes : Hashes} (separated : Separated hashes) (saltR saltF : Bytes32) (canonical filter : Bytes) :
+    hashes.restoreDigest saltR canonical ≠ hashes.forkFilterDigest saltF filter := by
+  intro same
+  have domains :=
+    (separated.domainDigest_injective .restoreOpen .forkFilterV2 saltR saltF canonical filter same).1
+  cases domains
+
+/-- A birth whose digest is a `rtdb/fork-filter/v1\0` digest verifies no opening. -/
+theorem a_v1_filter_digest_verifies_no_opening
+    {hashes : Hashes} (separated : Separated hashes) (signedBirth : Bool) (birth : ForkBirth)
+    (opening : FilterOpening) (salt : Bytes32) (filter : Bytes)
+    (v1 : birth.filterDigest = some (hashes.domainDigest .forkFilterV1 salt filter)) :
+    verifyFilterOpening hashes signedBirth birth opening = none := by
+  by_cases bound : signedBirth = true ∧
+      birth.filterDigest = some (hashes.forkFilterDigest opening.salt opening.canonicalFilter)
+  · exfalso
+    have digests := bound.2
+    rw [v1] at digests
+    have same := Option.some.inj digests
+    have domains := (separated.domainDigest_injective .forkFilterV1 .forkFilterV2 salt opening.salt filter
+      opening.canonicalFilter same).1
+    cases domains
+  · unfold verifyFilterOpening
+    exact if_neg bound
+
+/-- An opening built from the record salt itself verifies no birth digest made from its payload. -/
+theorem an_opening_with_the_record_salt_does_not_verify
+    {hashes : Hashes} (separated : Separated hashes) (cut : BirthCut) (payload : Payload) (filter : Bytes) :
+    verifyFilterOpening hashes true (birthWithFilter hashes cut payload (some filter))
+      ⟨payload.salt, filter⟩ = none := by
+  by_cases bound : true = true ∧ (birthWithFilter hashes cut payload (some filter)).filterDigest =
+      some (hashes.forkFilterDigest payload.salt filter)
+  · exfalso
+    have digests : some (hashes.forkFilterDigest (hashes.forkFilterSalt payload.salt) filter) =
+        some (hashes.forkFilterDigest payload.salt filter) := bound.2
+    have same := Option.some.inj digests
+    have salts := (separated.domainDigest_injective .forkFilterV2 .forkFilterV2
+      (hashes.forkFilterSalt payload.salt) payload.salt filter filter same).2.1
+    exact separated.subSalt_moves .forkFilterSalt payload.salt salts
+  · unfold verifyFilterOpening
+    exact if_neg bound
+
+/-- Hiding by reduction: whatever recovers the record salt from an opening's public fields (its sub-salt and body)
+inverts the sub-salt hash, so the opening yields the record salt only through a SHA-256 preimage. -/
+theorem recovering_the_record_salt_from_an_opening_inverts_its_sub_salt
+    (hashes : Hashes) (domain : SaltDomain) (body : Bytes) (recover : Bytes32 → Bytes → Bytes32)
+    (recovers : ∀ salt, recover (hashes.subSalt domain salt) body = salt) :
+    ∃ invert : Bytes32 → Bytes32, ∀ salt, invert (hashes.subSalt domain salt) = salt :=
+  ⟨fun derived => recover derived body, recovers⟩
+
+/-! Mutation controls: an opening built from the record salt, or swapped salt domains, breaks a law above. -/
+
+def forkFilterOpeningFromRecordSalt (payload : Payload) (filter : Bytes) : FilterOpening :=
+  ⟨payload.salt, filter⟩
+
+theorem an_opening_from_the_record_salt_reveals_it (payload : Payload) (filter : Bytes) :
+    (forkFilterOpeningFromRecordSalt payload filter).salt = payload.salt := rfl
+
+def restoredOpeningUnderTheFilterDomain (hashes : Hashes) (payload : Payload) (canonical : Bytes) :
+    RestoredOpening :=
+  ⟨hashes.subSalt .forkFilterSalt payload.salt, canonical⟩
+
+theorem swapped_domains_make_the_restore_and_filter_sub_salts_coincide
+    (hashes : Hashes) (payload : Payload) (canonical filter : Bytes) :
+    (restoredOpeningUnderTheFilterDomain hashes payload canonical).salt =
+      (forkFilterOpening hashes payload filter).salt := rfl
 
 end RTDB.Log.FrameCommitment

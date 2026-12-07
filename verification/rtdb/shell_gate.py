@@ -1404,6 +1404,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("fork-filter-opening", law, original, (replacement,))
 
+    def test_keyless_openings_carry_domain_separated_sub_salts(self):
+        restore = "restore openings hash a domain-separated sub-salt, never the record salt"
+        payload = "keyless payload openings carry the derived sub-salt, never the record salt"
+        staged = "a staged fork filter opens under its derived sub-salt"
+        filter_domain = "the filter commitment uses the record salt and canonical filter bytes"
+        for law, original, replacement in (
+            (payload, "restore_open_salt(self.salt())\n", "*self.salt()\n"),
+            (payload, "let salt = self.restore_open_salt();", "let salt = *self.salt();"),
+            (payload, "let salt = fork_filter_salt(self.salt());", "let salt = *self.salt();"),
+            (staged, "salt: fork_filter_salt(&staged.salt)", "salt: staged.salt"),
+            (restore, 'hash(b"rtdb/restore-open-salt/v1\\0", &[record_salt])',
+             'hash(b"rtdb/fork-filter-salt/v1\\0", &[record_salt])'),
+            (restore, 'Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_r,', 'Ok(hash(b"rtdb/fork-filter/v2\\0", &[salt_r,'),
+            (filter_domain, 'hash(b"rtdb/fork-filter-salt/v1\\0", &[record_salt])',
+             'hash(b"rtdb/restore-open-salt/v1\\0", &[record_salt])'),
+            (filter_domain, 'Ok(hash(b"rtdb/fork-filter/v2\\0", &[salt_f,', 'Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_f,'),
+            (filter_domain, 'Ok(hash(b"rtdb/fork-filter/v2\\0", &[salt_f,', 'Ok(hash(b"rtdb/fork-filter/v1\\0", &[salt_f,'),
+        ):
+            self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
+
     def test_logkeeper_keeps_commits_at_their_positions_across_trim(self):
         if self.logkeeper_root is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
