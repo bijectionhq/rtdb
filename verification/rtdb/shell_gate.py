@@ -600,8 +600,8 @@ class ShellTests(unittest.TestCase):
                  "            return Err(StandingRefusal::Ended(decision.clone()));\n        };")
         erase_cas = "\n                    if expected_head.position != cut.head_position || expected_head.version != cut.head_version {"
         moved = "cut: SuspensionCut { head_version: next_head_version, ..*cut },\n                            verified_through"
-        release = ("        let tenancy = self.residency.tenancy(db);\n        tenancy.swap_state(TenancyState::Released);\n"
-                   "        self.residency.prune_if_released(db);\n\n        match outcome")
+        release = ("        if releases_tenancy {\n            tenancy.swap_state(TenancyState::Released);\n"
+                   "            self.residency.prune_if_released(db);\n        }")
         for law, original, replacement in (
             ("an ended standing refuses every event with its decision before any event is read", ended,
              "let (service, quarantine) = match self {\n            Self::Live { service, quarantine } => (service, quarantine),\n"
@@ -624,7 +624,13 @@ class ShellTests(unittest.TestCase):
             ("only a suspended service holds no idle seat",
              "matches!(self, Self::Suspended { .. })", "false"),
             ("a suspension steps through Suspending to Suspended, parks under that standing and releases the tenancy",
-             release, release.replace("        tenancy.swap_state(TenancyState::Released);\n", "")),
+             release, release.replace("            tenancy.swap_state(TenancyState::Released);\n", "")),
+            ("a suspension steps through Suspending to Suspended, parks under that standing and releases the tenancy",
+             "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::End { .. });",
+             "let releases_tenancy = matches!(plan.seal, SealOp::End { .. });"),
+            ("a suspension steps through Suspending to Suspended, parks under that standing and releases the tenancy",
+             f"{release}\n\n        // 3. Create-only post-seal record writes.",
+             "// 3. Create-only post-seal record writes."),
             ("a resume steps with the caller's expected head, retires the suspension writer epoch, and seats the successor before completing",
              ".step(StandingEvent::BeginResume { expected_head, retire_through })",
              ".step(StandingEvent::BeginResume { expected_head: ExpectedHead { position: _lsn, version }, retire_through })"),

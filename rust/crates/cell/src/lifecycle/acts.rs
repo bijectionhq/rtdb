@@ -195,6 +195,7 @@ impl LifecycleActs {
     ) -> Result<SealOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
+        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::End { .. });
 
         // 1. Pre-seal cover report (when needed).
         if let Some(cover) = &plan.cover {
@@ -206,6 +207,13 @@ impl LifecycleActs {
         if let SealOutcome::Equivocated(report) = &outcome {
             self.record_equivocation_quarantine(db, &tenancy, report).await?;
             return Ok(outcome);
+        }
+
+        // Once a Park or End seal has landed, tenancy release is obligatory; exact report and
+        // hygiene failures are retried separately without leaving a seat held on Suspended/Ended.
+        if releases_tenancy {
+            tenancy.swap_state(TenancyState::Released);
+            self.residency.prune_if_released(db);
         }
 
         // 3. Create-only post-seal record writes.
@@ -265,10 +273,6 @@ impl LifecycleActs {
             lsn,
         );
         let outcome = self.execute_seal_plan(db, plan, Vec::new()).await?;
-        // Ensure no idle writer/seat remains held while Suspended (Amendment 8).
-        let tenancy = self.residency.tenancy(db);
-        tenancy.swap_state(TenancyState::Released);
-        self.residency.prune_if_released(db);
 
         match outcome {
             SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Suspended { identity, cut }),
@@ -385,6 +389,8 @@ mod tests {
         standing: Mutex<(u64, u64, Standing)>,
         equivocate_next: Mutex<bool>,
         fail_next_seat: Mutex<bool>,
+        fail_next_exact_report: Mutex<bool>,
+        fail_next_hygiene: Mutex<bool>,
     }
 
     impl DueReporter for Trace {
@@ -394,6 +400,11 @@ mod tests {
             position: ReportPosition,
             _set: &'a DueSet,
         ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+            if !position.is_cover() && *self.fail_next_exact_report.lock() {
+                *self.fail_next_exact_report.lock() = false;
+                self.events.lock().push(format!("exact-failed:v{}", position.head_version));
+                return Box::pin(async { Err(Anomaly::unavailable("injected exact report failure")) });
+            }
             let label = if position.is_cover() {
                 format!("cover:v{}", position.head_version)
             } else {
@@ -451,6 +462,11 @@ mod tests {
         }
 
         async fn run_hygiene(&self, _db: Db) -> Result<()> {
+            if *self.fail_next_hygiene.lock() {
+                *self.fail_next_hygiene.lock() = false;
+                self.events.lock().push("hygiene-failed".into());
+                return Err(Anomaly::unavailable("injected hygiene failure"));
+            }
             self.events.lock().push("hygiene".into());
             Ok(())
         }
@@ -463,6 +479,8 @@ mod tests {
             standing: Mutex::new((4, 10, Standing::default())),
             equivocate_next: Mutex::new(false),
             fail_next_seat: Mutex::new(false),
+            fail_next_exact_report: Mutex::new(false),
+            fail_next_hygiene: Mutex::new(false),
         });
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let residency = Arc::new(Residency::new(8, 4));
@@ -530,6 +548,8 @@ mod tests {
             standing: Mutex::new((4, 10, Standing::default())),
             equivocate_next: Mutex::new(false),
             fail_next_seat: Mutex::new(false),
+            fail_next_exact_report: Mutex::new(false),
+            fail_next_hygiene: Mutex::new(false),
         });
         let records = ControlRecords::new(Arc::new(MemoryStore::default()));
         let residency = Arc::new(Residency::new(8, 4));
@@ -593,5 +613,59 @@ mod tests {
         ));
         let ev_key = ControlFamily::QuarantineEvidence.key("c1", &[&db.to_string()]).unwrap();
         assert!(records.quarantine_evidence().read(&ev_key).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn suspend_releases_tenancy_once_park_lands_even_if_exact_report_or_hygiene_fails() {
+        let trace = Arc::new(Trace {
+            events: Mutex::new(Vec::new()),
+            standing: Mutex::new((4, 10, Standing::default())),
+            equivocate_next: Mutex::new(false),
+            fail_next_seat: Mutex::new(false),
+            fail_next_exact_report: Mutex::new(true),
+            fail_next_hygiene: Mutex::new(false),
+        });
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let residency = Arc::new(Residency::new(8, 4));
+        let acts = LifecycleActs::new(
+            Cell::new("c1"),
+            Pool::new("p1"),
+            residency.clone(),
+            records,
+            trace.clone(),
+            trace.clone(),
+        );
+        let db = Db(Uuid::from_u128(3));
+        let tenancy = residency.tenancy(db);
+        tenancy.swap_state(TenancyState::Parking { seat_version: 4 });
+        assert_eq!(residency.held_databases(), vec![db]);
+
+        let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"park-report-fail".to_vec() };
+        let err = acts.suspend(db, id, DueSet::empty()).await.unwrap_err();
+        assert_eq!(err.category, AnomalyCategory::Unavailable);
+        assert!(tenancy.is_released(), "tenancy must be released once park seal lands");
+        assert!(residency.held_databases().is_empty(), "suspended database must not remain held");
+        assert!(residency.get(db).is_none(), "released tenancy must be pruned from Residency");
+        assert!(matches!(
+            trace.standing.lock().2,
+            Standing::Live { service: Service::Suspended { .. }, quarantine: None }
+        ));
+        assert_eq!(*trace.events.lock(), vec!["cover:v5", "seal:v5", "exact-failed:v5"]);
+
+        // Same obligation when exact report succeeds and hygiene fails after park.
+        let db2 = Db(Uuid::from_u128(4));
+        *trace.standing.lock() = (4, 10, Standing::default());
+        *trace.fail_next_hygiene.lock() = true;
+        trace.events.lock().clear();
+        let tenancy2 = residency.tenancy(db2);
+        tenancy2.swap_state(TenancyState::Parking { seat_version: 4 });
+
+        let id2 = SuspensionId { database_id: db2.0, writer_epoch: 4, retry_key: b"park-hygiene-fail".to_vec() };
+        let err2 = acts.suspend(db2, id2, DueSet::empty()).await.unwrap_err();
+        assert_eq!(err2.category, AnomalyCategory::Unavailable);
+        assert!(tenancy2.is_released(), "tenancy must be released even if hygiene fails after park");
+        assert!(residency.held_databases().is_empty());
+        assert!(residency.get(db2).is_none());
+        assert_eq!(*trace.events.lock(), vec!["cover:v5", "seal:v5", "exact:v5", "hygiene-failed"]);
     }
 }
