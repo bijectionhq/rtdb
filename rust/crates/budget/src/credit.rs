@@ -3,9 +3,12 @@ use std::ptr::NonNull;
 use std::sync::{Arc, Mutex};
 
 pub use allocator_api2::alloc::{AllocError, Allocator};
-pub use allocator_api2::boxed::Box as FundedBox;
 pub use allocator_api2::collections::{TryReserveError, TryReserveErrorKind};
-pub use allocator_api2::vec::Vec as FundedVec;
+
+/// A heap allocation backed by [`BudgetAlloc`].
+pub type FundedBox<T> = allocator_api2::boxed::Box<T, BudgetAlloc>;
+/// A growable vector backed by [`BudgetAlloc`].
+pub type FundedVec<T> = allocator_api2::vec::Vec<T, BudgetAlloc>;
 
 use allocator_api2::alloc::Global;
 use rtdb_value::error::{Anomaly, AnomalyKind, Result};
