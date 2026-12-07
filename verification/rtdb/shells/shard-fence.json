@@ -1,0 +1,51 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a batch or grant is current only under the placement map's epoch and home's epoch, home's own under the writer epoch": "fn\\s+current\\(state:\\s*\\&HomeState,\\s*meta:\\s*\\&FoldMeta,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*\\->\\s*bool\\s*\\{\\s*let\\s+home\\s*=\\s*state\\.sequencer\\.home_epoch\\(\\);\\s*home_epoch\\s*==\\s*home\\s*\\&\\&\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*epoch\\s*==\\s*home\\.0\\s*\\}\\s*else\\s*\\{\\s*meta\\.shard_placement\\(\\)\\.epoch\\(shard\\)\\s*==\\s*Some\\(epoch\\)\\s*\\}\\s*\\}",
+        "admit_batch refuses a batch whose epochs are not current, stale": "fn\\s+admit_batch\\(state:\\s*\\&HomeState,\\s*meta:\\s*\\&FoldMeta,\\s*batch:\\s*\\&FrameBatch\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*!Self::current\\(state,\\s*meta,\\s*batch\\.shard,\\s*batch\\.epoch,\\s*batch\\.home_epoch\\)\\s*\\{\\s*return\\s+Err\\(stale\\(",
+        "a refused batch answers its refusal and appends nothing of itself": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*verdict\\s*\\{[\\s\\S]*?drop\\(reply\\.send\\(Err\\(error\\)\\)\\);\\s*continue;\\s*\\}[\\s\\S]*?let\\s+index\\s*=\\s*accepted\\.len\\(\\);\\s*for\\s+frame\\s+in\\s*\\&batch\\.frames\\s*\\{\\s*frames\\.push\\(\\(frame\\.version,\\s*index,\\s*frame\\.record\\.clone\\(\\),\\s*frame\\.sections\\.clone\\(\\)\\)\\);\\s*\\}",
+        "a group checks each batch under the placement map its own accepted Place records leave": "\\.and_then\\(\\|\\(\\)\\|\\s*Self::admit_batch\\(\\&state,\\s*group_meta\\.as_ref\\(\\)\\.unwrap_or\\(\\&state\\.meta\\),\\s*\\&batch\\)\\)[\\s\\S]*?if\\s+let\\s+Record::Shard\\(ShardRecord::Place\\s*\\{\\s*places,\\s*shard,\\s*epoch\\s*\\}\\)\\s*=\\s*\\&frame\\.record\\s*\\{\\s*let\\s+meta\\s*=\\s*group_meta\\.as_ref\\(\\)\\.unwrap_or\\(\\&state\\.meta\\);\\s*if\\s+let\\s+Ok\\(next\\)\\s*=\\s*meta\\.apply\\(place_effect\\(places,\\s*\\*shard,\\s*\\*epoch,\\s*frame\\.version\\.0\\)\\)\\s*\\{\\s*group_meta\\s*=\\s*Some\\(next\\);\\s*\\}",
+        "a grant whose epochs are not current is refused stale": "let\\s+mut\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(\\&state,\\s*\\&state\\.meta,\\s*ask\\.shard,\\s*ask\\.epoch,\\s*ask\\.home_epoch\\)\\s*\\{\\s*return\\s+Err\\(stale\\(\"The\\s+grant's\\s+shard\\s+epoch\\s+or\\s+home\\s+epoch\\s+is\\s+no\\s+longer\\s+current\"\\)\\);\\s*\\}\\s*state\\.globals_applied\\.insert\\(ask\\.shard,\\s*ask\\.globals_through\\);",
+        "a cross-shard grant whose epochs are not current is refused stale": "let\\s*\\(granted,\\s*kick\\)\\s*=\\s*'step:\\s*\\{\\s*let\\s+mut\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(\\&state,\\s*\\&state\\.meta,\\s*ask\\.shard,\\s*ask\\.epoch,\\s*ask\\.home_epoch\\)\\s*\\{\\s*return\\s+Err\\(stale\\(\"The\\s+grant's\\s+shard\\s+epoch\\s+or\\s+home\\s+epoch\\s+is\\s+no\\s+longer\\s+current\"\\)\\);\\s*\\}",
+        "the fence places the shard's ranges under epoch + 1 and drops its outstanding versions at or below the fence": "let\\s+next\\s*=\\s*epoch\\.checked_add\\(1\\)\\.ok_or_else\\([\\s\\S]*?let\\s+fenced\\s*=\\s*self\\.place\\(places,\\s*shard,\\s*next\\)\\.await\\?;[\\s\\S]*?if\\s+let\\s+Some\\(outstanding\\)\\s*=\\s*self\\.lock\\(\\)\\.outstanding\\.get_mut\\(\\&shard\\)\\s*\\{\\s*outstanding\\.retain\\(\\|version\\|\\s*\\*version\\s*>\\s*fenced\\.through\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta/shard_placement.rs"
+      ],
+      "require": {
+        "a Place below the shard's current epoch is refused and any other sets it": "if\\s+shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.epochs\\.get\\(\\&shard\\.0\\)\\.is_some_and\\(\\|current\\|\\s*epoch\\s*<\\s*\\*current\\)\\s*\\{\\s*return\\s+Err\\(invalid\\(\"A\\s+Place\\s+names\\s+an\\s+epoch\\s+below\\s+the\\s+shard's\\s+current\\s+one\"\\)\\);\\s*\\}[\\s\\S]*?if\\s+shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*self\\.epochs\\.insert\\(shard\\.0,\\s*epoch\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "a shard writer is fenced when the map names another epoch for its shard": "pub\\s+fn\\s+fenced\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.epoch\\(self\\.shard\\)\\s*!=\\s*Some\\(self\\.epoch\\)\\s*\\}",
+        "a shard writer re-admits a stale batch only once caught up and not fenced, else fails it for good": "let\\s+retry\\s*=\\s*is_stale\\(\\&error\\)\\s*\\&\\&\\s*readmissions\\s*<\\s*READMISSIONS\\s*\\&\\&\\s*match\\s+self\\.catch_up\\(\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*!self\\.fenced\\(\\),\\s*Err\\(_\\)\\s*=>\\s*false,\\s*\\};\\s*if\\s*!retry\\s*\\{\\s*return\\s+requests\\.iter\\(\\)\\.map\\(\\|_\\|\\s*Err\\(error\\.clone\\(\\)\\)\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/port.rs"
+      ],
+      "require": {
+        "a stale refusal is definite": "pub\\s+fn\\s+is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "at one shard no request passes through the shard runtime": "pub\\(crate\\)\\s*fn\\s+shard_dispatch\\(\\&mut\\s+self,\\s*request:\\s*ShardRequest,\\s*reply:\\s*Reply\\)\\s*\\{\\s*match\\s+self\\.sharded\\.as_deref_mut\\(\\)\\s*\\{\\s*Some\\(sharded\\)\\s*=>\\s*sharded\\.dispatch\\(request,\\s*reply\\),\\s*None\\s*=>\\s*reply\\.send\\(Err\\(Anomaly::unsupported\\(SHARD_UNSUPPORTED,"
+      }
+    }
+  ]
+}

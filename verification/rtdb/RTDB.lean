@@ -38,6 +38,7 @@ import RTDB.Multi.OwnWake
 import RTDB.Multi.LostOwn
 import RTDB.Multi.StreamMerge
 import RTDB.Multi.ShardPlacement
+import RTDB.Multi.ShardFence
 import RTDB.Serve.DropDeadline
 import RTDB.Serve.InheritedRestore
 import RTDB.Serve.ForkBirthRetention

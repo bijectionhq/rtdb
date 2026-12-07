@@ -1392,6 +1392,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_fences_a_shard_epoch_at_its_append(self):
+        shell = "shard-fence"
+        for law, original, replacement in (
+            ("a batch or grant is current only under the placement map's epoch and home's epoch, home's own under the writer epoch",
+             "meta.shard_placement().epoch(shard) == Some(epoch)", "meta.shard_placement().epoch(shard) >= Some(epoch)"),
+            ("admit_batch refuses a batch whose epochs are not current, stale",
+             "if !Self::current(state, meta, batch.shard, batch.epoch, batch.home_epoch) {", "if false {"),
+            ("a refused batch answers its refusal and appends nothing of itself",
+             "                    drop(reply.send(Err(error)));\n                    continue;",
+             "                    drop(reply.send(Err(error)));"),
+            ("a group checks each batch under the placement map its own accepted Place records leave",
+             "Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch)",
+             "Self::admit_batch(&state, &state.meta, &batch)"),
+            ("the fence places the shard's ranges under epoch + 1 and drops its outstanding versions at or below the fence",
+             "outstanding.retain(|version| *version > fenced.through);", "outstanding.retain(|_| true);"),
+            ("a Place below the shard's current epoch is refused and any other sets it",
+             "is_some_and(|current| epoch < *current)", "is_some_and(|_| false)"),
+            ("a shard writer re-admits a stale batch only once caught up and not fenced, else fails it for good",
+             "Ok(()) => !self.fenced(),", "Ok(()) => true,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
         single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"
