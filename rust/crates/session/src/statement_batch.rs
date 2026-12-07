@@ -95,7 +95,7 @@ impl StatementSyntax<'_> {
     pub fn prepare(
         self, read: &StatementRead, options: StatementOptions, plans: Option<&Arc<SharedPlans>>,
     ) -> Result<PreparedSql> {
-        read.prepare_postgres_statement(self.0, options.into_search_path(), plans)
+        read.prepare_statement(self.0, options.into_search_path(), plans)
     }
 }
 

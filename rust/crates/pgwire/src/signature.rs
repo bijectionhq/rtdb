@@ -47,6 +47,25 @@ impl PgSignature {
         }
         Ok(())
     }
+
+    /// Checks that an execution's logical result schema matches the prepared PostgreSQL types.
+    pub fn admits_logical(expected: &[PgType], actual: &rtdb_value::schema::Schema) -> Result<()> {
+        if expected.len() != actual.len() {
+            return Err(Anomaly::from_code(
+                PREPARED_QUERY_OUT_OF_DATE,
+                "Prepared query result types have changed since preparation",
+            ));
+        }
+        for (prepared, field) in expected.iter().zip(actual.fields()) {
+            if !prepared.accepts_result(&field.data_type)? {
+                return Err(Anomaly::from_code(
+                    PREPARED_QUERY_OUT_OF_DATE,
+                    "Prepared query result types have changed since preparation",
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 fn schema_pg_types(schema: &Schema) -> Result<Vec<PgType>> {

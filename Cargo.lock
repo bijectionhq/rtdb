@@ -5867,7 +5867,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-observe",
- "rtdb-pg-codec",
  "rtdb-plan",
  "rtdb-query",
  "rtdb-query-operators",

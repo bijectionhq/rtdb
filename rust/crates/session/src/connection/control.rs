@@ -15,13 +15,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{connection::{NativeSession, NativeSessionBackend, QueryBasis}};
 use crate::{connection::{AccessSettings, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus}};
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ControlFrontend { #[default] Native, PostgreSql, Adbc, FlightSql }
-
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ControlExecutionOptions {
-    pub frontend: ControlFrontend,
     pub implicit_transaction: bool,
+    pub allow_failed_inspection: bool,
 }
 
 /// A budgeted Arrow parameter row ready for SQL transaction and session controls.
@@ -366,10 +363,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 
     async fn control(&mut self, statement: &ControlStatement, arguments: Parameters<'_>, arrow_execute: bool, cancellation: &CancellationToken, options: ControlExecutionOptions) -> Result<ControlResult> {
         self.state.revalidate().await?;
-        if matches!(options.frontend, ControlFrontend::Adbc | ControlFrontend::FlightSql) && matches!(statement, ControlStatement::Begin(_) | ControlStatement::Commit(_) | ControlStatement::Rollback) {
-            return Err(Anomaly::incorrect("xtdb.adbc/tx-control-as-sql", "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics"));
-        }
-        let failed_inspection = matches!(options.frontend, ControlFrontend::Adbc | ControlFrontend::FlightSql)
+        let failed_inspection = options.allow_failed_inspection
             && statement.is_show() && !statement.requires_read_transaction();
         self.check_control_transaction(matches!(statement, ControlStatement::Rollback) || failed_inspection)?;
         if arguments.width() < statement.parameter_count() { return Err(Anomaly::incorrect("xtdb/missing-parameter", "Control statement has fewer parameters than its expressions")); }
@@ -418,7 +412,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
                 let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
                 let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
                 let timezone = control_string(expression, &eval, "TIME ZONE").await?.ok_or_else(|| invalid("TIME ZONE requires a string"))?;
-                self.set_control_timezone(&timezone, options.frontend, "SET TIME ZONE", allocation)
+                self.set_control_timezone(&timezone, "SET TIME ZONE", allocation)
             }
             ControlStatement::SetClockTime(value) => {
                 let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
@@ -440,9 +434,9 @@ impl<B: NativeSessionBackend> NativeSession<B> {
                 let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;
                 let eval = self.control_context(&session_env, arguments, &allocation, entropy.as_deref(), monotonic.as_deref(), catalog);
                 let value = session_parameter_text(value, &eval, &allocation).await?;
-                if name == "timezone" && matches!(options.frontend, ControlFrontend::PostgreSql | ControlFrontend::Native) {
+                if name == "timezone" {
                     let timezone = value.ok_or_else(|| invalid("TIME ZONE requires a string"))?;
-                    return self.set_control_timezone(&timezone, options.frontend, "SET", allocation);
+                    return self.set_control_timezone(&timezone, "SET", allocation);
                 }
                 allocation.reserve(name.len().checked_mul(4).ok_or_else(|| invalid("SET name allocation overflow"))?)?;
                 self.state.set_parameter(name.clone(), value.clone())?;
@@ -509,13 +503,8 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         }
     }
 
-    fn set_control_timezone(&mut self, timezone: &str, frontend: ControlFrontend, tag: &str, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
-        let timezone = rtdb_lang::normalize_timezone(timezone).map_err(|mut error| {
-            if frontend == ControlFrontend::PostgreSql && error.code == "xtdb/invalid-timezone" {
-                error.category = AnomalyCategory::Fault;
-            }
-            error
-        })?;
+    fn set_control_timezone(&mut self, timezone: &str, tag: &str, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
+        let timezone = rtdb_lang::normalize_timezone(timezone)?;
         allocation.reserve(timezone.len())?;
         self.state.set_timezone(timezone.clone())?;
         Ok(ControlResult::Command { tag: tag.into(), transaction: None, parameter_status: Some(("TimeZone".into(), timezone)), allocation })

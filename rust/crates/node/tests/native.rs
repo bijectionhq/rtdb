@@ -12,7 +12,7 @@ use rtdb_session::connection::NativeSessionService;
 use rtdb_session::serving::Attachment;
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::NativeSession;
-use rtdb_session::{PreparedSql, ResultSignaturePolicy};
+use rtdb_session::PreparedSql;
 use rtdb_session::connection::QueryBasis;
 use rtdb_session::connection::{AccessSettings, AutonomousTxOptions, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus};
 use rtdb_auth::{AuthUser, AuthUsers};
@@ -128,7 +128,7 @@ async fn prepared_read_cache_metrics_count_repeat_preparations_and_charge_bytes(
         let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
         let cancellation = session.state().cancellation().child_token();
         let context = session.prepare_context(&cancellation).await.unwrap();
-        PreparedSql::prepare(source, &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        PreparedSql::prepare(source, &context, Default::default()).unwrap();
     }
     let snapshot = provider.metrics().unwrap();
     let counter = |expected| snapshot.rows().iter().find_map(|metric| match metric {
@@ -281,8 +281,6 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
     let ControlResult::Rows(show) = session.execute_control(&parse("SHOW snapshot_token"), &[], &token).await.unwrap() else { panic!() };
     assert_eq!(rows(show).await.len(), 1); assert_eq!(session.state().status(), TransactionStatus::Reading);
     session.execute_control(&parse("ROLLBACK"), &[], &token).await.unwrap();
-    let error = match session.execute_control_with(&parse("BEGIN"), &[], &token, ControlExecutionOptions { frontend: ControlFrontend::Adbc, ..Default::default() }).await { Ok(_) => panic!(), Err(error) => error };
-    assert_eq!(error.code, "xtdb.adbc/tx-control-as-sql");
     token.cancel(); assert!(session.prepare_context(&token).await.is_err());
     assert!(!session.state().cancellation().is_cancelled());
     placed.stop().await;
@@ -294,7 +292,7 @@ async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
     let token = session.state().cancellation().child_token();
-    let options = ControlExecutionOptions { frontend: ControlFrontend::PostgreSql, ..Default::default() };
+    let options = ControlExecutionOptions::default();
     let parse = |sql| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     let initial_zone = session.state().effective_timezone().to_owned();
     session.execute_control_with(&parse("BEGIN"), &[], &token, options).await.unwrap();
@@ -310,7 +308,7 @@ async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
     }
     let invalid = parse("SET TIME ZONE 'Mars/Olympus'");
     let Err(error) = session.execute_control_with(&invalid, &[], &token, options).await else { panic!("unknown zone accepted"); };
-    assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Fault);
+    assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
     assert_eq!(error.code, "xtdb/invalid-timezone");
     assert_eq!(error.message.as_deref(), Some("Unknown time-zone ID: Mars/Olympus"));
     assert_eq!(session.state().effective_timezone(), "America/New_York");
@@ -853,7 +851,7 @@ async fn retained_prepared_statements_charge_only_their_own_bytes_after_their_qu
         let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
         let context = node.query_context("xtdb", &basis, &Authority, &cancellation).await.unwrap();
         assert!(Arc::ptr_eq(&context.memory, &keeper), "a direct query context reserves from the node's query budget");
-        let prepared = PreparedSql::prepare(&format!("SELECT {index} AS n"), &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let prepared = PreparedSql::prepare(&format!("SELECT {index} AS n"), &context, Default::default()).unwrap();
         let cursor = prepared.open_query(context, Vec::new()).await.unwrap();
         assert_eq!(rows(cursor).await.len(), 1);
         retained.push(prepared);
@@ -871,7 +869,7 @@ async fn node_shutdown_cancels_direct_query_contexts_with_independent_caller_tok
     let cancellation = CancellationToken::new();
     let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
     let context = node.query_context("xtdb", &basis, &Authority, &cancellation).await.unwrap();
-    let prepared = PreparedSql::prepare("SELECT 1", &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let prepared = PreparedSql::prepare("SELECT 1", &context, Default::default()).unwrap();
     let mut cursor = prepared.open_query(context, Vec::new()).await.unwrap();
     placed.stop().await;
     assert!(!cancellation.is_cancelled());
@@ -1525,7 +1523,7 @@ async fn arrow_probe_unions_sort_stably_in_memory_and_in_spill_runs() {
             SELECT 0::BIGINT AS probe, key, value, _system_from, idx FROM histories WHERE world = 2
         ) AS worldstore_probes ORDER BY probe, key, _system_from DESC, idx DESC";
         let context = session.query_context().await.unwrap();
-        let prepared = PreparedSql::prepare(payloads, &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let prepared = PreparedSql::prepare(payloads, &context, Default::default()).unwrap();
         let result = rows(prepared.open_query_columns_typed(context.clone(), vec![], &[]).await.unwrap()).await;
         assert_eq!(result, [("a", b'L'), ("a", b'R'), ("b", b'B'), ("b", b'N')]
             .map(|(key, payload)| vec![Value::Utf8(key.into()), Value::Binary(vec![payload])]));
@@ -1546,7 +1544,7 @@ async fn arrow_probe_unions_sort_stably_in_memory_and_in_spill_runs() {
             SELECT 1::BIGINT AS probe, b.key FROM (
                 SELECT DISTINCT key FROM histories WHERE world = 2 ORDER BY key DESC LIMIT 1) AS b
         ) AS worldstore_probes ORDER BY probe, key";
-        let prepared = PreparedSql::prepare(keys, &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let prepared = PreparedSql::prepare(keys, &context, Default::default()).unwrap();
         assert_eq!(rows(prepared.open_query_columns_typed(context, vec![], &[]).await.unwrap()).await, [
             vec![Value::I64(0), Value::Utf8("a".into())],
             vec![Value::I64(1), Value::Utf8("b".into())],
@@ -1579,7 +1577,7 @@ async fn columnar_sort_spills_for_buffers_held_by_selected_payloads() {
     }
     let context = session.query_context().await.unwrap();
     let prepared = PreparedSql::prepare(
-        "SELECT _id, payload FROM loads ORDER BY cost", &context, Default::default(), ResultSignaturePolicy::Dynamic,
+        "SELECT _id, payload FROM loads ORDER BY cost", &context, Default::default(),
     ).unwrap();
 
     let result = rows(prepared.open_query_columns_typed(context, vec![], &[]).await.unwrap()).await;

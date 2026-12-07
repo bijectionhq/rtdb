@@ -7,7 +7,6 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Binder, QualifiedTable, Schema, TableBinding};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCpu, QueryCursor, QueryOptions, open_source};
 use rtdb_sql::DeferredStatementSyntax;
-use rtdb_pg_codec::PgType;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
@@ -189,59 +188,86 @@ impl StatementRead {
         &self.0.memory
     }
 
-    pub fn prepare_postgres(
-        &self, source: &str, search_path: Vec<String>, oids: &[i32], plans: Option<&Arc<SharedPlans>>,
+    pub fn prepare_typed(
+        &self,
+        source: &str,
+        search_path: Vec<String>,
+        parameter_hints: &[Option<LogicalType>],
+        resolve_result_schema: bool,
+        plans: Option<&Arc<SharedPlans>>,
         syntax_error: impl FnOnce(Anomaly) -> Anomaly,
     ) -> Result<PreparedSql> {
-        PreparedSql::prepare_postgres_with_syntax_error(source, &self.0, search_path, oids, plans, syntax_error)
+        PreparedSql::prepare_typed_with_syntax_error(
+            source,
+            &self.0,
+            search_path,
+            parameter_hints,
+            resolve_result_schema,
+            plans,
+            syntax_error,
+        )
     }
 
-    pub(crate) fn prepare_postgres_statement(
-        &self, syntax: DeferredStatementSyntax<'_>, search_path: Vec<String>, plans: Option<&Arc<SharedPlans>>,
+    pub(crate) fn prepare_statement(
+        &self,
+        syntax: DeferredStatementSyntax<'_>,
+        search_path: Vec<String>,
+        plans: Option<&Arc<SharedPlans>>,
     ) -> Result<PreparedSql> {
-        PreparedSql::prepare_postgres_statement(syntax, &self.0, search_path, &[], plans)
+        PreparedSql::prepare_typed_statement(syntax, &self.0, search_path, &[], true, plans)
     }
 
-    pub fn prepare_postgres_copy(
-        &self, source: &str, mut options: StatementOptions, oids: &[i32], plans: Option<&Arc<SharedPlans>>,
+    pub fn prepare_copy_query(
+        &self,
+        source: &str,
+        mut options: StatementOptions,
+        parameter_hints: &[Option<LogicalType>],
+        plans: Option<&Arc<SharedPlans>>,
     ) -> Result<PreparedSql> {
-        for (index, &oid) in oids.iter().enumerate() {
-            if let Some(ty) = PgType::from_oid(oid).and_then(PgType::logical_type) {
-                options.0.parameter_types.insert(index, ty.maybe());
+        for (index, hint) in parameter_hints.iter().enumerate() {
+            if let Some(ty) = hint {
+                options.0.parameter_types.insert(index, ty.clone().maybe());
             }
         }
         let query = options.prepare(source, &self.0, plans)?;
         if query.is_dml() {
-            return Err(postgres_protocol("COPY TO requires a read query"));
+            return Err(protocol_violation("COPY TO requires a read query"));
         }
-        if oids.len() > query.parameter_count() {
-            return Err(postgres_protocol("Too many COPY parameter types"));
+        if parameter_hints.len() > query.parameter_count() {
+            return Err(protocol_violation("Too many COPY parameter types"));
         }
         Ok(query)
     }
 
-    pub async fn execute_postgres(
-        self, query: &PreparedSql, arguments: Option<&BoundSqlArguments>,
+    pub async fn execute_rows(
+        self,
+        query: &PreparedSql,
+        arguments: Option<&BoundSqlArguments>,
     ) -> Result<ResultCursor> {
         match arguments {
             Some(args) => query.open_query_arrow_rows(self.0, args.page(), args.types()).await,
             None => query.open_query(self.0, Vec::new()).await,
-        }.map(ResultCursor)
+        }
+        .map(ResultCursor)
     }
 
-    pub async fn execute_postgres_copy(
-        self, query: &PreparedSql, arguments: Option<&BoundSqlArguments>,
+    pub async fn execute_copy(
+        self,
+        query: &PreparedSql,
+        arguments: Option<&BoundSqlArguments>,
     ) -> Result<ResultCursor> {
         let cursor = match arguments {
-            Some(args) => query.try_open_query_arrow(self.0, args.page(), args.types()).await?
-                .ok_or_else(|| postgres_protocol("Portal arguments have no rows"))?,
+            Some(args) => query
+                .try_open_query_arrow(self.0, args.page(), args.types())
+                .await?
+                .ok_or_else(|| protocol_violation("Portal arguments have no rows"))?,
             None => query.open_query_columns_typed(self.0, Vec::new(), &[]).await?,
         };
         Ok(ResultCursor(cursor))
     }
 }
 
-pub(crate) fn postgres_protocol(message: &str) -> Anomaly {
+pub(crate) fn protocol_violation(message: &str) -> Anomaly {
     Anomaly::from_code(
         rtdb_value::error::Code::new(
             "rtdb.session/protocol-violation",

@@ -8,7 +8,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
-use rtdb_session::{PreparedSql, ResultSignaturePolicy};
+use rtdb_session::PreparedSql;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
 use rtdb_testkit::memory_store::MemoryStore;
@@ -37,10 +37,10 @@ async fn prepared_parameter_projection_keeps_the_bound_arrow_buffers() {
     let bound = OwnedBatch::new(batch, &memory).unwrap();
     let types = [LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8)];
     let pointer = bound.batch().column(0).as_primitive::<Int64Type>().values().as_ptr();
-    let query = PreparedSql::prepare("SELECT $2 AS label, $1 AS n", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let query = PreparedSql::prepare("SELECT $2 AS label, $1 AS n", &context, PrepareOptions::default()).unwrap();
     let advertised = query.result_schema(&context, &types).unwrap();
 
-    let empty = PreparedSql::prepare("SELECT FROM (VALUES ($1, $2)) AS t(a, b)", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let empty = PreparedSql::prepare("SELECT FROM (VALUES ($1, $2)) AS t(a, b)", &context, PrepareOptions::default()).unwrap();
     let mut empty = empty.try_open_parameter_projection(Arc::clone(&context), &bound, &types).await.unwrap().unwrap();
     let empty_row = empty.next_batch().await.unwrap().unwrap();
     assert_eq!((empty_row.batch().num_columns(), empty_row.batch().num_rows()), (0, 1));
@@ -72,7 +72,7 @@ async fn prepared_query_reads_an_arrow_parameter_only_when_reached() {
     let types = [LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8)];
     let query = PreparedSql::prepare(
         "SELECT CASE WHEN v < 0 THEN CAST(CHAR_LENGTH($2) AS BIGINT) ELSE v + $1 END AS n FROM (VALUES (10), (20)) AS t(v)",
-        &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic,
+        &context, PrepareOptions::default(),
     ).unwrap();
     let mut cursor = query.try_open_query_arrow(context, &bound, &types).await.unwrap().unwrap();
     drop(bound);
@@ -102,7 +102,7 @@ async fn vector_query_does_not_decode_an_unreached_case_arm() {
     let types = [LogicalType::Scalar(ScalarType::Utf8), LogicalType::Scalar(ScalarType::Utf8)];
     let query = PreparedSql::prepare(
         "SELECT CASE WHEN v < 0 THEN $2 ELSE $1 END AS label FROM docs",
-        &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic,
+        &context, PrepareOptions::default(),
     ).unwrap();
     let mut cursor = query.try_open_query_arrow(Arc::clone(&context), &bound, &types).await.unwrap().unwrap();
     let before = memory.used_bytes();
@@ -140,7 +140,7 @@ async fn prepared_parameter_projection_canonicalizes_masked_and_boolean_buffers(
     let batch = RecordBatch::try_new(schema, vec![Arc::new(masked), Arc::new(padded), Arc::new(NullArray::new(1))]).unwrap();
     let bound = OwnedBatch::new(batch, &memory).unwrap();
     let types = [LogicalType::Scalar(ScalarType::I64).maybe(), LogicalType::Scalar(ScalarType::Bool), LogicalType::Null];
-    let query = PreparedSql::prepare("SELECT $2 AS b, $1 AS n, $3 AS empty", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let query = PreparedSql::prepare("SELECT $2 AS b, $1 AS n, $3 AS empty", &context, PrepareOptions::default()).unwrap();
     let mut projected = query.try_open_parameter_projection(Arc::clone(&context), &bound, &types).await.unwrap().unwrap();
     drop(bound);
     let mut ordinary = query.open_query_columns_typed(context, vec![Value::Null, Value::Bool(true), Value::Null], &types).await.unwrap();
@@ -169,7 +169,7 @@ async fn prepared_parameter_projection_selects_the_first_row_and_releases_the_ba
     let bound = OwnedBatch::new(batch, &memory).unwrap();
     let upload = Arc::downgrade(bound.reservation());
     let types = [LogicalType::Scalar(ScalarType::Utf8)];
-    let query = PreparedSql::prepare("SELECT $1 AS label", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let query = PreparedSql::prepare("SELECT $1 AS label", &context, PrepareOptions::default()).unwrap();
     let mut cursor = query.try_open_parameter_projection(context, &bound, &types).await.unwrap().unwrap();
     drop(bound);
 
@@ -200,7 +200,7 @@ async fn computed_parameter_projection_uses_arrow_arithmetic_and_preserves_neste
         ]).unwrap();
         OwnedBatch::new(batch, &memory).unwrap()
     };
-    let query = PreparedSql::prepare("SELECT ($1 + $2) * $2 AS total, $3 AS payload", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let query = PreparedSql::prepare("SELECT ($1 + $2) * $2 AS total, $3 AS payload", &context, PrepareOptions::default()).unwrap();
     let mut projected = query.try_open_parameter_projection(Arc::clone(&context), &bound(11), &types).await.unwrap().unwrap();
     let mut ordinary = query.open_query_columns_typed(Arc::clone(&context), vec![Value::I64(11), Value::I64(3), payload.clone()], &types).await.unwrap();
     let actual = projected.next_batch().await.unwrap().unwrap();
@@ -239,7 +239,7 @@ async fn prepared_vector_projection_reads_arrow_operands_for_division_comparison
     let numeric = LogicalType::Scalar(ScalarType::I64);
     let types = [numeric.clone(), numeric, LogicalType::Scalar(ScalarType::Utf8)];
     let query = PreparedSql::prepare("SELECT $1 / $2 AS quotient, $1 > $2 AS larger, UPPER($3) AS label",
-        &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        &context, PrepareOptions::default()).unwrap();
     let mut cursor = query.try_open_parameter_projection(Arc::clone(&context), &bound(2), &types).await.unwrap().unwrap();
     let output = cursor.next_batch().await.unwrap().unwrap();
 
@@ -259,7 +259,7 @@ async fn prepared_vector_projection_propagates_memory_exhaustion_instead_of_decl
 
     let prepare_memory = MemoryBudget::new(1 << 20);
     let prepare_context = context(None, &prepare_memory);
-    let query = PreparedSql::prepare("SELECT $1 + 1 AS next", &prepare_context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let query = PreparedSql::prepare("SELECT $1 + 1 AS next", &prepare_context, PrepareOptions::default()).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("a", DataType::Int64, false)]));
     let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![41]))]).unwrap();
     let arguments = OwnedBatch::new(batch, &prepare_memory).unwrap();
@@ -292,7 +292,7 @@ async fn prepared_vector_projection_never_reads_a_masked_utf8_span() {
         OwnedBatch::new(batch, &memory).unwrap()
     };
     let types = [LogicalType::Scalar(ScalarType::Utf8).maybe()];
-    let query = PreparedSql::prepare("SELECT CHAR_LENGTH(UPPER($1)) AS size", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let query = PreparedSql::prepare("SELECT CHAR_LENGTH(UPPER($1)) AS size", &context, PrepareOptions::default()).unwrap();
 
     // A null cell's bytes are never computed over, so even a span near the budget projects to the null result.
     for masked_bytes in [1, 1 << 19] {
@@ -316,7 +316,7 @@ async fn prepared_projection_uses_the_execution_clock_and_zone_for_arrow_dates()
     let initial = context(None, &memory);
     let query = PreparedSql::prepare(
         "SELECT CAST($1 AS DATE) AS input_day, CURRENT_DATE AS today, CURRENT_TIMESTAMP AS session_ts",
-        &initial, PrepareOptions::default(), ResultSignaturePolicy::Dynamic,
+        &initial, PrepareOptions::default(),
     ).unwrap();
     let ty = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }).maybe();
     let schema = Arc::new(Schema::new(vec![to_field("input", &ty).unwrap()]));
@@ -356,7 +356,7 @@ async fn prepared_projection_shifts_arrow_timestamps_by_constant_offsets() {
     let statement = PreparedSql::prepare(
         "SELECT $1 + DURATION 'P1DT0.0000019S' AS later, DURATION 'P1DT0.0000019S' + $1 AS also_later, \
          $1 - DURATION 'P1DT0.0000019S' AS earlier, $1 + INTERVAL '1' DAY AS calendar_later",
-        &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic,
+        &context, PrepareOptions::default(),
     ).unwrap();
     let timezone = "America/New_York";
     let unit = TimeUnit::Microsecond;
@@ -403,7 +403,7 @@ async fn prepared_parameter_projection_copies_only_the_first_fixed_size_list() {
     let batch = RecordBatch::try_new(schema, vec![copy_array(&ty, &[first.clone(), second]).unwrap()]).unwrap();
     let bound = OwnedBatch::new(batch, &memory).unwrap();
     let upload = Arc::downgrade(bound.reservation());
-    let query = PreparedSql::prepare("SELECT $1 AS fixed", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let query = PreparedSql::prepare("SELECT $1 AS fixed", &context, PrepareOptions::default()).unwrap();
     let mut cursor = query.try_open_parameter_projection(context, &bound, &[ty]).await.unwrap().unwrap();
     drop(bound);
     assert!(upload.upgrade().is_none());
@@ -420,7 +420,7 @@ async fn postgres_preparation_keeps_inline_xtql_source_and_result_fields() {
     let memory = MemoryBudget::new(1 << 26);
     let context = context(None, &memory);
     let source = r#"XTQL $$(-> (rel [{}] []) (return {:v (regexp-replace "abc" "a" "x")}))$$"#;
-    let prepared = PreparedSql::prepare_postgres(source, &context, vec!["public".into()], &[]).unwrap();
+    let prepared = PreparedSql::prepare_typed(source, &context, vec!["public".into()], &[], true).unwrap();
     assert_eq!(prepared.source(), source);
     assert_eq!(prepared.prepared_schema().unwrap().fields()[0].name, "v");
     let mut cursor = prepared.open_query(context, vec![]).await.unwrap();
@@ -437,21 +437,19 @@ async fn prepared_temporal_cast_schema_rebinds_to_execution_timezone() {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
     let later = QueryContext::new(catalog,Arc::clone(&memory),Timestamp(100),"Europe/Paris",QueryOptions::default(),&CancellationToken::new()).unwrap();
-    let statement = PreparedSql::prepare("SELECT CAST('1970-01-01Z' AS TIMESTAMPTZ) AS value",&initial,PrepareOptions::default(),ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT CAST('1970-01-01Z' AS TIMESTAMPTZ) AS value",&initial,PrepareOptions::default()).unwrap();
     let expected = LogicalType::Scalar(ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
     assert_eq!(statement.result_schema(&later,&[]).unwrap().schema().fields()[0].data_type,expected);
     let mut cursor = statement.open_query(Arc::clone(&later),vec![]).await.unwrap();
     assert_eq!(cursor.runtime_schema().fields()[0].data_type,expected);
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(read_value(page.batch().schema().field(0),page.batch().column(0).as_ref(),0).unwrap(),Value::Timestamp { value: 0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
-    let exact = PreparedSql::prepare("SELECT CAST('1970-01-01Z' AS TIMESTAMPTZ) AS value",&initial,PrepareOptions::default(),ResultSignaturePolicy::Exact).unwrap();
-    assert_eq!(exact.open_query(later,vec![]).await.err().unwrap().code,"xtdb/prepared-query-out-of-date");
 }
 #[tokio::test]
 async fn an_xtql_query_of_a_table_absent_when_prepared_and_executed_returns_no_rows() {
     let memory = MemoryBudget::new(1 << 26);
     let context = context(None, &memory);
-    let prepared = PreparedSql::prepare("XTQL $$(from :users [first-name])$$", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let prepared = PreparedSql::prepare("XTQL $$(from :users [first-name])$$", &context, PrepareOptions::default()).unwrap();
     let mut cursor = prepared.open_query(context, vec![]).await.unwrap();
     while let Some(page) = cursor.next_batch().await.unwrap() { assert_eq!(page.batch().num_rows(), 0); }
 }
@@ -462,7 +460,7 @@ async fn cancelling_a_large_sorted_series_stops_it_promptly() {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", QueryOptions::default(), &token).unwrap();
-    let prepared = PreparedSql::prepare("FROM GENERATE_SERIES(1,10000000) AS system(_id) ORDER BY _id", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let prepared = PreparedSql::prepare("FROM GENERATE_SERIES(1,10000000) AS system(_id) ORDER BY _id", &context, PrepareOptions::default()).unwrap();
     let canceller = { let token = token.clone(); tokio::spawn(async move { tokio::time::sleep(std::time::Duration::from_millis(2000)).await; token.cancel(); }) };
     let started = std::time::Instant::now();
     let result = async { let mut cursor = prepared.open_query(context, vec![]).await?; while cursor.next_batch().await?.is_some() {} Ok::<_, Anomaly>(()) }.await;
@@ -485,7 +483,7 @@ async fn minmax_type_errors_are_emitted_without_reading_input_rows() {
         ("(ARRAY[12])", rtdb_value::error::AnomalyCategory::Unsupported, "xtdb.group-by/unsupported-min-max-type"),
     ] {
         let sql = format!("SELECT MIN(v) AS m FROM (VALUES {values}) AS t(v) WHERE FALSE");
-        let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default()).unwrap();
         assert_eq!(statement.prepared_schema().unwrap().fields()[0].name, "m");
         let description_error = statement.result_schema(&context, &[]).err().unwrap();
         assert_eq!(description_error.category, category);
@@ -503,7 +501,7 @@ async fn minmax_type_errors_are_emitted_without_reading_input_rows() {
         assert_eq!(description_error, opening_error);
     }
 
-    let statement = PreparedSql::prepare("SELECT MAX(v) AS m FROM (VALUES (1)) AS t(v) WHERE FALSE", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT MAX(v) AS m FROM (VALUES (1)) AS t(v) WHERE FALSE", &context, PrepareOptions::default()).unwrap();
     let described = statement.result_schema(&context, &[]).unwrap();
     let mut cursor = statement.open_query(context, vec![]).await.unwrap();
     assert_eq!(described.schema(), cursor.runtime_schema());
@@ -515,7 +513,7 @@ async fn minmax_type_errors_are_emitted_without_reading_input_rows() {
 async fn emitted_array_aggregate_fields_agree_for_description_and_open() {
     let context = context(None, &MemoryBudget::new(1 << 26));
     let sql = "SELECT k, ARRAY_AGG(v) AS a FROM (VALUES (1, 12), (1, 13)) AS t(k, v) GROUP BY k";
-    let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
     let described = statement.result_schema(&context, &[]).unwrap();
     let cursor = statement.open_query(context, vec![]).await.unwrap();
     assert_eq!(described.schema().fields()[1].data_type, LogicalType::list(LogicalType::Scalar(ScalarType::I64)));
@@ -527,7 +525,7 @@ async fn emitted_array_aggregate_fields_agree_for_description_and_open() {
 async fn aggregate_factory_errors_precede_sql_setting_values() {
     let context = context(None, &MemoryBudget::new(1 << 26));
     let sql = "SETTING CLOCK_TIME=? SELECT MIN(v) FROM (VALUES (1), ('a')) AS t(v)";
-    let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
     let description_error = statement.result_schema(&context, &[LogicalType::Scalar(ScalarType::Utf8)]).err().unwrap();
     assert_eq!(description_error.code, "xtdb.group-by/incomparable-min-max-types");
     let opening_error = statement.open_query(context, vec![Value::Utf8("bad".into())]).await.err().unwrap();
@@ -545,13 +543,13 @@ async fn values_rows_are_evaluated_when_the_table_opens() {
         "SELECT 7 FROM (VALUES (1 / 0)) AS t(v)",
         "EXPLAIN ANALYZE SELECT v FROM (VALUES (1 / 0)) AS t(v)",
     ] {
-        let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
         assert!(statement.result_schema(&context, &[]).is_ok(), "{sql}");
         let error = statement.open_query(Arc::clone(&context), vec![]).await.err().unwrap();
         assert_eq!(error.code, "xtdb.expression/division-by-zero", "{sql}");
     }
     assert_eq!(context.memory.used_bytes(), 0);
-    let projection = PreparedSql::prepare("SELECT 1 / 0 FROM (VALUES (1)) AS t(v) LIMIT 0", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let projection = PreparedSql::prepare("SELECT 1 / 0 FROM (VALUES (1)) AS t(v) LIMIT 0", &context, PrepareOptions::default()).unwrap();
     let mut cursor = projection.open_query(context, vec![]).await.unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
 }
@@ -563,7 +561,7 @@ async fn values_cte_opening_depends_on_inline_or_materialized_lifetime() {
         "WITH unused AS (VALUES (1 / 0)) SELECT 7 AS value",
         "WITH MATERIALIZED unused AS (SELECT 1 / 0 AS n) SELECT 7 AS value",
     ] {
-        let unused = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let unused = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
         let mut cursor = unused.open_query(Arc::clone(&context), vec![]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::I64(7), "{sql}");
@@ -574,7 +572,7 @@ async fn values_cte_opening_depends_on_inline_or_materialized_lifetime() {
         "WITH MATERIALIZED unused AS (VALUES (1 / 0)) SELECT 7 AS value",
         "WITH MATERIALIZED used AS (SELECT v FROM (VALUES (1 / 0)) AS t(v)) SELECT v FROM used LIMIT 0",
     ] {
-        let used = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let used = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
         let error = used.open_query(Arc::clone(&context), vec![]).await.err().unwrap_or_else(|| panic!("opened {sql}"));
         assert_eq!(error.code, "xtdb.expression/division-by-zero", "{sql}");
     }
@@ -591,7 +589,7 @@ async fn sorted_and_unsorted_limits_open_their_inputs_before_resolving_bounds() 
         ("SELECT v FROM (VALUES (1)) t(v) ORDER BY v LIMIT $1", "xtdb/expected-number"),
     ] {
         let before = context.memory.used_bytes();
-        let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
         let error = statement.open_query(Arc::clone(&context), vec![Value::Utf8("1".into())]).await.err().unwrap();
         assert_eq!(error.code, code, "{sql}");
         drop(statement);
@@ -604,7 +602,7 @@ async fn sorted_and_unsorted_limits_open_their_inputs_before_resolving_bounds() 
 async fn lateral_values_open_with_the_dependent_arguments_during_pull() {
     let context = context(None, &MemoryBudget::new(1 << 26));
     let sql = "SELECT t.v, w.b FROM (VALUES (1), (0)) AS t(v), LATERAL (VALUES (1/t.v)) AS w(b) LIMIT 1";
-    let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(context, vec![]).await.unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero");
 }
@@ -612,18 +610,18 @@ async fn lateral_values_open_with_the_dependent_arguments_during_pull() {
 #[tokio::test]
 async fn unsigned_query_arguments_share_signed_scalar_and_aggregate_semantics() {
     let context = context(None, &MemoryBudget::new(1 << 27));
-    let statement = PreparedSql::prepare("SELECT $1 AS value,$1=-1 AS equal,CAST($1 AS BIGINT) AS cast_value,STR($1) AS text,$1+2 AS added", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT $1 AS value,$1=-1 AS equal,CAST($1 AS BIGINT) AS cast_value,STR($1) AS text,$1+2 AS added", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(Arc::clone(&context), vec![Value::U64(u64::MAX)]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     let row = page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(row, [Value::I64(-1), Value::Bool(true), Value::I64(-1), Value::Utf8("-1".into()), Value::I64(1)]);
     assert_eq!(cursor.runtime_schema().fields()[0].data_type, LogicalType::Scalar(ScalarType::I64));
-    let statement = PreparedSql::prepare("SELECT SUM(v) AS sum,AVG(v) AS average,PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY v) AS discrete,PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY v) AS continuous,COUNT(DISTINCT v) AS distinct_count FROM (VALUES ($1),($2)) t(v)", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT SUM(v) AS sum,AVG(v) AS average,PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY v) AS discrete,PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY v) AS continuous,COUNT(DISTINCT v) AS distinct_count FROM (VALUES ($1),($2)) t(v)", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(Arc::clone(&context), vec![Value::U64(u64::MAX), Value::U64(1)]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     let row = page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(row, [Value::I64(0), Value::F64(0.0), Value::I64(-1), Value::F64(0.0), Value::I64(2)]);
-    let statement = PreparedSql::prepare("SELECT COUNT(DISTINCT v) AS n FROM (VALUES ($1),($2)) t(v)", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT COUNT(DISTINCT v) AS n FROM (VALUES ($1),($2)) t(v)", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(context, vec![Value::U64(1 << 53), Value::U64((1 << 53) + 1)]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::I64(2));
@@ -632,7 +630,7 @@ async fn unsigned_query_arguments_share_signed_scalar_and_aggregate_semantics() 
 #[tokio::test]
 async fn typed_unsigned_nulls_and_empty_lists_keep_opened_vector_fields() {
     let context = context(None, &MemoryBudget::new(1 << 26));
-    let statement = PreparedSql::prepare("SELECT $1 AS value", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT $1 AS value", &context, PrepareOptions::default()).unwrap();
     for (ty, value, expected) in [
         (LogicalType::Scalar(ScalarType::U64).maybe(), Value::Null, LogicalType::Scalar(ScalarType::I64).maybe()),
         (LogicalType::list(LogicalType::Scalar(ScalarType::U8)), Value::list(vec![]), LogicalType::list(LogicalType::Scalar(ScalarType::I8))),
@@ -652,14 +650,14 @@ async fn unsigned_stored_aggregate_outputs_open_signed_and_keep_declared_setter_
     let state = PartitionState::empty(rtdb_format::trie::TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     write(&state, 1, Value::U64(u64::MAX), &memory);
     let context = context(Some(&state), &memory);
-    let statement = PreparedSql::prepare("SELECT SUM(v) AS total,AVG(v) AS average,PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY v) AS median FROM docs", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT SUM(v) AS total,AVG(v) AS average,PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY v) AS median FROM docs", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(Arc::clone(&context), vec![]).await.unwrap();
     assert_eq!(cursor.schema().fields()[0].data_type, LogicalType::Scalar(ScalarType::U64).maybe());
     assert_eq!(cursor.runtime_schema().fields()[0].data_type, LogicalType::Scalar(ScalarType::I64).maybe());
     let page = cursor.next_batch().await.unwrap().unwrap();
     let row = page.batch().schema().fields().iter().zip(page.batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(row, [Value::I64(-1), Value::F64(-1.0), Value::I64(-1)]);
-    let statement = PreparedSql::prepare("SELECT MIN(v) FROM docs", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT MIN(v) FROM docs", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(context, vec![]).await.unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.query/min-max-setter");
 }
@@ -668,7 +666,7 @@ async fn unsigned_stored_aggregate_outputs_open_signed_and_keep_declared_setter_
 async fn prepared_query_refuses_a_snapshot_token_without_its_owner() {
     let memory = MemoryBudget::new(1 << 27);
     let context = context(None, &memory);
-    let statement = PreparedSql::prepare("SETTING SNAPSHOT_TOKEN=? SELECT CURRENT_TIMESTAMP", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SETTING SNAPSHOT_TOKEN=? SELECT CURRENT_TIMESTAMP", &context, PrepareOptions::default()).unwrap();
     assert_eq!(statement.parameter_count(), 1);
     let failure = statement.open_query(Arc::clone(&context), vec![Value::Utf8("unavailable".into())]).await.err().unwrap();
     assert_eq!(failure.code, "rtdb.query/snapshot-unretained");
@@ -677,7 +675,7 @@ async fn prepared_query_refuses_a_snapshot_token_without_its_owner() {
 #[test]
 fn prepared_settings_validate_typed_snapshot_time_literals() {
     let context = context(None, &MemoryBudget::new(1 << 24));
-    let error = PreparedSql::prepare("SETTING SNAPSHOT_TIME=TIMESTAMP 'bad' SELECT 1", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).err().unwrap();
+    let error = PreparedSql::prepare("SETTING SNAPSHOT_TIME=TIMESTAMP 'bad' SELECT 1", &context, PrepareOptions::default()).err().unwrap();
     assert_eq!(error.code, "xtdb/sql-error");
 }
 
@@ -685,7 +683,7 @@ fn prepared_settings_validate_typed_snapshot_time_literals() {
 async fn adbc_prepared_parameters_are_unnamed_and_each_execution_binds_actual_types() {
     let memory = MemoryBudget::new(1 << 26);
     let context = context(None, &memory);
-    let statement = PreparedSql::prepare("SELECT $1 AS value", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT $1 AS value", &context, PrepareOptions::default()).unwrap();
     assert_eq!(statement.parameter_count(), 1);
     assert_eq!(statement.parameter_schema().unwrap().fields()[0].name, "");
     assert_eq!(statement.parameter_schema().unwrap().fields()[0].data_type, LogicalType::Null);
@@ -699,7 +697,7 @@ async fn adbc_prepared_parameters_are_unnamed_and_each_execution_binds_actual_ty
 #[tokio::test]
 async fn inline_xtql_prepared_query_rebinds_external_parameters_through_sql() {
     let context = context(None,&MemoryBudget::new(1<<26));
-    let statement = PreparedSql::prepare("SELECT ? AS prefix,t.* FROM (XTQL $$#(rel [{:value %}] [value])$$) t",&context,PrepareOptions::default(),ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT ? AS prefix,t.* FROM (XTQL $$#(rel [{:value %}] [value])$$) t",&context,PrepareOptions::default()).unwrap();
     assert_eq!(statement.parameter_count(),2);
     for value in [Value::I32(7),Value::Utf8("next".into())] {
         let mut cursor = statement.open_query(Arc::clone(&context),vec![Value::I64(9),value.clone()]).await.unwrap();
@@ -712,7 +710,7 @@ async fn inline_xtql_prepared_query_rebinds_external_parameters_through_sql() {
 #[tokio::test]
 async fn prepared_unqualified_decimal_rebinds_scale_and_preserves_annotated_decimal_parameters() {
     let context = context(None, &MemoryBudget::new(1 << 26));
-    let statement = PreparedSql::prepare("SELECT $1::DECIMAL AS value", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT $1::DECIMAL AS value", &context, PrepareOptions::default()).unwrap();
     for scale in [2, 4, -1000, 1000, i32::MIN, i32::MAX] {
         let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(125i128.to_be_bytes().to_vec(), 10, scale, 128).unwrap());
         let mut cursor = statement.open_query(Arc::clone(&context), vec![value.clone()]).await.unwrap();
@@ -722,7 +720,7 @@ async fn prepared_unqualified_decimal_rebinds_scale_and_preserves_annotated_deci
     }
     let data_type = LogicalType::Scalar(ScalarType::Decimal { precision: 10, scale: 4, bit_width: 128 });
     let options = PrepareOptions { parameter_types: BTreeMap::from([(0, data_type.clone())]), ..Default::default() };
-    let annotated = PreparedSql::prepare("SELECT $1::DECIMAL AS value", &context, options, ResultSignaturePolicy::Exact).unwrap();
+    let annotated = PreparedSql::prepare("SELECT $1::DECIMAL AS value", &context, options).unwrap();
     assert_eq!(annotated.prepared_schema().unwrap().fields()[0].data_type, data_type);
     let mut cursor = annotated.open_query(context, vec![Value::Utf8("1.25".into())]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
@@ -735,13 +733,16 @@ async fn pgwire_prepared_query_out_of_date_detects_current_snapshot_type_changes
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     write(&state, 1, Value::I32(1), &memory);
     let initial = context(Some(&state), &memory);
-    let statement = PreparedSql::prepare_postgres("SELECT v FROM docs", &initial, vec!["public".into()], &[]).unwrap();
-    assert_eq!(statement.postgres_types().unwrap(), &[PgType::Int4]);
+    let statement = PreparedSql::prepare_typed("SELECT v FROM docs", &initial, vec!["public".into()], &[], true).unwrap();
+    let prepared_pg: Vec<PgType> = statement.prepared_schema().unwrap().fields().iter()
+        .map(|field| PgType::from_logical(&field.data_type).unwrap()).collect();
+    assert_eq!(prepared_pg, &[PgType::Int4]);
     write(&state, 2, Value::I64(2), &memory);
     let updated = context(Some(&state), &memory);
-    let error = match statement.open_query(updated, vec![]).await { Ok(_) => panic!("accepted changed result type"), Err(error) => error };
-    assert_eq!(error.code, "xtdb/prepared-query-out-of-date");
+    let cursor = statement.open_query(updated, vec![]).await.unwrap();
+    assert!(!prepared_pg[0].accepts_result(&cursor.runtime_schema().fields()[0].data_type).unwrap());
     let mut pinned = statement.open_query(initial, vec![]).await.unwrap();
+    assert!(prepared_pg[0].accepts_result(&pinned.runtime_schema().fields()[0].data_type).unwrap());
     assert!(pinned.next_batch().await.unwrap().is_some());
 }
 
@@ -749,7 +750,7 @@ async fn pgwire_prepared_query_out_of_date_detects_current_snapshot_type_changes
 fn prepared_dml_defers_table_binding_and_preserves_empty_batch() {
     let memory = MemoryBudget::new(1 << 25);
     let context = context(None, &memory);
-    let statement = PreparedSql::prepare("UPDATE not_yet_created SET value = $1", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("UPDATE not_yet_created SET value = $1", &context, PrepareOptions::default()).unwrap();
     let args = SqlArguments::new(vec![LogicalType::Scalar(ScalarType::I64)], vec![], &memory).unwrap();
     let TxOp::Sql { args: Some(args), .. } = TxOp::from(statement.dml_operation(Some(args.into())).unwrap()) else { panic!("empty batch was lost") };
     assert_eq!(args.row_count(), 0);
@@ -764,7 +765,7 @@ async fn prepared_warnings_retain_occurrences_without_growing_during_rebinding()
     let memory = MemoryBudget::new(1 << 26);
     let context = context(None, &memory);
     let source = "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY v NULLS FIRST) AS first, percentile_cont(0.5) WITHIN GROUP (ORDER BY v NULLS FIRST) AS second FROM (VALUES (1), (3)) AS t(v)";
-    let statement = PreparedSql::prepare(source, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare(source, &context, PrepareOptions::default()).unwrap();
     assert_eq!(statement.notices().len(), 2);
     assert!(statement.notices().iter().all(|notice| notice.message == "NULL ordering is ignored for percentile_cont (nulls are excluded from ordered-set aggregates)"));
     for _ in 0..2 {
@@ -790,36 +791,36 @@ async fn each_query_opened_from_a_warned_plan_counts_one_query_warning() {
     let memory = MemoryBudget::new(1 << 26);
     let warnings = Arc::new(WarningCount::default());
     let context = context(None, &memory).with_observer(Some(warnings.clone() as Arc<dyn rtdb_observe::ExecutionObserver>));
-    let warned = PreparedSql::prepare("SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY v NULLS FIRST) AS p FROM (VALUES (1), (3)) AS t(v)", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
-    let clean = PreparedSql::prepare("SELECT 1 AS one", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let warned = PreparedSql::prepare("SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY v NULLS FIRST) AS p FROM (VALUES (1), (3)) AS t(v)", &context, PrepareOptions::default()).unwrap();
+    let clean = PreparedSql::prepare("SELECT 1 AS one", &context, PrepareOptions::default()).unwrap();
     for _ in 0..2 { drop(warned.open_query(Arc::clone(&context), vec![]).await.unwrap()); }
     drop(clean.open_query(Arc::clone(&context), vec![]).await.unwrap());
     assert_eq!(warnings.0.load(std::sync::atomic::Ordering::SeqCst), 2, "upstream ticks query.warning once per query whose plan warned");
 }
 
 #[test]
-fn postgres_dml_warning_planning_is_best_effort_and_skips_supplied_parameter_oids() {
+fn typed_dml_warning_planning_propagates_bind_errors_and_skips_supplied_parameter_hints() {
     let memory = MemoryBudget::new(1 << 26);
     let context = context(None, &memory);
     let source = "INSERT INTO docs (_id,v) SELECT 1, percentile_disc($1) WITHIN GROUP (ORDER BY v NULLS LAST) FROM (VALUES (1), (3)) AS t(v)";
-    let interactive = PreparedSql::prepare_postgres(source, &context, vec!["public".into()], &[]).unwrap();
+    let interactive = PreparedSql::prepare_typed(source, &context, vec!["public".into()], &[], true).unwrap();
     assert!(interactive.is_dml());
     assert_eq!(interactive.notices().len(), 1);
-    let typed = PreparedSql::prepare_postgres(source, &context, vec!["public".into()], &[701]).unwrap();
+    let typed = PreparedSql::prepare_typed(source, &context, vec!["public".into()], &[Some(LogicalType::Scalar(ScalarType::F64))], true).unwrap();
     assert!(typed.notices().is_empty());
-    let failing = PreparedSql::prepare_postgres("INSERT INTO docs (_id) SELECT unavailable_scalar(1)", &context, vec!["public".into()], &[]).unwrap();
-    assert!(failing.is_dml());
-    assert!(failing.notices().is_empty());
+    let failing = PreparedSql::prepare_typed("INSERT INTO docs (_id) SELECT unavailable_scalar(1)", &context, vec!["public".into()], &[], true);
+    assert!(failing.is_err());
 }
 
 #[test]
-fn postgres_preparation_ignores_excess_query_oids_and_defers_dml_argument_width() {
+fn typed_preparation_ignores_excess_query_hints_and_defers_dml_argument_width() {
     let memory = MemoryBudget::new(1 << 26);
     let context = context(None, &memory);
-    let query = PreparedSql::prepare_postgres("SELECT $1 AS value", &context, vec!["public".into()], &[23, 999_999]).unwrap();
+    let hints = [Some(LogicalType::Scalar(ScalarType::I32)), None];
+    let query = PreparedSql::prepare_typed("SELECT $1 AS value", &context, vec!["public".into()], &hints, true).unwrap();
     assert_eq!(query.parameter_count(), 1);
-    assert_eq!(query.postgres_types().unwrap(), &[PgType::Int4]);
-    let dml = PreparedSql::prepare_postgres("DELETE FROM absent", &context, vec!["public".into()], &[23, 999_999]).unwrap();
+    assert_eq!(PgType::from_logical(&query.prepared_schema().unwrap().fields()[0].data_type).unwrap(), PgType::Int4);
+    let dml = PreparedSql::prepare_typed("DELETE FROM absent", &context, vec!["public".into()], &hints, true).unwrap();
     let args = SqlArguments::from_rows(vec![vec![Value::I32(1), Value::Null]], &memory).unwrap();
     let TxOp::Sql { args: Some(args), .. } = TxOp::from(dml.dml_operation(Some(args.into())).unwrap()) else { panic!("expected SQL arguments") };
     assert_eq!(args.types().len(), 2);
@@ -830,7 +831,7 @@ fn prepared_handle_clones_share_metadata_reservation() {
     let memory = MemoryBudget::new(1 << 25);
     let context = context(None, &memory);
     let baseline = memory.used_bytes();
-    let statement = PreparedSql::prepare("SELECT 1", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT 1", &context, PrepareOptions::default()).unwrap();
     let used = memory.used_bytes();
     assert!(used > baseline);
     let retained = statement.clone();
@@ -841,11 +842,10 @@ fn prepared_handle_clones_share_metadata_reservation() {
 }
 
 #[tokio::test]
-async fn postgres_value_dependent_parameter_publishes_default_then_rebinds_unnest() {
+async fn dynamic_typed_parameter_rebinds_unnest() {
     let memory = MemoryBudget::new(1 << 25);
     let context = context(None, &memory);
-    let statement = PreparedSql::prepare_postgres("SELECT * FROM UNNEST($1) AS items(value)", &context, vec!["public".into()], &[114]).unwrap();
-    assert_eq!(statement.postgres_types().unwrap(), &[PgType::Default]);
+    let statement = PreparedSql::prepare_typed("SELECT * FROM UNNEST($1) AS items(value)", &context, vec!["public".into()], &[None], false).unwrap();
     let mut cursor = statement.open_query(context, vec![Value::list(vec![Value::I64(1)])]).await.unwrap();
     assert_eq!(cursor.next_batch().await.unwrap().unwrap().batch().num_rows(), 1);
 }
@@ -858,7 +858,7 @@ async fn prepared_series_uses_the_nodes_captured_endpoint_policy() {
         let options = QueryOptions { generate_series_end_exclusive: end_exclusive, ..Default::default() };
         let context = QueryContext::new(base.catalog.clone(),Arc::clone(&memory),Timestamp(100),"UTC",options,&CancellationToken::new()).unwrap();
         let prepare = PrepareOptions { generate_series_end_exclusive: !end_exclusive, ..Default::default() };
-        let statement = PreparedSql::prepare("SELECT GENERATE_SERIES(1,3) AS value",&context,prepare,ResultSignaturePolicy::Dynamic).unwrap();
+        let statement = PreparedSql::prepare("SELECT GENERATE_SERIES(1,3) AS value",&context,prepare).unwrap();
         let mut cursor = statement.open_query(context,vec![]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         let value = read_value(page.batch().schema().field(0),page.batch().column(0).as_ref(),0).unwrap();
@@ -875,7 +875,7 @@ fn programmatic_preparation_reports_the_direct_grammar_listener_text() {
         ("SELECT 1; SELEC 1", "line 1:10 mismatched input 'SELEC' expecting <EOF>"),
         ("SELECT 1 +", "line 1:9 extraneous input '+' expecting {<EOF>, ';'}"),
     ] {
-        let error = PreparedSql::prepare(source, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).err().unwrap();
+        let error = PreparedSql::prepare(source, &context, PrepareOptions::default()).err().unwrap();
         assert_eq!(error, Anomaly::incorrect("xtdb/sql-error", format!("Errors parsing SQL statement:\n  - {report}")), "{source}");
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -885,7 +885,7 @@ fn programmatic_preparation_reports_the_direct_grammar_listener_text() {
 fn programmatic_preparation_admits_syntax_after_source_and_cancellation() {
     let source = format!("SELECT '{}'; SELECT @", "é".repeat(64));
     let source_bytes = source.len() + 256;
-    let prepare = |context: &Arc<QueryContext>| PreparedSql::prepare(&source, context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic);
+    let prepare = |context: &Arc<QueryContext>| PreparedSql::prepare(&source, context, PrepareOptions::default());
     let short = MemoryBudget::new(source_bytes);
     let short_context = context(None, &short);
     assert_eq!(prepare(&short_context).err().unwrap().code, "rtdb/memory-budget-exceeded");
@@ -906,7 +906,7 @@ fn programmatic_preparation_admits_syntax_after_source_and_cancellation() {
 #[test]
 fn programmatic_preparation_keeps_the_syntax_charge_through_owner_admission() {
     let source = "DELETE FROM docs";
-    let prepare = |memory: &Arc<MemoryBudget>| PreparedSql::prepare(source, &context(None, memory), PrepareOptions::default(), ResultSignaturePolicy::Dynamic);
+    let prepare = |memory: &Arc<MemoryBudget>| PreparedSql::prepare(source, &context(None, memory), PrepareOptions::default());
     let probe = MemoryBudget::new(1 << 20);
     let prepared = prepare(&probe).unwrap();
     assert_eq!(prepared.source(), source);
@@ -927,8 +927,8 @@ fn query_rebinding_admits_syntax_in_the_reached_budget_through_plan_admission() 
     let origin = MemoryBudget::new(1 << 20);
     let initial = context(None, &origin);
     let options = PrepareOptions::default();
-    let statement = PreparedSql::prepare(source, &initial, options.clone(), ResultSignaturePolicy::Dynamic).unwrap();
-    let dml = PreparedSql::prepare("DELETE FROM docs", &initial, options.clone(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare(source, &initial, options.clone()).unwrap();
+    let dml = PreparedSql::prepare("DELETE FROM docs", &initial, options.clone()).unwrap();
     let origin_retained = origin.used_bytes();
 
     // `PreparedSql::prepare` caches the initial `"UTC"` plan; bind in another timezone so the
@@ -981,26 +981,26 @@ fn programmatic_and_postgres_preparation_keep_their_syntax_and_cancellation_orde
     let malformed = "SELECT @";
     let memory = MemoryBudget::new(malformed.len() + 255);
     let context = context(None, &memory);
-    let Err(programmatic) = PreparedSql::prepare(malformed, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic)
+    let Err(programmatic) = PreparedSql::prepare(malformed, &context, PrepareOptions::default())
         else { panic!("programmatic source admission"); };
-    let Err(postgres) = PreparedSql::prepare_postgres(malformed, &context, Vec::new(), &[])
-        else { panic!("PostgreSQL source error"); };
+    let Err(postgres) = PreparedSql::prepare_typed(malformed, &context, Vec::new(), &[], true)
+        else { panic!("typed source error"); };
     assert_eq!(programmatic.code, "rtdb/memory-budget-exceeded");
     assert_eq!(postgres, rtdb_sql::parse_in(malformed, &memory).unwrap_err());
     assert_eq!(postgres.code, "xtdb/sql-error");
 
     context.cancellation.cancel();
-    let Err(programmatic) = PreparedSql::prepare(malformed, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic)
+    let Err(programmatic) = PreparedSql::prepare(malformed, &context, PrepareOptions::default())
         else { panic!("programmatic cancellation"); };
-    let Err(postgres_after_cancel) = PreparedSql::prepare_postgres(malformed, &context, Vec::new(), &[])
-        else { panic!("PostgreSQL source error after cancellation"); };
+    let Err(postgres_after_cancel) = PreparedSql::prepare_typed(malformed, &context, Vec::new(), &[], true)
+        else { panic!("typed source error after cancellation"); };
     assert_eq!(programmatic.code, "xtdb/query-cancelled");
     assert_eq!(postgres_after_cancel, postgres);
 
-    let Err(query) = PreparedSql::prepare_postgres("SELECT 1", &context, Vec::new(), &[])
-        else { panic!("PostgreSQL OID admission"); };
-    let Err(dml) = PreparedSql::prepare_postgres("DELETE FROM docs", &context, Vec::new(), &[])
-        else { panic!("PostgreSQL DML cancellation"); };
+    let Err(query) = PreparedSql::prepare_typed("SELECT 1", &context, Vec::new(), &[], true)
+        else { panic!("typed parameter admission"); };
+    let Err(dml) = PreparedSql::prepare_typed("DELETE FROM docs", &context, Vec::new(), &[], true)
+        else { panic!("typed DML cancellation"); };
     assert_eq!(query.code, "rtdb/memory-budget-exceeded");
     assert!(query.message.as_deref().unwrap().starts_with("Cannot reserve 1024 bytes"));
     assert_eq!(dml.code, "xtdb/query-cancelled");
@@ -1025,7 +1025,7 @@ fn postgres_dml_reuses_the_admitted_syntax_and_retains_the_exact_source() {
     assert_eq!(parse_probe.used_bytes(), 0);
 
     let prepare = |memory: &Arc<MemoryBudget>| {
-        PreparedSql::prepare_postgres(&source, &context(None, memory), vec!["public".into()], &[23])
+        PreparedSql::prepare_typed(&source, &context(None, memory), vec!["public".into()], &[Some(LogicalType::Scalar(ScalarType::I32))], true)
     };
     let probe = MemoryBudget::new(1 << 20);
     let prepared = prepare(&probe).unwrap();
@@ -1063,10 +1063,12 @@ async fn postgres_prepares_the_supplied_inline_syntax_and_rebinds_its_parameters
     let context = context(None, &memory);
     let source = "-- original\nSELECT ?::INTEGER AS prefix, t.value::BIGINT AS value FROM (XTQL $$#(rel [{:value %}] [value])$$) t; ";
     let syntax = rtdb_sql::parse_syntax_in(source, &memory).unwrap();
-    let prepared = PreparedSql::prepare_postgres_syntax(syntax, &context, vec!["public".into()], &[23, 20]).unwrap();
+    let prepared = PreparedSql::prepare_typed_syntax(syntax, &context, vec!["public".into()], &[Some(LogicalType::Scalar(ScalarType::I32)), Some(LogicalType::Scalar(ScalarType::I64))], true).unwrap();
     assert_eq!(prepared.source(), source);
     assert_eq!(prepared.parameter_count(), 2);
-    assert_eq!(prepared.postgres_types().unwrap(), &[PgType::Int4, PgType::Int8]);
+    let pg_types: Vec<PgType> = prepared.prepared_schema().unwrap().fields().iter()
+        .map(|field| PgType::from_logical(&field.data_type).unwrap()).collect();
+    assert_eq!(pg_types, &[PgType::Int4, PgType::Int8]);
 
     let mut cursor = prepared.open_query(Arc::clone(&context), vec![Value::I32(7), Value::I64(42)]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
@@ -1088,7 +1090,7 @@ fn postgres_rejects_foreign_syntax_budget_even_for_empty_input() {
     let raw = r#"XTQL $$(-> (rel [{}] []) (return {:v (regexp-replace "abc" "a" "x")}))$$"#;
     for source in ["", raw] {
         let syntax = rtdb_sql::parse_syntax_in(source, &origin).unwrap();
-        let Err(error) = PreparedSql::prepare_postgres_syntax(syntax, &context, Vec::new(), &[])
+        let Err(error) = PreparedSql::prepare_typed_syntax(syntax, &context, Vec::new(), &[], true)
             else { panic!("expected a budget identity error"); };
         assert_eq!(error.code, "rtdb.sql/syntax-budget");
         assert_eq!(origin.peak_bytes(), 0);
@@ -1112,9 +1114,10 @@ fn postgres_validates_the_complete_syntax_input_before_retaining_dml_source() {
     let unresolved = "INSERT INTO docs (_id) VALUES ($1); XTQL $$[$$";
     for (source, code) in [(multiple, "xtdb/sql-error"), (unresolved, "xtql/edn-reader")] {
         let syntax = rtdb_sql::parse_syntax_in(source, &memory).unwrap();
-        let Err(consuming) = PreparedSql::prepare_postgres_syntax(syntax, &context, Vec::new(), &[23])
+        let hint = [Some(LogicalType::Scalar(ScalarType::I32))];
+        let Err(consuming) = PreparedSql::prepare_typed_syntax(syntax, &context, Vec::new(), &hint, true)
             else { panic!("expected a complete-source error"); };
-        let Err(text) = PreparedSql::prepare_postgres(source, &context, Vec::new(), &[23])
+        let Err(text) = PreparedSql::prepare_typed(source, &context, Vec::new(), &hint, true)
             else { panic!("expected the same source error"); };
         assert_eq!(consuming, text);
         assert_eq!(consuming.code, code);
@@ -1126,7 +1129,7 @@ fn postgres_validates_the_complete_syntax_input_before_retaining_dml_source() {
 
     let source = "-- original\nINSERT INTO docs (_id) VALUES ($1); ";
     let syntax = rtdb_sql::parse_syntax_in(source, &memory).unwrap();
-    let prepared = PreparedSql::prepare_postgres_syntax(syntax, &context, Vec::new(), &[23]).unwrap();
+    let prepared = PreparedSql::prepare_typed_syntax(syntax, &context, Vec::new(), &[Some(LogicalType::Scalar(ScalarType::I32))], true).unwrap();
     assert_eq!(prepared.parameter_count(), 1);
     let TxOp::Sql { sql, args: None } = TxOp::from(prepared.dml_operation(None).unwrap()) else { panic!("expected SQL operation"); };
     assert_eq!(sql, source);
@@ -1139,13 +1142,13 @@ fn statements_outside_the_reference_grammar_are_sql_errors_while_session_control
     let memory = MemoryBudget::new(1 << 26);
     let context = context(None, &memory);
     for sql in ["CREATE VIEW v AS SELECT 1", "DROP TABLE foo", "CREATE UNIQUE INDEX i ON foo (a)", "TRUNCATE foo", "ALTER TABLE foo ADD COLUMN x INT"] {
-        let error = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).err().unwrap();
+        let error = PreparedSql::prepare(sql, &context, PrepareOptions::default()).err().unwrap();
         assert_eq!((error.code.as_str(), error.category), ("xtdb/sql-error", rtdb_value::error::AnomalyCategory::Incorrect), "{sql}");
-        let error = PreparedSql::prepare_postgres(sql, &context, vec!["public".into()], &[]).err().unwrap();
+        let error = PreparedSql::prepare_typed(sql, &context, vec!["public".into()], &[], true).err().unwrap();
         assert_eq!(error.code, "xtdb/sql-error", "{sql}");
     }
     for sql in ["BEGIN", "COMMIT", "SET TIME ZONE 'UTC'", "SHOW timezone"] {
-        let error = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).err().unwrap();
+        let error = PreparedSql::prepare(sql, &context, PrepareOptions::default()).err().unwrap();
         assert_eq!(error.code, "rtdb.node/prepared-session-statement", "{sql}");
     }
     assert_eq!(memory.used_bytes(), 0);
@@ -1159,7 +1162,7 @@ async fn records_query_unions_record_keys_and_leaves_missing_keys_null() {
         "SELECT * FROM (RECORDS {_id: 1, x: 1}, {x: 2.0}) AS r",
         "RECORDS {_id: 1, x: 1} UNION ALL RECORDS {_id: NULL, x: 2.0}",
     ] {
-        let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
         let names: Vec<_> = statement.prepared_schema().unwrap().fields().iter().map(|field| field.name.clone()).collect();
         assert_eq!(names, ["_id", "x"], "{sql}");
         let mut cursor = statement.open_query(Arc::clone(&context), vec![]).await.unwrap();
@@ -1169,20 +1172,20 @@ async fn records_query_unions_record_keys_and_leaves_missing_keys_null() {
             .map(|column| read_value(batch.schema().field(column), batch.column(column).as_ref(), row).unwrap()).collect()).collect();
         assert_eq!(rows, [vec![Value::I64(1), Value::I64(1)], vec![Value::Null, Value::F64(2.0)]], "{sql}");
     }
-    let error = PreparedSql::prepare("RECORDS ?", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).err().unwrap();
+    let error = PreparedSql::prepare("RECORDS ?", &context, PrepareOptions::default()).err().unwrap();
     assert_eq!(error, Anomaly::incorrect("xtdb.sql/records-param-outside-DML", "RECORDS ? not supported outside of DML"));
 }
 
 #[tokio::test]
 async fn a_top_k_over_unorderable_keys_rejects_them_only_when_it_has_rows() {
     let context = context(None, &MemoryBudget::new(1 << 26));
-    let empty = PreparedSql::prepare("SELECT v FROM (VALUES ({a: 1})) t(v) WHERE FALSE ORDER BY v LIMIT 10", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let empty = PreparedSql::prepare("SELECT v FROM (VALUES ({a: 1})) t(v) WHERE FALSE ORDER BY v LIMIT 10", &context, PrepareOptions::default()).unwrap();
     let mut cursor = empty.open_query(Arc::clone(&context), vec![]).await.unwrap();
     let mut rows = 0;
     while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.batch().num_rows(); }
     assert_eq!(rows, 0);
     drop(cursor);
-    let rows = PreparedSql::prepare("SELECT v FROM (VALUES ({a: 1}), ({a: 2})) t(v) ORDER BY v LIMIT 10", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let rows = PreparedSql::prepare("SELECT v FROM (VALUES ({a: 1}), ({a: 2})) t(v) ORDER BY v LIMIT 10", &context, PrepareOptions::default()).unwrap();
     let error = match rows.open_query(Arc::clone(&context), vec![]).await {
         Err(error) => error,
         Ok(mut cursor) => loop { match cursor.next_batch().await { Err(error) => break error, Ok(Some(_)) => continue, Ok(None) => panic!("sorted unorderable keys") } },
@@ -1194,7 +1197,7 @@ async fn a_top_k_over_unorderable_keys_rejects_them_only_when_it_has_rows() {
 async fn a_selection_pushed_beneath_another_drops_its_rows_before_the_other_reads_them() {
     let context = context(None, &MemoryBudget::new(1 << 26));
     let sql = "SELECT s.c FROM (SELECT t.c, t.a FROM (VALUES (0, CAST(NULL AS BIGINT))) t(c, a) WHERE 1 / t.c > 0) s WHERE s.a > 1";
-    let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(Arc::clone(&context), vec![]).await.unwrap();
     let mut rows = 0;
     while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.batch().num_rows(); }
@@ -1208,7 +1211,7 @@ fn a_thousand_unpushable_conjuncts_plan_and_run_on_a_worker_stack() {
             let context = context(None, &MemoryBudget::new(1 << 28));
             let conjuncts = (0..1000).map(|value| format!("t.v <> {value}")).collect::<Vec<_>>().join(" AND ");
             let sql = format!("SELECT t.v FROM (VALUES (5000), (7)) t(v) WHERE {conjuncts}");
-            let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+            let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default()).unwrap();
             let mut cursor = statement.open_query(Arc::clone(&context), vec![]).await.unwrap();
             let mut rows = 0;
             while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.batch().num_rows(); }
@@ -1223,7 +1226,7 @@ async fn a_list_holding_a_null_among_mixed_types_reads_back_through_every_valid_
     let state = PartitionState::empty(rtdb_format::trie::TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     write(&state, 1, Value::list(vec![Value::Bool(false), Value::Null, Value::I64(0)]), &memory);
     let context = context(Some(&state), &memory);
-    let statement = PreparedSql::prepare("SELECT v FROM docs FOR VALID_TIME ALL", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT v FROM docs FOR VALID_TIME ALL", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(Arc::clone(&context), vec![]).await.unwrap();
     let batch = cursor.next_batch().await.unwrap().unwrap();
     let field = batch.batch().schema().field(0).clone();
@@ -1237,7 +1240,7 @@ async fn a_join_on_two_set_columns_raises_set_equality() {
     write(&state, 1, Value::Set(vec![Value::I64(1)]), &memory);
     let context = context(Some(&state), &memory);
     let sql = "SELECT a._id FROM docs a JOIN docs b ON a.v = b.v";
-    let error = match PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic) {
+    let error = match PreparedSql::prepare(sql, &context, PrepareOptions::default()) {
         Err(error) => error,
         Ok(statement) => match statement.open_query(Arc::clone(&context), vec![]).await {
             Err(error) => error,
@@ -1269,7 +1272,7 @@ async fn a_column_join_returns_the_row_joins_rows_in_its_order() {
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", options, &CancellationToken::new()).unwrap();
         for suffix in ["", " LIMIT 5000"] {
             let sql = format!("SELECT c.region, o._id, o.amount, c._id AS customer FROM orders o JOIN customers c ON o.customer = c._id ORDER BY c.region{suffix}");
-            let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+            let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default()).unwrap();
             results.push(rows_of(statement.open_query(Arc::clone(&context), vec![]).await.unwrap()).await);
         }
     }
@@ -1303,7 +1306,7 @@ async fn a_mixed_width_id_column_filters_and_reads_as_the_row_path_does() {
     state.apply(&buffer.stage().unwrap()).unwrap();
     let context = context(Some(&state), &memory);
     let run = |sql: &'static str| { let context = Arc::clone(&context); async move {
-        let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
         rows_of(statement.open_query(Arc::clone(&context), vec![]).await.unwrap()).await
     } };
     let filtered = run("SELECT COUNT(*), SUM(v) FROM mixed WHERE _id < 300").await;
@@ -1333,7 +1336,7 @@ async fn a_column_written_at_several_widths_across_transactions_reads_and_filter
     }
     let context = context(Some(&state), &memory);
     let run = |sql: &'static str| { let context = Arc::clone(&context); async move {
-        let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
         rows_of(statement.open_query(Arc::clone(&context), vec![]).await.unwrap()).await
     } };
     let key = |row: &Vec<Value>| match row[1] { Value::F64(v) => v as i64, _ => panic!("v is a float") };
@@ -1357,7 +1360,7 @@ async fn a_prepared_query_replans_once_a_write_changes_the_columns_it_read() {
         state.apply(&buffer.stage().unwrap()).unwrap();
     };
     write(1, StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(10))]));
-    let statement = PreparedSql::prepare("SELECT * FROM docs WHERE _id > $1 ORDER BY _id", &context(Some(&state), &memory), PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT * FROM docs WHERE _id > $1 ORDER BY _id", &context(Some(&state), &memory), PrepareOptions::default()).unwrap();
     let run = || async { rows_of(statement.open_query(context(Some(&state), &memory), vec![Value::I64(0)]).await.unwrap()).await };
     assert_eq!(run().await, vec![vec![Value::I64(1), Value::I64(10)]]);
     write(2, StructFields::from([("_id".into(), Value::I64(2)), ("v".into(), Value::I64(20))]));
@@ -1398,7 +1401,7 @@ async fn a_join_and_aggregate_over_integer_keys_of_several_widths_and_null_keys_
         write("orders", docs);
     }
     let context = context(Some(&state), &memory);
-    let statement = PreparedSql::prepare("SELECT c.region, COUNT(*), SUM(o.amount) FROM orders o JOIN customers c ON o.customer_id = c._id GROUP BY c.region ORDER BY c.region", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT c.region, COUNT(*), SUM(o.amount) FROM orders o JOIN customers c ON o.customer_id = c._id GROUP BY c.region ORDER BY c.region", &context, PrepareOptions::default()).unwrap();
     let rows = rows_of(statement.open_query(Arc::clone(&context), vec![]).await.unwrap()).await;
     assert_eq!(rows.len(), expected.len());
     for (row, (region, (count, sum))) in rows.iter().zip(&expected) {
@@ -1419,7 +1422,7 @@ async fn an_inner_join_whose_left_input_exceeds_the_build_limit_builds_its_right
     state.apply(&buffer.stage().unwrap()).unwrap();
     let base = context(Some(&state), &memory);
     let context = QueryContext::new(base.catalog.clone(), Arc::clone(&memory), Timestamp(100), "UTC", QueryOptions { join_build_rows: 50, ..Default::default() }, &CancellationToken::new()).unwrap();
-    let statement = PreparedSql::prepare("SELECT c.name, COUNT(*), SUM(o._id) FROM orders o JOIN customers c ON o.customer_id = c._id GROUP BY c.name ORDER BY c.name", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let statement = PreparedSql::prepare("SELECT c.name, COUNT(*), SUM(o._id) FROM orders o JOIN customers c ON o.customer_id = c._id GROUP BY c.name ORDER BY c.name", &context, PrepareOptions::default()).unwrap();
     let rows = rows_of(statement.open_query(Arc::clone(&context), vec![]).await.unwrap()).await;
     let mut expected: BTreeMap<String, (i64, i64)> = BTreeMap::new();
     for id in (0..300i64).filter(|id| id % 40 < 30) { let entry = expected.entry(format!("c{}", id % 40)).or_default(); entry.0 += 1; entry.1 += 1000 + id; }
@@ -1445,7 +1448,7 @@ async fn declared_preparation_casts_a_bound_fixed_float_list_column() {
         parameter_types: BTreeMap::from([(0, LogicalType::list(LogicalType::Scalar(ScalarType::F64)))]),
         ..Default::default()
     };
-    let query = PreparedSql::prepare("SELECT $1 AS vector", &context, options, ResultSignaturePolicy::Dynamic).unwrap();
+    let query = PreparedSql::prepare("SELECT $1 AS vector", &context, options).unwrap();
     let mut cursor = query.try_open_query_arrow(context, &batch, &[ty]).await.unwrap().unwrap();
     let result = cursor.next_batch().await.unwrap().unwrap();
     let vector = result.batch().column(0).as_list::<i32>().value(0);

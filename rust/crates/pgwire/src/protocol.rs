@@ -4,7 +4,7 @@ use arrow_schema::SchemaRef;
 use rtdb_columnar::OwnedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::connection::NativeSessionHost;
-use rtdb_session::{connection::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession}, PreparedSql, ResultCursor, StatementRead};
+use rtdb_session::{connection::{ControlExecutionOptions, ControlResult, NativeSession}, PreparedSql, ResultCursor, StatementRead};
 use rtdb_session::{connection::{CommitResult, TransactionStatus}};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment};
@@ -648,9 +648,10 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             }
         } else {
             let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
-            let prepared = context.prepare_postgres(source, options.into_search_path(), &oids, self.session.shared_plans(),
+            let (hints, dynamic_pg) = pg_parameter_hints(&oids);
+            let prepared = context.prepare_typed(source, options.into_search_path(), &hints, !dynamic_pg, self.session.shared_plans(),
                 |error| extended_syntax_error(original, error, context.memory()))?;
-            sql_shape(prepared, oids.len())
+            sql_shape(prepared, oids.len(), dynamic_pg)?
         };
         self.retain_prepared(source, oids, shape)
         }).await
@@ -688,7 +689,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 } else {
                     self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &token).await?
                 };
-                let shape = sql_shape(syntax.prepare(&context, options, self.session.shared_plans())?, 0);
+                let shape = sql_shape(syntax.prepare(&context, options, self.session.shared_plans())?, 0, false)?;
                 if admitting { read = Some((context, token)); }
                 shape
             }
@@ -708,7 +709,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         query: &str, format: CopyOutFormat, options: StatementOptions, oids: &[i32],
         context: &StatementRead, plans: Option<&Arc<rtdb_session::SharedPlans>>,
     ) -> Result<PreparedShape> {
-        let query = context.prepare_postgres_copy(query, options, oids, plans)?;
+        let hints: Vec<Option<LogicalType>> = oids.iter().map(|&oid| PgType::from_oid(oid).and_then(PgType::logical_type)).collect();
+        let query = context.prepare_copy_query(query, options, &hints, plans)?;
         let parameter_count = query.parameter_count();
         Ok(PreparedShape { kind: PreparedKind::CopyOut(query, format), columns: None, parameter_count })
     }
@@ -802,8 +804,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         };
         if let Some(cursor) = cursor {
             if let (Some(PreparedKind::Control(_)), Some(columns)) = (prepared.ordinary_kind(), &portal.columns) {
-                let actual = cursor.runtime_schema();
-                if columns.len() != actual.len() || columns.iter().zip(actual.fields()).any(|(column, field)| !column.ty.accepts_result(&field.data_type).unwrap_or(false)) { return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Conflict, "xtdb/prepared-query-out-of-date", "cached plan must not change result type")); }
+                let expected: Vec<PgType> = columns.iter().map(|column| column.ty).collect();
+                crate::signature::PgSignature::admits_logical(&expected, cursor.runtime_schema())?;
             }
             portal.state = PortalState::Query(QueryPortal::new(cursor));
         }
@@ -825,11 +827,15 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                     None => self.session.open_statement_read(&token, true).await?,
                 };
                 let arguments = portal.arguments.as_ref();
+                let expected_types = portal.columns.as_ref().map(|columns| columns.iter().map(|column| column.ty).collect::<Vec<_>>());
                 token.run_until_cancelled(Box::pin(async {
                     let cursor = match opened {
-                        Opened::CopyOut => context.execute_postgres_copy(query, arguments).await?,
-                        Opened::Rows => context.execute_postgres(query, arguments).await?,
+                        Opened::CopyOut => context.execute_copy(query, arguments).await?,
+                        Opened::Rows => context.execute_rows(query, arguments).await?,
                     };
+                    if let Some(expected) = expected_types.as_deref() {
+                        crate::signature::PgSignature::admits_logical(expected, cursor.runtime_schema())?;
+                    }
                     let mut primed = QueryPortal::new(cursor);
                     primed.advance(&memory).await?;
                     Ok(primed)
@@ -843,7 +849,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         }
     }
 
-    fn control_options(&self) -> ControlExecutionOptions { ControlExecutionOptions { frontend: ControlFrontend::PostgreSql, implicit_transaction: self.implicit } }
+    fn control_options(&self) -> ControlExecutionOptions { ControlExecutionOptions { implicit_transaction: self.implicit, allow_failed_inspection: false } }
     fn record_transaction_error(&self) { if let Some(observer) = self.node.execution_observer() { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }
     async fn description<W: AsyncWrite + Unpin>(columns: Option<&[Column]>, fallback: PgType, writer: &mut Writer<W>) -> Result<()> { match columns { Some(columns) => writer.columns(columns, fallback).await, None => writer.empty(b'n').await } }
 
@@ -1129,15 +1135,43 @@ fn control_shape(control: PreparedControl, declared_parameters: usize) -> Result
     Ok(PreparedShape { kind: PreparedKind::Control(control), columns, parameter_count })
 }
 
-fn sql_shape(prepared: PreparedSql, declared_parameters: usize) -> PreparedShape {
+fn pg_parameter_hints(oids: &[i32]) -> (Vec<Option<LogicalType>>, bool) {
+    let mut dynamic_pg = false;
+    let hints = oids
+        .iter()
+        .map(|&oid| {
+            if oid == 0 {
+                None
+            } else {
+                match PgType::from_oid(oid).and_then(PgType::logical_type) {
+                    Some(ty) => Some(ty),
+                    None => {
+                        dynamic_pg = true;
+                        None
+                    }
+                }
+            }
+        })
+        .collect();
+    (hints, dynamic_pg)
+}
+
+fn sql_shape(prepared: PreparedSql, declared_parameters: usize, dynamic_pg: bool) -> Result<PreparedShape> {
     if prepared.is_dml() {
-        PreparedShape { kind: PreparedKind::Dml(prepared), columns: None, parameter_count: declared_parameters }
+        Ok(PreparedShape { kind: PreparedKind::Dml(prepared), columns: None, parameter_count: declared_parameters })
     } else {
-        let columns = prepared.prepared_schema().zip(prepared.postgres_types()).map(|(schema, types)| {
-            schema.fields().iter().zip(types).map(|(field, ty)| Column { name: field.name.clone(), ty: *ty, format: Format::Text }).collect()
-        });
+        let columns = prepared.prepared_schema().map(|schema| {
+            schema
+                .fields()
+                .iter()
+                .map(|field| {
+                    let ty = if dynamic_pg { PgType::Default } else { PgType::from_logical(&field.data_type)? };
+                    Ok(Column { name: field.name.clone(), ty, format: Format::Text })
+                })
+                .collect::<Result<Arc<[Column]>>>()
+        }).transpose()?;
         let parameter_count = prepared.parameter_count();
-        PreparedShape { kind: PreparedKind::Query(prepared), columns, parameter_count }
+        Ok(PreparedShape { kind: PreparedKind::Query(prepared), columns, parameter_count })
     }
 }
 

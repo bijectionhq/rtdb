@@ -1,13 +1,20 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_tx::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions};
+use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::{RetainedAnomaly, TransactionResult};
 use rtdb_cell::database_handle::transaction::OrderedReceipt;
 use rtdb_cell::database_handle::transaction::{OrderedTransaction, ResolvedEffects};
 use rtdb_tx::transaction_api::settlement::Outcome;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::Place, position::{TransactionKey, TxId}, value::Value}, rtdb_keys::claims::Claim};
+use {
+    rtdb_value::{
+        error::{Anomaly, AnomalyCategory, Code, ConflictKind, InterruptedKind, Kind, Result},
+        id::Place,
+        position::{TransactionKey, TxId},
+    },
+    rtdb_keys::claims::Claim,
+};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -28,19 +35,8 @@ pub trait Writer: Send + Sync {
     }
 }
 
-/// How many attempts a write its client did not read inside is decided in: each one after a decided conflict is
-/// resolved again at a fresh read. Its client saw nothing of the earlier read, so a fresh resolution is the serial
-/// execution it asked for.
-const ATTEMPTS: u32 = 16;
-
-/// How often an attempt whose outcome its writer left unknown is sent again under its own key before the client is
-/// answered that the outcome is unknown.
-const UNKNOWN_RESENDS: u32 = 3;
-
-const RESEND_PAUSE: Duration = Duration::from_millis(50);
-
-/// The writer's refusal of a key it already decided for a request with another fingerprint.
-const DECIDED_KEY: &str = "rtdb/idempotency-key";
+/// Maximum number of claim-conflict re-resolutions for an unread transaction under the same key.
+const MAX_UNREAD_RE_RESOLUTIONS: u32 = 16;
 
 /// An attempt's resolution, keyed when it is sent.
 pub struct ClaimedWrite {
@@ -94,28 +90,21 @@ enum Decided {
     TakenKey(Place),
 }
 
-/// Has `writer` decide the write's attempts in order, from `first` or a fresh resolution, answering the first that
-/// settles anything but a conflict; returns it with the attempt's key. A new attempt key is used only after a
-/// decided conflict on the one before.
-///
-/// A write its client keyed walks its attempts' receipts first: an attempt the writer decided as a conflict is passed
-/// over, and the first one it decided otherwise, or not at all, is where submission resumes. A retry after an unknown
-/// outcome or a crash so takes the keys its first try took, and applies nothing twice.
-///
-/// A receipt lives at its attempt's anchor place (SHARD-v1 §7): an attempt's receipt is looked up at the place the
-/// latest resolution anchored the write at, `Home` before any. One a lookup misses there is still found when the
-/// attempt is sent again under its key, as the shard writer owning its place answers a decided key from its receipt.
+/// Has `writer` decide the write under its single logical key (`retry.wire_key()`),
+/// re-resolving unread claim conflicts under the same key and resubmitting non-deciding
+/// replies through [`send`] (Pass N §3.1, N-2, N-6: one key per logical transaction,
+/// no attempt keys).
 async fn decide(
     writer: &dyn Writer, retry: &RetryKey, fingerprint: [u8; 32], mut first: FirstAttempt, fresh: &mut dyn ResolveAttempt,
     memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
 ) -> Result<(Vec<u8>, Decided)> {
     let read = matches!(first, FirstAttempt::Read(_));
+    let key = retry.wire_key();
     let mut anchor = match &first {
         FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved.ops.anchor(),
         FirstAttempt::None => Place::Home,
     };
-    for attempt in 0..ATTEMPTS {
-        let key = retry.attempt(attempt);
+    for _ in 0..MAX_UNREAD_RE_RESOLUTIONS {
         let recorded = if retry.resumable { recorded(writer, &key, anchor, cancellation).await? } else { None };
         if recorded.as_ref().is_some_and(|receipt| matches!(receipt.outcome, Outcome::Otherwise { .. })) {
             if read { return Err(read_conflict()); }
@@ -126,7 +115,7 @@ async fn decide(
             FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved,
             FirstAttempt::None => match fresh.resolve().await {
                 Ok(resolved) => resolved,
-                // A decided attempt is the answer even where its operations no longer resolve.
+                // A decided receipt is the answer even where its operations no longer resolve.
                 Err(error) => return recorded.map(|receipt| (key, Decided::Receipt(receipt))).ok_or(error),
             },
         };
@@ -152,70 +141,102 @@ async fn recorded(writer: &dyn Writer, key: &[u8], anchor: Place, cancellation: 
     }
 }
 
-/// Has `writer` decide `request`, sending it again under the same key while the writer leaves its outcome unknown;
-/// `None` where the writer decided the key for another fingerprint.
+/// Submits `request` under its single key, resubmitting non-deciding replies and in-doubt sends
+/// under the same key while `cancellation` is live and honoring any diagnosed `retry_after`.
+/// Returns `None` when the writer reports `Kind::Conflict(ConflictKind::KeyConflict)`.
 async fn send(writer: &dyn Writer, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<Option<OrderedReceipt>> {
-    let mut resends = 0;
+    let mut standing = crate::txn::Standing::Clean;
+    let mut retries = 0u32;
     loop {
+        if cancellation.is_cancelled() {
+            return Err(match standing {
+                crate::txn::Standing::Clean => Anomaly::from_code(
+                    Code::new("rtdb.session/cancelled", Kind::Interrupted(InterruptedKind::Cancelled)),
+                    "Transaction submission cancelled",
+                ),
+                crate::txn::Standing::InDoubt => Anomaly::from_code(
+                    Code::new("rtdb.session/completion-unknown", Kind::Interrupted(InterruptedKind::CompletionUnknown)),
+                    "Transaction submission cancelled while a send was in flight",
+                ),
+            });
+        }
         match writer.transact(request.clone(), cancellation).await {
             Ok(receipt) => return Ok(Some(receipt)),
-            Err(error) if error.code == DECIDED_KEY => return Ok(None),
-            Err(error) if unknown(&error, cancellation) && resends < UNKNOWN_RESENDS => {
-                resends += 1;
-                cancellation.run_until_cancelled(tokio::time::sleep(RESEND_PAUSE * resends)).await.ok_or(error)?;
+            Err(error) if matches!(error.typed_kind(), Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
+            Err(error) if is_in_doubt(&error, cancellation) => {
+                standing = crate::txn::Standing::InDoubt;
+                if retries >= 3 {
+                    return Err(Anomaly::from_code(
+                        Code::new("rtdb.session/completion-unknown", Kind::Interrupted(InterruptedKind::CompletionUnknown)),
+                        error.message.unwrap_or_else(|| "Transaction completion outcome is unknown".into()),
+                    ));
+                }
+                retries += 1;
+                let pause = error.retry_after().unwrap_or_else(|| std::time::Duration::from_millis(10 * u64::from(retries)));
+                if cancellation.run_until_cancelled(tokio::time::sleep(pause)).await.is_none() {
+                    return Err(Anomaly::from_code(
+                        Code::new("rtdb.session/completion-unknown", Kind::Interrupted(InterruptedKind::CompletionUnknown)),
+                        "Transaction submission cancelled while a send was in flight",
+                    ));
+                }
+            }
+            Err(error) if matches!(error.typed_kind().retry(), rtdb_value::error::Retry::Later | rtdb_value::error::Retry::Now) && retries < 3 => {
+                standing = crate::txn::Standing::Clean;
+                retries += 1;
+                let pause = error.retry_after().unwrap_or_else(|| std::time::Duration::from_millis(10 * u64::from(retries)));
+                if cancellation.run_until_cancelled(tokio::time::sleep(pause)).await.is_none() {
+                    return Err(Anomaly::from_code(
+                        Code::new("rtdb.session/cancelled", Kind::Interrupted(InterruptedKind::Cancelled)),
+                        "Transaction submission cancelled",
+                    ));
+                }
             }
             Err(error) => return Err(error),
         }
     }
 }
 
-/// Whether the writer may have decided the request that drew `error`: a write its log left in doubt, as a
-/// post-send fence or an unavailable log does, rather than this caller's own cancellation.
-fn unknown(error: &Anomaly, cancellation: &CancellationToken) -> bool {
-    error.category == AnomalyCategory::Interrupted && !cancellation.is_cancelled()
+/// Whether the writer may have decided the request that drew `error`.
+fn is_in_doubt(error: &Anomaly, cancellation: &CancellationToken) -> bool {
+    matches!(error.typed_kind(), Kind::Interrupted(InterruptedKind::CompletionUnknown))
+        || (error.category == AnomalyCategory::Interrupted && !cancellation.is_cancelled())
 }
 
-/// The idempotency key a write's metadata carries, which its client resends to retry it.
-fn client_key(options: &SubmitOptions) -> Result<Option<String>> {
-    let Some(Value::Struct(fields)) = options.user_metadata.as_ref().map(|metadata| metadata.value()) else { return Ok(None) };
-    if fields.contains_key(BOUNDED_RETRY_METADATA_KEY) {
-        return Err(Anomaly::unsupported("rtdb.multi/bounded-retry", "A database's writer keys a retry by its idempotency key"));
-    }
-    Ok(match fields.get("idempotency_key") {
-        Some(Value::Utf8(key)) => Some(key.clone()),
-        _ => None,
-    })
-}
-
-/// The receipt keys of one write's attempts, scoped to its user, from its client's idempotency key or, without one,
-/// from a key of its own, which no resend can name.
+/// Single logical receipt key for one transaction, scoped to its principal (`Client` key or
+/// session-minted 128-bit `Session` key). Never derives per-attempt keys (Pass N N-2, N-5).
 pub struct RetryKey {
-    seed: [u8; 32],
-    /// Whether a resend names the same keys, so that an earlier try may already have decided some.
+    wire_key: Vec<u8>,
+    /// Whether a client key was supplied (resumable across client retries).
     resumable: bool,
 }
 
 impl RetryKey {
     pub fn from_options(options: &SubmitOptions) -> Result<Self> {
-        Ok(Self::new(options.user.as_deref(), &client_key(options)?))
+        Ok(Self::minted(options.user.as_deref()))
     }
 
-    fn new(user: Option<&str>, client: &Option<String>) -> Self {
+    pub fn from_client_key(user: Option<&str>, client_nonce: &[u8]) -> Self {
         let mut hash = Sha256::new();
-        hash.update(b"rtdb.multi/session-write/v1\0");
-        for part in [user.unwrap_or_default().as_bytes(), client.as_deref().unwrap_or_default().as_bytes()] {
+        hash.update(b"rtdb.session/retry-key/v1\0");
+        for part in [user.unwrap_or_default().as_bytes(), client_nonce] {
             hash.update((part.len() as u64).to_be_bytes());
             hash.update(part);
         }
-        if client.is_none() { hash.update(uuid::Uuid::new_v4().as_bytes()); }
-        Self { seed: hash.finalize().into(), resumable: client.is_some() }
+        Self { wire_key: hash.finalize().to_vec(), resumable: true }
     }
 
-    fn attempt(&self, attempt: u32) -> Vec<u8> {
+    pub fn minted(user: Option<&str>) -> Self {
         let mut hash = Sha256::new();
-        hash.update(self.seed);
-        hash.update(attempt.to_be_bytes());
-        hash.finalize().to_vec()
+        hash.update(b"rtdb.session/retry-key/v1\0");
+        let u = user.unwrap_or_default().as_bytes();
+        hash.update((u.len() as u64).to_be_bytes());
+        hash.update(u);
+        hash.update(uuid::Uuid::new_v4().as_bytes());
+        Self { wire_key: hash.finalize().to_vec(), resumable: false }
+    }
+
+    pub fn wire_key(&self) -> Vec<u8> {
+        self.wire_key.clone()
     }
 }
 
@@ -263,20 +284,23 @@ fn read_conflict() -> Anomaly {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+    use std::time::Duration;
     use rtdb_value::timestamp::Timestamp;
 
+    const KEY_CONFLICT: Code = Code::new(
+        "rtdb.tx/key-conflict",
+        Kind::Conflict(ConflictKind::KeyConflict),
+    );
+
     #[test]
-    fn a_retried_write_keys_its_attempts_as_its_first_try_did_and_another_user_or_key_does_not() {
-        let key = Some("order-7".to_owned());
-        let first = RetryKey::new(Some("alice"), &key);
-        let retry = RetryKey::new(Some("alice"), &key);
-        assert_eq!(first.attempt(0), retry.attempt(0));
-        assert_eq!(first.attempt(3), retry.attempt(3));
-        assert_ne!(first.attempt(0), first.attempt(1));
-        assert_ne!(first.attempt(0), RetryKey::new(Some("bob"), &key).attempt(0));
-        assert_ne!(first.attempt(0), RetryKey::new(Some("alice"), &Some("order-8".into())).attempt(0));
-        assert_ne!(RetryKey::new(Some("alice"), &None).attempt(0), RetryKey::new(Some("alice"), &None).attempt(0));
-        assert_eq!(first.attempt(0).len(), 32);
+    fn a_retried_write_uses_one_stable_key_per_principal_and_nonce_without_attempt_keys() {
+        let first = RetryKey::from_client_key(Some("alice"), b"order-7");
+        let retry = RetryKey::from_client_key(Some("alice"), b"order-7");
+        assert_eq!(first.wire_key(), retry.wire_key());
+        assert_ne!(first.wire_key(), RetryKey::from_client_key(Some("bob"), b"order-7").wire_key());
+        assert_ne!(first.wire_key(), RetryKey::from_client_key(Some("alice"), b"order-8").wire_key());
+        assert_ne!(RetryKey::minted(Some("alice")).wire_key(), RetryKey::minted(Some("alice")).wire_key());
+        assert_eq!(first.wire_key().len(), 32);
     }
 
     /// A writer that decides each fresh key with the next of `decisions`, answers a decided key from its receipt, and
@@ -297,7 +321,10 @@ mod tests {
     struct FakeWriter(std::sync::Mutex<Receipts>);
 
     fn unknown_outcome() -> Anomaly {
-        Anomaly::new(AnomalyCategory::Interrupted, "rtdb/log-unavailable", "The write outcome is unknown")
+        Anomaly::from_code(
+            Code::new("rtdb.session/completion-unknown", Kind::Interrupted(InterruptedKind::CompletionUnknown)),
+            "The write outcome is unknown",
+        )
     }
 
     #[async_trait]
@@ -308,7 +335,7 @@ mod tests {
             if writer.down { return Err(unknown_outcome()); }
             let fingerprint = request.request_digest.unwrap();
             if let Some((decided, receipt)) = writer.decided.get(&request.key) {
-                if *decided != fingerprint { return Err(Anomaly::new(AnomalyCategory::Conflict, DECIDED_KEY, "taken")); }
+                if *decided != fingerprint { return Err(Anomaly::from_code(KEY_CONFLICT, "taken")); }
                 let mut replay = receipt.clone();
                 replay.replayed = true;
                 return Ok(replay);
@@ -317,9 +344,11 @@ mod tests {
             let applies = outcome == Outcome::Then;
             let receipt: OrderedReceipt = rtdb_tx::transact::Receipt {
                 key: request.key.clone(), basis: rtdb_value::coord::Cut::new([1; 16], writer.decided.len() as u64 + 1),
-                system_time: Timestamp(1), outcome, replayed: false, erasure: None, adapter: None, not_after: None,
+                system_time: Timestamp(1), outcome: outcome.clone(), replayed: false, erasure: None, adapter: None, not_after: None,
             }.into();
-            writer.decided.insert(request.key, (fingerprint, receipt.clone()));
+            if !matches!(outcome, Outcome::Otherwise { .. }) {
+                writer.decided.insert(request.key, (fingerprint, receipt.clone()));
+            }
             if applies {
                 writer.applied += 1;
                 if writer.down_after_applying { writer.down = true; return Err(unknown_outcome()); }
@@ -359,7 +388,7 @@ mod tests {
         const AT: Place = Place::At([0x50, 0, 0, 0]);
         let writer = FakeWriter::default();
         writer.0.lock().unwrap().decisions = [Outcome::Then].into();
-        let retry = RetryKey::new(Some("alice"), &Some("order-7".into()));
+        let retry = RetryKey::from_client_key(Some("alice"), b"order-7");
         let memory = MemoryBudget::new(1 << 20);
         let (_, first) = decide(&writer, &retry, [9; 32], FirstAttempt::None, &mut AnchoredAt(AT), &memory, &CancellationToken::new())
             .await.unwrap();
@@ -390,12 +419,12 @@ mod tests {
     }
 
     async fn run(writer: &FakeWriter, resolutions: &mut Resolutions) -> Result<(Vec<u8>, Decided)> {
-        let retry = RetryKey::new(Some("alice"), &Some("order-7".into()));
+        let retry = RetryKey::from_client_key(Some("alice"), b"order-7");
         decide(writer, &retry, [9; 32], FirstAttempt::None, resolutions, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
     }
 
     #[tokio::test]
-    async fn a_client_retry_after_the_node_crashed_mid_loop_is_answered_the_applied_attempt_and_applies_nothing_again() {
+    async fn a_client_retry_after_the_node_crashed_mid_loop_is_answered_under_the_same_key_and_applies_nothing_again() {
         let writer = FakeWriter::default();
         {
             let mut receipts = writer.0.lock().unwrap();
@@ -403,18 +432,18 @@ mod tests {
             receipts.down_after_applying = true;
         }
         let unanswered = run(&writer, &mut Resolutions::default()).await.err().unwrap();
-        assert_eq!(unanswered.category, AnomalyCategory::Interrupted, "the first try ends without an answer");
+        assert_eq!(unanswered.typed_kind(), &Kind::Interrupted(InterruptedKind::CompletionUnknown));
         writer.0.lock().unwrap().down = false;
 
         let mut resolutions = Resolutions::default();
         let (key, Decided::Receipt(answer)) = run(&writer, &mut resolutions).await.unwrap() else { panic!("the retry is answered a receipt") };
-        let retry = RetryKey::new(Some("alice"), &Some("order-7".into()));
-        assert_eq!(key, retry.attempt(1), "the retry passes the decided conflict and answers from the attempt that applied");
+        let retry = RetryKey::from_client_key(Some("alice"), b"order-7");
+        assert_eq!(key, retry.wire_key(), "one key per logical transaction is kept across conflicts and retries");
         assert_eq!((answer.outcome, answer.replayed), (Outcome::Then, true));
-        assert_eq!(answer.basis, writer.0.lock().unwrap().decided[&retry.attempt(1)].1.basis);
+        assert_eq!(answer.basis, writer.0.lock().unwrap().decided[&retry.wire_key()].1.basis);
         assert_eq!(writer.0.lock().unwrap().applied, 1, "nothing is applied twice");
         assert!(writer.0.lock().unwrap().decisions.is_empty(), "the retry decides nothing new");
-        assert_eq!(resolutions.0, 1, "only the attempt it resumes at is resolved again");
+        assert_eq!(resolutions.0, 1);
     }
 
     #[tokio::test]
@@ -426,14 +455,13 @@ mod tests {
             receipts.down_after_applying = true;
         }
         let recover = async {
-            tokio::time::sleep(RESEND_PAUSE / 2).await;
+            tokio::time::sleep(Duration::from_millis(5)).await;
             writer.0.lock().unwrap().down = false;
         };
         let mut resolutions = Resolutions::default();
         let (decided, ()) = tokio::join!(run(&writer, &mut resolutions), recover);
         let (key, Decided::Receipt(answer)) = decided.unwrap() else { panic!("the write is answered a receipt") };
-        let client_key = Some("order-7".into());
-        assert_eq!(key, RetryKey::new(Some("alice"), &client_key).attempt(0), "no new attempt key is started");
+        assert_eq!(key, RetryKey::from_client_key(Some("alice"), b"order-7").wire_key());
         assert_eq!((answer.outcome, answer.replayed), (Outcome::Then, true));
         assert_eq!(writer.0.lock().unwrap().applied, 1);
     }
@@ -445,10 +473,10 @@ mod tests {
         let before = conflicts::interactive();
         let mut resolutions = Resolutions::default();
         let read = FirstAttempt::Read(ClaimedWrite { ops: Vec::new().into(), claim: Claim::from_bytes(vec![1]) });
-        let retry = RetryKey::new(Some("alice"), &None);
+        let retry = RetryKey::minted(Some("alice"));
         let refused = decide(&writer, &retry, [9; 32], read, &mut resolutions, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
-        assert_eq!(refused.code, "rtdb/serialization-failure");
-        assert_eq!(refused.typed_kind(), &rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::SerializationFailure));
+        assert_eq!(refused.code, "rtdb.session/serialization-failure");
+        assert_eq!(refused.typed_kind(), &Kind::Conflict(ConflictKind::SerializationFailure));
         assert_eq!(resolutions.0, 0, "the transaction is not resolved again");
         assert!(conflicts::interactive() > before);
     }
@@ -458,7 +486,7 @@ mod tests {
         let writer = FakeWriter::default();
         writer.0.lock().unwrap().decisions = [Outcome::Then].into();
         run(&writer, &mut Resolutions::default()).await.unwrap();
-        let retry = RetryKey::new(Some("alice"), &Some("order-7".into()));
+        let retry = RetryKey::from_client_key(Some("alice"), b"order-7");
         let other = decide(&writer, &retry, [8; 32], FirstAttempt::None, &mut Resolutions::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await;
         assert!(matches!(other, Ok((_, Decided::TakenKey(Place::Home)))));
     }

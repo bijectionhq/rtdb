@@ -9,7 +9,7 @@ use rtdb_session::connection::NativeSessionService;
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_effects::WallClock;
 use rtdb_session::connection::NativeSession;
-use rtdb_session::{PreparedSql, ResultSignaturePolicy};
+use rtdb_session::PreparedSql;
 use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -295,7 +295,7 @@ async fn a_plan_prepared_over_uuid_ids_answers_as_a_fresh_one_once_the_table_hol
     let context = fixture.session.query_context().await.unwrap();
     let prepared: Vec<PreparedSql> = statements.iter().zip(&arguments).map(|(sql, arguments)| {
         let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, value.logical_type())).collect(), ..Default::default() };
-        PreparedSql::prepare(sql, &context, options, ResultSignaturePolicy::Dynamic).unwrap()
+        PreparedSql::prepare(sql, &context, options).unwrap()
     }).collect();
     assert_eq!(first_column(prepared[0].open_query(Arc::clone(&context), arguments[0].clone()).await).await, Ok((100..110).map(Value::I64).collect()));
     assert_eq!(first_column(prepared[1].open_query(Arc::clone(&context), arguments[1].clone()).await).await, Ok(vec![Value::I64(1_999), Value::I64(1_998)]));

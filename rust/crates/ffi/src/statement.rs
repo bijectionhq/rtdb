@@ -5,7 +5,7 @@ use rtdb_columnar::{DeclaredBatch, DeclaredSchema, OwnedBatch};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::node_runtime::Node;
 use rtdb_session::connection::NativeSessionService;
-use rtdb_session::{connection::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, control_schema}, PreparedSql, ResultSignaturePolicy};
+use rtdb_session::{connection::{ControlExecutionOptions, ControlResult, NativeSession, control_schema}, PreparedSql};
 use rtdb_plan::ControlStatement;
 use rtdb_query::{QueryCursor};
 use rtdb_session::connection::ControlArguments;
@@ -110,7 +110,7 @@ impl StatementHandle {
                 Source::Sql { text, prepared, .. } => {
                     if text.is_empty() { return Err(Anomaly::incorrect("xtdb.adbc/no-sql", "SQL query not set")); }
                     let context = session.prepare_context_for(&statement.creation_database, &token).await?;
-                    *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), ResultSignaturePolicy::Dynamic, session.shared_plans())?);
+                    *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), session.shared_plans())?);
                 }
                 Source::Show { prepared, .. } => { session.state().revalidate().await?; *prepared = true; }
                 Source::Set(_) => { session.state().revalidate().await?; }
@@ -175,7 +175,7 @@ impl StatementHandle {
                     if prepared.is_none() {
                         if args.is_some() { return Err(Anomaly::incorrect("xtdb.adbc/bind-without-prepare", "Call prepare before executing with bound arguments")); }
                         let context = session.prepare_context_for(&statement.creation_database, &token).await?;
-                        *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), ResultSignaturePolicy::Dynamic, session.shared_plans())?);
+                        *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), session.shared_plans())?);
                     }
                     let context = session.query_context_for(&statement.creation_database, &token).await?;
                     let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
@@ -191,7 +191,7 @@ impl StatementHandle {
                 Source::Show { statement: control, prepared } => {
                     if !*prepared && args.is_some() { return Err(Anomaly::incorrect("xtdb.adbc/bind-without-prepare", "Call prepare before executing with bound arguments")); }
                     *prepared = true;
-                    match session.execute_control_arrow_with(control.statement(), None, &token, ControlExecutionOptions { frontend: ControlFrontend::Adbc, implicit_transaction: false }).await? {
+                    match session.execute_control_arrow_with(control.statement(), None, &token, ControlExecutionOptions { implicit_transaction: false, allow_failed_inspection: true }).await? {
                         ControlResult::Rows(cursor) => Ok(cursor),
                         _ => Err(Anomaly::incorrect("xtdb/not-a-query", "Statement does not produce rows")),
                     }
@@ -215,7 +215,7 @@ impl StatementHandle {
                     if text.is_empty() { return Err(Anomaly::incorrect("xtdb.adbc/no-sql", "SQL query not set")); }
                     if prepared.is_none() {
                         let context = session.prepare_context_for(&statement.creation_database, &token).await?;
-                        *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), ResultSignaturePolicy::Dynamic, session.shared_plans())?);
+                        *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), session.shared_plans())?);
                     }
                     let operation = prepared.as_ref().ok_or_else(not_prepared)?.schedule_dml(state.bound.as_ref().map(|bound| bound.arguments.clone()))?;
                     token.run_until_cancelled(session.state_mut().execute_scheduled_operation(operation)).await.ok_or_else(super::cancelled)??;
@@ -225,7 +225,7 @@ impl StatementHandle {
                     let args = state.bound.as_ref().map(|bound| &bound.arguments);
                     check_argument_row_count(args)?;
                     let memory = statement.session.region.memory();
-                    let options = ControlExecutionOptions { frontend: ControlFrontend::Adbc, implicit_transaction: false };
+                    let options = ControlExecutionOptions { implicit_transaction: false, allow_failed_inspection: true };
                     let result = if let Some(args) = args && let Some(page) = args.first_arrow_page() {
                         let parameters = ControlArguments::from_arrow(page, args.execution_types(), memory)?;
                         session.execute_control_arrow_with(control.statement(), Some(&parameters), &token, options).await?

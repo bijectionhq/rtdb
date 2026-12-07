@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
 use rtdb_session::connection::NativeSessionService;
-use rtdb_session::{connection::{ControlExecutionOptions, ControlFrontend, ControlKind, ControlResult, NativeSession, SessionControl}, PreparedSql};
+use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, NativeSession, SessionControl}, PreparedSql};
 use rtdb_session::{ResultCursor, StatementRead};
 use rtdb_session::UploadedSqlArguments;
 use rtdb_value::{error::Anomaly, logical::LogicalType};
@@ -312,14 +312,20 @@ impl Service {
 
 async fn execute_inspection(native: &mut NativeSession<NativeSessionService<Node>>, statement: SessionControl<'_>, token: &CancellationToken) -> Result<ResultCursor, Status> {
     let output = Box::pin(native.inspect_session_control(statement, token, ControlExecutionOptions {
-        frontend: ControlFrontend::FlightSql, implicit_transaction: false,
+        implicit_transaction: false, allow_failed_inspection: true,
     })).await.map_err(status)?;
     let ControlResult::Rows(cursor) = output else { return Err(invalid_ticket()); };
     Ok(ResultCursor::from(cursor))
 }
 
 async fn execute_control_update(native: &mut NativeSession<NativeSessionService<Node>>, control: SessionControl<'_>, arguments: Option<&UploadedSqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<(), Status> {
-    let options = ControlExecutionOptions { frontend: ControlFrontend::FlightSql, implicit_transaction: false };
+    if matches!(control.kind(), ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback) {
+        return Err(status(Anomaly::incorrect(
+            "rtdb.flight-sql/tx-control-as-sql",
+            "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL on Flight SQL: use BeginTransaction and EndTransaction",
+        )));
+    }
+    let options = ControlExecutionOptions { implicit_transaction: false, allow_failed_inspection: true };
     let result = native.execute_session_control_upload(control, arguments, memory, token, options).await;
     match result.map_err(status)? {
         ControlResult::Command { .. } => Ok(()),

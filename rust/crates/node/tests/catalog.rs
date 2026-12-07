@@ -9,7 +9,7 @@ use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
-use rtdb_session::{PreparedSql, ResultSignaturePolicy};
+use rtdb_session::PreparedSql;
 use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_plan::{Scan, VirtualRelation, VirtualRelationId};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -77,7 +77,7 @@ impl VirtualRelation for Runtime {
     }
 }
 async fn query(context: &Arc<QueryContext>, sql: &str) -> Vec<Vec<Value>> {
-    let prepared = PreparedSql::prepare(sql, context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let prepared = PreparedSql::prepare(sql, context, Default::default()).unwrap();
     let mut cursor = prepared.open_query(Arc::clone(context), vec![]).await.unwrap();
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
@@ -127,10 +127,10 @@ async fn metrics_tags_stream_as_arrow_and_declared_empty_catalogs_keep_their_sch
     let missing = context(false, None);
     let context = context(true, None);
     assert_eq!(query(&context, "SELECT name, tags, value FROM xt.metrics_gauges").await, vec![vec![Value::Utf8("rtdb.query.open".into()), Value::Map { entries: vec![(Value::Utf8("db".into()), Value::Utf8("xtdb".into()))], sorted: false }, Value::F64(2.0)]]);
-    let prepared = PreparedSql::prepare("SELECT classid, refobjid FROM pg_depend", &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let prepared = PreparedSql::prepare("SELECT classid, refobjid FROM pg_depend", &context, Default::default()).unwrap();
     assert_eq!(prepared.prepared_schema().unwrap().len(), 2);
     assert!(query(&context, "SELECT * FROM pg_depend").await.is_empty());
-    let prepared = PreparedSql::prepare("SELECT usename FROM pg_user", &missing, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let prepared = PreparedSql::prepare("SELECT usename FROM pg_user", &missing, Default::default()).unwrap();
     let mut cursor = prepared.open_query(missing, vec![]).await.unwrap();
     assert_eq!(cursor.next_batch().await.unwrap_err().code, "rtdb.query/catalog-runtime-unavailable");
 }
@@ -184,7 +184,7 @@ async fn pg_type_discovers_native_float_array_element_types() {
 async fn information_schema_select_star_projects_columns_in_alphabetical_order() {
     let context = context(false, None);
     let projected = |sql| {
-        PreparedSql::prepare(sql, &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap()
+        PreparedSql::prepare(sql, &context, Default::default()).unwrap()
             .prepared_schema().unwrap().fields().iter().map(|field| field.name.clone()).collect::<Vec<_>>()
     };
     assert_eq!(

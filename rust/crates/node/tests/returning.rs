@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_session::{PreparedSql, ResultSignaturePolicy};
+use rtdb_session::PreparedSql;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
@@ -18,7 +18,7 @@ fn prepared_dml_requires_prefix_arguments_and_retains_full_source_sql() {
         ("UPDATE absent SET value=? WHERE _id=? RETURNING $99,?", vec![Value::I64(7), Value::I64(1)]),
         ("INSERT INTO absent RECORDS {_id:1} RETURNING ?,unknown_function(1)", vec![]),
     ] {
-        let prepared = PreparedSql::prepare(sql, &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let prepared = PreparedSql::prepare(sql, &context, Default::default()).unwrap();
         assert!(prepared.is_dml()); assert_eq!(prepared.parameter_count(), values.len());
         let arguments = if values.is_empty() { None } else { Some(SqlArguments::from_rows(vec![values], &memory).unwrap()) };
         let TxOp::Sql { sql: retained, .. } = TxOp::from(prepared.dml_operation(arguments.map(Into::into)).unwrap()) else { panic!("Expected SQL operation") };

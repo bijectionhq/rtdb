@@ -1,11 +1,13 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
 mod admission;
-pub use admission::{Admitted, AdmittedStatus, Ports, admit, check_attachment};
+pub use admission::{Admitted, AdmittedStatus, Ports, ServiceAdmission, admit, check_attachment};
 
 pub mod connection;
 pub mod cut;
 pub mod feeds;
+pub mod host;
+pub mod session;
 pub mod serving;
 pub mod node_runtime;
 
@@ -46,7 +48,7 @@ pub mod statement_batch;
 mod statement_read;
 pub use statement_read::{ReadCpuAllowance, ResultCursor, StatementRead};
 pub use shared_plans::SharedPlans;
-pub use statement::{AdmittedSqlControl, PreparedSql, ResultSignaturePolicy, StatementOptions, prepare_query, prepare_query_at_snapshot};
+pub use statement::{AdmittedSqlControl, PreparedSql, StatementOptions, prepare_query, prepare_query_at_snapshot};
 
 mod capture_context;
 pub use capture_context::{CatalogReadCut, open_captured_context};

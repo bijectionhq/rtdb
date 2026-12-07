@@ -8,10 +8,9 @@ use rtdb_cell::LocalCatalog;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use rtdb_fold_persisted::read::ReadSelector;
 use rtdb_observe::{CatalogMetrics, CatalogRows};
-use rtdb_pg_codec::pg_name_oid;
 use rtdb_plan::{Scan, VirtualRelation, VirtualRelationId};
 use rtdb_query::catalog_relation::{CatalogColumns, Cell, catalog_name_order, checked, scale};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, hash::ValueHash};
 use tokio_util::sync::CancellationToken;
 
 use crate::{MembershipRead, role_memberships};
@@ -181,7 +180,7 @@ pub fn build_auth_batches(
             for (rolname, superuser, can_login) in rows {
                 pages.push(|name| {
                     Ok(match name {
-                        "oid" => Cell::I32(pg_name_oid(rolname)),
+                        "oid" => Cell::I32(ValueHash::catalog_oid(&[rolname])),
                         "rolname" => Cell::Str(rolname),
                         "rolsuper" => Cell::Bool(superuser),
                         "rolcanlogin" => Cell::Bool(can_login),
@@ -197,8 +196,8 @@ pub fn build_auth_batches(
             for (user, role) in memberships.rows() {
                 pages.push(|name| {
                     Ok(match name {
-                        "roleid" => Cell::I32(pg_name_oid(role)),
-                        "member" => Cell::I32(pg_name_oid(user)),
+                        "roleid" => Cell::I32(ValueHash::catalog_oid(&[role])),
+                        "member" => Cell::I32(ValueHash::catalog_oid(&[user])),
                         "grantor" => Cell::Null,
                         "admin_option" => Cell::Bool(false),
                         _ => Cell::Null,

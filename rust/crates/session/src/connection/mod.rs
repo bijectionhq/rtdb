@@ -13,7 +13,7 @@ mod connection_host;
 pub use state::{IDEMPOTENCY_KEY_PARAMETER, QueryBasis, Session, SessionCapture, SessionParametersHandle, SessionService, TransactionWrite, snapshot_unretained};
 pub use client::{Caller, CallerOwner};
 pub use native::{NativeSession, NativeSessionBackend};
-pub use control::{ControlArguments, ControlExecutionOptions, ControlFrontend, ControlKind, ControlResult, SessionControl, control_schema, transaction_settings};
+pub use control::{ControlArguments, ControlExecutionOptions, ControlKind, ControlResult, SessionControl, control_schema, transaction_settings};
 pub use open_write::{OpenWrite, OpenWriteBackend};
 pub use placed_connection::{NativeSessionService, PlacedSessionHost};
 pub use placed_session::{PlacedSession, REOPEN_WAIT};
