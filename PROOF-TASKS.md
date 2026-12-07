@@ -1769,7 +1769,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C2 — `SealPlan`, `ReportPosition` and the due set
 
-- status: claimed RT-B 2026-12-07T14:00
+- status: written d297717f68 (Lean laws, ablation controls and `shells/due-report.json`; "fire once" assumes a `Done` item leaves the stored set, which `records` owns and the shell does not bind)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`), `rust/crates/cell/src/due_runner.rs` (`DueRunner::apply_report`, `fire_purpose`, `sample_source_entry`, `record_failure`) (lane cx-control).
 - obligation: `SealPlan{cover, seal, exact}` + `ReportPosition` (`Cover < Sealed(lsn)`) superset invariant: stored report is always a superset of what the committed head owes; equal covers join toward firing (`Source` lower cursor, `App` earlier instant, `Release::Superseded` over `AtEnd` by lease generation); `Release::AtEnd` fires only on `End{Dropped}` without waking; `Source` never coexists with a serving supervisor; Amendment 7 row deadlines defer while suspended and fire once after resume.
