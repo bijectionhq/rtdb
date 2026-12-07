@@ -130,7 +130,7 @@ impl ResolutionBatch for WriterBatch {
 
     /// The staged operations and the read evidence their writer must check: across shards, at the read's version, which
     /// every part reads at.
-    async fn materialize(self: Box<Self>) -> Result<(Vec<Op>, ClaimEvidence)> {
+    async fn stage(self: Box<Self>) -> Result<(Vec<Op>, ClaimEvidence)> {
         let base = self.base().clone();
         let reads = Arc::clone(self.claim_reads());
         let shards = self.shards.clone();

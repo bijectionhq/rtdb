@@ -17,7 +17,7 @@ use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_sql::PreparedDml;
-use rtdb_tx::{scheduled_operation::{ScheduledOperation, ScheduledWrite}, resolution::ShardBase, values::TxOp};
+use rtdb_tx::{scheduled_operation::{ScheduledOperation, ScheduledWrite}, resolution::{ResolvedWrite, ShardBase}, values::TxOp};
 use rtdb_value::id::Place;
 use rtdb_cell::database_handle::transaction::ResolvedEffects;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
@@ -26,11 +26,10 @@ use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
     rtdb_log::selection::At,
-    rtdb_keys::claims::ClaimEvidence,
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{connection::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, ResolveAttempt, ResolvedWrite, RetryKey, complete_write}, QueryCapture, QueryHead, QueryView, TransactionCapture};
+use crate::{connection::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, ResolveAttempt, ClaimedWrite, RetryKey, complete_write}, QueryCapture, QueryHead, QueryView, TransactionCapture};
 use super::placed_route::{operation_places_in, route};
 
 use crate::cut::{QuerySource, Reads};
@@ -54,7 +53,7 @@ pub trait PlacedWriteHost: ServingAttachment {
     async fn apply_batch(batch: &mut Self::Batch, operation: ScheduledOperation<PreparedDml>) -> Result<()>;
     /// What a read inside the write reads: across shards, every part with the batch's writes over it.
     fn batch_read(batch: &Self::Batch) -> Result<PlacedBatchRead>;
-    async fn materialize_batch(&self, batch: Self::Batch) -> Result<(ResolvedEffects, ClaimEvidence)>;
+    async fn finish_batch(&self, batch: Self::Batch) -> Result<ResolvedWrite>;
 }
 
 pub struct PlacedBatchRead {
@@ -181,7 +180,7 @@ struct FreshRead<'a, A, F> {
 
 #[async_trait]
 impl<A: PlacedWriteHost, F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for FreshRead<'_, A, F> {
-    async fn resolve(&mut self) -> Result<ResolvedWrite> {
+    async fn resolve(&mut self) -> Result<ClaimedWrite> {
         let (mut staged, _) = open_batch(self.database.as_ref(), self.driver, self.options.clone(), (self.now)(), self.cancellation).await?;
         for operation in self.operations {
             apply_staged(self.database.as_ref(), &mut staged, ScheduledOperation::from(operation.clone())).await?;
@@ -225,13 +224,13 @@ async fn apply_staged<A: PlacedWriteHost>(database: &A, staged: &mut Staged<A>, 
 /// Resolves the writes and seals their footprint at the cut they read. Across shards the request is anchored by the
 /// places its operations named, so the writer routes it to the shard that decides it, alone or as a cross-shard
 /// transaction's coordinator.
-async fn finish<A: PlacedWriteHost>(database: &A, staged: Staged<A>, cancellation: &CancellationToken) -> Result<ResolvedWrite> {
+async fn finish<A: PlacedWriteHost>(database: &A, staged: Staged<A>, cancellation: &CancellationToken) -> Result<ClaimedWrite> {
     let Staged { batch, across } = staged;
     let anchor = across.as_ref().map_or(Place::Home, Across::anchor);
-    let (ops, evidence) = database.materialize_batch(batch).await?;
-    let ops = ops.anchored_at(anchor);
+    let (effects, evidence) = database.finish_batch(batch).await?.into_parts();
+    let ops = ResolvedEffects::from(effects).anchored_at(anchor);
     let authority = database.serving().read_tokens();
     let claim = cancellation.run_until_cancelled(authority.seal_claim(&evidence)).await
         .ok_or_else(|| Anomaly::new(AnomalyCategory::Interrupted, "rtdb/request-cancelled", "The request was cancelled"))??;
-    Ok(ResolvedWrite { ops, claim })
+    Ok(ClaimedWrite { ops, claim })
 }

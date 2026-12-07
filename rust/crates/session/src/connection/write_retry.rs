@@ -43,7 +43,7 @@ const RESEND_PAUSE: Duration = Duration::from_millis(50);
 const DECIDED_KEY: &str = "rtdb/idempotency-key";
 
 /// An attempt's resolution, keyed when it is sent.
-pub struct ResolvedWrite {
+pub struct ClaimedWrite {
     pub ops: ResolvedEffects,
     pub claim: Claim,
 }
@@ -53,15 +53,15 @@ pub enum FirstAttempt {
     /// Nothing: every attempt resolves at a fresh read.
     None,
     /// The transaction's own resolution, which its client did not read: a conflict resolves it again.
-    Unread(ResolvedWrite),
+    Unread(ClaimedWrite),
     /// The transaction's own resolution, which its client read: a conflict is the client's to retry.
-    Read(ResolvedWrite),
+    Read(ClaimedWrite),
 }
 
 /// Resolves a fresh attempt against the attachment the caller admitted.
 #[async_trait]
 pub trait ResolveAttempt: Send {
-    async fn resolve(&mut self) -> Result<ResolvedWrite>;
+    async fn resolve(&mut self) -> Result<ClaimedWrite>;
 }
 
 pub async fn complete_write(
@@ -341,8 +341,8 @@ mod tests {
 
     #[async_trait]
     impl ResolveAttempt for AnchoredAt {
-        async fn resolve(&mut self) -> Result<ResolvedWrite> {
-            Ok(ResolvedWrite { ops: ResolvedEffects::from(Vec::new()).anchored_at(self.0), claim: Claim::from_bytes(vec![1]) })
+        async fn resolve(&mut self) -> Result<ClaimedWrite> {
+            Ok(ClaimedWrite { ops: ResolvedEffects::from(Vec::new()).anchored_at(self.0), claim: Claim::from_bytes(vec![1]) })
         }
     }
 
@@ -364,7 +364,7 @@ mod tests {
         assert_eq!(writer.0.lock().unwrap().anchors.last(), Some(&AT), "the decided key's receipt lives at its attempt's anchor");
 
         let before = writer.0.lock().unwrap().anchors.len();
-        let read = FirstAttempt::Unread(ResolvedWrite { ops: ResolvedEffects::from(Vec::new()).anchored_at(AT), claim: Claim::from_bytes(vec![1]) });
+        let read = FirstAttempt::Unread(ClaimedWrite { ops: ResolvedEffects::from(Vec::new()).anchored_at(AT), claim: Claim::from_bytes(vec![1]) });
         complete_write(&writer, &retry, [9; 32], read, &mut AnchoredAt(AT), &memory, &CancellationToken::new()).await.unwrap();
         assert_eq!(writer.0.lock().unwrap().anchors[before], AT, "a first resolution's anchor is where its receipt is looked up first");
     }
@@ -375,9 +375,9 @@ mod tests {
 
     #[async_trait]
     impl ResolveAttempt for Resolutions {
-        async fn resolve(&mut self) -> Result<ResolvedWrite> {
+        async fn resolve(&mut self) -> Result<ClaimedWrite> {
             self.0 += 1;
-            Ok(ResolvedWrite { ops: Vec::new().into(), claim: Claim::from_bytes(vec![1]) })
+            Ok(ClaimedWrite { ops: Vec::new().into(), claim: Claim::from_bytes(vec![1]) })
         }
     }
 
@@ -436,7 +436,7 @@ mod tests {
         writer.0.lock().unwrap().decisions = [Outcome::Otherwise { failed: vec![0] }].into();
         let before = conflicts::interactive();
         let mut resolutions = Resolutions::default();
-        let read = FirstAttempt::Read(ResolvedWrite { ops: Vec::new().into(), claim: Claim::from_bytes(vec![1]) });
+        let read = FirstAttempt::Read(ClaimedWrite { ops: Vec::new().into(), claim: Claim::from_bytes(vec![1]) });
         let retry = RetryKey::new(Some("alice"), &None);
         let refused = decide(&writer, &retry, [9; 32], read, &mut resolutions, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code, "rtdb/serialization-failure");

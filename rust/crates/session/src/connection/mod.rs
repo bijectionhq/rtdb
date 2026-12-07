@@ -21,7 +21,7 @@ pub use open_write::{OpenWrite, OpenWriteBackend};
 pub use placed_connection::{NativeSessionService, PlacedSessionHost};
 pub use placed_session::{PlacedSession, REOPEN_WAIT};
 pub use placed_write::{PlacedBatchRead, PlacedWrite, PlacedWriteHost, open_placed_write, submit_placed_write};
-pub use write_retry::{FirstAttempt, ResolveAttempt, ResolvedWrite, RetryKey, Writer, complete_write, interactive_conflicts};
+pub use write_retry::{FirstAttempt, ResolveAttempt, ClaimedWrite, RetryKey, Writer, complete_write, interactive_conflicts};
 pub use connection_host::NativeSessionHost;
 
 use rtdb_value::instant_text::Instant;

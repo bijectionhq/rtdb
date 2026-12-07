@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(tx): finishing resolution produces a resolved write` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-session write_retry` and `cargo test --locked -p rtdb-node --test native each_argument_row_of_a_batched_update_reads_what_the_rows_before_it_wrote`.
+
 - `fix(writer): keyed retries join the in-flight decision` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer a_retry_and_conflicting_body_wait_for_the_original_receipt`.
 - `refactor(writer,cell): add SeatGrant, restrict(Narrowing)->Drained, DueSet/Release/ReportPosition, derive, and DueReporter` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer due`, `cargo test --locked -p rtdb-writer grant`, and `cargo check --locked -p rtdb-cell --all-targets`.
 

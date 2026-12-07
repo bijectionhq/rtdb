@@ -49,5 +49,22 @@ pub trait ResolutionBatch: Send + Sync {
     fn shard_reads(&self) -> Result<Option<ShardBase>> { Ok(None) }
     fn system_time(&self) -> Result<Timestamp>;
     fn claim_reads(&self) -> &Arc<ClaimReads>;
-    async fn materialize(self: Box<Self>) -> Result<(Vec<Op>, ClaimEvidence)>;
+    /// Finishes a batch with the evidence its statements observed.
+    async fn finish(self: Box<Self>) -> Result<ResolvedWrite> {
+        let (effects, claim) = self.stage().await?;
+        Ok(ResolvedWrite { effects, claim })
+    }
+
+    #[doc(hidden)]
+    async fn stage(self: Box<Self>) -> Result<(Vec<Op>, ClaimEvidence)>;
+}
+
+/// The effects resolved at one capture and the evidence the session seals for ordering.
+pub struct ResolvedWrite {
+    effects: Vec<Op>,
+    claim: ClaimEvidence,
+}
+
+impl ResolvedWrite {
+    pub fn into_parts(self) -> (Vec<Op>, ClaimEvidence) { (self.effects, self.claim) }
 }

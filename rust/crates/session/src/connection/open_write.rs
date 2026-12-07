@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_tx::scheduled_operation::ScheduledWrite;
 use rtdb_value::error::Result;
 
-use crate::{connection::{FirstAttempt, QueryBasis, ResolvedWrite, SessionCapture, TransactionWrite}};
+use crate::{connection::{FirstAttempt, QueryBasis, ClaimedWrite, SessionCapture, TransactionWrite}};
 
 #[async_trait]
 pub trait OpenWriteBackend: Send + Sync + 'static {
@@ -27,7 +27,7 @@ impl<B> OpenWrite<B> {
     /// The transaction's first resolution carries whether its client has already read from it.
     pub async fn resolve_first<Resolve>(self, resolve: impl FnOnce(B) -> Resolve) -> Result<FirstAttempt>
     where
-        Resolve: Future<Output = Result<ResolvedWrite>>,
+        Resolve: Future<Output = Result<ClaimedWrite>>,
     {
         let resolved = resolve(self.staged).await?;
         Ok(if self.read { FirstAttempt::Read(resolved) } else { FirstAttempt::Unread(resolved) })
