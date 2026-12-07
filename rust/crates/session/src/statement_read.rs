@@ -11,7 +11,8 @@ use rtdb_pg_codec::PgType;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{BoundSqlArguments, connection::{NativeSession, NativeSessionBackend, QueryBasis}, PreparedSql, QueryFiles, QueryHead, ScopedLabels, SharedPlans, StatementOptions, cut};
+use crate::{BoundSqlArguments, connection::{NativeSession, NativeSessionBackend, QueryBasis}, PreparedSql, QueryFiles, QueryHead, SharedPlans, StatementOptions, cut};
+use rtdb_query_scan::ReaderScope;
 
 /// A captured statement basis shared by preparation and execution.
 #[derive(Clone)]
@@ -104,14 +105,8 @@ impl StatementRead {
         Self(self.0.with_query_cpu(allowance.map(|allowance| Arc::clone(&allowance.0))))
     }
 
-    pub fn with_scoped_rows(
-        self, database: &str, labels: Option<&ScopedLabels>,
-    ) -> Result<Self> {
-        let context = match labels {
-            Some(labels) => self.0.with_label_filter(labels.filter(database)),
-            None => self.0,
-        };
-        Ok(Self(context))
+    pub fn with_reader_scope(self, scope: ReaderScope) -> Self {
+        Self(self.0.with_reader_scope(scope))
     }
 
     pub fn check_cancelled(&self) -> Result<()> {

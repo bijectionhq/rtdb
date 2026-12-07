@@ -26,7 +26,8 @@ mod role_memberships;
 pub use role_memberships::{MembershipRead, role_memberships};
 
 mod visibility;
-pub use visibility::{ROW_VISIBILITY, ScopedLabels, ScopedQuery, ServingScope};
+pub use visibility::{ROW_VISIBILITY, ScopedQuery, ServingScope};
+pub use rtdb_query_scan::ReaderScope;
 
 #[cfg(test)]
 mod sql_snapshots;

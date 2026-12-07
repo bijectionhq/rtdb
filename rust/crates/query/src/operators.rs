@@ -103,21 +103,12 @@ async fn build_batches_at(
         Op::Scan { scan, source: TableSource::Stored, .. } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Scan { filter } = template.as_ref() else { return Err(template_mismatch()); };
-            let labels = execution.context.label_filter(&scan.table.name).map(|(column, filter)| (column.to_owned(), Arc::clone(filter)));
-            let batches: BoxBatchCursor = if let Some((column, labels)) = labels {
-                let scoped = crate::label_scope::open(scan, &column, labels, execution.clone(), pushdowns).await?;
-                match filter {
-                    Some(predicates) => Box::new(rtdb_query_operators::expressions::BatchFilter::admitted(scoped, predicates, execution.expressions())),
-                    None => scoped,
-                }
-            } else {
-                let cursor = crate::scan::ScanCursor::open(scan.clone(), execution.clone(), pushdowns).await?;
-                match filter {
-                    Some(predicates) => cursor.filtered(predicates, execution)?,
-                    None => Box::new(cursor),
-                }
+            let cursor = crate::scan::ScanCursor::open(scan.clone(), execution.clone(), pushdowns).await?;
+            let batches: BoxBatchCursor = match filter {
+                Some(predicates) => cursor.filtered(predicates, execution)?,
+                None => Box::new(cursor),
             };
-            Ok(Some((batches,false)))
+            Ok(Some((batches, false)))
         }
         Op::Scan { scan, source: TableSource::Virtual(id), .. } => {
             let batches = open_virtual_relation(scan, id, &runtime, execution).await?;

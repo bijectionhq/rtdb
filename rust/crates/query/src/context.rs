@@ -649,7 +649,7 @@ pub struct QueryContext {
     pub(crate) claim_reads: Option<Arc<rtdb_keys::claim_reads::ClaimReads>>,
     plaintext: Option<Arc<PlaintextView>>,
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
-    label_filter: Option<Arc<crate::LabelFilter>>,
+    reader_scope: rtdb_query_scan::ReaderScope,
 }
 
 fn default_server_identity() -> rtdb_lang::ServerIdentity {
@@ -706,7 +706,7 @@ impl QueryContext {
         let timezone = timezone.into();
         let session_env = default_session_env(&timezone, &catalog.default_database)?;
         let statement_instant = rtdb_lang::StatementInstant::observed_instant(current_time, None);
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, wall: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, label_filter: None }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, entropy: None, monotonic: None, wall: None, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, indexes: Arc::from(Vec::new()), side_indexes: Arc::new(crate::SideIndexes::empty()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted }))
     }
 
     pub fn with_session_env(mut self: Arc<Self>, session_env: Arc<rtdb_lang::SessionEnv>) -> Arc<Self> {
@@ -819,14 +819,14 @@ impl QueryContext {
     }
 
 
-    /// Scans opened from this context drop the row versions of `filter`'s governed tables whose label it does not read.
-    pub fn with_label_filter(mut self: Arc<Self>, filter: crate::LabelFilter) -> Arc<Self> {
-        Arc::make_mut(&mut self).label_filter = Some(Arc::new(filter));
+    /// Sets the explicit reader scope placed from auth admission.
+    pub fn with_reader_scope(mut self: Arc<Self>, scope: rtdb_query_scan::ReaderScope) -> Arc<Self> {
+        Arc::make_mut(&mut self).reader_scope = scope;
         self
     }
-    pub(crate) fn label_filter(&self, table: &QualifiedTable) -> Option<(&str, &Arc<crate::LabelFilter>)> {
-        let filter = self.label_filter.as_ref()?;
-        Some((filter.column(table)?, filter))
+
+    pub fn reader_scope(&self) -> &rtdb_query_scan::ReaderScope {
+        &self.reader_scope
     }
 
     pub fn with_query_cpu(mut self: Arc<Self>, counter: Option<Arc<crate::QueryCpu>>) -> Arc<Self> {

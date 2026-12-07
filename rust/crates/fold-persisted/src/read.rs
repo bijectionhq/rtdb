@@ -29,7 +29,7 @@ use crate::snapshot::{Snapshot, history_window};
 use crate::live::StagedWrite;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::TimedCut as Cut;
-use crate::meta::{BranchTable, FoldMeta, UNIT_UNREADABLE};
+use crate::meta::{BranchTable, FoldMeta, FoldMetaView, UNIT_UNREADABLE};
 use crate::table_catalog::TableCatalog;
 use rtdb_fold_core::erasure::{LineageErasures, MissingPage, RevokedVersion};
 
@@ -78,7 +78,13 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
         }
     };
     let masks = read_masks(snapshot.lineage_erasures(), &meta, snapshot.shared_table_catalog());
-    let snapshot = snapshot.with_lineage_erasures(masks);
+    let label_columns = meta
+        .tables_at(cut.system_time)
+        .filter_map(|(table, definition)| {
+            definition.visibility.as_ref().map(|visibility| (table.clone(), visibility.column.clone()))
+        })
+        .collect();
+    let snapshot = snapshot.with_lineage_erasures(masks).with_label_columns(label_columns);
     Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&root.catalog), meta }, cut })
 }
 

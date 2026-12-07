@@ -1,6 +1,6 @@
 use rtdb_columnar::gather::{GatherCustody, gather_rows};
 
-use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy, IidProbe, PageSource};
+use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanPolicy, IidProbe, PageSource};
 
 pub(crate) mod admission;
 pub(crate) mod open;
@@ -174,18 +174,19 @@ pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan:
     bounds: TemporalBounds) -> Result<PartitionRead<Execution>> {
     let context = &execution.context;
     let database = &scan.table.name.database;
-    let history = match context.catalog.read_admission(database)? {
-        Some(read) => ScanHistory::Admitted(read.for_window(bounds.system_time.upper())?),
-        None => ScanHistory::Legacy,
+    let basis = match context.catalog.read_admission(database)? {
+        Some(read) => Some(read.for_window(bounds.system_time.upper())?),
+        None => None,
     };
     let policy = ScanPolicy {
-        history,
+        basis,
         range_event_positions: context.catalog.admits_range_event_positions(&scan.table.name),
         bypass_temporal_pruning: context.options.bypass_temporal_pruning,
     };
     let source = context.catalog.database(database)?.source_for(&storage);
+    let scope = context.reader_scope().clone();
     Ok(PartitionRead { snapshot, storage, scan, evaluator: execution, source, policy, bounds,
-        pushdowns: None, canonical_entity_iids: false, confined: None })
+        pushdowns: None, canonical_entity_iids: false, scope, confined: None })
 }
 
 /// `scan` of one partition's `snapshot` alone, its temporal filters evaluated here.
@@ -269,8 +270,16 @@ impl ScanCursor {
 
 pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usize, offset: usize, positions: &[usize]) -> Result<Option<rtdb_columnar::BoxBatchCursor>> {
     ScanAdmission::require_table(&execution.context.catalog, scan)?;
-    if execution.context.label_filter(&scan.table.name).is_some() { return Ok(None); }
     let Some(output) = AccessPathSelection::ordered(scan, execution, offset..limit, positions).await? else { return Ok(None); };
+    if matches!(output, OrderedScan::Covered(_))
+        && execution.context.reader_scope().is_scoped()
+        && execution.context.catalog.database(&scan.table.name.database)?
+            .partitions()
+            .iter()
+            .any(|partition| partition.label_column(&scan.table.name.table).is_some())
+    {
+        return Ok(None);
+    }
     let cursor = open_ordered(output, scan, execution, offset..limit, positions)?;
     if let Some(analysis) = &execution.analysis { analysis.record_scan_path(rtdb_plan::ScanPath::Ordered)?; }
     Ok(Some(cursor))
@@ -854,7 +863,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
         let read = bind_partition(snapshot, storage, scan, execution, bounds).unwrap();
         assert!(read.policy.bypass_temporal_pruning);
-        assert!(matches!(read.policy.history, ScanHistory::Legacy));
+        assert!(read.policy.basis.is_none());
     }
 
     #[tokio::test]

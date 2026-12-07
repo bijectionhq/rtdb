@@ -8,7 +8,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, LabelFilter, PreparedQuery, QueryContext, QueryOptions};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions, ReaderScope};
 use rtdb_sql::PrepareOptions;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
@@ -48,14 +48,15 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
         ..LabelScope::default()
     };
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
+    let governed = snapshot.clone().with_label_columns([(docs(), "label".into())].into());
     let catalog = CatalogSnapshot::new(
         "xtdb",
-        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone())], storage, rtdb_query::open_source))]),
+        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(governed)], storage, rtdb_query::open_source))]),
         false,
     )?;
     let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?
-        .with_label_filter(LabelFilter::new("xtdb", &scope, [(docs(), "label".into())]));
+        .with_reader_scope(ReaderScope::scoped(scope));
     let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {

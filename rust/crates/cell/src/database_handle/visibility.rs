@@ -32,14 +32,6 @@ pub async fn check_hold(
     head.fold().meta.check_scoped_hold_view(id, receipt_namespace, now, basis, publication.as_ref())
 }
 
-pub fn label_columns(head: &CapturedHead, at: Timestamp) -> Vec<(TableRef, String)> {
-    head.fold().meta.tables_at(at)
-        .filter_map(|(table, definition)| {
-            definition.visibility.as_ref().map(|visibility| (table.clone(), visibility.column.clone()))
-        })
-        .collect()
-}
-
 pub fn event_visible(head: &CapturedHead, table: &TableRef, at: Timestamp, event: &StoredEvent, labels: &LabelScope) -> bool {
     visible_to_labels(visibility_at(head, table, at), event, labels)
 }

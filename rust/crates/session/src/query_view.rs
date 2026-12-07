@@ -11,7 +11,8 @@ use rtdb_query::{DatabaseSnapshot, QueryContext};
 use rtdb_fold_persisted::read::partition_share::PartitionShare;
 use {rtdb_value::{instant_text::Instant, error::Result, id::TableRef, timestamp::Timestamp, coord::Cut as Basis}, rtdb_keys::claims::Claim};
 
-use crate::{HeldQueryRead, ScopedLabels};
+use crate::HeldQueryRead;
+use rtdb_query_scan::ReaderScope;
 
 /// The head a session capture reads against and the cut it selected there: each of its statements makes its own tables
 /// resident against the head.
@@ -40,8 +41,8 @@ pub struct QueryView {
     pub cut: Cut,
     pub claim: Option<Claim>,
     pub scoped_source_basis: Option<Basis>,
-    /// Set on a label-scoped read: the query context drops what the scope cannot read as it scans.
-    pub label_filter: Option<ScopedLabels>,
+    /// The explicit reader scope placed from auth admission; unrestricted reads carry `ReaderScope::Unrestricted`.
+    pub reader_scope: ReaderScope,
     pub key_generation: Option<u64>,
 }
 

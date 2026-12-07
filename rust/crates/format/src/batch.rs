@@ -306,6 +306,31 @@ impl EventBatch {
         cell.is_null().map(|null| !null)
     }
 
+    /// Borrows the raw binary bytes of a winning put row's column, or `None` if absent, null, or not binary.
+    pub fn put_binary_cell(&self, row: usize, name: &str) -> Result<Option<&[u8]>> {
+        let union = self.operations()?;
+        if row >= union.len() { return Err(invalid("Event row is out of bounds")); }
+        let DataType::Union(legs, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
+        let leg = union.type_id(row);
+        if !legs.iter().any(|(id, field)| id == leg && field.name() == "put") { return Ok(None); }
+        let put = union.child(leg).as_any().downcast_ref::<StructArray>()
+            .ok_or_else(|| invalid("Put operations must contain document structs"))?;
+        let Some(index) = put.fields().iter().position(|field| field.name() == name) else { return Ok(None); };
+        let offset = union.value_offset(row);
+        let cell = rtdb_columnar::ArrowCell { field: &put.fields()[index], array: put.column(index).as_ref(), row: offset }.physical()?;
+        if cell.array.is_null(cell.row) { return Ok(None); }
+        if let Some(array) = cell.array.as_any().downcast_ref::<arrow_array::BinaryArray>() {
+            return Ok(Some(array.value(cell.row)));
+        }
+        if let Some(array) = cell.array.as_any().downcast_ref::<arrow_array::LargeBinaryArray>() {
+            return Ok(Some(array.value(cell.row)));
+        }
+        if let Some(array) = cell.array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>() {
+            return Ok(Some(array.value(cell.row)));
+        }
+        Ok(None)
+    }
+
     /// Validates the page headers and visits erasure rows with one operation and IID view.
     pub fn visit_erasures(&self, mut check: impl FnMut() -> Result<()>, mut visit: impl FnMut(usize, Option<(Iid, Timestamp)>) -> Result<()>) -> Result<()> {
         let union = self.operations()?;

@@ -128,7 +128,9 @@ impl ScanCursor {
         let constants = ExecutionConstants { execution: &execution, search_queries: &search_queries };
         let projection = ScanProjection::prepare(&scan, &constants).await?;
         let exact_admission = execution.context.catalog.read_admission(&scan.table.name.database)?.is_some();
-        let fragmenter = if exact_admission || !accelerate { None } else { execution.context.catalog.fragmenter.clone() };
+        let governed_scoped = execution.context.reader_scope().is_scoped()
+            && database_partitions.iter().any(|snapshot| snapshot.label_column(&scan.table.name.table).is_some());
+        let fragmenter = if exact_admission || governed_scoped || !accelerate { None } else { execution.context.catalog.fragmenter.clone() };
         let _verifier_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<ScanVerifier<'_>>()))?;
         let ranked_projection_memory = rank_source.then(|| {
             let memory = &execution.context.memory;

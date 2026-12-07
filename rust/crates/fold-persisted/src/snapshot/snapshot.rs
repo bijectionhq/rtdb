@@ -29,6 +29,7 @@ struct VisibleState {
     read_floor: Timestamp,
     lineage_keys: LineageKeys,
     erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
+    label_columns: Arc<BTreeMap<TableRef, String>>,
     remask: Option<RemaskHandle>,
     memos: SnapshotMemos,
 }
@@ -55,6 +56,7 @@ impl Clone for VisibleState {
             read_floor: self.read_floor,
             lineage_keys: self.lineage_keys.clone(),
             erased: Arc::clone(&self.erased),
+            label_columns: Arc::clone(&self.label_columns),
             remask: self.remask.clone(),
             memos: SnapshotMemos::default(),
         }
@@ -94,7 +96,7 @@ impl Snapshot {
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(),
-                basis, system_time_cap, read_floor: Timestamp::MIN, lineage_keys, erased: rtdb_fold_core::erasure::LineageErasures::none(), remask: None, memos: SnapshotMemos::default(),
+                basis, system_time_cap, read_floor: Timestamp::MIN, lineage_keys, erased: rtdb_fold_core::erasure::LineageErasures::none(), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
             }),
             catalog_publication: None, holds: ReadHolds::default(),
         }
@@ -264,6 +266,17 @@ impl Snapshot {
             self.visible = Arc::new(VisibleState { read_floor: floor, ..(*self.visible).clone() });
         }
         self
+    }
+
+    /// Governs tables with their declared label columns at this snapshot's cut.
+    pub fn with_label_columns(mut self, columns: BTreeMap<TableRef, String>) -> Self {
+        self.visible = Arc::new(VisibleState { label_columns: Arc::new(columns), ..(*self.visible).clone() });
+        self
+    }
+
+    /// The declared visibility label column of `table` at this snapshot's cut, if governed.
+    pub fn label_column(&self, table: &TableRef) -> Option<&str> {
+        self.visible.label_columns.get(table).map(String::as_str)
     }
 
     /// Keeps this generation's catalog and live buffers; `None` leaves system time uncapped.

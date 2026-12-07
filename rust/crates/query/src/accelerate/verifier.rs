@@ -278,6 +278,31 @@ impl ScanVerifier<'_> {
         if rows.is_empty() { return Ok(Some(Vec::new())); }
         let mut unique = BTreeSet::new();
         if rows.iter().any(|row| !unique.insert(row.version.iid)) { return Ok(None); }
+        let scope = self.execution.context.reader_scope();
+        if scope.is_scoped()
+            && let Some(label_column) = self.partition.label_column(&self.scan.table.name.table)
+        {
+            let mut label_scan = self.scan.clone();
+            label_scan.columns = vec![rtdb_plan::Field {
+                id: rtdb_plan::ColumnId(0),
+                name: label_column.to_owned(),
+                qualifier: None,
+                qualified_only: false,
+                unnamed: true,
+                data_type: label_scan.table.scan_column_type(label_column),
+            }];
+            label_scan.predicates.clear();
+            label_scan.access.unranked();
+            let labels = self.gather_search_rows(&label_scan, &rows, None, None).await?;
+            let mut visible = Vec::with_capacity(rows.len());
+            for (index, row) in rows.into_iter().enumerate() {
+                if scope.admits_value(&labels.columns[0].value(index)?) {
+                    visible.push(row);
+                }
+            }
+            rows = visible;
+            if rows.is_empty() { return Ok(Some(Vec::new())); }
+        }
         let memory = &self.execution.context.memory;
         let scan = self.verification_scan(column, ascending_id);
         let position = scan.columns.iter().position(|field| field.id == column)

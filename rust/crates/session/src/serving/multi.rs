@@ -181,7 +181,7 @@ impl MultiFollower {
                 };
                 Ok(QueryView {
                     snapshot, cut: selected, claim: None,
-                    scoped_source_basis: None, label_filter: None,
+                    scoped_source_basis: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted,
                     key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
@@ -408,7 +408,7 @@ impl Attachment {
         drop(home);
         Ok(Some(QueryView {
             snapshot, cut: cuts.cut, claim: self.view_claim(cuts.cut, track).await?,
-            scoped_source_basis: None, label_filter: None,
+            scoped_source_basis: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted,
             key_generation: None,
         }))
     }
@@ -459,7 +459,7 @@ impl Attachment {
         let claim = self.view_claim(selected, track).await?;
         Ok(QueryView {
             snapshot, cut: selected, claim,
-            scoped_source_basis: None, label_filter: None,
+            scoped_source_basis: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted,
             key_generation: None,
         })
     }
@@ -751,7 +751,7 @@ impl QueryPort<'_> {
                     snapshot,
                     cut: selected,
                     claim: None,
-                    scoped_source_basis: None, label_filter: None,
+                    scoped_source_basis: None, reader_scope: rtdb_query_scan::ReaderScope::Unrestricted,
                     key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
@@ -925,7 +925,7 @@ impl QueryPort<'_> {
                             };
                             return Ok(QueryView {
                                 snapshot: view.snapshot, cut: view.cut, claim,
-                                scoped_source_basis: Some(raw), label_filter: Some(view.labels),
+                                scoped_source_basis: Some(raw), reader_scope: view.reader_scope,
                                 key_generation: None,
                             });
                         }
@@ -2086,14 +2086,16 @@ mod tests {
             receipt_namespace: [7; 32], hold: None,
         };
 
-        let mut filters = Vec::new();
+        let mut columns = Vec::new();
         for reply in both_heads(&writer, At::Exactly(raw.basis)).await {
             let source = QuerySource::new(At::Latest, Reads::Unknown);
             let (view, basis) = scope.query(&reply, &writer.storage, &writer.memory, source, Timestamp(11)).await.unwrap();
             assert_eq!(basis, raw.basis);
-            filters.push(format!("{:?}", view.labels));
+            assert_eq!(view.reader_scope, rtdb_query_scan::ReaderScope::scoped(scope.labels.clone()));
+            columns.push(view.snapshot.engine_read().label_column(&TableRef::new("public", "notes")).map(str::to_owned));
         }
-        assert_eq!(filters[0], filters[1]);
+        assert_eq!(columns[0], Some("label".to_owned()));
+        assert_eq!(columns[0], columns[1]);
     }
 
     /// A writer that committed row 1 ("one") and was then superseded by a successor on another node, which writes on while

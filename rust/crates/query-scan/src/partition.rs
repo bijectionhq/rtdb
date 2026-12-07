@@ -18,10 +18,10 @@ use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, 
 use rtdb_columnar::object_keys::TrieKey;
 
 use crate::{invalid, CandidateIids, CandidateScores, Head, JoinFilterHeaders, JoinFilterObservation, MatchAnswers,
-    OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, SCAN_LOOK_AHEAD_TASKS, ScanCounts,
-    ScanObservation, ScanPage, ScanSource, ScanTask, ScanTaskPlan, check_page_order, file_iid_range, gather,
-    gather_with_funded_columns, history_column, may_satisfy_not_null, observation::visit_arrow_buffers, page_temporal,
-    resolved_match_column, resolved_text, summarize_headers};
+    OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, ReaderScope, RowVisibility,
+    SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanPage, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
+    file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
+    observation::visit_arrow_buffers, page_temporal, resolved_match_column, resolved_text, summarize_headers};
 
 const SCAN_BATCH_PAGES: usize = 4;
 
@@ -53,15 +53,9 @@ pub trait ScanEvaluator: BatchWork + Clone + Send + 'static {
 
 #[derive(Clone, Copy)]
 pub struct ScanPolicy {
-    pub history: ScanHistory,
+    pub basis: Option<Basis>,
     pub range_event_positions: bool,
     pub bypass_temporal_pruning: bool,
-}
-
-#[derive(Clone, Copy)]
-pub enum ScanHistory {
-    Legacy,
-    Admitted(Basis),
 }
 
 pub fn point_resolver(
@@ -326,12 +320,15 @@ pub struct PartitionRead<W: ScanEvaluator> {
     pub bounds: TemporalBounds,
     pub pushdowns: Option<W::Narrowing>,
     pub canonical_entity_iids: bool,
+    /// The explicit read scope placed from auth admission.
+    pub scope: ReaderScope,
     /// The inclusive IID range the scan is confined to, by its fragment's prefix and its `_id` range predicates; every IID, otherwise.
     pub confined: Option<(Iid, Iid)>,
 }
 
 pub struct PartitionScan<W: ScanEvaluator> {
     read: PartitionRead<W>,
+    visibility: RowVisibility,
     initialized: bool,
     files: FileDescriptors,
     pages: PageDescriptors,
@@ -355,7 +352,8 @@ pub struct PartitionScan<W: ScanEvaluator> {
 impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn new(read: PartitionRead<W>, observation: Arc<dyn ScanObservation>) -> Self {
         let slots = vec![None; read.scan.columns.len()];
-        Self { read, matches: Vec::new(), ranking: None, candidate_iids: None, slots, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
+        let visibility = RowVisibility::for_partition(&read.snapshot, &read.scan.table.name.table, &read.scope);
+        Self { read, visibility, matches: Vec::new(), ranking: None, candidate_iids: None, slots, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter: None, read_any_rows: false }
     }
     pub fn projected(mut self, matches: Vec<ScanMatch>, ranking: Option<RankProjection>,
@@ -389,10 +387,13 @@ impl<W: ScanEvaluator> BatchCursor for PartitionScan<W> {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> { PartitionScan::next_batch(self).await }
 }
 
-fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>) -> Vec<String> {
+fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>, label_column: Option<&str>) -> Vec<String> {
     scan.columns.iter().map(|field| &field.name)
         .chain(scan.access.matches().iter().map(|matched| &matched.column))
-        .chain(ranking.iter().map(|rank| &rank.source)).cloned().collect()
+        .chain(ranking.iter().map(|rank| &rank.source))
+        .cloned()
+        .chain(label_column.map(str::to_owned))
+        .collect()
 }
 
 impl<W: ScanEvaluator> PartitionScan<W> {
@@ -723,8 +724,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             (PageSource::File { file, page: page_index, .. }, None) => {
                 let context = &self.read.evaluator;
                 let scan = &self.read.scan;
-                let columns = scan_put_columns(scan, &self.ranking);
-                let filter = filter.filter(|_| self.ranking.is_none() && scan.access.matches().is_empty());
+                let columns = scan_put_columns(scan, &self.ranking, self.visibility.label_column());
+                let filter = filter.filter(|_| self.ranking.is_none() && scan.access.matches().is_empty() && !self.visibility.is_governed());
                 let decoded = self.files.entries[*file].decode(RangePageRead {
                     page: *page_index, columns, filter, wire, memory: context.memory(),
                 }).await?;
@@ -887,10 +888,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if let (Some(batch), [index]) = (batch, selected.as_slice()) {
             self.read_ahead = Some(ScanReadAhead { next_index: index + 1, batch });
         }
-        let admitted = match self.read.policy.history {
-            ScanHistory::Legacy => None,
-            ScanHistory::Admitted(basis) => Some(basis),
-        };
+        let admitted = self.read.policy.basis;
         let bounds = self.read.bounds;
         let mut resolver = {
             let memory = Arc::clone(self.read.evaluator.memory());
@@ -982,7 +980,20 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let source = (page[slot], row);
             let group: &mut Vec<_> = &mut groups[head.active];
             let memory = self.read.evaluator.memory();
+            let visibility = &self.visibility;
+            let mut winner_visible: Option<bool> = None;
             let mut emit = |valid_time, system_time| {
+                let visible = match winner_visible {
+                    Some(visible) => visible,
+                    None => {
+                        let visible = visibility.admits_winner(batch.as_ref(), row as usize)?;
+                        winner_visible = Some(visible);
+                        visible
+                    }
+                };
+                if !visible {
+                    return Ok(());
+                }
                 if group.len() == group.capacity() {
                     let capacity = group.capacity().saturating_mul(2).max(64);
                     let bytes = capacity.checked_mul(std::mem::size_of::<ResolvedRow<(u32, u32)>>()).ok_or_else(|| invalid("scan-row-size", "Scan rows exceed addressable memory"))?;
@@ -1029,7 +1040,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let Some(Some(source)) = task.file_pages.get_mut(index) else { continue; };
             if !source.deferred { continue; }
             let data = &mut self.files.entries[source.file];
-            let columns = scan_put_columns(&self.read.scan, &self.ranking);
+            let columns = scan_put_columns(&self.read.scan, &self.ranking, self.visibility.label_column());
             let decoded = data.decode(RangePageRead { page: source.page, columns, filter: None, wire: None, memory }).await?;
             let batch = decoded.rows;
             let charge = decoded.reservation;

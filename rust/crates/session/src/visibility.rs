@@ -5,9 +5,9 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::scoped_hold::ScopedHold;
-use rtdb_cell::database_handle::visibility::{check_hold, event_visible, label_columns, open_hold};
+use rtdb_cell::database_handle::visibility::{check_hold, event_visible, open_hold};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_query::LabelFilter;
+use rtdb_query_scan::ReaderScope;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
@@ -18,24 +18,11 @@ use crate::{feeds::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePag
 
 pub const ROW_VISIBILITY: &str = "row-visibility";
 
-/// The scope a read was opened under and the label column of each table it governs at the read's cut.
-#[derive(Clone, Debug)]
-pub struct ScopedLabels {
-    pub scope: LabelScope,
-    pub governed: Vec<(TableRef, String)>,
-}
-
-impl ScopedLabels {
-    pub fn filter(&self, database: impl Into<String>) -> LabelFilter {
-        LabelFilter::new(database, &self.scope, self.governed.iter().cloned())
-    }
-}
-
-/// A scoped snapshot and the projected cut and labels it holds.
+/// A scoped snapshot and the projected cut and reader scope it holds.
 pub struct ScopedQuery {
     pub snapshot: DatabaseRead,
     pub cut: Cut,
-    pub labels: ScopedLabels,
+    pub reader_scope: ReaderScope,
 }
 
 #[derive(Clone)]
@@ -70,11 +57,10 @@ impl ServingScope {
         if let Some(id) = self.hold {
             check_hold(head, storage, &self.labels, self.receipt_namespace, id, now, raw, basis).await?;
         }
-        let governed = label_columns(head, raw.system_time);
         let view = ScopedQuery {
             snapshot: cut::read(head, raw, &source.reads, memory).await?,
             cut: Cut { basis, system_time: raw.system_time },
-            labels: ScopedLabels { scope: self.labels.clone(), governed },
+            reader_scope: ReaderScope::scoped(self.labels.clone()),
         };
         Ok((view, raw.basis))
     }

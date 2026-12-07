@@ -389,8 +389,7 @@ impl Service {
             Arc::clone(&replica.memory), clock, &call.cancellation,
         ).and_then(|read| read.with_wire_cut(cut, clock.into())).map_err(error::anomaly)?
             .with_query_cpu(replica.cpu.as_ref())
-            .with_scoped_rows(&call.database, view.label_filter.as_ref())
-            .map_err(error::anomaly)?;
+            .with_reader_scope(view.reader_scope);
         let parameters = request.params_ipc.map(|bytes| {
             QueryArguments::from_ipc(Buffer::from(call.retain_request_bytes(bytes)), context.memory()).map_err(error::anomaly)
         }).transpose()?;
@@ -594,7 +593,7 @@ impl Service {
                 }.map_err(error::anomaly)?;
                 (context, clock)
             };
-            let context = context.with_scoped_rows(&call.database, view.label_filter.as_ref()).map_err(error::anomaly)?;
+            let context = context.with_reader_scope(view.reader_scope);
             let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
             (context, page, cut, view.claim, view.key_generation, view.scoped_source_basis, follower, Some(inflight))
         };
@@ -683,7 +682,7 @@ fn sql_reads(call: &Call, request: &proto::QueryRequest) -> Reads {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_session::{QueryFiles, ScopedLabels};
+    use rtdb_session::{QueryFiles, ReaderScope};
     use {rtdb_budget::memory::MemoryBudget, rtdb_value::{id::TableRef, value::Value}};
     use super::*;
     use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch};
@@ -733,18 +732,16 @@ mod tests {
             ]), Interval::ALL).unwrap();
             state.apply(&transaction.stage().unwrap()).unwrap();
         }
-        let labels = ScopedLabels {
-            scope: LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() },
-            governed: vec![(docs, "label".into())],
-        };
+        let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() });
+        let snapshot = state.value().snapshot().with_label_columns([(docs, "label".into())].into());
 
-        let ids = async |labels: Option<&ScopedLabels>| {
+        let ids = async |reader_scope: ReaderScope| {
             let memory = MemoryBudget::new(1 << 24);
             let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
-            let view = rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot());
+            let view = rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone());
             let context = StatementRead::from_view(
                 "xtdb", &QueryFiles::from(rtdb_cell::database_handle::read_files::DatabaseFiles::from(storage)), Some(view.into()), memory, Timestamp(3), &CancellationToken::new(),
-            ).unwrap().with_scoped_rows("xtdb", labels).unwrap();
+            ).unwrap().with_reader_scope(reader_scope);
             let prepared = prepare_read("SELECT _id FROM docs ORDER BY _id", &context, &[], None).unwrap();
             let (mut cursor, _) = context.execute_query(&prepared, None, false).await.unwrap();
             let mut ids = Vec::new();
@@ -757,7 +754,7 @@ mod tests {
             ids
         };
 
-        assert_eq!(ids(None).await, vec![Value::I64(1), Value::I64(2)]);
-        assert_eq!(ids(Some(&labels)).await, vec![Value::I64(1)]);
+        assert_eq!(ids(ReaderScope::Unrestricted).await, vec![Value::I64(1), Value::I64(2)]);
+        assert_eq!(ids(scope).await, vec![Value::I64(1)]);
     }
 }

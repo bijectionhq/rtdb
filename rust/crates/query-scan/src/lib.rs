@@ -36,8 +36,11 @@ pub use matches::{ConstantEvaluator, FileMatches, MatchAnswers, PreparedSearchQu
 pub use ordered::{OrderedBatches, OrderedCandidates, OrderedScan};
 pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork, RankedRow, run_rank_partition};
 
+pub mod visibility;
+pub use visibility::{ReaderScope, RowVisibility};
+
 mod partition;
-pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy,
+pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanPolicy,
     RankProjection, ScanMatch, point_resolver};
 
 mod scores;
