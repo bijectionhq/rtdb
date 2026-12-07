@@ -7,6 +7,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- SC-SCALE-47 census completion debt. Recorded reads use folded totals, but replay of an uncheckpointed restore or register edit and reopening a capped shared fork can still read row data to rebuild the fold. Persist those rebuild results before exposing their recorded head and exercise cold and sealing reads with row reads disabled.
+  The root still serializes the per-row continuation with fold metadata. Verify its space and publication costs at production cardinality.
+  Index bytes currently cover the ordered Store's logical key index. Establish and verify the corresponding contribution for native secondary indexes.
+  Verify inherited erasures and custody revocations against the aggregate. Census refuses a cut whose lineage masks it cannot certify.
 - DEPLOY BLOCKER (2026-12-07, audit-4 B4): FORMAT 193 pins LKVIEW-v1 on Logkeeper main. Before rollout, build and run the paired revisions and verify source delivery, membership fencing, and split and merge continuity with the production directory enabled on every acceptor.
 - OWNER DECISIONS (2026-12-04): Azure and GCS object-store backends are kept (no lane deletes rust/crates/azure, rust/crates/gcs or the edges that back them; they get clean band positions). EQUIV-RECOVER is approved as designed and in implementation. Owned relations, worlds and hosted controls stay deleted (final).
 - SECURITY ITEM (EQUIV-RECOVER): RTDB records the keeper-verified held chain, quarantines the database before ordinary recovery, and can accept an exact fenced end or terminally drop the database without replay. A fence that reaches another end or chain leaves quarantine in force, because Logkeeper needs a bounded successor transition. Rootless quarantine drops still need authorized keeper disposal before they complete.
