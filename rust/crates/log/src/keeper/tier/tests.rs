@@ -124,7 +124,7 @@ async fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll(
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
-    let log = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), None, Scope { cell, pool })
+    let log = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(7));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
     let hot = log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
@@ -159,7 +159,7 @@ async fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publ
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
-    let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), None, Scope { cell, pool })
+    let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads());
     let log = logs.database(uuid::Uuid::from_u128(7));
     let child = logs.database(uuid::Uuid::from_u128(8));
@@ -192,7 +192,7 @@ async fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame()
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
-    let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), None, Scope { cell, pool })
+    let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads());
 
     for (db, actual) in [(7, [3; 32]), (8, [4; 32])] {

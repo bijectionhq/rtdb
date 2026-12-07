@@ -4,7 +4,7 @@ use bytes::Bytes;
 use logkeeper_contract::{CellId, Head, KeyDigest, Lsn, NodeId as LogNode, Next, Record, Refusal, RootBasis, WriteError};
 use rtdb_store::directory::{Pool, RegisterObjects};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_log::{LogId, LogLimits};
+use rtdb_log::CellLimits;
 use rtdb_testkit::cell::wake_as;
 
 use super::*;
@@ -37,7 +37,7 @@ async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
     assert_eq!(RegisterStore::get(&heads, key).await, Ok(Some((Bytes::from_static(b"hot"), second))));
 }
 
-const LIMITS: LogLimits = LogLimits { quiet_ms: 1000, quota_bytes: 1 << 30, max_record_bytes: 1 << 20, db_log: LogId(9) };
+const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 
 async fn certified(authority: &Arc<rtdb_testkit::identity::FakeAuthority>) -> rtdb_identity::NodeIdentity {
     let subject = rtdb_identity::NodeSubject {
@@ -142,7 +142,7 @@ async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
 async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificates_key() {
     let (logs, writer_key) = keeper_logs().await;
     let log = logs.of(&Pool::new("pool")).unwrap();
-    assert_eq!(log.limits, Some(LIMITS));
+    assert_eq!(log.limits, LIMITS);
     let log = log.database(uuid::Uuid::from_u128(7));
     let born = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, Bytes::from_static(b"empty"))).await.unwrap();
     let (won, writer) = wake_as(&log, born.version).await;
@@ -225,7 +225,7 @@ async fn the_keepers_transport_presents_the_node_certificates_key() {
     let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority).await;
     let logs = super::LogkeeperLogs::connect(&identity, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), zones(&["a", "b", "c"]), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), crate::process_runtime::process_clock()).await.unwrap();
-    assert_eq!(logs.of(&Pool::new("pool")).unwrap().limits, Some(LIMITS));
+    assert_eq!(logs.of(&Pool::new("pool")).unwrap().limits, LIMITS);
     assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
     logs.renew(&identity).unwrap();
 }

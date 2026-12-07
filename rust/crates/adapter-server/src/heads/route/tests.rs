@@ -49,7 +49,7 @@ struct OneLog {
 
 impl PoolLogs for OneLog {
     fn of(&self, _: &Pool) -> Result<PoolLog> {
-        Ok(PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), None, Scope { cell: cell_id(), pool: pool_id() })
+        Ok(PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id(), pool: pool_id() })
             .with_scoped_heads(Arc::clone(&self.scoped_heads)))
     }
 }
@@ -315,9 +315,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let child = fixture.bind("child", 2).await.0;
     fixture.heads.attach_fork_filter_reader(ForkFilterReader::new(Pool::new("pool"), storage.clone()));
     let mut pool = fixture.logs.of(&Pool::new("pool")).unwrap();
-    pool.limits = Some(rtdb_log::LogLimits {
-        quiet_ms: Q.as_millis() as u64, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_log::LogId(1),
-    });
+    pool.limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
     let log = pool.database(parent);
     let root = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), parent, &root).await.unwrap();
@@ -694,8 +692,8 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
             registers.clone(), keys.clone(), KeeperSet::new(memory.members()), cell_id(), pool_id(),
             LogConfig::new(Q), memory.identities(), storage.parent_roots(),
         ).unwrap());
-        let limits = rtdb_log::LogLimits { quiet_ms: Q.as_millis() as u64, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_log::LogId(1) };
-        PoolLog::new(log, memory.identities(), Some(limits), scope.clone()).with_scoped_heads(registers.clone()).database(db)
+        let limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
+        PoolLog::new(log, memory.identities(), limits, scope.clone()).with_scoped_heads(registers.clone()).database(db)
     };
     let log: DatabaseLog = connect(1);
     let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();

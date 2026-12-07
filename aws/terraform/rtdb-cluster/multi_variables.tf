@@ -10,8 +10,7 @@ variable "multi" {
       `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`. The issuance function maps either to the
       certificate's `{cell, pool}`, and `rtdb.<cell>.control` to the reserved pool `control`. No pool may be named
       `control`, or `keepers`, the pool Logkeeper reserves for its keepers; a certificate names no role (P6, OD-SP13).
-    - `log_id`, `limits`: the application log id (hex), a node's `--log`, and the cell limits, a node's
-      `--quota-bytes` and `--max-record-bytes`, which bound funded and timed Store writes.
+    - `limits`: the cell limits, a node's `--quota-bytes` and `--max-record-bytes`.
     - `identity`: optional. An existing issuance function's URL and ARN and the cell's AWS Private CA, whose
       certificate and chain become every process's `--trust`. When null (the default), multi_identity.tf creates the
       cell's CA (`ca`) and issuance function (`issuer`), and every process defaults to them.
@@ -51,7 +50,6 @@ variable "multi" {
         memory = optional(number, 4096)
       }), {})
     }))
-    log_id = string
     limits = object({
       quota_bytes      = number
       max_record_bytes = number
@@ -133,11 +131,10 @@ variable "multi" {
 
   validation {
     condition = var.multi == null || try(
-      can(regex("^[0-9a-f]{1,32}$", var.multi.log_id)) &&
       alltrue([for limit in values(var.multi.limits) : limit >= 1 && floor(limit) == limit]),
       false
     )
-    error_message = "Give the log ID in hex and whole positive cell limits."
+    error_message = "Give whole positive cell limits."
   }
 
   validation {

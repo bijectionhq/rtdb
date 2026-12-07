@@ -23,9 +23,7 @@ macro_rules! writer_cell_fixture {
         pub const SIBLING: Uuid = Uuid::from_u128(0x623456789abcdef0123456789abcdef0);
         pub const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
 
-        const LIMITS: rtdb_log::LogLimits = rtdb_log::LogLimits {
-            quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_log::LogId(1),
-        };
+        const LIMITS: rtdb_log::CellLimits = rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
 
         /// Signs the intervals `(lower, upper)` the test queued, in order, repeating the last, over the challenge it is asked.
         #[derive(Default)]
@@ -201,7 +199,7 @@ macro_rules! writer_cell_fixture {
                     keys.clone(), Arc::clone(&keyrings), options, Arc::new(($collection)($(&$passes)?))).unwrap().with_witnesses(time_witnesses.clone())
                     .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
                     .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new($crate::memory_store::MemoryStore::default())));
-                let logs = LogCell::new(storage.clone(), store.clone()).with_limits(Some(LIMITS));
+                let logs = LogCell::new(storage.clone(), store.clone()).with_limits(LIMITS);
                 // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
                 logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));
                 Self { time_witnesses, logs, store, keys, time, keyrings, storage, marks, lease, $($passes,)? }

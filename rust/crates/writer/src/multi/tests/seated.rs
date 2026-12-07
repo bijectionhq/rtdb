@@ -82,7 +82,7 @@ impl Mem {
 
     /// Node `key`'s log of `db`, which fetches the roots its checkpoints name from `cell`'s root objects.
     fn log(&self, cell: &Cell, key: KeyDigest, db: Uuid) -> DatabaseLog {
-        DatabaseLog::open(Arc::new(self.handle(cell, key)), self.world().identities(), None, &scope(), db)
+        DatabaseLog::open(Arc::new(self.handle(cell, key)), self.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), db)
     }
 
     fn handle(&self, cell: &Cell, key: KeyDigest) -> MemoryLog {
@@ -277,7 +277,7 @@ async fn awake_gc_keeps_restore_history_until_the_floor_raise_succeeds() {
     let world = Mem::new();
     let (_, cold) = born(&cell, &world).await;
     let faults = Arc::new(FaultLog::new(world.handle(&cell, KEY)));
-    let log = DatabaseLog::open(Arc::clone(&faults), world.world().identities(), None, &scope(), DATABASE);
+    let log = DatabaseLog::open(Arc::clone(&faults), world.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     let mut writer = wake(&cell, &log, cold).await;
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
     cell.at(1_000_000);
@@ -457,7 +457,7 @@ async fn a_committed_adapter_cut_can_retry_while_its_seal_is_pending() {
     let log = Mem::new();
     let (_, cold) = born(&cell, &log).await;
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
-    let handle = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), None, &scope(), DATABASE);
+    let handle = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     let mut writer = wake(&cell, &handle, cold).await;
     let committed = writer.apply_transaction(&put(1, 1, "committed")).await.unwrap().basis.position();
 
@@ -1800,7 +1800,7 @@ async fn a_head_signed_by_identities_the_cell_ca_did_not_issue_is_refused() {
     let log = Mem::new();
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
     // A verifier trusting none of the keys the cell's CA issued: a second world's would derive the same ones.
-    let other = DatabaseLog::open(Arc::new(log.handle(&cell, KEY)), Arc::new(TestIdentities::new()), None, &scope(), DATABASE);
+    let other = DatabaseLog::open(Arc::new(log.handle(&cell, KEY)), Arc::new(TestIdentities::new()), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     assert_eq!(rtdb_log::checked_head(&other, &sealed.value).unwrap_err().code, FENCE_CERTIFICATE);
     assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
 }
@@ -2149,7 +2149,7 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
     let log = Mem::new();
     let (_, cold) = born(&cell, &log).await;
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
-    let faulty = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), None, &scope(), DATABASE);
+    let faulty = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     let mut writer = wake(&cell, &faulty, cold).await;
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     let held = writer.write_view().tip_seal().await.unwrap().and_then(|tip| tip.seal).expect("a committed batch");
@@ -2557,7 +2557,7 @@ async fn a_lost_append_to_a_shard_s_own_logkeeper_database_is_resolved_by_a_take
     let log = Mem::new();
     let (_, cold) = born(&cell, &log).await;
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
-    let faulty = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), None, &scope(), DATABASE);
+    let faulty = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     let mut writer = wake(&cell, &faulty, cold).await;
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();

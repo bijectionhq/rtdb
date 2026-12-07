@@ -243,9 +243,8 @@ fn a_successor_passes_only_as_a_direct_fork_at_the_expected_cut() {
 
 #[test]
 fn quiet_window_requires_non_zero_keeper_limits() {
-    assert!(QuietWindow::from_limits(None).is_err());
-    let zero = rtdb_log::LogLimits { quiet_ms: 0, quota_bytes: 1, max_record_bytes: 1, db_log: rtdb_log::LogId(1) };
-    assert!(QuietWindow::from_limits(Some(zero)).is_err());
-    let valid = rtdb_log::LogLimits { quiet_ms: 5_000, quota_bytes: 1, max_record_bytes: 1, db_log: rtdb_log::LogId(1) };
-    assert_eq!(QuietWindow::from_limits(Some(valid)).unwrap().duration(), Duration::from_millis(5_000));
+    let zero = rtdb_log::CellLimits::from_quiet_ms(0, 1, 1);
+    assert!(QuietWindow::from_limits(zero).is_err());
+    let valid = rtdb_log::CellLimits::from_quiet_ms(5_000, 1, 1);
+    assert_eq!(QuietWindow::from_limits(valid).unwrap().duration(), Duration::from_millis(5_000));
 }

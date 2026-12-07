@@ -38,7 +38,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let shared = registers.shared();
     let objects = shared.objects();
     let fixture_logs = cell_fixture.logs();
-    let log = PoolLog::new(Arc::new(fixture_logs.handle(1)), fixture_logs.verifier(), None, scope);
+    let log = PoolLog::new(Arc::new(fixture_logs.handle(1)), fixture_logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope);
     let storage = cell_fixture.storage().clone().with_reclaim_registers(shared.clone());
     let domain = storage.domain().as_str().to_owned();
     let db = Db(Uuid::from_u128(1));

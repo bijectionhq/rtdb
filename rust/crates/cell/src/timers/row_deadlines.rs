@@ -198,7 +198,7 @@ mod tests {
                 Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
                 keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
             ).unwrap().with_head_feed(Arc::new(HeadFeed::new(raw)), || 1_000);
-            let log = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), None, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
+            let log = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
                 .with_scoped_heads(tier.scoped_heads());
             (registers, log)
         };
@@ -301,7 +301,7 @@ mod tests {
                 keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
             ).unwrap().with_head_feed(feed.clone(), || 1_000);
             let handle = tier.log(&scope.pool).unwrap();
-            let log = PoolLog::new(handle.clone(), keepers.identities(), None, scope).with_scoped_heads(tier.scoped_heads());
+            let log = PoolLog::new(handle.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads());
             (handle, log)
         };
         let (writer_log, from_log) = open(&from);
@@ -425,7 +425,7 @@ mod tests {
             Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
         ).unwrap().with_head_feed(Arc::new(HeadFeed::new(raw)), || 1_000);
-        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), None, Scope { cell: cell_id.clone(), pool: pool_id })
+        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
             .with_scoped_heads(tier.scoped_heads());
         let log = logs.database(db.0);
         let created = log.create(Bytes::from_static(b"root")).await.unwrap();
@@ -505,7 +505,7 @@ mod tests {
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
         ).unwrap().with_head_feed(feed.clone(), || 1_000);
         let writer_log = tier.log(&scope.pool).unwrap();
-        let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), None, scope.clone())
+        let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
         let ports = Arc::new(FakeStorage::default());
@@ -688,7 +688,7 @@ mod tests {
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
         ).unwrap().with_head_feed(feed.clone(), || 1_000);
         let writer_log = tier.log(&scope.pool).unwrap();
-        let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), None, scope.clone())
+        let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
         let ports = Arc::new(FakeStorage::default());

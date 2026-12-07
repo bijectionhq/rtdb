@@ -14,7 +14,7 @@ use rtdb_store::directory::{Pool, RegisterObjects};
 use rtdb_store::ObjectStore;
 use rtdb_identity::{Clock as _, NodeIdentity};
 use rtdb_budget::runtime::HostClock;
-use rtdb_log::{LogLimits, PoolLog};
+use rtdb_log::{CellLimits, PoolLog};
 use rtdb_log::keeper::{LogTier, Placement, Scale, Zones};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
@@ -43,7 +43,7 @@ pub(crate) fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zo
 pub(crate) struct LogkeeperLogs {
     tier: Arc<LogTier>,
     cell_id: CellId,
-    limits: LogLimits,
+    limits: CellLimits,
     verifier: Arc<dyn IdentityVerifier>,
     /// Every pool log's `RootFetch`: the domain's root objects once its opened databases give it their store
     /// (`DomainStorage::with_parent_roots`), and a database's current head for a root not yet written as an object.
@@ -62,12 +62,12 @@ const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
 const ROOT_HEAD_BOUND: Duration = Duration::from_secs(5);
 
 impl LogkeeperLogs {
-    /// The node's log tier, placing segments on the keepers its cell's hints in `zones` advertise. `limits.quiet_ms`
+    /// The node's log tier, placing segments on the keepers its cell's hints in `zones` advertise. `limits.quiet_ms()`
     /// must be the keepers' own `q`.
     /// This attempts one hint refresh before returning the logs.
     /// `segment_keys` is where the log client keeps each segment's data key (IDEAL §0.1).
     pub(crate) async fn connect(
-        identity: &NodeIdentity, store: Arc<dyn ObjectStore>, limits: LogLimits, scale: Scale, zones: Zones,
+        identity: &NodeIdentity, store: Arc<dyn ObjectStore>, limits: CellLimits, scale: Scale, zones: Zones,
         segment_keys: Arc<dyn SegmentKeys>, clock: &'static dyn HostClock,
     ) -> Result<Arc<Self>> {
         let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterObjects::new(Arc::clone(&store)), clock));
@@ -118,7 +118,7 @@ impl LogkeeperLogs {
         directory: Arc<KeeperDirectory>,
         port: Arc<dyn KeeperPort>,
         store: Arc<dyn ObjectStore>,
-        limits: LogLimits,
+        limits: CellLimits,
         scale: Scale,
         verifier: Arc<dyn IdentityVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
@@ -155,8 +155,8 @@ impl LogkeeperLogs {
             heads.clone(),
             Placement::Hints(Arc::clone(&directory)),
             cell.clone(),
-            limits.quiet_ms,
-            scale.log_config(LogConfig::new(Duration::from_millis(limits.quiet_ms))),
+            limits.quiet_ms(),
+            scale.log_config(LogConfig::new(limits.quiet())),
             Arc::clone(&verifier),
             segment_keys,
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
@@ -196,7 +196,7 @@ impl PoolLogs for LogkeeperLogs {
         let pool = PoolId::new(pool.as_str()).ok_or_else(||
             Anomaly::incorrect("rtdb.multi/pool", format!("{pool} is not a pool name")))?;
         let log = self.tier.log(&pool).map_err(tier_error)?;
-        Ok(PoolLog::new(log, Arc::clone(&self.verifier), Some(self.limits), Scope { cell: self.cell_id.clone(), pool })
+        Ok(PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })
             .with_scoped_heads(self.tier.scoped_heads()))
     }
 }

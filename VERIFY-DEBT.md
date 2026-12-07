@@ -47,6 +47,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `fix(fold-persisted): stop ReadSet::visible_at at the newest erase` (fork-disposal). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted the_newest_version_covering_the_valid_time_is_visible` and `cargo test --locked -p rtdb-writer a_new_upstream_insert_of_an_erased_id_in_the_stream_reads_as_present a_fresh_snapshot_after_a_stream_reinsert_of_an_erased_id_reads_it_as_present a_partitioned_log_reset_to_earliest_after_an_erase_reads_the_erased_row_as_absent_until_past_the_binds_high_water_mark`.
+- `refactor(log,cell,multi): unify CellLimits as required without LogId or db_log` (ax-exit). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log limits`, `cargo test --locked -p rtdb-cell decide`, `cargo test --locked -p rtdb-multi logkeeper_logs`, `cargo test --locked -p rtdb-multi command`, and `cargo check --locked -p rtdb-writer -p rtdb-adapter-server -p rtdb-testkit -p rtdb-erasure -p rtdb-e2e --all-targets`.
 
 - `test(writer): put a protected row in the parent file inherited by the child revocation test` (fork-disposal). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leaves_the_parents_key`.
 

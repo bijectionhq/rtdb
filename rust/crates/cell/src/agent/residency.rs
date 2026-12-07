@@ -988,7 +988,7 @@ mod handoff_tests {
         let verifier = world.lock().unwrap().identities();
         let node = |key: KeyDigest| {
             let handle = MemoryLog::handle(&world, key, NodeId(u128::from(key[0])), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots));
-            PoolLog::new(Arc::new(handle), verifier.clone(), None, scope.clone())
+            PoolLog::new(Arc::new(handle), verifier.clone(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
         };
         let (old, successor) = (node(old_key), node(new_key));
         let db = Db(uuid::Uuid::new_v4());

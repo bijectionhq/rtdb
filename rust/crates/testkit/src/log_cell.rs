@@ -19,7 +19,7 @@ macro_rules! log_cell_fixture {
             HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
         };
         use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
-        use rtdb_log::{DatabaseLog, LogLimits};
+        use rtdb_log::{CellLimits, DatabaseLog};
         use rtdb_unit_store::ObjectStore;
         use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
         use uuid::Uuid;
@@ -41,7 +41,7 @@ macro_rules! log_cell_fixture {
         #[derive(Clone)]
         pub struct LogCell {
             world: Arc<Mutex<MemoryLogWorld>>,
-            limits: Option<LogLimits>,
+            limits: CellLimits,
             storage: DomainStorage,
             store: Arc<dyn ObjectStore>,
         }
@@ -50,7 +50,7 @@ macro_rules! log_cell_fixture {
             /// `store` is the store `storage` was opened over, which holds every database's root objects. The register fetches
             /// the roots its checkpoints name from `storage`'s root objects, as a node's log does.
             pub fn new(storage: DomainStorage, store: Arc<dyn ObjectStore>) -> Self {
-                Self { world: MemoryLog::world(QUIET), limits: None, storage, store }
+                Self { world: MemoryLog::world(QUIET), limits: CellLimits::TEST_DEFAULT, storage, store }
             }
 
             /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
@@ -59,7 +59,7 @@ macro_rules! log_cell_fixture {
             }
 
             /// The same log, whose databases open from here on under the cell's `limits`.
-            pub fn with_limits(self, limits: Option<LogLimits>) -> Self {
+            pub fn with_limits(self, limits: CellLimits) -> Self {
                 Self { limits, ..self }
             }
 

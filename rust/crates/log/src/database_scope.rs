@@ -11,7 +11,7 @@ use logkeeper_contract::{
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{LogLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, HeadObservation, PARK_CUT, RESTORE_ROW_DEADLINES, RecordedCut, ScopedHeadRegisters}};
+use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, HeadObservation, PARK_CUT, RESTORE_ROW_DEADLINES, RecordedCut, ScopedHeadRegisters}};
 use crate::applied_cut::DeclaredLossBasis;
 use crate::log_address;
 
@@ -25,15 +25,15 @@ pub struct PoolLog {
     pub maintenance: Arc<dyn Maintenance>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
-    /// `None` on a log the node was given no limits for.
-    pub limits: Option<LogLimits>,
+    /// The cell's limits written under.
+    pub limits: CellLimits,
     pub scope: Scope,
     pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
 }
 
 impl PoolLog {
     /// `scope`'s pool, through `log`, the pool's handle.
-    pub fn new<L>(log: Arc<L>, verifier: Arc<dyn IdentityVerifier>, limits: Option<LogLimits>, scope: Scope) -> Self
+    pub fn new<L>(log: Arc<L>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope) -> Self
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
@@ -93,15 +93,15 @@ pub struct DatabaseLog {
     pub maintenance: Arc<dyn Maintenance>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
-    /// `None` on a log the node was given no limits for.
-    pub limits: Option<LogLimits>,
+    /// The cell's limits written under.
+    pub limits: CellLimits,
     pub db: DbRef,
     pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
 }
 
 impl DatabaseLog {
     /// `db` of `scope`'s pool, through `log`, the pool's handle.
-    pub fn open<L>(log: Arc<L>, verifier: Arc<dyn IdentityVerifier>, limits: Option<LogLimits>, scope: &Scope, db: Uuid) -> Self
+    pub fn open<L>(log: Arc<L>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid) -> Self
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {

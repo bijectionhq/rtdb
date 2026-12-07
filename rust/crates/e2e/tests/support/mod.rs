@@ -36,7 +36,7 @@ use logkeeper_contract::{DbRef, Key32, ListedSegmentKey, SegmentKeyError, Segmen
 use logkeeper_contract::SegmentKey as ContractSegmentKey;
 use logkeeper_contract::{BoxFuture, CellId, Checkpoint, Head, HeadVersion, KeeperId, Lsn, NodeId as KeeperNodeId, PoolId, Record, SegmentId, SegmentRef, TimeWitness};
 use logkeeper_contract::{KeyDigest, ReadResult, Scope as LogScope, WriteResult};
-use rtdb_log::{LogId, LogLimits, PoolLog};
+use rtdb_log::{CellLimits, PoolLog};
 use rtdb_cell::agent::admission::AdmissionOptions;
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::WakeKind};
 use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs};
@@ -138,9 +138,7 @@ pub const Q: Duration = Duration::from_millis(1000);
 /// How long a node's member record outlives its last renewal: a killed node stops counting as alive after this.
 pub const MEMBER_TTL: Duration = Duration::from_secs(2);
 
-const LIMITS: LogLimits = LogLimits {
-    quiet_ms: 1000, quota_bytes: 1 << 30, max_record_bytes: 1 << 20, db_log: LogId(9),
-};
+const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 
 const ALLOCATION_LIMIT: usize = 512 << 20;
 
@@ -500,7 +498,7 @@ impl PoolLogs for TierLogs {
         let pool = PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
         let log = self.tier.log(&pool).map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/log-tier", error.to_string()))?;
         let scope = LogScope { cell: self.cell.clone(), pool };
-        Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, Some(LIMITS), scope).with_scoped_heads(self.tier.scoped_heads()))
+        Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, LIMITS, scope).with_scoped_heads(self.tier.scoped_heads()))
     }
 }
 

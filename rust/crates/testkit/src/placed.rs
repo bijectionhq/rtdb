@@ -19,7 +19,7 @@ use rtdb_unit_store::{ObjectStore};
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, timestamp::Timestamp}};
 use uuid::Uuid;
 
-use rtdb_log::{LogId, LogLimits, SignedTime, WitnessSource};
+use rtdb_log::{CellLimits, SignedTime, WitnessSource};
 
 /// A witness source that signs the same interval over whatever challenge it is given.
 #[derive(Clone, Copy, Debug)]
@@ -37,7 +37,7 @@ impl WitnessSource for FixedWitnesses {
 
 /// The cell's limits every head register names, without which funded writes, timed Store appends and key rotations
 /// refuse.
-const LIMITS: LogLimits = LogLimits { quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: LogId(1) };
+const LIMITS: CellLimits = CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
 
 pub struct TestCell {
     pub memory: Arc<MemoryBudget>,
@@ -94,7 +94,7 @@ impl TestCell {
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), keyrings, options, Arc::new(ByReachability),
         ).unwrap().with_witnesses(time_witnesses).with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(crate::memory_store::MemoryStore::default())));
-        let logs = LogCell::new(storage, store).with_limits(Some(LIMITS));
+        let logs = LogCell::new(storage, store).with_limits(LIMITS);
         Self { memory, buffers: logs.storage().buffers(), logs, lease }
     }
 

@@ -1077,7 +1077,7 @@ impl TestLog {
             Arc::clone(roots) as Arc<dyn RootFetch>,
         ));
         let hooked = Hooked { inner: Arc::clone(&handle), hooks: Arc::clone(&self.hooks), roots: Arc::clone(roots) };
-        (PoolLog::new(Arc::new(hooked), self.world.verifier(), None, scope), handle)
+        (PoolLog::new(Arc::new(hooked), self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope), handle)
     }
 }
 

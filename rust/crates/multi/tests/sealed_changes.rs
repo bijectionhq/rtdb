@@ -61,7 +61,7 @@ impl PoolLogs for CellLogs {
         if pool.as_str() != "pool" {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.test/pool", "Unknown pool"));
         }
-        Ok(PoolLog::new(Arc::new(self.0.handle(0)), self.0.verifier(), None, LogCell::scope()))
+        Ok(PoolLog::new(Arc::new(self.0.handle(0)), self.0.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, LogCell::scope()))
     }
 }
 

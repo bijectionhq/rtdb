@@ -118,7 +118,6 @@ locals {
   multi_role_command = try({
     node = concat(["node"], local.multi_identity_arguments, [
       "--registers", local.multi_registers,
-      "--log", local.multi_config.log_id,
       "--config", "config.yaml",
       "--cache", local.multi_cache,
       "--peer", "0.0.0.0:${local.multi_peer_port}",

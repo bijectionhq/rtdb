@@ -1976,7 +1976,7 @@ async fn retained_end(
         registers::terminal::{ScopedTerminalRecord, TerminalCut, TerminalDecision, TerminalRecord}};
 
     let scope = rtdb_testkit::log_cell::LogCell::scope();
-    let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), None, scope.clone());
+    let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone());
     let log = pool.database(db);
     let parked = log.head().await.unwrap();
     let through = parked.value.recorded();

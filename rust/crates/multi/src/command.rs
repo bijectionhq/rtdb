@@ -14,7 +14,7 @@ use rtdb_cell::zone_peers;
 use rtdb_cell::registers::Registers;
 use rtdb_store::ObjectStore;
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, Trust};
-use rtdb_log::{LogId, LogLimits};
+use rtdb_log::CellLimits;
 use crate::config::NodeConfiguration;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch;
@@ -28,7 +28,7 @@ pub const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
                   --tls-certificate FILE --tls-private-key FILE [--client-port PORT]\n\
-                  --q-cell-ms MS --quota-bytes N --max-record-bytes N --log HEX --zones ZONE,ZONE,...\n\
+                  --q-cell-ms MS --quota-bytes N --max-record-bytes N --zones ZONE,ZONE,...\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
                   [--node-buckets N] [--witness-reuse-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
@@ -51,7 +51,7 @@ keepers' writer silence q. --zones names the cell's keeper zones, where the node
 --node-buckets is how many hint leaves a node reads per zone (default 3); --witness-reuse-ms is how long a bound on now\n\
 reuses keeper-witnessed time (default 1000).\n\
 --witness-beacon-ms is β (default 1000): an idle writer appends a beacon once its keeper witness waited that long.\n\
---quota-bytes, --max-record-bytes and --log (the application log, in hex) bound funded and timed Store writes.\n\
+--quota-bytes and --max-record-bytes bound per-database retained bytes and record size.\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, at most 1 day free or 35 days standard), set_tier (tier: free or standard)\n\
@@ -95,12 +95,11 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let (identity, standing, renewal) = identity(arguments, runtime_clock).await?;
     let store = register_store(arguments.required("registers")?, runtime_clock).await?;
     let registers = Registers::new(Arc::clone(&store));
-    let limits = LogLimits {
-        quiet_ms: arguments.required_number("q-cell-ms")?,
-        quota_bytes: arguments.required_number("quota-bytes")?,
-        max_record_bytes: arguments.required_number("max-record-bytes")?,
-        db_log: db_log(arguments.required("log")?)?,
-    };
+    let limits = CellLimits::from_quiet_ms(
+        arguments.required_number("q-cell-ms")?,
+        arguments.required_number("quota-bytes")?,
+        arguments.required_number("max-record-bytes")?,
+    );
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
     let credentials: Arc<dyn rtdb_keys::secret_vault::SecretVault> = Arc::new(crate::domain_source_credentials(settings).await?);
@@ -286,11 +285,6 @@ async fn s3_register_store(_: &str, _: &str) -> Result<Arc<dyn ObjectStore>> {
     Err(Anomaly::unsupported("rtdb.multi/s3", "This binary was built without the s3 feature"))
 }
 
-/// `--log`: the application log id, in hex.
-fn db_log(hex: &str) -> Result<LogId> {
-    u128::from_str_radix(hex, 16).map(LogId).map_err(|_| usage("--log must be the log id in hex".into()))
-}
-
 /// The process's execution memory budget, from the configuration and `--memory-limit`.
 pub fn execution_memory(configuration: &NodeConfiguration, allocation_limit_bytes: usize) -> Result<Arc<rtdb_budget::memory::MemoryBudget>> {
     Ok(rtdb_budget::memory::MemoryBudget::new(configuration.node_options(allocation_limit_bytes)?.execution_memory_bytes))
@@ -330,7 +324,7 @@ impl Arguments {
         let own: &[&str] = match command {
             "help" | "--help" | "-h" => &[],
             "node" => &[
-                "log", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
+                "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
                 "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers", "witness-beacon-ms",
                 "zones", "node-buckets", "witness-reuse-ms",

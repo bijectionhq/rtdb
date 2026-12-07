@@ -180,7 +180,7 @@ mod tests {
     /// Database 9's log, optionally overriding the head reads.
     fn log_of(world: &Arc<Mutex<MemoryLogWorld>>, head_reads: Option<Arc<dyn HeadReads>>) -> DatabaseLog {
         let identities = world.lock().unwrap().identities();
-        let log = DatabaseLog::open(Arc::new(handle(world)), identities, None, &scope(), uuid::Uuid::from_u128(9));
+        let log = DatabaseLog::open(Arc::new(handle(world)), identities, crate::CellLimits::TEST_DEFAULT, &scope(), uuid::Uuid::from_u128(9));
         match head_reads {
             Some(head_reads) => DatabaseLog { head_reads, ..log },
             None => log,

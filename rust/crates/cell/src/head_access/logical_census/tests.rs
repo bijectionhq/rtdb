@@ -449,7 +449,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
         ).unwrap().with_head_feed(feed.clone(), || 1_000);
         let handle = tier.log(&scope.pool).unwrap();
-        let log = PoolLog::new(handle.clone(), keepers.identities(), None, scope).with_scoped_heads(tier.scoped_heads());
+        let log = PoolLog::new(handle.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads());
         (handle, log)
     };
     let (writer_log, from_log) = open(&from);

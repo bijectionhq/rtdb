@@ -380,7 +380,7 @@ mod tests {
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
         let handle = MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), roots);
         let verifier = world.lock().unwrap().identities();
-        let log = DatabaseLog::open(Arc::new(handle), verifier, None, &scope, Uuid::from_u128(1));
+        let log = DatabaseLog::open(Arc::new(handle), verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope, Uuid::from_u128(1));
         log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, Bytes::from_static(b"root"))).await.unwrap();
         Fixture { registers: Registers::new(Arc::new(MemoryStore::default())), cell: Cell::new("cell"), log }
     }

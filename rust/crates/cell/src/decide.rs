@@ -46,20 +46,14 @@ pub enum Outcome {
 pub struct QuietWindow(Duration);
 
 impl QuietWindow {
-    pub fn from_limits(limits: Option<rtdb_log::LogLimits>) -> Result<Self> {
-        let Some(limits) = limits else {
+    pub fn from_limits(limits: rtdb_log::CellLimits) -> Result<Self> {
+        if limits.quiet_micros == 0 {
             return Err(Anomaly::incorrect(
                 "rtdb.multi/quiet-window",
-                "Declared loss requires configured keeper limits with a non-zero quiet window",
-            ));
-        };
-        if limits.quiet_ms == 0 {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/quiet-window",
-                "Keeper quiet_ms must be non-zero for a declared loss",
+                "Keeper quiet_micros must be non-zero for a declared loss",
             ));
         }
-        Ok(Self(Duration::from_millis(limits.quiet_ms)))
+        Ok(Self(Duration::from_micros(limits.quiet_micros)))
     }
 
     pub const fn duration(self) -> Duration { self.0 }

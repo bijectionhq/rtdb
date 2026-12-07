@@ -245,7 +245,7 @@ mod tests {
             let db_log = crate::PoolLog::new(
                 tier.log(&pool).unwrap(),
                 keepers.identities(),
-                None,
+                crate::CellLimits::TEST_DEFAULT,
                 scope,
             )
             .database(uuid::Uuid::from_u128(1));

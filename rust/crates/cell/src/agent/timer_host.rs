@@ -243,7 +243,7 @@ mod tests {
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
         let verifier = world.lock().unwrap().identities();
         let handle = MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots));
-        PoolLog::new(Arc::new(handle), verifier, None, scope)
+        PoolLog::new(Arc::new(handle), verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope)
     }
 
     #[tokio::test(start_paused = true)]

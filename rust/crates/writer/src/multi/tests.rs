@@ -4670,10 +4670,10 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
     assert!(cell.store.read_object(&pinned, ObjectRead::Whole).await.is_err(), "the release retires the root the pin protected");
 }
 
-/// A cell whose head register names no cell limits.
+/// A cell whose limits are zeroed so funded writes refuse with `CELL_LIMITS_UNSET`.
 fn unlimited() -> Cell {
     let mut cell = Cell::new();
-    cell.logs = cell.logs.clone().with_limits(None);
+    cell.logs = cell.logs.clone().with_limits(rtdb_log::CellLimits { quiet_micros: 0, quota_bytes: 0, max_record_bytes: 0 });
     cell
 }
 

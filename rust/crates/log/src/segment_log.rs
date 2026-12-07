@@ -305,39 +305,31 @@ impl SegmentLog {
         self.seat.as_ref().ok_or(SegmentLogError::Unavailable)
     }
 
-    /// The cell's limits the seat's log names: none without a seat, or on a log given none.
-    fn log_limits(&self) -> Option<crate::LogLimits> {
-        self.seat.as_ref().and_then(|seat| seat.log.limits)
+    /// The cell's limits the seat's log names: none without a seat.
+    fn seat_limits(&self) -> Option<crate::CellLimits> {
+        self.seat.as_ref().map(|seat| seat.log.limits)
     }
 
     /// How long a silent writer may go on acting before another node's fence is admitted: the cell's `q`, or 0 when
-    /// the log names no limits.
+    /// unseated.
     pub fn quiet_micros(&self) -> u64 {
-        self.log_limits().map_or(0, |limits| limits.quiet_ms.saturating_mul(1000))
+        self.seat_limits().map_or(0, |limits| limits.quiet_micros)
     }
 
-    /// The largest record the log names for funded envelopes to fit under.
+    /// The largest record the log names for envelopes to fit under.
     pub fn max_record_bytes(&self) -> Option<usize> {
-        self.log_limits().and_then(|limits| usize::try_from(limits.max_record_bytes).ok())
+        self.seat_limits().map(|limits| limits.max_record_bytes)
     }
 
     /// The retained bytes the log lets one database hold.
     pub fn quota_bytes(&self) -> Option<u64> {
-        self.log_limits().map(|limits| limits.quota_bytes)
+        self.seat_limits().map(|limits| limits.quota_bytes)
     }
 
-    /// The application log a timed Store append is checked against.
-    pub fn db_log(&self) -> Option<crate::LogId> {
-        self.log_limits().map(|limits| limits.db_log)
-    }
-
-    /// The cell's limits a funded write, a timed Store append or a key rotation is decided under. Each must be set:
-    /// none runs without a record cap, a quota, the writer silence `q` and the application log.
-    pub fn cell_limits(&self) -> Result<CellLimits> {
-        match (self.max_record_bytes(), self.quota_bytes(), self.db_log(), self.quiet_micros()) {
-            (Some(max_record_bytes), Some(quota_bytes), Some(db_log), quiet_micros) if quiet_micros > 0 => {
-                Ok(CellLimits { max_record_bytes, quota_bytes, quiet_micros, db_log })
-            }
+    /// The cell's limits a write or key rotation is decided under. Requires a seated log with positive limits.
+    pub fn cell_limits(&self) -> Result<crate::CellLimits> {
+        match self.seat_limits() {
+            Some(limits) if limits.quiet_micros > 0 && limits.max_record_bytes > 0 && limits.quota_bytes > 0 => Ok(limits),
             _ => Err(cell_limits_unset()),
         }
     }
@@ -847,20 +839,11 @@ pub fn next(lsn: Lsn) -> Result<Lsn> {
 /// or a position it applied holds a different record. A log never
 /// rewinds, so nothing here repairs it: the caller withdraws its writer and
 /// refuses until an operator investigates.
-/// The cell's limits, all set: what a funded write or a timed Store append needs from its log.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CellLimits {
-    pub max_record_bytes: usize,
-    pub quota_bytes: u64,
-    pub quiet_micros: u64,
-    pub db_log: crate::LogId,
-}
-
 pub const CELL_LIMITS_UNSET: &str = "rtdb/cell-limits-unset";
 
 pub fn cell_limits_unset() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, CELL_LIMITS_UNSET,
-        "The log names no cell limits (record cap, quota, writer silence and log); funded writes and timed Store appends wait for them")
+        "The log names no positive cell limits (record cap, quota and writer silence)")
 }
 
 pub fn log_regressed(detail: impl std::fmt::Display) -> Anomaly {
