@@ -9,7 +9,7 @@ use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::directory::{Db, Millis, Pool, registers::{named::SurvivingCut, suspension::WriterAdmission, terminal::TerminalCut}};
 use rtdb_tx::ingest::SourceRuntime;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, lineage::LineageDbId},
+    rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
     rtdb_format::log_record::restore::RestoreScopeChange,
     rtdb_source_state::Cursor,
 };
@@ -135,7 +135,7 @@ impl BirthStorage for NodeStorage {
 
     fn birth_cut(&self, db: Db) -> Fut<'_, SurvivingCut> {
         Box::pin(async move {
-            let database = self.databases.reader_database(LineageDbId(db.0)).await?;
+            let database = self.databases.reader_database(DatabaseId::from(db.0)).await?;
             database.load_birth_root().await?;
             let cut = database.applied_head().await?.cut();
             let position = cut.basis.position();
@@ -147,7 +147,7 @@ impl BirthStorage for NodeStorage {
 impl ParkedStorage for NodeStorage {
     fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>> {
         Box::pin(async move {
-            let database = self.databases.reader_database(LineageDbId(db.0)).await?;
+            let database = self.databases.reader_database(DatabaseId::from(db.0)).await?;
             database.load_newest_root().await?;
             Ok(database.restore_cap_time(position).await?.map(|time| time.0))
         })
@@ -157,7 +157,7 @@ impl ParkedStorage for NodeStorage {
         &'a self, log: &'a DatabaseLog, segment: &'a logkeeper_contract::SegmentRef, coverage: &'a logkeeper_contract::Checkpoint,
     ) -> Fut<'a, ()> {
         Box::pin(async move {
-            let database = self.databases.reader_database(LineageDbId(log.database())).await?;
+            let database = self.databases.reader_database(DatabaseId::from(log.database())).await?;
             database.puncture_parked_records(log, segment, coverage).await
         })
     }
@@ -201,7 +201,7 @@ impl ForkStorage for NodeStorage {
 
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let database = self.databases.reader_database(LineageDbId(parent.0)).await?;
+            let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
             let birth_time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(&self.log.database(parent.0))).await?.upper;
             let origin = database.cold_fork_point(child.0, fork_from(at)).await?.with_birth_time(birth_time);
             let window = window.of(origin.point.window);
@@ -246,7 +246,7 @@ impl RestoreStorage for NodeStorage {
 
     fn recorded_restore(&self, db: Db, retry: [u8; 32]) -> Fut<'_, Option<RecordedRestore>> {
         Box::pin(async move {
-            let database = self.databases.reader_database(LineageDbId(db.0)).await?;
+            let database = self.databases.reader_database(DatabaseId::from(db.0)).await?;
             database.recorded_restore(retry).await
         })
     }
@@ -265,7 +265,7 @@ impl RestoreStorage for NodeStorage {
         &self, db: Db, log: DatabaseLog, to: TerminalCut, expected: HeadVersion, scope_change: RestoreScopeChange,
     ) -> Fut<'_, Option<RecordedRestore>> {
         Box::pin(async move {
-            let database = self.databases.reader_database(LineageDbId(db.0)).await?;
+            let database = self.databases.reader_database(DatabaseId::from(db.0)).await?;
             let (_, restored) = database.restore_cold_cut(&log, to, expected, scope_change).await?;
             Ok(restored)
         })
@@ -296,7 +296,7 @@ impl LossStorage for NodeStorage {
             let birth_time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(&self.log.database(lost.0))).await?.upper;
             let (cold, basis) = match &durable {
                 DurablePoint::Checkpoint(checkpoint) => {
-                    self.databases.reader_database(LineageDbId(lost.0)).await?.fork_lost(checkpoint, successor.0, birth_time).await?
+                    self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(checkpoint, successor.0, birth_time).await?
                 }
                 DurablePoint::Fork { .. } | DurablePoint::Empty => {
                     let buffers = self.databases.storage().buffers();
@@ -373,13 +373,13 @@ pub(super) struct NodeWriter {
     residency: Weak<Residency>,
     storage: DomainStorage,
     sources: Arc<dyn SourceRuntime>,
-    db_id: LineageDbId,
+    db_id: DatabaseId,
     serving: Arc<DatabaseHandle>,
 }
 
 impl NodeWriter {
     pub(super) fn ports(
-        residency: Weak<Residency>, db_id: LineageDbId, serving: Arc<DatabaseHandle>, storage: DomainStorage,
+        residency: Weak<Residency>, db_id: DatabaseId, serving: Arc<DatabaseHandle>, storage: DomainStorage,
         sources: Arc<dyn SourceRuntime>,
     ) -> Arc<WriterPorts> {
         let writer = Arc::new(Self { residency, storage, sources, db_id, serving });
@@ -463,9 +463,9 @@ impl ParkWriter for NodeWriter {
 impl ForkWriter for NodeWriter {
     fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let filter = selection.as_ref().map(|selection| (selection.filter.clone(), selection_cut(Db(self.db_id.0), selection)));
+            let filter = selection.as_ref().map(|selection| (selection.filter.clone(), selection_cut(Db(self.db_id.uuid()), selection)));
             let cold = self.serving.writer().fork_image(child.0, fork_from(at), window.asked, window.cap, filter).await?;
-            publish_fork_birth(&self.storage, Db(self.db_id.0), child, cold, selection).await
+            publish_fork_birth(&self.storage, Db(self.db_id.uuid()), child, cold, selection).await
         })
     }
 }
@@ -510,7 +510,7 @@ impl SourceWriter for NodeWriter {
             let from_start = cursor.is_none();
             let upstream = cursor.as_ref().map(|c| c.upstream.clone());
             let request = rtdb_writer::BindSourceRequest {
-                owner: self.db_id.0.into_bytes(),
+                owner: self.db_id.0,
                 kind,
                 settings,
                 credential,
@@ -536,7 +536,7 @@ impl SuspensionWriter for NodeWriter {
         Box::pin(async move {
             let reading = self.serving.writer().read_suspended(to, retry_from).await?;
             if let Some(rtdb_writer::SegmentReading::Unread { end, erase_by: Some(erase_by), .. }) = reading {
-                self.storage.page_unread_suspension(self.db_id.0, end, erase_by).await;
+                self.storage.page_unread_suspension(self.db_id.uuid(), end, erase_by).await;
             }
             Ok(reading)
         })

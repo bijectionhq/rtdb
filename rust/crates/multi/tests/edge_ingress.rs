@@ -141,7 +141,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     use rtdb_identity::{Certified, PoolAddress};
     use rtdb_value::names::NodeId as CertifiedNode;
     use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node};
-    use rtdb_value::lineage::LineageDbId;
+    use rtdb_value::coord::DatabaseId;
 
     let cluster = Cluster::new().await;
     let pool = Pool::new("pool-a");
@@ -149,7 +149,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     let log = SharedLog::default();
     let node = node(&cluster.registers, &storage, vec![(pool.clone(), log.as_writer(key(1)))], "local", key(1));
     let cell = node.lifecycle;
-    assert_eq!(cell.serving_database("orders").await.unwrap(), Some(LineageDbId(cluster.db.0)));
+    assert_eq!(cell.serving_database("orders").await.unwrap(), Some(DatabaseId::from(cluster.db.0)));
     assert_eq!(cell.serving_database("missing").await.unwrap(), None);
 
     let peer = Certified {

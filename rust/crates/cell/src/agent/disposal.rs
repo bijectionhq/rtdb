@@ -3,7 +3,7 @@ use std::sync::Arc;
 use logkeeper_contract::Head;
 use rtdb_log::{KeeperWitness, PoolLog, WitnessSource, log_error};
 use rtdb_store::directory::{Cell, Db, Domain, Millis, Pool, log_ended::LogEnded};
-use {rtdb_budget::runtime::HostClock, rtdb_value::{error::Result, timestamp::Timestamp, lineage::LineageDbId}};
+use {rtdb_budget::runtime::HostClock, rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp}};
 use rtdb_writer::domain::DisposalStep;
 
 use crate::{databases::WriterDatabases, registers::{Registers, due::{DueKind, DueMarker}}, seam::{DisposalStorage, Fut}};
@@ -25,11 +25,11 @@ impl DisposalRunner {
         Self { clock, cell, pool, registers, log, databases }
     }
 
-    pub(super) async fn audit(&self, db: LineageDbId) {
+    pub(super) async fn audit(&self, db: DatabaseId) {
         let storage = self.databases.storage();
         let domain = Domain::new(storage.domain().as_str());
-        if let Err(error) = storage.audit_collection(db.0).await {
-            tracing::warn!(domain = domain.as_str(), database = %db.0, code = %error.code, "A collection audit failed");
+        if let Err(error) = storage.audit_collection(db.uuid()).await {
+            tracing::warn!(domain = domain.as_str(), database = %db.uuid(), code = %error.code, "A collection audit failed");
         }
     }
 

@@ -61,9 +61,9 @@ pub trait AdapterIngress: Debug + Send + Sync {
 
     async fn erase_preflight(
         &self, name: &str, principal: &Principal, request: &rtdb_tx::adapter_erase::EraseRows,
-    ) -> rtdb_value::error::Result<(rtdb_value::lineage::LineageDbId, rtdb_value::error::Result<ErasePreflight>)> {
+    ) -> rtdb_value::error::Result<(rtdb_value::coord::DatabaseId, rtdb_value::error::Result<ErasePreflight>)> {
         let _ = (name, principal, request);
-        Ok((rtdb_value::lineage::LineageDbId(uuid::Uuid::nil()), Ok(ErasePreflight::Proceed)))
+        Ok((rtdb_value::coord::DatabaseId::default(), Ok(ErasePreflight::Proceed)))
     }
 
     async fn resident_reader(
@@ -1359,9 +1359,9 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                         Ok(erase) => match ingress.erase_preflight(call.database_name(), &unbound.principal, &erase).await {
                             Ok((_, Ok(ErasePreflight::Proceed))) => None,
                             Ok((db_id, Ok(ErasePreflight::Settled(erased)))) => {
-                                Some((DatabaseId(*db_id.0.as_bytes()), format_erase_recorded(&decoded.database_id, erased)))
+                                Some((db_id, format_erase_recorded(&decoded.database_id, erased)))
                             }
-                            Ok((db_id, Err(error))) => Some((DatabaseId(*db_id.0.as_bytes()), Err(refusal_of(&error)))),
+                            Ok((db_id, Err(error))) => Some((db_id, Err(refusal_of(&error)))),
                             Err(error) => return Err(call.error(pre_anomaly(error))),
                         },
                         Err(reason) => Some((decoded_db, Err(reason))),

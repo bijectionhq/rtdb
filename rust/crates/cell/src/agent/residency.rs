@@ -7,7 +7,7 @@ use rtdb_identity::Standing;
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::directory::{Db, registers::suspension::WriterAdmission};
 use rtdb_tx::ingest::SourceRuntime;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lineage::LineageDbId}, rtdb_budget::runtime::HostClock};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}}, rtdb_budget::runtime::HostClock};
 use crate::residency::ResidencyOverload;
 use rtdb_writer::{JobDispatcher, JobPacing};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
@@ -79,27 +79,27 @@ impl JobPlan {
 /// come and go together.
 #[derive(Default)]
 struct Tenancies {
-    held: BTreeMap<LineageDbId, Tenancy>,
-    deadlines: Deadlines<LineageDbId>,
+    held: BTreeMap<DatabaseId, Tenancy>,
+    deadlines: Deadlines<DatabaseId>,
     requests: usize,
 }
 
 impl Tenancies {
-    fn get(&self, db_id: &LineageDbId) -> Option<&Tenancy> { self.held.get(db_id) }
-    fn get_mut(&mut self, db_id: &LineageDbId) -> Option<&mut Tenancy> { self.held.get_mut(db_id) }
+    fn get(&self, db_id: &DatabaseId) -> Option<&Tenancy> { self.held.get(db_id) }
+    fn get_mut(&mut self, db_id: &DatabaseId) -> Option<&mut Tenancy> { self.held.get_mut(db_id) }
     fn len(&self) -> usize { self.held.len() }
 
-    fn after(&self, cursor: Option<LineageDbId>) -> impl Iterator<Item = (LineageDbId, &Tenancy)> {
+    fn after(&self, cursor: Option<DatabaseId>) -> impl Iterator<Item = (DatabaseId, &Tenancy)> {
         self.held.range((cursor.map_or(Unbounded, Excluded), Unbounded))
             .map(|(&id, tenancy)| (id, tenancy))
     }
 
-    fn next_audit(&self, cursor: Option<LineageDbId>) -> Option<LineageDbId> {
+    fn next_audit(&self, cursor: Option<DatabaseId>) -> Option<DatabaseId> {
         self.after(cursor).next().or_else(|| self.after(None).next()).map(|(id, _)| id)
     }
 
     /// Holds `tenancy` for `db_id`, replacing any it held, due for a visit at `first_visit`.
-    fn insert(&mut self, db_id: LineageDbId, mut tenancy: Tenancy, first_visit: Instant) {
+    fn insert(&mut self, db_id: DatabaseId, mut tenancy: Tenancy, first_visit: Instant) {
         self.remove(&db_id);
         tenancy.due = None;
         self.deadlines.schedule(db_id, &mut tenancy.due, first_visit);
@@ -107,14 +107,14 @@ impl Tenancies {
         self.held.insert(db_id, tenancy);
     }
 
-    fn remove(&mut self, db_id: &LineageDbId) -> Option<Tenancy> {
+    fn remove(&mut self, db_id: &DatabaseId) -> Option<Tenancy> {
         let mut tenancy = self.held.remove(db_id)?;
         self.deadlines.unschedule(*db_id, &mut tenancy.due);
         self.requests -= tenancy.usage.requests();
         Some(tenancy)
     }
 
-    fn enter(&mut self, db_id: LineageDbId, now: Instant, kind: WakeKind) -> Option<Weak<DatabaseHandle>> {
+    fn enter(&mut self, db_id: DatabaseId, now: Instant, kind: WakeKind) -> Option<Weak<DatabaseHandle>> {
         let tenancy = self.held.get_mut(&db_id)?;
         if tenancy.transient_erase && !matches!(kind, WakeKind::Erasure) { return None; }
         if handed_off(&tenancy.serving) { return None; }
@@ -125,7 +125,7 @@ impl Tenancies {
         Some(Arc::downgrade(&tenancy.serving))
     }
 
-    fn leave(&mut self, db_id: LineageDbId, attachment: &Weak<DatabaseHandle>, now: Instant) -> Option<(Arc<DatabaseHandle>, bool)> {
+    fn leave(&mut self, db_id: DatabaseId, attachment: &Weak<DatabaseHandle>, now: Instant) -> Option<(Arc<DatabaseHandle>, bool)> {
         let tenancy = self.held.get_mut(&db_id)?;
         if !attachment.ptr_eq(&Arc::downgrade(&tenancy.serving)) { return None; }
         let Usage::Serving(requests) = &mut tenancy.usage else { return None };
@@ -140,7 +140,7 @@ impl Tenancies {
         Some((serving, transient_erase))
     }
 
-    fn record_progress(&mut self, db_id: LineageDbId, attachment: &Weak<DatabaseHandle>, now: Instant, tick: Duration) -> bool {
+    fn record_progress(&mut self, db_id: DatabaseId, attachment: &Weak<DatabaseHandle>, now: Instant, tick: Duration) -> bool {
         let Some(tenancy) = self.held.get_mut(&db_id).filter(|tenancy| attachment.ptr_eq(&Arc::downgrade(&tenancy.serving))) else {
             return false;
         };
@@ -149,13 +149,13 @@ impl Tenancies {
     }
 
     /// Brings `db_id`'s next visit forward to `at`. Answers whether the tick must wake for it.
-    fn schedule(&mut self, db_id: LineageDbId, at: Instant) -> bool {
+    fn schedule(&mut self, db_id: DatabaseId, at: Instant) -> bool {
         let Some(tenancy) = self.held.get_mut(&db_id) else { return false };
         self.deadlines.schedule(db_id, &mut tenancy.due, at)
     }
 
     /// The databases due by `now`, out of the queue until their visit schedules them again.
-    fn take_due(&mut self, now: Instant) -> Vec<LineageDbId> {
+    fn take_due(&mut self, now: Instant) -> Vec<DatabaseId> {
         let due = self.deadlines.take_due(now);
         for db_id in &due {
             if let Some(tenancy) = self.held.get_mut(db_id) { tenancy.due = None; }
@@ -178,7 +178,7 @@ impl Usage {
     }
 }
 
-struct Parking { residency: Weak<Residency>, db_id: LineageDbId, attachment: Weak<DatabaseHandle> }
+struct Parking { residency: Weak<Residency>, db_id: DatabaseId, attachment: Weak<DatabaseHandle> }
 
 impl Drop for Parking {
     fn drop(&mut self) {
@@ -192,7 +192,7 @@ impl Drop for Parking {
 }
 
 /// Keeps a database in use until an admitted operation releases it.
-pub struct InUse { residency: Weak<Residency>, db_id: LineageDbId, attachment: Weak<DatabaseHandle> }
+pub struct InUse { residency: Weak<Residency>, db_id: DatabaseId, attachment: Weak<DatabaseHandle> }
 
 impl Drop for InUse {
     fn drop(&mut self) {
@@ -209,7 +209,7 @@ impl Drop for InUse {
         if serving.writer().status().needs_reseal
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
-            let db = Db(self.db_id.0);
+            let db = Db(self.db_id.uuid());
             runtime.spawn(async move { residency.reseal(db).await });
         }
     }
@@ -322,11 +322,11 @@ impl Residency {
             .max(self.attachments.open_utilization())
     }
 
-    pub(super) fn next_audit(&self, cursor: Option<LineageDbId>) -> Option<LineageDbId> {
+    pub(super) fn next_audit(&self, cursor: Option<DatabaseId>) -> Option<DatabaseId> {
         self.holdings.lock().next_audit(cursor)
     }
 
-    pub(super) fn held_page(&self, cursor: Option<LineageDbId>, limit: usize) -> Vec<(LineageDbId, u64)> {
+    pub(super) fn held_page(&self, cursor: Option<DatabaseId>, limit: usize) -> Vec<(DatabaseId, u64)> {
         self.holdings.lock().after(cursor).take(limit)
             .map(|(id, tenancy)| (id, tenancy.serving.writer().status().unflushed_bytes))
             .collect()
@@ -337,32 +337,32 @@ impl Residency {
 
     pub fn admission(&self) -> &Admission { &self.admission }
     pub fn cover_failures(&self) -> u64 { self.cover_failures.load(Ordering::Relaxed) }
-    pub fn held_databases(&self) -> Vec<LineageDbId> { self.holdings.lock().held.keys().copied().collect() }
+    pub fn held_databases(&self) -> Vec<DatabaseId> { self.holdings.lock().held.keys().copied().collect() }
 
     /// Marks the database `db_id` in use for an operation, if this node writes it.
     /// A database storage's adapter handoff withdrew ([`handed_off`]) is not held: the request goes on to activation,
     /// which redirects it.
-    pub fn use_holding(&self, db_id: LineageDbId) -> Option<InUse> {
+    pub fn use_holding(&self, db_id: DatabaseId) -> Option<InUse> {
         self.use_holding_for(db_id, WakeKind::Demand)
     }
 
-    pub(super) fn use_holding_for(&self, db_id: LineageDbId, kind: WakeKind) -> Option<InUse> {
+    pub(super) fn use_holding_for(&self, db_id: DatabaseId, kind: WakeKind) -> Option<InUse> {
         let attachment = self.holdings.lock().enter(db_id, self.clock.runtime_now().into(), kind)?;
         Some(InUse { residency: self.me.clone(), db_id, attachment })
     }
 
     pub async fn admit_adapter_database(
         &self, name: &str, user: Option<&str>,
-    ) -> Result<LineageDbId> {
+    ) -> Result<DatabaseId> {
         let db_id = self.cell.serving_database(name).await?
             .ok_or_else(|| Anomaly::gone("The pool has no binding for this database"))?;
-        if self.tenant_access(Db(db_id.0)).await?.is_some_and(|access| !access.admits(user)) {
+        if self.tenant_access(Db(db_id.uuid())).await?.is_some_and(|access| !access.admits(user)) {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/adapter-access", "This principal cannot access the database"));
         }
         Ok(db_id)
     }
 
-    pub async fn adapter_reader(&self, db_id: LineageDbId) -> Result<DatabaseHandle> {
+    pub async fn adapter_reader(&self, db_id: DatabaseId) -> Result<DatabaseHandle> {
         self.cell.open_adapter_reader(self.databases.as_ref(), db_id).await
     }
 
@@ -421,9 +421,9 @@ impl Residency {
     }
 
     pub async fn preflight_erase(
-        &self, db_id: LineageDbId, request: &rtdb_tx::adapter_erase::EraseRows,
+        &self, db_id: DatabaseId, request: &rtdb_tx::adapter_erase::EraseRows,
     ) -> Result<ErasePreflight> {
-        let db = Db(db_id.0);
+        let db = Db(db_id.uuid());
         if matches!(self.tenant_access(db).await?, Some(rtdb_store::directory::registers::named::TenantAccess::Hidden)) {
             return Err(Anomaly::gone("The database is hidden"));
         }
@@ -441,8 +441,8 @@ impl Residency {
         Ok(ErasePreflight::Proceed)
     }
 
-    pub async fn wake(&self, db_id: LineageDbId, kind: WakeKind) -> Result<Verdict> {
-        let db = Db(db_id.0);
+    pub async fn wake(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Verdict> {
+        let db = Db(db_id.uuid());
         if matches!(kind, WakeKind::Demand | WakeKind::Erasure)
             && matches!(self.tenant_access(db).await?, Some(rtdb_store::directory::registers::named::TenantAccess::Hidden))
         {
@@ -469,9 +469,9 @@ impl Residency {
     /// An adapter handoff's successor seal (`CellLifecycle::seal_handoff`): the old writer of `db_id` replied
     /// `last_writer` and the epoch `handed + 1`, and withdrew; this node seals the head to itself expecting `handed`.
     /// Admitted as a failover. A head that moved since the handoff answers as an activation would.
-    pub async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
+    pub async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
-        let db = Db(db_id.0);
+        let db = Db(db_id.uuid());
         self.cell.registers().shared().quarantines().require_clear(self.cell.cell(), db).await?;
         if let Some(verdict) = self.held_verdict(db_id).await {
             self.cell.registers().shared().suspensions().admission(self.cell.cell(), db).await?.require_unsuspended(&self.cell.log().database(db.0).db)?;
@@ -487,7 +487,7 @@ impl Residency {
     }
 
     /// Once the adapter handoff withdraws a writer, redirects follow the successor's checked head.
-    async fn held_verdict(&self, db_id: LineageDbId) -> Option<Result<Verdict>> {
+    async fn held_verdict(&self, db_id: DatabaseId) -> Option<Result<Verdict>> {
         let serving = {
             let mut holdings = self.holdings.lock();
             let tenancy = holdings.get_mut(&db_id)?;
@@ -495,9 +495,9 @@ impl Residency {
             Arc::clone(&tenancy.serving)
         };
         if !handed_off(&serving) {
-            return Some(self.writing_verdict(Db(db_id.0)).await);
+            return Some(self.writing_verdict(Db(db_id.uuid())).await);
         }
-        Some(match handed_off_writer(self.cell.log(), Db(db_id.0), self.cell.me()).await {
+        Some(match handed_off_writer(self.cell.log(), Db(db_id.uuid()), self.cell.me()).await {
             Ok(Some(writer)) => Ok(Verdict::Redirect { to: self.presence.node_of(writer).await }),
             Ok(None) => Err(not_held()),
             Err(error) => Err(error),
@@ -553,11 +553,11 @@ impl Residency {
     /// failure: the writer tick's and an append error's check. A roll covers the segment it left at once, as an open does.
     async fn reseal(&self, db: Db) {
         // A roll is not a move: a session on the database reads on across the reopen of its serving attachment.
-        let name = catalog_name(LineageDbId(db.0));
+        let name = catalog_name(DatabaseId::from(db.0));
         match self.cell.reseal_reopening(db, || self.attachments.reopen(&name)).await {
             Ok(true) => {
                 tracing::info!(%db, "The writer rolled onto a fresh segment");
-                let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
+                let serving = self.holdings.lock().get(&DatabaseId::from(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
                 if let Some(serving) = serving {
                     self.cover_rolled(db, serving).await;
                 }
@@ -576,7 +576,7 @@ impl Residency {
         // Under the turn, so a park never fences the segment under this flush; a writer parked or resealed meanwhile
         // is no longer the one this open or roll left, and its successor covers on its own.
         let _turn = self.cell.hold_turn(db).await;
-        let current = self.holdings.lock().get(&LineageDbId(db.0)).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
+        let current = self.holdings.lock().get(&DatabaseId::from(db.0)).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
         if !current { return }
         let flushed = serving.writer().flush().await;
         if let Err(error) = flushed {
@@ -638,7 +638,7 @@ impl Residency {
     /// parent's checked `End` does not name it is refused `rtdb.multi/loss-undeclared` (the fold's marker outlives its
     /// `ForkRoot`, so this holds after the successor cut roots of its own).
     pub(super) async fn open_won(&self, db: Db, won: Won, admission: WriterAdmission) -> Result<Arc<WriterPorts>> {
-        let db_id = LineageDbId(db.0);
+        let db_id = DatabaseId::from(db.0);
         let version = won.version;
         let segment = won.segment().id.0;
         let feed_key = won.segment().genesis.feed_key.as_bytes().to_vec();
@@ -666,7 +666,7 @@ impl Residency {
             });
             DatabaseHandle::open(database)
         });
-        let placement = PlacementAt { database: db_id.0, version: version.0, segment };
+        let placement = PlacementAt { database: db_id.uuid(), version: version.0, segment };
         self.attachments.attach(catalog_name(db_id), Arc::clone(&serving), placement, permit, access, self.cell.pool().to_string(), feed_key).await?;
         let now = Instant::from_std(self.clock.runtime_now());
         let transient_erase = matches!(admission, WriterAdmission::Suspended { .. });
@@ -687,7 +687,7 @@ impl Residency {
         Ok(NodeWriter::ports(self.me.clone(), db_id, serving, self.databases.storage().clone(), self.sources.clone()))
     }
 
-    async fn run_jobs(&self, db_id: LineageDbId, serving: &DatabaseHandle, demand: Arc<Notify>) {
+    async fn run_jobs(&self, db_id: DatabaseId, serving: &DatabaseHandle, demand: Arc<Notify>) {
         if let Err(error) = serving.run_jobs(Arc::clone(&self.jobs), self.job_pacing, demand).await {
             tracing::warn!(%db_id, code = %error.code, "The job loop did not start; the database serves without compaction");
         }
@@ -695,14 +695,14 @@ impl Residency {
 
     /// Starts the database's source ingest, if it runs a source. Like the job loop it is not on the open's path: a source
     /// that does not start is logged and the database serves without ingesting it.
-    async fn run_source(&self, db_id: LineageDbId, serving: &DatabaseHandle) {
+    async fn run_source(&self, db_id: DatabaseId, serving: &DatabaseHandle) {
         if let Err(error) = serving.run_source(&self.sources).await {
             tracing::warn!(%db_id, code = %error.code, "The source did not start; the database serves without ingesting it");
         }
     }
 
     /// Closes the node's view of `db_id`: it stops answering for it once the detach returns.
-    pub(super) async fn close_view(&self, db_id: LineageDbId) {
+    pub(super) async fn close_view(&self, db_id: DatabaseId) {
         let name = catalog_name(db_id);
         if self.attachments.attached(&name)
             && let Err(error) = self.attachments.detach(name).await
@@ -713,7 +713,7 @@ impl Residency {
 
     /// Ends this node's serving of `db_id` after a seal moved its head away (or a failed one left it `Hot{me}` with no
     /// writer): out of the map, view closed, write pipeline and jobs stopped.
-    pub(super) async fn retire(&self, db_id: LineageDbId) {
+    pub(super) async fn retire(&self, db_id: DatabaseId) {
         let removed = self.holdings.lock().remove(&db_id);
         self.close_view(db_id).await;
         if let Some(tenancy) = removed
@@ -723,13 +723,13 @@ impl Residency {
         }
     }
 
-    pub async fn park(&self, db_id: LineageDbId) -> Result<()> {
-        self.cell.park(Db(db_id.0)).await.map(drop)
+    pub async fn park(&self, db_id: DatabaseId) -> Result<()> {
+        self.cell.park(Db(db_id.uuid())).await.map(drop)
     }
 
     /// Park when idle (`Hot{me} → Cold{root, through: E}`): storage's `park_cold`, the timers it owes, `seal_parked`.
-    async fn park_idle(&self, db_id: LineageDbId, transient_erase: bool) -> Result<()> {
-        self.cell.park_if(Db(db_id.0), || {
+    async fn park_idle(&self, db_id: DatabaseId, transient_erase: bool) -> Result<()> {
+        self.cell.park_if(Db(db_id.uuid()), || {
             let mut holdings = self.holdings.lock();
             let tenancy = holdings.get_mut(&db_id)?;
             if tenancy.usage != Usage::Serving(0) || tenancy.transient_erase != transient_erase { return None; }
@@ -739,23 +739,23 @@ impl Residency {
     }
 
     /// `due`, most unflushed bytes first (§9 Q7).
-    pub(super) fn take_due(&self) -> Vec<LineageDbId> {
+    pub(super) fn take_due(&self) -> Vec<DatabaseId> {
         let mut due = self.holdings.lock().take_due(self.clock.runtime_now().into());
         due.sort_by_cached_key(|db_id| {
-            (std::cmp::Reverse(self.cell.writer(Db(db_id.0)).map_or(0, |writer| writer.seat.unflushed_bytes())), *db_id)
+            (std::cmp::Reverse(self.cell.writer(Db(db_id.uuid())).map_or(0, |writer| writer.seat.unflushed_bytes())), *db_id)
         });
         due
     }
 
     /// Brings `db_id`'s visit forward to within a tick: a splice or call on it ended, or it appended.
-    fn visit_soon(&self, db_id: LineageDbId) {
+    fn visit_soon(&self, db_id: DatabaseId) {
         let at = tokio::time::Instant::from_std(self.clock.runtime_now()) + self.tick;
         if self.holdings.lock().schedule(db_id, at) {
             self.rescheduled.notify_one();
         }
     }
 
-    fn appended(&self, db_id: LineageDbId, attachment: &Weak<DatabaseHandle>) {
+    fn appended(&self, db_id: DatabaseId, attachment: &Weak<DatabaseHandle>) {
         let now = tokio::time::Instant::from_std(self.clock.runtime_now());
         if self.holdings.lock().record_progress(db_id, attachment, now, self.tick) {
             self.rescheduled.notify_one();
@@ -771,8 +771,8 @@ impl Residency {
     /// reseal's recovered end decides what landed. A segment that nears its lifetime is visited when it comes due
     /// to roll; one that loses a member while its database is idle is caught by the next append, whose refusal rolls
     /// it, or by the next visit.
-    pub(super) async fn visit(&self, db_id: LineageDbId) {
-        let db = Db(db_id.0);
+    pub(super) async fn visit(&self, db_id: DatabaseId) {
+        let db = Db(db_id.uuid());
         let erase_usage = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.transient_erase).map(|tenancy| tenancy.usage);
         if let Some(usage) = erase_usage {
             if usage == Usage::Serving(0) && let Err(error) = self.park_idle(db_id, true).await {
@@ -812,7 +812,7 @@ impl Residency {
     }
 
     /// Starts job planning once a writer makes progress or takes over an unparked segment with a root.
-    async fn plan_jobs(&self, db_id: LineageDbId) {
+    async fn plan_jobs(&self, db_id: DatabaseId) {
         let serving = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.jobs.wants_root(tenancy.appended.is_some()))
             .map(|tenancy| Arc::clone(&tenancy.serving));
         let Some(serving) = serving else { return; };
@@ -826,7 +826,7 @@ impl Residency {
         let Some(demand) = demand else {
             return;
         };
-        let _turn = self.cell.hold_turn(Db(db_id.0)).await;
+        let _turn = self.cell.hold_turn(Db(db_id.uuid())).await;
         let current = self.holdings.lock().get(&db_id).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
         if current {
             self.run_jobs(db_id, &serving, demand).await;
@@ -834,7 +834,7 @@ impl Residency {
     }
 
     /// Whether `db_id` is unused for `after` and its source committed nothing in it.
-    fn idle_for(&self, db_id: LineageDbId, after: Duration) -> bool {
+    fn idle_for(&self, db_id: DatabaseId, after: Duration) -> bool {
         self.holdings.lock().get(&db_id).is_some_and(|tenancy| {
             tenancy.usage == Usage::Serving(0) && tokio::time::Instant::from_std(self.clock.runtime_now()).saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.source_quiet_for(after)
         })
@@ -845,7 +845,7 @@ impl Residency {
     /// stops the others: a `Fenced` beacon leaves `needs_reseal` set, and the next visit reseals.
     async fn chores(&self, db: Db) -> bool {
         let mut again = false;
-        let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
+        let serving = self.holdings.lock().get(&DatabaseId::from(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
         if let Some(serving) = serving
             && let Err(error) = serving.writer().observe_head().await
         {
@@ -911,13 +911,13 @@ async fn a_cold_read_only_wake_leaves_job_planning_dormant() {
 #[tokio::test]
 async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
     let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
-    let ids = [1, 2, 3].map(|id| LineageDbId(uuid::Uuid::from_u128(id)));
+    let ids = [1, 2, 3].map(DatabaseId::from_log_number);
     let now = Instant::now();
     let mut holdings = Tenancies::default();
     for id in ids {
-        cell.create(id.0).await;
+        cell.create(id.uuid()).await;
         holdings.insert(id, Tenancy {
-            serving: Arc::new(DatabaseHandle::open(cell.reader(id.0).await)),
+            serving: Arc::new(DatabaseHandle::open(cell.reader(id.uuid()).await)),
             transient_erase: false,
             last_used: now,
             usage: Usage::Serving(0),
@@ -939,8 +939,8 @@ async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
 #[tokio::test]
 async fn requests_and_progress_follow_the_owning_attachment() {
     let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
-    let db = LineageDbId(uuid::Uuid::from_u128(1));
-    cell.create(db.0).await;
+    let db = DatabaseId::from_log_number(1);
+    cell.create(db.uuid()).await;
     let now = Instant::now();
     let tenancy = |database| Tenancy {
         serving: Arc::new(DatabaseHandle::open(database)),
@@ -952,11 +952,11 @@ async fn requests_and_progress_follow_the_owning_attachment() {
         jobs: JobPlan::Deferred { recovering: false },
     };
     let mut holdings = Tenancies::default();
-    holdings.insert(db, tenancy(cell.reader(db.0).await), now);
+    holdings.insert(db, tenancy(cell.reader(db.uuid()).await), now);
     let old = holdings.enter(db, now, WakeKind::Demand).unwrap();
     assert_eq!(holdings.requests, 1);
 
-    holdings.insert(db, tenancy(cell.reader(db.0).await), now);
+    holdings.insert(db, tenancy(cell.reader(db.uuid()).await), now);
     let replacement = holdings.enter(db, now, WakeKind::Demand).unwrap();
     holdings.record_progress(db, &old, now, Duration::from_secs(1));
     assert_eq!(holdings.get(&db).unwrap().appended, None);
@@ -972,13 +972,13 @@ async fn requests_and_progress_follow_the_owning_attachment() {
 #[tokio::test]
 async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due() {
     let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
-    let db = LineageDbId(uuid::Uuid::from_u128(1));
-    cell.create(db.0).await;
+    let db = DatabaseId::from_log_number(1);
+    cell.create(db.uuid()).await;
     let now = Instant::now();
     let deadline = now + Duration::from_secs(60);
     let mut holdings = Tenancies::default();
     holdings.insert(db, Tenancy {
-        serving: Arc::new(DatabaseHandle::open(cell.reader(db.0).await)),
+        serving: Arc::new(DatabaseHandle::open(cell.reader(db.uuid()).await)),
         transient_erase: true,
         last_used: now,
         usage: Usage::Serving(0),

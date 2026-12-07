@@ -39,14 +39,14 @@ const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 /// The TLS server name a peer dials. Peers are verified by their certificate's URI SAN, never by DNS name.
 const PEER_SERVER_NAME: &str = "rtdb-peer";
 
-use rtdb_value::lineage::LineageDbId;
+use rtdb_value::coord::DatabaseId;
 
 /// The name the node's catalog attaches a database id under, and the key `rank` orders candidates by: its simple hex.
-pub fn catalog_name(db_id: LineageDbId) -> String { db_id.to_string() }
+pub fn catalog_name(db_id: DatabaseId) -> String { db_id.to_string() }
 
 /// Parses a catalog name back into a database id.
-pub fn parse_db_id(text: &str) -> Result<LineageDbId> {
-    uuid::Uuid::try_parse(text).map(LineageDbId)
+pub fn parse_db_id(text: &str) -> Result<DatabaseId> {
+    uuid::Uuid::try_parse(text).map(DatabaseId::from)
         .map_err(|_| Anomaly::incorrect("rtdb.multi/database_id", format!("{text} is not a database id")))
 }
 
@@ -93,14 +93,14 @@ pub fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
     /// Operator: a planned move of `db_id` to the node `to` (`Hot{me} → Hot{to}`), or without one a park.
-    Move { db_id: LineageDbId, to: Option<String> },
+    Move { db_id: DatabaseId, to: Option<String> },
     /// A planned move's second half, from the old writer of the same pool once it stopped and fenced its segment:
     /// seal the head to this node and serve. A seal installs only the sealer's own key, so the new writer seals.
-    Takeover { db_id: LineageDbId },
+    Takeover { db_id: DatabaseId },
     /// An adapter handoff's successor seal, from a node of the same pool: the old writer of `db_id` withdrew at head
     /// version `handed` and replied `last_writer` and epoch `handed + 1`; seal the head to this node expecting `handed`
     /// (`CellLifecycle::seal_handoff`), and answer as an activation does.
-    SealHandoff { db_id: LineageDbId, handed: u64, last_writer: [u8; 32] },
+    SealHandoff { db_id: DatabaseId, handed: u64, last_writer: [u8; 32] },
     /// Operator: drain this node, as `SIGTERM` does.
     Drain,
     /// The control process: one lifecycle act on this node's pool (`cell::wire`).
@@ -384,10 +384,10 @@ mod tests {
     #[test]
     fn a_node_of_pool_a_is_refused_a_pool_b_takeover() {
         let pool_b = PoolAddress::new("cell-a", "pool-b").unwrap();
-        let takeover = Request::Takeover { db_id: LineageDbId(uuid::Uuid::from_u128(7)) };
+        let takeover = Request::Takeover { db_id: DatabaseId::from_log_number(7) };
         assert!(!admits(&pool_b, &certified("pool-a"), &takeover));
         assert!(admits(&pool_b, &certified("pool-b"), &takeover));
-        let seal = Request::SealHandoff { db_id: LineageDbId(uuid::Uuid::from_u128(7)), handed: 3, last_writer: [0; 32] };
+        let seal = Request::SealHandoff { db_id: DatabaseId::from_log_number(7), handed: 3, last_writer: [0; 32] };
         assert!(!admits(&pool_b, &certified("pool-a"), &seal));
         assert!(!admits(&pool_b, &certified(CONTROL_POOL), &seal), "the control plane writes no database");
     }
@@ -429,7 +429,7 @@ mod tests {
     #[test]
     fn only_the_control_pool_sends_operator_requests() {
         let pool_b = PoolAddress::new("cell-a", "pool-b").unwrap();
-        for request in [Request::Drain, Request::Move { db_id: LineageDbId(uuid::Uuid::from_u128(7)), to: None }] {
+        for request in [Request::Drain, Request::Move { db_id: DatabaseId::from_log_number(7), to: None }] {
             assert!(!admits(&pool_b, &certified("pool-b"), &request), "{request:?}");
             assert!(!admits(&pool_b, &certified("pool-a"), &request), "{request:?}");
             assert!(admits(&pool_b, &certified(CONTROL_POOL), &request), "{request:?}");

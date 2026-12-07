@@ -60,7 +60,7 @@
       ],
       "require": {
         "the successor birth reads the domain store with no placement lookup": "fn child_birth\\(&self, parent: Db, child: Db\\) -> Fut<'_, ChildBirth> \\{\\s*Box::pin\\(async move \\{\\s*let buffers = self\\.databases\\.storage\\(\\)\\.buffers\\(\\);\\s*rtdb_unit_store::crypt::lineage::child_birth\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), parent\\.0, child\\.0\\)\\.await\\s*\\}\\)\\s*\\}",
-        "a parked cut resolves its time over the newest stored root": "fn cold_cut_time\\(&self, db: Db, position: u64\\) -> Fut<'_, Option<i64>> \\{\\s*Box::pin\\(async move \\{\\s*let database = self\\.databases\\.reader_database\\(LineageDbId\\(db\\.0\\)\\)\\.await\\?;\\s*database\\.load_newest_root\\(\\)\\.await\\?;\\s*Ok\\(database\\.restore_cap_time\\(position\\)\\.await\\?\\.map\\(\\|time\\| time\\.0\\)\\)\\s*\\}\\)\\s*\\}"
+        "a parked cut resolves its time over the newest stored root": "fn cold_cut_time\\(&self, db: Db, position: u64\\) -> Fut<'_, Option<i64>> \\{\\s*Box::pin\\(async move \\{\\s*let database = self\\.databases\\.reader_database\\(DatabaseId::from\\(db\\.0\\)\\)\\.await\\?;\\s*database\\.load_newest_root\\(\\)\\.await\\?;\\s*Ok\\(database\\.restore_cap_time\\(position\\)\\.await\\?\\.map\\(\\|time\\| time\\.0\\)\\)\\s*\\}\\)\\s*\\}"
       }
     },
     {

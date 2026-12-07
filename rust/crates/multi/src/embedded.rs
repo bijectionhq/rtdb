@@ -8,7 +8,7 @@
 
 use rtdb_cell::peer::{Verdict, catalog_name};
 use rtdb_cell::wire::ServingScope;
-use rtdb_value::lineage::LineageDbId;
+use rtdb_value::coord::DatabaseId;
 use rtdb_store::directory::Pool;
 use rtdb_cell::registers::Registers;
 use rtdb_cell::records::NameRecord;
@@ -86,19 +86,19 @@ async fn attach(node: &StartedNode, name: &str) -> Result<Attached> {
 }
 
 /// The database `name` binds in `pool`.
-async fn bound(registers: &Registers, pool: &Pool, name: &str) -> Result<Option<LineageDbId>> {
+async fn bound(registers: &Registers, pool: &Pool, name: &str) -> Result<Option<DatabaseId>> {
     Ok(match registers.control_records().name(pool, name).await?.map(|observed| observed.value) {
-        Some(NameRecord::Bound { db, .. }) => Some(LineageDbId(db.0)),
+        Some(NameRecord::Bound { db, .. }) => Some(DatabaseId::from(db.0)),
         _ => None,
     })
 }
 
 /// Creates `name` in the node's pool. A create another process won first answers the
 /// database it bound.
-async fn create(node: &StartedNode, name: &str) -> Result<LineageDbId> {
+async fn create(node: &StartedNode, name: &str) -> Result<DatabaseId> {
     let request = admin::CreateDeploymentRequest { deployment: name.to_owned(), database_id: None };
     match node.running.lifecycle.create_deployment(request).await {
-        Ok(deployment) => uuid::Uuid::from_slice(&deployment.database_id).map(LineageDbId)
+        Ok(deployment) => uuid::Uuid::from_slice(&deployment.database_id).map(DatabaseId::from)
             .map_err(|_| Anomaly::fault("rtdb.multi/database-id", "The pool answered a malformed database id")),
         Err(error) if error.code == "rtdb/name-taken" => bound(&node.registers, node.running.agent.pool(), name).await?
             .ok_or_else(|| not_served(name, "another pool binds the name")),

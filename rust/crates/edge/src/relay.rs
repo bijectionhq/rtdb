@@ -12,19 +12,19 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use rtdb_cell::lifecycle::CellLifecycle;
 use rtdb_cell::peer::{self, Answer, Handler, Request, Transport, Verdict};
-use rtdb_value::lineage::LineageDbId;
+use rtdb_value::coord::DatabaseId;
 
 /// What the node's end of the peer protocol asks of the node: its pool's handovers, its drain and the cell's acts.
 #[async_trait::async_trait]
 pub trait NodeActs: Send + Sync {
     /// The cell lifecycle the control process's acts run on.
     fn cell(&self) -> &Arc<CellLifecycle>;
-    async fn move_to(&self, db_id: LineageDbId, to: &str) -> Result<()>;
-    async fn park(&self, db_id: LineageDbId) -> Result<()>;
+    async fn move_to(&self, db_id: DatabaseId, to: &str) -> Result<()>;
+    async fn park(&self, db_id: DatabaseId) -> Result<()>;
     /// A planned move's second half: seal the head to this node and serve.
-    async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict>;
+    async fn take_over(&self, db_id: DatabaseId) -> Result<Verdict>;
     /// An adapter handoff's successor seal, expecting head version `handed`.
-    async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict>;
+    async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict>;
     /// Moves every database away, as `SIGTERM` does.
     async fn drain(&self);
 }
@@ -115,11 +115,11 @@ fn done(result: Result<()>) -> Answer {
 #[async_trait::async_trait]
 impl NodeActs for rtdb_cell::agent::Agent {
     fn cell(&self) -> &Arc<CellLifecycle> { rtdb_cell::agent::Agent::cell(self) }
-    async fn move_to(&self, db_id: LineageDbId, to: &str) -> Result<()> { self.mover().move_to(db_id, to).await }
-    async fn park(&self, db_id: LineageDbId) -> Result<()> { self.residency().park(db_id).await }
-    async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict> { self.residency().wake(db_id, rtdb_cell::agent::residency::WakeKind::Takeover).await }
+    async fn move_to(&self, db_id: DatabaseId, to: &str) -> Result<()> { self.mover().move_to(db_id, to).await }
+    async fn park(&self, db_id: DatabaseId) -> Result<()> { self.residency().park(db_id).await }
+    async fn take_over(&self, db_id: DatabaseId) -> Result<Verdict> { self.residency().wake(db_id, rtdb_cell::agent::residency::WakeKind::Takeover).await }
 
-    async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
+    async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
         self.residency().seal_handoff(db_id, handed, last_writer).await
     }
 

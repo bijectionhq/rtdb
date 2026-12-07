@@ -18,17 +18,17 @@ use rtdb_value::error::Result;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_value::lineage::LineageDbId;
+use rtdb_value::coord::DatabaseId;
 
 /// What the node needs from storage to build and dispose of databases.
 #[async_trait::async_trait]
 pub trait WriterDatabases: Send + Sync {
     /// A database over `db_id`'s storage, not yet seated: `WriterHandle::open_writer` seats it on a head this node won.
-    async fn writer_database(&self, db_id: LineageDbId) -> Result<WriterHandle>;
+    async fn writer_database(&self, db_id: DatabaseId) -> Result<WriterHandle>;
     /// A database over `db_id` that never writes: a cold restore's, a cold fork's and the drill's.
-    async fn reader_database(&self, db_id: LineageDbId) -> Result<WriterHandle>;
+    async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle>;
     /// The newest root object of `db_id` (`rtdb_fold_persisted::placed_roots::newest_root`), from which a failover or a move opens.
-    async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>>;
+    async fn newest_root(&self, db_id: DatabaseId) -> Result<Option<ColdImage>>;
     /// The storage domain itself: the node collects it and dispatches its writers' jobs over it.
     fn storage(&self) -> &DomainStorage;
     /// The pool's worker list, shared with the format gate; `None` reads one of the agent's own.
@@ -106,16 +106,16 @@ struct DomainDatabases {
 
 #[async_trait::async_trait]
 impl WriterDatabases for DomainDatabases {
-    async fn writer_database(&self, db_id: LineageDbId) -> Result<WriterHandle> {
-        self.storage.writer_database(db_id.0).await
+    async fn writer_database(&self, db_id: DatabaseId) -> Result<WriterHandle> {
+        self.storage.writer_database(db_id.uuid()).await
     }
 
-    async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>> {
-        self.storage.newest_root(db_id.0).await
+    async fn newest_root(&self, db_id: DatabaseId) -> Result<Option<ColdImage>> {
+        self.storage.newest_root(db_id.uuid()).await
     }
 
-    async fn reader_database(&self, db_id: LineageDbId) -> Result<WriterHandle> {
-        self.storage.reader_database(db_id.0).await
+    async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle> {
+        self.storage.reader_database(db_id.uuid()).await
     }
 
     fn storage(&self) -> &DomainStorage {

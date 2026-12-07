@@ -21,7 +21,7 @@ use rtdb_history::lineage::fork_pins::PinnedRoot;
 use rtdb_fold_persisted::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::lineage::ForkFilter;
-use rtdb_value::lineage::{Digest, LineageDbId};
+use rtdb_value::coord::DatabaseId;
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_budget::kernel::RootPublish};
 use uuid::Uuid;
@@ -186,7 +186,7 @@ impl Forks<'_> {
 
     /// The newest published root at or before `at` (the head, flushed, when `None`) that is still retained, and its
     /// top-page digest. Nothing holds it: a fork holds the root it reads through its edge.
-    pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, Digest)> {
+    pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
@@ -248,14 +248,14 @@ impl Forks<'_> {
     }
 
     /// Pins the root at `at` for `child` and appends `Fork`; a repeat for the same child returns its first pin.
-    pub async fn fork(&mut self, child: LineageDbId, at: u64) -> Result<(u64, Digest)> {
+    pub async fn fork(&mut self, child: DatabaseId, at: u64) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
-            if rtdb_unit_store::disposal::disposed(self.database.store.as_ref(), child.0).await? {
+            if rtdb_unit_store::disposal::disposed(self.database.store.as_ref(), child.uuid()).await? {
                 return Err(Anomaly::incorrect("rtdb/fork-child-disposed", "The fork child has been disposed"));
             }
-            if let Some(pin) = self.database.state().transactions.head().meta.fork_pin(child.0.as_bytes()) {
+            if let Some(pin) = self.database.state().transactions.head().meta.fork_pin(&child.0) {
                 return if pin.at == at { Ok((pin.at, pin.root)) } else { Err(fork_conflict()) };
             }
             let (through, root) = match self.database.fork_history().newest_retained_publish(Some(at)) {
@@ -263,8 +263,8 @@ impl Forks<'_> {
                 _ => return Err(basis_retired()),
             };
             let pin = PinnedRoot { at: through, root };
-            self.database.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0.into_bytes(), pin })?;
-            self.database.writes().append_control(writer_epoch, Record::Fork { child: child.0, at: rtdb_value::coord::Lsn(through), root }).await?;
+            self.database.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0, pin })?;
+            self.database.writes().append_control(writer_epoch, Record::Fork { child: child.uuid(), at: rtdb_value::coord::Lsn(through), root }).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             Ok((through, root))
         }).await
@@ -295,7 +295,7 @@ impl Forks<'_> {
 }
 
 impl<'a> ForkHistory<'a> {
-    pub(super) fn newest_retained_publish(&self, at: Option<u64>) -> Option<(Lsn, u64, Digest)> {
+    pub(super) fn newest_retained_publish(&self, at: Option<u64>) -> Option<(Lsn, u64, [u8; 32])> {
         self.newest_retained(at).map(|(lsn, root_publish)| (lsn, root_publish.through.0, root_publish.root))
     }
 
@@ -523,7 +523,7 @@ fn child_depth(meta: &rtdb_fold_persisted::meta::FoldMeta) -> Result<u32> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ForkPoint {
     pub at: u64,
-    pub root: Digest,
+    pub root: [u8; 32],
     pub cap: Option<Timestamp>,
     pub depth: u32,
     pub window: Duration,

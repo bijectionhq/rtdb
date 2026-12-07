@@ -4,7 +4,7 @@ use logkeeper_contract::{Head, Lsn, Versioned};
 use rtdb_fold_persisted::{HeadState, meta::HeldPin, table_catalog::Decision};
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, JobRoot};
 use rtdb_store::directory::{obligations::ObligationSet, registers::suspension::WriterAdmission};
-use rtdb_value::{error::Result, timestamp::Timestamp, lineage::{Digest, LineageDbId}};
+use rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp};
 use rtdb_writer::{DomainStorage, Restored};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -22,7 +22,7 @@ impl DatabaseMaintenance<'_> {
         self.0.writes.flush().await
     }
 
-    pub async fn retained_root(&self, at: Option<u64>) -> Result<(u64, Digest)> {
+    pub async fn retained_root(&self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         self.0.writes.retained_root(at).await
     }
 
@@ -34,7 +34,7 @@ impl DatabaseMaintenance<'_> {
         self.0.writes.history_floor().await
     }
 
-    pub async fn fork_at(&self, child: LineageDbId, at: u64) -> Result<(u64, Digest)> {
+    pub async fn fork_at(&self, child: DatabaseId, at: u64) -> Result<(u64, [u8; 32])> {
         self.0.writes.fork_at(child, at).await
     }
 

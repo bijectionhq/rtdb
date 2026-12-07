@@ -3,7 +3,7 @@ use std::{cmp::Reverse, net::SocketAddr, sync::Arc, time::Duration};
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::directory::Db;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lineage::LineageDbId}, rtdb_budget::runtime::HostClock};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}}, rtdb_budget::runtime::HostClock};
 use tokio_util::sync::CancellationToken;
 
 use crate::{decide::Outcome, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
@@ -44,7 +44,7 @@ impl Mover {
     }
 
     pub async fn adapter_writer(
-        &self, db_id: LineageDbId, origin: AdapterOrigin, wake: WakeKind,
+        &self, db_id: DatabaseId, origin: AdapterOrigin, wake: WakeKind,
     ) -> Result<AdapterWriter> {
         let local = || self.residency.use_holding_for(db_id, wake).map(|hold| AdapterWriter::Local {
             catalog: peer::catalog_name(db_id),
@@ -52,7 +52,7 @@ impl Mover {
         });
         if let Some(target) = local() { return Ok(target); }
         let AdapterOrigin::Client { proof, remote } = origin else { return Err(not_held()); };
-        let verdict = if let Some(writer) = self.residency.cell().remote_writer(Db(db_id.0)).await?
+        let verdict = if let Some(writer) = self.residency.cell().remote_writer(Db(db_id.uuid())).await?
             && let Some(to) = self.presence.node_of(writer).await
         {
             Verdict::Redirect { to: Some(to) }
@@ -77,7 +77,7 @@ impl Mover {
         }
     }
 
-    pub async fn move_to(&self, db_id: LineageDbId, node: &str) -> Result<()> {
+    pub async fn move_to(&self, db_id: DatabaseId, node: &str) -> Result<()> {
         let (key, addr) = self.presence.member_named(node).await.ok_or_else(|| {
             Anomaly::incorrect("rtdb.multi/move-to", format!("{node} advertises no member record"))
         })?;
@@ -86,8 +86,8 @@ impl Mover {
 
     /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
-    async fn hand_over(&self, db_id: LineageDbId, to: KeyDigest, addr: &str) -> Result<()> {
-        if self.residency.cell().move_writer(Db(db_id.0), to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
+    async fn hand_over(&self, db_id: DatabaseId, to: KeyDigest, addr: &str) -> Result<()> {
+        if self.residency.cell().move_writer(Db(db_id.uuid()), to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
         match self.dialer.request(addr, &Request::Takeover { db_id }).await?.0 {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             Answer::Refused(refusal) => Err(refusal),
@@ -105,9 +105,9 @@ impl Mover {
         self.exit.cancel();
     }
 
-    fn successor(&self, db_id: LineageDbId) -> Option<(KeyDigest, String)> {
+    fn successor(&self, db_id: DatabaseId) -> Option<(KeyDigest, String)> {
         self.presence.membership().pool(self.residency.cell().pool())?
-            .rank(&Db(db_id.0).to_string(), crate::wall_millis(self.clock), None)
+            .rank(&Db(db_id.uuid()).to_string(), crate::wall_millis(self.clock), None)
             .into_iter()
             .filter(|candidate| &candidate.key.node != self.presence.node())
             .find_map(|candidate| Some((candidate.record.writer_key()?, candidate.record.addr().to_owned())))
@@ -135,7 +135,7 @@ impl Mover {
 }
 
 /// The cursor advances by database ID even when the last ID moves first in the page.
-fn prioritize_move_page(page: &mut [(LineageDbId, u64)]) -> Option<LineageDbId> {
+fn prioritize_move_page(page: &mut [(DatabaseId, u64)]) -> Option<DatabaseId> {
     let &(last, _) = page.last()?;
     page.sort_unstable_by_key(|&(id, bytes)| (Reverse(bytes), id));
     Some(last)
@@ -169,7 +169,7 @@ pub(super) async fn watch_standing(mover: &Mover, cancellation: CancellationToke
 #[cfg(test)]
 #[test]
 fn prioritizing_a_drain_page_advances_past_its_last_id() {
-    let [first, second, third] = [1, 2, 3].map(|id| LineageDbId(uuid::Uuid::from_u128(id)));
+    let [first, second, third] = [1, 2, 3].map(DatabaseId::from_log_number);
     let mut page = [(first, 1), (second, 1), (third, 5)];
     assert_eq!(prioritize_move_page(&mut page), Some(third));
     assert_eq!(page, [(third, 5), (first, 1), (second, 1)]);

@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::membership::Membership;
 use crate::peer::{Answer, Dialer, Request, Verdict};
-use rtdb_value::lineage::LineageDbId;
+use rtdb_value::coord::DatabaseId;
 
 const SEAL_WITHIN: Duration = Duration::from_secs(30);
 
@@ -38,15 +38,15 @@ impl HandToSuccessor {
     }
 
     pub async fn handed_off(&self, database: [u8; 16], version: u64, last_writer: KeyDigest) {
-        let database = LineageDbId(uuid::Uuid::from_bytes(database));
+        let database = DatabaseId(database);
         if let Err(error) = self.seal_successor(database, version, last_writer).await {
             tracing::warn!(code = %error.code, message = ?error.message, "A handoff's successor did not seal over it; the database wakes after q");
         }
     }
 
-    async fn seal_successor(&self, db_id: LineageDbId, handed: u64, last_writer: KeyDigest) -> Result<()> {
+    async fn seal_successor(&self, db_id: DatabaseId, handed: u64, last_writer: KeyDigest) -> Result<()> {
         let successor = self.membership.pool(&self.pool).into_iter()
-            .flat_map(|snapshot| snapshot.rank(&Db(db_id.0).to_string(), crate::wall_millis(self.clock), None))
+            .flat_map(|snapshot| snapshot.rank(&Db(db_id.uuid()).to_string(), crate::wall_millis(self.clock), None))
             .find(|candidate| candidate.key.node != self.member).ok_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-successor", "No other node of the pool ranks for the database")
         })?;
@@ -146,10 +146,10 @@ mod tests {
             &rtdb_testkit::TestHostClock, Duration::from_secs(10), false,
         ).await.unwrap();
         let hook = HandToSuccessor::new(&old, membership, clock).unwrap();
-        hook.seal_successor(LineageDbId(database), 7, [1; 32]).await.unwrap();
+        hook.seal_successor(DatabaseId::from(database), 7, [1; 32]).await.unwrap();
         cancellation.cancel();
 
-        assert_eq!(*recorded.0.lock(), vec![Request::SealHandoff { db_id: LineageDbId(database), handed: 7, last_writer: [1; 32] }],
+        assert_eq!(*recorded.0.lock(), vec![Request::SealHandoff { db_id: DatabaseId::from(database), handed: 7, last_writer: [1; 32] }],
             "the old writer's node never seals over its own handoff");
     }
 }

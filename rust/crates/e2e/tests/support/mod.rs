@@ -43,7 +43,7 @@ use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs};
 use rtdb_cell::decide::Outcome;
 use rtdb_cell::lifecycle::CellLifecycle;
 use rtdb_cell::peer::{Verdict, catalog_name};
-use rtdb_value::lineage::LineageDbId;
+use rtdb_value::coord::DatabaseId;
 use rtdb_cell::databases::{MemberWorkers, WriterDatabases, writer_storage};
 use rtdb_host::config::NodeConfiguration;
 use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
@@ -598,9 +598,9 @@ struct DomainDatabases {
 
 #[async_trait::async_trait]
 impl WriterDatabases for DomainDatabases {
-    async fn writer_database(&self, db_id: LineageDbId) -> Result<WriterHandle> { self.storage.writer_database(db_id.0).await }
-    async fn reader_database(&self, db_id: LineageDbId) -> Result<WriterHandle> { self.storage.reader_database(db_id.0).await }
-    async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>> { self.storage.newest_root(db_id.0).await }
+    async fn writer_database(&self, db_id: DatabaseId) -> Result<WriterHandle> { self.storage.writer_database(db_id.uuid()).await }
+    async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle> { self.storage.reader_database(db_id.uuid()).await }
+    async fn newest_root(&self, db_id: DatabaseId) -> Result<Option<ColdImage>> { self.storage.newest_root(db_id.uuid()).await }
     fn storage(&self) -> &DomainStorage { &self.storage }
     fn workers(&self) -> Option<Arc<MemberWorkers>> { Some(Arc::clone(&self.workers)) }
 }
@@ -655,7 +655,7 @@ impl Node {
     }
 
     pub async fn adapter_read_at_head(&self, db: Db, writer_epoch: u64) -> Result<u64> {
-        let name = catalog_name(LineageDbId(db.0));
+        let name = catalog_name(DatabaseId::from(db.0));
         let database = self.server.node().catalog().database(&name)?;
         let adapter = database.adapter();
         adapter.adapter_scope(writer_epoch, Some(&self.pool)).await?;
@@ -672,7 +672,7 @@ impl Node {
             Outcome::Redirect { writer } if writer == to.writer_key() => {}
             other => return Err(unexpected("handoff", &other)),
         }
-        to.agent.residency().wake(LineageDbId(db.0), WakeKind::Takeover).await
+        to.agent.residency().wake(DatabaseId::from(db.0), WakeKind::Takeover).await
     }
 
     /// Moves `db`, bound to `name` in this node's pool, to `to`'s pool: this node ends it here with `to`'s pool as its
@@ -717,7 +717,7 @@ impl Node {
     /// `ids` names, and how many rows `docs` holds, all as of that cut and from the one view. A node that cannot
     /// confirm it covers every commit refuses (`NOT_HELD`).
     pub async fn fresh_read(&self, db: Db, ids: &[i64]) -> Result<(Lsn, BTreeMap<i64, String>, u64)> {
-        let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
+        let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
         let driver = database.serving();
         let files = driver.files();
         let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
@@ -790,7 +790,7 @@ impl Node {
 
     /// What a session for `db` is told when it reaches this node: the relay's wake verdict, which wakes a parked
     /// database, fails over one whose writer is silent, and otherwise redirects.
-    pub async fn wake(&self, db: Db) -> Result<Verdict> { self.agent.residency().wake(LineageDbId(db.0), WakeKind::Demand).await }
+    pub async fn wake(&self, db: Db) -> Result<Verdict> { self.agent.residency().wake(DatabaseId::from(db.0), WakeKind::Demand).await }
 
     /// Wakes `db` here and opens a pgwire session on it, as a splice through ingress would.
     pub async fn session(&self, db: Db) -> Result<Session> {
@@ -798,7 +798,7 @@ impl Node {
             Verdict::Accept { .. } => {}
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
         }
-        Session::connect(self.pgwire, &catalog_name(LineageDbId(db.0))).await
+        Session::connect(self.pgwire, &catalog_name(DatabaseId::from(db.0))).await
     }
 
     /// Puts `rows` into `docs` as one transaction through `rtdb.v1.Transact`'s serving call, once `db` is awake
@@ -833,7 +833,7 @@ impl Node {
             Verdict::Accept { .. } => {}
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
         }
-        let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
+        let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
         let writer = database.serving().write();
         let request = Transact {
             request_digest: None,
@@ -871,7 +871,7 @@ impl Node {
 
     /// How many search files the files of `docs` in `db` carry, as a linearizable read on this node sees them.
     pub async fn search_files(&self, db: Db) -> Result<usize> {
-        let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
+        let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
         let driver = database.serving();
         let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
         let view = driver.query().open(source, false, self.server.node().now(), &CancellationToken::new()).await?;

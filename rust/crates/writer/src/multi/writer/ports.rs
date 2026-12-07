@@ -22,7 +22,7 @@ use {
     rtdb_tx::adapter_request::{AdapterHandoff, AdapterWriter},
     rtdb_value::{
         coord::TimedCut as Cut,
-        lineage::{Digest, LineageDbId},
+        coord::DatabaseId,
         timestamp::Timestamp,
     },
 };
@@ -143,8 +143,8 @@ pub(super) enum AfterCutControl {
     },
     ForkRoot { child: Uuid, from: ForkFrom, reply: Reply<ForkOrigin> },
     ForkPoint { time: Timestamp, reply: Reply<ForkPoint> },
-    RetainedRoot { at: Option<u64>, reply: Reply<(u64, Digest)> },
-    ForkAt { child: LineageDbId, at: u64, reply: Reply<(u64, Digest)> },
+    RetainedRoot { at: Option<u64>, reply: Reply<(u64, [u8; 32])> },
+    ForkAt { child: DatabaseId, at: u64, reply: Reply<(u64, [u8; 32])> },
     RestoreTo { time: Timestamp, keep_undone: Option<String>, reply: Reply<Restored> },
     AcceptJob { request: JobRequest, reply_job: JobReply, reply: Reply<Option<Decision>> },
 }
@@ -831,11 +831,11 @@ impl WriterHandle {
         self.call_control(WriterControl::SourceAtNewestRoot).await
     }
 
-    pub async fn retained_root(&self, at: Option<u64>) -> Result<(u64, Digest)> {
+    pub async fn retained_root(&self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         self.call_after_cut(|reply| AfterCutControl::RetainedRoot { at, reply }).await
     }
 
-    pub async fn fork_at(&self, child: LineageDbId, at: u64) -> Result<(u64, Digest)> {
+    pub async fn fork_at(&self, child: DatabaseId, at: u64) -> Result<(u64, [u8; 32])> {
         self.call_after_cut(|reply| AfterCutControl::ForkAt { child, at, reply }).await
     }
 

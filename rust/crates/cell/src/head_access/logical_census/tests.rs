@@ -576,7 +576,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     parent_writer.transact(put(1, 1, "kept")).await.unwrap();
     parent_writer.transact(put(2, 2, "erased after fork")).await.unwrap();
     let (at, root) = parent_writer.retained_root(None).await.unwrap();
-    parent_writer.fork_at(rtdb_value::lineage::LineageDbId(child), at).await.unwrap();
+    parent_writer.fork_at(rtdb_value::coord::DatabaseId::from(child), at).await.unwrap();
     fixture.cell.logs().bear_fork(child, parent, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
 
     let mut child_writer = fixture.cell.writer(child, 1).await;

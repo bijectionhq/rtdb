@@ -499,8 +499,7 @@ process writes.
   (`rtdb/fork-depth`) own it.
 - `Role::Reconcile`, replaced by `Role::Control`; then `Role::Steward`.
 - The intent-state lifecycle: `multi/src/application.rs`, `application/{lifecycle,port}.rs`, `install.rs`,
-  `directory/src/names.rs` and `rtdb_lineage`'s name states, plans and nonces (`rtdb_value::lineage` keeps `LineageDbId`, `Digest`
-  and `validate_deployment_name`).
+  `directory/src/names.rs` and `rtdb_lineage`'s name states, plans and nonces (`rtdb_value::coord::DatabaseId` replaces the old database-id wrapper).
 - The reconciler (`reconcile.rs`, `rtdb-multi reconcile`, `Forward`) and the `Lifecycle`, `Dispose` and `Destroy`
   peer requests.
 - The old ingress walk and `candidates.rs`; `RosterWorkers`; the table-backed format gate, waker and zone peers.
@@ -624,7 +623,7 @@ Ingress reads snapshot versions from certified nodes over the membership ALPN.
 | `rtdb-cell::registers` | Routes, names, membership and due timers over conditional object puts and tagged reads | byte store |
 | the writer-session crate (since removed) | The writer session Kafka replication's writer driver runs | none |
 | `rtdb-logkeeper` | P1 adapter: the `log::Log` mirror and its pass-through to Logkeeper's r4 log | `rtdb-identity`, Logkeeper `main` |
-| `rtdb_value::lineage` | `LineageDbId`, `Digest`, `validate_deployment_name` | none |
+| `rtdb_value::coord` | `DatabaseId`, `Version`, `Lsn`, `Cut`, `TimedCut`, `WriterEpoch` | none |
 | `rtdb-crypt` | P5 `BucketKeyService` (plus the old `Kms`/`LocalKms` storage still uses) | none |
 | `rtdb-multi` | Processes `node`, `worker`, `ingress`, `control`: agent, relay, ingress, the cell lifecycle, the admin API, the adapter's lifecycle actions | all of the above, plus `rtdb-db`, `rtdb-node`, `rtdb-server` |
 | `rtdb-simulation` | Session splice simulation | `rtdb-multi` |
@@ -638,17 +637,17 @@ Those marked *new* do not exist yet.
 // rtdb_writer::MultiDatabase
 pub async fn park(&mut self) -> Result<Parked>;                       // dev/doc/bounded-writer-cutover.md §6
 pub async fn open_writer(&mut self, won: Won) -> Result<Pos>;         // §6.1
-pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, rtdb_value::lineage::Digest)>;   // landed: held 15 min, else rtdb/basis-retired
-pub async fn fork(&mut self, child: rtdb_value::lineage::LineageDbId, at: u64) -> Result<(u64, rtdb_value::lineage::Digest)>;   // landed: marker + Fork{child, at, root}; rtdb/fork-conflict
+pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, [u8; 32])>;   // landed: held 15 min, else rtdb/basis-retired
+pub async fn fork(&mut self, child: rtdb_value::coord::DatabaseId, at: u64) -> Result<(u64, [u8; 32])>;   // landed: marker + Fork{child, at, root}; rtdb/fork-conflict
 pub async fn set_history_window(&mut self, window: Duration) -> Result<()>;   // landed: writer only; rtdb.multi/history-window past 35 d
 pub fn history_window(&self) -> Duration;                                     // landed: the head's fold
 pub fn history_floor(&self) -> Timestamp;                                     // landed: the readable floor
 pub async fn basis_time(&self, basis: rtdb_value::coord::Cut) -> Result<Timestamp>;   // landed: Restore{cut} maps its root's through to a time
 pub async fn restore_to(&mut self, as_of: Timestamp, keep_undone: bool) -> Result<Restored>;   // new (seams round 32): in place, appends Restored with the masking bit
 pub fn last_restored(&self) -> Option<Restored>;                              // new (seams round 32): the head's last Restored, for idempotence
-pub struct Restored { pub cap: Timestamp, pub at: u64, pub root: rtdb_value::lineage::Digest, pub kept: Option<Uuid> }   // new: kept = the keep_undone fork
+pub struct Restored { pub cap: Timestamp, pub at: u64, pub root: [u8; 32], pub kept: Option<Uuid> }   // new: kept = the keep_undone fork
 pub fn retained_roots(&self) -> Vec<RetainedRoot>;                            // new: read only, newest first, the set newest_retained_publish chooses from
-pub struct RetainedRoot { pub through: u64, pub root: rtdb_value::lineage::Digest, pub t_through: Timestamp, pub kind: RetainedKind }   // new
+pub struct RetainedRoot { pub through: u64, pub root: [u8; 32], pub t_through: Timestamp, pub kind: RetainedKind }   // new
 pub enum RetainedKind { Head, Recovery, Held }                                // new: the newest RootPublish, a recovery root, kept only by a Hold
 
 // rtdb_writer::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/

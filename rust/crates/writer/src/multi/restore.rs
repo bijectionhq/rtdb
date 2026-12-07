@@ -14,7 +14,6 @@ use {rtdb_log::scoped_head::DeclaredLossBasis, rtdb_format::log_record::restore:
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_log::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};
-use rtdb_value::lineage::Digest;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -40,7 +39,7 @@ use rtdb_tx::replay::Committed;
 pub struct Restored {
     pub cap: Timestamp,
     pub at: u64,
-    pub root: Digest,
+    pub root: [u8; 32],
     pub kept: Option<KeptFork>,
 }
 
@@ -918,7 +917,7 @@ enum Undo {
 struct FlushedPoint {
     head: rtdb_fold_persisted::head::HeadState,
     at: u64,
-    root: Digest,
+    root: [u8; 32],
     cap: Timestamp,
 }
 

@@ -428,7 +428,7 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
     let parent = cell.writer(parent_db.0, 1).await;
     parent.transact(single_op(1, Op::Declare { table: table.clone(), change: Declaration::Erasable })).await.unwrap();
     let (fork_at, fork_root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::lineage::LineageDbId(child_db.0), fork_at).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(child_db.0), fork_at).await.unwrap();
     cell.logs().bear_fork(child_db.0, parent_db.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
 
     let child = cell.writer(child_db.0, 2).await;

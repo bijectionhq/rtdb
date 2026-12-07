@@ -36,6 +36,25 @@ impl fmt::Display for Lsn {
 #[serde(transparent)]
 pub struct DatabaseId(pub [u8; 16]);
 
+impl DatabaseId {
+    pub fn from_uuid(id: uuid::Uuid) -> Self { Self(id.into_bytes()) }
+
+    pub fn uuid(self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.0) }
+
+    pub fn from_log_number(log_number: u128) -> Self { Self(log_number.to_be_bytes()) }
+
+    pub fn log_number(self) -> u128 { u128::from_be_bytes(self.0) }
+
+    /// The simple hex form: catalog names and `rank` keys.
+    pub fn hex(self) -> String { self.uuid().simple().to_string() }
+}
+
+impl fmt::Display for DatabaseId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.uuid().simple().fmt(formatter)
+    }
+}
+
 impl From<uuid::Uuid> for DatabaseId {
     fn from(id: uuid::Uuid) -> Self { Self(*id.as_bytes()) }
 }
@@ -146,4 +165,18 @@ fn applied_cut_keeps_the_database_position_and_time() {
     assert_eq!(encoded["basis"], serde_json::to_value(cut.basis).unwrap());
     assert_eq!(encoded["system_time"], serde_json::to_value(Timestamp(7)).unwrap());
     assert_eq!(serde_json::from_value::<TimedCut>(encoded).unwrap(), cut);
+}
+
+#[cfg(test)]
+#[test]
+fn database_id_round_trips_uuid_log_number_and_simple_hex() {
+    let number = 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210u128;
+    let uuid = uuid::Uuid::from_u128(number);
+    let id = DatabaseId::from_uuid(uuid);
+    assert_eq!(id, DatabaseId::from(uuid));
+    assert_eq!(id, DatabaseId::from_log_number(number));
+    assert_eq!(id.uuid(), uuid);
+    assert_eq!(id.log_number(), number);
+    assert_eq!(id.hex(), uuid.simple().to_string());
+    assert_eq!(id.to_string(), uuid.simple().to_string());
 }

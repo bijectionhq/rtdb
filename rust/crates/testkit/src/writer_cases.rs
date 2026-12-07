@@ -64,7 +64,7 @@ macro_rules! writer_case_helpers {
         pub(super) async fn capped_fork_as(cell: &Cell, parent: &WriterHandle, time: Timestamp, child: Uuid) -> WriterHandle {
             let point = parent.fork_point(time).await.unwrap();
             assert_eq!(point.cap, Some(time), "a time below the head caps the fork");
-            assert_eq!(parent.fork_at(rtdb_value::lineage::LineageDbId(child), point.at).await.unwrap(), (point.at, point.root));
+            assert_eq!(parent.fork_at(rtdb_value::coord::DatabaseId::from(child), point.at).await.unwrap(), (point.at, point.root));
             cell.capped_child(child, DATABASE, point.at, point.root, time).await;
             cell.writer(child, 1).await
         }
@@ -221,7 +221,7 @@ macro_rules! erased_family_fixture {
             parent.transact(put(1, 1, "inherited")).await.unwrap();
             parent.transact(put(2, 2, "kept")).await.unwrap();
             let (at, root) = parent.retained_root(None).await.unwrap();
-            parent.fork_at(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
+            parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
             cell.child(DATABASE, at, root).await;
             let child = cell.writer(CHILD, 1).await;
             cell.at(2_000);
@@ -454,7 +454,7 @@ macro_rules! replay_source_fixture {
             erase(&parent).await;
             let (at, root) = parent.retained_root(None).await.unwrap();
             parent
-                .fork_at(rtdb_value::lineage::LineageDbId(CHILD), at)
+                .fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at)
                 .await
                 .unwrap();
             cell.child(DATABASE, at, root).await;

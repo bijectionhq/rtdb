@@ -1809,7 +1809,7 @@ mod tests {
         let shared = parent.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap().basis;
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
@@ -1842,7 +1842,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
@@ -1864,7 +1864,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
@@ -1897,7 +1897,7 @@ mod tests {
         parent.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap();
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         child.write().transact(note(4, 3, "own").into(), &cancellation).await.unwrap();

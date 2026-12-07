@@ -336,7 +336,7 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
 
     async fn erase_preflight(
         &self, name: &str, principal: &rtdb_auth::Principal, request: &rtdb_tx::adapter_erase::EraseRows,
-    ) -> Result<(rtdb_value::lineage::LineageDbId, Result<rtdb_adapter_server::ErasePreflight>)> {
+    ) -> Result<(rtdb_value::coord::DatabaseId, Result<rtdb_adapter_server::ErasePreflight>)> {
         use rtdb_auth::SessionIdentity;
         let agent = self.agent()?;
         let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;

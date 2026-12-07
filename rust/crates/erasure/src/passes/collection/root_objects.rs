@@ -17,7 +17,6 @@
 
 use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
-use rtdb_value::lineage::Digest;
 use rtdb_keys::lineage::ObjectNameKey;
 
 use super::*;
@@ -31,7 +30,7 @@ pub(super) async fn retire_root_objects(
 ) -> Result<usize> {
     let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
     let Some(registry) = read_registry(store.as_ref(), db).await? else { return Ok(0) };
-    let root_published: BTreeSet<(u64, Digest)> = registry.root_published().collect();
+    let root_published: BTreeSet<(u64, [u8; 32])> = registry.root_published().collect();
     let objects = placed_roots::root_objects(store.as_ref(), db).await?;
     let Some(newest) = objects.iter().rev().find_map(|(_, root)| match root {
         ColdRoot::Root(root) if root_published.contains(&(root.root_publish.through.0, root.root_publish.root)) => Some(root),
@@ -80,7 +79,7 @@ fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtd
 
 /// The roots of `db` something still names by published position and top digest: its registered and pinned roots, the
 /// roots its open edges and reverse birth-root references pin.
-async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, Digest)>> {
+async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, [u8; 32])>> {
     let mut protected = BTreeSet::new();
     let lineage = rtdb_unit_store::crypt::lineage::lineage(store, db).await?;
     if let Some(registry) = read_registry(store, db).await? {

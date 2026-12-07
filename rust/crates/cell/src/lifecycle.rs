@@ -31,7 +31,7 @@ use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
-use {rtdb_history::lineage::ForkFilter, rtdb_value::lineage::LineageDbId, rtdb_log::log_address};
+use {rtdb_history::lineage::ForkFilter, rtdb_value::coord::DatabaseId, rtdb_log::log_address};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::{
@@ -218,9 +218,9 @@ impl CellLifecycle {
     pub fn registers(&self) -> &Registers { &self.registers }
     pub fn log(&self) -> &PoolLog { &self.own }
 
-    pub async fn serving_database(&self, name: &str) -> Result<Option<LineageDbId>> {
+    pub async fn serving_database(&self, name: &str) -> Result<Option<DatabaseId>> {
         let observed = self.registers.control_records().name(self.pool(), name).await?;
-        Ok(observed.and_then(|name| name.value.serving()).map(|db| LineageDbId(db.0)))
+        Ok(observed.and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0)))
     }
 
     pub async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> bool {

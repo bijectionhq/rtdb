@@ -17,9 +17,9 @@ struct TestDatabases(DomainStorage);
 
 #[async_trait::async_trait]
 impl WriterDatabases for TestDatabases {
-    async fn writer_database(&self, db: LineageDbId) -> Result<WriterHandle> { self.0.writer_database(db.0).await }
-    async fn reader_database(&self, db: LineageDbId) -> Result<WriterHandle> { self.0.reader_database(db.0).await }
-    async fn newest_root(&self, db: LineageDbId) -> Result<Option<ColdImage>> { self.0.newest_root(db.0).await }
+    async fn writer_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.0.writer_database(db.uuid()).await }
+    async fn reader_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.0.reader_database(db.uuid()).await }
+    async fn newest_root(&self, db: DatabaseId) -> Result<Option<ColdImage>> { self.0.newest_root(db.uuid()).await }
     fn storage(&self) -> &DomainStorage { &self.0 }
 }
 

@@ -191,7 +191,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
     let (at, root) = {
         let parent = placed.serving("xtdb");
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
         (at, root)
     };
     placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();

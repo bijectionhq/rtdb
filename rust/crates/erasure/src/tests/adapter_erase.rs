@@ -209,8 +209,8 @@ async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fo
     parent.transact(erasable(2)).await.unwrap();
     parent.flush().await.unwrap().expect("live rows are due");
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
-    parent.fork_at(rtdb_value::lineage::LineageDbId(SIBLING), at).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(SIBLING), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
@@ -236,7 +236,7 @@ async fn a_lost_roots_successor_holds_the_lineage_roots_authority() {
     put_adapter_key(&parent, 1, b"subject").await;
     parent.transact(erasable(2)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork_at(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     drop(parent);
     let mut successor = cell.writer(CHILD, 1).await;
