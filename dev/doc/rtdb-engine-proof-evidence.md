@@ -115,18 +115,7 @@ With a configured 1.5-second lease, the first integrated Multi run based on `e06
 The run after prepared replay landed at `773adfde9` measured 1.65, 1.73, and 1.56 seconds in the same fixture.
 These are local observations with a small checkpoint and suffix. [S3 fixture](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/tests/s3.rs) · [Cell configuration](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/tests/common/mod.rs)
 
-The classic fixture keeps one Kafka broker and MinIO available, uses one partition in each precreated topic, and leaves the topic data and S3 checkpoint in place.
-It verifies that all three RTDB processes exited after `SIGKILL` before starting a replacement with a fresh cache path.
-On the runtime based on `773adfde9`, two local runs verified the recovered queries 1.08 and 1.10 seconds after initiating worker termination.
-One earlier initialization attempt without precreated topics returned `xtdb.kafka/topic-metadata` with `RD_KAFKA_RESP_ERR_UNKNOWN_TOPIC_OR_PART`. [Classic process fixture](../../verification/classic-kafka-s3.sh)
-
-Run the classic fixture from revision `773adfde9` with Docker, MinIO, the AWS CLI, and `psql` available.
-It starts disposable local services and records its logs under `build/proof-runs/classic-kafka-s3`.
-
-```sh
-cargo build --locked --manifest-path rust/Cargo.toml -p rtdb-server --features kafka,s3 --bin rtdb
-RTDB_CLASSIC_BIN="$PWD/rust/target/debug/rtdb" bash verification/classic-kafka-s3.sh
-```
+The classic Kafka+S3 fixture (`classic-kafka-s3.sh`, archived at revision `773adfde9`) left RTDB with Classic mode's Kafka log path (cross-pass X11); recovery kill-and-restart verification now belongs to `rtdb-acceptance` tier 4 over `Deployment::Local` documents.
 
 ### Arrow run-end lookup
 
