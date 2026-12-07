@@ -4493,6 +4493,19 @@ class ShellTests(unittest.TestCase):
             ("pub fn lost(database: Uuid, end_position: u64, successor: Uuid) -> Option<Self> {",),
         )
 
+    def test_the_drop_retention_hold_has_one_judge_in_the_kernel(self):
+        call = "retention_hold_active(&ending, tombstone_present, lineage_destroyed, witness)"
+        local = "ended.retain_until().filter(|until| witness.is_none_or(|w| w.lower < *until))"
+        self.check_forbidden_replacements("reclaim-wiring", "the drop retention hold is judged only by the kernel", call, (
+            local,
+            "{ let until = ended.retain_until()?; if witness.is_some_and(|w| w.lower >= until) { None } else { Some(until) } }",
+        ))
+        self.check_rejected_replacements("reclaim-wiring", "the drop retention hold is judged only by the kernel call", call, (local,))
+        self.check_rejected_replacements(
+            "reclaim-wiring", "the drop retention hold is judged only by the kernel call",
+            "            witness,\n            lineage_destroyed,", ("            witness: None,\n            lineage_destroyed: false,",),
+        )
+
     def test_reclaim_kernel_step_is_self_contained_and_every_kernel_decision_delegates_to_it(self):
         shell = "reclaim-kernel-step"
         for law, original, replacement in (

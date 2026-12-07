@@ -40,7 +40,11 @@
       ],
       "require": {
         "disposal projects coverage through the checked end before its tombstone and over what is stored after": "let\\s+generations\\s+=\\s+super::collection::coverage::StoredGenerations::read\\(\\s+self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+self\\.storage\\.domain_name\\(\\),\\s+database,\\s+\\)\\.await\\?;\\s+let\\s+coverage\\s+=\\s+match\\s+stored\\s+\\{\\s+Disposal::Undisposed\\s+=>\\s+generations\\.through_end\\(ending\\.end_position\\),\\s+Disposal::Disposing\\s+\\|\\s+Disposal::Absent\\s+=>\\s+generations\\.stored\\(\\),\\s+\\};\\s+let\\s+evidence\\s+=\\s+DisposalEvidence\\s+\\{\\s+ending,\\s+witness,\\s+lineage_destroyed,\\s+successor_rooted_or_ended:\\s+true,\\s+predicates_resolved:\\s+true,\\s+coverage,",
-        "the disposal verdict judges the drop retention hold from the checked ending": "EndKind::Dropped\\s+=>\\s+Ok\\(CheckedEnding::dropped\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.retain_until\\(\\)\\)\\),"
+        "the disposal verdict judges the drop retention hold from the checked ending": "EndKind::Dropped\\s+=>\\s+Ok\\(CheckedEnding::dropped\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.retain_until\\(\\)\\)\\),",
+        "the drop retention hold is judged only by the kernel call": "let\\s+tombstone_present\\s+=\\s+matches!\\(self\\.storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await,\\s+Ok\\(true\\)\\);\\s+let\\s+\\(lineage_destroyed,\\s+witness\\)\\s+=\\s+self\\.hold_evidence\\(ended,\\s+tombstone_present\\)\\.await;\\s+retention_hold_active\\(\\&ending,\\s+tombstone_present,\\s+lineage_destroyed,\\s+witness\\)\\s+\\}[\\s\\S]*?if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{[\\s\\S]*?let\\s+\\(lineage_destroyed,\\s+witness\\)\\s+=\\s+self\\.hold_evidence\\(ended,\\s+tombstone_present\\)\\.await;[\\s\\S]*?ending,\\s+witness,\\s+lineage_destroyed,"
+      },
+      "forbid": {
+        "the drop retention hold is judged only by the kernel": "\\.(?:lower|upper)\\b(?:\\(\\))?\\s*(?:>=|<=|<|>)|(?:>=|<=|<|>)\\s*\\*?until\\b|\\.retain_until\\(\\)\\?"
       }
     },
     {
