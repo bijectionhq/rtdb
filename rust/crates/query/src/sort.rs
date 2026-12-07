@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Schema, SortExpr};
-use rtdb_query_columnar::{BatchWork, ColumnBatch};
+use rtdb_columnar::{BatchWork, ColumnBatch};
 use rtdb_query_operators::sort::sort_size_error;
 use rtdb_query_operators::sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
 use rtdb_value::{logical::LogicalType, error::Result};
@@ -21,11 +21,11 @@ impl BatchWork for SortRuntime {
     fn check_cancelled(&self) -> Result<()> { self.0.context.check_cancelled() }
 }
 
-impl rtdb_query_columnar::keys::KeyWork for SortRuntime {
+impl rtdb_query_operators::keys::KeyWork for SortRuntime {
     fn timezone(&self) -> &str { &self.0.context.timezone }
     fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
-        rtdb_query_columnar::keys::KeyWork::compare_key_values(self.0.context.as_ref(), left, right, scope)
+        rtdb_query_operators::keys::KeyWork::compare_key_values(self.0.context.as_ref(), left, right, scope)
     }
 }
 
@@ -80,11 +80,11 @@ impl RunFile for SortRun {
 #[cfg(test)]
 mod object_sort_tests;
 
-impl rtdb_query_columnar::keys::KeyWork for Execution {
+impl rtdb_query_operators::keys::KeyWork for Execution {
     fn timezone(&self) -> &str { &self.context.timezone }
     fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
-        rtdb_query_columnar::keys::KeyWork::compare_key_values(self.context.as_ref(), left, right, scope)
+        rtdb_query_operators::keys::KeyWork::compare_key_values(self.context.as_ref(), left, right, scope)
     }
 }
 
@@ -107,7 +107,7 @@ impl rtdb_query_operators::aggregate::AggregateWork for Execution {
         -> Result<rtdb_expr::ExpressionInvocation<'a>> { self.prepare_expression(expression, schema, scope) }
 
     fn select_predicate(&self, batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &Schema, scope: &rtdb_budget::allocation::AllocationScope)
-        -> Result<Option<rtdb_query_columnar::PredicateSelection>> {
+        -> Result<Option<rtdb_columnar::PredicateSelection>> {
         rtdb_query_operators::expressions::aggregate_selection(&self.expressions(), batch, predicate, schema, scope)
     }
 

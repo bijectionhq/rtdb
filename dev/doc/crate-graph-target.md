@@ -122,7 +122,7 @@ The lint therefore rejects Write path dependencies on `rtdb-expr`, `rtdb-plan` a
 
 ## 5. Query engine
 
-**Crates.** `rtdb-eval`, `rtdb-expr`, `rtdb-lang`, `rtdb-ordered-index`, `rtdb-plan`, `rtdb-query`, `rtdb-query-columnar`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-search`, `rtdb-spatial`, `rtdb-sql`, `rtdb-vector`, `rtdb-xtql`.
+**Crates.** `rtdb-eval`, `rtdb-expr`, `rtdb-lang`, `rtdb-ordered-index`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-search`, `rtdb-spatial`, `rtdb-sql`, `rtdb-vector`, `rtdb-xtql`.
 
 **Owns.** `rtdb-sql` owns SQL syntax and binds it into `rtdb-plan` contracts.
 `rtdb-xtql` binds XTQL into the same representation.
@@ -130,7 +130,7 @@ The lint therefore rejects Write path dependencies on `rtdb-expr`, `rtdb-plan` a
 `rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, and unconditional `Immutable` bind-time folding.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
 `rtdb-expr` owns scalar built-in semantics, name normalization and the shared value and plain Arrow kernels.
-`rtdb-query-columnar` owns funded batch layouts and selections, `rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows and spill cursors, and `rtdb-query-scan` owns scan planning and row visibility resolution.
+`rtdb-columnar` owns funded batch layouts, cursors, cells and selections, `rtdb-format` owns batch IPC framing, `rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors, and `rtdb-query-scan` owns scan planning and row visibility resolution.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
 `rtdb-plan` binds table sources and scalar function identities and carries the scan access into the physical node.
 `rtdb-query` normalizes the scan at admission and selects index work against each captured partition.
@@ -147,11 +147,11 @@ Within this layer, the execution crates are `rtdb-plan`, `rtdb-expr`, `rtdb-quer
 
 - `rtdb-plan -> rtdb-keys` derives the places and row keys a bound plan can read.
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
-- `rtdb-eval -> rtdb-lang`, `rtdb-eval -> rtdb-plan`, and `rtdb-eval -> rtdb-query-columnar` bind and execute synchronous `Program`s over `ColumnBatch`.
+- `rtdb-eval -> rtdb-lang` and `rtdb-eval -> rtdb-plan` bind and execute synchronous `Program`s over `rtdb-columnar` batches.
 - `rtdb-sql -> rtdb-plan`, `rtdb-sql -> rtdb-expr` and `rtdb-sql -> rtdb-xtql` supply plan binding, scalar semantics and embedded XTQL binding respectively.
-- `rtdb-xtql`, `rtdb-expr` and `rtdb-query-columnar` may use `rtdb-plan` for shared expression, schema and plan contracts.
-- `rtdb-query-scan` may use `rtdb-eval`, `rtdb-expr`, `rtdb-plan` and `rtdb-query-columnar` to evaluate batch expressions.
-- `rtdb-query-operators` may use `rtdb-eval`, `rtdb-expr`, `rtdb-lang`, `rtdb-plan` and `rtdb-query-columnar` to build physical operator templates.
+- `rtdb-xtql` and `rtdb-expr` may use `rtdb-plan` for shared expression, schema and plan contracts.
+- `rtdb-query-scan` may use `rtdb-eval`, `rtdb-expr` and `rtdb-plan` to evaluate batch expressions over `rtdb-columnar`.
+- `rtdb-query-operators` may use `rtdb-eval`, `rtdb-expr`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
 - `rtdb-query`, `rtdb-resolve` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
 - `rtdb-resolve -> rtdb-sql` binds submitted SQL, and `rtdb-resolve -> rtdb-tx` implements the resolution port declared by the consumer of resolved writes.
 

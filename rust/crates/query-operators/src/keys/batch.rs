@@ -9,10 +9,11 @@ use {
     rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, value::Value},
 };
 
-use crate::{Column, ColumnBatch, FloatVector, ScalarColumn, ScalarKey, nonnull, plain_key_metadata};
+use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};
+use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
 use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
-use crate::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
+use rtdb_columnar::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
 use super::equality::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
 
 #[derive(Clone, Copy)]
@@ -1263,7 +1264,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
-    use crate::{PredicateSelection, SelectedColumn};
+    use rtdb_columnar::{PredicateSelection, SelectedColumn};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct TestContext {
@@ -1272,7 +1273,7 @@ mod tests {
         comparisons: AtomicUsize,
     }
 
-    impl crate::BatchWork for TestContext {
+    impl rtdb_columnar::BatchWork for TestContext {
         fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
         fn check_cancelled(&self) -> Result<()> { Ok(()) }
     }

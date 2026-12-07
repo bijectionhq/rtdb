@@ -13,7 +13,7 @@ use rtdb_plan::{
     ColumnId,
     parameters::{BoundParameters as PlanBoundParameters, ParameterIndex},
 };
-use rtdb_query_columnar::{Column, ColumnBatch, FundedArrowCell};
+use rtdb_columnar::{Column, ColumnBatch, FundedArrowCell};
 use rtdb_value::{
     error::{Anomaly, AnomalyKind, Result},
     logical::LogicalType,
@@ -184,7 +184,7 @@ impl ArrowBinding {
         else {
             return Ok(None);
         };
-        if !cell.field.metadata().is_empty() || !rtdb_query_columnar::captured_list_child(child) {
+        if !cell.field.metadata().is_empty() || !rtdb_columnar::captured_list_child(child) {
             return Ok(None);
         }
         let bytes = cell

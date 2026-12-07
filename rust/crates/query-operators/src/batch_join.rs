@@ -1,30 +1,30 @@
 //! Equi-joins of batch inputs on column equalities.
 //! Build rows are indexed in input order and the probe gathers its matches from the saved column positions.
-use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
+use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use std::{borrow::Cow, collections::VecDeque, ops::{ControlFlow, Range}};
 use std::{future::Future, pin::Pin, sync::Arc};
 
-use rtdb_query_columnar::{JoinPositions, ProbeRuns};
+use rtdb_columnar::{JoinPositions, ProbeRuns};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, JoinKind};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use {
     crate::expressions::ArrowPredicate,
-    rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, expression_value, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, periods, poll_nested_batch},
+    rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, expression_value, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, periods, poll_nested_batch},
 };
 use crate::expression_execution::ExpressionExecution;
 use crate::invalid;
 use crate::join_key::JoinLayout;
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use crate::join_storage::HashIndex;
-use rtdb_query_columnar::keys::combine_cell_hash;
+use crate::keys::combine_cell_hash;
 use crate::join_filters::{JoinProbe, PushdownBuilder, Pushdowns};
 use crate::spill::{SpillFile, SpillReader, SpillWriter};
 use crate::EmittedRelation;
-use rtdb_query_columnar::{ScalarColumn, ScalarKey};
+use crate::{ScalarColumn, ScalarKey};
 use crate::theta::{ThetaTests, zoned_microsecond_arrow};
-use rtdb_query_columnar::keys::{JoinHash, Key, KeyColumns, KeyWork, NullEquality, TypedKeys, borrowed_key_value, direct_key_equal};
+use crate::keys::{JoinHash, Key, KeyColumns, KeyWork, NullEquality, TypedKeys, borrowed_key_value, direct_key_equal};
 
 /// For each equality, whether its first operand is the build side's key.
 pub fn key_order(layout: &JoinLayout) -> Option<Vec<bool>> {
@@ -800,7 +800,7 @@ impl Spec {
         let _columns = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
         let columns = (0..width).collect::<Vec<_>>();
         if selected.rows.is_empty() {
-            if let Some(output) = rtdb_query_columnar::gather::retain_scalar_span(&probe, span.clone(), &columns, memory)? { return Ok(Some(output)); }
+            if let Some(output) = rtdb_columnar::gather::retain_scalar_span(&probe, span.clone(), &columns, memory)? { return Ok(Some(output)); }
             for row in span {
                 context.check_cancelled_at(row)?;
                 selected.push((0, row), memory)?;
@@ -1121,7 +1121,7 @@ fn join_probe_positions_keep_identity_gaps_and_fanout_in_output_order() {
 fn slicing_a_skewed_probe_run_retains_its_selected_source_and_null_positions() {
     use arrow_array::{ArrayRef, Int64Array};
     use arrow_schema::{DataType, Field};
-    use rtdb_query_columnar::SelectedColumn;
+    use rtdb_columnar::SelectedColumn;
 
     let memory = MemoryBudget::new(1 << 13);
     let source = Arc::new(Int64Array::from(vec![Some(10), None, Some(30)])) as ArrayRef;

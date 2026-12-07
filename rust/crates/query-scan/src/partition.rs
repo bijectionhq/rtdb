@@ -13,7 +13,7 @@ use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pag
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, QualifiedTable, Scan, Schema, TemporalFilter};
-use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
+use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
 use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_columnar::object_keys::TrieKey;
 
@@ -270,7 +270,7 @@ impl<F: PartitionFilter> FilteredScan<F> {
         Self { filter, pending: None, projection_samples: 0, output_reads: 0 }
     }
 
-    async fn next_batch<W: ScanEvaluator<Filter = F>>(&mut self, scan: &mut PartitionScan<W>) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+    async fn next_batch<W: ScanEvaluator<Filter = F>>(&mut self, scan: &mut PartitionScan<W>) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         loop {
             scan.read.evaluator.check_cancelled()?;
             let (mut task, mut group) = match self.pending.take() {
@@ -346,7 +346,7 @@ pub struct PartitionScan<W: ScanEvaluator> {
     tasks: Option<ScanTaskPlan>,
     read_ahead: Option<ScanReadAhead>,
     loaded: BTreeMap<usize, LoadedPage>,
-    output: VecDeque<rtdb_query_columnar::ColumnBatch>,
+    output: VecDeque<rtdb_columnar::ColumnBatch>,
     output_reservation: Option<Arc<MemoryReservation>>,
     filter: Option<FilteredScan<W::Filter>>,
     observation: Arc<dyn ScanObservation>,
@@ -395,7 +395,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 
 #[async_trait]
 impl<W: ScanEvaluator> BatchCursor for PartitionScan<W> {
-    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> { PartitionScan::next_batch(self).await }
+    async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> { PartitionScan::next_batch(self).await }
 }
 
 fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>) -> Vec<String> {
@@ -766,7 +766,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         self.loaded.insert(index,LoadedPage { rows, deferred, _reservation: reservation,_charge: charge });
         Ok(())
     }
-    pub async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+    pub async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         if let Some(mut filter) = self.filter.take() {
             let result = filter.next_batch(self).await;
             self.filter = Some(filter);
@@ -822,7 +822,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     async fn resolve_task(&mut self, task: ScanTask, filter: Option<&Schema>) -> Result<ResolvedScanTask> {
-        let bound = task.pages.len().checked_mul(std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<rtdb_query_columnar::ColumnBatch>() + 256).and_then(|bytes|bytes.checked_add(4096)).ok_or_else(||invalid("scan-task-size","Scan task scratch exceeds addressable memory"))?;
+        let bound = task.pages.len().checked_mul(std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<rtdb_columnar::ColumnBatch>() + 256).and_then(|bytes|bytes.checked_add(4096)).ok_or_else(||invalid("scan-task-size","Scan task scratch exceeds addressable memory"))?;
         let reservation = self.read.evaluator.memory().reserve(bound)?;
         let entries = &self.pages.entries;
         let summaries = task.pages.iter().map(|&index| &entries[index].summary);
@@ -1145,7 +1145,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(output)
     }
 
-    fn match_column(&self, evaluated: usize, source: &PageSource, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<rtdb_query_columnar::Column> {
+    fn match_column(&self, evaluated: usize, source: &PageSource, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<rtdb_columnar::Column> {
         let ScanMatch { query, files } = &self.matches[evaluated];
         let page_answers = match (files, source) {
             (Some(answers), PageSource::File { file, page, .. }) => answers.file(self.files.entries[*file].key()).map(|matches| (matches, *page)),
@@ -1156,7 +1156,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         })
     }
 
-    fn rank_column(&self, ranking: &RankProjection, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<rtdb_query_columnar::Column> {
+    fn rank_column(&self, ranking: &RankProjection, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<rtdb_columnar::Column> {
         let mut values = Float64Builder::with_capacity(rows.len());
         for row in rows {
             let Some(scorer) = &ranking.scorer else {
@@ -1179,7 +1179,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 }
             });
         }
-        Ok(rtdb_query_columnar::Column::Arrow {
+        Ok(rtdb_columnar::Column::Arrow {
             array: Arc::new(values.finish()),
             field: Arc::new(arrow_schema::Field::new("search_score", DataType::Float64, true)),
             logical: Some(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::F64).maybe()),

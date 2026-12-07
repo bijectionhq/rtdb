@@ -1,4 +1,4 @@
-use crate::gather::{GatherCustody, gather_rows};
+use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use super::*;
 use arrow_array::Array;
 use rtdb_columnar::copy_array;
@@ -8,7 +8,7 @@ use rtdb_value::{logical::{ListKind, ScalarType}, value::Value};
 fn result_arrays_keep_their_projected_source_grants() -> Result<()> {
     use arrow_array::{Int64Array, ListArray};
     use arrow_buffer::OffsetBuffer;
-    use crate::{Column, ColumnBatch};
+    use rtdb_columnar::{Column, ColumnBatch};
 
     let memory = MemoryBudget::new(220 * 1024);
     let rows = 8192;
@@ -74,7 +74,7 @@ fn query_output_relayouts_nested_union_children_without_copying_values() {
     let array = column.as_any().downcast_ref::<StructArray>().unwrap();
     let original = array.column(0).as_any().downcast_ref::<Int64Array>().unwrap().values().as_ptr();
     let field = Arc::new(to_field("v", &source).unwrap());
-    let input = crate::ColumnBatch::settled(vec![crate::Column::Arrow {
+    let input = rtdb_columnar::ColumnBatch::settled(vec![rtdb_columnar::Column::Arrow {
         array: column, field, logical: Some(source),
     }], 1, memory.reserve(4096).unwrap()).unwrap();
     let source_charge = Arc::downgrade(input.column_reservation(0));
@@ -114,12 +114,12 @@ fn spatial_probe_relayouts_only_selected_union_rows_under_a_small_grant() -> Res
     let values = [Value::Utf8("x".repeat(256 << 10)), small.clone()];
     let array = copy_array(&text, &values)?;
     let batch = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &text)?])), vec![array]).unwrap();
-    let source = crate::ColumnBatch::from_owned(OwnedBatch::new(batch, &source_memory)?)?;
+    let source = rtdb_columnar::ColumnBatch::from_owned(OwnedBatch::new(batch, &source_memory)?)?;
     let picked = gather_rows(
         &[&source], &[(0, 1), (0, 1)], &[0], GatherCustody::RetainSources, &selected_memory,
     )?;
     let field = to_field("v", &target)?;
-    let (array, _reservation) = crate::relayout_spatial_probe_output(
+    let (array, _reservation) = rtdb_columnar::relayout_spatial_probe_output(
         &picked.columns[0], &target, &field, &selected_memory,
     )?.expect("selected rows fit under the narrow grant");
     assert_eq!(array.len(), 2);
@@ -131,7 +131,7 @@ fn spatial_probe_relayouts_only_selected_union_rows_under_a_small_grant() -> Res
 
 #[test]
 fn result_conformance_uses_only_active_scalar_legs_of_mixed_selections() -> Result<()> {
-    use crate::{ColumnBatch, relayout_output};
+    use rtdb_columnar::{ColumnBatch, relayout_output};
 
     let source_memory = MemoryBudget::new(1 << 22);
     let output_memory = MemoryBudget::new(64 << 10);
@@ -173,7 +173,7 @@ fn result_conformance_uses_only_active_scalar_legs_of_mixed_selections() -> Resu
 
 #[test]
 fn result_conformance_copies_only_declined_cells_in_a_mixed_union() -> Result<()> {
-    use crate::{Column, ColumnBatch, SelectedColumn, relayout_output};
+    use rtdb_columnar::{Column, ColumnBatch, SelectedColumn, relayout_output};
 
     let memory = MemoryBudget::new(1 << 20);
     let text = LogicalType::Scalar(ScalarType::Utf8);
@@ -208,7 +208,7 @@ fn result_conformance_copies_only_declined_cells_in_a_mixed_union() -> Result<()
 
 #[test]
 fn mixed_result_reports_the_original_position_of_a_declined_cell() -> Result<()> {
-    use crate::{Column, ColumnBatch, SelectedColumn};
+    use rtdb_columnar::{Column, ColumnBatch, SelectedColumn};
 
     let memory = MemoryBudget::new(1 << 20);
     let text = LogicalType::Scalar(ScalarType::Utf8);
@@ -231,7 +231,7 @@ fn mixed_result_reports_the_original_position_of_a_declined_cell() -> Result<()>
 
 #[test]
 fn result_conformance_compacts_sparse_sources_before_widening_to_a_union() -> Result<()> {
-    use crate::{ColumnBatch, relayout_output};
+    use rtdb_columnar::{ColumnBatch, relayout_output};
 
     let source_memory = MemoryBudget::new(1 << 22);
     let output_memory = MemoryBudget::new(64 << 10);
@@ -252,7 +252,7 @@ fn result_conformance_compacts_sparse_sources_before_widening_to_a_union() -> Re
 
 #[test]
 fn result_conformance_preserves_decimal_parameters_when_selecting_a_union_leg() -> Result<()> {
-    use crate::ColumnBatch;
+    use rtdb_columnar::ColumnBatch;
     use rtdb_value::decimal_text::DecimalValue;
 
     let memory = MemoryBudget::new(1 << 20);
@@ -295,7 +295,7 @@ fn query_output_gathers_only_selected_float_union_components_into_plain_lists() 
         let values = [list(vec![Value::F64(123.0); 3]), Value::Null, list(vec![Value::F32(-0.0), Value::Null, Value::F32(nan)])];
         let array = copy_array(&source, &values).unwrap();
         let input = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &source).unwrap()])), vec![array]).unwrap();
-        let input = crate::ColumnBatch::from_owned(OwnedBatch::new(input, &memory).unwrap()).unwrap();
+        let input = rtdb_columnar::ColumnBatch::from_owned(OwnedBatch::new(input, &memory).unwrap()).unwrap();
         let picked = gather_rows(&[&input], &[(0, 2), (0, 1)], &[0], GatherCustody::RetainSources, &memory).unwrap();
         let field = to_field("v", &target).unwrap();
         let typed = picked.columns[0].relayout_floats(picked.len, &field, &memory).unwrap();
@@ -342,7 +342,7 @@ fn mixed_result_union_gathers_vectors_and_keeps_declared_scalar_legs() {
     let rows = [Value::Utf8("s".into()), Value::list(vec![Value::F32(-0.0f32)]), Value::Null];
     let source_field = Arc::new(to_field("v", &source).unwrap());
     let array = copy_array(&source, &rows).unwrap();
-    let column = crate::Column::Arrow { array, field: source_field, logical: Some(source) };
+    let column = rtdb_columnar::Column::Arrow { array, field: source_field, logical: Some(source) };
     let field = to_field("v", &target).unwrap();
     let (typed, _scratch) = column.relayout_floats(rows.len(), &field, &memory).unwrap().unwrap();
     let typed = typed.as_any().downcast_ref::<UnionArray>().unwrap();
@@ -376,7 +376,7 @@ fn document_result_gathers_vectors_beside_a_selected_keyword_alias() {
     let field = Arc::new(arrow_schema::Field::new("v", array.data_type().clone(), false));
     let logical = rtdb_columnar::from_field(&field).unwrap();
     let array_bytes = array.get_array_memory_size();
-    let column = crate::Column::Arrow { array, field, logical: Some(logical) };
+    let column = rtdb_columnar::Column::Arrow { array, field, logical: Some(logical) };
     let declared = to_field("v", &target).unwrap();
     let expected = copy_array(&target, &rows).unwrap();
     let (typed, custody) = column.relayout_floats(rows.len(), &declared, &memory).unwrap().unwrap();
@@ -384,8 +384,8 @@ fn document_result_gathers_vectors_beside_a_selected_keyword_alias() {
     assert_eq!(custody.bytes(), typed.get_array_memory_size());
     drop((typed, custody));
 
-    let input = crate::ColumnBatch::settled(vec![column], 2, memory.reserve(array_bytes + 4096).unwrap()).unwrap();
-    let plain = crate::ColumnBatch::settled(vec![crate::Column::Arrow {
+    let input = rtdb_columnar::ColumnBatch::settled(vec![column], 2, memory.reserve(array_bytes + 4096).unwrap()).unwrap();
+    let plain = rtdb_columnar::ColumnBatch::settled(vec![rtdb_columnar::Column::Arrow {
         array: copy_array(&keyword, &rows[1..]).unwrap(),
         field: Arc::new(to_field("v", &keyword).unwrap()),
         logical: Some(keyword),
@@ -418,7 +418,7 @@ fn result_conformance_expands_only_selected_run_end_float_components() {
         .buffers(vec![ScalarBuffer::from(vec![0_i32, 1, 4]).into_inner()])
         .child_data(vec![elements.to_data()]).build().unwrap());
     let field = Arc::new(arrow_schema::Field::new("v", array.data_type().clone(), false));
-    let column = crate::Column::Arrow { array, logical: Some(rtdb_columnar::from_field(&field).unwrap()), field };
+    let column = rtdb_columnar::Column::Arrow { array, logical: Some(rtdb_columnar::from_field(&field).unwrap()), field };
     let target = LogicalType::list(float.maybe());
     let field = to_field("v", &target).unwrap();
     let (output, _custody) = column.relayout_floats(2, &field, &memory).unwrap().unwrap();
@@ -448,7 +448,7 @@ fn mixed_result_gathers_a_named_set_leg_and_float_components_without_scalar_rows
         copy_array(&f32_list, std::slice::from_ref(&vector)).unwrap(),
     ]).unwrap());
     let field = Arc::new(arrow_schema::Field::new("v", array.data_type().clone(), false));
-    let column = crate::Column::Arrow { array, logical: Some(rtdb_columnar::from_field(&field).unwrap()), field };
+    let column = rtdb_columnar::Column::Arrow { array, logical: Some(rtdb_columnar::from_field(&field).unwrap()), field };
     let target = LogicalType::from_legs([f32_list, set]);
     let field = to_field("v", &target).unwrap();
     let (output, _custody) = column.relayout_floats(2, &field, &memory).unwrap().unwrap();
@@ -460,7 +460,7 @@ fn incompatible_result_component_width_keeps_the_column_type_error() {
     let input_type = LogicalType::list(LogicalType::Scalar(ScalarType::F64));
     let result_type = LogicalType::list(LogicalType::Scalar(ScalarType::F32));
     let memory = MemoryBudget::new(1 << 20);
-    let input = crate::ColumnBatch::settled(vec![crate::Column::Arrow {
+    let input = rtdb_columnar::ColumnBatch::settled(vec![rtdb_columnar::Column::Arrow {
         array: copy_array(&input_type, &[Value::list(vec![Value::F64(3.25)])]).unwrap(),
         field: Arc::new(to_field("v", &input_type).unwrap()),
         logical: Some(input_type),
@@ -501,7 +501,7 @@ fn result_expands_a_run_end_record_child_and_keeps_sibling_backing_charged() {
     let labels = array.as_any().downcast_ref::<StructArray>().unwrap().column(0).to_data();
     let label_buffer = labels.buffers()[1].data_ptr();
     drop(labels);
-    let input = crate::ColumnBatch::settled(vec![crate::Column::Arrow {
+    let input = rtdb_columnar::ColumnBatch::settled(vec![rtdb_columnar::Column::Arrow {
         field: Arc::new(to_field("v", &source).unwrap()), logical: Some(source), array,
     }], 2, owner).unwrap();
     let schema = Schema::new(vec![rtdb_plan::Field {
@@ -543,7 +543,7 @@ fn typed_result_writes_a_packed_component_null_under_its_numeric_tag() {
         .buffers(vec![ScalarBuffer::from(vec![0_i32, 2]).into_inner()])
         .child_data(vec![values.to_data()]).build().unwrap());
     let expected = copy_array(&ty, &[rtdb_columnar::read_value(&field, array.as_ref(), 0).unwrap()]).unwrap();
-    let column = crate::Column::Arrow { array, field: Arc::clone(&field), logical: Some(ty) };
+    let column = rtdb_columnar::Column::Arrow { array, field: Arc::clone(&field), logical: Some(ty) };
     let memory = MemoryBudget::new(1 << 20);
     let (output, _custody) = column.relayout_floats(1, &field, &memory).unwrap().unwrap();
     let output = output.as_list::<i32>().values().as_union();

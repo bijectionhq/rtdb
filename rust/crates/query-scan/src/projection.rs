@@ -7,7 +7,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::PutText;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Field;
-use rtdb_query_columnar::{Column, ColumnBatch, StoredVector, gather_cells, times};
+use rtdb_columnar::{Column, ColumnBatch, StoredVector, gather_cells, times};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_format::SystemColumn;
 use rtdb_value::{time::EventPosition, error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
@@ -164,7 +164,7 @@ fn history_vector<A: Array + 'static>(name: &str, len: usize, cell_bytes: usize,
 
 pub fn resolved_match_column(name: &str, query: Option<&rtdb_text::Query>,
     rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], memory: &Arc<MemoryBudget>,
-    answer: impl Fn(usize, &ResolvedRow<(u32, u32)>, &rtdb_text::Query) -> Option<Option<bool>>) -> Result<rtdb_query_columnar::Column> {
+    answer: impl Fn(usize, &ResolvedRow<(u32, u32)>, &rtdb_text::Query) -> Option<Option<bool>>) -> Result<rtdb_columnar::Column> {
     let mut values = BooleanBuilder::with_capacity(rows.len());
     for (index, row) in rows.iter().enumerate() {
         let Some(query) = query else {
@@ -185,7 +185,7 @@ pub fn resolved_match_column(name: &str, query: Option<&rtdb_text::Query>,
             }
         });
     }
-    Ok(rtdb_query_columnar::Column::Arrow {
+    Ok(rtdb_columnar::Column::Arrow {
         array: Arc::new(values.finish()),
         field: Arc::new(arrow_schema::Field::new(name, DataType::Boolean, true)),
         logical: Some(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool).maybe()),
@@ -205,7 +205,7 @@ pub fn resolved_text<'a>(name: &str, row: &ResolvedRow<(u32, u32)>, batches: &'a
 mod tests {
     use super::*;
     use arrow_array::{ListArray, NullArray};
-    use rtdb_query_columnar::{conform, relayout_output};
+    use rtdb_columnar::{conform_column, relayout_output};
     use rtdb_value::value::Value;
 
     #[test]
@@ -279,7 +279,7 @@ mod tests {
                 system_time: Interval::ALL,
             });
             let batch = gather(&rows, std::slice::from_ref(&source), std::slice::from_ref(&field), &memory, |_| Ok(None)).unwrap();
-            let array = conform(&batch.columns[0], &logical, &arrow_field).unwrap();
+            let array = conform_column(&batch.columns[0], &logical, &arrow_field).unwrap();
             let output = array.as_any().downcast_ref::<ListArray>().unwrap();
             for (index, value) in selection.into_iter().enumerate() {
                 let values = output.value(index);
@@ -320,7 +320,7 @@ mod tests {
 
         let Column::Arrow { array, .. } = &batch.columns[0] else { panic!("Expected a projected Arrow union"); };
         let arrow_field = rtdb_columnar::to_field("v", &logical).unwrap();
-        let retained = conform(&batch.columns[0], &logical, &arrow_field).unwrap();
+        let retained = conform_column(&batch.columns[0], &logical, &arrow_field).unwrap();
         assert!(Arc::ptr_eq(array, &retained));
         assert_eq!(rtdb_columnar::read_value(&arrow_field, retained.as_ref(), 0).unwrap(), list);
         assert_eq!(rtdb_columnar::read_value(&arrow_field, retained.as_ref(), 1).unwrap(), record);

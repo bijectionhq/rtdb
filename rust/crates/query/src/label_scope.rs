@@ -1,4 +1,4 @@
-use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
+use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{ColumnId, Field, QualifiedTable, Scan};
 use rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::TableRef, value::Value};
 
-use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::context::Execution};
+use {rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::context::Execution};
 
 /// Label visibility (π_L) as a scan option: a row version of a governed table is visible iff its label is one the scope reads.
 #[derive(Clone, Debug)]
@@ -48,7 +48,7 @@ pub(crate) async fn open(
         return Err(Anomaly::unsupported("rtdb/label-scope-ranked", "A ranked scan of a label-governed table is not supported"));
     }
     if scan.table.columns.get(column).is_none() {
-        return Ok(rtdb_query_columnar::single_batch(None, Arc::clone(&execution.context)));
+        return Ok(rtdb_query_operators::single_batch(None, Arc::clone(&execution.context)));
     }
     let width = scan.columns.len();
     let mut scoped = scan.clone();

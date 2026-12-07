@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_query_columnar::keys::{KeyWork, NullEquality};
-use rtdb_query_columnar::{BatchWork, ColumnBatch};
+use crate::keys::{KeyWork, NullEquality};
+use rtdb_columnar::{BatchWork, ColumnBatch};
 use rtdb_value::{error::Result, value::Value};
 
 struct HashWork(Arc<MemoryBudget>);
@@ -21,8 +21,8 @@ impl KeyWork for HashWork {
 
 #[test]
 fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
-    use {rtdb_query_columnar::{Column, keys::{JoinHash, Key}}, super::hash_join_row};
-    use rtdb_query_columnar::keys::hash_values;
+    use {rtdb_columnar::Column, crate::{keys::{JoinHash, Key}}, super::hash_join_row};
+    use crate::keys::hash_values;
     use rtdb_value::logical::TimeUnit;
 
     let work = HashWork(MemoryBudget::new(1 << 27));
@@ -57,7 +57,7 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
     assert_eq!(key.equal_at(&key, 0, NullEquality::Unknown, context, None).unwrap(), Some(true));
     assert_eq!(key.equal_at(&key, 3, NullEquality::Unknown, context, None).unwrap(), None);
     let seed = rtdb_testkit::keys::stats_seed();
-    let bloom = rtdb_query_columnar::keys::direct_bloom_hashes(&batch.columns[2], 0, seed).unwrap();
+    let bloom = crate::keys::direct_bloom_hashes(&batch.columns[2], 0, seed).unwrap();
     assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&timestamp, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&timestamp, seed.bloom.1).unwrap()));
     drop(key);
     assert_eq!(memory.used_bytes(), before);
@@ -65,7 +65,7 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
 
 #[test]
 fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
-    use {rtdb_query_columnar::{Column, keys::JoinHash}, super::hash_join_row};
+    use {rtdb_columnar::Column, crate::keys::JoinHash, super::hash_join_row};
 
     let work = HashWork(MemoryBudget::new(1 << 27));
     let context = &work;
@@ -80,7 +80,7 @@ fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
 
 #[test]
 fn mixed_list_hash_collision_compares_children_without_decoding_either_list() {
-    use rtdb_query_columnar::{Column, keys::Key};
+    use {rtdb_columnar::Column, crate::keys::Key};
 
     let work = HashWork(MemoryBudget::new(1 << 27));
     let context = &work;

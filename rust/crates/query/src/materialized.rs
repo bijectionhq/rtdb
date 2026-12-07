@@ -6,7 +6,7 @@ use rtdb_plan::{MaterializedBinding, Schema};
 use rtdb_value::error::{Anomaly, Result};
 use {
     crate::{QueryContext, invalid},
-    rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch, poll_nested_batch},
+    rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch, poll_nested_batch},
     rtdb_query_operators::spill::{SpillFile, SpillReader},
 };
 
@@ -178,7 +178,7 @@ impl BatchCursor for ColumnLetCursor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_query_columnar::Column;
+    use rtdb_columnar::Column;
     use std::{collections::{BTreeMap, VecDeque}, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_plan::{ColumnId, Expr, Field, Relation, RelationNode, Schema};
@@ -272,11 +272,11 @@ mod tests {
         let array = copy_array(&actual, std::slice::from_ref(&value)).unwrap();
         let input = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![to_field("doc", &actual).unwrap()])), vec![array]).unwrap();
         let input = ColumnBatch::from_owned(OwnedBatch::new(input, &context.memory).unwrap()).unwrap();
-        let input = rtdb_query_columnar::single_batch(Some(input), Arc::clone(&context));
+        let input = rtdb_query_operators::single_batch(Some(input), Arc::clone(&context));
         let scope = BindingScope::columns(Arc::clone(&definition), input, schema, None, Arc::clone(&context)).unwrap();
         let mut cursor = scope.open_columns(&definition).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(matches!(page.columns[0], rtdb_query_columnar::Column::Arrow { .. }));
+        assert!(matches!(page.columns[0], rtdb_columnar::Column::Arrow { .. }));
         assert_eq!(page.columns[0].value(0).unwrap(), value);
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
@@ -305,7 +305,7 @@ mod tests {
         let schema = definition.relation.schema().clone();
         let memory = &context.memory;
         let batch = ColumnBatch::settled(vec![Column::Values(Vec::new())], 0, memory.reserve(256).unwrap()).unwrap();
-        let input = rtdb_query_columnar::single_batch(Some(batch), Arc::clone(&context));
+        let input = rtdb_query_operators::single_batch(Some(batch), Arc::clone(&context));
         let scope = BindingScope::columns(Arc::clone(&definition), input, schema, None, Arc::clone(&context)).unwrap();
         let mut reader = scope.open_columns(&definition).await.unwrap();
         let page = reader.next_batch().await.unwrap().unwrap();
@@ -351,7 +351,7 @@ mod tests {
     async fn replayed_arrow_pages_share_funding_after_both_readers_and_the_binding_close() {
         use arrow_array::{ArrayRef, Int64Array};
         use arrow_schema::{DataType, Field as ArrowField};
-        use rtdb_query_columnar::SelectedColumn;
+        use rtdb_columnar::SelectedColumn;
 
         let rows = 1024;
         for selected in [false, true] {
@@ -375,7 +375,7 @@ mod tests {
             };
             let mut batch = ColumnBatch::settled(vec![], rows, memory.reserve(256).unwrap()).unwrap();
             batch.append_column(column, memory.reserve(shared_bytes).unwrap(), memory).unwrap();
-            let input = rtdb_query_columnar::single_batch(Some(batch), Arc::clone(&context));
+            let input = rtdb_query_operators::single_batch(Some(batch), Arc::clone(&context));
             let scope = BindingScope::columns(
                 Arc::clone(&definition), input, definition.relation.schema().clone(), None, Arc::clone(&context),
             ).unwrap();

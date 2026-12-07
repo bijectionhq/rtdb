@@ -15,7 +15,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::ChargedColumn;
 use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, Operand, Selected};
 use rtdb_plan::{BinaryOp, UnaryOp};
-use rtdb_query_columnar::{Column, ColumnBatch, PredicateSelection};
+use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
 use rtdb_value::{
     error::{Anomaly, Result},
     list_value::ListValue,

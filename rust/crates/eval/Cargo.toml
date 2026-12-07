@@ -16,7 +16,6 @@ rtdb-budget.workspace = true
 rtdb-columnar.workspace = true
 rtdb-lang.workspace = true
 rtdb-plan.workspace = true
-rtdb-query-columnar.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 
 [dev-dependencies]

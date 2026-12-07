@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use rtdb_observe::storage_trace::{self, QueryStage, StorageTrace};
 use rtdb_plan::{Expr, Schema};
-use rtdb_query_columnar::ColumnBatch;
+use rtdb_columnar::ColumnBatch;
 use rtdb_query_scan::PointPages;
 use rtdb_value::{error::{AnomalyKind, Result}, id::Iid, time::TemporalBounds};
 

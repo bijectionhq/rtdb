@@ -1,6 +1,6 @@
 use {
     crate::{QueryContext, invalid, context::Execution},
-    rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, gather_list_pages, retain_list_spans, single_batch},
+    rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, gather_list_pages, retain_list_spans}, rtdb_query_operators::single_batch,
 };
 use arrow_array::{
     Array, ArrayRef, NullArray,
@@ -30,7 +30,7 @@ pub(crate) fn open_arrow(execution: &Execution, position: usize) -> Result<Optio
         }
     } else if let Some(cell) = execution.parameters.captured_arrow_cell(position) {
         let (DataType::List(child) | DataType::FixedSizeList(child, _)) = cell.field.data_type() else { return Ok(None); };
-        if !cell.field.metadata().is_empty() || !rtdb_query_columnar::captured_list_child(child)
+        if !cell.field.metadata().is_empty() || !rtdb_columnar::captured_list_child(child)
         {
             return Ok(None);
         }
@@ -52,8 +52,8 @@ fn list_parameter_batch(
     parameter_type: &LogicalType, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<Option<ColumnBatch>> {
     let FundedArrowCell { array, field, owner, row, .. } = cell;
-    let mut reservation = memory.reserve(field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(rtdb_query_columnar::size_error)?)?;
-    if !rtdb_query_columnar::stable_read_layout(parameter_type, field) || !rtdb_query_columnar::readable_list_type(parameter_type, field, true) {
+    let mut reservation = memory.reserve(field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(rtdb_columnar::size_error)?)?;
+    if !rtdb_columnar::stable_read_layout(parameter_type, field) || !rtdb_columnar::readable_list_type(parameter_type, field, true) {
         return Ok(None);
     }
     if array.is_null(row) || *parameter_type == LogicalType::Null {
@@ -68,14 +68,14 @@ fn list_parameter_batch(
         return ColumnBatch::settled(vec![Column::Values(Vec::new())], 0, reservation).map(Some);
     }
     let logical = rtdb_columnar::from_field(child)?;
-    let metadata = logical.retained_bytes()?.checked_add(512).ok_or_else(rtdb_query_columnar::size_error)?;
+    let metadata = logical.retained_bytes()?.checked_add(512).ok_or_else(rtdb_columnar::size_error)?;
     Arc::get_mut(&mut reservation).expect("The list slice owns its metadata").shrink_to(metadata)?;
-    let bound = array.get_array_memory_size().checked_add(4096).ok_or_else(rtdb_query_columnar::size_error)?;
+    let bound = array.get_array_memory_size().checked_add(4096).ok_or_else(rtdb_columnar::size_error)?;
     let holds_unused_buffers = array.to_data().get_slice_memory_size().is_ok_and(|visible| {
         array.get_buffer_memory_size() > visible.saturating_mul(2).saturating_add(4096)
     });
     let (array, custody) = if holds_unused_buffers || bound > memory.available_bytes() {
-        let Ok(compacted) = rtdb_query_columnar::compact_arrow_rows(array.as_ref(), child, 0..len, memory) else { return Ok(None); };
+        let Ok(compacted) = rtdb_columnar::compact_arrow_rows(array.as_ref(), child, 0..len, memory) else { return Ok(None); };
         compacted
     } else {
         (array, Arc::clone(owner))

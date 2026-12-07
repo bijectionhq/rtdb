@@ -13,7 +13,7 @@ use arrow_array::{
     },
 };
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
-use rtdb_query_columnar::{Column, ColumnBatch, ScalarKey};
+use {rtdb_columnar::{Column, ColumnBatch}, crate::ScalarKey};
 use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, value::Value};
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
@@ -96,7 +96,7 @@ impl ThetaKind {
         if array.is_null(row) || (field.data_type() == &DataType::Null && field.is_nullable()) { return Some(None); }
         if field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY)
             || logical.is_some_and(|logical| {
-                let logical = rtdb_query_columnar::nonnull(logical);
+                let logical = rtdb_columnar::nonnull(logical);
                 !matches!(logical, LogicalType::Scalar(scalar) if Self::scalar(scalar) == Some(self))
             })
         {

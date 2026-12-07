@@ -7,7 +7,8 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::Schema;
 use rtdb_value::{logical::LogicalType, error::Result};
 
-use crate::{Column, ColumnBatch, invalid};
+use rtdb_columnar::{Column, ColumnBatch};
+use crate::invalid;
 
 pub struct ResultArrowSchema {
     schema: SchemaRef,
@@ -124,14 +125,14 @@ fn emit_result_column<'a>(
         let bound = layout.size().checked_mul(4).and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(|| invalid("batch-size", "Output batch allocation bound overflow"))?;
         let scratch = memory.reserve(bound)?;
-        if let Some(array) = crate::conform(column, logical, layout) {
+        if let Some(array) = rtdb_columnar::conform_column(column, logical, layout) {
             return Ok((array, scratch, ResultArrayFunding::Shared(batch.column_reservation(source))));
         }
     }
     let relayout = if selected_probe {
-        crate::relayout_spatial_probe_output(column, logical, layout, memory)
+        rtdb_columnar::relayout_spatial_probe_output(column, logical, layout, memory)
     } else {
-        crate::relayout_output(column, logical, layout, memory)
+        rtdb_columnar::relayout_output(column, logical, layout, memory)
     };
     if let Some((array, scratch)) = relayout? {
         let funding = match column {

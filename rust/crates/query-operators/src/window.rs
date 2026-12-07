@@ -4,10 +4,10 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Binder, ColumnId, Schema, SortExpr, WindowExpr, WindowFunction};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 use crate::{invalid, sort::{BatchSort, SortWork}};
-use rtdb_query_columnar::keys::{BatchKeyIndex, KeyColumns, KeyWork};
-use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column, poll_nested_batch};
-use rtdb_query_columnar::spans::{ColumnSpan, lend_column_span, lend_column_spans};
-use rtdb_query_columnar::ScalarKey;
+use crate::keys::{BatchKeyIndex, KeyColumns, KeyWork};
+use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column, poll_nested_batch};
+use rtdb_columnar::spans::{ColumnSpan, lend_column_span, lend_column_spans};
+use crate::ScalarKey;
 
 mod order;
 pub use order::{InputOrder, WindowPlan};
@@ -144,7 +144,7 @@ impl BatchWindow {
         };
 
         for expression in &self.expressions {
-            let _suffixes = memory.reserve(batches.len().checked_mul(size_of::<(rtdb_query_columnar::Column, Arc<rtdb_budget::memory::MemoryReservation>)>())
+            let _suffixes = memory.reserve(batches.len().checked_mul(size_of::<(rtdb_columnar::Column, Arc<rtdb_budget::memory::MemoryReservation>)>())
                 .ok_or_else(window_size)?)?;
             let mut suffixes = Vec::with_capacity(batches.len());
             for (batch, &start) in batches.iter().zip(&offsets) {
@@ -268,7 +268,7 @@ impl WindowPartitions {
     }
 
     fn validate(&self) -> Result<()> {
-        rtdb_query_columnar::keys::validate_distinct_types(&self.keys)
+        crate::keys::validate_distinct_types(&self.keys)
     }
 
     fn identify(&mut self, batch: &ColumnBatch, projected: bool, context: &dyn KeyWork,

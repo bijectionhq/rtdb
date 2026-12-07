@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 use super::IPC_ALIGNMENT;
-use crate::nested_layout;
+use rtdb_columnar::nested_layout;
 
 pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memory: &Arc<MemoryBudget>)
     -> Option<(ArrayRef, Arc<MemoryReservation>, usize)> {

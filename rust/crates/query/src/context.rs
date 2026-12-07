@@ -1031,12 +1031,12 @@ impl QueryContext {
     }
 }
 
-impl rtdb_query_columnar::BatchWork for QueryContext {
+impl rtdb_columnar::BatchWork for QueryContext {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     fn check_cancelled(&self) -> Result<()> { self.check_cancelled() }
 }
 
-impl rtdb_query_columnar::keys::KeyWork for QueryContext {
+impl rtdb_query_operators::keys::KeyWork for QueryContext {
     fn timezone(&self) -> &str { &self.timezone }
     fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
@@ -1082,7 +1082,7 @@ impl ApplyArguments {
         Self { schema, arguments, types: OnceLock::new() }
     }
 
-    pub(crate) async fn bind(&self, execution: &Execution, batch: Arc<rtdb_query_columnar::ColumnBatch>, row: usize) -> Result<Execution> {
+    pub(crate) async fn bind(&self, execution: &Execution, batch: Arc<rtdb_columnar::ColumnBatch>, row: usize) -> Result<Execution> {
         let outer_input = OuterInput { batch, row };
         let schema = self.schema.schema();
         let memory = &execution.context.memory;
@@ -1256,7 +1256,7 @@ mod apply_argument_tests {
         }
     }
 
-    fn input(id: u32, values: Vec<i64>, memory: &Arc<MemoryBudget>) -> (Arc<RuntimeSchema>, Arc<rtdb_query_columnar::ColumnBatch>) {
+    fn input(id: u32, values: Vec<i64>, memory: &Arc<MemoryBudget>) -> (Arc<RuntimeSchema>, Arc<rtdb_columnar::ColumnBatch>) {
         let name = format!("c{id}");
         let field = Field {
             id: ColumnId(id), name: name.clone(), qualifier: None, qualified_only: false, unnamed: false,
@@ -1270,7 +1270,7 @@ mod apply_argument_tests {
         let batch = rtdb_columnar::OwnedBatch::new(record, memory).unwrap();
         (
             RuntimeSchema::fixed(&schema, memory).unwrap(),
-            Arc::new(rtdb_query_columnar::ColumnBatch::from_owned(batch).unwrap()),
+            Arc::new(rtdb_columnar::ColumnBatch::from_owned(batch).unwrap()),
         )
     }
 
@@ -1558,7 +1558,7 @@ impl ExpressionContext for QueryContext {
     fn observes_operators(&self) -> bool { crate::trace::operator_evidence_enabled(self) }
 }
 
-impl rtdb_query_columnar::BatchWork for Execution {
+impl rtdb_columnar::BatchWork for Execution {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.context.memory }
     fn check_cancelled(&self) -> Result<()> { self.context.check_cancelled() }
 }

@@ -6,7 +6,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{ColumnId, Expr, NamedExpr, PhysicalNode, PhysicalOperator, Schema, SortExpr};
 use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
 
-use rtdb_query_columnar::{Column, ColumnBatch};
+use rtdb_columnar::{Column, ColumnBatch};
 
 pub trait WindowPlan: Sized {
     fn physical(&self) -> &PhysicalNode;

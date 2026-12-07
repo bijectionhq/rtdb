@@ -6,8 +6,8 @@ use std::{cmp::Ordering, mem::size_of, sync::Arc};
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
-use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
-use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ScalarColumn, ScalarKey};
+use rtdb_columnar::gather::{GatherCustody, gather_rows};
+use {rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::{ScalarColumn, ScalarKey}};
 use rtdb_value::{
     error::Result,
     id::Iid,
@@ -755,7 +755,7 @@ fn gather<'a>(
     if let Some((source, start)) = positions.clone().next()
         && let Some(end) = start.checked_add(positions.len())
         && positions.clone().zip(start..end).all(|(position, row)| position == (source, row))
-        && let Some(page) = rtdb_query_columnar::gather::retain_scalar_span(
+        && let Some(page) = rtdb_columnar::gather::retain_scalar_span(
             batch(source),
             start..end,
             columns,
@@ -1026,14 +1026,14 @@ fn read_semantic_page(
         spans.push(offset..offset + count);
         rows += count;
     }
-    rtdb_query_columnar::gather::gather_batch_spans(sources, &spans, rows, context.memory())
+    rtdb_columnar::gather::gather_batch_spans(sources, &spans, rows, context.memory())
 }
 
 #[test]
 fn sorted_span_shares_one_source_charge_and_preserves_projection_layout() {
     use arrow_array::Int64Array;
     use arrow_schema::{DataType, Field};
-    use rtdb_query_columnar::Column;
+    use rtdb_columnar::Column;
     use rtdb_value::logical::{LogicalType, ScalarType};
 
     let memory = MemoryBudget::new(1 << 20);
@@ -1084,7 +1084,7 @@ fn sorted_span_shares_one_source_charge_and_preserves_projection_layout() {
 fn sparse_sorted_span_releases_large_variable_width_backing() {
     use arrow_array::StringArray;
     use arrow_schema::{DataType, Field};
-    use rtdb_query_columnar::Column;
+    use rtdb_columnar::Column;
     use rtdb_value::logical::{LogicalType, ScalarType};
 
     let memory = MemoryBudget::new(1 << 22);
@@ -1108,7 +1108,7 @@ fn sparse_sorted_span_releases_large_variable_width_backing() {
 #[test]
 fn limited_block_drops_unselected_payload_and_releases_each_consumed_source() {
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_query_columnar::Column;
+    use rtdb_columnar::Column;
     use rtdb_value::logical::{LogicalType, ScalarType};
 
     let memory = &MemoryBudget::new(1 << 24);
@@ -1230,13 +1230,13 @@ fn sort_keys_compare_high_precision_decimals_exactly_without_f64_rounding() {
 struct TestWork(Arc<MemoryBudget>);
 
 #[cfg(test)]
-impl rtdb_query_columnar::BatchWork for TestWork {
+impl rtdb_columnar::BatchWork for TestWork {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.0 }
     fn check_cancelled(&self) -> Result<()> { Ok(()) }
 }
 
 #[cfg(test)]
-impl rtdb_query_columnar::keys::KeyWork for TestWork {
+impl crate::keys::KeyWork for TestWork {
     fn timezone(&self) -> &str { "UTC" }
     fn compare_key_values(
         &self,

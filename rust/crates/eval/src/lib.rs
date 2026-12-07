@@ -41,7 +41,7 @@ mod tests {
         BinaryOp, ColumnId, Expr, Field, Schema,
         parameters::{BoundParameters, ParameterSlot},
     };
-    use rtdb_query_columnar::{Column, ColumnBatch};
+    use rtdb_columnar::{Column, ColumnBatch};
     use rtdb_value::{
         instant_text::Instant,
         logical::{LogicalType, ScalarType},

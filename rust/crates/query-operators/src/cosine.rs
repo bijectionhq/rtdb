@@ -11,7 +11,7 @@ use rtdb_expr::CosineVector;
 use rtdb_plan::{ColumnId, Expr, Schema, UnaryOp};
 use rtdb_value::{list_value::{ListValue, ListView}, logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
-use rtdb_query_columnar::{Column, ColumnBatch};
+use rtdb_columnar::{Column, ColumnBatch};
 
 fn inputs(expr: &Expr) -> Option<(ColumnId, &Expr)> {
     let Expr::Call { name, args, .. } = expr else { return None; };

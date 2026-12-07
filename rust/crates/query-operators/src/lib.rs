@@ -43,5 +43,16 @@ pub use reduction::{
 pub mod sort;
 
 pub mod aggregate;
+pub mod apply;
+#[cfg(test)]
+mod apply_contract;
+mod cursors;
+pub use cursors::{BatchProject, coalesce_pages, single_batch};
+pub mod keys;
 pub mod list_collection;
+mod record;
+pub use record::{owned_record, with_borrowed_record};
+pub mod result;
+mod scalar_key;
+pub use scalar_key::{ScalarColumn, ScalarKey, plain_key_metadata};
 pub mod window;

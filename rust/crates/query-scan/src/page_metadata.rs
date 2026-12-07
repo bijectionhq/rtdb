@@ -2,7 +2,7 @@
 //! A test that returns false proves that no row of the page satisfies the scan predicates.
 
 use std::future::Future;
-use rtdb_query_columnar::may_have_date64;
+use rtdb_columnar::may_have_date64;
 
 use rtdb_format::{bloom::{BLOOM_K, BloomFilter}, metadata::LeafStatistics};
 use rtdb_plan::{BinaryOp, Expr, Scan, UnaryOp};

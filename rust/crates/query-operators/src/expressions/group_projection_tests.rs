@@ -2,7 +2,7 @@ use std::sync::Arc;
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
-use rtdb_query_columnar::{Column, ColumnBatch};
+use rtdb_columnar::{Column, ColumnBatch};
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
 use crate::expression_execution::{ExpressionExecution, OuterRows};
@@ -25,10 +25,10 @@ async fn computed_group_keys_validate_their_batch_only_where_a_key_is_not_shaped
         field: Arc::new(rtdb_columnar::to_field("uri", &uri).unwrap()), logical: Some(uri),
     };
     let expected = uris.validate_readable_cell(1, &memory).unwrap_err();
-    let input = |context| -> rtdb_query_columnar::BoxBatchCursor {
+    let input = |context| -> rtdb_columnar::BoxBatchCursor {
         let numbers = Column::Arrow { array: Arc::new(Int64Array::from(vec![4, 6])),
             field: Arc::new(ArrowField::new("c0", DataType::Int64, true)), logical: Some(LogicalType::Scalar(ScalarType::I64)) };
-        rtdb_query_columnar::single_batch(Some(ColumnBatch::settled(vec![numbers, uris.duplicate()], 2, memory.reserve(0).unwrap()).unwrap()), context)
+        crate::single_batch(Some(ColumnBatch::settled(vec![numbers, uris.duplicate()], 2, memory.reserve(0).unwrap()).unwrap()), context)
     };
     let group = |expr: Expr| rtdb_plan::NamedExpr { field: rtdb_plan::Field { data_type: expr.data_type(), ..field(9, ScalarType::I64) }, expr };
 

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use arrow_array::{Array, TimestampMicrosecondArray};
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
 use rtdb_budget::allocation::AllocationScope;
-use rtdb_columnar::{ArrowCell, TextCell, from_field, text_cell};
+use crate::{ArrowCell, TextCell, from_field, text_cell};
 use rtdb_value::{
     error::Result,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},

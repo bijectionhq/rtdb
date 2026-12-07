@@ -3,8 +3,8 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_value::error::Result;
 use crate::{expression_execution::ExpressionExecution, expressions::BatchExpressions, invalid};
-use rtdb_query_columnar::ColumnBatch;
-use rtdb_query_columnar::keys::{JoinHash, Key, KeyWork};
+use rtdb_columnar::ColumnBatch;
+use crate::keys::{JoinHash, Key, KeyWork};
 
 pub(crate) fn hash_join_row(
     batch: &ColumnBatch, row: usize, positions: &[usize], projected: bool, hashing: JoinHash, context: &dyn KeyWork,
@@ -97,7 +97,7 @@ impl JoinInput {
         self.schema = Schema::new(fields)?;
         Ok(())
     }
-    pub fn project_batches(&self, input: rtdb_query_columnar::BoxBatchCursor, execution: &ExpressionExecution) -> rtdb_query_columnar::BoxBatchCursor {
+    pub fn project_batches(&self, input: rtdb_columnar::BoxBatchCursor, execution: &ExpressionExecution) -> rtdb_columnar::BoxBatchCursor {
         if self.expressions.is_empty() { return input; }
         let projections = self.original.fields().iter().map(Field::expression).chain(self.expressions.iter().cloned()).collect();
         Box::new(BatchExpressions::new(input, self.original.clone(), projections, execution.clone()).validating_input(true))

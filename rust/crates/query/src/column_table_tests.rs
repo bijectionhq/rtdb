@@ -1,7 +1,7 @@
 use {
     crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::Execution, operators::build_column_pages},
     rtdb_query_operators::{expression_execution::OuterRows, EmittedRelation, RuntimeSchema},
-    rtdb_query_columnar::BoxBatchCursor,
+    rtdb_columnar::BoxBatchCursor,
     rtdb_eval::parameters::BoundParameters,
 };
 use rtdb_budget::memory::MemoryBudget;
@@ -89,7 +89,7 @@ async fn captured_arrow_list_lends_one_semantic_page_and_retains_the_source_char
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{OwnedBatch, build_array, to_field};
 
-    use {rtdb_query_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
+    use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
 
     let execution = execution(1, vec![]);
     let source_memory = MemoryBudget::new(1 << 20);
@@ -131,7 +131,7 @@ async fn computed_capture_lends_the_reached_float_list_with_its_source_charge() 
     use arrow_array::{Float32Array, RecordBatch, cast::AsArray};
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{OwnedBatch, build_array, to_field};
-    use {rtdb_query_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
+    use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
 
     let execution = execution(1, vec![]);
     let source_memory = MemoryBudget::new(1 << 20);
@@ -184,7 +184,7 @@ async fn computed_capture_lends_nested_list_children_with_their_parent_validity(
     use arrow_array::{Array, RecordBatch, cast::AsArray};
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{OwnedBatch, build_array, to_field};
-    use {rtdb_query_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
+    use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
 
     let execution = execution(1, vec![]);
     let source_memory = MemoryBudget::new(1 << 20);
@@ -245,7 +245,7 @@ async fn computed_column_table_lends_an_arrow_parameter_through_the_list_reader(
     use arrow_array::{RecordBatch, cast::AsArray};
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{OwnedBatch, build_array, to_field};
-    use rtdb_query_columnar::Column;
+    use rtdb_columnar::Column;
 
     let mut execution = execution(1, vec![]);
     let source_memory = MemoryBudget::new(1 << 20);
@@ -318,7 +318,7 @@ async fn captured_fixed_list_keeps_its_numeric_union_tags_and_real_null() {
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{OwnedBatch, build_array, to_field};
     use rtdb_value::logical::ListKind;
-    use {rtdb_query_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
+    use {rtdb_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
 
     let execution = execution(1, vec![]);
     let memory = &execution.context.memory;
@@ -542,7 +542,7 @@ async fn column_tables_publish_one_complete_page_including_empty_and_undemanded_
             let page = cursor.next_batch().await.unwrap().unwrap();
             assert_eq!(page.len, expected_len);
             if expected_len != 0 {
-                assert!(matches!(&page.columns[0], rtdb_query_columnar::Column::Arrow { logical: Some(ty), .. }
+                assert!(matches!(&page.columns[0], rtdb_columnar::Column::Arrow { logical: Some(ty), .. }
                     if *ty == LogicalType::Scalar(ScalarType::I64)));
             }
             assert!(cursor.next_batch().await.unwrap().is_none());
@@ -648,7 +648,7 @@ async fn a_computed_column_table_keeps_one_batch_across_list_pages() {
 #[tokio::test]
 async fn computed_column_table_moves_one_span_and_assembles_multiple_float_spans() {
     use arrow_array::{Array, Float32Array};
-    use rtdb_query_columnar::Column;
+    use rtdb_columnar::Column;
 
     for count in [3, 6] {
         let execution = execution(1, vec![]);

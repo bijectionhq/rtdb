@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_plan::{Expr, PhysicalNode, PhysicalOperator, Schema};
-use rtdb_query_columnar::BatchWork;
+use rtdb_columnar::BatchWork;
 use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 
 use crate::{expression_execution::ExpressionExecution, invalid};
 
-use rtdb_query_columnar::{ColumnBatch, pack_scalar_values, scalar_result_type, size_error};
+use rtdb_columnar::{ColumnBatch, pack_scalar_values, scalar_result_type, size_error};
 
 pub fn supports_literal_rows(rows: &[Vec<Expr>]) -> bool {
     let Some(first) = rows.first() else { return true; };
@@ -44,9 +44,9 @@ fn literal_cell(expression: &Expr) -> Option<&Value> {
 
 pub async fn materialize_columns(
     rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution,
-) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+) -> Result<Option<rtdb_columnar::ColumnBatch>> {
     use arrow_schema::DataType;
-    use rtdb_query_columnar::{Column, ColumnBatch, FundedArrowCell, pack_evaluated_column};
+    use rtdb_columnar::{Column, ColumnBatch, FundedArrowCell, pack_evaluated_column};
 
     if rows.is_empty() { return Ok(None); }
     let memory = execution.context.memory();
@@ -163,10 +163,10 @@ pub fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &Expre
 
 pub fn pack_bound_values_column(
     rows: &[Vec<Expr>], position: usize, nulls: usize, execution: &ExpressionExecution,
-) -> Result<(rtdb_query_columnar::Column, Arc<rtdb_budget::memory::MemoryReservation>)> {
+) -> Result<(rtdb_columnar::Column, Arc<rtdb_budget::memory::MemoryReservation>)> {
     use arrow_array::cast::AsArray;
     use arrow_schema::{DataType, Field};
-    use rtdb_query_columnar::Column;
+    use rtdb_columnar::Column;
 
     let picks = rows.iter().map(|row| bound_table_cell(&row[position], execution).expect("Admitted Arrow parameter"));
     let (first, _) = picks.clone().next().expect("A bound VALUES column has rows");
@@ -179,7 +179,7 @@ pub fn pack_bound_values_column(
             let reservation = memory.reserve(rtdb_columnar::estimate_scalar_builder_bytes(&logical, (0..rows.len()).map(|_| None))?)?;
             (arrow_array::new_null_array(&DataType::Null, rows.len()), reservation)
         }
-        DataType::Utf8 => rtdb_query_columnar::pack_utf8_cells(picks.map(|(array, row)| {
+        DataType::Utf8 => rtdb_columnar::pack_utf8_cells(picks.map(|(array, row)| {
             array.is_valid(row).then(|| array.as_string::<i32>().value(row))
         }), memory)?,
         _ => {
@@ -205,10 +205,10 @@ pub fn pack_bound_values_column(
     Ok((Column::Arrow { array, field, logical: Some(logical) }, reservation))
 }
 
-fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution) -> Result<Option<rtdb_columnar::ColumnBatch>> {
     use arrow_array::{Array, cast::AsArray};
     use arrow_schema::{DataType, Field};
-    use rtdb_query_columnar::{Column, ColumnBatch};
+    use rtdb_columnar::{Column, ColumnBatch};
 
     let cell = |expression: &Expr| bound_table_cell(expression, execution);
     for (index, row) in rows.iter().enumerate() {
@@ -284,9 +284,9 @@ impl ArrowLiteralCursor {
 }
 
 #[async_trait]
-impl rtdb_query_columnar::BatchCursor for ArrowLiteralCursor {
-    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        use rtdb_query_columnar::{Column, ColumnBatch};
+impl rtdb_columnar::BatchCursor for ArrowLiteralCursor {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
+        use rtdb_columnar::{Column, ColumnBatch};
         self.context.check_cancelled()?;
         let PhysicalOperator::ArrowLiteralPages { pages } = self.physical.operator() else { return Err(invalid("page-source", "Expected Arrow literal pages")); };
         let Some(page) = pages.pages().get(self.next) else { return Ok(None); };
@@ -312,15 +312,15 @@ impl LiteralBatchCursor {
 }
 
 #[async_trait]
-impl rtdb_query_columnar::BatchCursor for LiteralBatchCursor {
-    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+impl rtdb_columnar::BatchCursor for LiteralBatchCursor {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         let PhysicalOperator::LiteralPages { pages } = self.physical.operator() else { return Err(invalid("page-source", "Expected literal pages")); };
         let Some(rows) = pages.get(self.next) else { return Ok(None); };
         self.next += 1;
         let batch = materialize_columns(rows, self.width, &self.execution).await?;
         if batch.is_some() { return Ok(batch); }
-        let columns = (0..self.width).map(|_| rtdb_query_columnar::Column::Values(Vec::new())).collect();
-        rtdb_query_columnar::ColumnBatch::settled(columns, 0, self.execution.context.memory().reserve(self.width.saturating_mul(256).saturating_add(256))?).map(Some)
+        let columns = (0..self.width).map(|_| rtdb_columnar::Column::Values(Vec::new())).collect();
+        rtdb_columnar::ColumnBatch::settled(columns, 0, self.execution.context.memory().reserve(self.width.saturating_mul(256).saturating_add(256))?).map(Some)
     }
 }
 

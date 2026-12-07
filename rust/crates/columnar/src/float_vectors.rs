@@ -52,7 +52,7 @@ pub fn pack_float_vectors(
         count = count.checked_add(length).ok_or_else(size_error)?;
         logical = logical.join(&value.logical_type());
     }
-    let field = Arc::new(rtdb_columnar::to_field("value", &logical)?);
+    let field = Arc::new(crate::to_field("value", &logical)?);
     let item = match field.data_type() {
         DataType::List(item) | DataType::FixedSizeList(item, _) => item,
         _ => return Ok(None),

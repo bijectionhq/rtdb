@@ -462,7 +462,7 @@ fn micros(value: Duration) -> i64 { value.as_micros().min(i64::MAX as u128) as i
 fn integer(value: u64) -> Value { Value::I64(value.min(i64::MAX as u64) as i64) }
 fn duration(value: i64) -> Value { Value::Duration { value, unit: TimeUnit::Microsecond } }
 
-pub(crate) fn wrap_batches(input: rtdb_query_columnar::BoxBatchCursor, node: Option<Arc<AnalysisNode>>, context: &QueryContext) -> rtdb_query_columnar::BoxBatchCursor {
+pub(crate) fn wrap_batches(input: rtdb_columnar::BoxBatchCursor, node: Option<Arc<AnalysisNode>>, context: &QueryContext) -> rtdb_columnar::BoxBatchCursor {
     match node {
         Some(node) => Box::new(MeasuredBatches { input, node, memory: Arc::clone(&context.memory), clock: context.catalog.host_clock() }),
         None => input,
@@ -470,15 +470,15 @@ pub(crate) fn wrap_batches(input: rtdb_query_columnar::BoxBatchCursor, node: Opt
 }
 
 struct MeasuredBatches {
-    input: rtdb_query_columnar::BoxBatchCursor,
+    input: rtdb_columnar::BoxBatchCursor,
     node: Arc<AnalysisNode>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     clock: &'static dyn HostClock,
 }
 
 #[async_trait]
-impl rtdb_query_columnar::BatchCursor for MeasuredBatches {
-    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+impl rtdb_columnar::BatchCursor for MeasuredBatches {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         let started = self.clock.steady_now();
         let result = self.input.next_batch().await;
         self.node.observe(

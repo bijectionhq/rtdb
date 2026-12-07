@@ -15,10 +15,10 @@ use rtdb_observe::{CatalogMetric, CatalogRows};
 use rtdb_pg_codec::{PgType, pg_name_oid, pg_table_oid};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, id::TableRef};
 
-use {rtdb_query_columnar::{BatchCursor, ColumnBatch}, crate::{context::{Execution, QueryContext}, invalid}};
+use {rtdb_columnar::{BatchCursor, ColumnBatch}, crate::{context::{Execution, QueryContext}, invalid}};
 use rtdb_query_operators::system::{CatalogColumns, Cell, checked, definition, instant, scale, size_error, type_scratch_bound};
 #[cfg(test)]
-use rtdb_query_columnar::Column;
+use rtdb_columnar::Column;
 
 struct CatalogPages<'a> {
     context: &'a QueryContext,
@@ -721,7 +721,7 @@ mod tests {
             .unwrap().value_data().as_ptr();
         let Column::Arrow { array, .. } = &page.columns[0] else { panic!("expected Arrow column") };
         let address = bytes(array);
-        let output = rtdb_query_columnar::result::column_batch(&schema, &context.memory, page).unwrap();
+        let output = rtdb_query_operators::result::column_batch(&schema, &context.memory, page).unwrap();
         assert_eq!(bytes(output.batch().column(0)), address);
         assert_eq!(output.batch().column(1).logical_null_count(), 2);
         let text = Arc::clone(output.batch().column(0));

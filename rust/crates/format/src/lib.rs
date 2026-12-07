@@ -109,6 +109,10 @@ pub mod term;
 
 pub mod transaction_metadata;
 
+pub mod batch_ipc;
+pub use batch_ipc::{FragmentBytes, decode_batches, decode_batches_observed, encode_batch};
+#[cfg(test)]
+mod batch_ipc_contract;
 pub mod schema;
 pub mod system_column;
 pub use system_column::{Addressability, Bound, DmlAdmissibility, EventKind, IdentityKind, Period, ProtectedKind, SystemColumn, SystemColumnClass};

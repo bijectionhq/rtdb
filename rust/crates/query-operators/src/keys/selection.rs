@@ -1,9 +1,9 @@
-use crate::gather::{GatherCustody, gather_rows};
+use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use std::{mem::size_of, ops::Range, sync::Arc};
 
 use {rtdb_value::{error::{AnomalyKind, Result}, logical::LogicalType}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
-use crate::{
+use rtdb_columnar::{
     Column, ColumnBatch, can_interleave_layout, compact_arrow_rows, distinct_charges, size_error,
     gather::{SelectionCustody, project_columns},
 };
@@ -96,4 +96,52 @@ pub fn compact_group_key_columns(batch: &ColumnBatch, rows: &[(usize, usize)], p
     let output_positions: Vec<_> = (0..width).collect();
     let picked = gather_rows(&[batch], rows, positions.unwrap_or(&output_positions), GatherCustody::RetainSources, memory)?;
     project_columns(&picked, &output_positions, SelectionCustody::Detach, memory)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use arrow_array::ListArray;
+    use arrow_schema::{DataType, Field as ArrowField};
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_columnar::{Column, ColumnBatch, SelectedColumn};
+    use rtdb_value::value::Value;
+
+#[test]
+fn projected_partition_keys_release_unrelated_source_buffers() {
+    use arrow_array::Int64Array;
+    use arrow_buffer::OffsetBuffer;
+
+    let memory = MemoryBudget::new(3 << 20);
+    let custody = memory.reserve(2 << 20).unwrap();
+    let element = Arc::new(ArrowField::new("item", DataType::Int64, false));
+    let array = Arc::new(ListArray::new(Arc::clone(&element), OffsetBuffer::new(vec![0, 1, 2].into()),
+        Arc::new(Int64Array::from(vec![10, 20])), None));
+    let field = Arc::new(ArrowField::new("key", DataType::List(element), false));
+    let logical = rtdb_columnar::from_field(&field).unwrap();
+    let selected = SelectedColumn::new(vec![Some((array, field, Some(logical), Some(custody)))], Arc::new(vec![(0, 1)]));
+    let input = ColumnBatch::settled(vec![Column::Selected(selected)], 1, memory.reserve(1024).unwrap()).unwrap();
+    let keys = super::compact_group_key_columns(&input, &[(0, 0)], None, &memory).unwrap();
+    drop(input);
+    assert!(memory.used_bytes() < 64 * 1024);
+    assert!(matches!(keys.columns[0], Column::Arrow { .. }));
+    assert_eq!(keys.columns[0].value(0).unwrap(), Value::list(vec![Value::I64(20)]));
+}
+
+#[test]
+fn dense_partition_keys_release_an_attached_page_reservation() {
+    use arrow_array::{Int64Array, RecordBatch};
+    use arrow_schema::Schema;
+
+    let memory = MemoryBudget::new(3 << 20);
+    let schema = Arc::new(Schema::new(vec![ArrowField::new("key", DataType::Int64, false)]));
+    let record = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![10, 20]))]).unwrap();
+    let custody = memory.reserve(2 << 20).unwrap();
+    let input = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::with_reservation(record, custody).unwrap()).unwrap();
+    let keys = super::compact_group_key_columns(&input, &[(0, 1)], None, &memory).unwrap();
+    drop(input);
+    assert!(memory.used_bytes() < 64 * 1024);
+    assert_eq!(keys.columns[0].value(0).unwrap(), Value::I64(20));
+}
+
 }

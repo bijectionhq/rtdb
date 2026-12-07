@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, CatalogInspection, ColumnId, Expr, Field, InspectionRequest, InspectionTable, Scan, Schema};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 
-use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::{context::Execution, invalid}};
+use {rtdb_columnar::{BatchCursor, Column, ColumnBatch}, crate::{context::Execution, invalid}};
 
 #[derive(Clone, Default)]
 pub(crate) struct Constraints { bounds: BTreeMap<ColumnId, Vec<(BinaryOp, Expr)>> }
@@ -175,7 +175,7 @@ mod tests {
         let expected = (text_ptr(input.batch().column(1)), time_ptr(input.batch().column(0)));
         let page = arrow_batch(&input, schema.fields(), &memory).unwrap();
         drop(input);
-        let result = rtdb_query_columnar::result::column_batch(&schema, &memory, page).unwrap();
+        let result = rtdb_query_operators::result::column_batch(&schema, &memory, page).unwrap();
         let batch = result.batch();
         assert_eq!((text_ptr(batch.column(0)), time_ptr(batch.column(2))), expected);
         assert_eq!(batch.column(0).as_any().downcast_ref::<StringArray>().unwrap().iter().collect::<Vec<_>>(), [Some("{:type :tx}"), None]);

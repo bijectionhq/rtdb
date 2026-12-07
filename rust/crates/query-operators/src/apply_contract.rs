@@ -6,7 +6,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_value::logical::LogicalType;
     use rtdb_plan::{Field, Schema};
-    use crate::{ApplyPages, Column, ColumnBatch, SelectedColumn};
+    use rtdb_columnar::{ApplyPages, Column, ColumnBatch, SelectedColumn};
     use arrow_array::{Int64Array, cast::AsArray};
     use rtdb_value::{logical::ScalarType, value::Value};
 
@@ -101,7 +101,7 @@ mod tests {
             qualifier: None, qualified_only: false, unnamed: false,
         };
         let mut result = ColumnBatch::settled(Vec::new(), 1, memory.reserve(256).unwrap()).unwrap();
-        pages.append_lists(&mut result, vec![0, 2], vec![true], &output, memory.reserve(512).unwrap(), &memory).unwrap();
+        pages.append_lists(&mut result, vec![0, 2], vec![true], &output.name, &output.data_type, memory.reserve(512).unwrap(), &memory).unwrap();
         drop(pages);
         let [Column::Arrow { array, .. }] = result.columns.as_slice() else { panic!("Expected a document list"); };
         let list = array.as_list::<i32>();

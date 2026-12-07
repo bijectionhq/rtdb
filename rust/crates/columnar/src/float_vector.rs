@@ -8,7 +8,7 @@ use arrow_array::{
 };
 use arrow_buffer::{NullBufferBuilder, ScalarBuffer};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
-use rtdb_columnar::{ArrowCell, copy_nullable_cells, estimate_copy_cell_bytes, estimate_null_copy_cell_bytes, from_field, leg_name};
+use crate::{ArrowCell, copy_nullable_cells, estimate_copy_cell_bytes, estimate_null_copy_cell_bytes, from_field, leg_name};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, list_value::{ListValue, ListView}, error::Result, value::Value};
 
@@ -271,7 +271,7 @@ fn output_row(cell: ArrowCell<'_>, logical: LogicalType) -> Option<OutputRow<'_>
     if *scalar == ScalarType::Uri {
         rtdb_value::uri::UriParts::parse(cell.array.as_string::<i32>().value(cell.row)).ok()?;
     }
-    let LogicalType::Scalar(mut scalar) = rtdb_columnar::execution_type(nonnull(&logical)) else { return None; };
+    let LogicalType::Scalar(mut scalar) = crate::execution_type(nonnull(&logical)) else { return None; };
     if let (ScalarType::FixedSizeBinary(width), DataType::FixedSizeBinary(actual)) = (&mut scalar, cell.field.data_type()) {
         *width = *actual;
     }
@@ -499,7 +499,7 @@ fn gather_struct(field: &Field, fields: &arrow_schema::Fields, rows: &[OutputRow
         let Some(array) = gather(field, rows)? else { return Ok(None); };
         arrays.push(array);
     }
-    Ok(rtdb_columnar::build_struct_array(fields.clone(), &arrays, rows.len(), valid.finish()).ok())
+    Ok(crate::build_struct_array(fields.clone(), &arrays, rows.len(), valid.finish()).ok())
 }
 
 fn child_row<'a>(cell: ArrowCell<'a>, logical: &LogicalType) -> Option<OutputRow<'a>> {

@@ -4,10 +4,10 @@ use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter};
 use rtdb_query_operators::trace::OperatorCounter;
 use {rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value}, rtdb_budget::memory::MemoryBudget};
 use crate::{context::Execution, invalid};
-use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, poll_nested_batch};
-use rtdb_query_columnar::keys::BatchKeyIndex;
-use rtdb_query_columnar::gather::{SelectionCustody, project_columns};
-use rtdb_query_columnar::{compact_arrow_rows, distinct_charges, pack_evaluated_column, size_error};
+use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, poll_nested_batch};
+use rtdb_query_operators::keys::BatchKeyIndex;
+use rtdb_columnar::gather::{SelectionCustody, project_columns};
+use rtdb_columnar::{compact_arrow_rows, distinct_charges, pack_evaluated_column, size_error};
 use rtdb_query_operators::batch_join::ProbeInput;
 use rtdb_query_operators::join_spill::ReplayStats;
 
@@ -271,7 +271,7 @@ impl MembershipSpill {
 }
 
 fn membership_hash(batch: &ColumnBatch, row: usize, key: usize, context: &crate::QueryContext) -> Result<u32> {
-    rtdb_query_columnar::keys::Key::for_columns(batch, row, false, &[key], context)?.vector_hash()
+    rtdb_query_operators::keys::Key::for_columns(batch, row, false, &[key], context)?.vector_hash()
 }
 
 fn mark_size() -> rtdb_value::error::Anomaly {
@@ -360,7 +360,7 @@ async fn compare_page(
             candidate: rtdb_query_operators::expressions::BatchRow { batch: page, row, admit_dates: true },
         };
         let direct = keys.and_then(|(left, right)| {
-            rtdb_query_columnar::keys::direct_key_equal(probe.batch.columns.get(left)?, probe.row, page.columns.get(right)?, row, rtdb_query_columnar::keys::NullEquality::Unknown)
+            rtdb_query_operators::keys::direct_key_equal(probe.batch.columns.get(left)?, probe.row, page.columns.get(right)?, row, rtdb_query_operators::keys::NullEquality::Unknown)
         });
         let equal = if let Some(equal) = direct {
             equal
@@ -566,7 +566,7 @@ mod facts_tests {
     use tokio_util::sync::CancellationToken;
 
     use super::{Column, ColumnBatch, membership_hash};
-    use rtdb_query_columnar::keys::hash_values;
+    use rtdb_query_operators::keys::hash_values;
 
     fn hash_context() -> Arc<crate::QueryContext> {
         let database = crate::DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source);
@@ -681,7 +681,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
         assert_eq!(membership_hash(&batch, 0, 0, &context).unwrap(), hash_values([&value]).unwrap());
         let seed = rtdb_testkit::keys::stats_seed();
-        let rtdb_query_columnar::keys::BloomKey { hashes: actual, scalar, .. } = rtdb_query_columnar::keys::direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap();
+        let rtdb_query_operators::keys::BloomKey { hashes: actual, scalar, .. } = rtdb_query_operators::keys::direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap();
         assert_eq!(actual, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));
         assert!(scalar.is_none());
     }

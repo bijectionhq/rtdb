@@ -4,13 +4,13 @@ use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_expr::{ExpressionInvocation, ExpressionRow}};
 use rtdb_plan::{EmissionMode, Expr, Relation, RelationNode, Schema, SortExpr};
-use rtdb_query_columnar::{BatchWork, ColumnBatch, PredicateSelection};
+use rtdb_columnar::{BatchWork, ColumnBatch, PredicateSelection};
 use rtdb_eval::parameters::BoundParameters;
 use crate::{expression_execution::{ExpressionContext, ExpressionExecution, OuterRows}, expressions::{BatchRow, aggregate_selection}, spill::{SpillFile, SpillReader, SpillRegion, SpillWriter}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, instant_text::Instant, logical::LogicalType, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_query_columnar::keys::KeyWork;
+use crate::keys::KeyWork;
 use crate::{AggregateTypes, sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork, sort_size_error}};
 use super::{AggregateSchema, AggregateWork};
 

@@ -3,7 +3,7 @@ use std::{ops::Range, sync::Arc};
 use arrow_array::{Array, ArrayRef, ListArray};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_query_columnar::{Column, ColumnBatch, can_interleave_layout, distinct_charges, gather_column_cells, pack_evaluated_column, scalar_layout, size_error, stable_read_layout};
+use rtdb_columnar::{Column, ColumnBatch, can_interleave_layout, distinct_charges, gather_column_cells, pack_evaluated_column, scalar_layout, size_error, stable_read_layout};
 use rtdb_value::{logical::LogicalType, error::Result};
 
 use crate::invalid;
@@ -78,7 +78,7 @@ pub fn collect_lists(
     child_field.name = item.name().clone();
     child_field.data_type = rtdb_columnar::from_field(item)?;
     let schema = rtdb_plan::Schema::new(vec![child_field])?;
-    let record = if batch.len == 0 { None } else { match rtdb_query_columnar::owned_record(batch, &schema, memory) {
+    let record = if batch.len == 0 { None } else { match crate::owned_record(batch, &schema, memory) {
         Ok(record) => record,
         Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => None,
         Err(error) => return Err(error),

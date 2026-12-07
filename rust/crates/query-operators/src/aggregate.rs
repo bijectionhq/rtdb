@@ -7,21 +7,21 @@ use rtdb_value::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
-use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch};
-use rtdb_query_columnar::keys::KeyWork;
+use rtdb_columnar::{BatchCursor, Column, ColumnBatch};
+use crate::keys::KeyWork;
 use crate::{
     AggregateTypes, percentile_ranks, validate_aggregate_input,
 };
 use crate::grouped::{GroupMapping, GroupStates, Rows, ScalarGroups, count_is_present};
-use rtdb_query_columnar::PredicateSelection;
+use rtdb_columnar::PredicateSelection;
 #[cfg(test)]
 use crate::{decimal128_value, vector_float};
 #[cfg(test)]
 use rtdb_plan::EmissionMode;
-use rtdb_query_columnar::keys::{BatchKeyIndex, KeyColumns, compact_group_key_columns};
-use rtdb_query_columnar::gather::{SelectionCustody, project_columns};
+use crate::keys::{BatchKeyIndex, KeyColumns, compact_group_key_columns};
+use rtdb_columnar::gather::{SelectionCustody, project_columns};
 use crate::{invalid, sort::{SortOptions, SortWork}};
-use rtdb_query_columnar::BatchWork;
+use rtdb_columnar::BatchWork;
 
 pub trait AggregateSchema: Send + Sync {
     fn schema(&self) -> &Schema;
@@ -44,7 +44,7 @@ pub trait AggregateWork: KeyWork + Send + Clone + 'static {
     fn scope(&self) -> Result<rtdb_budget::allocation::AllocationScope> { rtdb_budget::allocation::AllocationScope::new(self.memory()) }
 }
 
-struct AggregateInput { batches: rtdb_query_columnar::BoxBatchCursor, projected: bool }
+struct AggregateInput { batches: rtdb_columnar::BoxBatchCursor, projected: bool }
 
 pub struct AggregateCursor<W: AggregateWork> {
     input: Option<AggregateInput>, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>,
@@ -58,7 +58,7 @@ struct ReducedGroups {
 }
 impl<W: AggregateWork> AggregateCursor<W> {
     /// `projected` when the batches passed through a column projection, which admits each cell's dates as it copies it.
-    pub fn from_batches(input: rtdb_query_columnar::BoxBatchCursor, projected: bool, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
+    pub fn from_batches(input: rtdb_columnar::BoxBatchCursor, projected: bool, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
         Self::with_input(AggregateInput { batches: input, projected }, schema, groups, aggregates, runtime, execution)
     }
     fn with_input(input: AggregateInput, schema: Schema, groups: Vec<NamedExpr>, mut aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
@@ -137,9 +137,9 @@ impl<W: AggregateWork> AggregateCursor<W> {
         let (group_positions, arguments) = positions.split_at(group_width);
         let mut index = BatchKeyIndex::vector_hashing(context)?;
         let (mut columns, reservation) = self.accumulators()?;
-        while let Some(batch) = rtdb_query_columnar::poll_nested_batch(batches.as_mut()).await? {
+        while let Some(batch) = rtdb_columnar::poll_nested_batch(batches.as_mut()).await? {
             context.check_cancelled()?;
-            rtdb_query_columnar::keys::validate_distinct_types(&key_schema)?;
+            crate::keys::validate_distinct_types(&key_schema)?;
             if batch.len == 0 { continue; }
             let _mapping = memory.reserve(batch.len.checked_mul(size_of::<i32>())
                 .ok_or_else(|| invalid("aggregate-size", "Group mapping exceeds addressable memory"))?)?;
@@ -235,7 +235,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 values.push(value);
                 scope.reset()?;
             }
-            let (column, scratch) = rtdb_query_columnar::pack_evaluated_column(&values, context.memory())?;
+            let (column, scratch) = rtdb_columnar::pack_evaluated_column(&values, context.memory())?;
             drop((values, reservation));
             batch.append_column(column, scratch, context.memory())?;
         }
@@ -290,7 +290,7 @@ impl DistinctSeen {
                 Self::Rows { index, values } => {
                     let cell = input.value(row, argument)?;
                     let value = cell.as_ref();
-                    let hash = rtdb_query_columnar::keys::hash_values(std::iter::once(value))?;
+                    let hash = crate::keys::hash_values(std::iter::once(value))?;
                     let candidates = index.entry((group, hash)).or_default();
                     for &candidate in candidates.iter() {
                         let allocation = execution.scope()?;
@@ -581,7 +581,7 @@ impl CollectionVectors {
             values.push(value);
         }
         drop(reservation);
-        rtdb_query_columnar::pack_evaluated_column(&values, memory)
+        rtdb_columnar::pack_evaluated_column(&values, memory)
     }
 
     async fn spilled_ranks<W: AggregateWork>(input: PercentileInput<W>, low: u64, high: u64,
@@ -633,9 +633,9 @@ impl<W: AggregateWork> BatchCursor for PercentileInput<W> {
         let end = (self.start + run_rows).min(self.rows.len());
         let memory = self.work.memory();
         let rows = self.rows[self.start..end].iter().copied().map(Some);
-        let (column, charge) = rtdb_query_columnar::gather_nullable_column_iter(|page| &self.batches[page], rows, 0, memory)?;
+        let (column, charge) = rtdb_columnar::gather_nullable_column_iter(|page| &self.batches[page], rows, 0, memory)?;
         let mut batch = ColumnBatch::settled(vec![column], end - self.start, charge)?;
-        let (column, charge) = rtdb_query_columnar::ordinal_column(batch.len, self.start as i64, "position", &self.work)?;
+        let (column, charge) = rtdb_columnar::ordinal_column(batch.len, self.start as i64, "position", &self.work)?;
         batch.append_column(column, charge, memory)?;
         self.start = end;
         Ok(Some(batch))
@@ -683,7 +683,7 @@ impl CollectionOrder {
 
     async fn sort(self, input: CollectionVectors, groups: usize, order: &[rtdb_plan::SortExpr], execution: &impl AggregateWork) -> Result<CollectionVectors> {
         use crate::sort::BatchSort;
-        use rtdb_query_columnar::ScalarKey;
+        use crate::ScalarKey;
         let context = execution;
         let memory = context.memory();
         let group = self.positions.len();

@@ -2,7 +2,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
-use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, RowExpansion, expanded_column, pack_evaluated_column, poll_nested_batch, size_error as column_size_error};
+use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, RowExpansion, expanded_column, pack_evaluated_column, poll_nested_batch, size_error as column_size_error};
 
 use crate::invalid;
 
@@ -177,7 +177,7 @@ mod tests {
             for (column, expected) in batch.columns.iter().zip(expected) {
                 assert!(matches!(column, Column::Selected(_)));
                 let (_, field, logical, _) = column.arrow_cell(0).unwrap().unwrap();
-                let (array, _charge) = rtdb_query_columnar::relayout_output(column, logical.unwrap(), field, &context.memory).unwrap().unwrap();
+                let (array, _charge) = rtdb_columnar::relayout_output(column, logical.unwrap(), field, &context.memory).unwrap().unwrap();
                 assert_eq!(array.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), expected.as_slice());
             }
         }
@@ -252,7 +252,7 @@ mod tests {
         }
         let ty = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary).maybe();
         let field = rtdb_columnar::to_field("bytes", &ty).unwrap();
-        let (array, _reservation) = rtdb_query_columnar::relayout_output(&result.columns[0], &ty, &field, &context.memory).unwrap().unwrap();
+        let (array, _reservation) = rtdb_columnar::relayout_output(&result.columns[0], &ty, &field, &context.memory).unwrap().unwrap();
         assert!(array.as_any().downcast_ref::<BinaryArray>().unwrap().value_data().is_empty());
     }
 

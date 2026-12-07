@@ -8,7 +8,7 @@ use arrow_array::{
 use arrow_schema::Field;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Scan, TableBinding};
-use rtdb_query_columnar::{Column, ColumnBatch};
+use rtdb_columnar::{Column, ColumnBatch};
 use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType}, rtdb_columnar::object_keys::TrieKey};
 
 type Tags = MapBuilder<StringBuilder, StringBuilder>;

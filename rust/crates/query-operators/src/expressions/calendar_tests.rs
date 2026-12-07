@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind};
 use rtdb_value::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 
-use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar, single_batch}, super::BatchExpressions};
+use {rtdb_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar}, crate::single_batch, super::BatchExpressions};
 use rtdb_eval::parameters::BoundParameters;
 use crate::expression_execution::{ExpressionExecution, OuterRows};
 use super::fixture_context;
@@ -730,7 +730,7 @@ async fn assert_projection_parity(timezone: &str, schema: &Schema, batch: impl F
             Ok(expected) => expected,
         };
         let page = page.unwrap().unwrap();
-        let (packed, _scratch) = rtdb_query_columnar::scalar_result(&expected, &memory).unwrap().unwrap();
+        let (packed, _scratch) = rtdb_columnar::scalar_result(&expected, &memory).unwrap().unwrap();
         let (Column::Arrow { array, field, logical }, Column::Arrow { array: packed_array, field: packed_field, logical: packed_logical }) =
             (&page.columns[0], &packed) else { panic!("Expected Arrow cast output"); };
         assert_eq!((field, logical, array.data_type()), (packed_field, packed_logical, packed_array.data_type()), "{cast:?}");

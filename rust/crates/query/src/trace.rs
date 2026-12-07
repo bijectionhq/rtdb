@@ -95,25 +95,25 @@ pub(crate) fn operator_trace(physical: &PhysicalNode, context: &Arc<QueryContext
     Some(trace)
 }
 pub(crate) fn wrap_batches(
-    input: rtdb_query_columnar::BoxBatchCursor,
+    input: rtdb_columnar::BoxBatchCursor,
     node: Option<Arc<AnalysisNode>>,
     physical: &PhysicalNode,
     context: &Arc<QueryContext>,
-) -> rtdb_query_columnar::BoxBatchCursor {
+) -> rtdb_columnar::BoxBatchCursor {
     match operator_trace(physical, context) {
         Some(trace) => Box::new(TracedBatches { input: Some(input), node, trace }),
         None => input,
     }
 }
 struct TracedBatches {
-    input: Option<rtdb_query_columnar::BoxBatchCursor>,
+    input: Option<rtdb_columnar::BoxBatchCursor>,
     node: Option<Arc<AnalysisNode>>,
     trace: CursorTrace,
 }
 
 #[async_trait]
-impl rtdb_query_columnar::BatchCursor for TracedBatches {
-    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+impl rtdb_columnar::BatchCursor for TracedBatches {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         self.trace.start();
         let started = self.trace.pull();
         let result = self.input.as_mut().expect("open traced cursor owns input").next_batch().await;
@@ -147,7 +147,7 @@ mod tests {
     use tokio_util::sync::CancellationToken;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
     use rtdb_eval::parameters::BoundParameters;
-    use rtdb_query_columnar::BoxBatchCursor;
+    use rtdb_columnar::BoxBatchCursor;
     use crate::context::Execution;
     use rtdb_query_operators::expression_execution::OuterRows;
     use crate::operators::build_column_pages;

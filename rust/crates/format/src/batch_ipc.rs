@@ -5,77 +5,17 @@ use arrow_buffer::Buffer;
 use arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions, write_message}};
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSchema};
 use bytes::Bytes;
-use futures::io::{AsyncRead, AsyncReadExt};
-use rtdb_columnar::OwnedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::ipc::{ArrowStream, OwnedStream, RecordSpans};
+use crate::ipc::{ArrowStream, OwnedStream, RecordSpans};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
-use crate::{Column, ColumnBatch, compact_arrow_rows, fragment_column, invalid, nested_layout, pack_evaluated_column, size_error, stable_read_layout};
+use rtdb_columnar::{Column, ColumnBatch, OwnedBatch, compact_arrow_rows, fragment_column, nested_layout, pack_evaluated_column, size_error, stable_read_layout};
+
+fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+}
 
 mod slice;
-
-#[derive(Clone, Copy)]
-enum RecordCustody {
-    Borrowed,
-    Owned,
-}
-
-pub fn owned_record(batch: &ColumnBatch, schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>)
-    -> Result<Option<(RecordBatch, Arc<MemoryReservation>)>> {
-    physical_record(batch, schema, memory, RecordCustody::Owned)
-}
-
-pub fn with_borrowed_record(batch: &ColumnBatch, schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>,
-    write: impl FnOnce(&RecordBatch) -> Result<()>) -> Result<bool> {
-    let Some((record, _scratch)) = physical_record(batch, schema, memory, RecordCustody::Borrowed)? else { return Ok(false); };
-    write(&record)?;
-    Ok(true)
-}
-
-fn physical_record(batch: &ColumnBatch, schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>, custody: RecordCustody)
-    -> Result<Option<(arrow_array::RecordBatch, Arc<MemoryReservation>)>> {
-    if batch.columns.len() != schema.len() { return Ok(None); }
-    let mut reservation = memory.reserve(rtdb_plan::schema_allocation_bound(schema)?.checked_add(8192).ok_or_else(size_error)?)?;
-    let mut fields = Vec::with_capacity(batch.columns.len());
-    let mut arrays = Vec::with_capacity(batch.columns.len());
-    for (column, output) in batch.columns.iter().zip(schema.fields()) {
-        let (vector, scratch) = match column {
-            Column::Arrow { array, field, logical } => ((Arc::clone(array), Arc::clone(field), logical.clone()), None),
-            Column::Selected(selected) => match selected.uniform_fragment_vector(0..batch.len, memory)? {
-                Some((vector, scratch)) => (vector, Some(scratch)),
-                None => return Ok(None),
-            },
-            Column::Values(values) => {
-                let (column, scratch) = pack_evaluated_column(values, memory)?;
-                let Column::Arrow { array, field, logical } = column else { return Ok(None); };
-                ((array, field, logical), Some(scratch))
-            }
-        };
-        let (array, field, logical) = vector;
-        if !logical.as_ref().is_some_and(|logical| *logical != LogicalType::Nothing && stable_read_layout(logical, &field)) {
-            return Ok(None);
-        }
-        let lease = Arc::get_mut(&mut reservation).expect("The record owns its reservation");
-        let bytes = match custody {
-            RecordCustody::Borrowed => {
-                // The caller holds the input batch for the lifetime of the borrowed record.
-                if let Some(mut scratch) = scratch {
-                    lease.absorb(Arc::get_mut(&mut scratch).expect("A newly packed vector owns its reservation"))?;
-                }
-                field.size()
-            }
-            RecordCustody::Owned => array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?,
-        };
-        lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
-        fields.push(field.as_ref().clone().with_name(output.name.clone()));
-        arrays.push(array);
-    }
-    let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(batch.len));
-    let schema = Arc::new(arrow_schema::Schema::new(fields));
-    let batch = arrow_array::RecordBatch::try_new_with_options(schema, arrays, &options).map_err(|error| invalid("spill-layout", error))?;
-    Ok(Some((batch, reservation)))
-}
 
 const COLUMN_KEY: &str = "rtdb.fragment.column";
 const NAME_KEY: &str = "rtdb.fragment.name";
@@ -104,21 +44,6 @@ impl FragmentBytes {
 
     pub fn from_vec(bytes: Vec<u8>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(bytes.capacity())?;
-        Ok(Self { bytes, reservation })
-    }
-
-    pub async fn read_from(reader: &mut (impl AsyncRead + Unpin), length: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let mut reservation = memory.reserve(length)?;
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(length).map_err(|error| invalid("fragment-decode", error))?;
-        Arc::get_mut(&mut reservation).expect("The fragment reader owns its reservation").grow_to(bytes.capacity())?;
-        bytes.resize(length, 0);
-        let mut unread = bytes.as_mut_slice();
-        while !unread.is_empty() {
-            let count = reader.read(unread).await.map_err(|error| invalid("fragment-decode", error))?;
-            if count == 0 { return Err(invalid("fragment-decode", "early eof")); }
-            unread = &mut unread[count..];
-        }
         Ok(Self { bytes, reservation })
     }
 
@@ -284,7 +209,7 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
     let options = IpcWriteOptions::try_new(IPC_ALIGNMENT, false, MetadataVersion::V5).map_err(fragment_arrow_error)?;
     if try_write_spanned_frame(&record, &options, memory, out)? { return Ok(()); }
 
-    let schema_bound = rtdb_format::ipc::schema_translation_bound(&schema)?;
+    let schema_bound = crate::ipc::schema_translation_bound(&schema)?;
     let scratch = record.columns().iter().zip(slice_bodies).try_fold(schema_bound, |bound, (array, body)| {
         let bytes = match body {
             Some(bytes) => bytes,
@@ -297,7 +222,7 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
     let prefix = out.bytes.len();
     out.write_all(&[0; 8]).map_err(fragment_io)?;
     let mut tracker = DictionaryTracker::new(false);
-    let header = rtdb_format::ipc::encode_schema_message(&schema, &mut tracker, &options)?;
+    let header = crate::ipc::encode_schema_message(&schema, &mut tracker, &options)?;
     write_message(&mut *out, header, &options).map_err(fragment_arrow_error)?;
     let (dictionaries, page) = IpcDataGenerator::default().encode(
         &record, &mut tracker, &options, &mut CompressionContext::default(),
@@ -318,7 +243,7 @@ fn try_write_spanned_frame(record: &RecordBatch, options: &IpcWriteOptions, memo
     let Some(spans) = RecordSpans::exact(record, IPC_ALIGNMENT, memory)? else { return Ok(false); };
     let (metadata, body) = spans.framed_metadata().map_err(|error| invalid("fragment-encode", error))?;
     let mut schema = Vec::new();
-    let message = rtdb_format::ipc::encode_schema_message(
+    let message = crate::ipc::encode_schema_message(
         record.schema_ref(), &mut DictionaryTracker::new(false), options,
     )?;
     write_message(&mut schema, message, options).map_err(fragment_arrow_error)?;
@@ -437,7 +362,7 @@ fn copy_standard_fragment(frame: &[u8], memory: &Arc<MemoryBudget>) -> Result<Op
     {
         return Ok(None);
     }
-    rtdb_format::ipc::validate_complete_stream(frame).map_err(fragment_decode_error)?;
+    crate::ipc::validate_complete_stream(frame).map_err(fragment_decode_error)?;
 
     // These offsets let the copy fund one aligned body instead of potential per-buffer alignment copies.
     let schema_end = frame.len() - rest.len();
@@ -517,23 +442,6 @@ mod tests {
     use arrow_ipc::writer::StreamWriter;
     use rtdb_value::value::Value;
     use super::*;
-
-    #[test]
-    fn a_fragment_reads_only_its_declared_length_and_releases_a_short_read() {
-        let memory = MemoryBudget::new(1024);
-        futures::executor::block_on(async {
-            let mut reader = futures::io::Cursor::new([1, 2, 3]);
-            let fragment = FragmentBytes::read_from(&mut reader, 2, &memory).await.unwrap();
-            assert_eq!(fragment.as_slice(), &[1, 2]);
-            assert_eq!(reader.position(), 2);
-            drop(fragment);
-
-            let error = FragmentBytes::read_from(&mut reader, 2, &memory).await.err().unwrap();
-            assert_eq!(error.code, "rtdb.query/fragment-decode");
-            assert_eq!(error.message.as_deref(), Some("early eof"));
-            assert_eq!(memory.used_bytes(), 0);
-        });
-    }
 
     #[test]
     fn a_fragment_packs_mixed_float_widths_and_nulls_in_one_fixed_list_frame() {
@@ -755,7 +663,7 @@ mod tests {
         let addresses = reply.as_slice().as_ptr_range();
         let bytes = reply.into_ipc_buffer();
         let second = bytes.slice(second + 8);
-        let error = rtdb_format::ipc::OwnedStream::read_buffer(second, &memory).err().unwrap();
+        let error = crate::ipc::OwnedStream::read_buffer(second, &memory).err().unwrap();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
 
         let detached_memory = MemoryBudget::new(512 << 10);
@@ -869,7 +777,7 @@ mod tests {
     #[test]
     fn a_selection_over_narrow_run_end_sources_splits_frames_at_the_run_end_width() {
         use arrow_array::{Array, Int16Array, Int64Array, RunArray, types::Int16Type};
-        use crate::SelectedColumn;
+        use rtdb_columnar::SelectedColumn;
 
         let memory = MemoryBudget::new(256 << 20);
         let half = 20_000usize;
@@ -902,7 +810,7 @@ mod tests {
         use arrow_buffer::{NullBuffer, OffsetBuffer};
         use arrow_schema::DataType;
         use rtdb_value::logical::{ListKind, ScalarType};
-        use crate::SelectedColumn;
+        use rtdb_columnar::SelectedColumn;
 
         let source_memory = MemoryBudget::new(16 << 20);
         let memory = MemoryBudget::new(256 << 10);

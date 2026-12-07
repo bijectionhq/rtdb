@@ -12,7 +12,7 @@ mod work;
 
 pub use batches::BatchSort;
 pub use work::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
-use rtdb_query_columnar::BatchWork;
+use rtdb_columnar::BatchWork;
 
 const BLOCK_ROWS: usize = 102_400;
 const MERGE_FAN_IN: usize = 4;

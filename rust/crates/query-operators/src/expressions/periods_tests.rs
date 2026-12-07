@@ -4,7 +4,7 @@ use arrow_array::TimestampMicrosecondArray;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_plan::{ColumnId, Expr, Field, Schema};
-use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, periods::bounds, single_batch};
+use {rtdb_columnar::{BatchCursor, Column, ColumnBatch, periods::bounds}, crate::single_batch};
 use rtdb_value::{
     logical::{LogicalType, ScalarType, TimeUnit},
     timestamp::Timestamp,

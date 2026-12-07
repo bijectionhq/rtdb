@@ -10,7 +10,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_lang::{BuiltinEffect, EffectDispatch, EffectHandle, EffectId};
 use rtdb_plan::{Expr, Schema};
-use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
+use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_value::{
     error::{Anomaly, Result},
     numeric::number,
@@ -44,7 +44,7 @@ impl BatchCursor for BatchEffect {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let context = &self.execution.context;
         context.check_cancelled()?;
-        let Some(mut batch) = rtdb_query_columnar::poll_nested_batch(self.input.as_mut()).await? else {
+        let Some(mut batch) = rtdb_columnar::poll_nested_batch(self.input.as_mut()).await? else {
             return Ok(None);
         };
         let len = batch.len;

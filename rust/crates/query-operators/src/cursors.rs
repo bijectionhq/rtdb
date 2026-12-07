@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 
-use crate::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, poll_nested_batch, size_error};
+use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, poll_nested_batch, size_error};
 
 pub fn single_batch<W: BatchWork + Send + ?Sized + 'static>(batch: Option<ColumnBatch>, context: Arc<W>) -> BoxBatchCursor {
     Box::new(SingleBatch { batch, context })
@@ -53,7 +53,7 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
             sources.push(Arc::new(batch));
             if rows >= 100 { break; }
         }
-        crate::gather::gather_batch_spans(sources, &spans, rows, memory)
+        rtdb_columnar::gather::gather_batch_spans(sources, &spans, rows, memory)
     }
 }
 

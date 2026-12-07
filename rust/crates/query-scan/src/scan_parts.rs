@@ -1,7 +1,7 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_query_columnar::ColumnBatch;
+use rtdb_columnar::ColumnBatch;
 use rtdb_value::error::Result;
 
 use crate::{FragmentDispatch, PartitionScan, ScanCounts, ScanEvaluator, ScanFragment, ScanFragmenter, ScanObservation, invalid};
@@ -55,11 +55,11 @@ impl<W: ScanEvaluator> Fragment<W> {
                 let bytes = bytes.into_ipc_buffer();
                 let batches = if observation.observes_projection() {
                     let mut delta = ScanCounts::default();
-                    let batches = rtdb_query_columnar::decode_batches_observed(bytes, memory, |batch| delta.record_decoded(batch))?;
+                    let batches = rtdb_format::decode_batches_observed(bytes, memory, |batch| delta.record_decoded(batch))?;
                     observation.record_scan(delta);
                     batches
                 } else {
-                    rtdb_query_columnar::decode_batches(bytes, memory)?
+                    rtdb_format::decode_batches(bytes, memory)?
                 };
                 Ok(FragmentState::Remote { batches: batches.into() })
             }

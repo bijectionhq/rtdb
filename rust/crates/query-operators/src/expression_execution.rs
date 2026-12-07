@@ -7,7 +7,7 @@ use rtdb_eval::{
 };
 use rtdb_lang::{CatalogNamePort, EvalContext as LangEvalContext, StatementInstant as LangStatementInstant, UnsupportedEntropy};
 use rtdb_plan::{ColumnId, Expr, Schema, parameters::ParameterIndex};
-use rtdb_query_columnar::{BatchWork, Column, ColumnBatch, PredicateSelection, expression_value};
+use rtdb_columnar::{BatchWork, Column, ColumnBatch, PredicateSelection, expression_value};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, instant_text::Instant, value::Value};
 use tokio_util::sync::CancellationToken;
 
@@ -304,7 +304,7 @@ impl ExpressionExecution {
     }
 }
 
-pub struct OuterInput { pub batch: Arc<rtdb_query_columnar::ColumnBatch>, pub row: usize }
+pub struct OuterInput { pub batch: Arc<rtdb_columnar::ColumnBatch>, pub row: usize }
 
 impl rtdb_expr::RowInput for OuterInput {
     fn value(&self, index: usize, scope: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<Option<Value>> {

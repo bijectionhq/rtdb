@@ -4626,6 +4626,7 @@ dependencies = [
  "arrow-ipc",
  "arrow-schema",
  "arrow-select",
+ "async-trait",
  "half",
  "rtdb-budget",
  "rtdb-testkit",
@@ -4633,6 +4634,8 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "sha2 0.11.1",
+ "stacker",
+ "tokio",
  "uuid",
 ]
 
@@ -4804,7 +4807,6 @@ dependencies = [
  "rtdb-effects",
  "rtdb-lang",
  "rtdb-plan",
- "rtdb-query-columnar",
  "rtdb-value",
 ]
 
@@ -5668,7 +5670,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-pg-codec",
  "rtdb-plan",
- "rtdb-query-columnar",
  "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-read-tiers",
@@ -5685,32 +5686,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
-]
-
-[[package]]
-name = "rtdb-query-columnar"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-data",
- "arrow-ipc",
- "arrow-schema",
- "arrow-select",
- "async-trait",
- "bytes",
- "futures",
- "rtdb-budget",
- "rtdb-columnar",
- "rtdb-effects",
- "rtdb-expr",
- "rtdb-format",
- "rtdb-plan",
- "rtdb-testkit",
- "rtdb-value",
- "serde_json",
- "stacker",
- "tokio",
 ]
 
 [[package]]
@@ -5733,7 +5708,6 @@ dependencies = [
  "rtdb-lang",
  "rtdb-observe",
  "rtdb-plan",
- "rtdb-query-columnar",
  "rtdb-scratch",
  "rtdb-testkit",
  "rtdb-value",
@@ -5762,7 +5736,6 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-plan",
- "rtdb-query-columnar",
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-text",
@@ -6001,7 +5974,6 @@ dependencies = [
  "rtdb-pg-codec",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-query-columnar",
  "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-reclaim",

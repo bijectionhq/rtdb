@@ -20,7 +20,7 @@ BANDS = {
     'Storage and log': 'azure blob gcs identity identity-aws keys log outbound read-tiers s3 scratch store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance reclaim tx writer',
-    'Query engine': 'eval expr lang ordered-index plan query query-columnar '
+    'Query engine': 'eval expr lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
     'Ingestion': 'source source-kafka source-postgres',
     'Control plane': 'cell edge',
@@ -79,11 +79,10 @@ USES = {
     'sql': 'expr plan xtql',
     'xtql': 'plan',
     'plan': 'keys lang',
-    'eval': 'lang plan query-columnar',
+    'eval': 'lang plan',
     'expr': 'plan',
-    'query-columnar': 'plan',
-    'query-operators': 'blob eval expr keys lang scratch plan query-columnar store',
-    'query-scan': 'blob eval expr unit-store plan query-columnar store',
+    'query-operators': 'blob eval expr keys lang scratch plan store',
+    'query-scan': 'blob eval expr unit-store plan store',
     'resolve': 'sql tx',
     'edge': 'cell identity',
     'auth': 'fold-persisted trust log plan store tx',

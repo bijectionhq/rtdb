@@ -3,7 +3,7 @@ use std::{collections::HashMap, mem::size_of, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::CellReadCheck;
 use rtdb_plan::{AggregateExpr, AggregateFunction};
-use rtdb_query_columnar::{BatchWork, Column, ColumnBatch};
+use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},

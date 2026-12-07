@@ -4,7 +4,7 @@ use rtdb_plan::{ColumnId, PatchEndpoint, Schema};
 use rtdb_value::instant_text::Instant;
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, value::Value};
 
-use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column_iter, times}, crate::{context::Execution, invalid}};
+use {rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column_iter, times}, crate::{context::Execution, invalid}};
 
 pub(crate) struct BatchPatchGaps {
     input: BoxBatchCursor,
@@ -123,7 +123,7 @@ impl BatchCursor for BatchPatchGaps {
         let layout = &self.layout;
         let context = &layout.execution.context;
         context.check_cancelled()?;
-        let Some(batch) = rtdb_query_columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
+        let Some(batch) = rtdb_columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
         let [iid, valid_from, valid_to, document] = layout.columns;
         let capacity = batch.len.checked_mul(3).ok_or_else(size_error)?;
         let span_bytes = capacity.checked_mul(size_of::<PatchSpan>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;

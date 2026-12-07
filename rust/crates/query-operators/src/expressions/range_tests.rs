@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::OwnedBatch;
 use rtdb_eval::{Program, parameters::BoundParameters};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
-use rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn};
+use rtdb_columnar::{Column, ColumnBatch, SelectedColumn};
 use rtdb_value::{
     logical::{LogicalType, ScalarType},
     timestamp::Timestamp,

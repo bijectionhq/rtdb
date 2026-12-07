@@ -5,7 +5,7 @@ use arrow_array::{
     builder::StringBuilder,
 };
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_columnar::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
+use crate::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 
@@ -480,13 +480,13 @@ impl SelectedColumn {
         let mut start = 0;
         for end in ends {
             let ((array, field, _), charge) = self.fragment_vector(start..end, memory)?;
-            let logical = rtdb_columnar::from_field(&field)?;
+            let logical = crate::from_field(&field)?;
             let unencoded = logical.unencoded();
             let leg = if logical != unencoded {
-                let target = rtdb_columnar::to_field(field.name(), &unencoded)?;
-                let bound = rtdb_columnar::arrow_relayout_bound(array.as_ref(), &field, &target)?;
+                let target = crate::to_field(field.name(), &unencoded)?;
+                let bound = crate::arrow_relayout_bound(array.as_ref(), &field, &target)?;
                 let _relayout = memory.reserve(bound)?;
-                let (field, array) = rtdb_columnar::relayout_arrow_column(array, &field, &target)?;
+                let (field, array) = crate::relayout_arrow_column(array, &field, &target)?;
                 let retained = memory.reserve(array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?)?;
                 (array, Arc::new(field), retained)
             } else {
@@ -552,7 +552,7 @@ impl SelectedColumn {
             .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
         let bound = cells.clone().try_fold(base, |bytes, (source, row)| {
             let (array, field, ..) = self.sources[source].as_ref().ok_or_else(|| invalid("fragment-layout", "Fragment rows differ in layout"))?;
-            rtdb_columnar::estimate_copy_cell_bytes(field, array.as_ref(), row)?.checked_mul(4)
+            crate::estimate_copy_cell_bytes(field, array.as_ref(), row)?.checked_mul(4)
                 .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
         })?;
         let mut reservation = memory.reserve(bound)?;
@@ -610,8 +610,8 @@ fn arrow_value(array: &dyn Array, field: &ArrowField, logical: Option<&LogicalTy
 }
 
 fn arrow_value_bound(array: &dyn Array, field: &ArrowField, logical: Option<&LogicalType>, row: usize) -> Result<usize> {
-    if logical.is_some() { rtdb_columnar::estimate_read_cell_bytes(field, array, row) }
-    else { rtdb_columnar::estimate_read_value_bytes(field, array, row) }
+    if logical.is_some() { crate::estimate_read_cell_bytes(field, array, row) }
+    else { crate::estimate_read_value_bytes(field, array, row) }
 }
 
 impl Column {
@@ -620,7 +620,7 @@ impl Column {
             DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
             | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary
             | DataType::Date32 | DataType::Timestamp(_, _) | DataType::Null if field.metadata().is_empty() => {
-                rtdb_columnar::from_field(field).ok().filter(|ty| *ty != LogicalType::Nothing)
+                crate::from_field(field).ok().filter(|ty| *ty != LogicalType::Nothing)
             }
             _ => None,
         };
@@ -895,13 +895,13 @@ impl ColumnBatch {
         });
         distinct_charges(self.page_charges().chain(sources), memory)
     }
-    pub fn from_owned(batch: rtdb_columnar::OwnedBatch) -> Result<Self> {
+    pub fn from_owned(batch: crate::OwnedBatch) -> Result<Self> {
         let schema = batch.batch().schema();
         let columns = schema.fields().iter().zip(batch.batch().columns()).map(|(field, array)| {
             Ok(Column::Arrow {
                 array: Arc::clone(array),
                 field: Arc::clone(field),
-                logical: Some(rtdb_columnar::from_field(field)?),
+                logical: Some(crate::from_field(field)?),
             })
         }).collect::<Result<Vec<_>>>()?;
         Ok(Self { columns, len: batch.batch().num_rows(), reservation: Arc::clone(batch.reservation()), appended: Vec::new() })
@@ -1019,7 +1019,7 @@ fn admit_cell_read<'a>(field: &'a ArrowField, array: &dyn Array, logical: Option
         Some(logical) => logical,
         None => {
             _schema = memory.reserve(field.size().checked_mul(8).ok_or_else(size_error)?)?;
-            derived = rtdb_columnar::from_field(field)?;
+            derived = crate::from_field(field)?;
             &derived
         }
     };
@@ -1237,7 +1237,7 @@ pub fn gather_column_cells<'a>(
             let Column::Values(column) = source(index).0 else { unreachable!("Only evaluated cells were selected") };
             values.push(column.get(row).ok_or_else(|| invalid("column-row", "Column row is outside its page"))?);
         }
-        Some(pack_evaluated_cells(&values, memory, rtdb_columnar::copy_array_refs)?)
+        Some(pack_evaluated_cells(&values, memory, crate::copy_array_refs)?)
     } else { None };
     let mut next_evaluated = 0;
     let picks = rows.map(|cell| cell.map(|(index, row)| {
@@ -1348,7 +1348,7 @@ pub fn flat_copy_bytes(field: &ArrowField, array: &dyn Array, row: usize) -> Res
         DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| size_error())?,
         ty => match ty.primitive_width() {
             Some(width) => width,
-            None => rtdb_columnar::estimate_copy_cell_bytes(field, array, row)?,
+            None => crate::estimate_copy_cell_bytes(field, array, row)?,
         },
     })
 }
@@ -1374,7 +1374,7 @@ pub fn gather_cells(children: Vec<Option<StoredVector>>, cells: &Arc<Vec<(usize,
         let arrays: Vec<&dyn Array> = children.iter().flatten().map(|(array, ..)| array.as_ref()).collect();
         let flat_layout = flat(field.data_type());
         if flat_layout || arrays.iter().all(|array| can_interleave_layout(*array, false)) {
-            match interleave(&arrays, cells) {
+            match crate::interleave(&arrays, cells) {
                 Ok(array) => return Ok(Column::Arrow { array, field, logical }),
                 Err(error) if flat_layout => return Err(error),
                 Err(_) => {}
@@ -1406,7 +1406,7 @@ fn joined_nullable(children: &[Option<StoredVector>], cells: &[(usize, usize)],
     let nulls = arrow_array::new_null_array(field.data_type(), usize::from(children.iter().any(Option::is_none)));
     let arrays: Vec<_> = children.iter().map(|child| child.as_ref().map_or(nulls.as_ref(), |(array, ..)| array.as_ref()))
         .chain(std::iter::once(nulls.as_ref())).collect();
-    match interleave(&arrays, &selected) {
+    match crate::interleave(&arrays, &selected) {
         Ok(array) => Ok(Some(Column::Arrow { array, field: Arc::new(field.clone().with_nullable(true)), logical: Some(nullable) })),
         Err(error) if flat(field.data_type()) => Err(error),
         Err(_) => Ok(None),
@@ -1424,7 +1424,7 @@ fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, usize)], nam
         }
     }
     let logical = LogicalType::join_all(logicals.iter().copied());
-    let target = rtdb_columnar::to_field(name, &logical)?;
+    let target = crate::to_field(name, &logical)?;
     let DataType::Union(legs, arrow_schema::UnionMode::Dense) = target.data_type() else { return Ok(None) };
     let leg_of = |field: &ArrowField| {
         let mut found = legs.iter().filter(|(_, leg)| leg.data_type() == field.data_type() && leg.metadata() == field.metadata());
@@ -1481,9 +1481,7 @@ fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, usize)], nam
     Ok(Some(Column::Arrow { array: Arc::new(array), field: Arc::new(target), logical: Some(logical) }))
 }
 
-pub fn interleave(arrays: &[&dyn Array], cells: &[(usize, usize)]) -> Result<ArrayRef> {
-    rtdb_columnar::interleave(arrays, cells).map_err(|error| invalid("column-gather", error))
-}
+
 
 pub fn fragment_column(array: ArrayRef, field: Arc<ArrowField>, logical: Option<LogicalType>,
     owner: &Arc<MemoryReservation>) -> Column {
@@ -1513,7 +1511,7 @@ pub fn copyable(scalar: &rtdb_value::logical::ScalarType) -> bool {
 
 /// The column's array where it already holds exactly what copying its cells into `field`, the layout of `target`,
 /// would build; `None` where the cells must be copied.
-pub fn conform(column: &Column, target: &LogicalType, field: &ArrowField) -> Option<ArrayRef> {
+pub fn conform_column(column: &Column, target: &LogicalType, field: &ArrowField) -> Option<ArrayRef> {
     let Column::Arrow { array, field: source, logical: Some(logical) } = column else { return None };
     if array.len() == 1
         && logical == target
@@ -1523,7 +1521,7 @@ pub fn conform(column: &Column, target: &LogicalType, field: &ArrowField) -> Opt
         && let DataType::RunEndEncoded(_, child) = field.data_type()
         && child.metadata().is_empty()
         && matches!(child.data_type(), DataType::Utf8 | DataType::Binary)
-        && (rtdb_columnar::ArrowCell { field: source, array: array.as_ref(), row: 0 })
+        && (crate::ArrowCell { field: source, array: array.as_ref(), row: 0 })
             .is_null().is_ok_and(|is_null| !is_null)
     {
         return Some(Arc::clone(array));
@@ -1543,13 +1541,13 @@ pub fn relayout_output(column: &Column, target: &LogicalType, field: &ArrowField
     {
         return Ok(None);
     }
-    let bound = match rtdb_columnar::arrow_relayout_bound(array.as_ref(), source, field) {
+    let bound = match crate::arrow_relayout_bound(array.as_ref(), source, field) {
         Ok(bound) => bound,
         Err(error) if stable => return Err(error),
         Err(_) => return Ok(None),
     };
     let Ok(scratch) = memory.reserve(bound) else { return Ok(None) };
-    let Ok((physical, array)) = rtdb_columnar::relayout_arrow_column(Arc::clone(array), source, field) else { return Ok(None) };
+    let Ok((physical, array)) = crate::relayout_arrow_column(Arc::clone(array), source, field) else { return Ok(None) };
     if physical.data_type() != field.data_type() || (!target.nullable() && array.logical_null_count() != 0) {
         return Ok(None);
     }
@@ -1580,14 +1578,14 @@ impl SelectedColumn {
         for (row, (source, offset)) in self.cells.iter().enumerate() {
             let vector = self.sources[source].as_ref();
             let direct = vector.and_then(|(array, source, logical, _)| {
-                exact_result_cell(rtdb_columnar::ArrowCell { array: array.as_ref(), field: source, row: offset }, logical.as_ref(), target, field, memory)
+                exact_result_cell(crate::ArrowCell { array: array.as_ref(), field: source, row: offset }, logical.as_ref(), target, field, memory)
             });
             if let Some(cell) = direct {
                 let source = *inputs.entry(std::ptr::from_ref(cell.array).addr()).or_insert_with(|| {
                     arrays.push(cell.array);
                     arrays.len() + 1
                 });
-                let size = rtdb_columnar::estimate_copy_cell_bytes(field, cell.array, cell.row)?;
+                let size = crate::estimate_copy_cell_bytes(field, cell.array, cell.row)?;
                 bytes = size.checked_mul(4).and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)?;
                 picks.push((source, cell.row));
             } else if matches!(target, LogicalType::Union(_)) && vector.is_some_and(|(_, source, logical, _)| {
@@ -1611,12 +1609,12 @@ impl SelectedColumn {
             let Some(output) = selected.relayout(target, field, memory, true, false)? else { return Ok(None); };
             Some(output)
         };
-        let (adapted, _adapted_charge) = rtdb_columnar::copy_evaluated_cells(target, declined.len(), memory,
+        let (adapted, _adapted_charge) = crate::copy_evaluated_cells(target, declined.len(), memory,
             |row| column.bound(declined[row]), |row| column.value(declined[row]))?;
         let widened_array = widened.as_ref().map_or(adapted.as_ref(), |(array, _)| array.as_ref());
         for array in std::iter::once(adapted.as_ref()).chain(widened.as_ref().map(|(array, _)| array.as_ref())) {
             for row in 0..array.len() {
-                let size = rtdb_columnar::estimate_copy_cell_bytes(field, array, row)?;
+                let size = crate::estimate_copy_cell_bytes(field, array, row)?;
                 bytes = size.checked_mul(4).and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)?;
             }
         }
@@ -1649,14 +1647,14 @@ impl SelectedColumn {
         let mut layouts = HashMap::new();
         let mut arrays = Vec::new();
         let mut picks = Vec::with_capacity(self.cells.len());
-        let null_bytes = rtdb_columnar::estimate_null_copy_cell_bytes(field)?;
+        let null_bytes = crate::estimate_null_copy_cell_bytes(field)?;
         let mut bound = base;
         for (source, row) in self.cells.iter() {
             let mut pick = None;
             let mut bytes = null_bytes;
             if let Some((array, source_field, logical, _)) = &self.sources[source] {
                 let Some(logical) = logical else { return Ok(None); };
-                let cell = rtdb_columnar::ArrowCell { field: source_field, array: array.as_ref(), row };
+                let cell = crate::ArrowCell { field: source_field, array: array.as_ref(), row };
                 let Ok(active) = cell.physical() else { return Ok(None); };
                 let key = (source, std::ptr::from_ref(active.field), std::ptr::from_ref(active.array).addr());
                 let input = match layouts.entry(key) {
@@ -1665,7 +1663,7 @@ impl SelectedColumn {
                         let Ok((_, actual)) = cell.logical_position(Some(logical)) else { return Ok(None); };
                         let index = if actual == LogicalType::Null && active.field.data_type() == &DataType::Null && active.field.is_nullable() {
                             None
-                        } else if plain_scalar(&actual) == Some(scalar) && rtdb_columnar::execution_type(&actual) == actual
+                        } else if plain_scalar(&actual) == Some(scalar) && crate::execution_type(&actual) == actual
                             && active.field.data_type() == field.data_type() && active.field.metadata() == field.metadata()
                         {
                             let index = arrays.len();
@@ -1677,7 +1675,7 @@ impl SelectedColumn {
                 };
                 if let Some(input) = input && active.array.is_valid(active.row) {
                     pick = Some((input, active.row));
-                    let Ok(size) = rtdb_columnar::estimate_copy_cell_bytes(field, active.array, active.row) else { return Ok(None); };
+                    let Ok(size) = crate::estimate_copy_cell_bytes(field, active.array, active.row) else { return Ok(None); };
                     bytes = size;
                 }
             }
@@ -1692,7 +1690,7 @@ impl SelectedColumn {
             empty = arrow_array::new_empty_array(field.data_type());
             arrays.push(empty.as_ref());
         }
-        let Ok(array) = rtdb_columnar::copy_nullable_cells(&arrays, &picks) else { return Ok(None); };
+        let Ok(array) = crate::copy_nullable_cells(&arrays, &picks) else { return Ok(None); };
         Ok(Some((array, scratch)))
     }
 
@@ -1724,7 +1722,7 @@ impl SelectedColumn {
             } else {
                 if logical.unencoded().join(target) != *target { return Ok(None); }
                 let reserve_relayout = |scratch: &mut Arc<MemoryReservation>, array: &dyn Array| -> Result<bool> {
-                    let bound = rtdb_columnar::arrow_relayout_bound(array, source, field)?;
+                    let bound = crate::arrow_relayout_bound(array, source, field)?;
                     let lease = Arc::get_mut(scratch).expect("A selection owns its scratch");
                     Ok(lease.grow_to(lease.bytes().checked_add(bound).ok_or_else(size_error)?).is_ok())
                 };
@@ -1746,7 +1744,7 @@ impl SelectedColumn {
                     }).collect::<Vec<_>>();
                     let lease = Arc::get_mut(&mut scratch).expect("a selection owns its scratch");
                     let bound = picks.iter().try_fold(lease.bytes(), |bytes, &(_, row)| {
-                        rtdb_columnar::estimate_copy_cell_bytes(source, array.as_ref(), row)?.checked_mul(4)
+                        crate::estimate_copy_cell_bytes(source, array.as_ref(), row)?.checked_mul(4)
                             .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
                     })?;
                     if lease.grow_to(bound).is_err() { return Ok(None); }
@@ -1754,7 +1752,7 @@ impl SelectedColumn {
                     array = compact;
                     if !reserve_relayout(&mut scratch, array.as_ref())? { return Ok(None); }
                 }
-                let Ok((physical, array)) = rtdb_columnar::relayout_arrow_column(array, source, field) else { return Ok(None); };
+                let Ok((physical, array)) = crate::relayout_arrow_column(array, source, field) else { return Ok(None); };
                 if physical.data_type() != field.data_type() { return Ok(None); }
                 array
             };
@@ -1771,7 +1769,7 @@ impl SelectedColumn {
         }).collect::<Vec<_>>();
         let lease = Arc::get_mut(&mut scratch).expect("A selection owns its scratch");
         let bound = picks.iter().try_fold(lease.bytes(), |bytes, &(source, row)| {
-            rtdb_columnar::estimate_copy_cell_bytes(field, arrays[source].as_ref(), row)?.checked_mul(4)
+            crate::estimate_copy_cell_bytes(field, arrays[source].as_ref(), row)?.checked_mul(4)
                 .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
         })?;
         if lease.grow_to(bound).is_err() { return Ok(None); }
@@ -1782,13 +1780,13 @@ impl SelectedColumn {
     }
 }
 
-fn exact_result_cell<'a>(cell: rtdb_columnar::ArrowCell<'a>, logical: Option<&LogicalType>, target: &LogicalType,
-    field: &ArrowField, memory: &Arc<MemoryBudget>) -> Option<rtdb_columnar::ArrowCell<'a>> {
+fn exact_result_cell<'a>(cell: crate::ArrowCell<'a>, logical: Option<&LogicalType>, target: &LogicalType,
+    field: &ArrowField, memory: &Arc<MemoryBudget>) -> Option<crate::ArrowCell<'a>> {
     let scalar = plain_scalar(target).is_some_and(copyable);
     let (selected, actual) = if scalar {
         cell.logical_position(logical).ok()?
     } else {
-        (cell, logical.cloned().or_else(|| rtdb_columnar::from_field(cell.field).ok())?)
+        (cell, logical.cloned().or_else(|| crate::from_field(cell.field).ok())?)
     };
     let exact = selected.field.data_type() == field.data_type() && selected.field.metadata() == field.metadata()
         && selected.array.data_type() == field.data_type() && selected.row < selected.array.len()
@@ -1810,7 +1808,7 @@ fn exact_nested_result_leg(logical: &LogicalType, source: &ArrowField, target: &
     {
         return false;
     }
-    rtdb_columnar::leg_name(logical).is_ok_and(|name| layouts.iter().any(|(_, leg)| {
+    crate::leg_name(logical).is_ok_and(|name| layouts.iter().any(|(_, leg)| {
         *leg.name() == name && leg.data_type() == source.data_type() && leg.metadata() == source.metadata()
     }))
 }
@@ -1840,11 +1838,11 @@ pub fn stable_encoded_result_layout(logical: &LogicalType, field: &ArrowField) -
     if !has_run_end_child(field) { return false; }
     let plain = logical.unencoded();
     plain != *logical && plain_result_children(&plain)
-        && rtdb_columnar::to_field(field.name(), logical).is_ok_and(|canonical| canonical == *field)
+        && crate::to_field(field.name(), logical).is_ok_and(|canonical| canonical == *field)
 }
 
 pub fn stable_read_layout(logical: &LogicalType, field: &ArrowField) -> bool {
-    stable_values(logical) && rtdb_columnar::execution_type(logical) == *logical && rtdb_columnar::from_field(field).is_ok_and(|ty| ty == *logical)
+    stable_values(logical) && crate::execution_type(logical) == *logical && crate::from_field(field).is_ok_and(|ty| ty == *logical)
 }
 
 pub fn readable_list_type(logical: &LogicalType, field: &ArrowField, numeric_unions: bool) -> bool {
@@ -1907,7 +1905,7 @@ fn conform_array(array: &ArrayRef, logical: &LogicalType, target: &LogicalType, 
             | rtdb_value::logical::ScalarType::Oid
             | rtdb_value::logical::ScalarType::RegClass | rtdb_value::logical::ScalarType::RegProc),
                 LogicalType::Null => true,
-                _ => stable_values(leg) && rtdb_columnar::execution_type(leg) == *leg,
+                _ => stable_values(leg) && crate::execution_type(leg) == *leg,
             });
             (kept && legs == expected && array.data_type() == field.data_type()).then(|| Arc::clone(array))
         }
@@ -1982,7 +1980,7 @@ impl ColumnBatch {
             Column::Arrow { array, .. } => Some(array.slice(rows.start, rows.len())),
             _ => None,
         }).collect::<Vec<_>>();
-        let Some(visible) = rtdb_columnar::visible_buffer_bytes(&views) else { return false; };
+        let Some(visible) = crate::visible_buffer_bytes(&views) else { return false; };
         let Ok(backing) = distinct_charges(self.page_charges(), memory) else { return false; };
         let backing = backing
             .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));
@@ -2019,12 +2017,12 @@ impl ColumnBatch {
 }
 
 impl Column {
-    pub fn expression_cell(&self, row: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
+    pub fn expression_cell(&self, row: usize) -> Option<crate::ArrowCell<'_>> {
         let (array, field, logical, row) = self.arrow_cell(row)??;
-        if logical.is_some_and(|logical| rtdb_columnar::from_field(field).ok().as_ref() != Some(logical)) {
+        if logical.is_some_and(|logical| crate::from_field(field).ok().as_ref() != Some(logical)) {
             return None;
         }
-        let cell = rtdb_columnar::ArrowCell { field, array, row };
+        let cell = crate::ArrowCell { field, array, row };
         if cell.is_undefined().ok()? { return None; }
         Some(cell)
     }
@@ -2126,7 +2124,7 @@ pub fn scalar_result(values: &[Value], memory: &Arc<MemoryBudget>) -> Result<Opt
 pub fn repeated_cell_bound(value: &Value, count: usize) -> Result<usize> {
     let ty = value.logical_type();
     let metadata = ty.retained_bytes()?.checked_mul(8).ok_or_else(size_error)?;
-    let builder = rtdb_columnar::estimate_builder_bytes(&ty, std::slice::from_ref(value))?;
+    let builder = crate::estimate_builder_bytes(&ty, std::slice::from_ref(value))?;
     count.checked_mul(std::mem::size_of::<(usize, usize)>())
         .and_then(|bytes| bytes.checked_add(builder))
         .and_then(|bytes| bytes.checked_add(metadata))
@@ -2136,8 +2134,8 @@ pub fn repeated_cell_bound(value: &Value, count: usize) -> Result<usize> {
 pub fn repeat_cell(value: &Value, count: usize) -> Result<Column> {
     let ty = value.logical_type();
     let (array, field) = (
-        rtdb_columnar::copy_array(&ty, std::slice::from_ref(value))?,
-        Arc::new(rtdb_columnar::to_field("value", &ty)?),
+        crate::copy_array(&ty, std::slice::from_ref(value))?,
+        Arc::new(crate::to_field("value", &ty)?),
     );
     Ok(Column::Selected(SelectedColumn::new(
         vec![Some((array, field, Some(ty), None))],
@@ -2146,7 +2144,7 @@ pub fn repeat_cell(value: &Value, count: usize) -> Result<Column> {
 }
 
 pub fn pack_scalar_values(values: &[Value], ty: LogicalType, memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
-    pack_scalar_cells(values, ty, memory, rtdb_columnar::copy_array)
+    pack_scalar_cells(values, ty, memory, crate::copy_array)
 }
 
 fn pack_scalar_cells<T: Borrow<Value>>(
@@ -2155,10 +2153,10 @@ fn pack_scalar_cells<T: Borrow<Value>>(
     let (array, scratch) = if plain_scalar(&ty) == Some(&ScalarType::Utf8) {
         pack_utf8_values(values, memory)?
     } else {
-        let scratch = memory.reserve(rtdb_columnar::estimate_builder_bytes_refs(&ty, values.iter().map(Borrow::borrow))?)?;
+        let scratch = memory.reserve(crate::estimate_builder_bytes_refs(&ty, values.iter().map(Borrow::borrow))?)?;
         (copy(&ty, values)?, scratch)
     };
-    let field = Arc::new(rtdb_columnar::to_field("value", &ty)?);
+    let field = Arc::new(crate::to_field("value", &ty)?);
     Ok((Column::Arrow { array, field, logical: Some(ty) }, scratch))
 }
 
@@ -2191,7 +2189,7 @@ pub fn pack_utf8_cells<'a>(
 }
 
 pub fn pack_evaluated_column(values: &[Value], memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
-    pack_evaluated_cells(values, memory, rtdb_columnar::copy_array)
+    pack_evaluated_cells(values, memory, crate::copy_array)
 }
 
 pub fn pack_evaluated_cells<T: Borrow<Value>>(
@@ -2232,14 +2230,14 @@ pub fn pack_evaluated_cells<T: Borrow<Value>>(
             }
         }
         let ty = cell_type(values[start].borrow());
-        let field = Arc::new(rtdb_columnar::to_field("value", &ty)?);
+        let field = Arc::new(crate::to_field("value", &ty)?);
         let mut end = start + 1;
         while end < values.len()
-            && rtdb_columnar::to_field("value", &cell_type(values[end].borrow()))? == *field {
+            && crate::to_field("value", &cell_type(values[end].borrow()))? == *field {
             end += 1;
         }
         let run = &values[start..end];
-        let bound = rtdb_columnar::estimate_builder_bytes_refs(&ty, run.iter().map(Borrow::borrow))?;
+        let bound = crate::estimate_builder_bytes_refs(&ty, run.iter().map(Borrow::borrow))?;
         let mut custody = memory.reserve(bound)?;
         let array = copy(&ty, run)?;
         let lease = Arc::get_mut(&mut custody).expect("The evaluated column owns its run");
@@ -2357,7 +2355,7 @@ pub fn observed_scalar_column(values: impl Array + 'static) -> Result<Column> {
         (Arc::new(values), nulls != 0)
     };
     let field = Arc::new(ArrowField::new("value", array.data_type().clone(), nullable));
-    let logical = rtdb_columnar::from_field(&field)?;
+    let logical = crate::from_field(&field)?;
     Ok(Column::Arrow { array, field, logical: Some(logical) })
 }
 

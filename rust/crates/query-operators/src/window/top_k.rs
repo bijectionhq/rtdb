@@ -1,4 +1,4 @@
-use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
+use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use std::{
     cmp::Ordering,
     collections::{BinaryHeap, VecDeque},
@@ -13,10 +13,10 @@ use rtdb_plan::{BinaryOp, Expr, PhysicalNode, PhysicalOperator, Schema, SortExpr
 use rtdb_value::{error::{AnomalyKind, Result}, logical::{LogicalType, ScalarType}, value::Value};
 
 use super::{WindowPartitions, WindowPlan, window_size};
-use rtdb_query_columnar::keys::KeyWork;
+use crate::keys::KeyWork;
 use crate::{invalid, sort::SortOptions};
-use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by, poll_nested_batch};
-use rtdb_query_columnar::{ScalarColumn, ScalarKey};
+use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by, poll_nested_batch};
+use crate::{ScalarColumn, ScalarKey};
 
 pub struct RowNumberLimit {
     count: usize,
@@ -81,7 +81,7 @@ impl NumericOrderColumn {
     fn bind(schema: &Schema, order: &SortExpr) -> Option<Self> {
         let Expr::Column { id, .. } = &order.expr else { return None; };
         let position = schema.position(*id)?;
-        let float = match rtdb_query_columnar::nonnull(&schema.fields()[position].data_type) {
+        let float = match rtdb_columnar::nonnull(&schema.fields()[position].data_type) {
             LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => true,
             LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => false,
             _ => return None,

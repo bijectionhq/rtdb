@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, StructArray, UnionArray};
 use arrow_schema::{DataType, Field as ArrowField, UnionMode};
-use rtdb_columnar::copy_selected_cells;
+use crate::copy_selected_cells;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
@@ -49,7 +49,7 @@ pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iter
     memory: &Arc<MemoryBudget>) -> Result<(ArrayRef, Arc<MemoryReservation>)> {
     let base = field.size().checked_mul(8).and_then(|size| size.checked_add(4096)).ok_or_else(size_error)?;
     let bound = rows.clone().try_fold(base, |bytes, row| {
-        rtdb_columnar::estimate_copy_cell_bytes(field, array, row)?.checked_mul(4)
+        crate::estimate_copy_cell_bytes(field, array, row)?.checked_mul(4)
             .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
     })?;
     let mut reservation = memory.reserve(bound)?;
@@ -75,17 +75,17 @@ pub fn primitive_numeric(ty: &LogicalType) -> bool {
 pub fn readable_numeric_union(field: &ArrowField) -> bool {
     let DataType::Union(legs, UnionMode::Dense) = field.data_type() else { return false; };
     rtdb_value::list_value::ListValue::supports_numeric_arrow(field) && legs.iter().all(|(_, leg)| {
-        rtdb_columnar::from_field(leg).is_ok_and(|ty| {
+        crate::from_field(leg).is_ok_and(|ty| {
             let ty = match &ty { LogicalType::Maybe(inner) => inner.as_ref(), _ => &ty };
-            primitive_numeric(ty) && rtdb_columnar::leg_name(ty).is_ok_and(|name| name == *leg.name())
+            primitive_numeric(ty) && crate::leg_name(ty).is_ok_and(|name| name == *leg.name())
         })
     })
 }
 
 pub fn captured_list_child(field: &ArrowField) -> bool {
-    rtdb_columnar::lendable_list_child(field) || readable_numeric_union(field)
+    crate::lendable_list_child(field) || readable_numeric_union(field)
         || (field.metadata().is_empty()
-            && matches!(field.data_type(), DataType::List(child) if rtdb_columnar::lendable_list_child(child.as_ref())))
+            && matches!(field.data_type(), DataType::List(child) if crate::lendable_list_child(child.as_ref())))
 }
 
 pub fn may_have_date64(ty: &LogicalType) -> bool {

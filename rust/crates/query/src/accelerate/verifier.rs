@@ -8,7 +8,7 @@ use rtdb_fold_core::{temporal::ResolvedRow};
 use rtdb_format::data::PutText;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{Expr, Scan, Schema};
-use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}};
+use rtdb_columnar::{BatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}};
 use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PageSource, PartitionScan, PointPages, PointRowRead, PreparedSearchQuery, ScanCounts, ScanObservation, basis::bounds, gather_with_funded_columns, resolved_match_column};
 use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::{EventOp, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 
@@ -31,7 +31,7 @@ pub(crate) struct ScanVerifier<'a> {
 
 pub(crate) struct RankedGather<'a> {
     columns: &'a [rtdb_plan::ColumnId],
-    batches: &'a [rtdb_query_columnar::ColumnBatch],
+    batches: &'a [rtdb_columnar::ColumnBatch],
     rows: &'a [(usize, usize)],
 }
 
@@ -50,7 +50,7 @@ fn compact_ranked_projection(batch: &ColumnBatch, row: usize, positions: &[usize
     let mut columns = Vec::with_capacity(positions.len());
     for &position in positions {
         let Some(Some((array, field, logical, offset))) = batch.columns[position].arrow_cell(row) else { return Ok(None); };
-        if !rtdb_query_columnar::flat(array.data_type()) { return Ok(None); }
+        if !rtdb_columnar::flat(array.data_type()) { return Ok(None); }
         let retained = lease.bytes();
         let schema = field.size().saturating_add(logical.map_or(Ok(0), rtdb_value::logical::LogicalType::retained_bytes)?);
         let bound = rtdb_columnar::estimate_copy_cell_bytes(field, array, offset)?.saturating_mul(4)
@@ -66,7 +66,7 @@ fn compact_ranked_projection(batch: &ColumnBatch, row: usize, positions: &[usize
     Ok(Some(ColumnBatch::sharing(columns, 1, reservation)))
 }
 
-pub(crate) fn ranked_key(column: &rtdb_query_columnar::Column, row: usize, score: f64) -> Result<Option<rtdb_query_scan::rank_cutoff::RankKey>> {
+pub(crate) fn ranked_key(column: &rtdb_columnar::Column, row: usize, score: f64) -> Result<Option<rtdb_query_scan::rank_cutoff::RankKey>> {
     use rtdb_query_scan::rank_cutoff::RankKey;
     use rtdb_columnar::EntityIdRef;
 
@@ -131,7 +131,7 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
         let _visibility = memory.reserve(256usize.saturating_add(iids.len()))?;
         let mut visible = vec![false; iids.len()];
         while let Some(batch) = cursor.next_batch().await? {
-            let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
+            let rtdb_columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
                 return Err(invalid("verifier-iid", "Verified scan returned no IID array"));
             };
             let resolved = rtdb_columnar::IidView::new(array.as_ref())?;
@@ -299,7 +299,7 @@ impl ScanVerifier<'_> {
             None => None,
         };
         let mut verified = Vec::new();
-        let mut types = rtdb_query_columnar::TextTypes::default();
+        let mut types = rtdb_columnar::TextTypes::default();
         for (position_in_batch, row) in rows.into_iter().enumerate() {
             self.execution.context.check_cancelled_at(position_in_batch)?;
             if selection.as_ref().is_some_and(|selection| !selection.contains(position_in_batch)) { continue; }
@@ -361,7 +361,7 @@ impl ScanVerifier<'_> {
         let mut cursor = self.open_primary(scan, None).await?;
         let mut selected_rows = 0usize;
         while let Some(batch) = cursor.next_batch().await? {
-            let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
+            let rtdb_columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
                 return Err(invalid("verifier-iid", "Verified scan returned no IID array"));
             };
             let iids = rtdb_columnar::IidView::new(array.as_ref())?;
@@ -369,7 +369,7 @@ impl ScanVerifier<'_> {
                 Some(predicate) => Some(rtdb_query_operators::expressions::predicate_selection(&batch, predicate, &schema, &self.execution.expressions()).await?),
                 None => None,
             };
-            let mut types = rtdb_query_columnar::TextTypes::default();
+            let mut types = rtdb_columnar::TextTypes::default();
             for row in 0..batch.len {
                 if selection.as_ref().is_some_and(|selection| !selection.contains(row)) { continue; }
                 let PutText::Utf8(text) = types.text(&batch.columns[position], row)? else { continue; };
@@ -392,7 +392,7 @@ impl ScanVerifier<'_> {
 
     pub(crate) async fn gather_search_rows(&self, scan: &Scan, rows: &[crate::ResolvedSearchRow], reuse: Option<&RankedGather<'_>>,
         point_pages: Option<&PointPages>)
-        -> Result<rtdb_query_columnar::ColumnBatch> {
+        -> Result<rtdb_columnar::ColumnBatch> {
         use crate::SearchRowLocation;
         use futures::TryStreamExt;
 
@@ -474,7 +474,7 @@ impl ScanVerifier<'_> {
         let result = gather_with_funded_columns(&resolved, &sources, &scan.columns, memory, |position| {
             let id = scan.columns[position].id;
             if let Some(reuse) = reuse && let Some(position) = reuse.position(id) {
-                let (column, charge) = rtdb_query_columnar::gather_column_rows(|index| &reuse.batches[index], reuse.rows, position, memory)?;
+                let (column, charge) = rtdb_columnar::gather_column_rows(|index| &reuse.batches[index], reuse.rows, position, memory)?;
                 return Ok(Some((column, Some(charge))));
             }
             matches.get(&id).map(|(name, query)| {

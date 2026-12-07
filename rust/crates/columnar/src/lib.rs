@@ -58,7 +58,7 @@ pub use funded::{
     retained_bytes_of,
 };
 pub use memory::{BatchBuilder, BufferIdentity, ChargedColumn, ColumnBuildOutcome, OwnedBatch, OwnedColumn,
-    ResultArrayFunding, RetainedArray, Selection, StoredVector, retain_array, retain_buffer, retain_buffer_with_owner, retain_result_array, shared_allocation_size,
+    ResultArrayFunding, RetainedArray, Selection, retain_array, retain_buffer, retain_buffer_with_owner, retain_result_array, shared_allocation_size,
     shared_allocation_size_excluding, shared_allocation_size_with_backing, shared_batches_allocation_size, new_buffer_backing_bytes, visible_buffer_bytes};
 pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, from_field, leg_name, to_field};
 pub use text::{TextCell, binary_cell, selected_cell, text_cell, utf8_list};
@@ -69,6 +69,59 @@ use rtdb_value::error::Anomaly;
 pub fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly {
     Anomaly::incorrect("rtdb/invalid-arrow", error.to_string())
 }
+
+pub(crate) fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+}
+
+pub fn size_error() -> Anomaly {
+    invalid("column-size", "Column page exceeds addressable memory")
+}
+
+mod float_vector;
+mod float_vectors;
+mod layout;
+mod selection;
+pub mod apply;
+mod batch;
+mod cells;
+mod join_positions;
+pub mod spans;
+pub mod gather;
+
+pub use apply::ApplyPages;
+pub use batch::*;
+pub use cells::{TextTypes, expression_value, periods};
+pub use float_vector::{FloatVector, RelayoutInput, nonnull, relayout};
+pub use float_vectors::{PackedFloatColumn, float_vector_kind, pack_float_vectors};
+pub use join_positions::{JoinPositions, ProbeRunSpans, ProbeRuns};
+pub use layout::{
+    can_interleave_layout, captured_list_child, compact_arrow_rows, flat, may_have_date64,
+    nested_layout, primitive_numeric, readable_numeric_union, scalar_layout,
+};
+pub use selection::PredicateSelection;
+
+pub trait BatchWork: Sync {
+    fn memory(&self) -> &std::sync::Arc<rtdb_budget::memory::MemoryBudget>;
+    fn check_cancelled(&self) -> rtdb_value::error::Result<()>;
+
+    fn check_cancelled_at(&self, index: usize) -> rtdb_value::error::Result<()> {
+        if index % 1024 == 0 { self.check_cancelled() } else { Ok(()) }
+    }
+}
+
+impl<T: BatchWork + Send> BatchWork for std::sync::Arc<T> {
+    fn memory(&self) -> &std::sync::Arc<rtdb_budget::memory::MemoryBudget> { (**self).memory() }
+    fn check_cancelled(&self) -> rtdb_value::error::Result<()> { (**self).check_cancelled() }
+}
+
+pub async fn poll_nested_batch(input: &mut dyn BatchCursor) -> rtdb_value::error::Result<Option<ColumnBatch>> {
+    let mut pull = input.next_batch();
+    std::future::poll_fn(|context| stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || pull.as_mut().poll(context))).await
+}
+
+#[cfg(test)]
+mod batch_contract;
 
 pub mod copy_format;
 

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, NullArray, UnionArray};
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_columnar::copy_selected_cells;
+use crate::copy_selected_cells;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
@@ -52,7 +52,7 @@ fn shifted_columns_share_the_input_reservations_across_appends() {
         ArrowField::new("text", DataType::Utf8, false),
     ]));
     let input = RecordBatch::try_new(schema, vec![Arc::new(array), Arc::new(StringArray::from(vec!["y".repeat(bytes)]))]).unwrap();
-    let mut batch = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(input, &memory).unwrap()).unwrap();
+    let mut batch = ColumnBatch::from_owned(crate::OwnedBatch::new(input, &memory).unwrap()).unwrap();
     for _ in 0..8 {
         for position in [0, 1] {
             let (column, reservation) = gather_nullable_column(|_| &batch, &[Some((0, 0))], position, &memory).unwrap();
@@ -66,49 +66,12 @@ fn shifted_columns_share_the_input_reservations_across_appends() {
 }
 
 #[test]
-fn projected_partition_keys_release_unrelated_source_buffers() {
-    use arrow_array::Int64Array;
-    use arrow_buffer::OffsetBuffer;
-
-    let memory = MemoryBudget::new(3 << 20);
-    let custody = memory.reserve(2 << 20).unwrap();
-    let element = Arc::new(ArrowField::new("item", DataType::Int64, false));
-    let array = Arc::new(ListArray::new(Arc::clone(&element), OffsetBuffer::new(vec![0, 1, 2].into()),
-        Arc::new(Int64Array::from(vec![10, 20])), None));
-    let field = Arc::new(ArrowField::new("key", DataType::List(element), false));
-    let logical = rtdb_columnar::from_field(&field).unwrap();
-    let selected = SelectedColumn::new(vec![Some((array, field, Some(logical), Some(custody)))], Arc::new(vec![(0, 1)]));
-    let input = ColumnBatch::settled(vec![Column::Selected(selected)], 1, memory.reserve(1024).unwrap()).unwrap();
-    let keys = crate::keys::compact_group_key_columns(&input, &[(0, 0)], None, &memory).unwrap();
-    drop(input);
-    assert!(memory.used_bytes() < 64 * 1024);
-    assert!(matches!(keys.columns[0], Column::Arrow { .. }));
-    assert_eq!(keys.columns[0].value(0).unwrap(), Value::list(vec![Value::I64(20)]));
-}
-
-#[test]
-fn dense_partition_keys_release_an_attached_page_reservation() {
-    use arrow_array::{Int64Array, RecordBatch};
-    use arrow_schema::Schema;
-
-    let memory = MemoryBudget::new(3 << 20);
-    let schema = Arc::new(Schema::new(vec![ArrowField::new("key", DataType::Int64, false)]));
-    let record = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![10, 20]))]).unwrap();
-    let custody = memory.reserve(2 << 20).unwrap();
-    let input = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::with_reservation(record, custody).unwrap()).unwrap();
-    let keys = crate::keys::compact_group_key_columns(&input, &[(0, 1)], None, &memory).unwrap();
-    drop(input);
-    assert!(memory.used_bytes() < 64 * 1024);
-    assert_eq!(keys.columns[0].value(0).unwrap(), Value::I64(20));
-}
-
-#[test]
 fn mixed_gather_retains_arrow_payloads_alongside_evaluated_cells() {
     let memory = MemoryBudget::new(1 << 20);
     let embedding = Value::list(vec![Value::F32(-0.0), Value::F32(2.0)]);
     let logical = embedding.logical_type();
-    let field = Arc::new(rtdb_columnar::to_field("value", &logical).unwrap());
-    let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&embedding)).unwrap();
+    let field = Arc::new(crate::to_field("value", &logical).unwrap());
+    let array = crate::copy_array(&logical, std::slice::from_ref(&embedding)).unwrap();
     let arrow = Column::Arrow { array: Arc::clone(&array), field, logical: Some(logical) };
     let evaluated = Column::Values(vec![Value::I64(3)]);
     let batches = [arrow, evaluated].map(|column| {
@@ -134,7 +97,7 @@ fn mixed_gather_borrows_repeated_text_and_preserves_bottom_metadata() {
     let evaluated = Column::Values(vec![text.clone(), Value::Undefined]);
     let bottom = Column::Arrow {
         array: Arc::new(NullArray::new(1)),
-        field: Arc::new(rtdb_columnar::to_field("value", &LogicalType::Nothing).unwrap()),
+        field: Arc::new(crate::to_field("value", &LogicalType::Nothing).unwrap()),
         logical: Some(LogicalType::Nothing),
     };
     let batches = [
@@ -183,10 +146,10 @@ fn mixed_gather_packs_borrowed_records_timestamps_and_lists_in_pick_order() {
 fn fixed_size_vector_output_keeps_its_component_buffer() {
     let embedding = Value::FixedSizeList(rtdb_value::list_value::ListValue::from_f32(arrow_array::Float32Array::from(vec![Some(-0.0), None, Some(f32::MAX)])));
     let logical = embedding.logical_type().maybe();
-    let field = rtdb_columnar::to_field("embedding", &logical).unwrap();
-    let array = rtdb_columnar::copy_array(&logical, &[embedding.clone(), Value::Null]).unwrap();
+    let field = crate::to_field("embedding", &logical).unwrap();
+    let array = crate::copy_array(&logical, &[embedding.clone(), Value::Null]).unwrap();
     let column = Column::Arrow { array: Arc::clone(&array), field: Arc::new(field.clone()), logical: Some(logical.clone()) };
-    let kept = conform(&column, &logical, &field).unwrap();
+    let kept = conform_column(&column, &logical, &field).unwrap();
     let components = |array: &ArrayRef| array.as_any().downcast_ref::<FixedSizeListArray>().unwrap().values().to_data().buffers()[0].as_ptr();
     assert_eq!(components(&kept), components(&array));
     assert_eq!(kept.null_count(), 1);
@@ -271,13 +234,13 @@ fn ordered_gather_composes_previous_selections_and_keeps_arrow_custody() {
     let logical = LogicalType::list(LogicalType::Scalar(ScalarType::Binary));
     let wide = Value::list(vec![Value::Binary(vec![7; 1 << 20])]);
     let narrow = Value::list(vec![Value::Binary(vec![3; 4])]);
-    let field = Arc::new(rtdb_columnar::to_field("payload", &logical).unwrap());
-    let array = rtdb_columnar::build_array(&logical, std::slice::from_ref(&wide)).unwrap();
+    let field = Arc::new(crate::to_field("payload", &logical).unwrap());
+    let array = crate::build_array(&logical, std::slice::from_ref(&wide)).unwrap();
     let buffers = array.as_any().downcast_ref::<ListArray>().unwrap().values().to_data();
     let data = buffers.buffers()[1].as_ptr();
     let direct = Column::Arrow { array, field: Arc::clone(&field), logical: Some(logical.clone()) };
 
-    let array = rtdb_columnar::build_array(&logical, std::slice::from_ref(&narrow)).unwrap();
+    let array = crate::build_array(&logical, std::slice::from_ref(&narrow)).unwrap();
     let lease = memory.reserve(array.get_array_memory_size()).unwrap();
     let selected = Column::Selected(SelectedColumn {
         sources: Arc::new(vec![None, Some((array, field, Some(logical), Some(lease)))]),
@@ -318,8 +281,8 @@ fn ordered_gather_keeps_missing_fixed_binary_as_positions() {
     let ty = LogicalType::Scalar(ScalarType::FixedSizeBinary(1 << 20));
     let value = Value::FixedSizeBinary(vec![1; 1 << 20]);
     let column = Column::Arrow {
-        array: rtdb_columnar::build_array(&ty, std::slice::from_ref(&value)).unwrap(),
-        field: Arc::new(rtdb_columnar::to_field("payload", &ty).unwrap()),
+        array: crate::build_array(&ty, std::slice::from_ref(&value)).unwrap(),
+        field: Arc::new(crate::to_field("payload", &ty).unwrap()),
         logical: Some(ty),
     };
     let null = Column::Arrow {
@@ -366,7 +329,7 @@ fn sparse_fixed_lists_copy_only_the_active_union_children() {
     ])) };
     let values = [Value::I64(1), Value::FixedSizeBinary(vec![0; width as usize]), Value::I64(3)].into_iter()
         .map(|value| Value::FixedSizeList(vec![value].into())).collect::<Vec<_>>();
-    let array = rtdb_columnar::build_array(&logical, &values).unwrap();
+    let array = crate::build_array(&logical, &values).unwrap();
 
     let selected = copy_selected_cells(&[array.as_ref()], &[(0, 0), (0, 2)]).unwrap();
 
@@ -374,9 +337,9 @@ fn sparse_fixed_lists_copy_only_the_active_union_children() {
     let union = lists.values().as_any().downcast_ref::<UnionArray>().unwrap();
     assert_eq!(union.child(1).len(), 0);
     assert!(selected.get_array_memory_size() < width as usize);
-    let field = rtdb_columnar::to_field("v", &logical).unwrap();
-    assert_eq!(rtdb_columnar::read_value(&field, selected.as_ref(), 0).unwrap(), values[0]);
-    assert_eq!(rtdb_columnar::read_value(&field, selected.as_ref(), 1).unwrap(), values[2]);
+    let field = crate::to_field("v", &logical).unwrap();
+    assert_eq!(crate::read_value(&field, selected.as_ref(), 0).unwrap(), values[0]);
+    assert_eq!(crate::read_value(&field, selected.as_ref(), 1).unwrap(), values[2]);
 }
 
 #[test]
@@ -385,8 +348,8 @@ fn selecting_one_map_compacts_the_source_buffers() {
     let small = map("small".into());
     let large = map("x".repeat(1 << 20));
     let logical = small.logical_type();
-    let field = Arc::new(rtdb_columnar::to_field("v", &logical).unwrap());
-    let array = rtdb_columnar::build_array(&logical, &[large, small.clone()]).unwrap();
+    let field = Arc::new(crate::to_field("v", &logical).unwrap());
+    let array = crate::build_array(&logical, &[large, small.clone()]).unwrap();
     let column = Column::Selected(SelectedColumn {
         sources: Arc::new(vec![Some((array, Arc::clone(&field), Some(logical.clone()), None))]),
         cells: SelectedRows::Picks(Arc::new(vec![(0, 1)])),
@@ -397,7 +360,7 @@ fn selecting_one_map_compacts_the_source_buffers() {
 
     assert!(result.as_any().is::<MapArray>());
     assert!(result.get_array_memory_size() < memory.limit_bytes());
-    assert_eq!(rtdb_columnar::read_value(&field, result.as_ref(), 0).unwrap(), small);
+    assert_eq!(crate::read_value(&field, result.as_ref(), 0).unwrap(), small);
 }
 
 #[test]
@@ -409,15 +372,15 @@ fn result_projection_keeps_a_scalar_union_already_in_its_output_layout() {
         LogicalType::Scalar(ScalarType::Utf8),
         LogicalType::Null,
     ]);
-    let field = Arc::new(rtdb_columnar::to_field("v", &logical).unwrap());
-    let input = rtdb_columnar::copy_array(&logical, &[Value::I64(1), Value::Null, Value::Utf8("x".into())]).unwrap();
+    let field = Arc::new(crate::to_field("v", &logical).unwrap());
+    let input = crate::copy_array(&logical, &[Value::I64(1), Value::Null, Value::Utf8("x".into())]).unwrap();
     let column = Column::Arrow {
         array: Arc::clone(&input),
         field: Arc::clone(&field),
         logical: Some(logical.clone()),
     };
 
-    let result = conform(&column, &logical, &field).unwrap();
+    let result = conform_column(&column, &logical, &field).unwrap();
 
     assert!(Arc::ptr_eq(&input, &result));
 }
@@ -430,8 +393,8 @@ fn projections_keep_typed_arrays_when_a_page_lacks_the_column() {
     let text = LogicalType::Scalar(ScalarType::Utf8);
     let list = LogicalType::list(int.clone());
     let column = |logical: &LogicalType, value| {
-        Some((rtdb_columnar::copy_array(logical, &[value]).unwrap(),
-            Arc::new(rtdb_columnar::to_field("v", logical).unwrap()), Some(logical.clone()), None))
+        Some((crate::copy_array(logical, &[value]).unwrap(),
+            Arc::new(crate::to_field("v", logical).unwrap()), Some(logical.clone()), None))
     };
 
     let lists = [None, column(&list, Value::list(vec![Value::I64(2)]))];
@@ -456,12 +419,12 @@ fn selected_arrow_output_preserves_the_bottom_cell_read_error() {
         LogicalType::list(LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool)),
         LogicalType::Null,
     ]);
-    let source = Arc::new(rtdb_columnar::to_field("v", &LogicalType::Nothing).unwrap());
+    let source = Arc::new(crate::to_field("v", &LogicalType::Nothing).unwrap());
     let column = Column::Selected(SelectedColumn {
         sources: Arc::new(vec![Some((Arc::new(arrow_array::NullArray::new(1)), source, Some(LogicalType::Nothing), None))]),
         cells: SelectedRows::Picks(Arc::new(vec![(0, 0)])),
     });
-    let field = rtdb_columnar::to_field("v", &target).unwrap();
+    let field = crate::to_field("v", &target).unwrap();
     let memory = MemoryBudget::new(1 << 20);
 
     assert!(relayout_output(&column, &target, &field, &memory).unwrap().is_none());
@@ -480,19 +443,19 @@ fn mixed_result_gathers_an_exact_nested_leg_beside_a_fallible_cell() {
     let list_type = list.logical_type();
     let uri_type = LogicalType::Scalar(ScalarType::Uri);
     let target = LogicalType::from_legs([record_type.clone(), list_type.clone(), uri_type.clone()]);
-    let field = rtdb_columnar::to_field("v", &target).unwrap();
+    let field = crate::to_field("v", &target).unwrap();
     let selected = SelectedColumn::new(vec![
-        Some((rtdb_columnar::copy_array(&record_type, std::slice::from_ref(&record)).unwrap(),
-            Arc::new(rtdb_columnar::to_field("v", &record_type).unwrap()), Some(record_type), None)),
+        Some((crate::copy_array(&record_type, std::slice::from_ref(&record)).unwrap(),
+            Arc::new(crate::to_field("v", &record_type).unwrap()), Some(record_type), None)),
         Some((Arc::new(StringArray::from(vec!["https://xtdb.com", "not a URI"])),
-            Arc::new(rtdb_columnar::to_field("v", &uri_type).unwrap()), Some(uri_type), None)),
-        Some((rtdb_columnar::copy_array(&list_type, std::slice::from_ref(&list)).unwrap(),
-            Arc::new(rtdb_columnar::to_field("v", &list_type).unwrap()), Some(list_type), None)),
+            Arc::new(crate::to_field("v", &uri_type).unwrap()), Some(uri_type), None)),
+        Some((crate::copy_array(&list_type, std::slice::from_ref(&list)).unwrap(),
+            Arc::new(crate::to_field("v", &list_type).unwrap()), Some(list_type), None)),
     ], Arc::new(vec![(1, 0), (0, 0), (2, 0), (0, 0)]));
     let column = Column::Selected(selected.clone());
     let (result, _scratch) = selected.copy_mixed_result(&column, &target, &field, &memory).unwrap().unwrap();
     let expected = [Value::Uri("https://xtdb.com".into()), record.clone(), list, record];
-    assert_eq!(result.to_data(), rtdb_columnar::copy_array(&target, &expected).unwrap().to_data());
+    assert_eq!(result.to_data(), crate::copy_array(&target, &expected).unwrap().to_data());
 
     let invalid = SelectedColumn { cells: SelectedRows::Picks(Arc::new(vec![(0, 0), (1, 1)])), ..selected };
     let column = Column::Selected(invalid.clone());
@@ -503,8 +466,8 @@ fn mixed_result_gathers_an_exact_nested_leg_beside_a_fallible_cell() {
 #[test]
 fn selecting_a_list_with_an_unreadable_child_preserves_its_read_error() {
     let logical = LogicalType::list(LogicalType::Nothing);
-    let field = Arc::new(rtdb_columnar::to_field("v", &logical).unwrap());
-    let values = rtdb_columnar::build_array(&logical, &[Value::list(vec![Value::Undefined])]).unwrap();
+    let field = Arc::new(crate::to_field("v", &logical).unwrap());
+    let values = crate::build_array(&logical, &[Value::list(vec![Value::Undefined])]).unwrap();
     let selected = SelectedColumn {
         sources: Arc::new(vec![Some((values, Arc::clone(&field), Some(logical.clone()), None))]),
         cells: SelectedRows::Picks(Arc::new(vec![(0, 0)])),

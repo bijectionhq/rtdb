@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_plan::{Expr, Schema, SetOperator};
-use rtdb_query_columnar::keys::{BatchKeyIndex, KeyWork};
-use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, PredicateSelection, poll_nested_batch};
+use crate::keys::{BatchKeyIndex, KeyWork};
+use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, PredicateSelection, poll_nested_batch};
 use rtdb_value::error::Result;
 
 use crate::{EmittedRelation, RuntimeSchema, expression_execution::ExpressionExecution, invalid,
@@ -237,7 +237,7 @@ impl BatchCursor for BatchUnnest {
 
 impl BatchUnnest {
     async fn expand_expression(&mut self, batch: &ColumnBatch) -> Result<Option<ColumnBatch>> {
-        use {crate::expressions::BatchRow, rtdb_query_columnar::{UnnestRows, pack_evaluated_column}};
+        use {crate::expressions::BatchRow, rtdb_columnar::{UnnestRows, pack_evaluated_column}};
 
         let context = self.execution.context.as_ref();
         let memory = context.memory();

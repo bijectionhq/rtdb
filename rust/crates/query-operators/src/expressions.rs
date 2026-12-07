@@ -18,11 +18,7 @@ use rtdb_budget::{
 };
 use rtdb_eval::Program;
 use rtdb_plan::{Expr, NamedExpr, Schema};
-use rtdb_query_columnar::{
-    BatchCursor, BoxBatchCursor, Column, ColumnBatch, PredicateSelection, UnnestRows,
-    expression_value, finish_expression_page, observed_scalar_column, poll_nested_batch,
-    projection_page_bytes, scalar_result, size_error,
-};
+use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, PredicateSelection, UnnestRows, expression_value, finish_expression_page, observed_scalar_column, poll_nested_batch, projection_page_bytes, scalar_result, size_error};
 use rtdb_value::{error::Result, value::Value};
 
 use crate::expression_execution::ExpressionExecution;
@@ -721,11 +717,11 @@ impl BatchCursor for RetainedBatchState {
 }
 
 pub fn project_group_keys(
-    input: rtdb_query_columnar::BoxBatchCursor,
+    input: rtdb_columnar::BoxBatchCursor,
     schema: Schema,
     groups: &[NamedExpr],
     execution: &ExpressionExecution,
-) -> Result<(rtdb_query_columnar::BoxBatchCursor, Schema, Vec<NamedExpr>)> {
+) -> Result<(rtdb_columnar::BoxBatchCursor, Schema, Vec<NamedExpr>)> {
     let mut fields = schema.fields().to_vec();
     let mut expressions = fields.iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
     let mut binder = rtdb_plan::Binder::after(&schema)?;
@@ -775,7 +771,7 @@ mod tests {
     use arrow_schema::{DataType, Field as ArrowField};
     use rtdb_eval::parameters::BoundParameters;
     use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema, UnaryOp};
-    use rtdb_query_columnar::SelectedColumn;
+    use rtdb_columnar::SelectedColumn;
     use rtdb_value::{
         logical::{LogicalType, ScalarType},
         timestamp::Timestamp,

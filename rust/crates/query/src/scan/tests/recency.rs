@@ -1,7 +1,7 @@
 
 use rtdb_store::ObjectStore as _;
 use super::{ScanCursor, absorbed_fixture_snapshot, descriptor_scan, live_table_with_values};
-use rtdb_query_columnar::BatchCursor;
+use rtdb_columnar::BatchCursor;
 
 use std::{collections::BTreeMap, sync::Arc};
 

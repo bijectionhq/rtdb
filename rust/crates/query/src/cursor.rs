@@ -14,7 +14,7 @@ use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, va
 use rtdb_keys::claims::ClaimFootprint;
 
 use crate::{QueryContext, context::{Execution, cancelled}, invalid, trace::CursorTrace};
-use rtdb_query_columnar::result::{ResultArrowSchema, cached_column_batch, check_output_width};
+use rtdb_query_operators::result::{ResultArrowSchema, cached_column_batch, check_output_width};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_query_operators::{CompiledQuery, Fact};
 use crate::join_statistics::{JoinStatistics, RecordStatistics};
@@ -283,7 +283,7 @@ impl PreparedQuery {
                 let Some(array) = batch.columns().get(index) else { return Ok(None); };
                 (array, batch.schema_ref().field(index), true)
             } else if let Some((columns, _)) = &computed {
-                let Some(rtdb_query_columnar::Column::Arrow { array, field, .. }) = columns.get(position) else { return Ok(None); };
+                let Some(rtdb_columnar::Column::Arrow { array, field, .. }) = columns.get(position) else { return Ok(None); };
                 (array, field.as_ref(), false)
             } else {
                 return Ok(None);
@@ -537,7 +537,7 @@ fn project_parameter_array(
     page: &mut MemoryReservation, schema: &Arc<MemoryReservation>,
 ) -> Result<ArrayRef> {
     if array.nulls().is_none() && array.data_type() != &DataType::Boolean
-        && !rtdb_query_columnar::nested_layout(array.data_type())
+        && !rtdb_columnar::nested_layout(array.data_type())
     {
         let backing = parameter_projection_backing(array, direct, arguments);
         let retained = page.bytes();
@@ -617,8 +617,8 @@ fn projection_has_computation(mut relation: &Relation) -> bool {
 
 fn project_bound_columns(
     relation: &Relation, arguments: &OwnedBatch, context: &QueryContext,
-) -> Result<Option<Vec<rtdb_query_columnar::Column>>> {
-    use rtdb_query_columnar::{Column, ColumnBatch};
+) -> Result<Option<Vec<rtdb_columnar::Column>>> {
+    use rtdb_columnar::{Column, ColumnBatch};
 
     let parameters = ColumnBatch::from_owned(arguments.slice(0, 1)?)?;
     let types = arguments.batch().schema_ref().fields().iter()
@@ -728,8 +728,8 @@ enum QueryInput {
     Rows { input: ReportRows, offset: usize },
     TypedRows(Box<TypedOutputPage>),
     Columns(ColumnOutput),
-    ColumnPages(rtdb_query_columnar::BoxBatchCursor),
-    Ordered(rtdb_query_columnar::BoxBatchCursor),
+    ColumnPages(rtdb_columnar::BoxBatchCursor),
+    Ordered(rtdb_columnar::BoxBatchCursor),
     Projection { batch: Option<OwnedBatch>, trace: Option<crate::trace::CursorTrace> },
 }
 
@@ -794,15 +794,15 @@ fn fills_row_batches(relation: &Relation) -> bool {
 }
 
 struct RowBatchedColumns {
-    input: rtdb_query_columnar::BoxBatchCursor,
-    pending: Option<(Arc<rtdb_query_columnar::ColumnBatch>, usize)>,
+    input: rtdb_columnar::BoxBatchCursor,
+    pending: Option<(Arc<rtdb_columnar::ColumnBatch>, usize)>,
     context: Arc<QueryContext>,
 }
 
 #[async_trait::async_trait]
-impl rtdb_query_columnar::BatchCursor for RowBatchedColumns {
-    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        use rtdb_query_columnar::ColumnBatch;
+impl rtdb_columnar::BatchCursor for RowBatchedColumns {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
+        use rtdb_columnar::ColumnBatch;
         let limit = self.context.options.batch_rows;
         let memory = &self.context.memory;
         let mut sources = Vec::new();
@@ -830,17 +830,17 @@ impl rtdb_query_columnar::BatchCursor for RowBatchedColumns {
             spans.push(offset..offset + count);
             rows += count;
         }
-        rtdb_query_columnar::gather::gather_batch_spans(sources, &spans, rows, memory)
+        rtdb_columnar::gather::gather_batch_spans(sources, &spans, rows, memory)
     }
 }
 
 struct ColumnOutput {
-    input: rtdb_query_columnar::BoxBatchCursor,
+    input: rtdb_columnar::BoxBatchCursor,
     limit: usize,
     pending: Option<(OwnedBatch, usize)>,
 }
 
-type EmitColumns<'a> = dyn FnMut(&Schema, &ResultArrowSchema, &Arc<MemoryBudget>, rtdb_query_columnar::ColumnBatch) -> Result<OwnedBatch> + Send + 'a;
+type EmitColumns<'a> = dyn FnMut(&Schema, &ResultArrowSchema, &Arc<MemoryBudget>, rtdb_columnar::ColumnBatch) -> Result<OwnedBatch> + Send + 'a;
 
 impl ColumnOutput {
     async fn next(&mut self, schema: &Schema, result_arrow: &mut Option<ResultArrowSchema>, memory: &Arc<MemoryBudget>, emit: &mut EmitColumns<'_>) -> Result<Option<OwnedBatch>> {
@@ -1233,7 +1233,7 @@ mod tests {
 
     #[tokio::test]
     async fn columns_and_ordered_pages_share_a_funded_zero_field_schema() -> Result<()> {
-        use rtdb_query_columnar::{BatchCursor, ColumnBatch};
+        use rtdb_columnar::{BatchCursor, ColumnBatch};
         use std::collections::BTreeMap;
         use rtdb_value::timestamp::Timestamp;
 

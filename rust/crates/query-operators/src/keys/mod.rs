@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use {rtdb_budget::allocation::AllocationScope, rtdb_value::{error::Result, value::Value}};
 
-use crate::BatchWork;
+use rtdb_columnar::BatchWork;
 
 mod batch;
 mod equality;

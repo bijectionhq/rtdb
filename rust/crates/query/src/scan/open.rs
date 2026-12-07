@@ -4,7 +4,7 @@ use arrow_schema::DataType;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{Scan, ScanPath};
-use rtdb_query_columnar::{BatchCursor, ColumnBatch, gather::{GatherCustody, gather_rows}};
+use rtdb_columnar::{BatchCursor, ColumnBatch, gather::{GatherCustody, gather_rows}};
 use rtdb_query_operators::join_filters::Pushdowns;
 use rtdb_query_scan::{CandidateIids, CandidateScores, ConstantEvaluator, JoinFilterBuild, JoinFilterObservation, PartitionRead, PartitionScan, PreparedSearchQuery, RankProjection, ScanFragment, ScanMatch, ScanObservation, ScanPart, ScanParts, basis::bounds};
 use {rtdb_value::{error::{AnomalyKind, Result}, time::TemporalBounds}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
@@ -270,7 +270,7 @@ fn retained_ranked_batch(scan: &Scan, score: Option<rtdb_plan::ColumnId>, iids: 
     let mut output = gather_rows(&sources, &slots, &columns, GatherCustody::Compact, memory)?;
     let Some(position) = position else { return Ok(Some(output)); };
     let reservation = memory.reserve(256 + rows.len() * 8)?;
-    output.append_column(rtdb_query_columnar::Column::Arrow {
+    output.append_column(rtdb_columnar::Column::Arrow {
         array: Arc::new(arrow_array::Float64Array::from_iter_values(rows.into_iter().map(|(_, score)| score))),
         field: Arc::new(arrow_schema::Field::new("search_score", DataType::Float64, true)),
         logical: Some(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::F64).maybe()),
