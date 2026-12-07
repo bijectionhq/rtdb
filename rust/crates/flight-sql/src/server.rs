@@ -43,6 +43,11 @@ impl ServerHandle {
         self.accept_pooled(stream, remote, proof, true)
     }
 
+    /// Hands an already-accepted stream (from `rtdb-host`'s `AcceptLoop`) to this Flight SQL server.
+    pub fn serve_connection(&self, stream: Box<dyn Transport>, remote: Option<SocketAddr>, proof: ConnectionProof) -> Result<()> {
+        self.accept_pooled(stream, remote, proof, false)
+    }
+
     fn accept_pooled(&self, stream: Box<dyn Transport>, remote: Option<SocketAddr>, proof: ConnectionProof, relayed: bool) -> Result<()> {
         self.pooled.try_send(AcceptedFlight::new(ConnectionIo {
             peer: TcpConnectInfo { local_addr: Some(self.address), remote_addr: remote },

@@ -258,19 +258,25 @@ impl Service {
     }
 
     fn sql_info(&self, requested: &[u32]) -> Result<FundedBatch, Status> {
+        let driver = rtdb_session::metadata::DriverInfo::default();
         let includes = |info: SqlInfo| requested.is_empty() || requested.contains(&(info as u32));
         let millis = |timeout: std::time::Duration| timeout.as_millis().min(i32::MAX as u128) as i32;
         let mut entries = BTreeMap::new();
         for (info, value) in [
-            (SqlInfo::FlightSqlServerName, "XTDB"),
+            (SqlInfo::FlightSqlServerName, driver.server_name),
             (SqlInfo::FlightSqlServerVersion, rtdb_budget::version::runtime_version()),
         ] {
             if includes(info) {
                 entries.insert(info as u32, SqlInfoEntry::String(value));
             }
         }
+        let tx_support = if driver.supports_transactions {
+            SqlSupportedTransaction::Transaction as i32
+        } else {
+            SqlSupportedTransaction::None as i32
+        };
         for (info, value) in [
-            (SqlInfo::FlightSqlServerTransaction, SqlSupportedTransaction::Transaction as i32),
+            (SqlInfo::FlightSqlServerTransaction, tx_support),
             (SqlInfo::FlightSqlServerStatementTimeout, millis(self.0.config.prepared_statement_idle_timeout)),
             (SqlInfo::FlightSqlServerTransactionTimeout, millis(self.0.config.transaction_idle_timeout)),
         ] {

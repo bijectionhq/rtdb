@@ -136,7 +136,7 @@ impl Service {
     }
 
     fn empty_update_info(&self) -> Result<(wire::OwnedSchema, Bytes), Status> {
-        Ok((wire::OwnedSchema::empty(self.memory())?, query_ticket(Ticket::empty(self.memory())?, self.memory())?))
+        Ok((wire::OwnedSchema::empty(self.memory())?, query_ticket(Ticket::empty(self.0.auth.keyring.keyring(), self.memory())?, self.memory())?))
     }
 
     pub async fn query_info(

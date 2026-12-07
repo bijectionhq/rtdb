@@ -24,6 +24,7 @@ mod logkeeper_logs;
 #[cfg(feature = "hosted")]
 mod peer_cache_server;
 
+pub(crate) mod accept_loop;
 pub mod health;
 pub mod host_effects;
 pub mod prometheus;

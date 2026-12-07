@@ -14,6 +14,61 @@ use tokio_rustls::server::TlsStream;
 use tokio_util::sync::CancellationToken;
 use crate::{ServerConfig, error::network};
 
+/// Serves one already-accepted connection (from `rtdb-host`'s `AcceptLoop`) through the PostgreSQL protocol.
+#[allow(clippy::too_many_arguments)]
+pub async fn serve<S, N>(
+    process: i32,
+    stream: S,
+    address: SocketAddr,
+    encrypted: bool,
+    proof: ConnectionProof,
+    node: N,
+    auth: Arc<Authenticator>,
+    config: Arc<ServerConfig>,
+    cancellation: CancellationToken,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    N: NativeSessionHost,
+{
+    let registry = Arc::new(CancellationRegistry {
+        slots: Mutex::new(BTreeMap::new()),
+        observer: node.execution_observer(),
+    });
+    let draining = CancellationToken::new();
+    let driver = crate::connection::ConnectionDriver::new(
+        process,
+        stream,
+        address,
+        encrypted,
+        proof,
+        node,
+        auth,
+        config,
+        registry,
+        cancellation,
+        draining,
+    );
+    driver.run().await
+}
+
+/// Sends an in-protocol PostgreSQL `ErrorResponse` (`53300` / `Busy::Overloaded`) when a listener
+/// exhausts its connection permits (Pass N I09-63).
+pub async fn refuse_over_capacity<W: AsyncWrite + Unpin>(
+    stream: &mut W,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<()> {
+    let error = Anomaly::from_code(
+        rtdb_value::error::Code::new(
+            "rtdb.pgwire/too-many-connections",
+            rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded),
+        ),
+        "Too many client connections",
+    );
+    let mut writer = crate::wire::Writer::new(stream, Arc::clone(memory));
+    writer.error(&error, rtdb_pg_codec::PgType::Json, true).await
+}
+
 pub const SERVING_PROBE: [u8; 8] = *b"RTDB\0\0\0\x01";
 pub const SERVING_STARTUP: [u8; 8] = *b"RTDB\0\0\0\x02";
 pub const SERVING_REPLY: [u8; 4] = *b"RTOK";

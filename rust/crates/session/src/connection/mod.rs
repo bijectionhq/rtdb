@@ -1,6 +1,5 @@
 mod state;
 mod client;
-mod client_keys;
 mod native;
 mod control;
 mod open_write;
@@ -12,8 +11,7 @@ mod write_retry;
 mod connection_host;
 
 pub use state::{IDEMPOTENCY_KEY_PARAMETER, QueryBasis, Session, SessionCapture, SessionParametersHandle, SessionService, TransactionWrite, snapshot_unretained};
-pub use client::{Caller, CallerOwner, ClientSession, ClientSessionBackend, ClientSessionError, ResourceOwner, SessionPlacement};
-pub use client_keys::ClientSessionKeys;
+pub use client::{Caller, CallerOwner};
 pub use native::{NativeSession, NativeSessionBackend};
 pub use control::{ControlArguments, ControlExecutionOptions, ControlFrontend, ControlKind, ControlResult, SessionControl, control_schema, transaction_settings};
 pub use open_write::{OpenWrite, OpenWriteBackend};

@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use base64::Engine;
+use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
 use rtdb_auth::{AccountIdentity, Authenticator, CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal};
 use rtdb_auth::SessionIdentity;
 use rtdb_value::error::{Anomaly, AnomalyCategory};
@@ -7,8 +7,8 @@ use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
 use uuid::Uuid;
 use zeroize::Zeroizing;
-use rtdb_session::{connection::{Caller, CallerOwner, ClientSessionKeys}};
-use crate::protocol::XTDB_BASE64;
+use rtdb_session::connection::{Caller, CallerOwner};
+use crate::sessions::FlightSessionKeyring;
 
 pub(crate) const COOKIE: &str = "arrow_flight_session_id";
 
@@ -25,7 +25,12 @@ pub(crate) fn capability_chain(metadata: &tonic::metadata::MetadataMap) -> Resul
 
 fn decode_pair(encoded: &str, scheme: &str) -> Result<(Zeroizing<String>, Zeroizing<String>), Status> {
     let malformed = || unauthenticated(format!("malformed {scheme} credentials"));
-    let bytes = Zeroizing::new(XTDB_BASE64.decode(encoded).map_err(|_| malformed())?);
+    let bytes = Zeroizing::new(
+        STANDARD
+            .decode(encoded)
+            .or_else(|_| STANDARD_NO_PAD.decode(encoded))
+            .map_err(|_| malformed())?,
+    );
     let decoded = std::str::from_utf8(&bytes).map_err(|_| malformed())?;
     let (user, secret) = decoded.split_once(':').filter(|(user, _)| !user.is_empty()).ok_or_else(malformed)?;
     Ok((Zeroizing::new(user.into()), Zeroizing::new(secret.into())))
@@ -65,11 +70,11 @@ pub(crate) fn cookie<T>(request: &Request<T>) -> Option<&str> {
 pub(crate) fn equal(left: &[u8], right: &[u8]) -> bool { bool::from(left.ct_eq(right)) }
 pub(crate) struct Authentication {
     authenticator: Arc<Authenticator>,
-    pub keys: ClientSessionKeys,
+    pub keyring: FlightSessionKeyring,
 }
 impl Authentication {
     pub fn new(authenticator: Arc<Authenticator>) -> Self {
-        Self { authenticator, keys: ClientSessionKeys::default() }
+        Self { authenticator, keyring: FlightSessionKeyring::default() }
     }
 
     #[cfg(feature = "multi")]
@@ -112,7 +117,7 @@ impl Authentication {
             }
         };
         let owner = if matches!(credentials, Credentials::None) { CallerOwner::Anonymous } else { CallerOwner::Authenticated(Uuid::new_v4()) };
-        Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.keys.credential_mac(raw)) }))
+        Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.keyring.credential_mac(raw)) }))
     }
 }
 pub(crate) fn auth_error(error: Anomaly) -> Status { match error.category { AnomalyCategory::Fault => Status::internal("authentication failed"), AnomalyCategory::Unsupported => Status::unimplemented(error.message.unwrap_or_default()), _ => unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into())) } }

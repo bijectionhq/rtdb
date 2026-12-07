@@ -21,6 +21,7 @@ rtdb-tx.workspace = true
 rtdb-log.workspace = true
 rtdb-keys.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-wire.workspace = true
 rtdb-cell.workspace = true
 rtdb-observe.workspace = true
 rtdb-native-api.workspace = true

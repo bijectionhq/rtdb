@@ -34,7 +34,6 @@ rtdb-query-operators.workspace = true
 rtdb-sql.workspace = true
 stacker.workspace = true
 base64.workspace = true
-hmac = "=0.12.1"
 sha2.workspace = true
 zeroize = "=1.9.1"
 async-trait.workspace = true
