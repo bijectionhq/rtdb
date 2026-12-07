@@ -102,8 +102,6 @@ impl PoolWatch {
                             pool,
                             intervals: intervals_wire,
                             root_set_version: watch.roots.version(),
-                            next_source: 0,
-                            keeper_streams: Vec::new(),
                             feed_position: encoded.into(),
                         };
                         let pos_bytes = position.encoded_len();

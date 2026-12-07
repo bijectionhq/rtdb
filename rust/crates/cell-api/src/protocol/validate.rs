@@ -904,25 +904,6 @@ pub(super) fn restore_chain_reply(
     Ok(())
 }
 
-fn feed_covers(outer: &proto::FeedKeyInterval, inner: &proto::FeedKeyInterval) -> bool {
-    inner.start >= outer.start
-        && outer.end.as_ref().is_none_or(|end| inner.end.as_ref().is_some_and(|inner_end| inner_end <= end))
-}
-
-fn keeper_vector(vector: &proto::KeeperSourceVector) -> bool {
-    let mut previous = None;
-    for position in &vector.positions {
-        let address = (&position.keeper_id, &position.generation);
-        if position.keeper_id.len() != 16 || position.generation.len() != 16 || position.sequence == 0
-            || previous.is_some_and(|previous| previous >= address)
-        {
-            return false;
-        }
-        previous = Some(address);
-    }
-    true
-}
-
 pub(crate) fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Result<(), Status> {
     require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
     require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
@@ -930,39 +911,6 @@ pub(crate) fn pool_watch_position(pool: &str, position: &proto::PoolWatchPositio
     if !position.feed_position.is_empty() {
         rtdb_cell::pool_feed::FeedPosition::decode(&position.feed_position)
             .map_err(|_| invalid_request_status("invalid adapter pool feed position"))?;
-    }
-    let mut streams = BTreeSet::new();
-    for cursor in &position.keeper_streams {
-        let interval = cursor.interval.as_ref().ok_or_else(|| invalid_request_status("missing keeper feed interval"))?;
-        let shard = cursor.shard.as_ref().ok_or_else(|| invalid_request_status("missing owner stream shard"))?;
-        let selected = position.intervals.iter().any(|selected| {
-            interval.end.as_ref().is_none_or(|end| &selected.start < end)
-                && selected.end.as_ref().is_none_or(|end| &interval.start < end)
-        });
-        require(feed_interval(interval) && feed_interval(shard) && feed_covers(shard, interval)
-            && selected && cursor.birth != 0
-            && cursor.source_vector.as_ref().is_none_or(keeper_vector)
-            && cursor.owner_id.len() == 16 && cursor.generation.len() == 16
-            && streams.insert((cursor.birth, &shard.start, &shard.end)),
-            "invalid adapter pool watch owner cursor")?;
-        require(cursor.successors.len() <= 2 && cursor.successors.iter().all(|start| {
-            start.birth > cursor.birth && start.owner_id.len() == 16 && start.generation.len() == 16
-                && start.shard.as_ref().is_some_and(feed_interval)
-        }), "invalid adapter pool watch successor cursor")?;
-        match cursor.successors.as_slice() {
-            [] => {}
-            [next] => require(feed_covers(next.shard.as_ref().expect("checked range"), shard),
-                "invalid adapter pool watch merge successor")?,
-            [left, right] => {
-                let left_range = left.shard.as_ref().expect("checked range");
-                let right_range = right.shard.as_ref().expect("checked range");
-                require(left.birth == right.birth && left_range.start == shard.start
-                    && left_range.end.as_ref() == Some(&right_range.start) && right_range.end == shard.end,
-                    "invalid adapter pool watch split successors")?;
-            }
-            _ => unreachable!("checked count"),
-        }
-
     }
     Ok(())
 }
@@ -973,23 +921,10 @@ pub(super) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result
     let through = request.through.as_ref().ok_or_else(|| invalid_request_status("missing head replay horizon"))?;
     for position in request.after.iter().chain(std::iter::once(through)) {
         pool_watch_position(&request.pool, position)?;
-        require(position.cell == through.cell && position.intervals.as_slice() == std::slice::from_ref(interval)
-            && position.keeper_streams.iter().all(|cursor| cursor.interval.as_ref().is_some_and(|part| feed_covers(interval, part))),
+        require(position.cell == through.cell && position.intervals.as_slice() == std::slice::from_ref(interval),
             "replay requires positions for the exact pool head interval")?;
     }
-    if let Some(floor) = &request.keeper_floor {
-        let held = request.after.as_ref().and_then(|after| after.keeper_streams.iter().find(|cursor| {
-            cursor.birth == floor.birth && cursor.shard == floor.shard && cursor.interval == floor.interval
-        }));
-        require(floor.interval.as_ref() == Some(interval)
-            && floor.owner_id.len() == 16 && floor.generation.len() == 16
-            && floor.seq != 0 && floor.successors.is_empty()
-            && floor.source_vector.as_ref().is_some_and(|vector| !vector.positions.is_empty() && keeper_vector(vector))
-            && held.is_some_and(|cursor| cursor.source_vector.is_some()
-                && (cursor.owner_id != floor.owner_id || cursor.generation != floor.generation || cursor.seq < floor.seq)),
-            "keeper repair requires the exclusive floor of one held Logkeeper range")?;
-    }
-    require(!through.feed_position.is_empty() || !through.keeper_streams.is_empty(),
+    require(!through.feed_position.is_empty(),
         "head replay through must be a sampled horizon")
 }
 
@@ -997,8 +932,6 @@ pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status
     pool_feed_scope(&request.pool, &request.intervals)?;
     if let Some(position) = &request.position {
         pool_watch_position(&request.pool, position)?;
-        require(position.keeper_streams.iter().all(|cursor| cursor.source_vector.is_some()),
-            "adapter pool watch requires source positions on held keeper ranges")?;
     }
     let mut ids = BTreeSet::new();
     for cursor in &request.databases {
@@ -2182,62 +2115,5 @@ mod suspension_tests {
         ] {
             assert_eq!(fork(&base(invalid)).unwrap_err().code(), tonic::Code::InvalidArgument);
         }
-    }
-}
-
-#[cfg(test)]
-mod owner_cursor_tests {
-    use super::*;
-    use prost::Message as _;
-
-    #[test]
-    fn keeper_replay_refuses_a_format_193_floor_without_source_positions() {
-        let selection = proto::FeedKeyInterval { start: bytes::Bytes::from_static(b"a"), end: Some(bytes::Bytes::from_static(b"b")) };
-        let held = proto::KeeperFeedCursor {
-            owner_id: vec![1; 16].into(), generation: vec![2; 16].into(), seq: 1,
-            shard: Some(selection.clone()), interval: Some(selection.clone()), birth: 1, successors: Vec::new(),
-            source_vector: Some(proto::KeeperSourceVector { positions: vec![proto::KeeperSourcePosition {
-                keeper_id: vec![3; 16].into(), generation: vec![4; 16].into(), sequence: 1,
-            }] }),
-        };
-        let position = proto::PoolWatchPosition {
-            cell: "cell".into(), pool: "pool".into(), intervals: vec![selection.clone()],
-            keeper_streams: vec![held.clone()], ..Default::default()
-        };
-        let old_floor = proto::KeeperFeedCursor { seq: 2, source_vector: None, ..held.clone() };
-        let old_floor = proto::KeeperFeedCursor::decode(old_floor.encode_to_vec().as_slice()).unwrap();
-        let mut request = proto::PoolHeadReplayRequest {
-            pool: "pool".into(), interval: Some(selection), after: Some(position.clone()), through: Some(position),
-            keeper_floor: Some(old_floor), continuation: None,
-        };
-        assert!(pool_head_replay(&request).is_err());
-        let floor = request.keeper_floor.as_mut().unwrap();
-        floor.source_vector = held.source_vector;
-        floor.source_vector.as_mut().unwrap().positions[0].sequence = 2;
-        assert!(pool_head_replay(&request).is_ok());
-    }
-
-    #[test]
-    fn retired_keeper_cursor_bytes_are_refused() {
-        let selection = proto::FeedKeyInterval { start: bytes::Bytes::from_static(b"a"), end: Some(bytes::Bytes::from_static(b"b")) };
-        let mut bytes = vec![0x0a, 16];
-        bytes.extend([1; 16]);
-        bytes.extend([0x12, 16]);
-        bytes.extend([2; 16]);
-        bytes.extend([0x18, 17, 0x22, selection.encoded_len() as u8]);
-        selection.encode(&mut bytes).unwrap();
-        let retired = proto::KeeperFeedCursor::decode(bytes.as_slice()).unwrap();
-        let mut position = proto::PoolWatchPosition {
-            cell: "cell".into(), pool: "pool".into(), intervals: vec![selection.clone()],
-            keeper_streams: vec![retired], ..Default::default()
-        };
-        assert!(pool_watch_position("pool", &position).is_err());
-        position.keeper_streams = vec![proto::KeeperFeedCursor {
-            owner_id: bytes::Bytes::from_static(&[1; 16]), generation: bytes::Bytes::from_static(&[2; 16]), seq: 17,
-            shard: Some(selection.clone()), interval: Some(selection), birth: 1, successors: Vec::new(), source_vector: None,
-        }];
-        assert!(pool_watch_position("pool", &position).is_ok());
-        position.keeper_streams[0].birth = 0;
-        assert!(pool_watch_position("pool", &position).is_err());
     }
 }

@@ -150,8 +150,6 @@ impl PoolWatch {
             pool: self.pool.clone(),
             intervals: request.intervals,
             root_set_version: self.roots.version(),
-            next_source: 0,
-            keeper_streams: Vec::new(),
             feed_position: encoded.into(),
         };
         capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
@@ -228,8 +226,6 @@ impl PoolWatch {
             return Err(Reason::PoolHeadReplayHistoryLoss(
                 proto::refusal::PoolHeadReplayHistoryLoss {
                     interval: Some(selection.clone()),
-                    floor: Vec::new(),
-                    keeper_floor: None,
                 },
             ));
         }
@@ -251,7 +247,6 @@ impl PoolWatch {
             interval: request.interval,
             changes,
             remainder: Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})),
-            repaired_keeper: None,
         })
     }
 
@@ -334,8 +329,6 @@ impl PoolWatch {
                 pool: self.pool.clone(),
                 intervals: request.intervals,
                 root_set_version: self.roots.version(),
-                next_source: 0,
-                keeper_streams: Vec::new(),
                 feed_position: encoded.into(),
             };
             capability.check(self.wall.now()).map_err(|error| refusal(&error))?;

@@ -62,7 +62,6 @@ fn all_reasons() -> Vec<Reason> {
         Reason::CursorExpired(refusal::CursorExpired {
             floor: None,
             restores: None,
-            keeper_feed_floor: None,
         }),
         Reason::LogRegressed(refusal::LogRegressed { head: None }),
         Reason::BackupErased(refusal::BackupErased { erase_at: 1 }),
@@ -157,8 +156,6 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ForkDiscardSelected(Empty {}),
         Reason::PoolHeadReplayHistoryLoss(refusal::PoolHeadReplayHistoryLoss {
             interval: None,
-            floor: Vec::new(),
-            keeper_floor: None,
         }),
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::RowDeadlines.into(),

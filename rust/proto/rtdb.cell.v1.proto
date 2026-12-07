@@ -253,7 +253,6 @@ message FeedPositionReply {
 
 // rtdb.cell.v1.pool_head_replay. Unary, with no rows. Served by a node of pool.
 // Replay the retained public transitions in (after, through] for one exact interval.
-// Keeper repair also selects committed writers through the sampled range horizon.
 // Through is a sampled feed_position. Omit after to establish an initial baseline.
 
 message PoolHeadReplayRequest {
@@ -261,9 +260,8 @@ message PoolHeadReplayRequest {
   rtdb.data.v1.FeedKeyInterval interval = 2;
   PoolWatchPosition after = 3;
   PoolWatchPosition through = 4;
-  // The exclusive resume floor reported for one expired range of after.
-  // The cursor carries its original source vector.
-  rtdb.data.v1.KeeperFeedCursor keeper_floor = 5;
+  reserved 5;
+  reserved "keeper_floor";
   optional bytes continuation = 6;
 }
 
@@ -284,16 +282,15 @@ message PoolHeadReplayPage {
     rtdb.data.v1.Empty complete = 5;
   }
   rtdb.data.v1.FeedKeyInterval interval = 6;
-  // Present on completion of keeper repair. Adopt this one cursor after verifying
-  // all selected writer evidence. Keep the rest of the caller's position.
-  rtdb.data.v1.KeeperFeedCursor repaired_keeper = 7;
+  reserved 7;
+  reserved "repaired_keeper";
 }
 
 // Opaque to clients. The binding covers the original request, point and floor.
 
 message PoolHeadReplayContinuation {
-  reserved 1, 2, 7;
-  reserved "feed_key", "database_id";
+  reserved 1, 2, 7, 8;
+  reserved "feed_key", "database_id", "keeper";
   message SnapshotPoint {
     bytes feed_key = 1;
     bytes database_id = 2;
@@ -302,15 +299,10 @@ message PoolHeadReplayContinuation {
     uint32 fragment = 1;
     uint64 sequence = 2;
   }
-  message KeeperPoint {
-    uint32 fragment = 1;
-    rtdb.data.v1.KeeperSourcePosition position = 2;
-  }
   bytes selection_digest = 3;
   oneof point {
     SnapshotPoint snapshot = 4;
     TransitionPoint transition = 5;
-    KeeperPoint keeper = 8;
   }
   bytes floor_digest = 6;
 }
@@ -328,10 +320,8 @@ message PoolWatchRequest {
 }
 
 message PoolWatchPosition {
-  reserved 1;
-  reserved "head_shards";
-  repeated rtdb.data.v1.KeeperFeedCursor keeper_streams = 2;
-  uint32 next_source = 3;
+  reserved 1, 2, 3;
+  reserved "head_shards", "keeper_streams", "next_source";
   repeated rtdb.data.v1.FeedKeyInterval intervals = 4;
   string cell = 5;
   string pool = 6;

@@ -258,7 +258,7 @@ impl ChangesBackend for TestBackend {
         }
         let Some(ready) = &self.change_ready else {
             return Err(proto::refusal::Reason::CursorExpired(
-                proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None, keeper_feed_floor: None },
+                proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None },
             ));
         };
         if !ready.load(Ordering::Acquire) {
@@ -816,7 +816,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
     assert_eq!(
         changes.outcome,
         Some(proto::changes_reply::Outcome::Refusal(proto::Refusal::new(
-            proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None, keeper_feed_floor: None }),
+            proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None }),
             RefusalEffect::NotApplied,
         )))
     );
@@ -2269,7 +2269,6 @@ impl HeadsBackend for ParkedHeads {
         Ok(proto::PoolHeadReplayPage {
             from: request.after, through: request.through, interval: request.interval,
             changes: Vec::new(), remainder: Some(proto::pool_head_replay_page::Remainder::Complete(proto::Empty {})),
-            repaired_keeper: None,
         })
     }
 }
@@ -2296,7 +2295,7 @@ async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
     };
     let request = proto::PoolHeadReplayRequest {
         pool: "p".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(through.clone()),
-        keeper_floor: None, continuation: None,
+        continuation: None,
     };
     assert!(validate::pool_head_replay(&proto::PoolHeadReplayRequest { through: None, ..request.clone() }).is_err());
     let mut invalid = request.clone();
@@ -2837,11 +2836,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
     assert_eq!(reply.outcome, Some(Reply::PoolFeed(pool_watch_reply(Ok(page)))));
 
     let reason = proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired {
-        keeper_feed_floor: Some(proto::KeeperFeedCursor {
-            birth: 1, successors: Vec::new(),
-            owner_id: Bytes::from_static(&[1; 16]), generation: Bytes::from_static(&[2; 16]),
-            interval: selection.intervals.first().cloned(), shard: selection.intervals.first().cloned(), seq: 17, source_vector: None,
-        }),
+        floor: Some(cut(17)),
         ..Default::default()
     });
     page_sender.unbounded_send(Err(reason.clone())).unwrap();
@@ -3488,7 +3483,6 @@ async fn changes_many_refused_entry_does_not_block_other_entries() {
                         time_micros: Some(100),
                     }),
                     restores: None,
-                    keeper_feed_floor: None,
                 })),
                 4 => Err(Reason::Gone(Gone {
                     cause: GoneCause::Moved.into(),

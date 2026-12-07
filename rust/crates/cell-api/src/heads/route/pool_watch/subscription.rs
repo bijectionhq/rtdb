@@ -318,20 +318,6 @@ mod tests {
     }
 
     #[test]
-    fn subscription_refuses_a_position_with_retired_keeper_cursor_fields() {
-        let selection = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
-        let resume = Resume {
-            position: Some(proto::PoolWatchPosition {
-                cell: "cell".into(), pool: "pool".into(), intervals: vec![selection],
-                keeper_streams: vec![proto::KeeperFeedCursor::default()], ..Default::default()
-            }),
-            database: None,
-        };
-        assert!(decode_resume("pool", resume.encode_to_vec().into()).is_err());
-        assert!(decode_resume("pool", Bytes::new()).is_ok());
-    }
-
-    #[test]
     fn subscription_range_contains_one_possible_birth_key() {
         let interval = database_interval(b"orders".to_vec());
         assert!(interval.contains(b"orders"));

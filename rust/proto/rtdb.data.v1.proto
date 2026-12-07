@@ -1175,47 +1175,9 @@ message LogicalCensusReply {
   }
 }
 
-message PoolHeadReplayShardFloor {
-  string shard = 1;
-  uint64 sequence = 2;
-}
-
 message FeedKeyInterval {
   bytes start = 1;
   optional bytes end = 2;
-}
-
-message KeeperFeedCursor {
-  reserved 1 to 4;
-  reserved "keeper_id", "sequence";
-  // The issuing keeper and its durable stream generation.
-  bytes owner_id = 5;
-  bytes generation = 6;
-  uint64 seq = 7;
-  // The Logkeeper range identity and the covered part of the selection.
-  FeedKeyInterval shard = 8;
-  FeedKeyInterval interval = 9;
-  uint64 birth = 10;
-  repeated KeeperFeedStart successors = 11;
-  // Offsets at this exact cursor in the logical range identified by shard and birth.
-  KeeperSourceVector source_vector = 12;
-}
-
-message KeeperSourceVector {
-  repeated KeeperSourcePosition positions = 1;
-}
-
-message KeeperSourcePosition {
-  bytes keeper_id = 1;
-  bytes generation = 2;
-  uint64 sequence = 3;
-}
-
-message KeeperFeedStart {
-  bytes owner_id = 1;
-  bytes generation = 2;
-  FeedKeyInterval shard = 3;
-  uint64 birth = 4;
 }
 
 // The database and writer epoch named by a scoped request.
@@ -1238,8 +1200,8 @@ message ServingScope {
 message Refusal {
   message PoolHeadReplayHistoryLoss {
     FeedKeyInterval interval = 1;
-    repeated PoolHeadReplayShardFloor floor = 2;
-    KeeperFeedCursor keeper_floor = 3;
+    reserved 2, 3;
+    reserved "floor", "keeper_floor";
   }
   reserved 55;
   reserved "pool_head_replay_history_lost";
@@ -1259,9 +1221,8 @@ message Refusal {
       Empty no_restore = 2;
       ChangesRestored last_restore = 3;
     }
-    // A keeper feed gap retires only this source and interval. Reconcile
-    // that interval's head evidence before resuming from the exclusive floor.
-    KeeperFeedCursor keeper_feed_floor = 5;
+    reserved 5;
+    reserved "keeper_feed_floor";
   }
   message LogRegressed { Cut head = 1; }
   message BackupErased { uint64 erase_at = 1; }
