@@ -20,10 +20,12 @@ use super::{
     admission::{
         FileLayout, StreamAdmission, StreamFrame, allocation_add, allocation_mul,
         arrow_descriptors, contains_dense_union, dictionary_count, framed_message_bound,
-        inspect_file_reserved, inspection_i32, schema_metrics, stream_message,
+        inspect_file, inspect_file_reserved, inspection_i32, schema_metrics, stream_message,
         validate_lz4_batch, validate_lz4_lengths, visit_stream_frames,
     },
-    decoded_schema, event_projection, invalid, nulls, projection, read_error,
+    decoded_schema, event_projection, invalid, nulls,
+    projection::{self, ProjectedPage},
+    read_error,
 };
 
 pub struct ArrowFile {
@@ -1117,6 +1119,7 @@ pub fn read_schema_message(bytes: &[u8]) -> Result<Schema> {
     crate::ipc_decimal::decode(schema_message_metadata(bytes)?)
 }
 
+/// Decodes an unframed IPC Schema message with full-width decimal scales.
 /// The caller reserves metadata scratch before calling this function.
 pub fn read_schema_header(bytes: &[u8]) -> Result<Schema> {
     decode_schema_message(arrow_ipc::root_as_message(bytes).map_err(invalid)?)

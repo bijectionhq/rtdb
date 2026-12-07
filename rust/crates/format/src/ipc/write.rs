@@ -1,7 +1,7 @@
 //! Arrow IPC file, stream, and schema message writers.
 
 use std::borrow::Cow;
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Cursor, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -15,7 +15,7 @@ use arrow_schema::{ArrowError, DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedColumn;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     STREAM_ALIGNMENT,
@@ -24,7 +24,7 @@ use super::{
         retained_stream_schema_bound, schema_translation_bound,
     },
     canonical, decoded_schema, invalid,
-    read::{ArrowFile, block_bound},
+    read::{ArrowFile, PageProjection, block_bound},
 };
 
 pub fn write_file(schema: &Schema, pages: &[RecordBatch]) -> Result<Vec<u8>> {

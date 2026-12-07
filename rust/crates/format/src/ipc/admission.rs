@@ -9,11 +9,11 @@ use arrow_array::ArrayRef;
 use arrow_buffer::Buffer;
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::FundedBatch;
+use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_value::error::Result;
 
 use super::{
-    decoded_schema, invalid, read_error,
+    decoded_schema, invalid, nulls, read_error,
     read::{
         OwnedStream, StreamSource, align_ipc_block, decode_schema_message, decode_stream_batch,
         normalize_message_null_counts, revalidate_normalized_message, schema_message_metadata,
@@ -589,5 +589,3 @@ pub fn schema_header_allocation_bound(header: &[u8]) -> Result<usize> {
     let header_work = allocation_add(8192, allocation_mul(header.len(), 16)?)?;
     stream_schema_bound(schema, header_work)
 }
-
-/// Decodes an unframed IPC Schema message with full-width decimal scales.
