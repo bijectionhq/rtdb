@@ -1,0 +1,206 @@
+{
+  "summary": "Pass A passive submission judge: the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::production::valid_between": "rust/crates/tx/src/adapter/judge_step.rs",
+    "proof::production::judge_window": "rust/crates/tx/src/adapter/judge_step.rs",
+    "proof::production::judge_within": "rust/crates/tx/src/adapter/judge_step.rs",
+    "proof::production::decide_receipt": "rust/crates/tx/src/adapter/judge_step.rs",
+    "proof::production::next_position": "rust/crates/tx/src/adapter/judge_step.rs",
+    "proof::production::check_unchanged_basis": "rust/crates/tx/src/adapter/judge_step.rs",
+    "proof::production::earliest_conflict": "rust/crates/tx/src/adapter/judge_step.rs",
+    "proof::production::fold_guards": "rust/crates/tx/src/adapter/judge_step.rs",
+    "proof::production::retired_basis": "rust/crates/tx/src/adapter/judge_step.rs",
+    "proof::laws::no_window_admits_every_time": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_time_below_not_before_is_early": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_time_at_or_past_before_is_late": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_time_inside_the_window_is_admitted": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::an_inverted_window_is_refused_at_construction": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::an_inverted_window_would_admit_no_time": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::an_absent_receipt_proceeds": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_matching_receipt_replays_its_recorded_outcome": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_mismatched_fingerprint_is_a_key_conflict": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_redacted_receipt_cannot_be_verified": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::an_expired_receipt_refuses_the_key": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::the_maximum_time_has_no_next_position": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::the_next_position_follows_the_head": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_basis_after_the_predecessor_refuses": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_basis_at_or_before_the_predecessor_passes": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::guards_that_all_pass_admit": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_retired_basis_refuses_before_any_later_guard_or_conflict": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_retired_basis_is_never_passed_over": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::genesis_never_retires": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_basis_inside_the_window_is_retained": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_basis_older_than_the_window_retires": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_retired_basis_is_older_than_the_reported_floor": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_guard_reanchored_at_the_reported_floor_is_retained": "verification/verus/adapter_submit_judge/laws.rs"
+  },
+  "controls": {
+    "outside_falls_through": {
+      "defect": "A submission whose assigned time is outside its history window falls through to guard evaluation and an alternative arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "find": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(side) => WindowDecision::Outside(side),",
+          "replace": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(_) => WindowDecision::Admitted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "function": "judge_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outside_falls_through_and_contract": {
+      "defect": "A submission whose assigned time is outside its history window falls through to guard evaluation and an alternative arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "find": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(side) => WindowDecision::Outside(side),",
+          "replace": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(_) => WindowDecision::Admitted,"
+        },
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "find": "    ensures out == within_verdict(within, assigned),",
+          "replace": "    ensures out == WindowDecision::Admitted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "a_time_below_not_before_is_early",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "skip_retired_basis": {
+      "defect": "A basis older than the readable window is not reported retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "find": "    time_at_since < cutoff",
+          "replace": "    false && time_at_since < cutoff"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "function": "retired_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_retired_refusal": {
+      "defect": "A retired basis does not refuse the guard fold.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "find": "            GuardCheck::BasisRetired { floor } => {\n                return Err(GuardRefusal::BasisRetired { guard: index, floor });\n            }",
+          "replace": "            GuardCheck::BasisRetired { .. } => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "function": "fold_guards",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "inverted_between": {
+      "defect": "An empty or inverted Between window is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "find": "    not_before < before\n}",
+          "replace": "    not_before <= before\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "function": "valid_between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_on_mismatch": {
+      "defect": "A retained receipt whose fingerprint differs replays its recorded outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "find": "            if fingerprint_matches {\n                ReceiptStep::Replay(recorded)",
+          "replace": "            if true {\n                ReceiptStep::Replay(recorded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "function": "decide_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_at_maximum_time": {
+      "defect": "A head at the maximum time still yields a next position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "find": "    if head_time == Some(i64::MAX) {\n        return None;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "function": "next_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_after_predecessor_passes": {
+      "defect": "An Unchanged basis after the ordered predecessor passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "find": "    if predecessor < since {",
+          "replace": "    if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "function": "check_unchanged_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "latest_conflict_reported": {
+      "defect": "The latest conflict, not the earliest, fails the assertion.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "find": "            if at < best_at || (at == best_at && index < best_index) {\n                (at, index)",
+          "replace": "            if at > best_at || (at == best_at && index < best_index) {\n                (at, index)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/adapter/judge_step.rs",
+          "function": "earliest_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

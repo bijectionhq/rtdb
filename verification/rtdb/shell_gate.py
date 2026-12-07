@@ -3770,6 +3770,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("adapter-window", law, original, (replacement,))
 
+    def test_a_submission_s_time_comes_from_time_assign_on_the_keeper_witness(self):
+        # Pass A control: assign time from a caller field instead of `rtdb_tx::time::assign`.
+        self.check_rejected_replacements(
+            "adapter-judge-step",
+            "SubmitJudge::judge assigns the submission's time through rtdb_tx::time::assign on the keeper witness",
+            "time::assign(previous, witnessed)",
+            (
+                "Ok::<_, Refusal>(SystemTime::from_persisted(observed).map_err(|_| Refusal::ClockExhausted)?)",
+                "time::assign(None, witnessed)",
+            ),
+        )
+        self.check_rejected_replacements(
+            "adapter-judge-step",
+            "SubmitJudge::judge assigns the submission's time through rtdb_tx::time::assign on the keeper witness",
+            "let observed = witnessed.upper();",
+            ("let observed = witnessed.lower();",),
+        )
+
     def test_adapter_callers_bind_the_pure_judge_step_functions(self):
         for law, original, replacement in (
             (

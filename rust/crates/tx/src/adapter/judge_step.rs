@@ -6,6 +6,124 @@
 
 #![allow(unexpected_cfgs)]
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The window's inclusive lower bound, if it has one.
+pub open spec fn window_lower(window: WindowBounds) -> Option<i64> {
+    match window {
+        WindowBounds::NotBefore(not_before) => Some(not_before),
+        WindowBounds::Before(_) => None,
+        WindowBounds::Between { not_before, before: _ } => Some(not_before),
+    }
+}
+
+/// The window's exclusive upper bound, if it has one.
+pub open spec fn window_upper(window: WindowBounds) -> Option<i64> {
+    match window {
+        WindowBounds::NotBefore(_) => None,
+        WindowBounds::Before(before) => Some(before),
+        WindowBounds::Between { not_before: _, before } => Some(before),
+    }
+}
+
+pub open spec fn below_window(window: WindowBounds, assigned: i64) -> bool {
+    match window_lower(window) {
+        Some(lower) => assigned < lower,
+        None => false,
+    }
+}
+
+pub open spec fn past_window(window: WindowBounds, assigned: i64) -> bool {
+    match window_upper(window) {
+        Some(upper) => upper <= assigned,
+        None => false,
+    }
+}
+
+/// `[not_before, before)`: below the lower bound is `Early`, otherwise at or past the upper bound is `Late`.
+pub open spec fn window_verdict(window: WindowBounds, assigned: i64) -> Result<(), WindowViolation> {
+    if below_window(window, assigned) {
+        Err(WindowViolation::Early)
+    } else if past_window(window, assigned) {
+        Err(WindowViolation::Late)
+    } else {
+        Ok(())
+    }
+}
+
+/// No window admits every time; a window admits exactly the times its verdict admits.
+pub open spec fn within_verdict(within: Option<WindowBounds>, assigned: i64) -> WindowDecision {
+    match within {
+        None => WindowDecision::Admitted,
+        Some(window) => match window_verdict(window, assigned) {
+            Ok(()) => WindowDecision::Admitted,
+            Err(side) => WindowDecision::Outside(side),
+        },
+    }
+}
+
+/// The single receipt rule over `(principal, retry_key)`.
+pub open spec fn receipt_rule<R>(receipt: ReceiptState<R>) -> ReceiptStep<R> {
+    match receipt {
+        ReceiptState::Absent => ReceiptStep::Proceed,
+        ReceiptState::Redacted { position } => ReceiptStep::RetryUnverifiable { position },
+        ReceiptState::Expired => ReceiptStep::KeyExpired,
+        ReceiptState::Comparable { fingerprint_matches, recorded } =>
+            if fingerprint_matches { ReceiptStep::Replay(recorded) } else { ReceiptStep::KeyConflict },
+    }
+}
+
+/// A guard check that refuses at once, in guard order, before any conflict is weighed.
+pub open spec fn immediate(check: GuardCheck) -> bool {
+    match check {
+        GuardCheck::BasisAfterPredecessor { predecessor: _ } => true,
+        GuardCheck::BasisRetired { floor: _ } => true,
+        GuardCheck::EvidenceUnavailable => true,
+        GuardCheck::Passed => false,
+        GuardCheck::Conflict { at: _ } => false,
+    }
+}
+
+/// `checks[index]` is the first immediate refusal.
+pub open spec fn first_immediate(checks: Seq<GuardCheck>, index: int) -> bool {
+    0 <= index < checks.len() && immediate(checks[index])
+        && forall|earlier: int| 0 <= earlier < index ==> !immediate(#[trigger] checks[earlier])
+}
+
+/// `(at, guard)` orders no later than `check` at `index`, by conflict position and then guard index.
+pub open spec fn no_later_than(check: GuardCheck, at: u64, guard: int, index: int) -> bool {
+    match check {
+        GuardCheck::Conflict { at: other } => at < other || (at == other && guard <= index),
+        _ => true,
+    }
+}
+
+/// `checks[guard]` is the earliest conflict, by conflict position and then guard index.
+pub open spec fn earliest_conflict_at(checks: Seq<GuardCheck>, guard: int) -> bool {
+    0 <= guard < checks.len() && match checks[guard] {
+        GuardCheck::Conflict { at } =>
+            forall|index: int| 0 <= index < checks.len() ==> no_later_than(#[trigger] checks[index], at, guard, index),
+        _ => false,
+    }
+}
+
+/// `head_time - window`, saturated to `i64`.
+pub open spec fn saturated(value: int) -> int {
+    if value < i64::MIN as int {
+        i64::MIN as int
+    } else if value > i64::MAX as int {
+        i64::MAX as int
+    } else {
+        value
+    }
+}
+
+}
+
 /// Which side of a history window an assigned history time fell outside.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
@@ -24,11 +142,17 @@ pub enum WindowBounds {
 }
 
 /// Whether `(not_before, before)` defines a non-empty half-open window `[not_before, before)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (not_before < before),
+))]
 pub fn valid_between(not_before: i64, before: i64) -> bool {
     not_before < before
 }
 
 /// Judges an assigned history time `assigned` against `window`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == window_verdict(window, assigned),
+))]
 pub fn judge_window(window: WindowBounds, assigned: i64) -> Result<(), WindowViolation> {
     match window {
         WindowBounds::NotBefore(not_before) => {
@@ -69,6 +193,9 @@ pub enum WindowDecision {
 ///
 /// `WindowDecision::Outside(side)` short-circuits to a receipted refusal with no guard
 /// evaluation and no alternative arm selected.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == within_verdict(within, assigned),
+))]
 pub fn judge_within(within: Option<WindowBounds>, assigned: i64) -> WindowDecision {
     match within {
         Some(window) => match judge_window(window, assigned) {
@@ -99,6 +226,9 @@ pub enum ReceiptStep<R> {
 }
 
 /// Applies the single receipt rule over `(principal, retry_key)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == receipt_rule(receipt),
+))]
 pub fn decide_receipt<R>(receipt: ReceiptState<R>) -> ReceiptStep<R> {
     match receipt {
         ReceiptState::Absent => ReceiptStep::Proceed,
@@ -119,6 +249,15 @@ pub fn decide_receipt<R>(receipt: ReceiptState<R>) -> ReceiptStep<R> {
 
 /// Computes the next log position after `head_through`, refusing when the head's time is
 /// already `i64::MAX` (`Timestamp::MAX`) or when `head_through` overflows `u64`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if head_time == Some(i64::MAX) {
+        None
+    } else if head_through < u64::MAX {
+        Some((head_through + 1) as u64)
+    } else {
+        None
+    }),
+))]
 pub fn next_position(head_through: u64, head_time: Option<i64>) -> Option<u64> {
     if head_time == Some(i64::MAX) {
         return None;
@@ -148,6 +287,11 @@ pub enum GuardRefusal {
 }
 
 /// Checks whether an `Unchanged` guard's `since` position is at or below `predecessor`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Ok) <==> (since <= predecessor),
+        (out is Err) ==> (out == Err::<(), u64>(predecessor)),
+))]
 pub fn check_unchanged_basis(predecessor: u64, since: u64) -> Result<(), u64> {
     if predecessor < since {
         Err(predecessor)
@@ -158,6 +302,13 @@ pub fn check_unchanged_basis(predecessor: u64, since: u64) -> Result<(), u64> {
 
 /// Combines one guard conflict `(at, index)` into the earliest conflict seen so far, breaking
 /// ties by lower guard index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match current {
+        None => (at, index),
+        Some((best_at, best_index)) =>
+            if at < best_at || (at == best_at && index < best_index) { (at, index) } else { (best_at, best_index) },
+    }),
+))]
 pub fn earliest_conflict(current: Option<(u64, usize)>, at: u64, index: usize) -> (u64, usize) {
     match current {
         None => (at, index),
@@ -176,9 +327,36 @@ pub fn earliest_conflict(current: Option<(u64, usize)>, at: u64, index: usize) -
 /// Immediate errors (`BasisAfterPredecessor`, `BasisRetired`, `EvidenceUnavailable`) refuse in
 /// guard order; otherwise the guard with the earliest conflicting `(at, index)` refuses
 /// `AssertFailed { guard }`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        match out {
+            Ok(()) => forall|index: int| 0 <= index < checks@.len() ==> (#[trigger] checks@[index]) is Passed,
+            Err(GuardRefusal::BasisAfterPredecessor { guard, predecessor }) =>
+                first_immediate(checks@, guard as int)
+                    && checks@[guard as int] == (GuardCheck::BasisAfterPredecessor { predecessor }),
+            Err(GuardRefusal::BasisRetired { guard, floor }) =>
+                first_immediate(checks@, guard as int) && checks@[guard as int] == (GuardCheck::BasisRetired { floor }),
+            Err(GuardRefusal::EvidenceUnavailable) =>
+                exists|index: int| first_immediate(checks@, index) && (#[trigger] checks@[index]) is EvidenceUnavailable,
+            Err(GuardRefusal::AssertFailed { guard }) =>
+                (forall|index: int| 0 <= index < checks@.len() ==> !immediate(#[trigger] checks@[index]))
+                    && earliest_conflict_at(checks@, guard as int),
+        },
+))]
 pub fn fold_guards(checks: &[GuardCheck]) -> Result<(), GuardRefusal> {
     let mut first_conflict: Option<(u64, usize)> = None;
     let mut index: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+        index <= checks@.len(),
+        forall|earlier: int| 0 <= earlier < index ==> !immediate(#[trigger] checks@[earlier]),
+        match first_conflict {
+            None => forall|earlier: int| 0 <= earlier < index ==> (#[trigger] checks@[earlier]) is Passed,
+            Some((at, guard)) => guard < index && checks@[guard as int] == (GuardCheck::Conflict { at })
+                && forall|earlier: int| 0 <= earlier < index
+                    ==> no_later_than(#[trigger] checks@[earlier], at, guard as int, earlier),
+        },
+        decreases checks@.len() - index,
+    ))]
     while index < checks.len() {
         match checks[index] {
             GuardCheck::Passed => {}
@@ -211,6 +389,9 @@ pub fn fold_guards(checks: &[GuardCheck]) -> Result<(), GuardRefusal> {
 ///
 /// Genesis (`since == 0`) never retires; a positive `since` retires iff
 /// `time_at_since < head_time.saturating_sub(window)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (since != 0 && (time_at_since as int) < saturated(head_time as int - window as int)),
+))]
 pub fn retired_basis(since: u64, time_at_since: i64, head_time: i64, window: i64) -> bool {
     if since == 0 {
         return false;
