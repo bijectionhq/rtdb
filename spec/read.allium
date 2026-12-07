@@ -90,7 +90,8 @@ entity TypedRead {
     erased_versions_answered: Integer
 
     invariant BoundedQueries {
-        query_count >= 1 and query_count <= 64
+        -- A read with no query reads the cut alone.
+        query_count >= 0 and query_count <= 64
     }
 
     invariant ExpiredAndErasedReadAbsent {

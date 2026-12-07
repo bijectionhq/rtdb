@@ -818,7 +818,8 @@ message ReadRequest {
   // Position zero is the empty prefix and uses the genesis anchor.
   optional bytes database_id = 1;
   optional uint64 at = 2;
-  // 1 to 64 queries, all answered at one cut.
+  // At most 64 queries, all answered at one cut. A read with none reads the
+  // cut alone, as a writer's opening head read does.
   repeated Query queries = 3;
   // For a head lookup, include the frame identity and requested seal kind.
   // A named position always includes cut evidence.
