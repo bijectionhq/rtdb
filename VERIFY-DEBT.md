@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(cell): a suspended erase seat parks on release` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due` and exercise a suspended erase on the placed adapter, waiting for the cold head after the reply.
+
 - `tidy(resolve): session effect lowering lives with captured resolution` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-resolve lower::tests`.
 
 - `tidy(columnar): document layout normalization lives with Arrow` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-tx nested_ingest` and `cargo test --locked -p rtdb-tx canonical_fixed_float_union_arguments_preserve_padding_under_null_vectors`.

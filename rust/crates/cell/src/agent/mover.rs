@@ -46,7 +46,7 @@ impl Mover {
     pub async fn adapter_writer(
         &self, db_id: LineageDbId, origin: AdapterOrigin, wake: WakeKind,
     ) -> Result<AdapterWriter> {
-        let local = || self.residency.use_holding(db_id).map(|hold| AdapterWriter::Local {
+        let local = || self.residency.use_holding_for(db_id, wake).map(|hold| AdapterWriter::Local {
             catalog: peer::catalog_name(db_id),
             hold,
         });

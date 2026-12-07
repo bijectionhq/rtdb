@@ -2143,6 +2143,9 @@ rule NoCommitAfterASuspensionReceipt {
     -- ReadSuspension returns the same fence cut and version for the scope, which identify a LogicalCensus at its fence.
     -- Every wake, failover, handoff seal and teardown reseal reads that register after the head and before its seal to `Hot`, and installs a writer that commits nothing but an erase from `Suspending` until the resume; a seal that wins at the head it read followed every suspension written before that read, and the suspend parks any writer sealed before its own write, so no writer that admits a commit is awake once the receipt is sent.
     -- While a suspension holds on a parked head, only ordered erases (unbound to a writer epoch), restorable-floor raises, and pool moves (as content-preserving head advances) advance the parked head register; ordinary wakes, due row deadlines and `Resume` (before transitioning to `Resuming`) never advance it, and due row deadlines are deferred (never dropped) until `Resume` clears the suspension.
+    -- A suspended database is seated to perform an erase.
+    -- The transient seat parks when the last admitted erase releases it, independently of the serving idle timeout.
+    -- A wake whose erase never takes the seat is due to park on the next visit.
     -- Such a writer's epoch is above the suspended one, so no seal is ever under the suspended epoch.
     -- Calls acting under a writer epoch require an exact match to the current writer epoch and refuse `Suspended` when that scope is suspended.
     -- Scoped reads and changes check the epoch before dispatch and linearize at the final scope check after taking each batch or page's data snapshot.
