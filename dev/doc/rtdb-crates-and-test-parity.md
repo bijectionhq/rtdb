@@ -10,7 +10,7 @@ Release qualification additionally uses the JVM version and configuration runnin
 
 | Current implementation | Responsibility that RTDB inherits | Where to look first |
 | --- | --- | --- |
-| `api` and `core/src/main/kotlin/xtdb/api/` | Values, errors, JDBC/Clojure client behavior, embedded node interfaces, configuration and extension points | [Public API](../../api/src/main/kotlin/xtdb/api/) · [Node and connection API](../../core/src/main/kotlin/xtdb/api/Xtdb.kt) |
+| `api` and `core/src/main/kotlin/xtdb/api/` | Values, errors, JDBC/Clojure client behavior, embedded node interfaces, configuration and extension points | Upstream XTDB `api` · [Node and connection API](../../core/src/main/kotlin/xtdb/api/Xtdb.kt) |
 | Arrow, types and expressions | Custom vector readers and writers, extensions, type joins, runtime expression specialization, scalar and aggregate functions | [Vectors](../../core/src/main/kotlin/xtdb/arrow/) · [Type design](types.md) · [Expression compiler](../../core/src/main/clojure/xtdb/expression.clj) |
 | SQL, XTQL and logical plans | Parse, bind names and parameters, expand DML, lower to relational algebra, rewrite and decorrelate | [SQL](../../core/src/main/clojure/xtdb/sql.clj) · [XTQL](../../core/src/main/clojure/xtdb/xtql/) · [Logical plans](../../core/src/main/clojure/xtdb/logical_plan.clj) |
 | Query execution and scan | Prepared queries, operators, live and persisted segments, predicate pushdown, merge planning and bitemporal resolution | [Query source](../../core/src/main/kotlin/xtdb/query/IQuerySource.kt) · [Operators](../../core/src/main/clojure/xtdb/operator/) · [Temporal calculation](../../core/src/main/kotlin/xtdb/bitemporal/) |
