@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "reserve_control refuses every shard record but Place and Adopted before reserving a position": "fn\\s+reserve_control\\(\\&mut\\s+self,\\s*writer_epoch:\\s*AppendAuthority,\\s*record:\\s*Record\\)\\s*\\->\\s*Result<Append>\\s*\\{\\s*self\\.database\\.authority\\(\\)\\?;(?:\\s*//[^\\n]*)*\\s*if\\s+let\\s+Record::Shard\\(record\\)\\s*=\\s*\\&record\\s*\\&\\&\\s*!matches!\\(record,\\s*ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\{\\s*return\\s+Err\\(record\\.unsupported\\(\\)\\);\\s*\\}\\s*let\\s+at\\s*=\\s*self\\.database\\.write_state\\.writer\\.as_mut\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.reserve\\(\\)\\?;",
+        "append_group refuses a group holding such a record before reserving any position": "pub\\(super\\)\\s*async\\s+fn\\s+append_group\\(\\&mut\\s+self,\\s*writer_epoch:\\s*AppendAuthority,\\s*records:\\s*Vec<Record>\\)\\s*\\->\\s*Result<Lsn>\\s*\\{\\s*if\\s+let\\s+Some\\(Record::Shard\\(record\\)\\)\\s*=\\s*records\\.iter\\(\\)\\s*\\.find\\(\\|record\\|\\s*matches!\\(record,\\s*Record::Shard\\(shard\\)\\s*if\\s*!matches!\\(shard,\\s*ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\)\\s*\\{\\s*return\\s+Err\\(record\\.unsupported\\(\\)\\);\\s*\\}\\s*let\\s+mut\\s+writes\\s*=\\s*Vec::with_capacity\\(records\\.len\\(\\)\\);\\s*for\\s+record\\s+in\\s+records\\s*\\{\\s*writes\\.push\\(self\\.reserve_control\\(writer_epoch,\\s*record\\)\\?\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "fold_global folds Place and the stage-2 records Prepare, Stream and VersionLease and no other shard kind globally": "match\\s+record\\s*\\{\\s*Record::Shard\\(ShardRecord::Place\\s*\\{\\s*places,\\s*shard,\\s*epoch\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s+own\\s*=\\s*match\\s+self\\.scope\\s*\\{\\s*FoldScope::Home\\s*=>\\s*ShardId::HOME,\\s*FoldScope::Shard\\(shard\\)\\s*=>\\s*shard\\s*\\};\\s*self\\.transactions\\.fold_place\\(rtdb_fold_persisted::meta::place_effect\\(places,\\s*\\*shard,\\s*\\*epoch,\\s*version\\.0\\),\\s*own\\)\\?;\\s*\\}\\s*Record::Shard\\(record\\s*@\\s*\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::VersionLease\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*self\\.transactions\\.fold_control\\(stage_2_effect\\(record,\\s*version\\)\\?\\)\\?;\\s*\\}\\s*Record::Tx\\s*\\{\\s*payload,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{",
+        "stage_2_effect folds only Prepare, Stream and VersionLease": "ShardRecord::Prepare\\s*\\{\\s*shard,\\s*database\\s*\\}\\s*=>\\s*prepare_effect\\(\\*shard,\\s*\\*database,\\s*version\\.0\\),\\s*ShardRecord::Stream\\s*\\{\\s*shard,\\s*database\\s*\\}\\s*=>\\s*stream_effect\\(\\*shard,\\s*\\*database,\\s*version\\.0\\),\\s*ShardRecord::VersionLease\\s*\\{\\s*through_version,\\s*through_micros\\s*\\}\\s*=>\\s*lease_effect\\(\\*through_version,\\s*\\*through_micros\\),\\s*record\\s*=>\\s*return\\s+Err\\(record\\.unsupported\\(\\)\\),",
+        "replay refuses a shard record one stream never appends before its witness folds": "pub\\s+fn\\s+apply\\(\\&mut\\s+self,\\s*lsn:\\s*Lsn,\\s*entry:\\s*Entry<Record>,\\s*charge:\\s*u64\\)\\s*\\->\\s*Result<Option<Receipt>>\\s*\\{\\s*if\\s*!replay_order::admits_entry\\(next\\(self\\.head\\)\\?\\.0,\\s*lsn\\.0,\\s*self\\.epoch\\.0,\\s*entry\\.epoch\\.0\\)\\s*\\{\\s*return\\s+Err\\(invalid\\(\"The\\s+log\\s+records\\s+are\\s+out\\s+of\\s+order\"\\)\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*if\\s+let\\s+Record::Shard\\(record\\)\\s*=\\s*\\&entry\\.record\\s*\\&\\&\\s*!matches!\\(record,\\s*ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\&\\&\\s*!\\(self\\.multiplexed\\s*\\&\\&\\s*\\(cross_shard\\(record\\)\\s*\\|\\|\\s*stage_2\\(record\\)\\)\\)\\s*\\{\\s*return\\s+Err\\(record\\.unsupported\\(\\)\\);\\s*\\}\\s*let\\s+frame_version\\s*=\\s*self\\.read_stream\\(lsn,\\s*\\&entry\\)\\?;\\s*for\\s+rtdb_log::FoldedWitness\\s*\\{\\s*through,\\s*witness\\s*\\}\\s*in\\s*\\&entry\\.witnessed\\s*\\{"
+      }
+    }
+  ]
+}

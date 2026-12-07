@@ -856,6 +856,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_shard_records_are_refused_before_reserving_and_fold_only_the_global_set(self):
+        shell = "shard-records"
+        reserve = "reserve_control refuses every shard record but Place and Adopted before reserving a position"
+        group = "append_group refuses a group holding such a record before reserving any position"
+        fold = "fold_global folds Place and the stage-2 records Prepare, Stream and VersionLease and no other shard kind globally"
+        for law, original, replacement in (
+            (reserve, "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;",
+             "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;"),
+            (group, "            return Err(record.unsupported());\n        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }",
+             "        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }"),
+            (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                self.transactions.fold_control(stage_2_effect(record, version)?)?;",
+             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. } | ShardRecord::Slot { .. })) => {\n                self.transactions.fold_control(stage_2_effect(record, version)?)?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_fork_child_register_holds_only_positions_above_its_birth_edge(self):
         shell = "placed-reclaim-register"
         for law, original, replacement in (
