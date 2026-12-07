@@ -405,16 +405,6 @@ class ShellTests(unittest.TestCase):
             tuple(f"if ended.kind() == EndKind::{kind} {{ return Ok(()); }}\n        {resolution}"
                   for kind in ("UnsealedFork", "Unborn")),
         )
-        guard = "if old.is_some_and(|history| history.armed.values().any(|arm| arm.acknowledgement > cut)) {"
-        self.check_rejected_replacements(
-            shell, "armed acknowledgements beyond the cut block every end kind",
-            guard, (guard.replace("if ", "if !matches!(ended, Ended::Dropped(drop) if drop.kind() == EndKind::UnsealedFork) && ", 1),),
-        )
-        uncertified_loss = "Err(_) => (old.cloned().unwrap_or_else(|| PlacedHistory::new(self.database, 0)), Coverage::Unknown),"
-        self.check_rejected_replacements(
-            shell, "only staging ends may authorize a positive cut with empty history",
-            uncertified_loss, (uncertified_loss.replace("Coverage::Unknown", "Coverage::Known"),),
-        )
 
     def test_placed_timed_append_requires_its_own_witness_and_a_strict_cutoff(self):
         upper = "let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));"
@@ -766,7 +756,7 @@ class ShellTests(unittest.TestCase):
             ("the child retains the tombstone's parent through unlink and collection",
              "let parent = tombstone.parent();", "let parent = lineage.parent();"),
             ("the child retains the tombstone's parent through unlink and collection",
-             "deleted += Box::pin(self.collect_after_head(parent, true, None, None)).await?.deleted;", ""),
+             "deleted += Box::pin(self.collect_after_head(parent, true, None)).await?.deleted;", ""),
             ("the child retains the tombstone's parent through unlink and collection",
              "return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));", ""),
             ("a child tombstone stays while the parent names the child",
@@ -799,7 +789,7 @@ class ShellTests(unittest.TestCase):
 
     def test_two_phase_leaf_birth_release_guards_pending_disposal(self):
         ready = (
-            "self.certified_disposal\n"
+            "self.is_disposed\n"
             "            && !self.has_lineage_holds\n"
             "            && !self.has_pending_registry\n"
             "            && self.has_incoming_birth"
@@ -809,7 +799,7 @@ class ShellTests(unittest.TestCase):
             "two-phase leaf birth release requires certified disposal without holds or registry and checks birth coverage",
             ready,
             (
-                ready.replace("self.certified_disposal\n            && ", ""),
+                ready.replace("self.is_disposed\n            && ", ""),
                 ready.replace("            && !self.has_lineage_holds\n", ""),
                 ready.replace("            && !self.has_pending_registry\n", ""),
                 ready.replace("\n            && self.has_incoming_birth", ""),
@@ -822,8 +812,8 @@ class ShellTests(unittest.TestCase):
             ("",),
         )
         for original, replacement in (
-            ("&& !self.certified_leaf_birth_release(&mut family, &mut evidence, db_id, &mut collected).await?", "&& false"),
-            ("certified_disposal: matches!(evidence.decision, RemovalDecision::Disposed),", "certified_disposal: true,"),
+            ("&& !self.certified_leaf_birth_release(&mut family, db_id, &mut collected).await?", "&& false"),
+            ("is_disposed: collection.is_disposed(db_id).await?,", "is_disposed: true,"),
             ("has_lineage_holds: self.has_lineage_holds(db_id).await?,", "has_lineage_holds: false,"),
             ("has_pending_registry: self.disposal_pending(db_id).await?.is_some(),", "has_pending_registry: false,"),
             ("rtdb_reclaim::collection::kept_covered_by_birth(&mut family.probes, (owner, at, digest), &kept).await", "Ok(true)"),
@@ -890,43 +880,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
-    def test_placed_collection_removes_only_under_its_evidence(self):
-        shell = "placed-collection-evidence"
-        for law, original, replacement in (
-            ("removal under known coverage misses every certified frame, and unknown coverage only reports held bytes",
-             "                Ok(false)\n            }\n        }\n    }\n\n    fn bytes_held_unknown",
-             "                Ok(true)\n            }\n        }\n    }\n\n    fn bytes_held_unknown"),
-            ("removal under known coverage misses every certified frame, and unknown coverage only reports held bytes",
-             "Ok(!history.names_object(*after, *through, key))", "Ok(true)"),
-            ("the evidence is live only under known coverage from the newest root's exact anchor",
-             "if history.collection((after, root.root_publish.root), through) == Coverage::Known {", "if true {"),
-            ("the evidence is live only under known coverage from the newest root's exact anchor",
-             "Coverage::Unknown => RemovalDecision::Unknown,", "Coverage::Unknown => RemovalDecision::Disposed,"),
-            ("retirement checks the evidence before deleting",
-             "            if !evidence.permits_removal(&key).await? {\n                left = true;\n                continue;\n            }\n", ""),
-            ("orphan collection checks the evidence before puncturing and deleting",
-             "            if !evidence.permits_removal(key).await? { continue; }\n            let punctured = self.puncture_then_delete(family, db, key,",
-             "            let punctured = self.puncture_then_delete(family, db, key,"),
-            ("the disposal sweep checks the evidence before puncturing and deleting",
-             "            if !evidence.permits_removal(&key).await? { continue; }\n            let punctured = self.puncture_then_delete(family, db_id, &key,",
-             "            let punctured = self.puncture_then_delete(family, db_id, &key,"),
-            ("a disposal sweep under unknown coverage keeps its tombstone pending",
-             "ledger_kept || matches!(evidence.decision, RemovalDecision::Unknown)", "ledger_kept"),
-            ("root object retirement checks the evidence before deleting",
-             "        if !evidence.permits_removal(key).await? { continue; }\n", ""),
-            ("known coverage needs the anchor's own digest, the exact intake cut and every replica frame",
-             "if self.catalogs.get(&after) == Some(&digest)", "if self.catalogs.contains_key(&after)"),
-            ("known coverage needs the anchor's own digest, the exact intake cut and every replica frame",
-             "            && self.covers_replica(after, through)\n", ""),
-            ("known coverage needs the anchor's own digest, the exact intake cut and every replica frame",
-             "            && self.source_at(through).is_some()\n", "            && self.last_intake(through).is_some()\n"),
-            ("replica coverage starts at or above the certified prefix and holds one frame per position",
-             "if after < self.prefix.through || after > through { return false; }", "if after > through { return false; }"),
-            ("an object is named by any frame after the anchor through the cut",
-             "self.frames.range(after + 1..=through)\n            .any(", "self.frames.range(after + 2..=through)\n            .any("),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
     def test_authenticated_reclaim_coverage_is_exact(self):
         shell = "reclaim-range-certification"
         for law, original, replacement in (
@@ -935,49 +888,6 @@ class ShellTests(unittest.TestCase):
              "edges.intake_at(source, through.saturating_sub(1)).is_some_and(|resolved| resolved >= *head)"),
             ("disposal authorization needs complete intake at the ledger head",
              "    if !intake_complete(edges, ledger.head()) {\n        return None;\n    }\n", ""),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_placed_reclaim_certification_rejects_its_mutants(self):
-        shell = "placed-reclaim-certification"
-        for law, original, replacement in (
-            ("every change commits by comparing the observed revision",
-             "previous.as_ref().map(|revision| &revision.tag), &next_revision", "None, &next_revision"),
-            ("a clip needs the checkpoint's own digest at or after its end, every replica frame, and every crossing arm acknowledged by the checkpoint and masked",
-             "(arm.acknowledgement > cut || arm.ledger_entry > masking)", "(arm.ledger_entry > masking)"),
-            ("a clip needs the checkpoint's own digest at or after its end, every replica frame, and every crossing arm acknowledged by the checkpoint and masked",
-             " || !self.covers_replica(after, through)\n            || self.prefix.last_erase > masking",
-             "\n            || self.prefix.last_erase > masking"),
-            ("certified evidence is never replaced at the same position",
-             "std::collections::btree_map::Entry::Occupied(slot) if slot.get() == value => {}",
-             "std::collections::btree_map::Entry::Occupied(mut slot) => { slot.insert(value.clone()); }"),
-            ("terminal disposal refuses an arm acknowledged after the cut and needs known coverage with intake at the exact cut",
-             "|| cut == 0 || (next.source_at(cut).is_some() && next.covers_replica(0, cut)),",
-             "|| cut == 0 || (next.last_intake(cut).is_some() && next.covers_replica(0, cut)),"),
-            ("terminal disposal refuses an arm acknowledged after the cut and needs known coverage with intake at the exact cut",
-             "if old.is_some_and(|history| history.armed.values().any(|arm| arm.acknowledgement > cut)) {", "if false {"),
-            ("an arm needs this database's admitted erase, its entry at or before the receipt and the acknowledging frame's digest, and never replaces an arm",
-             "if ledger_entry > receipt || receipt >= acknowledgement ||", "if receipt >= acknowledgement ||"),
-            ("an arm needs this database's admitted erase, its entry at or before the receipt and the acknowledging frame's digest, and never replaces an arm",
-             "!self.frames.get(&acknowledgement).is_some_and(|frame| frame.digest == digest)", "!self.frames.contains_key(&acknowledgement)"),
-            ("a puncture needs the authorized range and the certified frame's own leaf and digest",
-             "is_some_and(|frame| frame.seal == seal && frame.digest == digest)", "is_some_and(|frame| frame.digest == digest)"),
-            ("a page rewrite needs a ledger entry folded into the prefix or armed",
-             "|| self.armed.values().any(|arm| arm.ledger_entry == position)", "|| !self.armed.is_empty()"),
-            ("a recorded erase is armed only under a fresh mark covering its acknowledgement and its fold admission",
-             ".erase.is_none_or(|mark| mark < *masked_through)", ".erase.is_none()"),
-            ("the replica frame is the committed page under its verified batch, opened, with the actual unit leaf",
-             "if page.committed < position || !batch.seal.verifies_batch(&segment.genesis.header()) {", "if page.committed < position {"),
-            ("a parked checkpoint is certified only from verified root bytes and keeper evidence",
-             "\n            || checkpoint.verify_evidence(log.verifier.as_ref()).is_err()", ""),
-            ("every puncture is permitted by the clip before the writer punctures",
-             "if !clip.permits_puncture(at.0, seal, stored.opening.header.digest()) { return Err(uncertified()); }", ""),
-            ("an erase page rewrite needs an authenticated ledger entry the placed history authorizes",
-             "if !authority.as_ref().is_some_and(|history| history.authorizes_ledger_entry(position)) {",
-             "if authority.is_none() {"),
-            ("a dropped database's disposal is authorized in its placed history before predicate resolution, retirement and its tombstone",
-             "self.storage.placed_reclaim(ended.db())?.authorize_disposal(ended.into(), checkpoint).await?;\n            dispose(authorized, self).await?;",
-             "dispose(authorized, self).await?;\n            self.storage.placed_reclaim(ended.db())?.authorize_disposal(ended.into(), checkpoint).await?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1028,32 +938,6 @@ class ShellTests(unittest.TestCase):
                 "logkeeper-unborn-retirement", law, original, (replacement,),
                 source_root=self.logkeeper_root, manifest=LOGKEEPER_UNBORN_RETIREMENT,
             )
-
-    def test_the_placed_register_folds_only_below_its_committed_floor(self):
-        shell = "placed-reclaim-register"
-        watermark = ("the fold watermark is the least of the floor's predecessor, the completed clip, the settled cut "
-                     "and the newest catalog, and only advances")
-        folded = "the fold moves acknowledged arms into the erase floor and keeps every entry above the watermark and the anchor at it"
-        for law, original, replacement in (
-            (watermark, "retained_from.saturating_sub(1).min(self.punctured_through)", "self.punctured_through"),
-            (watermark, ".min(self.settled_through).min(catalog);", ".min(catalog);"),
-            (watermark, "if through <= self.prefix.through { return; }", "if through == self.prefix.through { return; }"),
-            (folded, "self.frames = self.frames.split_off(&(through + 1));", "self.frames = self.frames.split_off(&through);"),
-            (folded, "self.catalogs = self.catalogs.split_off(&through);", "self.catalogs = self.catalogs.split_off(&(through + 1));"),
-            (folded, "            if arm.acknowledgement <= through {", "            if arm.ledger_entry <= through {"),
-            ("a completed clip raises the punctured prefix monotonically before folding at the committed floor",
-             "next.punctured_through = next.punctured_through.max(clip.through);", "next.punctured_through = clip.through;"),
-            ("the clip completes at the committed restorable floor after its last puncture",
-             "registry.complete_clip(clip, floor.position).await", "registry.complete_clip(clip, through.0 + 1).await"),
-            ("a raised floor folds at the floor the committed head carries",
-             "fold_confirmed_floor(committed.position).await?;", "fold_confirmed_floor(floor.position).await?;"),
-            ("settlement excludes a pending erase receipt and a pending timed write",
-             " && state.transactions.recover_pending().is_none();", ";"),
-            ("the applied cut is certified after apply and the replica arm certification",
-             "        self.database.install_committed(state);\n        self.database.certify_applied_cut(writer_epoch, self.database.state().records.last()).await?;",
-             "        self.database.certify_applied_cut(writer_epoch, state.records.last()).await?;\n        self.database.install_committed(state);"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_image_completeness_compares_versions_against_the_root_frontier(self):
         shell = "image-frontier"
@@ -1270,20 +1154,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_fork_child_register_holds_only_positions_above_its_birth_edge(self):
-        shell = "placed-reclaim-register"
-        for law, original, replacement in (
-            ("a fork child's birth segment starts one past its birth edge",
-             "edge.predecessor.through.0.checked_add(1) == Some(segment.genesis.base.0)",
-             "Some(edge.predecessor.through.0) == Some(segment.genesis.base.0)"),
-            ("each segment's clip starts at its own genesis base",
-             "registry.authorize_clip(segment.genesis.base.0, through.0,",
-             "registry.authorize_clip(segment.genesis.base.0.saturating_sub(1), through.0,"),
-            ("a readback reads only a segment of the database's own log",
-             "if log.database() != database || segment.genesis.db.db != log.db.db { return Err(uncertified()); }",
-             "if log.database() != database { return Err(uncertified()); }"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
+    def test_a_fork_child_birth_segment_starts_one_past_its_birth_edge(self):
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "a fork child's birth segment starts one past its birth edge",
+            "edge.predecessor.through.0.checked_add(1) == Some(segment.genesis.base.0)",
+            ("Some(edge.predecessor.through.0) == Some(segment.genesis.base.0)",),
+        )
 
     def test_saturating_adds_read_the_right_state_and_record_every_result(self):
         shell = "saturating-adds"
@@ -1530,13 +1407,11 @@ class ShellTests(unittest.TestCase):
 
     def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
         scoped = (
-            "self.certify_loss_disposal(lost).await?;\n"
-            "            super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
+            "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
             "            self.release(rooted).await?;"
         )
         drop_release = (
-            "self.certify_loss_disposal(lost).await?;\n"
-            "        super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
+            "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
             "        self.record_loss_release(db_id).await"
         )
         rooted = "let rooted = SuccessorRooted::read(store, lost).await?;"
@@ -1547,41 +1422,20 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "lost-roots", "the release refuses an unrooted successor before any release edit",
             scoped, (
-                "self.certify_loss_disposal(lost).await?;\n            self.release(rooted).await?;",
-                # Retire a loss before recording its disposal.
-                "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
-                "            self.release(rooted).await?;\n"
-                "            self.certify_loss_disposal(lost).await?;",
-                "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
-                "            self.certify_loss_disposal(lost).await?;\n"
-                "            self.release(rooted).await?;",
+                "self.release(rooted).await?;",
+                "self.release(rooted).await?;\n            super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;",
             ),
         )
         self.check_rejected_replacements(
             "lost-roots", "a checked drop releases only the predecessor that names it",
             drop_release, (
-                # Retire a loss before recording its disposal.
-                "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
-                "        self.record_loss_release(db_id).await?;\n"
-                "        self.certify_loss_disposal(lost).await",
-                "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n"
-                "        self.certify_loss_disposal(lost).await?;\n"
-                "        self.record_loss_release(db_id).await",
-            ),
-        )
-        self.check_rejected_replacements(
-            "lost-roots", "loss disposal authorization records placed disposal without swallowing refusals",
-            "self.storage.placed_reclaim(lost.db())?.authorize_disposal(lost.into(), checkpoint).await",
-            (
-                'match self.storage.placed_reclaim(lost.db())?.authorize_disposal(lost.into(), checkpoint).await {\n'
-                '            Err(error) if error.code == "rtdb.storage/reclaim-uncertified" => Ok(()),\n'
-                '            result => result,\n'
-                '        }',
+                "self.record_loss_release(db_id).await?;\n"
+                "        super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await",
             ),
         )
 
     def test_loss_release_retry_cannot_collect_before_deregistration(self):
-        resume = "collection.delete_root_register(db_id).await?;\n        }\n        self.collect_after_head(db_id, true, None, None).await"
+        resume = "collection.delete_root_register(db_id).await?;\n        }\n        self.collect_after_head(db_id, true, None).await"
         self.check_rejected_replacements(
             "lost-roots", "an interrupted marked release finishes deregistration before collecting",
             resume, (resume.replace("collection.delete_root_register(db_id).await?;", ""),),
@@ -1659,8 +1513,8 @@ class ShellTests(unittest.TestCase):
              "} else if lost {\n            return Ok(Collected::default());\n        }",
              "}"),
             ("the retirement snapshot settles ordinary records before final retirement",
-             "self.settle_records(&mut family, &mut evidence, db, records, keep_upload_tags).await?",
-             "self.settle_records(&mut family, &mut evidence, db, collection.retirements(db).await?, keep_upload_tags).await?"),
+             "self.settle_records(&mut family, db, records, keep_upload_tags).await?",
+             "self.settle_records(&mut family, db, collection.retirements(db).await?, keep_upload_tags).await?"),
             ("a checked drop releases only the predecessor that names it",
              "lost.successor() != dropped.db() || ", ""),
         ):
@@ -2053,8 +1907,8 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("every pack at the inclusive floor stays", "pack.range.last < position", "pack.range.last <= position"),
             ("root retirement excludes the restore basis at the floor", "Some(*index) != floor_root && ", ""),
-            ("root retirement receives the confirmed head", "self.witnessed_lower(db).await, head, &mut evidence,",
-             "self.witnessed_lower(db).await, &unconfirmed_head, &mut evidence,"),
+            ("root retirement receives the confirmed head", "self.witnessed_lower(db).await, head,",
+             "self.witnessed_lower(db).await, &unconfirmed_head,"),
             ("archive retirement uses only the confirmed annex",
              "let floor = head.map(RestorableFloor::from_head).transpose().map_err(rtdb_log::log_error)?\n            .map_or(0, |floor| floor.position);",
              "let floor = head.map_or(0, |head| head.value.recorded().0);"),
@@ -2123,7 +1977,7 @@ class ShellTests(unittest.TestCase):
             ("the staged filter and birth record seal under the same leaf and carry the same salt",
              "let sealed = payload.seal(&assigned, seal, &name)?;", "let sealed = self.seal(address, &payload).await?;"),
             ("segment puncture takes each original record with its batch",
-             'self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;', ""),
+             'self.database.db_log.puncture_frame(at, &record, segment, current_batch).await?;', ""),
             ("the patch encodes the redacted batch and hashes only its page bytes",
              "encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)?",
              "encode_padded_page(schema.as_ref(), &batch, metadata_length, body_length)?"),
@@ -2188,9 +2042,19 @@ class ShellTests(unittest.TestCase):
             ("Err(error @ SegmentLogError::Equivocated { .. }) => return Err(segment_log_error(error)),",),
         )
         self.check_rejected_replacements(
+            "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
+            "if root.root_publish.through.0 < through.0 {",
+            ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
+            "let mut next = segment.genesis.base;",
+            ("let mut next = Lsn(segment.genesis.base.0.saturating_sub(1));",),
+        )
+        self.check_rejected_replacements(
             "frame-commitment", "segment puncture takes each original record with its batch",
-            "if !clip.excludes_from_puncture(at.0) {",
-            ("if !clip.excludes_from_puncture(at.0) && stored.opening.header.restore_digest().is_none() {",),
+            "if !is_restore {",
+            ("if !is_restore && record.bytes.is_empty() {",),
         )
 
     def test_fork_filter_opening_requires_the_original_signed_birth_and_current_authority(self):
@@ -2264,13 +2128,11 @@ class ShellTests(unittest.TestCase):
             ("the read adapter releases only plaintext that agrees with the header",
              "|fields| payload.restore_digest(fields),", "|_| Ok([0; 32]),"),
             ("segment puncture takes each original record with its batch",
-             "if !clip.excludes_from_puncture(at.0) {", "if true {"),
+             "if !is_restore {", "if true {"),
+            ("segment puncture takes each original record with its batch",
+             "matches!(self.database.db_log.decode(at, &opened)?.record, Record::Restored { .. })", "false"),
             ("puncture names the unit at the frame's address", "Ok(Some((_, OpenedBody::Continuing(Record::Restored { .. }), _))) => return Ok(()),", ""),
             ("puncture names the unit at the frame's address", "Ok(Some(_)) => {}", "Ok(Some(_)) => return Ok(()),"),
-            ("a replica frame is a restore by its decoded record kind",
-             "let is_restore = matches!(decoded, Record::Restored { .. });",
-             "let is_restore = stored.opening.header.restore_digest().is_some();"),
-            ("the clip excludes restore frames from puncture", ".is_some_and(|frame| frame.is_restore)", ".is_some_and(|_| false)"),
             ("restored control fields bind the shared restore cap time",
              "rtdb_format::log_record::restore::restore_cap_time_micros(*cap, scope_change.as_ref())", "Some(*cap)"),
             ("one restore cap time function", "(cap_micros != i64::MIN).then_some(cap_micros)", "Some(cap_micros)"),
@@ -2622,9 +2484,6 @@ class ShellTests(unittest.TestCase):
              "&& now.lower >= until", ("&& now.upper >= until",)),
             ("each floor CAS attempt refuses a raise against an ended head",
              "if matches!(head.value, Head::End { .. }) {", ("if false {",)),
-            ("certification compaction uses the committed floor even when the head has ended",
-             "registry.complete_clip(clip, floor.position).await",
-             ("registry.complete_clip(clip, through.0).await",)),
             ("an erase timer runs the erase pass regardless of lifecycle",
              "self.requests.erase(db).await?;", ("if !held { self.requests.erase(db).await?; }",)),
             ("the predicate job completes from the exact retained terminal root",

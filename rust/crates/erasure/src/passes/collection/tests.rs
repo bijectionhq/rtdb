@@ -59,173 +59,42 @@ async fn a_lost_head_fences_collection_before_the_release_marker() {
         cause: EndCause::Lost { successor: None }, last_masking: logkeeper_contract::Lsn(0),
     };
     let reclamation = Reclamation::over(cell.storage());
-    assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost), None, None).await.unwrap(), Collected::default());
+    assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost), None).await.unwrap(), Collected::default());
     assert_eq!(collection.retirements(CHILD).await.unwrap().len(), 1);
     assert!(store.head_fresh(&object).await.is_ok());
 }
 
 #[tokio::test]
-async fn a_collection_pass_keeps_a_final_retirement_pending_while_coverage_is_unknown() {
+async fn a_collection_pass_deletes_unreached_retired_objects_over_fresh_evidence() {
     let (cell, store) = fixture();
     cell.create(CHILD).await;
     let store = store.as_ref();
     let collection = CollectionRecords::new(store);
-    let grandchild = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
-    lineage::record_child(store, CHILD, grandchild, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
-    let object = ObjectKey::new(format!("~objects/{}/final-pending", CHILD.simple())).unwrap();
-    store.put(&object, Bytes::new()).await.unwrap();
-    let record = FinalRetirement::from_keys(CHILD, [object.clone()]).unwrap();
-    collection.write_final_retirement(&record).await.unwrap();
-
-    let reclamation = Reclamation::over(cell.storage());
-    assert_eq!(reclamation.collect_db(&cell.logs().observer(CHILD)).await.unwrap().pending, 1);
-    assert_eq!(collection.final_retirement(CHILD).await.unwrap(), Some(record));
-    assert!(store.head_fresh(&object).await.is_ok());
-}
-
-#[tokio::test]
-async fn collection_reports_each_object_retained_by_unknown_coverage_once() {
-    let (cell, store) = fixture();
-    cell.create(CHILD).await;
-    let store = store.as_ref();
-    let collection = CollectionRecords::new(store);
-    let object = ObjectKey::new(format!("~objects/{}/unknown-coverage", CHILD.simple())).unwrap();
-    store.put(&object, Bytes::from_static(b"pending")).await.unwrap();
-    for at in [1, 2] {
-        let record = Retirement::from_keys(at, [0; 32], [object.clone()], []).unwrap();
-        collection.write_retirement(CHILD, &record).await.unwrap();
-    }
-
-    let collected = Reclamation::over(cell.storage()).collect_db(&cell.logs().observer(CHILD)).await.unwrap();
-    assert_eq!(collected, Collected { deleted: 0, pending: 2, bytes_held_unknown: 7 });
-    assert_eq!(store.head_fresh(&object).await.unwrap().size, 7);
-}
-
-#[tokio::test]
-async fn collection_releases_bytes_after_a_certified_checkpoint() {
-    let (cell, store) = fixture();
-    cell.create(CHILD).await;
-    let store = store.as_ref();
-    let collection = CollectionRecords::new(store);
-    let object = ObjectKey::new(format!("~objects/{}/certified-coverage", CHILD.simple())).unwrap();
+    let object = ObjectKey::new(format!("~objects/{}/unreached", CHILD.simple())).unwrap();
     store.put(&object, Bytes::from_static(b"pending")).await.unwrap();
     let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
 
-    let reclamation = Reclamation::over(cell.storage());
-    assert_eq!(reclamation.collect_db(&cell.logs().observer(CHILD)).await.unwrap().bytes_held_unknown, 7);
-
-    let writer = cell.writer(CHILD, 1).await;
-    writer.park().await.unwrap();
-    let collected = reclamation.collect_db(&cell.logs().observer(CHILD)).await.unwrap();
-    assert_eq!(collected.bytes_held_unknown, 0);
+    let collected = Reclamation::over(cell.storage()).collect_db(&cell.logs().observer(CHILD)).await.unwrap();
+    assert_eq!(collected, Collected { deleted: 1, pending: 0 });
     assert!(store.head_fresh(&object).await.is_err());
 }
 
 #[tokio::test]
-async fn disposal_uses_the_terminal_cuts_certification() {
-    use rtdb_store::directory::log_ended::{EndWitness, LogEnded};
-
+async fn disposal_collects_retired_objects_for_a_dropped_database() {
     let (cell, store) = fixture();
     cell.create(CHILD).await;
     let collection = CollectionRecords::new(store.as_ref());
-    let object = ObjectKey::new(format!("~objects/{}/disposal-coverage", CHILD.simple())).unwrap();
+    let object = ObjectKey::new(format!("~objects/{}/disposal-retired", CHILD.simple())).unwrap();
     store.as_ref().put(&object, Bytes::from_static(b"pending")).await.unwrap();
     let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
-
-    let unverified = Head::End {
-        end: logkeeper_contract::Lsn(999), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
-        cause: EndCause::Terminal { last: None, memo: Bytes::new() }, last_masking: logkeeper_contract::Lsn(0),
-    };
-    let unverified = LogEnded::checked(CHILD, EndWitness::Drop(&unverified)).unwrap();
-    assert_eq!(cell.collector().dispose(unverified).await.unwrap_err().code, "rtdb.storage/reclaim-uncertified");
-    assert!(!collection.is_disposed(CHILD).await.unwrap());
-    assert!(store.head_fresh(&object).await.is_ok());
 
     let writer = cell.writer(CHILD, 1).await;
     drop(writer);
     let ended = cell.logs().end(CHILD).await.unwrap();
     cell.collector().dispose(ended).await.unwrap();
     assert!(store.head_fresh(&object).await.is_err());
-}
-
-#[tokio::test]
-async fn a_loss_release_with_uncertified_coverage_records_disposal_before_retirement_and_removes_no_objects() {
-    use logkeeper_contract::{Lsn, PoolId, RootBasis};
-    use rtdb_budget::kernel::{LineageId, UnitSeal, log_database_id};
-    use rtdb_reclaim::{
-        collection::placed::{Coverage, DisposalCut, ReplicaFrame},
-        erase::{arm::admit_erase_recorded, settlement::Erasure},
-    };
-
-    let (cell, store) = fixture();
-    let store = store.as_ref();
-    let untracked = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
-    cell.create(DATABASE).await;
-    cell.create(untracked).await;
-    cell.create(CHILD).await;
-    let collection = CollectionRecords::new(store);
-    collection.write_root_register(CHILD, 1, [(1, [1; 32])], []).await.unwrap();
-
-    let loss_at = |db: Uuid, end: u64| {
-        let named = rtdb_log::log_address::successor_ref(PoolId::new("pool").unwrap(), CHILD);
-        let head = Head::End {
-            end: Lsn(end), root: None, chain: [0; 32], basis: RootBasis::Empty,
-            cause: EndCause::Lost { successor: Some(named) }, last_masking: Lsn(0),
-        };
-        LostEnd::checked(db, &head).unwrap()
-    };
-
-    let object = ObjectKey::new(format!("~objects/{}/uncertified-loss", DATABASE.simple())).unwrap();
-    store.put(&object, Bytes::from_static(b"pending")).await.unwrap();
-    let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
-    collection.write_retirement(DATABASE, &record).await.unwrap();
-
-    let frame = |position: u8| ReplicaFrame {
-        digest: [position; 32],
-        seal: UnitSeal { lineage: LineageId(DATABASE.into_bytes()), keyring: [position; 16], object: 0 },
-        objects: BTreeSet::new(),
-        is_restore: false,
-    };
-    let reclaim = cell.storage().placed_reclaim(DATABASE).unwrap();
-    reclaim.install_writer(1).await.unwrap();
-    let recorded = admit_erase_recorded(log_database_id(DATABASE.into_bytes()), 2, 1, 1, Some((2, Some(Erasure::Pending)))).unwrap();
-    reclaim.record_readback(1, 1, &frame(1), None, None).await.unwrap();
-    reclaim.record_readback(1, 3, &frame(3), None, Some(recorded)).await.unwrap();
-
-    let reclamation = Reclamation::over(cell.storage());
-    assert_eq!(reclamation.release_lost(loss_at(DATABASE, 2)).await.unwrap_err().code, "rtdb.storage/reclaim-uncertified");
-    assert!(reclaim.history().await.unwrap().unwrap().disposal().is_none());
-    assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
-    assert!(!collection.is_disposed(DATABASE).await.unwrap());
-
-    let collected = reclamation.release_lost(loss_at(DATABASE, 999)).await.unwrap();
-    assert_eq!(
-        reclaim.history().await.unwrap().unwrap().disposal(),
-        Some(DisposalCut { through: 999, checkpoint: None, coverage: Coverage::Unknown }),
-    );
-    assert!(collection.has_final_retirement(DATABASE).await.unwrap());
-    assert!(collection.is_disposed(DATABASE).await.unwrap());
-    assert_eq!(collected.deleted, 0);
-    assert!(collected.bytes_held_unknown >= 7);
-    assert!(store.head_fresh(&object).await.is_ok());
-    assert!(matches!(reclamation.collect_disposed(DATABASE).await.unwrap(), super::DisposalProgress::Remaining { .. }));
-    assert!(store.head_fresh(&object).await.is_ok());
-
-    let untracked_object = ObjectKey::new(format!("~objects/{}/uncertified-loss-empty", untracked.simple())).unwrap();
-    store.put(&untracked_object, Bytes::from_static(b"pending")).await.unwrap();
-    let untracked_record = Retirement::from_keys(1, [0; 32], [untracked_object.clone()], []).unwrap();
-    collection.write_retirement(untracked, &untracked_record).await.unwrap();
-    let untracked_collected = reclamation.release_lost(loss_at(untracked, 999)).await.unwrap();
-    assert_eq!(
-        cell.storage().placed_reclaim(untracked).unwrap().history().await.unwrap().unwrap().disposal(),
-        Some(DisposalCut { through: 999, checkpoint: None, coverage: Coverage::Unknown }),
-    );
-    assert!(collection.has_final_retirement(untracked).await.unwrap());
-    assert_eq!(untracked_collected.deleted, 0);
-    assert!(untracked_collected.bytes_held_unknown >= 7);
-    assert!(store.head_fresh(&untracked_object).await.is_ok());
 }
 
 #[tokio::test]
@@ -277,7 +146,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     store.as_ref().put(&upload, Bytes::new()).await.unwrap();
     let record = Retirement::from_keys(1, [0; 32], [upload.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
-    let result = Reclamation::over(cell.storage()).collect_after_head(CHILD, false, None, None).await.unwrap();
+    let result = Reclamation::over(cell.storage()).collect_after_head(CHILD, false, None).await.unwrap();
     assert_eq!(result.pending, 0);
     assert!(matches!(store.head_fresh(&upload).await, Err(rtdb_blob::error::Error::MissingObject(_))));
 }
@@ -305,47 +174,40 @@ async fn an_unversioned_disposal_tombstone_is_refused() {
 }
 
 #[tokio::test]
-async fn certified_leaf_birth_release_withholds_until_disposal_is_certified_and_leaf_is_clear() {
+async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear() {
     let (cell, store) = fixture();
     let store_ref = store.as_ref();
+    let collection = CollectionRecords::new(store_ref);
     let reclamation = Reclamation::over(cell.storage());
     let grandchild = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
     let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
     let mut collected = Collected { pending: 1, ..Collected::default() };
 
-    let mut disposed_evidence = super::CollectionEvidence {
-        store: store_ref,
-        decision: super::RemovalDecision::Disposed,
-        held: std::collections::BTreeMap::new(),
-    };
     assert!(
-        !reclamation.certified_leaf_birth_release(&mut family, &mut disposed_evidence, CHILD, &mut collected).await.unwrap(),
+        !reclamation.certified_leaf_birth_release(&mut family, CHILD, &mut collected).await.unwrap(),
         "a database without an incoming birth reference never enters leaf birth release"
     );
 
     lineage::record_child(store_ref, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
     lineage::reference_birth_root(store_ref, DATABASE, CHILD, 1, [4; 32]).await.unwrap();
 
-    let mut unknown_evidence = super::CollectionEvidence {
-        store: store_ref,
-        decision: super::RemovalDecision::Unknown,
-        held: std::collections::BTreeMap::new(),
-    };
     assert!(
-        !reclamation.certified_leaf_birth_release(&mut family, &mut unknown_evidence, CHILD, &mut collected).await.unwrap(),
-        "uncertified disposal never enters leaf birth release"
+        !reclamation.certified_leaf_birth_release(&mut family, CHILD, &mut collected).await.unwrap(),
+        "an undisposed database never enters leaf birth release"
     );
+
+    collection.write_tombstone(CHILD, Some(DATABASE)).await.unwrap();
 
     lineage::record_child(store_ref, CHILD, grandchild, lineage::Birth::Fork { at: 2, as_of: None }).await.unwrap();
     assert!(
-        !reclamation.certified_leaf_birth_release(&mut family, &mut disposed_evidence, CHILD, &mut collected).await.unwrap(),
+        !reclamation.certified_leaf_birth_release(&mut family, CHILD, &mut collected).await.unwrap(),
         "a member with a live child never enters leaf birth release"
     );
     lineage::forget_child(store_ref, CHILD, grandchild).await.unwrap();
 
-    CollectionRecords::new(store_ref).write_root_register(CHILD, 1, [(1, [5; 32])], []).await.unwrap();
+    collection.write_root_register(CHILD, 1, [(1, [5; 32])], []).await.unwrap();
     assert!(
-        !reclamation.certified_leaf_birth_release(&mut family, &mut disposed_evidence, CHILD, &mut collected).await.unwrap(),
+        !reclamation.certified_leaf_birth_release(&mut family, CHILD, &mut collected).await.unwrap(),
         "a member with a pending live root registry never enters leaf birth release"
     );
 }

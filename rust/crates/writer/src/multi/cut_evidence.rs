@@ -296,22 +296,21 @@ impl WriteView<'_> {
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, coverage: &logkeeper_contract::Checkpoint,
     ) -> Result<()> {
         use rtdb_fold_persisted::placed_roots::{ColdRoot, object_at};
-        use rtdb_log::segment_log::commitment::StoredFrame;
-        use rtdb_reclaim::collection::placed::uncertified;
+        use rtdb_format::log_record::Record;
+        use rtdb_tx::log_entry::RecordLog;
 
         if segment.genesis.base > through { return Ok(()); }
         self.require_durable_fork_birth(log, segment).await?;
         let database = self.database.options.database;
         let image = object_at(self.database.store.as_ref(), database, coverage.through).await?;
         if log.database() != database || logkeeper_contract::root_digest(&image.root) != coverage.root {
-            return Err(uncertified());
+            return Err(invalid_evidence());
         }
-        let ColdRoot::Root(root) = image.decode()? else { return Err(uncertified()); };
-        let checkpoint = (root.root_publish.through.0, root.root_publish.root);
-        let registry = self.database.options.domain_storage.placed_reclaim(database)?;
-        let clip = registry.authorize_clip(segment.genesis.base.0, through.0, checkpoint, coverage.last_masking.0).await?;
-        let Some(first) = clip.first() else { return Ok(()); };
-        let mut next = Lsn(first);
+        let ColdRoot::Root(root) = image.decode()? else { return Err(invalid_evidence()); };
+        if root.root_publish.through.0 < through.0 {
+            return Err(invalid_evidence());
+        }
+        let mut next = segment.genesis.base;
         let mut batch = None::<logkeeper_contract::PlainBatch>;
         while next <= through {
             let page = log.segments.read(segment, next, ARCHIVE_PAGE).await.map_err(log_error)?;
@@ -321,19 +320,23 @@ impl WriteView<'_> {
                 if batch.as_ref().is_none_or(|batch| !batch.seal.holds(at)) {
                     batch = Some(log.segments.plain_batch(segment, at).await.map_err(log_error)?);
                 }
-                let stored = StoredFrame::decode(&record.bytes)?;
-                let name = rtdb_unit_store::record_payload::record_object(database, stored.opening.header.address(at)?)?;
-                let seal = rtdb_unit_store::unit::UnitHeader::parse(&name, stored.ciphertext)?.seal;
-                if !clip.permits_puncture(at.0, seal, stored.opening.header.digest()) { return Err(uncertified()); }
-                if !clip.excludes_from_puncture(at.0) {
-                    self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;
+                let current_batch = batch.as_ref().expect("batch holding the record was read");
+                let is_restore = match self.database.db_log.open_frame(at, &record, segment, current_batch).await {
+                    Ok(Some(opened)) => matches!(self.database.db_log.decode(at, &opened)?.record, Record::Restored { .. }),
+                    Ok(None) => {
+                        next = rtdb_log::segment_log::next(at)?;
+                        continue;
+                    }
+                    Err(rtdb_log::segment_log::SegmentLogError::Equivocated { .. }) => false,
+                    Err(error) => return Err(rtdb_log::segment_log::segment_log_error(error)),
+                };
+                if !is_restore {
+                    self.database.db_log.puncture_frame(at, &record, segment, current_batch).await?;
                 }
                 next = rtdb_log::segment_log::next(at)?;
             }
         }
-        let head = log.head().await.map_err(log_error)?;
-        let floor = RestorableFloor::from_head(&head).map_err(log_error)?;
-        registry.complete_clip(clip, floor.position).await
+        Ok(())
     }
 
 }

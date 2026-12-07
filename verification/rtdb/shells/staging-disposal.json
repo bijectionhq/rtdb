@@ -100,15 +100,6 @@
       "require": {
         "predicate resolution must succeed before recording retirement and writing the tombstone": "let\\s+database\\s+=\\s+authorized\\.ended\\.db\\(\\);\\s+if\\s+let\\s+Work::RecordAndCollect\\s+=\\s+authorized\\.work\\s+\\{\\s+effects\\.resolve_predicates\\(authorized\\.ended\\)\\.await\\?;\\s+let\\s+parent\\s+=\\s+effects\\.parent\\(database\\)\\.await\\?;\\s+effects\\.record_retirement\\(database\\)\\.await\\?;\\s+effects\\.mark_disposed\\(database,\\s+parent\\)\\.await\\?;\\s+\\}\\s+effects\\.collect\\(database\\)\\.await"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/reclaim/src/collection/placed.rs"
-      ],
-      "require": {
-        "armed acknowledgements beyond the cut block every end kind": "let\\s+cut\\s*=\\s*match\\s+ended\\s*\\{\\s*Ended::Dropped\\(drop\\)\\s*=>\\s*drop\\.end\\(\\)\\.0,\\s*Ended::Lost\\(loss\\)\\s*=>\\s*loss\\.end\\(\\),\\s*\\};\\s*if\\s+ended\\.db\\(\\)\\s*!=\\s*self\\.database\\s*\\{\\s*return\\s+Err\\(inconsistent\\(\\)\\);\\s*\\}\\s*if\\s+old\\.is_some_and\\(\\|history\\|\\s*history\\.armed\\.values\\(\\)\\.any\\(\\|arm\\|\\s*arm\\.acknowledgement\\s*>\\s*cut\\)\\)\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}",
-        "only staging ends may authorize a positive cut with empty history": "let\\s+certified_history\\s*=\\s*\\|\\|\\s*\\{\\s*let\\s+next\\s*=\\s*match\\s+old\\s*\\{\\s*Some\\(old\\)\\s*=>\\s*old\\.clone\\(\\),\\s*None\\s+if\\s+cut\\s*==\\s*0\\s*=>\\s*PlacedHistory::new\\(self\\.database,\\s*0\\),\\s*None\\s*=>\\s*return\\s+Err\\(uncertified\\(\\)\\),\\s*\\};\\s*let\\s+covered\\s*=\\s*checkpoint\\.map_or_else\\(\\s*\\|\\|\\s*cut\\s*==\\s*0\\s*\\|\\|\\s*\\(next\\.source_at\\(cut\\)\\.is_some\\(\\)\\s*&&\\s*next\\.covers_replica\\(0,\\s*cut\\)\\),\\s*\\|checkpoint\\|\\s*next\\.collection\\(checkpoint,\\s*cut\\)\\s*==\\s*Coverage::Known,\\s*\\);\\s*covered\\.then_some\\(next\\)\\.ok_or_else\\(uncertified\\)\\s*\\};\\s*let\\s+\\(mut\\s+next,\\s*coverage\\)\\s*=\\s*match\\s+ended\\s*\\{\\s*Ended::Dropped\\(drop\\)\\s*=>\\s*match\\s+drop\\.kind\\(\\)\\s*\\{\\s*EndKind::Dropped\\s*=>\\s*\\(certified_history\\(\\)\\?,\\s*Coverage::Known\\),\\s*EndKind::Unborn\\s*\\|\\s*EndKind::UnsealedFork\\s*=>\\s*\\(old\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*PlacedHistory::new\\(self\\.database,\\s*0\\)\\),\\s*Coverage::Known\\),\\s*\\},\\s*Ended::Lost\\(_loss\\)\\s*=>\\s*match\\s+certified_history\\(\\)\\s*\\{\\s*Ok\\(next\\)\\s*=>\\s*\\(next,\\s*Coverage::Known\\),\\s*Err\\(_\\)\\s*=>\\s*\\(old\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*PlacedHistory::new\\(self\\.database,\\s*0\\)\\),\\s*Coverage::Unknown\\),\\s*\\},\\s*\\};\\s*next\\.disposal\\s*=\\s*Some\\(DisposalCut\\s*\\{\\s*through:\\s*cut,\\s*checkpoint,\\s*coverage\\s*\\}\\);"
-      }
     }
   ]
 }

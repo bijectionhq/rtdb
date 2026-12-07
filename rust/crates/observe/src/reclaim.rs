@@ -38,7 +38,6 @@ pub enum WriterIncidentKind {
 
 /// Root-injected observer for collection, erasure incidents, and writer incidents.
 pub trait ReclaimObserver: Send + Sync {
-    fn record_bytes_held_unknown(&self, _database: &str, _bytes: u64) {}
     fn table_failed(&self, _table: Option<&TableRef>, _error: &Anomaly) {}
     fn trie_deleted(&self, _elapsed: Duration) {}
     fn erasure_incident(&self, _kind: ErasureIncidentKind) {}

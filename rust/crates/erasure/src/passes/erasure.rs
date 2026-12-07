@@ -543,7 +543,6 @@ impl Collector {
         let swap = EraseSwap::over(&self.storage);
         let domain = self.storage.domain_name().to_owned();
         let mut outcomes = BTreeMap::new();
-        let authority = self.storage.placed_reclaim(issuer)?.history().await?;
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
         let writer_epoch = rtdb_unit_store::collection::CollectionRecords::new(self.storage.store().as_ref()).registered_epoch(issuer).await?;
         let members = plan.members(issuer).await?;
@@ -568,9 +567,6 @@ impl Collector {
             *owed = Some(still_owed(&settled, &positions[index..]));
             let (mut entry, mut subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
-            if !authority.as_ref().is_some_and(|history| history.authorizes_ledger_entry(position)) {
-                return Err(rtdb_reclaim::collection::placed::uncertified());
-            }
             let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), &domain);
             let covered = progress.covered(issuer, position).await?;
             if let Some(request) = entry.predicate

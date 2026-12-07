@@ -52,10 +52,6 @@ impl State {
 struct Provider { value: Arc<dyn CatalogMetrics>, _reservation: Arc<MemoryReservation> }
 #[derive(Default)]
 struct Providers { next: u64, entries: BTreeMap<u64, Provider> }
-struct ReclaimGauge {
-    bytes: u64,
-    _reservation: Arc<MemoryReservation>,
-}
 
 pub struct MetricRegistration { providers: Arc<Mutex<Providers>>, id: u64 }
 impl Drop for MetricRegistration { fn drop(&mut self) { self.providers.lock().entries.remove(&self.id); } }
@@ -68,7 +64,6 @@ pub struct Registry {
     state: Mutex<State>,
     shards: Box<[Shard]>,
     processor: Mutex<processor::CpuSampler>,
-    reclaim: Mutex<BTreeMap<String, ReclaimGauge>>,
     _reservation: Arc<MemoryReservation>,
     providers: Arc<Mutex<Providers>>,
 }
@@ -83,7 +78,7 @@ impl Registry {
         let now = 0i64;
         Ok(Arc::new(Self { node_id: node_id.to_owned(), memory, monotonic, origin,
             state: Mutex::new(State { timers: ExecutionTimer::ALL.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), connections: [step::Counter::new(now); 3] }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
-            shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new()), reclaim: Mutex::new(BTreeMap::new()), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())),
+            shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new()), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())),
         }))
     }
     /// Elapsed milliseconds since this registry was created, measured on its [`Monotonic`] port.
@@ -154,41 +149,7 @@ impl ExecutionObserver for Registry {
         }
     }
 }
-impl ReclaimObserver for Registry {
-    fn record_bytes_held_unknown(&self, database: &str, bytes: u64) {
-        let mut reclaim = self.reclaim.lock();
-        if let Some(gauge) = reclaim.get_mut(database) {
-            gauge.bytes = bytes;
-        } else {
-            let Ok(reservation) = self.memory.reserve(256usize.saturating_add(database.len())) else { return };
-            reclaim.insert(database.to_owned(), ReclaimGauge { bytes, _reservation: reservation });
-        }
-    }
-}
-
-#[cfg(test)]
-mod reclaim_tests {
-    use super::*;
-
-    #[test]
-    fn reclaim_unknown_bytes_is_a_per_database_gauge() {
-        let det = rtdb_effects::deterministic::DeterministicEffects::new(
-            rtdb_effects::deterministic::Seed(1),
-            rtdb_effects::deterministic::FaultPlan::empty(),
-        ).unwrap();
-        let registry = Registry::new("node", MemoryBudget::new(1 << 22), Arc::clone(det.effects().monotonic())).unwrap();
-        registry.record_bytes_held_unknown("a", 19);
-        registry.record_bytes_held_unknown("b", 26);
-        registry.record_bytes_held_unknown("a", 0);
-        let metrics = registry.metrics().unwrap();
-        let held: BTreeMap<_, _> = metrics.rows().iter().filter_map(|row| match row {
-            CatalogMetric::Gauge { name, tags, value, .. } if name == "reclaim_bytes_held_unknown" =>
-                Some((tags.get("db").unwrap().as_str(), *value)),
-            _ => None,
-        }).collect();
-        assert_eq!(held, BTreeMap::from([("a", 0.0), ("b", 26.0)]));
-    }
-}
+impl ReclaimObserver for Registry {}
 
 impl Registry {
     fn provider_snapshot(&self) -> Result<(Vec<Arc<dyn CatalogMetrics>>, Arc<MemoryReservation>)> {
@@ -200,12 +161,9 @@ impl Registry {
         let provided_count = provided.iter().try_fold(0usize, |count, rows| count.checked_add(rows.rows().len()).ok_or_else(overflow))?;
         let provided_bytes = provided.iter().flat_map(|rows| rows.rows()).try_fold(0usize, |bytes, row| bytes.checked_add(metric_bytes(row)?).ok_or_else(overflow))?;
         // Five execution counters, three connections, and six gauges.
-        let mut count = (ExecutionTimer::ALL.len() + 14).checked_add(provided_count).ok_or_else(overflow)?;
-        let reclaim = self.reclaim.lock();
-        let labels = reclaim.keys().try_fold(0usize, |bytes, database| bytes.checked_add(database.len())).ok_or_else(overflow)?;
-        count = count.checked_add(reclaim.len()).ok_or_else(overflow)?;
+        let count = (ExecutionTimer::ALL.len() + 14).checked_add(provided_count).ok_or_else(overflow)?;
         let per_metric = self.node_id.len().checked_add(2048).ok_or_else(overflow)?;
-        let bound = count.checked_mul(per_metric).and_then(|bytes| bytes.checked_add(labels)).and_then(|bytes| bytes.checked_add(provided_bytes)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
+        let bound = count.checked_mul(per_metric).and_then(|bytes| bytes.checked_add(provided_bytes)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
         let reservation = self.memory.reserve(bound)?;
         let allocated = self.memory.used_bytes();
         let mut rows = Vec::with_capacity(count);
@@ -225,15 +183,6 @@ impl Registry {
         rows.push(self.counter("rtdb.replica.commit.staged_clock_invalid", state.counters.staged_commit_clock_invalid.value(now, step)));
         for (name, count) in ["pgwire.total_connections", "pgwire.cancelled_connections", "pgwire.connections_refused"].into_iter().zip(&mut state.counters.connections) { rows.push(self.counter(name, count.value(now, step))); }
         drop(state);
-        for (database, gauge) in reclaim.iter() {
-            let mut tags = self.tags();
-            tags.insert("db".into(), database.clone());
-            rows.push(CatalogMetric::Gauge {
-                name: "reclaim_bytes_held_unknown".into(), tags,
-                unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: gauge.bytes as f64,
-            });
-        }
-        drop(reclaim);
         rows.push(self.gauge("rtdb.allocator.root.memory.allocated", allocated as f64));
         rows.push(self.gauge("rtdb.allocator.root.memory.limit", self.memory.limit_bytes() as f64));
         let processors = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);

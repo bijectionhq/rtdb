@@ -36,9 +36,7 @@ fn pg_ff(lsn: u64) -> Option<FrontierFixed> {
 
 #[tokio::test]
 async fn an_ingested_batch_commits_its_rows_and_its_cursor_in_one_record() {
-    use rtdb_reclaim::collection::placed::SourceCut;
-
-    let (cell, mut writer, bound_at) = bound().await;
+    let (_cell, mut writer, bound_at) = bound().await;
     let batch = IngestBatch {
         bound_at,
         frontier_fixed: kafka_ff(None),
@@ -53,15 +51,6 @@ async fn an_ingested_batch_commits_its_rows_and_its_cursor_in_one_record() {
     assert_eq!(writer.head().cut().basis, receipt.basis, "the rows and the cursor are the one record");
     assert_eq!(writer.head().meta.source_cursor(), Some(&at(0, 1)));
     assert_eq!(visible_docs(&writer).await, 2);
-    let history = cell.storage.placed_reclaim(DATABASE).unwrap().history().await.unwrap().unwrap();
-    assert_eq!(history.source_at(bound_at), None);
-    assert_eq!(
-        history.source_at(receipt.basis.position()),
-        Some(&SourceCut::External {
-            binding: bound_at,
-            read_through: through.cursor().clone(),
-        })
-    );
 }
 
 #[tokio::test]

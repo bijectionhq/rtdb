@@ -1,5 +1,5 @@
 use rtdb_reclaim::collection::disposal::{DisposalEffects, authorize_disposal, dispose};
-use rtdb_store::directory::log_ended::{EndKind, LogEnded};
+use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_log::WitnessSource as _;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -53,13 +53,6 @@ impl Collector {
         }
         let stored = super::collection::disposal(self.storage.store().as_ref(), ended.db()).await?;
         if let Some(authorized) = authorize_disposal(ended, stored) {
-            let store = self.storage.store().as_ref();
-            let checkpoint = match ended.kind() {
-                EndKind::Dropped => rtdb_fold_persisted::placed_roots::newest_root(store, ended.db()).await?
-                    .map(|root| (root.root_publish.through.0, root.root_publish.root)),
-                EndKind::Unborn | EndKind::UnsealedFork => None,
-            };
-            self.storage.placed_reclaim(ended.db())?.authorize_disposal(ended.into(), checkpoint).await?;
             dispose(authorized, self).await?;
         }
         Ok(())

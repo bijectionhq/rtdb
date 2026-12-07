@@ -154,7 +154,6 @@ pub struct DomainStorage {
     /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
     parent_roots: Arc<crate::parent_roots::ParentRoots>,
     collection: Arc<dyn Collection>,
-    reclaim_observer: Option<Arc<dyn rtdb_observe::ReclaimObserver>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -235,18 +234,8 @@ impl DomainStorage {
         Ok(Self {
             domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, due_reporter: None, masking_marks: None, lease_clock, format_gate: None,
             directory_registers: None, census_fence_reader: None, terminal_cell: None, time_witnesses: None, collection_witnesses: None, parent_roots, collection,
-            reclaim_observer: None, reclaim_registers,
+            reclaim_registers,
         })
-    }
-
-    pub fn with_reclaim_observer(self, observer: Arc<dyn rtdb_observe::ReclaimObserver>) -> Self {
-        Self { reclaim_observer: Some(observer), ..self }
-    }
-
-    pub fn observe_reclaim_bytes_held_unknown(&self, database: Uuid, bytes: u64) {
-        if let Some(observer) = &self.reclaim_observer {
-            observer.record_bytes_held_unknown(&database.to_string(), bytes);
-        }
     }
 
     /// Decides timed and funded writes on `witnesses` in place of each database's keeper-witnessed interval: for a
@@ -286,10 +275,6 @@ impl DomainStorage {
 
     pub fn with_reclaim_registers(self, reclaim_registers: Registers) -> Self {
         Self { reclaim_registers, ..self }
-    }
-
-    pub fn placed_reclaim(&self, database: Uuid) -> Result<rtdb_reclaim::collection::placed::PlacedReclaim<'_>> {
-        rtdb_reclaim::collection::placed::PlacedReclaim::open(&self.reclaim_registers, self.keys.as_ref(), self.domain.as_str(), database)
     }
 
     pub fn fork_staging(&self, database: rtdb_store::directory::Db) -> Result<rtdb_store::directory::registers::fork_staging::ForkStaging> {

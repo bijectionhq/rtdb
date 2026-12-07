@@ -10,7 +10,6 @@ use crate::directory::RegisterObjects;
 use crate::{Condition, PutOutcome, Tag};
 
 
-pub mod placed_reclaim;
 pub mod fork_staging;
 pub mod named;
 pub mod terminal;

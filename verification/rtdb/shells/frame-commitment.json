@@ -112,7 +112,8 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "segment puncture takes each original record with its batch": "if\\s+at\\s+!=\\s+next\\s+\\|\\|\\s+at\\s+>\\s+through\\s+\\{\\s+return\\s+Err\\(invalid_evidence\\(\\)\\);\\s+\\}\\s+if\\s+batch\\.as_ref\\(\\)\\.is_none_or\\(\\|batch\\|\\s+!batch\\.seal\\.holds\\(at\\)\\)\\s+\\{\\s+batch\\s+=\\s+Some\\(log\\.segments\\.plain_batch\\(segment,\\s+at\\)\\.await\\.map_err\\(log_error\\)\\?\\);\\s+\\}\\s+let stored = StoredFrame::decode\\(\\&record\\.bytes\\)\\?;\\s+let name = rtdb_unit_store::record_payload::record_object\\(database, stored\\.opening\\.header\\.address\\(at\\)\\?\\)\\?;\\s+let seal = rtdb_unit_store::unit::UnitHeader::parse\\(\\&name, stored\\.ciphertext\\)\\?\\.seal;\\s+if !clip\\.permits_puncture\\(at\\.0, seal, stored\\.opening\\.header\\.digest\\(\\)\\) \\{ return Err\\(uncertified\\(\\)\\); \\}\\s+if !clip\\.excludes_from_puncture\\(at\\.0\\) \\{\\s+self\\.database\\.db_log\\.puncture_frame\\(at,\\s+\\&record,\\s+segment,\\s+batch\\.as_ref\\(\\)\\.expect\\(\"batch\\s+holding\\s+the\\s+record\\s+was\\s+read\"\\)\\)\\.await\\?;\\s+\\}\\s+next\\s+=\\s+rtdb_log::segment_log::next\\(at\\)\\?;"
+        "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base": "if\\s+log\\.database\\(\\)\\s*!=\\s*database\\s*\\|\\|\\s*logkeeper_contract::root_digest\\(\\&image\\.root\\)\\s*!=\\s*coverage\\.root\\s*\\{\\s*return\\s+Err\\(invalid_evidence\\(\\)\\);\\s*\\}\\s*let\\s+ColdRoot::Root\\(root\\)\\s*=\\s*image\\.decode\\(\\)\\?\\s*else\\s*\\{\\s*return\\s+Err\\(invalid_evidence\\(\\)\\);\\s*\\};\\s*if\\s+root\\.root_publish\\.through\\.0\\s*<\\s*through\\.0\\s*\\{\\s*return\\s+Err\\(invalid_evidence\\(\\)\\);\\s*\\}\\s*let\\s+mut\\s+next\\s*=\\s*segment\\.genesis\\.base;",
+        "segment puncture takes each original record with its batch": "if\\s+at\\s+!=\\s+next\\s+\\|\\|\\s+at\\s+>\\s+through\\s+\\{\\s+return\\s+Err\\(invalid_evidence\\(\\)\\);\\s+\\}\\s+if\\s+batch\\.as_ref\\(\\)\\.is_none_or\\(\\|batch\\|\\s+!batch\\.seal\\.holds\\(at\\)\\)\\s+\\{\\s+batch\\s+=\\s+Some\\(log\\.segments\\.plain_batch\\(segment,\\s+at\\)\\.await\\.map_err\\(log_error\\)\\?\\);\\s+\\}\\s+let\\s+current_batch\\s+=\\s+batch\\.as_ref\\(\\)\\.expect\\(\"batch\\s+holding\\s+the\\s+record\\s+was\\s+read\"\\);\\s+let\\s+is_restore\\s+=\\s+match\\s+self\\.database\\.db_log\\.open_frame\\(at,\\s+\\&record,\\s+segment,\\s+current_batch\\)\\.await\\s+\\{\\s+Ok\\(Some\\(opened\\)\\)\\s+=>\\s+matches!\\(self\\.database\\.db_log\\.decode\\(at,\\s+\\&opened\\)\\?\\.record,\\s+Record::Restored\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+Ok\\(None\\)\\s+=>\\s+\\{\\s+next\\s+=\\s+rtdb_log::segment_log::next\\(at\\)\\?;\\s+continue;\\s+\\}\\s+Err\\(rtdb_log::segment_log::SegmentLogError::Equivocated\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+false,\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(rtdb_log::segment_log::segment_log_error\\(error\\)\\),\\s+\\};\\s+if\\s+!is_restore\\s+\\{\\s+self\\.database\\.db_log\\.puncture_frame\\(at,\\s+\\&record,\\s+segment,\\s+current_batch\\)\\.await\\?;\\s+\\}\\s+next\\s+=\\s+rtdb_log::segment_log::next\\(at\\)\\?;"
       }
     },
     {
@@ -154,22 +155,6 @@
       ],
       "require": {
         "heads report the shared restore cap time": "return Ok\\(rtdb_format::log_record::restore::restore_cap_time_micros\\(restore\\.cap\\.0, restore\\.scope_change\\.as_ref\\(\\)\\)\\.map\\(Timestamp\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/multi/reclaim.rs"
-      ],
-      "require": {
-        "a replica frame is a restore by its decoded record kind": "let is_restore = matches!\\(decoded, Record::Restored \\{ \\.\\. \\}\\);\\s+Ok\\(\\(ReplicaFrame \\{ digest, seal, objects, is_restore \\}, decoded\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/reclaim/src/collection/placed.rs"
-      ],
-      "require": {
-        "the clip excludes restore frames from puncture": "pub fn excludes_from_puncture\\(&self, position: u64\\) -> bool \\{\\s+self\\.history\\.frames\\.get\\(&position\\)\\.is_some_and\\(\\|frame\\| frame\\.is_restore\\)\\s+\\}"
       }
     }
   ]

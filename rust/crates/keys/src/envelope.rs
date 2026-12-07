@@ -35,7 +35,6 @@ pub enum Context {
     Object { producer: [u8; 32], sequence: u64 },
     ManifestKeyTable { producer: [u8; 32], sequence: u64 },
     FramedObject { producer: [u8; 32], sequence: u64 },
-    PlacedReclaim { register: [u8; 32], revision: u64 },
 }
 
 impl Context {
@@ -76,9 +75,6 @@ impl Context {
             }
             Self::FramedObject { producer, sequence } => {
                 aad::bind_name(&mut bytes, 13, &producer, sequence)
-            }
-            Self::PlacedReclaim { register, revision } => {
-                aad::bind_name(&mut bytes, 14, &register, revision)
             }
         }
         bytes

@@ -1943,15 +1943,6 @@ async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_data
     cell.time_witnesses.sign(&[(3_000, 3_001)]);
     let refused = Reclamation::over(&cell.storage).release_lost(lost_to(CHILD, DATABASE)).await.unwrap_err();
     assert_eq!((refused.code.as_str(), refused.category), (crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION, rtdb_value::error::AnomalyCategory::Busy));
-    assert_eq!(
-        cell.storage.placed_reclaim(CHILD).unwrap().history().await.unwrap().unwrap().disposal(),
-        Some(rtdb_reclaim::collection::placed::DisposalCut {
-            through: 1,
-            checkpoint: Some(early),
-            coverage: rtdb_reclaim::collection::placed::Coverage::Unknown,
-        }),
-        "disposal authorization is recorded before predicate resolution and retirement"
-    );
     assert!(!rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).has_final_retirement(CHILD).await.unwrap(), "a release that cannot resolve leaves the roots");
 }
 

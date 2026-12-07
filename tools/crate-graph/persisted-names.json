@@ -1,5 +1,5 @@
 {
- "format_version": 278,
+ "format_version": 279,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -766,8 +766,6 @@
    "rtdb.storage/read-lease-expired",
    "rtdb.storage/read-queue-full",
    "rtdb.storage/read-transfer-limit",
-   "rtdb.storage/reclaim-evidence",
-   "rtdb.storage/reclaim-uncertified",
    "rtdb.storage/remote",
    "rtdb.storage/successor-moved",
    "rtdb.storage/task",
@@ -4257,8 +4255,6 @@
    "CopyFormat::TransitMsgpack",
    "CopyOutFormat::ArrowStream",
    "CopyOutFormat::HistoryLabelDictionaryV1",
-   "Coverage::Known",
-   "Coverage::Unknown",
    "Coverage::database",
    "Coverage::key_ranges",
    "Coverage::pool",
@@ -5290,9 +5286,6 @@
    "SnapshotPage::Root",
    "SourceBinding::Inherited",
    "SourceBinding::Owned",
-   "SourceCut::External",
-   "SourceCut::Inherited",
-   "SourceCut::Unbound",
    "SourceKindId::kafka",
    "SourceKindId::postgres",
    "SourcePhase::Snapshot",

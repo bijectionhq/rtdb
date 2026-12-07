@@ -1865,10 +1865,6 @@ impl Writes<'_> {
                 .map(|folded| FoldMetaEffect::Witnessed { lo: Timestamp(folded.witness.lo) }));
             anchors.extend(control_effect(&write.entry.record, stream.version(write.at)?.0));
         }
-        let committed_head = self.database.state().head;
-        for (write, &digest) in writes.iter().zip(&frame_digests).filter(|(write, _)| write.at > committed_head && matches!(write.entry.record, Record::EraseRecorded { .. })) {
-            self.database.certify_replica(writer_epoch, write.at, &write.entry.record, digest, None).await?;
-        }
         let mut state = self.database.seat.health.take_ready().ok_or_else(no_writer)?;
         // Each admission drops here, once its batch is in the live index.
         for ((Append { at, entry, .. }, charge), exact) in writes.into_iter().zip(charges).zip(frame_digests) {
@@ -1889,18 +1885,9 @@ impl Writes<'_> {
                 } else {
                     state.index_frame(at, exact);
                 }
-                if let Some(record) = state.records.last()
-                    && !matches!(record, Record::EraseRecorded { .. })
-                {
-                    if let Err(error) = self.database.certify_replica(writer_epoch, at, record, exact, Some(&state)).await {
-                        self.database.install_committed(state);
-                        return Err(error);
-                    }
-                }
             }
         }
         self.database.install_committed(state);
-        self.database.certify_applied_cut(writer_epoch, self.database.state().records.last()).await?;
         self.database.require_authority(writer_epoch)?;
         let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
         if before <= segment_base {
@@ -2021,7 +2008,6 @@ impl Writes<'_> {
             return Err(no_writer());
         };
         self.database.catch_up(head).await?;
-        self.database.recover_reclaim_history(writer_epoch).await?;
         self.database.require_authority(writer_epoch)?;
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
@@ -2344,7 +2330,6 @@ impl Writes<'_> {
             Err(error @ SegmentLogError::Equivocated { .. }) => return Err(self.append_failed(AttemptError::SegmentLog(error)).await),
             Err(error) => return Err(self.mutation_failed(error)),
         };
-        self.database.certify_replica(writer_epoch, at, &entry.record, exact, None).await?;
         let mut state = self.database
             .seat.health.take_ready()
             .expect("append requires a recovered prefix");

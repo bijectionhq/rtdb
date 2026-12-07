@@ -70,14 +70,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/cut_evidence.rs"
-      ],
-      "require": {
-        "certification compaction uses the committed floor even when the head has ended": "let\\s+head\\s+=\\s+log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\)\\.map_err\\(log_error\\)\\?;\\s+registry\\.complete_clip\\(clip,\\s+floor\\.position\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/timers.rs"
       ],
       "require": {
@@ -149,7 +141,7 @@
       ],
       "require": {
         "only a committed disposal or whole-database destroy releases the hold before the time check": "pub\\(super\\) async fn retained_disposal_until\\(&self, ended: LogEnded\\) -> Option<Timestamp> \\{\\s*if ended\\.retain_until\\(\\)\\.is_some\\(\\)\\s*&& \\(matches!\\(self\\.storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await, Ok\\(true\\)\\)\\s*\\|\\| matches!\\(self\\.storage\\.families\\(\\)\\.database_destroyed\\(ended\\.db\\(\\)\\)\\.await, Ok\\(true\\)\\)\\)\\s*\\{\\s*return None;\\s*\\}\\s*let until = ended\\.retain_until\\(\\)\\?;",
-        "the retention gate precedes placed authorization and the retirement effects": "(?s)let stored = super::collection::disposal\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), ended\\.db\\(\\)\\)\\.await\\?;\\s*if let Some\\(authorized\\) = authorize_disposal\\(ended, stored\\) \\{(?:(?!\\n    \\}).)*?\\.authorize_disposal\\(ended\\.into\\(\\), checkpoint\\)\\.await\\?;\\s*dispose\\(authorized, self\\)\\.await\\?;"
+        "the retention gate precedes disposal authorization and the retirement effects": "(?s)let stored = super::collection::disposal\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), ended\\.db\\(\\)\\)\\.await\\?;\\s*if let Some\\(authorized\\) = authorize_disposal\\(ended, stored\\) \\{\\s*dispose\\(authorized, self\\)\\.await\\?;"
       }
     },
     {
@@ -181,8 +173,8 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "collection keeps every retired page still reached by another root": "if family\\.reader\\(db, &key, Readers::OtherThan\\(db\\)\\)\\.await\\?\\.is_some\\(\\) \\{\\s*left = true;\\s*continue;\\s*\\}\\s*if !evidence\\.permits_removal\\(&key\\)\\.await\\? \\{\\s*left = true;\\s*continue;\\s*\\}\\s*delete_missing_ok\\(store, &key\\)\\.await\\?;",
-        "collection keeps every swept page still reached by a current root": "(?s)for key in listed \\{\\s*family\\.refresh\\(db_id\\)\\.await\\?;\\s*if family\\.reader\\(db_id, &key, Readers::Any\\)\\.await\\?\\.is_some\\(\\) \\{\\s*kept = true;\\s*reached\\.push\\(key\\);\\s*continue;\\s*\\}\\s*if !collection\\.is_disposed\\(db_id\\)\\.await\\? \\{[^}]*\\}\\s*if !evidence\\.permits_removal\\(&key\\)\\.await\\? \\{ continue; \\}\\s*let punctured = self\\.puncture_then_delete\\(family, db_id, &key, seals\\.get\\(&key\\)\\.copied\\(\\)\\)\\.await\\?;"
+        "collection keeps every retired page still reached by another root": "if family\\.reader\\(db, &key, Readers::OtherThan\\(db\\)\\)\\.await\\?\\.is_some\\(\\) \\{\\s*left = true;\\s*continue;\\s*\\}\\s*delete_missing_ok\\(store, &key\\)\\.await\\?;",
+        "collection keeps every swept page still reached by a current root": "(?s)for key in listed \\{\\s*family\\.refresh\\(db_id\\)\\.await\\?;\\s*if family\\.reader\\(db_id, &key, Readers::Any\\)\\.await\\?\\.is_some\\(\\) \\{\\s*kept = true;\\s*reached\\.push\\(key\\);\\s*continue;\\s*\\}\\s*if !collection\\.is_disposed\\(db_id\\)\\.await\\? \\{[^}]*\\}\\s*let punctured = self\\.puncture_then_delete\\(family, db_id, &key, seals\\.get\\(&key\\)\\.copied\\(\\)\\)\\.await\\?;"
       }
     },
     {

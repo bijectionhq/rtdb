@@ -136,7 +136,6 @@ impl SeatLifecycle<'_> {
                 let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::fault("rtdb/park-head", "A park's seal installed no Cold head"))?;
                 put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await?;
-                self.database.certify_parked_checkpoint(own, &seat.log, &image).await?;
                 self.database.flush_read().register_parked_root(own, published, &head).await?;
                 Ok(head)
             }

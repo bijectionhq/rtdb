@@ -138,8 +138,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | "source-watch/<pool>/by-db/<db>/<source>/<generation>/<cursor>/<epoch>"
             | "dropped/<pool>/<db>" | "named/<cell>/<db>" | "fork-disposition/<pool>/<db>"
             | "parked-seal/<cell>/<db>" | "suspension/<cell>/<db>" | "quarantine/<cell>/<db>"
-            | "terminal/<cell>/<db>" | "terminal-seal/<cell>/<db>" | "masking-mark/<domain>/<db>"
-            | "placed-reclaim/<domain>/<db>" => {
+            | "terminal/<cell>/<db>" | "terminal-seal/<cell>/<db>" | "masking-mark/<domain>/<db>" => {
                 let kind = layout.split_once('/').unwrap().0;
                 let subject = |key: &String| key.split('/').next() == Some(kind) && key.split('/').any(|part| part == db);
                 assert!(before.iter().any(subject), "fixture did not produce {layout}");

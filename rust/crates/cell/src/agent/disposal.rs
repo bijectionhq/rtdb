@@ -97,7 +97,6 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     shared.suspensions().forget(cell, db).await?;
     shared.quarantines().forget(cell, db).await?;
     shared.terminals().forget_seal(cell, db).await?;
-    shared.objects().delete(&rtdb_store::directory::registers::placed_reclaim::placed_reclaim_key(domain.as_str(), db)?).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
         if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::RegisterDisposal | DueKind::ForkEdge | DueKind::ForkStaging) {

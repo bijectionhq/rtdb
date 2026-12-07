@@ -26,7 +26,7 @@ use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
 /// is the key of `db`'s lineage.
 pub(super) async fn retire_root_objects(
     store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid, witnessed: Option<Timestamp>,
-    head: &Versioned<Head>, evidence: &mut CollectionEvidence<'_>,
+    head: &Versioned<Head>,
 ) -> Result<usize> {
     let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
     let records = CollectionRecords::new(store.as_ref());
@@ -62,7 +62,6 @@ pub(super) async fn retire_root_objects(
         if let ColdRoot::Root(root) = root && protected.contains(&(root.root_publish.through.0, root.root_publish.root)) {
             continue;
         }
-        if !evidence.permits_removal(key).await? { continue; }
         delete_missing_ok(store.as_ref(), key).await?;
         deleted += 1;
     }

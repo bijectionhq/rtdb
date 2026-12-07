@@ -27,14 +27,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/cut_evidence.rs"
-      ],
-      "require": {
-        "certification compaction uses the committed floor even when the head has ended": "let\\s+head\\s+=\\s+log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\)\\.map_err\\(log_error\\)\\?;\\s+registry\\.complete_clip\\(clip,\\s+floor\\.position\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/timers.rs"
       ],
       "require": {

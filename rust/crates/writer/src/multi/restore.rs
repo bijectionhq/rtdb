@@ -390,12 +390,6 @@ impl Forks<'_> {
         if saved.as_ref().is_some_and(|saved| saved != &recorded) { return Err(invalid_restore()); }
 
         let epoch = AppendAuthority { epoch: WriterEpoch(successor_epoch(base.version)?) };
-        let register = self.database.options.domain_storage.placed_reclaim(log.database())?;
-        register.install_writer(epoch.epoch.0).await?;
-        let (frame, record) = self.database.read_replica_frame(log, &segment, at).await?;
-        if frame.digest != digest || !matches!(record, Record::Restored { .. }) { return Err(invalid_restore()); }
-        register.record_readback(epoch.epoch.0, at.0, &frame, None, None).await?;
-        self.database.certify_applied_cut(epoch, Some(&record)).await?;
         let chain = rtdb_fold_core::digest::chain_link(parked.root_publish.chain, digest);
         let root = self.database.flush_writer().cut_root(epoch, at, chain, at).await?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
@@ -567,8 +561,6 @@ impl Forks<'_> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
-        let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
-        self.database.certify_parked_checkpoint(epoch, log, &image).await?;
         if let Some(registers) = &log.scoped_heads {
             let evidence = RecordedCut::parked(scope.cut_time_micros, recorded.marker.frame_digest);
             let last_restore = rtdb_log::sealed_frame::SealedRestore::decode(&recorded.sealed_restore).map_err(|_| invalid_restore())?;

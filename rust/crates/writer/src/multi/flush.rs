@@ -6,7 +6,7 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
-use rtdb_log::{no_writer, restorable_floor::RestorableFloor};
+use rtdb_log::no_writer;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::{PublishRecord, log_record::Record};
@@ -765,8 +765,6 @@ impl FlushRead<'_> {
         }
         let floor = self.database.fork_history().project_floor(through, window, None).await?;
         let head = log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
-        let committed = RestorableFloor::from_head(&head).map_err(rtdb_log::log_error)?;
-        self.database.options.domain_storage.placed_reclaim(log.database())?.fold_confirmed_floor(committed.position).await?;
         Ok(head)
     }
 

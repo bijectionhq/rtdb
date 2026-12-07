@@ -6,7 +6,6 @@ use {rtdb_value::error::Result, rtdb_blob::key::ObjectKey};
 use uuid::Uuid;
 
 pub mod disposal;
-pub mod placed;
 
 pub type CatalogRoot = (Uuid, u64, [u8; 32]);
 
@@ -110,7 +109,7 @@ pub async fn reach(
 /// incoming birth reference) when its own retirement records still hold objects shared with its birth catalog.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BirthReleaseCheck {
-    pub certified_disposal: bool,
+    pub is_disposed: bool,
     pub has_lineage_holds: bool,
     pub has_pending_registry: bool,
     pub has_incoming_birth: bool,
@@ -118,7 +117,7 @@ pub struct BirthReleaseCheck {
 
 impl BirthReleaseCheck {
     pub fn ready(self) -> bool {
-        self.certified_disposal
+        self.is_disposed
             && !self.has_lineage_holds
             && !self.has_pending_registry
             && self.has_incoming_birth
