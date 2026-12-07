@@ -565,6 +565,49 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_due_report_never_falls_below_what_the_head_owes(self):
+        shell = "due-report"
+        stage = "    Cover,\n    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(u64),\n"
+        fire = "a lease release never wakes, AtEnd fires only at End{Dropped}, and a row deadline is deferred while suspended and fires only at a live head"
+        join = "equal covers join toward firing: the lower source cursor, the earlier row deadline and application instant, the release join"
+        derive = "a moved database owes nothing in the pool it left, a dropped one only releases and disposal, and only a parked one a source wake"
+        for law, original, replacement in (
+            ("a report position orders by head version first and within a version a cover below every sealed report",
+             stage, "    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(u64),\n    Cover,\n"),
+            ("a superseded release wins the join",
+             "(Self::Superseded(p), _) | (_, Self::Superseded(p)) => Self::Superseded(p),\n            (Self::AtEnd(p), Self::AtEnd(_)) => Self::AtEnd(p),",
+             "(Self::AtEnd(p), _) | (_, Self::AtEnd(p)) => Self::AtEnd(p),\n            (Self::Superseded(p), Self::Superseded(_)) => Self::Superseded(p),"),
+            (join, "if a.cursor <= b.cursor { Self::Source(a) } else { Self::Source(b) }",
+             "if a.cursor >= b.cursor { Self::Source(a) } else { Self::Source(b) }"),
+            (join, "if a.at_micros <= b.at_micros { Self::App(a) } else { Self::App(b) }",
+             "if a.at_micros >= b.at_micros { Self::App(a) } else { Self::App(b) }"),
+            ("a report replaces a lower one, equal covers join, and an equal seal or a lower report is ignored",
+             "let merged = current_set.join(&normalized);", "let merged = normalized.clone();"),
+            ("a report replaces a lower one, equal covers join, and an equal seal or a lower report is ignored",
+             "std::cmp::Ordering::Less => ReportApplied::Ignored,",
+             "std::cmp::Ordering::Less => ReportApplied::Updated { position: incoming_pos, set: normalized, superseded: Vec::new() },"),
+            (derive, "if disposition == Disposition::Parked\n", "if disposition != Disposition::Ended(EndDisposition::Moved)\n"),
+            (derive, "Disposition::Ended(EndDisposition::Moved) => return DueSet::empty(),", "Disposition::Ended(EndDisposition::Moved) => {}"),
+            ("a seal plan's cover joins the standing set with the exact one, and its reports sit at the successor version, cover then sealed",
+             "let joined = standing.join(&exact);", "let joined = exact.clone();"),
+            ("a seal plan's cover joins the standing set with the exact one, and its reports sit at the successor version, cover then sealed",
+             "ReportPosition::cover(self.successor_version)", "ReportPosition::sealed(self.successor_version, self.sealed_lsn)"),
+            ("a seal plan reports its cover before the seal and its exact set after it",
+             "            self.due_reporter.report(db.0, plan.cover_position(), cover).await?;\n", "            let _ = cover;\n"),
+            (fire, "HeadFireState::Suspended => Ok(FireOutcome::Deferred),", "HeadFireState::Suspended => Ok(FireOutcome::Superseded),"),
+            (fire, "HeadFireState::EndDropped => self.dispatch_lease_release(pending).await,\n                        HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended",
+             "HeadFireState::EndDropped | HeadFireState::Hot | HeadFireState::Cold => self.dispatch_lease_release(pending).await,\n                        HeadFireState::Suspended"),
+            (fire, "Release::Superseded(pending) => self.dispatch_lease_release(pending).await,",
+             "Release::Superseded(pending) => { let _permit = self.wake_permits.acquire().await.expect(\"semaphore open\"); self.executor.wake_if_cold(db).await?; self.dispatch_lease_release(pending).await }"),
+            ("a report writes its index additions before the record CAS and removes them when the CAS is lost",
+             "                    let _ = watch_reg.delete_tagged(&key, &tag).await?;\n", "                    let _ = (key, tag);\n"),
+            ("a source sample superseded in flight is discarded before it acts",
+             "            return Ok(FireOutcome::Superseded);\n        }\n\n        match probed {", "        }\n\n        match probed {"),
+            ("a failing item escalates at the required non-zero ceiling",
+             "if escalation_ceiling.is_zero() || initial_backoff.is_zero()", "if initial_backoff.is_zero()"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
         writer = "pub fn by_writer_key(&self, writer_key: [u8; 32], now_millis: i64) -> MemberStatus {\n        let Some(snap) = self.fresh_snapshot(now_millis) else {\n            return MemberStatus::Unknown;"
