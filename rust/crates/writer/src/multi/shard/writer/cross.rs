@@ -459,6 +459,11 @@ impl ShardWriter {
         let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record)? else {
             return Err(Anomaly::fault("rtdb/transaction-order", "A cross-shard decision is one resolved transaction"));
         };
+        // A refused decision aborts (§6.3 step 4): its slot settles refused and every participant voids it, so no
+        // share, not even its receipt row, lands. The refusal is the answer.
+        if matches!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }) {
+            return Ok(Decided::Answered(Ok(tx.receipt().clone())));
+        }
         let head = self.head().clone();
         let placement = head.meta.shard_placement().clone();
         let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, self.shard]).chain(participants.iter().copied()).collect();
