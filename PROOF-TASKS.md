@@ -1775,12 +1775,13 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C3 — `LifecycleDesk` receipt idempotence
 
-- status: claimed RT-B 2026-12-07T17:34
+- status: written c95a03b8a0 (sequential admission; see question for concurrent retries)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/lifecycle/desk.rs` (`LifecycleDesk::admit`) (lane cx-control).
 - obligation: `LifecycleDesk` typed receipt idempotence under `ReceiptKey` + single per-pool `expired_through` watermark.
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: none listed in the original task; add one ablation theorem per guard of `LifecycleDesk::admit` (a repeated `ReceiptKey` re-applying, the watermark taken per database instead of per pool).
+- question: (RT-B 2026-12-07) the laws model admission sequentially, and two gaps sit outside that model. (1) Concurrent retries: two in-flight admissions of the same key and request both find the receipt without an outcome (`begin_receipt` returns the existing record with `outcome: None`), so both dispatch. `finish_receipt` records only the first outcome, but `admit` discards the result (`let _ = ...finish_receipt(...)`) and returns its own `outcome`, so the second caller can be answered an outcome that is not the recorded one. Fix: when `finish_receipt` does not apply, read the receipt and return its recorded outcome (or refuse the second admission while a receipt is unfinished). (2) Expiry race, latent: nothing deletes receipts yet and nothing calls `advance_receipt_watermark` outside tests. Once an expirer advances the watermark and deletes receipts at or below it, an admission that read the watermark before the advance can recreate a deleted key's receipt and dispatch again. The expirer must leave receipts above a watermark some admission may still have read, or admission must re-read the watermark after `begin_receipt`. Verus contracts on `admit` need the same pure-kernel extraction as C4.
 
 ## Pass C4 — `MembershipAgent` and `PoolMembership`
 
