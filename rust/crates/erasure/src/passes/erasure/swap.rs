@@ -258,8 +258,8 @@ impl<'a> EraseSwap<'a> {
             Err(error) if outcome.punctured > 0 => {
                 let landing = format!("{:032x}", u128::from_be_bytes(rand_landing()?));
                 erase_progress::record_unjudged(marking, domain, issuer, position, &landing).await?;
-                rtdb_maintenance::gc::erasure_incidents::record_puncture_unjudged();
-                tracing::error!(metric = rtdb_maintenance::gc::erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, %issuer, position,
+                rtdb_observe::reclaim::erasure_incidents::record_puncture_unjudged();
+                tracing::error!(metric = rtdb_observe::reclaim::erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, %issuer, position,
                     code = %error.code, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY; a later pass judges them");
             }
             Err(_) => {}

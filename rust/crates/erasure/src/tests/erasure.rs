@@ -138,7 +138,7 @@ async fn a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_cloc
 
 #[tokio::test]
 async fn punctures_no_witness_could_judge_are_judged_late_by_the_next_pass_that_gets_one() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let (cell, _parent, _child) = erased_in_a_family().await;
     let deadline = puncture_deadline(&cell).await;
     let unjudged = erasure_incidents::puncture_unjudged();
@@ -805,7 +805,7 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
 
 #[tokio::test]
 async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let (cell, _parent, _child) = erased_in_a_family().await;
     let before = erasure_incidents::puncture_late();
     let bound = i64::try_from(rtdb_fold_persisted::meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
@@ -819,7 +819,7 @@ async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
 
 #[tokio::test]
 async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_by_and_raised_past_it() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let (cell, parent, child) = erased_in_a_family().await;
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -2104,7 +2104,7 @@ async fn terminal_retention_uses_a_monotone_keeper_lower_bound() {
 
 #[tokio::test]
 async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_margin_of_the_erase_deadline() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);
     let ended = cell.end(CHILD).await;
@@ -2125,7 +2125,7 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
 
 #[tokio::test]
 async fn a_read_that_must_resolve_a_predicate_whose_key_is_destroyed_is_refused_with_an_incident() {
-    use rtdb_fold_persisted::ledger::erase_ledger::predicate_spent;
+    use rtdb_observe::reclaim::erasure_incidents::predicate_spent;
     let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     crate::passes::adapter_erase::erase_rows_direct(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     let key = rtdb_fold_core::erase_mask::erase_predicate::key_id(DATABASE, rtdb_fold_core::erase_mask::erase_predicate::request_digest(&[9; 16]));
@@ -2155,7 +2155,7 @@ async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incid
         let refused = refused.unwrap_err();
         assert_eq!(refused.code, crate::passes::erasure::ERASURE_INCIDENT, "{what}: {refused:?}");
     }
-    assert!(rtdb_maintenance::gc::erasure_incidents::unsealed() >= 2, "each incident is counted");
+    assert!(rtdb_observe::reclaim::erasure_incidents::unsealed() >= 2, "each incident is counted");
 }
 
 #[tokio::test]
@@ -2568,7 +2568,7 @@ async fn a_starved_erase() -> (Cell, Timestamp) {
 
 #[tokio::test]
 async fn a_pass_that_keeps_losing_its_swap_within_the_margin_of_the_deadline_raises_an_incident_and_fails() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let (cell, deadline) = a_starved_erase().await;
     let paging_from = deadline.0 - i64::try_from(crate::passes::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
     cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
@@ -2580,7 +2580,7 @@ async fn a_pass_that_keeps_losing_its_swap_within_the_margin_of_the_deadline_rai
 
 #[tokio::test]
 async fn a_pass_that_keeps_losing_its_swap_clear_of_the_margin_fails_without_an_incident() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let (cell, deadline) = a_starved_erase().await;
     let paging_from = deadline.0 - i64::try_from(crate::passes::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
     cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
@@ -2626,7 +2626,7 @@ impl tracing::Subscriber for MetricEvents {
 
 #[tokio::test]
 async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_the_margin_of_the_deadline() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let cell = Cell::new();
     let (writer, _) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -2654,7 +2654,7 @@ async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_th
 
 #[tokio::test]
 async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_before_it_and_the_one_it_could_not_load() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     use rtdb_unit_store::ObjectStore as _;
     let cell = Cell::new();
     let (mut writer, _) = erased_from_a_small_file(&cell).await;
@@ -2685,7 +2685,7 @@ async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_be
 /// raises its margin incident and fails, so the timer keeps its marker armed, and the writer appends nothing for it.
 #[tokio::test]
 async fn an_idle_writers_erase_pass_failing_within_the_margin_raises_its_incident_from_the_timers_act_and_appends_nothing() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let cell = Cell::new();
     let (writer, _) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -2810,7 +2810,7 @@ async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_fi
 
 #[tokio::test]
 async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still_reads_is_refused_as_an_incident() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let cell = a_disposed_issuer_with_a_fork_child().await;
     let prefix = rtdb_fold_persisted::placed_roots::roots_prefix_key(DATABASE).unwrap();
     for object in cell.store.list(Some(&prefix)).await.unwrap() {

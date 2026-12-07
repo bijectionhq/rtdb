@@ -825,7 +825,7 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
 async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_writer_replacement() {
     use logkeeper_contract::{UnknownCause, WriteError};
     use logkeeper_testkit::{FaultLog, LogCall};
-    use rtdb_maintenance::gc::writer_incidents::writer_equivocated;
+    use rtdb_observe::reclaim::writer_incidents::writer_equivocated;
     use rtdb_value::error::{AnomalyCategory, WRITER_QUARANTINED};
 
     let cell = Cell::new();

@@ -1321,7 +1321,7 @@ def main():
         "rust/crates/columnar/src/object_keys.rs",
         "rust/crates/fold-persisted/src/inventory/trie_catalog.rs",
         "rust/crates/fold-persisted/tests/catalogs.rs",
-        "rust/crates/maintenance/src/gc.rs",
+        "rust/crates/observe/src/reclaim.rs",
         "rust/crates/format/src/reset_retirement_step.rs",
         "rust/crates/format/src/trie_retirement_step.rs",
         "rust/crates/fold-persisted/src/partition.rs",

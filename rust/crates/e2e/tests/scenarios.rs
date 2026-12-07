@@ -787,7 +787,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     }
     assert!(units > 0, "the store holds sealed units");
     assert!(stray.is_empty(), "objects neither sealed nor in a passthrough family: {stray:#?}");
-    assert_eq!(rtdb_maintenance::gc::erasure_incidents::unsealed(), 0, "no erase or audit reached an unsealed object");
+    assert_eq!(rtdb_observe::reclaim::erasure_incidents::unsealed(), 0, "no erase or audit reached an unsealed object");
     node.kill().await;
 }
 

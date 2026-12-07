@@ -85,11 +85,11 @@ async fn a_record_past_the_fence_that_is_not_erasure_is_named_and_raises_its_inc
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     let fence = writer.head().cut().basis.position();
     writer.apply_transaction(&put(2, 2, "slipped through")).await.unwrap();
-    let incidents = rtdb_maintenance::gc::writer_incidents::suspension_non_erase_record();
+    let incidents = rtdb_observe::reclaim::writer_incidents::suspension_non_erase_record();
     let planted = writer.write_view().erasures_only_since(fence).await.unwrap_err();
     assert_eq!(planted.code, crate::SUSPENSION_NON_ERASE_RECORD);
     assert!(planted.context.get("position").and_then(|at| at.as_u64()).is_some_and(|at| at > fence), "it names the record");
-    assert!(rtdb_maintenance::gc::writer_incidents::suspension_non_erase_record() > incidents, "and raises its incident");
+    assert!(rtdb_observe::reclaim::writer_incidents::suspension_non_erase_record() > incidents, "and raises its incident");
     let head = writer.head().cut().basis.position();
     assert!(writer.write_view().erasures_only_since(head).await.unwrap().is_some_and(|through| through >= head), "nothing lies above the head");
 }

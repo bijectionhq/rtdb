@@ -100,7 +100,7 @@ impl RecordProtection for LogRecordProtection {
     async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal) {
         use rtdb_store::directory::{Cell, Db, registers::quarantine::{QuarantineRecord, QuarantineStatus}};
         let db = Db(rtdb_log::log_address::database(&segment.genesis.db));
-        rtdb_maintenance::gc::writer_incidents::record_writer_equivocated();
+        rtdb_observe::reclaim::writer_incidents::record_writer_equivocated();
         tracing::error!(target: "rtdb::incident", database = %db, position = at.0, code = rtdb_log::WRITER_EQUIVOCATED,
             "A committed log record does not open its writer's plaintext commitment");
         if let Some(registers) = &self.registers {

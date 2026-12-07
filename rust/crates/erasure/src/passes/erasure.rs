@@ -337,7 +337,7 @@ pub struct EraseOutcome {
 }
 
 /// An erase whose deadline the domain missed (IDEAL §6.2 step 5, §7 Disposal). Each is counted
-/// (`rtdb_maintenance::gc::erasure_incidents`) and raised as the error of the pass that found it, so the cell's timer
+/// (`rtdb_observe::reclaim::erasure_incidents`) and raised as the error of the pass that found it, so the cell's timer
 /// that ran the pass logs it and fires again; the work it reports is already done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErasureIncident {
@@ -395,7 +395,7 @@ pub const DEADLINE_MARGIN: std::time::Duration = std::time::Duration::from_secs(
 impl ErasureIncident {
     /// Counts the incident and logs it, once, where it is found.
     pub(crate) fn raise(&self) {
-        use rtdb_maintenance::gc::erasure_incidents;
+        use rtdb_observe::reclaim::erasure_incidents;
         match self {
             Self::PunctureLate { issuer, position, erase_by, landed } => {
                 erasure_incidents::record_puncture_late();

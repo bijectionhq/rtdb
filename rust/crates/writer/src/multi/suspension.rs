@@ -14,7 +14,7 @@ use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure};
 use super::{admission::Admission, MultiDatabase, writer::WriteView, seat::SeatLifecycle};
 
 /// A record past a suspension's fence commits more than erasure: a bug, which pages through
-/// `rtdb_maintenance::gc::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL`. The `position` context names it.
+/// `rtdb_observe::reclaim::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL`. The `position` context names it.
 pub const SUSPENSION_NON_ERASE_RECORD: &str = "rtdb.multi/suspension-non-erase-record";
 
 impl SeatLifecycle<'_> {
@@ -209,8 +209,8 @@ impl WriteView<'_> {
         ).await {
             Ok(None) => Ok(Some(read)),
             Ok(Some(lsn)) => {
-                rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record();
-                tracing::error!(metric = rtdb_maintenance::gc::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
+                rtdb_observe::reclaim::writer_incidents::record_suspension_non_erase_record();
+                tracing::error!(metric = rtdb_observe::reclaim::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
                     database = %self.database.options.database, position = lsn.0, "A record past a suspension's fence commits more than erasure");
                 Err(Anomaly::fault(SUSPENSION_NON_ERASE_RECORD,
                     format!("The record at {} commits more than erasure under a suspension", lsn.0))

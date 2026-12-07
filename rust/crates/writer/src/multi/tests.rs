@@ -3475,7 +3475,7 @@ async fn a_disposal_whose_family_owes_a_destroy_deletes_nothing_and_defers() {
 
 #[tokio::test]
 async fn a_disposal_deferred_on_an_owed_destroy_raises_an_incident_within_the_margin_of_its_deadline() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let deadline = Timestamp(1_000_000_000_000_000);
     let (cell, ended, _) = an_ended_founder_owing_a_stuck_destroy(deadline).await;
     let margin = i64::try_from(Duration::from_secs(7 * 24 * 60 * 60).as_micros()).unwrap();
@@ -3492,7 +3492,7 @@ async fn a_disposal_deferred_on_an_owed_destroy_raises_an_incident_within_the_ma
 
 #[tokio::test]
 async fn a_dropped_databases_unfinished_disposal_pages_only_within_the_margin_of_the_drops_deadline() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let (cell, ended, _) = an_ended_founder_owing_a_stuck_destroy(Timestamp(i64::MAX)).await;
     assert_eq!(Collector::over(cell.passes.storage()).dispose(ended).await.unwrap_err().code, rtdb_erasure::DISPOSAL_AWAITS_DESTROY);
     let unreadable_by = Timestamp(1_000_000_000_000_000);
@@ -3510,7 +3510,7 @@ async fn a_dropped_databases_unfinished_disposal_pages_only_within_the_margin_of
 
 #[tokio::test]
 async fn a_dropped_databases_unfinished_disposal_whose_drop_register_is_unreadable_pages_whatever_the_time() {
-    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_observe::reclaim::erasure_incidents;
     let (cell, ended, _) = an_ended_founder_owing_a_stuck_destroy(Timestamp(i64::MAX)).await;
     assert_eq!(Collector::over(cell.passes.storage()).dispose(ended).await.unwrap_err().code, rtdb_erasure::DISPOSAL_AWAITS_DESTROY);
     cell.time_witnesses.sign(&[(0, 1)]);

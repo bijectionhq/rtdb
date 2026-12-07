@@ -2144,7 +2144,7 @@ async fn a_fenced_empty_post_birth_segment_still_withdraws_its_writer_while_keep
 
 #[tokio::test]
 async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried() {
-    use rtdb_maintenance::gc::writer_incidents::writer_equivocated;
+    use rtdb_observe::reclaim::writer_incidents::writer_equivocated;
     let cell = Cell::new();
     let log = Mem::new();
     let (_, cold) = born(&cell, &log).await;

@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 struct Placed;
 impl rtdb_tx::transaction_api::TransactionAuthorization for Placed { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-impl rtdb_maintenance::CollectionObserver for Placed { fn table_failed(&self, _: Option<&rtdb_value::id::TableRef>, _: &Anomaly) {} }
+impl rtdb_observe::CollectionObserver for Placed { fn table_failed(&self, _: Option<&rtdb_value::id::TableRef>, _: &Anomaly) {} }
 impl rtdb_plan::CatalogUsers for Placed {
     fn users(&self) -> Result<rtdb_observe::CatalogRows<rtdb_plan::CatalogUser>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
     fn is_superuser(&self, _: &str) -> bool { false }

@@ -35,10 +35,6 @@ pub trait ExecutionObserver: Send + Sync {
     }
 }
 
-pub trait ReclaimObserver: Send + Sync {
-    fn record_bytes_held_unknown(&self, database: &str, bytes: u64);
-}
-
 pub struct ExecutionSample {
     timing: Option<(Arc<dyn ExecutionObserver>, ExecutionTimer, Instant)>,
 }

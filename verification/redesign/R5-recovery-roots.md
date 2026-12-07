@@ -34,7 +34,7 @@ After R5, L0 files are ordinary garbage once compaction supersedes them (as in X
 
 ## What R5 deletes
 
-- The L0 guard in `TrieCollector::collect_table` (`rust/crates/maintenance/src/gc.rs`, "L0 recovery files cannot be garbage collected").
+- The L0 guard in `TrieCollector::collect_table` (formerly in `maintenance/src/gc.rs`, "L0 recovery files cannot be garbage collected").
 - Retained L0 identities in the trie catalog (`dev/doc/trie-cat.allium` line 9 and the code behind it).
 - The L0 replacement plan has been removed. The default reset verifies the installed checkpoint's primary inventory and relocates the selected compacted pairs into the replacement epoch.
 - The `rtdb.replication/invalid-trie-removal` restriction on L0 deletions in the replication driver.

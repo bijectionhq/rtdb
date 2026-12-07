@@ -2258,7 +2258,7 @@ class ShellTests(unittest.TestCase):
              "(SuspensionRecord::Suspended { non_erase_at: Some(position), .. }, _) => return Err(non_erase(name, *position)),",
              ""),
             ("a non erasure increments the incident metric and names its position",
-             "rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record();", ""),
+             "rtdb_observe::reclaim::writer_incidents::record_suspension_non_erase_record();", ""),
             ("the cold restore refuses a head changed since admission",
              "registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch)",
              "registers.begin_restore(&log.db, log.head().await?.version, retry, scope.predecessor_epoch)"),

@@ -30,6 +30,7 @@ rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-log.workspace = true
 rtdb-maintenance.workspace = true
+rtdb-observe.workspace = true
 rtdb-tx.workspace = true
 serde.workspace = true
 serde_json.workspace = true
