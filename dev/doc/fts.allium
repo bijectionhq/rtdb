@@ -215,54 +215,10 @@ rule SearchJobRuns {
     -- A historical bundle can serve bounded posting pages directly from its admitted original bytes when converted batches exceed the retained budget.
     -- An on-demand build retains its checked Arrow batches for the query.
     -- A job the memory budget cannot admit fails, and is eligible again at the next block.
-    -- A format 15 writer seals search files with primary level-0 data at the block boundary when admitted.
-    -- The format 15 lane fills missing coverage and can replace committed singleton files with one pack independently of primary compaction.
-    -- A format 16 writer seals forward witnesses for the indexed fields with the primary block.
-    -- The seal can publish a posting run for its L0 extent, and the independent lane fills gaps after block adoption.
-    -- Queries account for that extent from primary history until the run is adopted.
-    -- The posting revision and the forward witness at sealing derive from the same analyzer tokens.
-    -- An independent forward build computes the revision as the analyzer visits each term.
-    -- The table also owns event header pages for individual primary tries.
-    -- A point read takes a primary trie without entity history from the data pages its metadata routes the requested keys to, so older data narrows the read rather than sending it to a scan.
-    -- Gap nomination reads each uncovered block with a live L0 trie from that trie's pages.
-    -- Compacted history is nominated from live primary tries.
-    -- Primary gap reads count all rows of each candidate page against the inspection budget before decoding the page.
-    -- On a cache miss with ranged storage, a primary gap read checks the page's IPC metadata before reading its body.
-    -- Primary history reads project event headers and recorded keys where the page layout supports projection.
-    -- Directory gap reads count only rows from uncovered blocks that lack a live L0 trie against that budget.
-    -- The per-trie point path checks recorded entity keys in history files, primary pages, and live segments.
-    -- Histories with different entity keys under one IID resolve through the scan.
-    -- A forward witness identifies an event and a digest of the ordered analyzer token sequence for one field.
-    -- Readers authenticate the selected forward-witness range and decode Arrow from its retained bytes.
-    -- A resolved event must identify itself before a forward witness can certify its score.
-    -- A posting run receipt carries the SHA-256 of the complete Arrow file, including its footer and trailer.
-    -- A run is stored only under the fresh object name it is published as, a derived file of its source trie, so its name carries neither its digest nor its table's slug.
-    -- A run not yet published has no object a reader opens.
-    -- The writer stores a search-pending intent with its staging owner before uploading the immutable body.
-    -- A successful upload supplies the immutable publication for ordered adoption when the provider exposes it.
-    -- An unsuccessful upload leaves the intent for collection under the same writer-drain rules.
-    -- A store that requires immutable provider evidence admits a new run only with a physical version or an enrolled terminal publication.
-    -- Native local Classic admits runs under the terminal-name contract of its recovery-locked store.
-    -- A captured catalog routes each required term using the authenticated locator of each eligible run.
-    -- A logical run open resolves the root locator and checks the decoded tree cache before reading the root.
-    -- A cached tree must match the requested root location and index identity.
-    -- A root is read from the stored object, whose sealed unit authenticates it, since its locator names its byte range alone.
-    -- A tree page is authenticated and its uncompressed Arrow record layout is inspected before decoding.
-    -- Exact tree views admit their selected posting and run pages, visibility pages, and retained manifest descriptors.
-    -- A captured catalog can hold one complete term directory for each format 16 definition and analyzer generation.
-    -- Each row binds a field, analyzed term and run digest to its document frequency, maximum term frequency, minimum stored length, maximum unit term score and window range.
-    -- Its immutable pages authenticate rows and carry the maximum unit term score of each subtree.
-    -- Each term-directory build gives newly written pages identities unique to the attempt.
-    -- Every page, leaf or branch, holds its rows and fences only inside its sealed body, and the root reference reaches the leaves only through branch pages.
-    -- A page is named under its table's term-directory prefix by the digest of its plaintext, which embeds a random salt chosen once per build.
-    -- So no page name holds a term, a statistic or a digest that a guess at the page's rows could reproduce.
-    -- A run addition or replacement can publish updated rows in the same ordered change as its run receipt, under a compare-and-set on the expected directory root and active run identities.
-    -- The accepted term directory and its active run set are checkpointed together.
-    -- The lane can rebuild a directory from the authenticated term summaries of the active runs.
-    -- A run nominates an entity and text revision for a field, with terms and positions established by that definition's analyzer.
-    -- A primary rewrite replaces the corresponding history locations while preserving the text revision's posting coverage.
-    -- Replacement posting runs cover the exact union of the active receipts they supersede.
-    -- A merge with both replay-backed and L0-backed inputs verifies the full union at a pinned boundary and publishes a source receipt that extends the replay-backed input's receipt.
+    -- Format 17 builds one packed single-object `CowTree` per owner trie, keyed by `(column_index, term)` with corpus-independent `(max_tf, min_len)` subtree summaries.
+    -- Every decoded search page and lazy live posting page resides in the node's unified `BufferPool` (`Residency`).
+    -- Search receipts carry only the `CowTree` root reference and specification digest, never corpus document or token counts.
+    -- Formats 13–16, cross-trie search runs, `SearchManifest`, and `TermDirectory` are retired.
     -- The lane remembers failed merge proofs by table, definition identifier, definition version and both run digests.
     -- Each logical maintenance pass reconciles the bounded memo with the active catalog and drops pairs with a retired input.
     -- At capacity, a new failed proof displaces the last pair that the lane recorded or skipped.
@@ -484,28 +440,12 @@ contract SearchFileLayout {
         -- A search file's bytes are a deterministic function of the owner's data files, its definition and the job's identity.
         -- Every node that runs the same job writes the same object.
 
-    @invariant BoundedArrowDirectory
-        -- The format 14 artefact record locates a bounded Arrow root by byte range alone, and the sealed object it is read from authenticates it.
-        -- The root describes independently addressable term, posting, document and IID visibility trees.
-        -- A term directory records short rank summaries inline and refers to rank pages for larger postings.
-        -- Each rank branch bounds the scores of its descendant windows and may prove the first identity at its exact maximum.
-        -- Each directory edge authenticates its child byte range.
-        -- Decoded child fences, including inline routes, share the Arrow buffers that hold them and retain any backing reservation.
-        -- Ordinal traversal releases its references to a directory's fence buffers after selecting that directory's children.
-        -- Per-storage cache entries hold authenticated immutable pages and share concurrent reads.
-        -- Readers with prepaid cache allocations hold search range leases within those allocations.
-        -- Coalesced remote reads retain only the selected ranges in the decoded page cache.
-        -- A sparse query can read visibility for an IID in a source that did not nominate it.
-
-    @invariant PackedDirectoriesAndVersions
-        -- Format 15 authenticates term, posting, rank and IID visibility data against the root named by the held catalog.
-        -- The root's terminal range references eliminate intermediate directory reads once the root is read.
-        -- Table routing is computed from one held catalog and uses negative time evidence only to omit nominations.
-        -- Routing reads the pack's lifespan sections from the same catalog IPC stream as the first accepted member's root locator.
-        -- Each member's receipt must name the expected format and file length and agree with the pack's root locator.
-        -- A pack with invalid lifespan sections remains eligible for term nomination.
-        -- Every primary event has its logical version, valid interval, operation, member and primary Arrow position in the visibility directory.
-        -- A physical rewrite may change the member and Arrow position of an event while preserving its logical version.
+    @invariant Format17PackedCowTree
+        -- Format 17 stores one packed single-object `CowTree` per owner trie with `(column_index, term)` keys and corpus-independent `(max_tf, min_len)` summaries.
+        -- Each term leaf carries a `TermLeafHeader { doc_freq, max_tf, min_len }` where `doc_freq` orders multi-term intersection and enforces `OverBudget`, and never enters any scorer.
+        -- The opaque `SearchReceipt` records only the `CowTree` root reference and specification digest, with zero corpus counts.
+        -- Per-term score bounds are computed at read time from the query scorer's `Statistics::Unit | Supplied`.
+        -- Readers return IIDs or bound-ordered IIDs only, and decline under the host's closed `DeclinePolicy`.
 
     @invariant CatalogRecordsRevealNoTerm
         -- A derived-file record and a search run name a tree's root by its byte range alone: never a digest of the root's plaintext, a synopsis of its terms or a copy of the root.

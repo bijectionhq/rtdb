@@ -1,43 +1,83 @@
-//! How a MATCH's cost grows with the number of search files a table has, read through the buffer pool or mapped from this node's disk.
+//! How a Format 17 search lookup scales with the number of per-owner search `CowTree` objects read through node Residency.
 //! Run with `cargo test --release -p rtdb-search --test fanout -- --ignored --nocapture`.
 
-use rtdb_store::ObjectStore as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rtdb_search::{SearchRow, SearchRuntime, build_search_file};
-use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_unit_store::ObjectStore;
-use rtdb_unit_store::cache::BufferPool;
 use rtdb_blob::key::ObjectKey;
-use rtdb_text::Query;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::OwnedBatch;
+use rtdb_format::{batch::EventBatch, event::PageEvent};
+use rtdb_search::{SearchReceipt, SearchSpec, build_packed_search_tree, read_term_postings};
+use rtdb_store::ObjectStore as _;
+use rtdb_testkit::memory_store::MemoryStore;
+use rtdb_text::Analyzer;
+use rtdb_unit_store::{ObjectStore, cache::BufferPool};
+use rtdb_value::{
+    id::{EntityId, Iid},
+    ordered::OrderedMap,
+    time::{EventHeader, EventOp, Interval},
+    timestamp::Timestamp,
+    value::Value,
+};
+use tokio_util::sync::CancellationToken;
 
 const DOCUMENTS: usize = 2_000;
 const VOCABULARY: usize = 2_000;
 
-fn rows(seed: u64) -> Vec<SearchRow> {
+fn batch(seed: u64) -> OwnedBatch {
     let mut state = seed;
-    let mut next = || { state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (state >> 33) as usize };
-    (0..DOCUMENTS).map(|document| {
-        let tokens = (0..20).map(|_| format!("w{}", next() % VOCABULARY)).collect();
-        SearchRow { position: None, identity: None, iid: [(document / 8) as u8; 16], system_from: -(document as i64), valid_from: 0, valid_to: i64::MAX, op: rtdb_value::time::EventOp::Put, values: vec![Some(tokens)] }
-    }).collect()
+    let mut next = || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (state >> 33) as usize
+    };
+    let events: Vec<_> = (0..DOCUMENTS)
+        .map(|document| {
+            let body: String = (0..20)
+                .map(|_| format!("w{}", next() % VOCABULARY))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let header = EventHeader {
+                iid: Iid([(document / 8) as u8; 16]),
+                system_from: Timestamp(-(document as i64)),
+                valid_time: Interval::from(Timestamp(0)),
+                op: EventOp::Put,
+                position: None,
+                commit_position: None,
+            };
+            let mut fields = OrderedMap::new();
+            fields.insert("body".to_owned(), Value::Utf8(body));
+            PageEvent::put(header, EntityId::Integer(document as i64), fields)
+        })
+        .collect();
+    OwnedBatch::unfunded(EventBatch::from_events(&events).unwrap().into_record_batch())
 }
 
-/// The first query over every file, then the next, with `kept` bytes of files kept in memory (and 32 times that mapped).
-async fn time_queries(store: Arc<dyn ObjectStore>, keys: &[ObjectKey], columns: &[String], kept: usize) -> (Duration, Duration, usize) {
+async fn time_queries(
+    store: Arc<dyn ObjectStore>,
+    owners: &[(ObjectKey, SearchReceipt)],
+    kept: usize,
+) -> (Duration, Duration, usize) {
     let pool = Arc::new(BufferPool::new(store, kept, rtdb_testkit::monotonic()));
-    let runtime = SearchRuntime::new(kept, &rtdb_unit_store::artefact_io::LocalArtefactStager);
-    let query = Query::parse("w7");
-    let mut found = 0;
+    let memory = MemoryBudget::new(64 << 20);
     let mut pass = || async {
         let start = Instant::now();
         let mut matches = 0;
-        for key in keys { matches += runtime.file("bench", &pool, key, columns).await.unwrap().matches("body", &query, rtdb_value::time::TemporalBounds { valid_time: rtdb_value::time::Interval::ALL, system_time: rtdb_value::time::Interval::ALL }).unwrap().len(); }
+        for (key, receipt) in owners {
+            if let Some(root) = &receipt.root
+                && let Some((_, postings)) =
+                    read_term_postings(&pool, key.clone(), root, 0, "w7", &memory)
+                        .await
+                        .unwrap()
+            {
+                matches += postings.len();
+            }
+        }
         (start.elapsed(), matches)
     };
-    let (cold, matches) = pass().await;
-    found += matches;
+    let (cold, found) = pass().await;
     let (warm, _) = pass().await;
     (cold, warm, found)
 }
@@ -46,25 +86,53 @@ async fn time_queries(store: Arc<dyn ObjectStore>, keys: &[ObjectKey], columns: 
 #[ignore = "a benchmark: run explicitly to see its numbers"]
 async fn match_cost_grows_with_the_number_of_search_files() {
     let columns = vec!["body".to_string()];
-    let file = build_search_file(&columns, &rows(1), "bench").unwrap();
-    println!("one search file of {DOCUMENTS} documents: {} KiB", file.len() / 1024);
-    println!("{:>6} {:>8} {:>14} {:>14} {:>14} {:>14}", "files", "kept", "pool cold", "pool warm", "mapped cold", "mapped warm");
-    for count in [10, 100, 1_000] {
-        let keys: Vec<_> = (0..count).map(|index| ObjectKey::new(format!("tables/docs/artefacts/l02-rc-p{index}-b00/search/docs~a2f3-v1.bin")).unwrap()).collect();
-        let memory = Arc::new(MemoryStore::default());
-        let directory = tempfile::tempdir().unwrap();
-        let local = Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
-        for (index, key) in keys.iter().enumerate() {
-            let bytes = build_search_file(&columns, &rows(index as u64), "bench").unwrap();
-            memory.put(key, bytes.clone().into()).await.unwrap();
-            local.put(key, bytes.into()).await.unwrap();
+    let spec = SearchSpec {
+        analyzer: Analyzer::Simple,
+        history: false,
+    }
+    .encode();
+    let memory = MemoryBudget::new(64 << 20);
+    let (sample, _) = build_packed_search_tree(
+        &columns,
+        &spec,
+        Analyzer::Simple,
+        &[(0, batch(1))],
+        &memory,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    println!(
+        "one Format 17 search CowTree of {DOCUMENTS} documents: {} KiB",
+        sample.len() / 1024
+    );
+    for count in [10, 100] {
+        let memory_store = Arc::new(MemoryStore::default());
+        let mut owners = Vec::with_capacity(count);
+        for index in 0..count {
+            let key = ObjectKey::new(format!(
+                "tables/docs/artefacts/l00-rc-b{index:04}/search/d1/{index:032x}.17"
+            ))
+            .unwrap();
+            let (bytes, receipt) = build_packed_search_tree(
+                &columns,
+                &spec,
+                Analyzer::Simple,
+                &[(0, batch(index as u64))],
+                &memory,
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+            memory_store.put(&key, bytes.into()).await.unwrap();
+            owners.push((key, receipt));
         }
         for kept in [256 << 20, 16 << 20] {
-            let (pool_cold, pool_warm, pool_found) = time_queries(memory.clone(), &keys, &columns, kept).await;
-            let (mapped_cold, mapped_warm, mapped_found) = time_queries(local.clone(), &keys, &columns, kept).await;
-            assert_eq!(pool_found, mapped_found);
-            println!("{count:>6} {:>7}M {pool_cold:>14.2?} {pool_warm:>14.2?} {mapped_cold:>14.2?} {mapped_warm:>14.2?}", kept >> 20);
+            let (cold, warm, found) = time_queries(memory_store.clone(), &owners, kept).await;
+            println!(
+                "{count:>6} {:>7}M cold={cold:>12.2?} warm={warm:>12.2?} matches={found}",
+                kept >> 20
+            );
         }
-        local.close_and_wait().await;
     }
 }

@@ -2310,41 +2310,6 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
 }
 
 #[tokio::test]
-async fn the_audit_reads_a_search_run_its_artefact_names_and_refuses_one_named_nowhere_rather_than_pass_it_clean() {
-    use rtdb_format::log::proto::{SearchRun, SearchRunChange, publication};
-    let cell = Cell::new();
-    cell.at(1_000);
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(put(1, 1, "erased")).await.unwrap();
-    writer.retained_root(None).await.unwrap();
-    cell.at(2_000);
-    writer.transact(erase(2, 1)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
-    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
-    let slug = writer.applied_head().await.unwrap().catalog.table_catalog().entry(&table()).unwrap().slug.clone();
-
-    let run = SearchRun {
-        definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), blocks: vec![1, 2],
-        digest: Some(vec![1; 32]), locator: Some(vec![1]), file_size: Some(8), source_rows: Some(1), ..Default::default()
-    };
-    let record = SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();
-    let carrying = |object: Option<publication::PhysicalObject>| publication::File {
-        artefacts: vec![publication::DerivedFile { object, metadata: Some(record.clone()), planned: None }],
-        ..Default::default()
-    };
-    let named = publication::PhysicalObject {
-        name: Some(rtdb_budget::kernel::ObjectName { database_id: rtdb_budget::kernel::DatabaseId([1; 32]), seq: 99 }.into()),
-        ..Default::default()
-    };
-    let read = ErasureAudit::over(&cell.storage).content_file_clean(&table(), &slug, &carrying(Some(named)), &subjects, usize::MAX).await;
-    assert!(read.is_err(), "a run named on its artefact alone is read, and this one does not read: {read:?}");
-    let read = ErasureAudit::over(&cell.storage).content_file_clean(&table(), &slug, &carrying(None), &subjects, usize::MAX).await;
-    assert!(read.is_err(), "a run named nowhere refuses the audit: {read:?}");
-}
-
-#[tokio::test]
 async fn an_adapter_erase_of_one_key_leaves_every_other_key_of_its_table_readable() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2935,7 +2900,7 @@ async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_pat
     assert_eq!(histories.len(), 1, "the child reads the history past the patch of a file whose content now reads clean");
 
     let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
-    assert_eq!((audit.held_artefacts, audit.data_files, audit.search_runs), (1, 0, 0),
+    assert_eq!((audit.held_artefacts, audit.data_files), (1, 0),
         "no content read finds the history, and its mark below the erase fails the audit: {audit:?}");
     assert!(audit.failed());
 

@@ -322,7 +322,6 @@ impl ShardValue {
 struct TableTries {
     shards: BTreeMap<Shard, ShardValue>,
     l1h_recencies: BTreeMap<Version, BTreeSet<CivilDate>>,
-    search: std::sync::Arc<crate::inventory::search_manifest::SearchManifest>,
     /// When the table's relation was retired: every trie it holds or later receives is garbage from then on.
     retired: Option<Timestamp>,
     /// How many of the files [`TrieCatalog::with_live_tries`] installed are read under a fork's cap.
@@ -330,45 +329,6 @@ struct TableTries {
 }
 
 impl TableTries {
-    /// Moves `trie`'s search-run records into the table's manifests, keeping its other artefacts.
-    /// A published trie's search runs carry the object names its descriptor holds them under, and every one is active:
-    /// the bounded catalog has already retired the runs a merge replaced.
-    /// Their term directories go to `directories`, for [`crate::inventory::search_manifest::SearchManifest::install_published_directories`] once every trie is in.
-    fn install_derived(&mut self, trie: &mut CatalogTrie, directories: &mut Vec<log_pb::TermDirectoryRoot>, as_of: Timestamp) -> Result<()> {
-        if let TrieObjects::Published { derived, .. } = &trie.objects {
-            let runs = derived.iter().filter(|(record, _)| record.kind() == rtdb_format::search_manifest::RECORD_KIND)
-                .map(|(record, name)| -> Result<_> {
-                    let change = log_pb::SearchRunChange::from_artefact(record)?;
-                    let mut run = change.run.ok_or_else(|| invalid("A published search record has no run"))?;
-                    run.object = Some(name.name.into());
-                    Ok((run, change.term_directory))
-                }).collect::<Result<Vec<_>>>()?;
-            trie.artefacts.retain(|record| record.kind() != rtdb_format::search_manifest::RECORD_KIND);
-            let search = std::sync::Arc::make_mut(&mut self.search);
-            for (run, root) in runs {
-                search.install_published(run);
-                directories.extend(root);
-            }
-        }
-        let mut search = Vec::new();
-        let mut held = Vec::with_capacity(trie.artefacts.len());
-        for record in std::mem::take(&mut trie.artefacts) {
-            if record.kind() == rtdb_format::search_manifest::RECORD_KIND {
-                search.push(log_pb::SearchRunChange::from_artefact(&record)?);
-            } else {
-                held.push(record);
-            }
-        }
-        trie.artefacts = held;
-        for change in search {
-            if trie.key.level() == 0 && !change.retire_only() && change.replaces.is_empty()
-                && change.run.as_ref().is_some_and(|run| run.blocks == [trie.key.through().0 as i64]) {
-                std::sync::Arc::make_mut(&mut self.search).apply_uploaded(change, as_of);
-            }
-        }
-        Ok(())
-    }
-
     fn shard_with_floor(&mut self, shard: Shard, block: Version) -> &mut ShardValue {
         self.shards.entry(shard).or_insert_with(|| ShardValue { max_through: Some(block), ..ShardValue::default() })
     }
@@ -379,10 +339,9 @@ impl TableTries {
     }
     /// Supersedes every trie the table holds with no successor.
     fn retire(&mut self, as_of: Timestamp) {
-        let at = *self.retired.get_or_insert(as_of);
+        self.retired.get_or_insert(as_of);
         for shard in self.shards.values_mut() { shard.retire(); }
         self.l1h_recencies.clear();
-        std::sync::Arc::make_mut(&mut self.search).retire_all(at);
     }
     fn apply(&mut self, mut trie: CatalogTrie, file_size_target: i64) -> Result<()> {
         let shard = Shard::of(&trie.key);
@@ -500,17 +459,15 @@ impl TrieCatalog {
         RestoringIndexes(self.tables.iter().filter(|(_, tries)| tries.capped > 0).map(|(table, tries)| (table.clone(), tries.capped)).collect())
     }
 
-    /// The view with `table`'s entry replaced by exactly `tries`, each live, and the manifests their derived files record.
+    /// The view with `table`'s entry replaced by exactly `tries`, each live.
     /// No supersession runs: the bounded catalog has already decided which files are live.
     /// Refuses two files at one shard and block index, which this view cannot tell apart.
-    pub fn with_live_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, as_of: Timestamp) -> Result<Self> {
+    pub fn with_live_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, _as_of: Timestamp) -> Result<Self> {
         let mut state = TableTries::default();
         let mut tries: Vec<_> = tries.into_iter().collect();
         tries.sort_by(|left, right| left.key.cmp(&right.key));
         state.capped = tries.iter().filter(|trie| trie.fork_cap.is_some()).count();
-        let mut directories = Vec::new();
         for mut trie in tries {
-            state.install_derived(&mut trie, &mut directories, as_of)?;
             trie.state = TrieState::Live;
             let shard = state.shards.entry(Shard::of(&trie.key)).or_default();
             if shard.tries.contains_key(&trie.key.through()) {
@@ -518,7 +475,6 @@ impl TrieCatalog {
             }
             shard.insert(trie);
         }
-        if !directories.is_empty() { Arc::make_mut(&mut state.search).install_published_directories(directories, as_of); }
         let mut next = self.clone();
         next.tables.insert(table, Arc::new(state));
         Ok(next)
@@ -602,53 +558,12 @@ impl TrieCatalog {
         next
     }
 
-    pub fn search_runs(&self, table: &TableRef) -> impl Iterator<Item = &log_pb::SearchRun> {
-        self.tables.get(table).into_iter().flat_map(|state| state.search.active())
-    }
-    pub fn active_search_run(&self, table: &TableRef, digest: &[u8; 32]) -> Option<&log_pb::SearchRun> {
-        self.tables.get(table)?.search.active_run(digest)
-    }
-    pub fn retired_search_runs(&self, table: &TableRef) -> impl Iterator<Item = &log_pb::RetiredSearchRun> {
-        self.tables.get(table).into_iter().flat_map(|state| state.search.retired())
-    }
-
-    pub fn search_tombstone_settled_at(&self, table: &TableRef, id: &[u8; 32]) -> Option<i64> {
-        self.tables.get(table)?.search.settled_at(id)
-    }
-
-    pub fn term_directory(&self, table: &TableRef, id: &ArtefactId, version: i64) -> Option<&log_pb::TermDirectoryRoot> {
-        self.tables.get(table)?.search.term_directory(id, version)
-    }
-
-    pub fn term_directories(&self, table: &TableRef) -> impl Iterator<Item = &log_pb::TermDirectoryRoot> {
-        self.tables.get(table).into_iter().flat_map(|state| state.search.term_directories())
-    }
-
-    pub fn retired_term_directories(&self, table: &TableRef) -> impl Iterator<Item = &log_pb::RetiredTermDirectory> {
-        self.tables.get(table).into_iter().flat_map(|state| state.search.retired_term_directories())
-    }
-
-    pub fn accepts_search_run(&self, table: &TableRef, record: &log_pb::ArtefactRecord) -> bool {
-        let Ok(change) = log_pb::SearchRunChange::from_artefact(record) else { return false; };
-        let Some(run) = &change.run else { return false; };
-        change.prune_settled_at.is_none() && self.accepts_search_source(table, &change)
-            && (change.abandon() || run.sources().all(|source| TrieKey::l0(source).ok().is_some_and(|key| self.trie(table, &key).is_some())))
-    }
-
-    pub(crate) fn accepts_search_source(&self, table: &TableRef, change: &log_pb::SearchRunChange) -> bool {
-        let Some(run) = change.run.as_ref() else { return false; };
-        run.source_receipt.as_ref().is_none_or(|receipt| receipt.table() == table.schema_and_table())
-    }
-
-    pub fn with_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, as_of: Timestamp) -> Result<Self> {
+    pub fn with_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, _as_of: Timestamp) -> Result<Self> {
         let mut next = self.clone();
         let state = next.table_or_default(table);
-        let mut directories = Vec::new();
-        for mut trie in tries {
-            state.install_derived(&mut trie, &mut directories, as_of)?;
+        for trie in tries {
             state.apply(trie, self.file_size_target)?;
         }
-        if !directories.is_empty() { Arc::make_mut(&mut state.search).install_published_directories(directories, as_of); }
         Ok(next)
     }
     pub fn without_tries(&self, table: &TableRef, keys: &BTreeSet<TrieKey>) -> Self {
@@ -670,18 +585,10 @@ impl TrieCatalog {
         self.with_artefacts_at(table, entries, Timestamp(0))
     }
 
-    pub fn with_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, log_pb::ArtefactRecord)>, as_of: Timestamp) -> Self {
+    pub fn with_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, log_pb::ArtefactRecord)>, _as_of: Timestamp) -> Self {
         let mut next = self.clone();
         if let Some(state) = next.table_mut(table) {
             for (key, record) in entries {
-                if record.kind() == rtdb_format::search_manifest::RECORD_KIND {
-                    if key.level() == 0 && self.accepts_search_run(table, &record)
-                        && let Ok(change) = log_pb::SearchRunChange::from_artefact(&record)
-                        && change.run.as_ref().is_some_and(|run| run.blocks.first() == Some(&(key.through().0 as i64))) {
-                        std::sync::Arc::make_mut(&mut state.search).apply_uploaded(change, as_of);
-                    }
-                    continue;
-                }
                 let Ok(owner) = rtdb_format::artefact_keys::artefact_owner(&key, &record) else { continue; };
                 let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.through())).filter(|trie| trie.key == key) else { continue };
                 let (kind, id, version) = (record.kind(), record.artefact_id(), record.definition_version());
@@ -713,23 +620,10 @@ impl TrieCatalog {
     }
 
     pub fn without_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, log_pb::ArtefactRecord)>,
-        position: Option<rtdb_budget::position::ReplicaPosition>) -> Self {
+        _position: Option<rtdb_budget::position::ReplicaPosition>) -> Self {
         let mut next = self.clone();
         if let Some(state) = next.table_mut(table) {
             for (key, record) in entries {
-                if record.kind() == rtdb_format::term_directory::RELEASE_KIND {
-                    if let Ok(released) = log_pb::RetiredTermDirectory::from_release(&record) {
-                        std::sync::Arc::make_mut(&mut state.search).forget_term_directory(&released);
-                    }
-                    continue;
-                }
-                if record.kind() == rtdb_format::search_manifest::RECORD_KIND {
-                    if key.level() == 0 && let Ok(change) = log_pb::SearchRunChange::from_artefact(&record) && change.retire_only()
-                        && let Some(run) = change.run && run.blocks.first() == Some(&(key.through().0 as i64)) {
-                        std::sync::Arc::make_mut(&mut state.search).forget(&run, change.prune_settled_at, position);
-                    }
-                    continue;
-                }
                 let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.through())).filter(|trie| trie.key == key) else { continue };
                 trie.artefacts.retain(|held| !same_artefact(held, record.kind(), &record.artefact_id(), record.definition_version()));
             }
@@ -787,34 +681,6 @@ mod published_tests {
         assert_eq!((trie.data_object(), trie.metadata_object(), trie.artefact_object(&record("entity-history"))), (expected, expected, expected));
         assert!(trie.artefact_key(&slug, &record("search")).is_err(), "a record the descriptor did not publish names no file");
         assert!(CatalogTrie::published(&log_pb::publication::File { metadata: None, ..descriptor }).is_err());
-    }
-
-    fn search_run(digest: u8) -> log_pb::publication::DerivedFile {
-        let run = log_pb::SearchRun {
-            definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), blocks: vec![4], digest: Some(vec![digest; 32]),
-            locator: Some(vec![1]), file_size: Some(8), source_rows: Some(1), ..Default::default()
-        };
-        let record = log_pb::SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();
-        log_pb::publication::DerivedFile { object: object(10 + u64::from(digest)), metadata: Some(record), planned: None }
-    }
-
-    #[test]
-    fn two_search_runs_over_one_published_trie_are_both_active_and_read_under_their_own_objects() {
-        let table = TableRef::new("public", "docs");
-        let descriptor = log_pb::publication::File {
-            data: object(1), metadata: object(2), trie_key: Some(TrieKey::l0(Version(4)).unwrap().to_string()),
-            artefacts: vec![search_run(1), search_run(2)], ..Default::default()
-        };
-        let catalog = TrieCatalog::default()
-            .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();
-        let slug = TableSlug::recorded("docs").unwrap();
-        let mut keys: Vec<_> = catalog.search_runs(&table).map(|run| run.object_key().unwrap()).collect();
-        keys.sort();
-        assert_eq!(keys, [published_object_key(name(11)).unwrap(), published_object_key(name(12)).unwrap()]);
-        let trie = CatalogTrie::published(&descriptor).unwrap();
-        assert_eq!(trie.derived_files().iter().map(|(_, object)| object.name).collect::<Vec<_>>(), [name(11), name(12)]);
-        assert_eq!(trie.artefact_key(&slug, search_run(2).metadata.as_ref().unwrap()).unwrap(),
-            ObjectKey::new(published_object_key(name(12)).unwrap()).unwrap());
     }
 
     #[test]

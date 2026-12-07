@@ -439,7 +439,7 @@ impl Cell {
             clock,
             disposal_pace: Duration::from_secs(60),
             derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(
-                rtdb_host::node_assembly::default_artefact_kinds(rtdb_host::node_assembly::SearchFileFormat::default()),
+                rtdb_host::node_assembly::default_artefact_kinds(),
             )?,
             read_cache: None,
             plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,

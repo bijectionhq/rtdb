@@ -1,5 +1,4 @@
 mod page_view;
-mod search_manifest;
 mod tiered_publication;
 mod trie_catalog;
 

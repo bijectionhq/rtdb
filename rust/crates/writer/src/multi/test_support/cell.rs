@@ -179,7 +179,6 @@ impl Cell {
             clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
             disposal_pace: Duration::from_secs(60),
             derived_kinds: Default::default(),
-            search_audit: Arc::new(rtdb_testkit::__search::SearchRunAudit),
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets,

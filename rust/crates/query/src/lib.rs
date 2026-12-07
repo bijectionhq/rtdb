@@ -1,7 +1,5 @@
 mod accelerate;
 pub mod side_index;
-#[doc(hidden)]
-pub use rtdb_query_operators::sort::rank_cutoff;
 pub mod capture;
 pub use capture::{CommittedCapture, OverlaidCapture, ReadCapture, ReadLease};
 mod context;

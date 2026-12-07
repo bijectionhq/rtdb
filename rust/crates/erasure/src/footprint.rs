@@ -28,8 +28,6 @@ pub enum PageKind {
     WriteHistory,
     /// Any other derived file over a trie: accelerator and search artefacts.
     Artefact,
-    /// A search run a file carries over blocks beyond its own rows: a merged run's tokens come from every block it lists.
-    SearchRun,
     /// A table's sketch page, which a root names and whose column sketches cover the table's rows.
     Sketch,
     /// A catalog page: positions, times, counts and `iid` prefixes only.
@@ -156,10 +154,6 @@ impl Locator for StatisticsLocator {
     }
 }
 
-fn is_search_run(artefact: &publication::DerivedFile) -> bool {
-    artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_format::search_manifest::RECORD_KIND)
-}
-
 fn is_write_history(artefact: &publication::DerivedFile) -> bool {
     artefact.metadata.as_ref().is_some_and(|record| record.kind() == ENTITY_HISTORY_DESCRIPTOR.id.as_str())
 }
@@ -211,34 +205,6 @@ impl Locator for ArtefactLocator {
     }
 }
 
-/// A search run held on a file but built over blocks other than the file's own: the file's summary bounds none of
-/// those blocks' rows, so any subject of the run's table may be among them, and the run is reached whole.
-/// A run over only its writer's own block is reached with the file, by the [`ArtefactLocator`].
-pub struct SearchRunLocator;
-
-#[async_trait::async_trait]
-impl Locator for SearchRunLocator {
-    fn kind(&self) -> PageKind { PageKind::SearchRun }
-    async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
-        let Site::File { table, file } = site else { return Ok(Vec::new()) };
-        if erased.of(table).is_none() { return Ok(Vec::new()) }
-        let own = file.trie_key.as_deref().and_then(|key| key.parse::<rtdb_columnar::object_keys::TrieKey>().ok())
-            .filter(|key| key.level() == 0).map(|key| key.through().0 as i64);
-        let mut reached = Vec::new();
-        for artefact in file.artefacts.iter().filter(|artefact| is_search_run(artefact)) {
-            let Some(record) = &artefact.metadata else { continue };
-            let change = rtdb_format::log::proto::SearchRunChange::from_artefact(record)?;
-            let Some(run) = change.run.filter(|run| run.blocks.iter().any(|block| Some(*block) != own)) else { continue };
-            let object = match run.object {
-                Some(_) => Some(ObjectKey::new(run.object_key()?)?),
-                None => artefact.object.as_ref().map(object_key).transpose()?.flatten(),
-            };
-            reached.extend(object.map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::Whole }));
-        }
-        Ok(reached)
-    }
-}
-
 /// A table's sketch page, whose column sketches register every row's values: reached whole where the root names one
 /// that may still hold an erased value. The issuer's own root drops it once it folds the erase, and any other
 /// database's root once it folds the `SketchesDropped` its writer appends for it.
@@ -275,8 +241,8 @@ impl Locator for RootLocator {
 }
 
 /// Every page kind's locator; the footprint is the union of their answers.
-pub fn locators() -> [&'static dyn Locator; 8] {
-    [&DataLocator, &StatisticsLocator, &WriteHistoryLocator, &ArtefactLocator, &SearchRunLocator, &SketchLocator,
+pub fn locators() -> [&'static dyn Locator; 7] {
+    [&DataLocator, &StatisticsLocator, &WriteHistoryLocator, &ArtefactLocator, &SketchLocator,
         &CatalogPageLocator, &RootLocator]
 }
 
@@ -401,32 +367,5 @@ mod tests {
         let reached = footprint(&Site::File { table: &table, file: &later }, &erased, &Routed(None)).await.unwrap();
         assert_eq!(reached.len(), 1);
         assert_eq!((reached[0].kind, &reached[0].reach), (PageKind::Artefact, &Reach::Whole));
-    }
-
-    #[tokio::test]
-    async fn a_search_run_over_blocks_beyond_its_writers_own_reaches_the_run_whole() {
-        let (table, erased) = subjects();
-        let db_writer = |through: i64, blocks: Vec<i64>| {
-            let run = rtdb_format::log::proto::SearchRun {
-                definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), blocks,
-                digest: Some(vec![1; 32]), locator: Some(vec![1]), file_size: Some(8), source_rows: Some(1), ..Default::default()
-            };
-            let record = rtdb_format::log::proto::SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();
-            publication::File {
-                trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(Version(through as u64)).unwrap().to_string()),
-                artefacts: vec![publication::DerivedFile { object: Some(sealed(1, 5)), metadata: Some(record), planned: None }],
-                ..Default::default()
-            }
-        };
-        let index = Routed(None);
-        let own = db_writer(4, vec![4]);
-        assert!(SearchRunLocator.reach(&Site::File { table: &table, file: &own }, &erased, &index).await.unwrap().is_empty(),
-            "a run over its writer's own block is bounded by the writer's summary");
-        let merged = db_writer(4, vec![2, 3, 4]);
-        let reached = SearchRunLocator.reach(&Site::File { table: &table, file: &merged }, &erased, &index).await.unwrap();
-        assert_eq!(reached.iter().map(|object| &object.reach).collect::<Vec<_>>(), [&Reach::Whole]);
-        let other = TableRef::new("public", "other");
-        assert!(SearchRunLocator.reach(&Site::File { table: &other, file: &merged }, &erased, &index).await.unwrap().is_empty(),
-            "a table the erase names no subject of is untouched");
     }
 }

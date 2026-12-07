@@ -495,18 +495,11 @@ fn search_is_on_by_default_and_switches_off_without_touching_other_settings() {
 }
 
 #[test]
-fn search_write_format_defaults_to_paged_arrow_and_accepts_supported_versions() {
-    use rtdb_host::node_assembly::SearchFileFormat;
-    let configured = |yaml| decode(yaml).unwrap().search.write_format;
-    assert_eq!(configured("{}"), SearchFileFormat::Paged);
-    assert_eq!(configured("search: {threads: 2}"), SearchFileFormat::Paged);
-    assert!(decode("search: {writeFormat: 11}").is_err());
-    assert!(decode("search: {writeFormat: 12}").is_err());
-    assert_eq!(configured("search: {writeFormat: 13}"), SearchFileFormat::Paged);
-    assert_eq!(configured("search: {writeFormat: 14}"), SearchFileFormat::Tree);
-    assert_eq!(configured("search: {writeFormat: 15}"), SearchFileFormat::Packed);
-    assert_eq!(configured("search: {writeFormat: 16}"), SearchFileFormat::Logical);
-    assert!(decode("search: {writeFormat: 17}").is_err());
+fn search_settings_reject_removed_write_format_key() {
+    assert_eq!(decode("{}").unwrap().search.threads, 1);
+    assert_eq!(decode("search: {threads: 2}").unwrap().search.threads, 2);
+    assert!(decode("search: {writeFormat: 13}").is_err());
+    assert!(decode("search: {writeFormat: 16}").is_err());
 }
 
 

@@ -16,7 +16,7 @@ macro_rules! named_by_artefact_id {
     )*};
 }
 
-named_by_artefact_id!(crate::log::proto::ArtefactRecord, crate::log::proto::SearchRun, crate::log::proto::TermDirectoryRoot);
+named_by_artefact_id!(crate::log::proto::ArtefactRecord);
 
 fn invalid_key(value: &str) -> Anomaly {
     Anomaly::incorrect("rtdb.format/invalid-key", format!("Invalid storage key: {value}"))

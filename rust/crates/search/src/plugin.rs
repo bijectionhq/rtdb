@@ -2,15 +2,25 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::derived::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
-use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern};
+use rtdb_format::{
+    derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
+    event::PutText,
+};
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
-use rtdb_query::{Decline, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
-use rtdb_text::Analyzer;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value};
+use rtdb_query::{DamageCause, Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin};
+use rtdb_query_scan::CandidateIids;
+use rtdb_text::{Analyzer, Query, Scorer, Statistics};
+use rtdb_value::{
+    error::{Anomaly, AnomalyKind, Result},
+    id::{Iid, TableRef},
+    order::{Direction, OrderBound, OrderKey, TotalF64},
+    value::Value,
+};
 use tokio_util::sync::CancellationToken;
 
 pub const SEARCH_KIND: KindId = KindId::literal("search");
 pub const SEARCH_FORMAT: FormatGeneration = FormatGeneration::new(17).unwrap();
+const MAX_CANDIDATES: usize = 100_000;
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     id: SEARCH_KIND,
@@ -193,6 +203,95 @@ impl ClaimStatistics {
     }
 }
 
+/// Opaque payload carried on a search [`AccessClaim`] so [`SearchReader::read`] resolves every parameter
+/// directly from [`BoundParameters`] without evaluating expressions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchClaimPayload {
+    pub column: String,
+    pub query: Fixed<String>,
+    pub statistics: Option<ClaimStatistics>,
+}
+
+impl SearchClaimPayload {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.push(1); // payload version
+        out.extend_from_slice(&(self.column.len() as u32).to_be_bytes());
+        out.extend_from_slice(self.column.as_bytes());
+        match &self.query {
+            Fixed::Literal(text) => {
+                out.push(0);
+                out.extend_from_slice(&(text.len() as u32).to_be_bytes());
+                out.extend_from_slice(text.as_bytes());
+            }
+            Fixed::Parameter(idx) => {
+                out.push(1);
+                out.extend_from_slice(&(idx.0 as u64).to_be_bytes());
+            }
+        }
+        match &self.statistics {
+            None => out.push(0),
+            Some(stats) => {
+                out.push(1);
+                out.extend_from_slice(&stats.encode());
+            }
+        }
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let invalid = || Anomaly::incorrect("rtdb.search/invalid-claim", "Malformed search claim payload");
+        let (&version, mut rest) = bytes.split_first().ok_or_else(invalid)?;
+        if version != 1 || rest.len() < 4 {
+            return Err(invalid());
+        }
+        let col_len = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
+        rest = &rest[4..];
+        if rest.len() < col_len {
+            return Err(invalid());
+        }
+        let column = std::str::from_utf8(&rest[..col_len]).map_err(|_| invalid())?.to_owned();
+        rest = &rest[col_len..];
+
+        let (&query_tag, tail) = rest.split_first().ok_or_else(invalid)?;
+        rest = tail;
+        let query = match query_tag {
+            0 => {
+                if rest.len() < 4 { return Err(invalid()); }
+                let len = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
+                rest = &rest[4..];
+                if rest.len() < len { return Err(invalid()); }
+                let text = std::str::from_utf8(&rest[..len]).map_err(|_| invalid())?.to_owned();
+                rest = &rest[len..];
+                Fixed::Literal(text)
+            }
+            1 => {
+                if rest.len() < 8 { return Err(invalid()); }
+                let idx = u64::from_be_bytes(rest[..8].try_into().unwrap()) as usize;
+                rest = &rest[8..];
+                Fixed::Parameter(ParameterIndex(idx))
+            }
+            _ => return Err(invalid()),
+        };
+
+        let (&stats_tag, tail) = rest.split_first().ok_or_else(invalid)?;
+        let statistics = match stats_tag {
+            0 if tail.is_empty() => None,
+            1 => Some(ClaimStatistics::decode(tail)?),
+            _ => return Err(invalid()),
+        };
+        Ok(Self { column, query, statistics })
+    }
+}
+
+fn fixed_text(expr: &Expr) -> Option<Fixed<String>> {
+    match expr {
+        Expr::Literal(Value::Utf8(text)) => Some(Fixed::Literal(text.clone())),
+        Expr::Parameter { index, .. } => Some(Fixed::Parameter(ParameterIndex(*index))),
+        _ => None,
+    }
+}
+
 fn fixed_i64(expr: &Expr) -> Option<Fixed<i64>> {
     match expr {
         Expr::Literal(value) => rtdb_value::numeric::integer(value)
@@ -330,11 +429,16 @@ impl ClaimProvider for SearchClaimProvider {
                 && dispatch.scalar_id() == ScalarId::SearchScore
                 && let Some(Expr::Column { name: col_name, .. }) = args.first()
                 && declaration.columns.iter().any(|c| c == col_name)
-                && args.get(1).is_some_and(|query| matches!(query, Expr::Literal(_) | Expr::Parameter { .. }))
+                && let Some(query) = args.get(1).and_then(fixed_text)
                 && rtdb_plan::call_analyzer(dispatch.scalar_id(), args).ok() == Some(spec.analyzer)
                 && let Some(stats) = ClaimStatistics::from_score_args(args)
                 && stats.is_admitted_literal_domain()
             {
+                let payload = SearchClaimPayload {
+                    column: col_name.clone(),
+                    query,
+                    statistics: Some(stats),
+                };
                 claims.push(AccessClaim {
                     kind: SEARCH_KIND,
                     declaration_name: declaration.name.clone(),
@@ -345,17 +449,26 @@ impl ClaimProvider for SearchClaimProvider {
                         nulls_first: first.nulls_first,
                     },
                     cost: 10,
-                    payload: stats.encode(),
+                    payload: payload.encode(),
                 });
             }
-            if context.predicates.iter().any(|predicate| matches_search_predicate(predicate, &declaration.columns, spec.analyzer)) {
+            if let Some((col_name, query)) = context
+                .predicates
+                .iter()
+                .find_map(|predicate| find_search_predicate(predicate, &declaration.columns, spec.analyzer))
+            {
+                let payload = SearchClaimPayload {
+                    column: col_name.to_owned(),
+                    query,
+                    statistics: None,
+                };
                 claims.push(AccessClaim {
                     kind: SEARCH_KIND,
                     declaration_name: declaration.name.clone(),
                     declaration_generation: declaration.generation,
                     shape: ClaimShape::Narrow,
                     cost: 20,
-                    payload: Vec::new(),
+                    payload: payload.encode(),
                 });
             }
         }
@@ -363,17 +476,32 @@ impl ClaimProvider for SearchClaimProvider {
     }
 }
 
-fn matches_search_predicate(expr: &Expr, columns: &[String], analyzer: Analyzer) -> bool {
+fn find_search_predicate<'a>(expr: &'a Expr, columns: &[String], analyzer: Analyzer) -> Option<(&'a str, Fixed<String>)> {
     match expr {
         Expr::Binary { op: rtdb_plan::BinaryOp::And, left, right } => {
-            matches_search_predicate(left, columns, analyzer) || matches_search_predicate(right, columns, analyzer)
+            find_search_predicate(left, columns, analyzer)
+                .or_else(|| find_search_predicate(right, columns, analyzer))
         }
         Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == ScalarId::Match => {
-            matches!(args.first(), Some(Expr::Column { name: col, .. }) if columns.iter().any(|c| c == col))
-                && args.get(1).is_some_and(|query| matches!(query, Expr::Literal(_) | Expr::Parameter { .. }))
-                && rtdb_plan::call_analyzer(dispatch.scalar_id(), args).ok() == Some(analyzer)
+            let Expr::Column { name: col, .. } = args.first()? else { return None; };
+            if !columns.iter().any(|c| c == col) {
+                return None;
+            }
+            if rtdb_plan::call_analyzer(dispatch.scalar_id(), args).ok() != Some(analyzer) {
+                return None;
+            }
+            let query = args.get(1).and_then(fixed_text)?;
+            Some((col.as_str(), query))
         }
-        _ => false,
+        _ => None,
+    }
+}
+
+fn classify_storage_error(error: Anomaly) -> std::result::Result<Decline, Anomaly> {
+    match error.kind {
+        Some(AnomalyKind::MissingObject) => Ok(Decline::Damaged(DamageCause::Missing)),
+        Some(AnomalyKind::CorruptObject) => Ok(Decline::Damaged(DamageCause::Corrupt)),
+        _ => Err(error),
     }
 }
 
@@ -389,14 +517,297 @@ impl IndexReader for SearchReader {
         declaration: &IndexDeclaration,
         partition: &PartitionReadContext<'_>,
     ) -> Result<ReadOutcome> {
-        let _spec = SearchSpec::decode(&declaration.spec)?;
-        if matches!(claim.shape, ClaimShape::Ordered { .. }) {
-            let stats = ClaimStatistics::decode(&claim.payload)?;
-            if stats.resolve(partition.parameters)?.is_none() {
+        let spec = SearchSpec::decode(&declaration.spec)?;
+        let payload = SearchClaimPayload::decode(&claim.payload)?;
+        let Some(col_idx) = declaration
+            .columns
+            .iter()
+            .position(|c| c == &payload.column)
+            .and_then(|idx| u16::try_from(idx).ok())
+        else {
+            return Ok(ReadOutcome::Decline(Decline::NotCovered));
+        };
+        if partition.snapshot.trie_catalog().fork_capped() {
+            return Ok(ReadOutcome::Decline(Decline::NotCovered));
+        }
+
+        let query_text = partition.parameters.resolve_fixed_text(&payload.query)?;
+        let query = Query::analyzed(spec.analyzer, query_text);
+
+        let ordered_scorer = match &claim.shape {
+            ClaimShape::Ordered { descending, nulls_first, .. } => {
+                let Some(stats_spec) = &payload.statistics else {
+                    return Ok(ReadOutcome::Decline(Decline::NotCovered));
+                };
+                let Some(resolved) = stats_spec.resolve(partition.parameters)? else {
+                    return Ok(ReadOutcome::Decline(Decline::NotCovered));
+                };
+                let scorer = Arc::new(match resolved {
+                    ScorerStatistics::Unit => Scorer::new(query.clone(), Statistics::Unit),
+                    ScorerStatistics::Supplied { documents, tokens, frequencies } => {
+                        Scorer::from_frequencies(query.clone(), documents, tokens, &frequencies)
+                    }
+                });
+                let Some(rank_scorer) = scorer.for_ranking() else {
+                    return Ok(ReadOutcome::Decline(Decline::NotCovered));
+                };
+                Some((rank_scorer, Direction::new(*descending, *nulls_first)))
+            }
+            ClaimShape::Narrow => None,
+        };
+
+        if query.terms().is_empty() {
+            return match ordered_scorer {
+                None => Ok(ReadOutcome::Answer(IndexAnswer::Candidates(
+                    CandidateIids::from_set(BTreeSet::new(), partition.memory)?,
+                ))),
+                Some(_) => Ok(ReadOutcome::Answer(IndexAnswer::Ordered(Box::pin(
+                    futures::stream::empty(),
+                )))),
+            };
+        }
+
+        let Some(table_entry) = partition.snapshot.table_catalog().entry(&declaration.table) else {
+            return Ok(ReadOutcome::Decline(Decline::NotCovered));
+        };
+        let expected_digest = crate::file::spec_digest(&declaration.columns, &declaration.spec);
+        let tries = partition.snapshot.trie_catalog().current_tries(&declaration.table);
+
+        // Verify complete Format 17 + OwnerView coverage across every live trie of this partition.
+        let mut owners = Vec::with_capacity(tries.len());
+        for trie in tries {
+            let resolved_view = trie.owner_view();
+            let Some(record) = trie.artefacts.iter().find(|record| {
+                record.kind() == SEARCH_KIND.as_str()
+                    && record.typed_format_generation() == Some(SEARCH_FORMAT)
+                    && record.definition_version() == declaration.generation as i64
+                    && record.owner_view() == resolved_view
+            }) else {
                 return Ok(ReadOutcome::Decline(Decline::NotCovered));
+            };
+            let receipt = match crate::file::SearchReceipt::decode(record.stats()) {
+                Ok(receipt) if receipt.spec_digest == expected_digest => receipt,
+                _ => return Ok(ReadOutcome::Decline(Decline::Damaged(DamageCause::Corrupt))),
+            };
+            let object = trie.artefact_key(&table_entry.slug, record)?;
+            owners.push((object, receipt));
+        }
+
+        let mut narrow_iids: BTreeSet<Iid> = BTreeSet::new();
+        let mut ordered_bounds: BTreeMap<Iid, f64> = BTreeMap::new();
+
+        for (object, receipt) in owners {
+            if partition.cancellation.is_cancelled() {
+                return Err(Anomaly::interrupted("rtdb.search/cancelled", "Search read cancelled"));
+            }
+            let Some(root) = &receipt.root else {
+                continue;
+            };
+
+            // Read headers first to order intersection by ascending doc_freq (never a scorer input) and enforce OverBudget.
+            let mut headers = Vec::with_capacity(query.terms().len());
+            let mut missing_term = false;
+            for (term_idx, term) in query.terms().iter().enumerate() {
+                match crate::file::read_term_header(
+                    partition.storage,
+                    object.clone(),
+                    root,
+                    col_idx,
+                    term,
+                    partition.memory,
+                )
+                .await
+                {
+                    Ok(Some(header)) => headers.push((term_idx, term.as_str(), header)),
+                    Ok(None) => {
+                        missing_term = true;
+                        break;
+                    }
+                    Err(error) => return Ok(ReadOutcome::Decline(classify_storage_error(error)?)),
+                }
+            }
+            if ordered_scorer.is_none() && missing_term {
+                continue;
+            }
+            headers.sort_by_key(|(_, _, header)| header.doc_freq);
+            if let Some((_, _, rarest)) = headers.first()
+                && ordered_scorer.is_none()
+                && rarest.doc_freq as usize > MAX_CANDIDATES
+            {
+                return Ok(ReadOutcome::Decline(Decline::OverBudget));
+            }
+
+            let mut loaded_terms: Vec<(usize, Vec<crate::file::Posting>)> = Vec::with_capacity(headers.len());
+            for (term_idx, term, _) in headers {
+                match crate::file::read_term_postings(
+                    partition.storage,
+                    object.clone(),
+                    root,
+                    col_idx,
+                    term,
+                    partition.memory,
+                )
+                .await
+                {
+                    Ok(Some((_, postings))) => loaded_terms.push((term_idx, postings)),
+                    Ok(None) => {}
+                    Err(error) => return Ok(ReadOutcome::Decline(classify_storage_error(error)?)),
+                }
+            }
+
+            match &ordered_scorer {
+                None => {
+                    if loaded_terms.len() != query.terms().len() {
+                        continue;
+                    }
+                    // Group postings per IID across all terms for intersection & phrase verification.
+                    let mut by_iid: BTreeMap<Iid, Vec<Option<&crate::file::Posting>>> = BTreeMap::new();
+                    let (_, first_postings) = &loaded_terms[0];
+                    for posting in first_postings {
+                        if !crate::file::posting_meets_bounds(posting, partition.bounds) {
+                            continue;
+                        }
+                        let slots = by_iid
+                            .entry(posting.iid)
+                            .or_insert_with(|| vec![None; query.terms().len()]);
+                        slots[loaded_terms[0].0] = Some(posting);
+                    }
+                    for (term_idx, postings) in &loaded_terms[1..] {
+                        for posting in postings {
+                            if !crate::file::posting_meets_bounds(posting, partition.bounds) {
+                                continue;
+                            }
+                            if let Some(slots) = by_iid.get_mut(&posting.iid) {
+                                slots[*term_idx] = Some(posting);
+                            }
+                        }
+                    }
+                    for (iid, slots) in by_iid {
+                        if slots.iter().any(Option::is_none) {
+                            continue;
+                        }
+                        let phrase_ok = query.phrases().iter().all(|phrase| {
+                            let phrase_postings: Option<Vec<&crate::file::Posting>> = phrase
+                                .iter()
+                                .map(|word| {
+                                    let idx = query.terms().iter().position(|t| t == word)?;
+                                    slots[idx]
+                                })
+                                .collect();
+                            phrase_postings.is_some_and(|list| crate::file::match_phrase(&list))
+                        });
+                        if phrase_ok {
+                            narrow_iids.insert(iid);
+                            if narrow_iids.len() > MAX_CANDIDATES {
+                                return Ok(ReadOutcome::Decline(Decline::OverBudget));
+                            }
+                        }
+                    }
+                }
+                Some((rank_scorer, _)) => {
+                    // For each IID, sum per-term read-time bounds from `(tf, stored_len)` across matched terms.
+                    let mut owner_bounds: BTreeMap<Iid, BTreeMap<usize, f64>> = BTreeMap::new();
+                    for (term_idx, postings) in &loaded_terms {
+                        for posting in postings {
+                            if !crate::file::posting_meets_bounds(posting, partition.bounds) {
+                                continue;
+                            }
+                            let bound = crate::file::term_bound(
+                                rank_scorer,
+                                *term_idx,
+                                posting.tf,
+                                posting.stored_len,
+                            );
+                            let entry = owner_bounds
+                                .entry(posting.iid)
+                                .or_default()
+                                .entry(*term_idx)
+                                .or_insert(0.0);
+                            if bound > *entry {
+                                *entry = bound;
+                            }
+                        }
+                    }
+                    for (iid, per_term) in owner_bounds {
+                        let sum: f64 = per_term.into_values().sum();
+                        let entry = ordered_bounds.entry(iid).or_insert(0.0);
+                        if sum > *entry {
+                            *entry = sum;
+                        }
+                        if ordered_bounds.len() > MAX_CANDIDATES {
+                            return Ok(ReadOutcome::Decline(Decline::OverBudget));
+                        }
+                    }
+                }
             }
         }
-        Ok(ReadOutcome::Decline(Decline::NotCovered))
+
+        // Cover live segments in the captured snapshot.
+        for segment in partition.snapshot.iter_segments(&declaration.table) {
+            for (batch, start) in segment.batches_from(0) {
+                let col = batch.view().put_text_column(&payload.column);
+                for offset in start..batch.len() {
+                    if offset % 128 == 0 && partition.cancellation.is_cancelled() {
+                        return Err(Anomaly::interrupted("rtdb.search/cancelled", "Search read cancelled"));
+                    }
+                    let (event, PutText::Utf8(text)) = col.read(offset)? else {
+                        continue;
+                    };
+                    let header = event.header();
+                    if header.valid_time.lower().0 >= partition.bounds.valid_time.upper().0
+                        || header.valid_time.upper().0 <= partition.bounds.valid_time.lower().0
+                        || header.system_from.0 >= partition.bounds.system_time.upper().0
+                    {
+                        continue;
+                    }
+                    match &ordered_scorer {
+                        None => {
+                            if query.matches_text(text) {
+                                narrow_iids.insert(header.iid);
+                                if narrow_iids.len() > MAX_CANDIDATES {
+                                    return Ok(ReadOutcome::Decline(Decline::OverBudget));
+                                }
+                            }
+                        }
+                        Some((rank_scorer, _)) => {
+                            let score = rank_scorer.scorer().bm25_text(text);
+                            if score > 0.0 {
+                                let bound = score * (1.0 + 16.0 * f64::EPSILON);
+                                let entry = ordered_bounds.entry(header.iid).or_insert(0.0);
+                                if bound > *entry {
+                                    *entry = bound;
+                                }
+                                if ordered_bounds.len() > MAX_CANDIDATES {
+                                    return Ok(ReadOutcome::Decline(Decline::OverBudget));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        match ordered_scorer {
+            None => Ok(ReadOutcome::Answer(IndexAnswer::Candidates(
+                CandidateIids::from_set(narrow_iids, partition.memory)?,
+            ))),
+            Some((_, direction)) => {
+                let mut entries: Vec<(TotalF64, Iid)> = ordered_bounds
+                    .into_iter()
+                    .map(|(iid, score)| (TotalF64::new(score), iid))
+                    .collect();
+                entries.sort_by(|(a_score, a_iid), (b_score, b_iid)| {
+                    b_score.cmp(a_score).then_with(|| a_iid.cmp(b_iid))
+                });
+                let stream = futures::stream::iter(entries.into_iter().map(move |(score, iid)| {
+                    Ok(OrderedEntry {
+                        iid,
+                        bound: OrderBound::new(OrderKey::Float(score), Some(iid), direction),
+                    })
+                }));
+                Ok(ReadOutcome::Answer(IndexAnswer::Ordered(Box::pin(stream))))
+            }
+        }
     }
 }
 
@@ -417,16 +828,21 @@ impl DerivedBuilder for SearchDerivedBuilder {
             Anomaly::incorrect("rtdb.search/missing-declaration", "Search builder requires an index declaration")
         })?;
         let spec = SearchSpec::decode(&declaration.spec)?;
-        if cancellation.is_cancelled() {
-            return Err(Anomaly::interrupted("rtdb.search/cancelled", "Search build cancelled"));
-        }
-        let mut payload = Vec::new();
-        payload.extend_from_slice(b"RTDBSRCH");
-        payload.extend_from_slice(&SEARCH_FORMAT.get().to_be_bytes());
-        payload.extend_from_slice(&spec.encode());
-        payload.extend_from_slice(&(owner.pages.len() as u32).to_be_bytes());
-        let object = stager.stage_bytes(&payload)?;
-        Ok(BuiltDerived { object, read: ReadPattern::Ranged, receipt: Vec::new() })
+        let (bytes, receipt) = crate::file::build_packed_search_tree(
+            &declaration.columns,
+            &declaration.spec,
+            spec.analyzer,
+            &owner.pages,
+            &owner.memory,
+            cancellation,
+        )
+        .await?;
+        let object = stager.stage_bytes(&bytes)?;
+        Ok(BuiltDerived {
+            object,
+            read: ReadPattern::Ranged,
+            receipt: receipt.encode(),
+        })
     }
 }
 
@@ -496,6 +912,13 @@ mod tests {
             Some(ScorerStatistics::Supplied { documents: 10, tokens: 50, frequencies: vec![3] })
         );
 
+        let payload = SearchClaimPayload {
+            column: "body".into(),
+            query: Fixed::Literal("rust".into()),
+            statistics: Some(lit_stats),
+        };
+        assert_eq!(SearchClaimPayload::decode(&payload.encode()).unwrap(), payload);
+
         // Computed expression in statistics slot must admit no ordered claim (X3r''').
         let computed = Expr::Binary {
             op: rtdb_plan::BinaryOp::Add,
@@ -542,6 +965,9 @@ mod tests {
         let claims = SearchClaimProvider.propose(&context);
         assert_eq!(claims.len(), 1);
         assert!(matches!(claims[0].shape, ClaimShape::Ordered { .. }));
+        let decoded = SearchClaimPayload::decode(&claims[0].payload).unwrap();
+        assert_eq!(decoded.column, "body");
+        assert_eq!(decoded.query, Fixed::Literal("hello".into()));
 
         // Negative document count literal is outside admitted weight domain -> no claim.
         let order_bad = SortExpr {

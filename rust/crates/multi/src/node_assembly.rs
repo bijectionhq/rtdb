@@ -9,15 +9,6 @@ use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, Ru
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SearchFileFormat {
-    #[default]
-    Paged,
-    Tree,
-    Packed,
-    Logical,
-}
-
 /// The immutable side-index plug-in registry assembled at host startup.
 pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
     Ok(Arc::new(rtdb_query::SideIndexes::new([
@@ -29,39 +20,28 @@ pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
 }
 
 /// The side-index plug-ins a node installs by default.
-pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>> {
-    default_search(format).artefact_kinds.into_iter().chain([
+pub fn default_artefact_kinds() -> Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>> {
+    default_search().artefact_kinds.into_iter().chain([
         Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager, ordered_index_runtime::RUNTIME)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
     ]).collect()
 }
 
-fn default_search(format: SearchFileFormat) -> SearchServices {
-    let bytes = 256 << 20;
-    let runtime = match format {
-        SearchFileFormat::Paged => rtdb_search::SearchRuntime::new(bytes, &rtdb_unit_store::artefact_io::LocalArtefactStager),
-        SearchFileFormat::Tree => rtdb_search::SearchRuntime::with_tree_files(bytes, &rtdb_unit_store::artefact_io::LocalArtefactStager),
-        SearchFileFormat::Packed => rtdb_search::SearchRuntime::with_search_packs(bytes, &rtdb_unit_store::artefact_io::LocalArtefactStager),
-        SearchFileFormat::Logical => rtdb_search::SearchRuntime::with_logical_search(bytes, &rtdb_unit_store::artefact_io::LocalArtefactStager),
-    };
+fn default_search() -> SearchServices {
+    let runtime = rtdb_search::SearchRuntime::new(256 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
     SearchServices { artefact_kinds: vec![runtime.artefacts()], indexes: vec![runtime.accelerator()] }
 }
 struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>>, indexes: Vec<Arc<dyn rtdb_query::IndexAccess>> }
 pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {
-    local_services_with_search_format(authorization, users, metrics, SearchFileFormat::default())
-}
-
-pub fn local_services_with_search_format(authorization: Arc<dyn TransactionAuthorization>,
-    users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat) -> NodeServices {
-    local_services_with_artefacts(authorization, users, metrics, format).0
+    local_services_with_artefacts(authorization, users, metrics).0
 }
 
 /// The node's query services and the corresponding artefacts for a local placed writer.
 pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthorization>,
-    users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat,
+    users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>,
 ) -> (NodeServices, Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>>) {
-    let search = default_search(format);
+    let search = default_search();
     let artefact_kinds: Vec<_> = search.artefact_kinds.into_iter().chain([
         Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,

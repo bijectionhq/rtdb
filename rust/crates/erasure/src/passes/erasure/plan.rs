@@ -73,7 +73,7 @@ impl Erased<'_> {
     /// and punctures them and the audit fails while a reader's view still shows one.
     pub(super) fn held(&self, file: &publication::File, reached: &[ObjectReach]) -> Result<BTreeSet<ObjectKey>> {
         let derived: BTreeSet<&ObjectKey> = reached.iter()
-            .filter(|object| matches!(object.kind, PageKind::WriteHistory | PageKind::Artefact | PageKind::SearchRun))
+            .filter(|object| matches!(object.kind, PageKind::WriteHistory | PageKind::Artefact))
             .map(|object| &object.object).collect();
         let mut held = BTreeSet::new();
         for artefact in file.artefacts.iter().filter(|artefact| artefact.planned_before(*self.issuer.as_bytes(), self.position)) {
@@ -89,16 +89,11 @@ impl Erased<'_> {
     }
 }
 
-/// The objects a derived file names: its own, and a search run's where the run names one of its own.
+/// The object a derived file names.
 fn artefact_objects(artefact: &publication::DerivedFile) -> Result<Vec<ObjectKey>> {
     let mut objects = Vec::new();
     if let Some(name) = artefact.object.as_ref().and_then(|object| object.name.clone()) {
         objects.push(ObjectKey::new(published_object_key(name.try_into()?)?)?);
-    }
-    if let Some(record) = artefact.metadata.as_ref().filter(|record| record.kind() == rtdb_format::search_manifest::RECORD_KIND)
-        && let Some(run) = rtdb_format::log::proto::SearchRunChange::from_artefact(record)?.run.filter(|run| run.object.is_some())
-    {
-        objects.push(ObjectKey::new(run.object_key()?)?);
     }
     Ok(objects)
 }
@@ -468,7 +463,7 @@ async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &m
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::log::proto::{ArtefactRecord, SearchRun, SearchRunChange, TemporalMetadata, TrieMetadata};
+    use rtdb_format::log::proto::{ArtefactRecord, TemporalMetadata, TrieMetadata};
     use {rtdb_value::id::Iid, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 
     use super::*;
@@ -493,12 +488,8 @@ mod tests {
         ArtefactRecord { kind: Some(rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.to_string()), ..Default::default() }
     }
 
-    fn run(blocks: Vec<i64>) -> ArtefactRecord {
-        let run = SearchRun {
-            definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), blocks,
-            digest: Some(vec![1; 32]), locator: Some(vec![1]), file_size: Some(8), source_rows: Some(1), ..Default::default()
-        };
-        SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap()
+    fn search() -> ArtefactRecord {
+        ArtefactRecord { kind: Some("search".into()), definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), ..Default::default() }
     }
 
     /// The level-0 file through position 4 carrying `artefacts`, whose summary bounds its iids to `first..=last`.
@@ -524,16 +515,16 @@ mod tests {
         let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects };
 
         let reached = file(7, 7, vec![
-            derived(1, history(), Some(5)), derived(2, run(vec![4]), None), derived(3, history(), Some(6)), derived(4, run(vec![4]), Some(9)),
+            derived(1, history(), Some(5)), derived(2, search(), None), derived(3, history(), Some(6)), derived(4, search(), Some(9)),
         ]);
         assert_eq!(erased.held_artefacts(&table, &reached).await.unwrap(), BTreeSet::from([key(1), key(2)]),
-            "a history and a search run planned before the erase are held, unread, and those planned at or after it are not");
+            "a history and a search artefact planned before the erase are held, unread, and those planned at or after it are not");
 
         let unplanned = file(7, 7, vec![publication::DerivedFile { planned: None, ..derived(5, history(), Some(9)) }]);
         assert_eq!(erased.held_artefacts(&table, &unplanned).await.unwrap(), BTreeSet::from([key(5)]), "a derived file with no mark is held");
 
-        let elsewhere = file(8, 9, vec![derived(6, history(), None), derived(7, run(vec![4]), None), derived(8, run(vec![2, 4]), None)]);
-        assert_eq!(erased.held_artefacts(&table, &elsewhere).await.unwrap(), BTreeSet::from([key(8)]),
-            "on a file that cannot hold the subject, only a run over blocks beyond its own is reached, and so held");
+        let elsewhere = file(8, 9, vec![derived(6, history(), None), derived(7, search(), None)]);
+        assert!(erased.held_artefacts(&table, &elsewhere).await.unwrap().is_empty(),
+            "on a file that cannot hold the subject, per-owner derived artefacts are untouched");
     }
 }

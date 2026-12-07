@@ -39,8 +39,6 @@ use rtdb_fold_persisted::ledger::erase_ledger;
 pub struct EraseAudit {
     /// Data files read whose pages hold a version at or below `t_e` of an erased iid.
     pub data_files: usize,
-    /// Search runs read that hold a document of such a version.
-    pub search_runs: usize,
     /// Derived files a database of the subtree still reads that the erase's footprint reaches and whose builds were
     /// planned before it, whatever their content: the erase pass drops and punctures each of them.
     pub held_artefacts: usize,
@@ -61,8 +59,8 @@ impl EraseAudit {
     pub fn passed(&self) -> bool { *self == Self::default() }
 
     /// Whether the audit found an erased version still reachable, rather than only running out of budget.
-    pub fn failed(&self) -> bool {
-        self.data_files > 0 || self.search_runs > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0
+    pub failed(&self) -> bool {
+        self.data_files > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0
             || self.value_bearing_records > 0
     }
 }
@@ -284,7 +282,6 @@ impl<'a> ErasureAudit<'a> {
             }
         }
         audit.data_files = files.len();
-        audit.search_runs = 0;
         audit.held_artefacts = held.len();
         audit.replaced_objects = leftover.len();
         audit.value_bearing_records = bearing.len();

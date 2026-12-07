@@ -83,7 +83,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "the footprint and audit hold pre-erase artefacts of every derived kind": "\\.filter\\(\\|object\\|\\s+matches!\\(object\\.kind,\\s+PageKind::WriteHistory\\s+\\|\\s+PageKind::Artefact\\s+\\|\\s+PageKind::SearchRun\\)\\)[\\s\\S]*?for\\s+artefact\\s+in\\s+file\\.artefacts\\.iter\\(\\)\\.filter\\(\\|artefact\\|\\s+artefact\\.planned_before\\(\\*self\\.issuer\\.as_bytes\\(\\),\\s+self\\.position\\)\\)\\s+\\{\\s+held\\.extend\\(artefact_objects\\(artefact\\)\\?\\.into_iter\\(\\)\\.filter\\(\\|object\\|\\s+derived\\.contains\\(object\\)\\)\\);"
+        "the footprint and audit hold pre-erase artefacts of every derived kind": "\\.filter\\(\\|object\\|\\s+matches!\\(object\\.kind,\\s+PageKind::WriteHistory\\s+\\|\\s+PageKind::Artefact\\)\\)[\\s\\S]*?for\\s+artefact\\s+in\\s+file\\.artefacts\\.iter\\(\\)\\.filter\\(\\|artefact\\|\\s+artefact\\.planned_before\\(\\*self\\.issuer\\.as_bytes\\(\\),\\s+self\\.position\\)\\)\\s+\\{\\s+held\\.extend\\(artefact_objects\\(artefact\\)\\?\\.into_iter\\(\\)\\.filter\\(\\|object\\|\\s+derived\\.contains\\(object\\)\\)\\);"
       }
     },
     {

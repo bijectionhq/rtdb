@@ -76,9 +76,6 @@ pub async fn publish_derived_run(output: DerivedOutput<'_>, publisher: &dyn Deri
         DerivedOutput::Unit(store) => (None, store.put_unit_file(&UnitName::new(key)?, ObjectForm::Opaque, staged.file).await?),
         DerivedOutput::Provider(store) => {
             let version: Option<rtdb_format::log::proto::PublishedObjectVersion> = store.put_file_with_publication(&key, staged.file).await?.map(Into::into);
-            if version.is_none() && staged.record.kind() == rtdb_format::search_manifest::RECORD_KIND {
-                return Err(Anomaly::fault("rtdb.index/search-publication", "Search upload returned no immutable provider publication"));
-            }
             (version, rtdb_unit_store::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
         }
     };
@@ -195,30 +192,6 @@ mod tests {
         let keyed = TrieCatalog::default();
         assert!(!any_published(&TriePublication(&keyed), &table, &[key.clone()]));
         assert!(any_published(&TriePublication(&catalog), &table, &[key]));
-        std::fs::remove_file(&file).unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_search_run_without_a_required_provider_publication_is_not_published() {
-        let table = TableRef::new("public", "docs");
-        let entry = TableEntry::new(7, table.clone()).unwrap();
-        let key = TrieKey::l0(Version(4)).unwrap();
-        let descriptor = publication::File { data: object(1), metadata: object(2), trie_key: Some(key.to_string()), ..Default::default() };
-        let catalog = TrieCatalog::default()
-            .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();
-        let file = std::env::temp_dir().join(format!("rtdb-index-derived-unpublished-{}", std::process::id()));
-        std::fs::write(&file, b"postings").unwrap();
-        let store = MemoryStore::default();
-        let publisher = Recording::default();
-        let staged = |kind: &str| StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8,
-            record: ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), ..Default::default() } };
-
-        let refused = publish_derived_run(DerivedOutput::Provider(&store), &publisher, &TriePublication(&catalog), &entry, Version(3), &[key.clone()],
-            staged(rtdb_format::search_manifest::RECORD_KIND), Vec::new(), None).await.unwrap_err();
-        assert_eq!(refused.code, "rtdb.index/search-publication");
-        assert!(publisher.0.lock().is_empty());
-        assert_eq!(publish_derived_run(DerivedOutput::Provider(&store), &publisher, &TriePublication(&catalog), &entry, Version(3), &[key], staged("spatial"), Vec::new(), None).await.unwrap(),
-            Decision::Applied, "only search runs need a provider publication");
         std::fs::remove_file(&file).unwrap();
     }
 

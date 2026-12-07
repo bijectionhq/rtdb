@@ -34,13 +34,9 @@ message TableBlock {
     map<string, xtdb.cols.proto.ColumnMeta> columns = 6;
 
     // RTDB's fields are numbered from 1000; see log.proto.
-    repeated xtdb.log.proto.SearchRun search_runs = 1000;
-    repeated xtdb.log.proto.RetiredSearchRun retired_search_runs = 1001;
     // When the table's relation was retired: every trie it holds or later receives is garbage.
     int64 retired_as_of_micros = 1002;
-    repeated xtdb.log.proto.TermDirectoryRoot term_directories = 1003;
-    repeated xtdb.log.proto.RetiredTermDirectory retired_term_directories = 1006;
-    reserved 7 to 9, 11 to 14, 1004, 1005;
+    reserved 7 to 9, 11 to 14, 1000, 1001, 1003 to 1006;
 }
 
 message TxKey {

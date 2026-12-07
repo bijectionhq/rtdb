@@ -15,7 +15,6 @@ pub mod diagnostics;
 pub mod envelope;
 mod format_floor;
 mod stage_binding;
-pub mod search_manifest;
 pub mod entity_history;
 pub mod hll;
 pub mod ipc;
@@ -28,7 +27,6 @@ pub mod run_index;
 mod statistics;
 pub use statistics::columns_for_event_page;
 mod publication;
-pub mod term_directory;
 
 pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/xtdb.rs"));

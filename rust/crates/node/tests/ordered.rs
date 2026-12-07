@@ -5,7 +5,6 @@ use rtdb_columnar::read_value;
 const ORDERED_KIND: &str = "ordered-index";
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
-use rtdb_host::node_assembly::SearchFileFormat;
 use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::connection::NativeSessionService;
@@ -34,7 +33,7 @@ impl AuthUsers for CatalogFixtures {
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn local() -> NodeServices {
-    rtdb_host::node_assembly::local_services_with_search_format(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), SearchFileFormat::Paged)
+    rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures))
 }
 
 async fn ids(mut cursor: QueryCursor) -> Vec<i64> {

@@ -135,12 +135,6 @@ impl<'a> EraseSwap<'a> {
                         if reached.is_empty() { continue; }
                         seen.extend([view.clone(), metadata.clone()]);
                         if erased.held(descriptor, &reached)?.is_empty() {
-                            let runs_only = reached.iter().all(|object| object.kind == PageKind::SearchRun);
-                            // A run over blocks beyond its writer's is one object, so it is kept or punctured whole: the
-                            // writer is left as it is only where every run it carries was read whole and holds none.
-                            if runs_only && content.runs(table, &slug, descriptor).await?.iter().all(|(_, read)| *read == Read::Clean) {
-                                continue;
-                            }
                             let skip = if published.contains(&view) {
                                 content.file_clean(table, &slug, descriptor).await?
                             } else {

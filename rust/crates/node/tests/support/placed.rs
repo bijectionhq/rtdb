@@ -21,7 +21,7 @@ use rtdb_fold_persisted::inventory::TrieCatalog;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
-use rtdb_host::node_assembly::{SearchFileFormat, default_artefact_kinds};
+use rtdb_host::node_assembly::default_artefact_kinds;
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
@@ -137,7 +137,7 @@ impl Placed {
 
     /// A placed node opened with `options` and `services`, whose clock must be `clock`, with `xtdb` attached.
     pub async fn start_with(options: NodeOptions, services: NodeServices, clock: Arc<TestClock>) -> Self {
-        Self::start_building(options, services, clock, default_artefact_kinds(SearchFileFormat::default())).await
+        Self::start_building(options, services, clock, default_artefact_kinds()).await
     }
 
     /// [`Self::start_with`], whose cell's writers build `artefact_kinds`: pass the kinds of the search runtime the node's
@@ -153,7 +153,7 @@ impl Placed {
     /// A placed node with nothing attached.
     pub async fn empty(local: NodeServices) -> Self {
         let clock = TestClock::starting_at(1_000_000);
-        Self::open(&Self::options(), Self::services(clock.clone(), local), clock, default_artefact_kinds(SearchFileFormat::default())).await
+        Self::open(&Self::options(), Self::services(clock.clone(), local), clock, default_artefact_kinds()).await
     }
 
     async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>>) -> Self {

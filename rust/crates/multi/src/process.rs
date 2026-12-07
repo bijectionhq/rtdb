@@ -120,7 +120,7 @@ pub async fn domain_storage(
         clock,
         disposal_pace: settings.collection_interval,
         derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(
-            crate::node_assembly::default_artefact_kinds(crate::node_assembly::SearchFileFormat::default()),
+            crate::node_assembly::default_artefact_kinds(),
         )?,
         read_cache: cache.cloned(),
         plaintext_tier,
