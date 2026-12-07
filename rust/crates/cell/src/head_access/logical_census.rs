@@ -10,7 +10,7 @@ use rtdb_format::{
     transit::encode_msgpack, transit_cell::document_to_transit,
 };
 use rtdb_log::scoped_head::HeadObservation;
-use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_store::directory::registers::{suspension::{ScopeRef, SuspensionRecord}, terminal::TerminalCut};
 use rtdb_value::{id::{EntityId, Iid, TableRef}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
@@ -53,7 +53,18 @@ pub struct CensusAt {
 
 pub enum Census {
     At(CensusAt),
-    HeadChanged { current_version: u64 },
+    HeadChanged(CensusHead),
+}
+
+pub struct CensusHead {
+    pub version: u64,
+    pub cut: TerminalCut,
+    pub held: Option<HeldSuspension>,
+}
+
+pub struct HeldSuspension {
+    pub scope: ScopeRef,
+    pub retry_key: Vec<u8>,
 }
 
 impl HeadAccess {
@@ -65,11 +76,8 @@ impl HeadAccess {
         let log = pool.database(database);
         let observed = head_evidence::observe(&pool, db).await?;
         let version = observed.head.version.0;
-        if version != expected { return Ok(Census::HeadChanged { current_version: version }); }
-        let position = observed.head.value.recorded().0;
-        let cut = TerminalCut {
-            position, time_micros: observed.cut.time_micros,
-        };
+        if version != expected { return self.changed_census_head(&pool, db, observed).await; }
+        let cut = recorded_cut(&observed);
         let quarantine = self.registers.shared().quarantines();
         let quarantined = || async {
             Ok::<_, Anomaly>(quarantine.quarantine(&self.cell, db).await?.is_some_and(|record| record.active()))
@@ -87,10 +95,35 @@ impl HeadAccess {
         if quarantined().await? {
             contents = CensusContents::Unknown(CensusUnknown::WriterQuarantined);
         }
-        let current = log.observe_head().await.map_err(keeper_refusal)?.head.version.0;
-        if current != version { return Ok(Census::HeadChanged { current_version: current }); }
+        let current = head_evidence::observe(&pool, db).await?;
+        if current.head.version.0 != version { return self.changed_census_head(&pool, db, current).await; }
         Ok(Census::At(CensusAt { version, cut, contents }))
     }
+
+    async fn changed_census_head(&self, pool: &rtdb_log::PoolLog, db: Db, mut observed: HeadObservation) -> Result<Census> {
+        let suspensions = self.registers.shared().suspensions();
+        for _ in 0..3 {
+            let version = observed.head.version.0;
+            let cut = recorded_cut(&observed);
+            let held = match suspensions.suspension(&self.cell, db).await?.map(|record| record.value) {
+                Some(SuspensionRecord::Suspended { suspension, verified_through, non_erase_at: None, .. })
+                    if suspension.scope.database_id == db && version >= suspension.fence_head_version
+                        && cut.position >= suspension.fence.position && cut.position <= verified_through =>
+                    Some(HeldSuspension { scope: suspension.scope, retry_key: suspension.retry_key }),
+                _ => None,
+            };
+            observed = head_evidence::observe(pool, db).await?;
+            if observed.head.version.0 == version {
+                return Ok(Census::HeadChanged(CensusHead { version, cut, held }));
+            }
+        }
+        Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.census/head-changing",
+            "The database's recorded head changed while reading its suspension"))
+    }
+}
+
+fn recorded_cut(observed: &HeadObservation) -> TerminalCut {
+    TerminalCut { position: observed.head.value.recorded().0, time_micros: observed.cut.time_micros }
 }
 
 impl FootprintInventory {

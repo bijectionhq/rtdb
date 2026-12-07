@@ -1070,6 +1070,12 @@ message LogicalCensus {
 message LogicalCensusReply {
   message HeadChanged {
     uint64 current_head_version = 1;
+    Cut current_cut = 2;
+    SuspensionIdentity held = 3;
+  }
+  message SuspensionIdentity {
+    bytes retry_key = 1;
+    ServingScope scope = 2;
   }
   oneof outcome {
     LogicalCensus census = 1;

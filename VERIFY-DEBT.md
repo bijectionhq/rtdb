@@ -44,6 +44,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(adapter): bind census replacements to the recorded cut and suspension` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell logical_census`, `cargo test --locked -p rtdb-adapter-server footprint_grant_admits_only_retained_footprint_within_its_database` and `cargo test --locked -p rtdb-format predates_census_replacement_evidence`.
+
 - `feat(adapter): read a logical census at the recorded head` (SC-SCALE-46). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell logical_census`, `cargo test --locked -p rtdb-adapter-server logical_census`, `cargo test --locked -p rtdb-adapter-server footprint_grant_admits_only_retained_footprint_within_its_database`, `cargo test --locked -p rtdb-adapter-server a_suspend_retry_replays_while_suspended_and_is_gone_after_resume`, `cargo test --locked -p rtdb-store suspension_register_refuses_the_format_without_a_fence_head_version`, and `cargo test --locked -p rtdb-format predates_the_logical_census_fence`.
 
 - `test(cell): recover a row due after an interrupted firing publication` (Wave 40 R3/R9). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell a_cold_timer_owner_reads_the_fired_index` and `cargo test --locked -p rtdb-log a_crash_after_a_row_due_cas`.

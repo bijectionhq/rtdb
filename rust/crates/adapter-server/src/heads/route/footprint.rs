@@ -117,7 +117,7 @@ impl BoundHeads {
     }
 
     pub(super) async fn census(&self, request: proto::LogicalCensusRequest) -> Reply<proto::logical_census_reply::Outcome> {
-        use proto::{logical_census::{Contents, Tables}, logical_census_reply::{HeadChanged, Outcome}};
+        use proto::{logical_census::{Contents, Tables}, logical_census_reply::{HeadChanged, Outcome, SuspensionIdentity}};
 
         let grant = self.footprint_grant().await?;
         let access = self.footprint_access(&request.database_id, grant.as_ref()).await?;
@@ -125,8 +125,24 @@ impl BoundHeads {
         let node = &self.heads;
         let result = node.access.logical_census(pool, *database, request.expected_head_version, node.footprint_inventory.get()).await;
         access.check()?;
+        let cut_message = |cut: rtdb_store::directory::registers::terminal::TerminalCut| proto::Cut {
+            database_id: request.database_id.clone(), position: cut.position, time_micros: cut.time_micros,
+        };
         Ok(match result.map_err(|error| refusal(&error))? {
-            Census::HeadChanged { current_version } => Outcome::HeadChanged(HeadChanged { current_head_version: current_version }),
+            Census::HeadChanged(current) => Outcome::HeadChanged(HeadChanged {
+                current_head_version: current.version,
+                current_cut: Some(cut_message(current.cut)),
+                held: current.held.map(|held| SuspensionIdentity {
+                    retry_key: held.retry_key.into(),
+                    scope: Some(proto::ServingScope {
+                        r#ref: Some(proto::ScopeRef {
+                            database_id: request.database_id.clone(), writer_epoch: held.scope.writer_epoch,
+                        }),
+                        pool: pool.clone(),
+                        cell: node.access.cell().to_owned(),
+                    }),
+                }),
+            }),
             Census::At(CensusAt { version, cut, contents }) => {
                 let contents = match contents {
                     CensusContents::Unknown(reason) => Contents::Unknown(census_reason(reason) as i32),
@@ -141,7 +157,7 @@ impl BoundHeads {
                 };
                 Outcome::Census(proto::LogicalCensus {
                     head_version: version,
-                    cut: Some(proto::Cut { database_id: request.database_id, position: cut.position, time_micros: cut.time_micros }),
+                    cut: Some(cut_message(cut)),
                     contents: Some(contents),
                 })
             }

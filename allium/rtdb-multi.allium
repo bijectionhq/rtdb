@@ -1566,7 +1566,8 @@ rule HeadsReadNeverWakes {
     -- A footprint capability admits RetainedFootprint and LogicalCensus within its pool and delegated coverage.
     -- Read access to a database's Heads also admits LogicalCensus.
     -- LogicalCensus reads the expected head version's recorded cut for parked and sealing databases.
-    -- A moved head refuses with HeadChanged and the current version.
+    -- HeadChanged carries the current head version and its recorded cut.
+    -- HeadChanged carries the held suspension's retry key and scope when its confirmed erase-only prefix covers that cut.
     -- A quarantine returns a typed unknown with the observed version and cut.
     -- The census answers aggregate live key counts and logical key, value and index bytes per table, with a typed unknown for each metric it cannot establish exactly.
     -- A parked checkpoint carries Exact writer evidence when its cut has a retained verified batch and frame.

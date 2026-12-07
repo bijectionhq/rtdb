@@ -2,7 +2,7 @@ use logkeeper_contract::{HeadVersion, Versioned};
 use rtdb_log::PoolLog;
 use rtdb_store::directory::registers::{
     quarantine::{QuarantineRecord, QuarantineStatus},
-    suspension::{ScopeRef, SuspensionRecord},
+    suspension::{ScopeRef, Suspension, SuspensionRecord},
 };
 use rtdb_testkit::{memory_store::MemoryStore, placed::TestCell};
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Transact, Window};
@@ -95,7 +95,8 @@ async fn logical_census_reads_a_parked_root_and_returns_new_totals_after_an_eras
     })).await.unwrap();
     let after = fixture.park(&mut writer).await;
     assert!(matches!(fixture.census(before.version).await,
-        Census::HeadChanged { current_version } if current_version == after.version.0));
+        Census::HeadChanged(CensusHead { version, cut, held: None })
+            if version == after.version.0 && cut.position == after.value.recorded().0));
     assert_eq!(assert_docs(fixture.census(after.version).await, &after, 1)[2], CensusMetric::Exact(value("retained")));
     assert_eq!(fixture.log.head().await.unwrap(), after);
 }
@@ -112,18 +113,26 @@ async fn logical_census_reads_the_recorded_cut_while_a_suspend_is_sealing() {
     writer.apply_transaction(&put(2, 2, "after the recorded cut")).await.unwrap();
     let hot = fixture.log.head().await.unwrap();
     let scope = ScopeRef { database_id: Db(database), writer_epoch: hot.version.0 };
-    fixture.access.registers.shared().suspensions().put_suspension(
-        &fixture.access.cell, Db(database), None,
-        &SuspensionRecord::Suspending { scope, retry_key: vec![5; 16], retired_through: 0 },
-    ).await.unwrap();
+    let suspensions = fixture.access.registers.shared().suspensions();
+    let opening = SuspensionRecord::Suspending { scope, retry_key: vec![5; 16], retired_through: 0 };
+    suspensions.put_suspension(&fixture.access.cell, Db(database), None, &opening).await.unwrap();
     let prepared = writer.seat_lifecycle().park_cold().await.unwrap();
     let committed = fixture.cell.logs().committed(database).await.unwrap();
     assert_eq!(assert_docs(fixture.census(hot.version).await, &hot, 1), expected);
     assert_eq!(fixture.log.head().await.unwrap(), hot);
     assert_eq!(fixture.cell.logs().committed(database).await.unwrap(), committed);
     let parked = writer.seat_lifecycle().seal_parked(prepared).await.unwrap();
+    let observed = fixture.log.observe_head().await.unwrap();
+    let fence = recorded_cut(&observed);
+    let suspended = opening.suspended(Suspension {
+        scope, retry_key: vec![5; 16], fence, fence_head_version: parked.version.0,
+        frame_digest: observed.cut.frame_digest, sealed: None,
+    }).unwrap();
+    let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();
+    suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &suspended).await.unwrap();
     assert!(matches!(fixture.census(hot.version).await,
-        Census::HeadChanged { current_version } if current_version == parked.version.0));
+        Census::HeadChanged(CensusHead { version, cut, held: Some(held) })
+            if version == parked.version.0 && cut == fence && held.scope == scope && held.retry_key == vec![5; 16]));
 }
 
 #[tokio::test]

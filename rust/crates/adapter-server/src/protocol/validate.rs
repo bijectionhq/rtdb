@@ -995,7 +995,14 @@ pub(super) fn logical_census_reply(
     let known_reason = |reason| proto::CensusUnknown::try_from(reason).is_ok_and(|reason| reason != proto::CensusUnknown::Unspecified);
     match outcome {
         Outcome::HeadChanged(changed) if changed.current_head_version > 0
-            && changed.current_head_version != request.expected_head_version => Ok(()),
+            && changed.current_head_version != request.expected_head_version => {
+            outcome_cut(changed.current_cut.as_ref(), &request.database_id)?;
+            if let Some(held) = &changed.held {
+                let scope = serving_scope_reply(held.scope.as_ref(), &request.database_id)?;
+                if scope.writer_epoch == 0 || retry_key(&held.retry_key).is_err() { return Err(invalid()); }
+            }
+            Ok(())
+        }
         Outcome::Census(census) if census.head_version == request.expected_head_version => {
             outcome_cut(census.cut.as_ref(), &request.database_id)?;
             match census.contents.as_ref() {
