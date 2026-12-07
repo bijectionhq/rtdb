@@ -9,8 +9,8 @@ publish.workspace = true
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-value.workspace = true
-rtdb-java-date = { workspace = true, features = ["java-regex"] }
 rtdb-tls.workspace = true
+regex.workspace = true
 zeroize = "1.8"
 libc = "0.2"
 serde_json.workspace = true

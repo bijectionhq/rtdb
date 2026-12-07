@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_java_date::java_regex::JavaFullMatcher;
-use rtdb_java_date::java_text::JavaText;
 use crate::config::providers::EnvironmentPatterns;
-use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::{Anomaly, Result}};
 
 pub(crate) struct JavaPatterns;
 
@@ -11,10 +9,13 @@ impl EnvironmentPatterns for JavaPatterns {
     fn compile(
         &self,
         pattern: &str,
-        memory: &Arc<MemoryBudget>,
+        _memory: &Arc<MemoryBudget>,
     ) -> Result<impl FnMut(&str) -> Result<bool>> {
-        let mut matcher = JavaFullMatcher::compile(JavaText::from_utf8(pattern), memory)?;
-        Ok(move |name: &str| matcher.matches(JavaText::from_utf8(name)))
+        let regex = regex::RegexBuilder::new(&format!("\\A(?:{pattern})\\z"))
+            .size_limit(1 << 20)
+            .build()
+            .map_err(|error| Anomaly::incorrect("rtdb.kafka/invalid-pattern", error.to_string()))?;
+        Ok(move |name: &str| Ok(regex.is_match(name)))
     }
 }
 

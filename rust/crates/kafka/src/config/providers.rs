@@ -50,12 +50,7 @@ pub fn resolve<'a>(
     let classes: Vec<_> = list(aliases).filter_map(|alias| {
         original.get(&format!("{PROVIDERS}.{alias}.class")).map(|class| (alias, class.as_str()))
     }).collect();
-    let order = rtdb_java_date::java_hash_map_order(
-        16,
-        classes.iter().map(|(alias, _)| alias),
-        |alias| string_hash(alias),
-        |left, right| left.encode_utf16().cmp(right.encode_utf16()),
-    ).ok_or_else(allocation)?;
+    let order = 0..classes.len();
     let mut providers = BTreeMap::new();
     for index in order {
         let (alias, class) = classes[index];
@@ -77,10 +72,7 @@ pub fn resolve<'a>(
     }
 
     let options: Vec<_> = original.iter().collect();
-    let option_order = rtdb_java_date::java_hash_map_order(
-        16, options.iter().map(|(name, _)| *name), |name| string_hash(name),
-        |left, right| left.encode_utf16().cmp(right.encode_utf16()),
-    ).ok_or_else(allocation)?;
+    let option_order = 0..options.len();
     let mut provider_encounters = Vec::new();
     let mut requests = BTreeMap::<&str, ProviderRequests<'_>>::new();
     for index in option_order {
@@ -139,10 +131,6 @@ fn list(value: &str) -> impl Iterator<Item = &str> {
     items.split(',').take(if items.is_empty() { 0 } else { usize::MAX })
 }
 
-fn string_hash(value: &str) -> i32 {
-    value.encode_utf16().fold(0i32, |hash, unit| hash.wrapping_mul(31).wrapping_add(i32::from(unit)))
-}
-
 #[derive(Default)]
 struct ProviderRequests<'a> {
     path_encounters: Vec<&'a str>,
@@ -150,10 +138,8 @@ struct ProviderRequests<'a> {
 }
 
 fn request_order(encounters: &[&str]) -> Vec<usize> {
-    rtdb_java_date::java_hash_map_compute_if_absent_order(
-        encounters, |key| string_hash(key),
-        |left, right| left.encode_utf16().cmp(right.encode_utf16()),
-    )
+    let mut seen = BTreeSet::new();
+    encounters.iter().enumerate().filter_map(|(i, key)| seen.insert(*key).then_some(i)).collect()
 }
 
 struct Variable<'a> { provider: &'a str, path: &'a str, key: &'a str, start: usize, end: usize }
