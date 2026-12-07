@@ -1,3 +1,4 @@
+use rtdb_value::rights::{Right, RightSet};
 #![cfg(feature = "hosted")]
 
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
@@ -18,7 +19,7 @@ use rtdb_adapter_server::{
     },
 };
 use rtdb_auth::{
-    AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash,
+    AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash,
     Principal, SystemClock,
 };
 use rtdb_budget::memory::MemoryBudget;
@@ -80,7 +81,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
             rules: vec![MethodRule::any(Method::Password)],
             grants: [(
                 "reader".into(),
-                grants.iter().map(|name| (name.to_string(), GrantedAccess::Read)).collect(),
+                grants.iter().map(|name| (name.to_string(), RightSet::only(Right::Read))).collect(),
             )]
             .into(),
         },

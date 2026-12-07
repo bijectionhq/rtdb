@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, rights::{Right, RightSet}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -127,25 +127,30 @@ pub enum AuthConfig {
     ManagedWorkloadOidc(Box<ManagedWorkloadOidcConfig>),
 }
 
-/// For each user limited to some databases, the access granted on each.
-pub type Grants = BTreeMap<String, BTreeMap<String, GrantedAccess>>;
+pub type Grants = BTreeMap<String, BTreeMap<String, RightSet>>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GrantedAccess {
-    Deny,
-    Read,
-    ReadAndHandoffWriter,
-    Write,
+pub struct AccessPolicy {
+    default: RightSet,
+    overrides: BTreeMap<String, RightSet>,
 }
 
-impl GrantedAccess {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Deny => "DENY",
-            Self::Read => "READ",
-            Self::ReadAndHandoffWriter => "READ_AND_HANDOFF_WRITER",
-            Self::Write => "READ_WRITE",
+impl AccessPolicy {
+    pub fn new(default: RightSet, overrides: BTreeMap<String, RightSet>) -> Self {
+        Self { default, overrides }
+    }
+
+    fn from_config(overrides: Option<BTreeMap<String, RightSet>>) -> Self {
+        match overrides {
+            Some(mut overrides) => {
+                let default = overrides.remove("*").unwrap_or_default();
+                Self::new(default, overrides)
+            }
+            None => Self::new(RightSet::only(Right::Read).with(Right::Write), BTreeMap::new()),
         }
+    }
+
+    fn rights_on(&self, database: &str) -> RightSet {
+        self.overrides.get(database).copied().unwrap_or(self.default)
     }
 }
 
@@ -231,7 +236,7 @@ impl Authenticator {
         let user = grant.client_certificate().map(|cert| format!("mtls:sha256:{}", URL_SAFE_NO_PAD.encode(cert)));
         let scope = Scope::Workload(grant);
         let reservation = self.memory.reserve(std::mem::size_of::<Principal>() + scope.memory_bytes() + user.as_ref().map_or(0, String::capacity))?;
-        Ok(Arc::new(Principal { user, credentials: Credentials::Scoped(scope), static_grants: None, _reservation: reservation }))
+        Ok(Arc::new(Principal { user, credentials: Credentials::Scoped(scope), policy: AccessPolicy::from_config(None), _reservation: reservation }))
     }
     pub fn unauthenticated(&self) -> Result<Arc<Principal>> { self.principal(None) }
 
@@ -316,15 +321,15 @@ impl Scope {
 pub struct Principal {
     user: Option<String>,
     credentials: Credentials,
-    static_grants: Option<BTreeMap<String, GrantedAccess>>,
+    policy: AccessPolicy,
     _reservation: Arc<MemoryReservation>,
 }
 impl Principal {
-    fn static_user(user: Option<&str>, grants: Option<BTreeMap<String, GrantedAccess>>, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+    fn static_user(user: Option<&str>, grants: Option<BTreeMap<String, RightSet>>, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let granted = grants.iter().flatten().try_fold(0usize, |bytes, (database, _)| bytes.checked_add(database.len() + 64));
         let bytes = granted.and_then(|granted| user.map_or(0, str::len).checked_add(granted)?.checked_add(std::mem::size_of::<Self>())).ok_or_else(|| Anomaly::incorrect("rtdb.auth/principal-allocation", "Principal allocation exceeds addressable memory"))?;
         let reservation = memory.reserve(bytes)?;
-        Ok(Arc::new(Self { user: user.map(str::to_owned), credentials: Credentials::Static, static_grants: grants, _reservation: reservation }))
+        Ok(Arc::new(Self { user: user.map(str::to_owned), credentials: Credentials::Static, policy: AccessPolicy::from_config(grants), _reservation: reservation }))
     }
     pub fn user_id(&self) -> Option<&str> { self.user.as_deref() }
     /// The configured authentication namespace and subject of an unscoped account.
@@ -370,9 +375,9 @@ mod tests {
     #[test]
     fn writer_owner_reads_and_handoffs_without_byte_write_access() {
         let grants = BTreeMap::from([
-            ("*".to_owned(), GrantedAccess::ReadAndHandoffWriter),
-            ("catalog".to_owned(), GrantedAccess::Deny),
-            ("read-only".to_owned(), GrantedAccess::Read),
+            ("*".to_owned(), RightSet::only(Right::Read).with(Right::HandoffWriter)),
+            ("catalog".to_owned(), RightSet::NONE),
+            ("read-only".to_owned(), RightSet::only(Right::Read)),
         ]);
         let principal = Principal::static_user(Some("writer-owner"), Some(grants), &MemoryBudget::new(1 << 20)).unwrap();
         assert!(principal.may_handoff_writer("tenant"));

@@ -820,6 +820,8 @@ contract HostedMulti {
     @invariant LogicalStoreWriterHandoff
         -- A placement owner authorizes the operation for the stated installation, predecessor handoff and optional successor assignment.
         -- Its dedicated database grant permits read and exact writer handoff commands.
+        -- The configured policy grants Read and HandoffWriter independently of Write.
+        -- An exact database entry, including an empty right set, takes precedence over the account default.
         -- The application log orders the next Store writer epoch against that predecessor and retains its exact close receipt.
         -- A vacant decision admits no writer claim.
         -- A reserved decision admits only the named successor at the returned Store epoch.

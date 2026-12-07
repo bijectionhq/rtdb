@@ -1,3 +1,4 @@
+use rtdb_value::rights::{Right, RightSet};
 mod support;
 
 use std::sync::{Arc, atomic::Ordering};
@@ -2081,14 +2082,14 @@ async fn start_as(server: &ServerHandle, user: &str) -> std::result::Result<Clie
 #[tokio::test]
 async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
     use std::collections::BTreeMap;
-    use rtdb_auth::{GrantedAccess, Method, MethodRule};
+    use rtdb_auth::{Method, MethodRule};
     let grants = BTreeMap::from([
-        ("reader".to_owned(), BTreeMap::from([("xtdb".to_owned(), GrantedAccess::Read)])),
+        ("reader".to_owned(), BTreeMap::from([("xtdb".to_owned(), RightSet::only(Right::Read))])),
         ("outsider".to_owned(), BTreeMap::from([
-            ("*".to_owned(), GrantedAccess::Write),
-            ("xtdb".to_owned(), GrantedAccess::Deny),
+            ("*".to_owned(), RightSet::only(Right::Read).with(Right::Write)),
+            ("xtdb".to_owned(), RightSet::NONE),
         ])),
-        ("ordinary".to_owned(), BTreeMap::from([("*".to_owned(), GrantedAccess::Read)])),
+        ("ordinary".to_owned(), BTreeMap::from([("*".to_owned(), RightSet::only(Right::Read))])),
     ]);
     let running = Running::start_with(ServerConfig::default(), AuthConfig::UserList { users: BTreeMap::new(), rules: vec![MethodRule::any(Method::Trust)], grants }).await;
     let mut writer = start_as(&running.server, "xtdb").await.unwrap();

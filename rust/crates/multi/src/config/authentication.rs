@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
-use rtdb_auth::{AddressBlock, AuthConfig, GrantedAccess, ManagedWorkloadOidcConfig, Method, MethodRule, OidcConfig, PasswordHash, ScopedAudienceIssuerConfig, Secret, WorkloadGrantConfig, WorkloadIssuerConfig};
+use rtdb_auth::{AddressBlock, AuthConfig, ManagedWorkloadOidcConfig, Method, MethodRule, OidcConfig, PasswordHash, ScopedAudienceIssuerConfig, Secret, WorkloadGrantConfig, WorkloadIssuerConfig};
 use rtdb_format::config::{Yaml, YamlFields, scalar_string};
 use rtdb_tx::transaction_api::workload::Point;
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, rights::{Right, RightSet}, timestamp::Timestamp};
 use super::invalid;
 
 pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig { AuthConfig::SingleRootUser { password: environment("XTDB_PASSWORD").map(Secret::new) } }
@@ -27,11 +27,11 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                     let mut granted = BTreeMap::new();
                     for (database, access) in YamlFields::new(databases, "grant")?.into_entries() {
                         let access = match scalar_string(&access, "access")?.as_str() {
-                            "DENY" => GrantedAccess::Deny,
-                            "READ" => GrantedAccess::Read,
-                            "READ_AND_HANDOFF_WRITER" => GrantedAccess::ReadAndHandoffWriter,
-                            "READ_WRITE" => GrantedAccess::Write,
-                            _ => return Err(invalid("A grant's access is DENY, READ or READ_WRITE")),
+                            "DENY" => RightSet::NONE,
+                            "READ" => RightSet::only(Right::Read),
+                            "READ_AND_HANDOFF_WRITER" => RightSet::only(Right::Read).with(Right::HandoffWriter),
+                            "READ_WRITE" => RightSet::only(Right::Read).with(Right::Write),
+                            _ => return Err(invalid("A grant's access is DENY, READ, READ_AND_HANDOFF_WRITER or READ_WRITE")),
                         };
                         granted.insert(database, access);
                     }

@@ -1,3 +1,4 @@
+use rtdb_value::rights::{Right, RightSet};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySe
 use prost::Message as _;
 use crate::protocol::seal_evidence::decode;
 use rtdb_log::writer_seal::VerifiedSeal;
-use rtdb_auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
+use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_store::directory::registers::{named::NamedRecord};
 use rtdb_cell::registers::{name::NameRecord, route::{RouteRecord, Tier}};
@@ -139,7 +140,7 @@ pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
     let auth = Authenticator::open(AuthConfig::UserList {
         users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
         rules: vec![MethodRule::any(Method::Password)],
-        grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), GrantedAccess::Read)).collect())].into(),
+        grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), RightSet::only(Right::Read))).collect())].into(),
     }, MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp)).await.unwrap();
     auth.authenticate_trusted("reader").unwrap()
 }

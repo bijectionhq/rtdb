@@ -1,3 +1,4 @@
+use rtdb_value::rights::{Right, RightSet};
 use super::*;
 use rtdb_unit_store::cache::BufferPool;
 
@@ -985,7 +986,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
 #[tokio::test]
 async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
-    use rtdb_auth::{GrantedAccess, Method, MethodRule, PasswordHash};
+    use rtdb_auth::{Method, MethodRule, PasswordHash};
     use rtdb_store_api::v1::StoreAccessDenial;
     const PROBE: &str = "x-rtdb-store-access-probe-bin";
     const DENIAL: &str = "x-rtdb-store-access-denial-bin";
@@ -996,8 +997,8 @@ async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
         users: [("tenant".into(), password.clone()), ("owner".into(), password)].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [
-            ("tenant".into(), [("catalog".into(), GrantedAccess::Deny)].into()),
-            ("owner".into(), [("catalog".into(), GrantedAccess::Read)].into()),
+            ("tenant".into(), [("catalog".into(), RightSet::NONE)].into()),
+            ("owner".into(), [("catalog".into(), RightSet::only(Right::Read))].into()),
         ].into(),
     };
     let auth = Authenticator::open(auth_config, MemoryBudget::new(64 << 20), running.clock.clone(), Arc::new(NoHttp)).await.unwrap();
@@ -1034,7 +1035,7 @@ async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
 
 #[tokio::test]
 async fn exact_logical_store_handoff_requires_the_owner_and_admits_only_its_successor() {
-    use rtdb_auth::{GrantedAccess, Method, MethodRule, PasswordHash};
+    use rtdb_auth::{Method, MethodRule, PasswordHash};
     use rtdb_store_api::v1 as store;
     const HANDOFF: &str = "rtdb.store.v1.HandoffWriter";
     const CLAIM: &str = "rtdb.store.v1.ClaimWriter";
@@ -1047,8 +1048,8 @@ async fn exact_logical_store_handoff_requires_the_owner_and_admits_only_its_succ
         users: [("owner".into(), password.clone()), ("data".into(), password)].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [
-            ("owner".into(), [("xtdb".into(), GrantedAccess::ReadAndHandoffWriter)].into()),
-            ("data".into(), [("xtdb".into(), GrantedAccess::Write)].into()),
+            ("owner".into(), [("xtdb".into(), RightSet::only(Right::Read).with(Right::HandoffWriter))].into()),
+            ("data".into(), [("xtdb".into(), RightSet::only(Right::Read).with(Right::Write))].into()),
         ].into(),
     }, MemoryBudget::new(64 << 20), running.clock.clone(), Arc::new(NoHttp)).await.unwrap();
     let config = FlightConfig { address: "127.0.0.1:0".parse().unwrap(), store_only: true, ..Default::default() };
