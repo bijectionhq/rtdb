@@ -1968,7 +1968,6 @@ mod suspension {
         assert_eq!(x.lifecycle.wake(db, true).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert_eq!(y.lifecycle.wake(db, false).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert_eq!(x.lifecycle.set_history_window("n", Duration::from_secs(60)).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
-        assert_eq!(x.lifecycle.move_db_out(db, &pool("b")).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         assert_eq!(x.lifecycle.source_due(db, Some(parked.version.0)).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
         let sweep = DueMarker::of_db(pool("p"), SystemClock.unix_millis(), DueKind::Sweep, db);
         assert_eq!(x.lifecycle.due_timers(4).fire(&sweep, SystemClock.unix_millis()).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
@@ -1979,6 +1978,46 @@ mod suspension {
         let SuspensionRecord::Resumed { retired_through, .. } = verified(&registers, &x, db).await else { panic!("resumed") };
         assert_eq!(retired_through, parked.version.0, "resume transitions to Resuming at the parked head without waking or re-parking while suspended");
         assert_eq!(successor_epoch, parked.version.0 + 1, "the first head advance after suspend is the post-Resuming wake");
+    }
+
+    #[tokio::test]
+    async fn a_suspended_database_moves_pools_without_waking_and_resumes_in_the_destination() {
+        let registers = registers();
+        let storage = Arc::new(FakeStorage::default());
+        let (a, b) = (pool("a"), pool("b"));
+        let (log_a, log_b) = (SharedLog::default(), SharedLog::default());
+        log_a.set_time(0);
+        log_b.set_time(0);
+        let x = node(&registers, &storage, vec![(a.clone(), log_a.as_writer(key(1))), (b.clone(), log_b.as_writer(key(1)))], "x", key(1));
+        let y = node(&registers, &storage, vec![(b.clone(), log_b.as_writer(key(2))), (a.clone(), log_a.as_writer(key(2)))], "y", key(2));
+        let control = Control { registers: registers.clone(), cell: Cell::new("c") };
+        control.registers.routes().claim_route(&control.cell, "n", &a, Tier::Standard).await.expect("route");
+
+        let db = created(&x, "n").await;
+        assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+        let epoch = x.lifecycle.version(db).expect("x writes it").0;
+        let (outcome, answer) = x.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![9; 16]).await.expect("suspend");
+        assert_eq!(outcome, Outcome::Done);
+        assert!(matches!(answer, Some(SuspensionAnswer::Suspended { .. })));
+        let parked = head(&x.log, db).await;
+        assert!(matches!(parked.value, Head::Cold(..)));
+
+        control.pool_move("n", &x.lifecycle, &y.lifecycle).await.expect("pool move");
+        assert!(matches!(head(&x.log, db).await.value, Head::End { cause: EndCause::Moved { .. }, .. }));
+        let adopted = head(&y.log, db).await;
+        assert!(matches!(adopted.value, Head::Cold(..)));
+        assert!(adopted.version > parked.version);
+        assert_eq!(adopted.value.recorded(), parked.value.recorded());
+        assert!(y.lifecycle.writing().is_empty());
+
+        assert_eq!(y.lifecycle.wake(db, false).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert_eq!(head(&y.log, db).await, adopted);
+
+        let (_, resumed) = y.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16]).await.expect("resume");
+        let Some(SuspensionAnswer::Resumed { successor_epoch, .. }) = resumed else { panic!("{resumed:?}") };
+        let SuspensionRecord::Resumed { retired_through, .. } = verified(&registers, &y, db).await else { panic!("resumed") };
+        assert_eq!(retired_through, adopted.version.0);
+        assert_eq!(successor_epoch, adopted.version.0 + 1);
     }
 
     #[tokio::test]

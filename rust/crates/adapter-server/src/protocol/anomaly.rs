@@ -4,7 +4,7 @@ use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, E
 
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope,
-    refusal::{Fenced, Gone, GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Suspended, Unsupported, WriterEpochStale},
+    refusal::{Fenced, Gone, GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Rescope, Suspended, Unsupported, WriterEpochStale},
 };
 
 impl From<OverloadCause> for OverloadDimension {
@@ -39,11 +39,16 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     if error.is_gone() {
         let cause = match error.context.get("cause").and_then(|cause| cause.as_str()) {
             Some("ended") => GoneCause::Ended,
+            Some("moved") => GoneCause::Moved,
             _ => GoneCause::Unspecified,
         };
+        let rescope = (cause == GoneCause::Moved)
+            .then(|| error.context.get("pool").and_then(|pool| pool.as_str()))
+            .flatten()
+            .map(|pool| Rescope { pool: Some(pool.to_owned()), database_id: None, surviving_prefix: None });
         return Some(Reason::Gone(Gone {
             cause: cause.into(),
-            rescope: None,
+            rescope,
             current_scope: serving_scope(error),
         }));
     }
@@ -187,6 +192,18 @@ mod tests {
         assert_eq!(
             anomaly_refusal(&Anomaly::gone("ended")),
             Some(crate::protocol::gone(GoneCause::Unspecified))
+        );
+        assert_eq!(
+            anomaly_refusal(
+                &Anomaly::gone("moved")
+                    .with_context("cause", "moved".into())
+                    .with_context("pool", "b".into())
+            ),
+            Some(Reason::Gone(Gone {
+                cause: GoneCause::Moved.into(),
+                rescope: Some(Rescope { pool: Some("b".into()), database_id: None, surviving_prefix: None }),
+                current_scope: None,
+            }))
         );
         assert_eq!(
             anomaly_refusal(

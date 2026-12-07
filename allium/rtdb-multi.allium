@@ -1573,9 +1573,9 @@ rule HeadsReadNeverWakes {
     -- The materialized rows begin in fresh level-zero files without derived index files.
     -- Restore carries the database's register into its restored fold.
     -- Read access to a database's Heads also admits LogicalCensus.
-    -- LogicalCensus reads the expected head version's recorded cut for parked and sealing databases, and refuses Gone for a version a resume retired or an ended database.
+    -- LogicalCensus reads the expected head version's recorded cut for parked and sealing databases, and refuses Gone for a version a resume retired or an ended database (with Moved on a pool-moved source head).
     -- HeadChanged carries the current head version and its recorded cut.
-    -- HeadChanged carries the held suspension's retry key and scope when its confirmed erase-only prefix covers that cut.
+    -- HeadChanged carries the held suspension's retry key and scope when its confirmed erase-only prefix covers that cut, including across a pool move of a suspended database.
     -- A quarantine returns a typed unknown with the observed version and cut.
     -- The census answers aggregate live key counts and logical key, value and index bytes per table, with a typed unknown for each metric it cannot establish exactly.
     -- A parked checkpoint carries Exact writer evidence when its cut has a retained verified batch and frame.
@@ -2093,7 +2093,7 @@ rule NoCommitAfterASuspensionReceipt {
     -- The suspend writes `Suspending` on the database's suspension register `suspension/<cell>/<db>` before anything else, then parks the database, and records `Suspended` with the receipt: the parked head's fence cut and version, its frame digest, and the exact seal of the batch holding it with the segment genesis inlined.
     -- ReadSuspension returns the same fence cut and version for the scope, which identify a LogicalCensus at its fence.
     -- Every wake, failover, handoff seal and teardown reseal reads that register after the head and before its seal to `Hot`, and installs a writer that commits nothing but an erase from `Suspending` until the resume; a seal that wins at the head it read followed every suspension written before that read, and the suspend parks any writer sealed before its own write, so no writer that admits a commit is awake once the receipt is sent.
-    -- While a suspension holds on a parked head, only ordered erases (unbound to a writer epoch) and restorable-floor raises advance the parked head register; ordinary wakes, pool moves, due row deadlines and `Resume` (before transitioning to `Resuming`) never advance it.
+    -- While a suspension holds on a parked head, only ordered erases (unbound to a writer epoch), restorable-floor raises, and pool moves (as content-preserving head advances) advance the parked head register; ordinary wakes, due row deadlines and `Resume` (before transitioning to `Resuming`) never advance it.
     -- Such a writer's epoch is above the suspended one, so no seal is ever under the suspended epoch.
     -- Calls acting under a writer epoch require an exact match to the current writer epoch and refuse `Suspended` when that scope is suspended.
     -- Scoped reads and changes check the epoch before dispatch and linearize at the final scope check after taking each batch or page's data snapshot.

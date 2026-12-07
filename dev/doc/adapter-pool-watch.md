@@ -66,7 +66,7 @@ A node outside the granting pool obtains its verification root from a cell contr
 
 `Create` accepts a `census_register` with a positive version and up to 64 named, non-overlapping key prefixes.
 An omitted register selects version 1 with all keys ungrouped.
-The register is part of the database's birth and is carried into forks and restores.
+The register is part of the database's birth and is carried across pool moves, forks and restores.
 Its digest is SHA-256 over `rtdb/census-register/v1` followed by a zero byte, the big-endian 32-bit version, and the big-endian 64-bit group count.
 The digest then takes each group in UTF-8 name order, with the name bytes and the prefix bytes each preceded by a big-endian 64-bit byte length.
 
@@ -75,8 +75,8 @@ It uses the same grants as retained footprint and returns aggregate counts witho
 `Suspend` and `ReadSuspension` return `fence_cut` and `fence_head_version` from the same parked head.
 Use that version to read the fence census.
 If the head changed, the reply carries `HEAD_CHANGED` with the current version and recorded cut.
-It carries the held suspension's retry key and scope when that suspension's verified erase-only prefix covers the replacement cut, and omits it when no suspension holds.
-The census refuses `Gone` for an ended head or a version retired by a resume.
+It carries the held suspension's retry key and scope when that suspension's verified erase-only prefix covers the replacement cut, including across a pool move of a suspended database, and omits it when no suspension holds.
+The census refuses `Gone` for an ended head (with `Moved` on a pool-moved source head) or a version retired by a resume.
 The exchange reads the recorded cut of both a parked head and a head whose writer is sealing, without waking or resuming the database.
 An active writer quarantine returns a typed unknown with the version and recorded cut.
 

@@ -35,7 +35,6 @@ impl CellLifecycle {
             Place::Ended { moved: None } => return Ok(Outcome::Gone),
             Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
             Place::Here => {
-                self.require_unsuspended(db).await?;
                 if !self.held.lock().contains_key(&db) {
                     self.wake_locked(db, false).await?;
                 }
@@ -45,16 +44,31 @@ impl CellLifecycle {
                 let Head::Cold(..) = parked.value else {
                     return Err(Anomaly::fault("rtdb.multi/move", "A park installed a head that is not Cold"));
                 };
+                self.require_suspension_verified(db, parked.value.recorded().0).await?;
                 self.move_deadlines_out(db, to).await?;
                 ended(self.seal(db, parked.version, decide::moved_out(successor)).await?)?;
             }
             Place::Parked { version, .. } => {
-                self.require_unsuspended(db).await?;
+                self.require_suspension_verified(db, current.value.recorded().0).await?;
                 self.move_deadlines_out(db, to).await?;
                 ended(self.seal(db, version, decide::moved_out(successor)).await?)?;
             }
         }
         Ok(Outcome::Elsewhere { pool: to.clone() })
+    }
+
+    async fn require_suspension_verified(&self, db: Db, recorded: u64) -> Result<()> {
+        use rtdb_store::directory::registers::suspension::SuspensionRecord;
+        if let Some(SuspensionRecord::Suspended { verified_through, non_erase_at: None, .. }) =
+            self.registers.shared().suspensions().suspension(&self.options.cell, db).await?.map(|record| record.value)
+            && verified_through < recorded
+        {
+            return Err(Anomaly::new(
+                rtdb_value::error::AnomalyCategory::Unavailable, super::SUSPENSION_UNREAD,
+                format!("{db}: the records between the suspension's verified head {verified_through} and its head at {recorded} were not read; retry"),
+            ));
+        }
+        Ok(())
     }
 
     /// Pool move, in `B` (steps 3 and 4): read `A`'s `End`, create `head/<B>/<db> = Cold{root, through: end}` from it

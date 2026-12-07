@@ -77,7 +77,7 @@ impl HeadAccess {
         let observed = head_evidence::observe(&pool, db).await?;
         let version = observed.head.version.0;
         if version != expected { return self.changed_census_head(&pool, db, observed).await; }
-        if matches!(observed.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
+        if let Some(error) = ended_or_moved(&observed.head.value) { return Err(error); }
         let suspensions = self.registers.shared().suspensions();
         let retired = || async {
             Ok::<_, Anomaly>(suspensions.suspension(&self.cell, db).await?
@@ -105,7 +105,7 @@ impl HeadAccess {
         }
         let current = head_evidence::observe(&pool, db).await?;
         if current.head.version.0 != version { return self.changed_census_head(&pool, db, current).await; }
-        if matches!(current.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
+        if let Some(error) = ended_or_moved(&current.head.value) { return Err(error); }
         if retired().await? {
             return Err(Anomaly::gone(format!("A resume retired head version {version}")));
         }
@@ -115,7 +115,7 @@ impl HeadAccess {
     async fn changed_census_head(&self, pool: &rtdb_log::PoolLog, db: Db, mut observed: HeadObservation) -> Result<Census> {
         let suspensions = self.registers.shared().suspensions();
         for _ in 0..3 {
-            if matches!(observed.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
+            if let Some(error) = ended_or_moved(&observed.head.value) { return Err(error); }
             let version = observed.head.version.0;
             let cut = recorded_cut(&observed);
             let held = match suspensions.suspension(&self.cell, db).await?.map(|record| record.value) {
@@ -132,6 +132,18 @@ impl HeadAccess {
         }
         Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.census/head-changing",
             "The database's recorded head changed while reading its suspension"))
+    }
+}
+
+fn ended_or_moved(head: &Head) -> Option<Anomaly> {
+    match head {
+        Head::End { cause: EndCause::Moved { to: (pool, _) }, .. } => Some(
+            Anomaly::gone("The database moved to another pool")
+                .with_context("cause", "moved".into())
+                .with_context("pool", pool.as_str().into()),
+        ),
+        Head::End { .. } => Some(Anomaly::ended()),
+        Head::Cold(_) | Head::Hot { .. } => None,
     }
 }
 

@@ -272,3 +272,176 @@ async fn logical_census_refuses_an_ended_head_even_while_a_suspension_record_rem
     assert_eq!(ended.code, rtdb_value::error::GONE);
     assert_eq!(ended.context.get("cause").and_then(|cause| cause.as_str()), Some("ended"));
 }
+
+#[tokio::test]
+async fn logical_census_preserves_suspension_identity_totals_and_census_register_across_a_pool_move() {
+    use std::time::Duration;
+
+    use logkeeper::LogConfig;
+    use logkeeper_contract::{CellId, NodeId, PoolId, Scope};
+    use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, ColdRoot, put_birth_root}};
+    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_log::{head_feed::HeadFeed, keeper::{LogTier, Placement}};
+    use rtdb_testkit::{TestHostClock, cell::FakeStorage, placed::FixedWitnesses};
+
+    use crate::{
+        decide::Outcome,
+        lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing},
+        registers::log::LogRegisters,
+        seam::{Fut, ParkedStorage},
+    };
+
+    struct MovePools(BTreeMap<Pool, PoolLog>);
+    impl PoolLogs for MovePools {
+        fn of(&self, pool: &Pool) -> Result<PoolLog> { Ok(self.0[pool].clone()) }
+    }
+
+    struct StorageParked(rtdb_writer::DomainStorage);
+    impl ParkedStorage for StorageParked {
+        fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>> {
+            Box::pin(async move {
+                let mut database = self.0.reader_database(db.0).await?;
+                database.forks().load_newest_root().await?;
+                Ok(database.fork_history().restore_cap_time(position).await?.map(|time| time.0))
+            })
+        }
+
+        fn puncture_parked_records<'a>(
+            &'a self, _: &'a DatabaseLog, _: &'a logkeeper_contract::SegmentRef, _: &'a logkeeper_contract::Checkpoint,
+        ) -> Fut<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let objects = Arc::new(MemoryStore::default());
+    let cell = TestCell::over(
+        objects.clone(),
+        Arc::new(|| Timestamp(100)),
+        Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }),
+    );
+    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let (from, to) = (Pool::new("pool"), Pool::new("destination"));
+    let cell_id = CellId::new("cell").unwrap();
+    let scope_of = |pool: &Pool| Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
+    let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), &TestHostClock));
+    let feed = Arc::new(HeadFeed::new(raw.clone()));
+    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+    let open = |pool: &Pool| {
+        let scope = scope_of(pool);
+        let tier = LogTier::new(
+            keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
+            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
+        ).unwrap().with_head_feed(feed.clone(), || 1_000);
+        let handle = tier.log(&scope.pool).unwrap();
+        let log = PoolLog::new(handle.clone(), keepers.identities(), None, scope).with_scoped_heads(tier.scoped_heads());
+        (handle, log)
+    };
+    let (writer_log, from_log) = open(&from);
+    let (_, to_log) = open(&to);
+    let logs = Arc::new(MovePools(BTreeMap::from([(from.clone(), from_log.clone()), (to.clone(), to_log.clone())])));
+    let fake = Arc::new(FakeStorage::default());
+    let lifecycle = |pool: &Pool| {
+        let mut storage = fake.lifecycle_ports();
+        storage.parked = Arc::new(StorageParked(cell.storage().clone()));
+        CellLifecycle::new(
+            registers.clone(), LifecycleLogs { pools: logs.clone(), head_feed: Some(feed.clone()), parent_roots: None },
+            storage, Options {
+                cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
+                me: [1; 32], timing: Timing::default(),
+            }, &TestHostClock,
+        ).unwrap()
+    };
+    let (source, destination) = (lifecycle(&from), lifecycle(&to));
+    let access = HeadAccess::new(registers.clone(), logs, None, None, Cell::new("cell"));
+    let inventory = FootprintInventory::new(cell.storage().clone());
+
+    let register = CensusRegister::new(2, vec![
+        CensusGroup { name: "alpha".into(), prefix: b"a/".to_vec() },
+        CensusGroup { name: "beta".into(), prefix: b"b/".to_vec() },
+    ]).unwrap();
+
+    let db = Db(Uuid::from_u128(43));
+    let (from_db, to_db) = (from_log.database(db.0), to_log.database(db.0));
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register.clone()).unwrap();
+    put_birth_root(objects.as_ref(), db.0, &birth).await.unwrap();
+    from_db.create(birth.root).await.unwrap();
+
+    let mut writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    let cold = writer.seat_lifecycle().park_cold().await.unwrap();
+    let parked = writer.seat_lifecycle().seal_parked(cold).await.unwrap();
+    drop(writer);
+
+    let observed = from_db.observe_head().await.unwrap();
+    let fence = recorded_cut(&observed);
+    let scope = ScopeRef { database_id: db, writer_epoch: parked.version.0 };
+    let retry_key = vec![5; 16];
+    let suspended = SuspensionRecord::Suspending { scope, retry_key: retry_key.clone(), retired_through: 0 }
+        .suspended(Suspension {
+            scope, retry_key: retry_key.clone(), fence, fence_head_version: parked.version.0,
+            frame_digest: observed.cut.frame_digest, sealed: None,
+        }).unwrap();
+    registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &suspended).await.unwrap();
+
+    let before_totals = assert_docs(
+        access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap(),
+        &parked, 2,
+    );
+
+    assert_eq!(source.move_db_out(db, &to).await.unwrap(), Outcome::Elsewhere { pool: to.clone() });
+    let moved = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
+    assert_eq!(moved.code, rtdb_value::error::GONE);
+    assert_eq!(moved.context.get("cause").and_then(|cause| cause.as_str()), Some("moved"));
+    assert_eq!(moved.context.get("pool").and_then(|pool| pool.as_str()), Some(to.as_str()));
+
+    assert_eq!(destination.adopt_moved("orders", &from, db).await.unwrap(), Outcome::Done);
+    let adopted = to_db.head().await.unwrap();
+    assert!(matches!(adopted.value, Head::Cold(..)));
+    assert!(adopted.version > parked.version);
+
+    assert_eq!(destination.wake(db, false).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+    assert_eq!(to_db.head().await.unwrap(), adopted);
+
+    assert!(matches!(
+        access.logical_census(to.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap(),
+        Census::HeadChanged(CensusHead { version, cut, held: Some(held) })
+            if version == adopted.version.0 && cut == fence && held.scope == scope && held.retry_key == retry_key
+    ));
+    let after_totals = assert_docs(
+        access.logical_census(to.as_str(), db.0, adopted.version.0, Some(&inventory)).await.unwrap(),
+        &adopted, 2,
+    );
+    assert_eq!(after_totals, before_totals);
+
+    let reader = cell.storage().recorded_reader_at_head(to_db, adopted).await.unwrap();
+    assert_eq!(reader.head().meta.census_register(), &register);
+
+    let empty_db = Db(Uuid::from_u128(44));
+    let (empty_from_db, empty_to_db) = (from_log.database(empty_db.0), to_log.database(empty_db.0));
+    let empty_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, None, register.clone()).unwrap();
+    put_birth_root(objects.as_ref(), empty_db.0, &empty_birth).await.unwrap();
+    let empty_parked = empty_from_db.create(empty_birth.root).await.unwrap();
+    let empty_scope = ScopeRef { database_id: empty_db, writer_epoch: empty_parked.version.0 };
+    let empty_suspended = SuspensionRecord::Suspending { scope: empty_scope, retry_key: vec![6; 16], retired_through: 0 }
+        .suspended(Suspension {
+            scope: empty_scope, retry_key: vec![6; 16], fence: TerminalCut { position: 0, time_micros: None },
+            fence_head_version: empty_parked.version.0, frame_digest: None, sealed: None,
+        }).unwrap();
+    registers.shared().suspensions().put_suspension(&Cell::new("cell"), empty_db, None, &empty_suspended).await.unwrap();
+    assert_eq!(source.move_db_out(empty_db, &to).await.unwrap(), Outcome::Elsewhere { pool: to.clone() });
+    assert_eq!(destination.adopt_moved("empty", &from, empty_db).await.unwrap(), Outcome::Done);
+    let empty_adopted = empty_to_db.head().await.unwrap();
+    assert!(matches!(
+        ColdImage::of_cold_head(&empty_adopted.value).unwrap().decode().unwrap(),
+        ColdRoot::Empty { census, .. } if census == register
+    ));
+    assert!(matches!(
+        access.logical_census(to.as_str(), empty_db.0, empty_parked.version.0, Some(&inventory)).await.unwrap(),
+        Census::HeadChanged(CensusHead { version, cut, held: Some(held) })
+            if version == empty_adopted.version.0 && cut == TerminalCut { position: 0, time_micros: None }
+                && held.scope == empty_scope && held.retry_key == vec![6; 16]
+    ));
+}
