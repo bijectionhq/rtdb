@@ -1775,33 +1775,33 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C3 — `LifecycleDesk` receipt idempotence
 
-- status: written c95a03b8a0 (sequential admission; see question for concurrent retries)
+- status: written c95a03b8a0 (sequential admission; see ruling for concurrent retries)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/lifecycle/desk.rs` (`LifecycleDesk::admit`) (lane cx-control).
 - obligation: `LifecycleDesk` typed receipt idempotence under `ReceiptKey` + single per-pool `expired_through` watermark.
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: none listed in the original task; add one ablation theorem per guard of `LifecycleDesk::admit` (a repeated `ReceiptKey` re-applying, the watermark taken per database instead of per pool).
-- question: (RT-B 2026-12-07) the laws model admission sequentially, and two gaps sit outside that model. (1) Concurrent retries: two in-flight admissions of the same key and request both find the receipt without an outcome (`begin_receipt` returns the existing record with `outcome: None`), so both dispatch. `finish_receipt` records only the first outcome, but `admit` discards the result (`let _ = ...finish_receipt(...)`) and returns its own `outcome`, so the second caller can be answered an outcome that is not the recorded one. Fix: when `finish_receipt` does not apply, read the receipt and return its recorded outcome (or refuse the second admission while a receipt is unfinished). (2) Expiry race, latent: nothing deletes receipts yet and nothing calls `advance_receipt_watermark` outside tests. Once an expirer advances the watermark and deletes receipts at or below it, an admission that read the watermark before the advance can recreate a deleted key's receipt and dispatch again. The expirer must leave receipts above a watermark some admission may still have read, or admission must re-read the watermark after `begin_receipt`. Verus contracts on `admit` need the same pure-kernel extraction as C4.
+- ruling: defects routed to source (C3: losing finish_receipt answers from the recorded receipt; creation conditional on the read watermark. C4: Conflict on an absent record rejoins, never Displaced). Pure-step extraction for Verus routed. Existing shell proofs stand; Verus contracts follow the extraction.
 
 ## Pass C4 — `MembershipAgent` and `PoolMembership`
 
-- status: written fc6877bd6d (Lean laws, ablation controls and `shells/membership.json`; Verus contracts pending, see question)
+- status: written fc6877bd6d (Lean laws, ablation controls and `shells/membership.json`; Verus contracts pending, see ruling)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/membership/{agent,pool}.rs` (`MembershipAgent::renew_once`, `PoolMembership`) (lane cx-control).
 - obligation: `MembershipAgent` conditional own-tag writes entering terminal `Displaced` with bounded park-all drain on foreign tag conflict, and `PoolMembership` three-valued `Live | Absent | Unknown` liveness.
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: collapse stale `PoolMembership` into `Absent` instead of `Unknown`.
-- question: (RT-B 2026-12-07) two points for the RTDB owners; neither weakens what was written. (1) Verus code claims: `renew_once`, `run` and the `PoolMembership` lookups are async or lock-holding and use `rtdb_store::Tag` and `MemberRecord`, so a Verus contract needs a pure step extracted into its own mounted file (for example `membership/presence.rs`, generic over the tag, holding `renew`'s match and the lookup classification). That is a source refactor; until it lands the code is bound to `RTDB.Cell.Membership` by `shells/membership.json`. (2) A possible defect next to the obligation: a lapsed agent keeps its `last_tag`, and once its record has expired, any snapshot refresher's `expire_stale_members` deletes that record by tag. The agent's next `cas(&key, Some(last_tag), …)` then meets an absent key and gets `PutOutcome::Conflict`, so the agent is `Displaced` (park-all, fatal exit) with no foreign writer. That contradicts the module doc ("Persistent renewal failure enters Lapsed ... nothing drains"). The model proves `Displaced` iff the write conflicted (`only_a_conflict_displaces`); it does not claim that every conflict is foreign. A fix would retry an absent key with `Condition::Absent` from `Lapsed` (or read the key and displace only on a present foreign tag).
+- ruling: defects routed to source (C3: losing finish_receipt answers from the recorded receipt; creation conditional on the read watermark. C4: Conflict on an absent record rejoins, never Displaced). Pure-step extraction for Verus routed. Existing shell proofs stand; Verus contracts follow the extraction.
 
 ## Pass C5 — `PoolFeed` LKVIEW-v1 cursors
 
-- status: todo
+- status: blocked (source; see below)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
 - obligation: `PoolFeed` LKVIEW-v1 opaque `FeedPosition` per-range cursor advancement, closed-range retention drain, successor expansion, and lossless `keeper_floor` repair.
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
 - mutation-controls: none listed in the original task; add one ablation theorem per guard (a cursor advanced past an unconsumed range, a closed range dropped before its retention drain, a successor not expanded, a `keeper_floor` repair that loses a position).
-- question: (RT-B 2026-12-07) two of the four clauses have no source to bind, and proving the rest alone would weaken the task. (1) Closed-range retention drain: `RangeCursor::expand_drained` replaces a range with its successors as soon as `closed && !successors.is_empty()`; nothing in `RangeCursor` records the range's end sequence, so no code can tell a closed range whose retained entries the cursor has consumed from one it has not. Unless `closed` is defined as "closed and drained by this cursor", `advance_closed_ranges` (called on every page in `PoolFeed::read_page`, including the `HistoryLost` repaired position) drops a closed range's undelivered retained entries. There is no `KeeperAdvanceSource` implementation and no producer of `RangeCursor { closed: true, .. }` (`git grep` finds only `pool_feed.rs` and its test), so the contract of `closed` is unwritten. (2) Lossless `keeper_floor` repair: `FeedPosition::repair_floor` raises a matching top-level cursor to `keeper_floor`, which skips the entries in `[sequence, keeper_floor)`; it does not descend into `successors`, and nothing calls it. "Lossless" therefore has to mean something about the keeper's retention (for example, that everything below `keeper_floor` is already reflected in the head the reset page carries), and that premise is not stated anywhere in the repo or in DEVIATIONS.md item 11. Needed before the proof: a written contract for `closed` (or an end sequence on `RangeCursor` with expansion gated on `sequence >= end`), and the stated meaning of lossless repair plus its caller in `PoolFeed`. Released the claim.
+- blocked: source — closed/drained/lossless repair to be defined against LKVIEW-v1 Successors and wired.
 
 ## Pass E-assign — keeper-witnessed row write admission: the assignment half
 
