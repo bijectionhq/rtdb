@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use keyhome::Keyring;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
-use rtdb_log::frame_header::{BirthRecord, ForkBirth, ForkFilterOpening, FrameAddress, FrameBirth, FrameCoordinates, FrameHeader, FrameKind, FrameOpening, RestoredControlFields, RestoredRecordOpening, fork_filter_digest, fork_filter_salt, hiding_digest, record_leaf, restore_digest, restore_open_salt};
+use rtdb_log::frame_header::{BirthRecord, ContinuingHeader, ForkBirth, ForkFilterOpening, FrameAddress, FrameBirth, FrameCoordinates, FrameHeader, FrameKind, FrameOpening, RestoredControlFields, RestoredRecordOpening, fork_filter_digest, fork_filter_salt, hiding_digest, record_leaf, restore_digest, restore_open_salt};
 use rtdb_budget::kernel::UnitSeal;
 use rtdb_value::lineage::ForkFilter;
 use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
@@ -67,7 +67,7 @@ impl RecordPayload {
             }
             let restored = self.restored_opening(fields)?;
             let restore_digest = Some(restored.digest()?);
-            let header = FrameHeader { recorded_micros, kind, coordinates, digest: self.digest(), birth: None, restore_digest };
+            let header = FrameHeader::Continuing(ContinuingHeader { recorded_micros, kind, coordinates, digest: self.digest(), restore_digest });
             return Ok((FrameOpening { header, record_leaf: self.leaf() }, Some(restored)));
         }
         let birth = birth.map(|birth| match birth {
@@ -76,7 +76,12 @@ impl RecordPayload {
                 cut: birth.cut, filter_digest: birth.filter.map(|filter| self.fork_filter_digest(filter)).transpose()?.map(Into::into),
             })),
         }).transpose()?;
-        let header = FrameHeader { recorded_micros, kind, coordinates, digest: self.digest(), birth, restore_digest: None };
+        let digest = self.digest();
+        let header = match birth {
+            Some(birth) if kind == FrameKind::Control => FrameHeader::Genesis { birth, coordinates, digest },
+            Some(_) => return Err(invalid_payload()),
+            None => FrameHeader::Continuing(ContinuingHeader { recorded_micros, kind, coordinates, digest, restore_digest: None }),
+        };
         Ok((FrameOpening { header, record_leaf: self.leaf() }, None))
     }
 
@@ -126,7 +131,7 @@ impl RecordPayload {
         };
         if bytes.len() < 32 { return Err(invalid_payload()); }
         let payload = Self(Zeroizing::new(bytes.to_vec()));
-        if header.digest != payload.digest() || header.commitment(&payload.leaf())? != *commit {
+        if header.digest() != payload.digest() || header.commitment(&payload.leaf())? != *commit {
             return Err(Anomaly::fault("rtdb.log/plain-commitment", "The decrypted record differs from its signed plaintext commitment"));
         }
         Ok(Some(payload))
@@ -245,7 +250,7 @@ mod tests {
             filter: Some(&filter),
         });
         let frame = payload.opening(50, FrameKind::Control, FrameCoordinates::default(), Some(birth)).unwrap();
-        let birth = frame.header.birth.as_ref().and_then(FrameBirth::forked).unwrap();
+        let birth = frame.header.birth().and_then(FrameBirth::forked).unwrap();
         assert_eq!(birth.filter_digest, Some(digest.into()));
         assert!(keys.open_staged_fork_filter(FrameAddress::birth(Lsn(3)), &staged).await.unwrap().unwrap().verifies(birth).unwrap());
         keys.puncture(FrameAddress::birth(Lsn(3)), &ciphertext).await.unwrap();
@@ -346,10 +351,10 @@ mod tests {
 
         let opened = RecordPayload::open(&keys, &name, &sealed, &frame_opening.header, &commit).unwrap().unwrap();
         assert_eq!(opened.restored_opening(fields).unwrap(), restored);
-        assert_eq!(frame_opening.header.restore_digest, Some(opened.restore_digest(&fields).unwrap()));
+        assert_eq!(frame_opening.header.restore_digest(), Some(opened.restore_digest(&fields).unwrap()));
 
         let tampered = RestoredControlFields { previous_marker: Some(3), ..fields };
-        assert_ne!(frame_opening.header.restore_digest, Some(opened.restore_digest(&tampered).unwrap()));
+        assert_ne!(frame_opening.header.restore_digest(), Some(opened.restore_digest(&tampered).unwrap()));
         assert!(!RestoredRecordOpening { fields: tampered, salt: salt_r }.verifies(&frame_opening.header).unwrap());
         assert!(!RestoredRecordOpening { fields, salt: *payload.salt() }.verifies(&frame_opening.header).unwrap());
         assert!(!RestoredRecordOpening { fields, salt: salt_f }.verifies(&frame_opening.header).unwrap());
@@ -373,7 +378,7 @@ mod tests {
             filter: Some(&filter),
         });
         let fork_frame = fork_payload.opening(30, FrameKind::Control, FrameCoordinates::default(), Some(birth_record)).unwrap();
-        let fork_birth = fork_frame.header.birth.as_ref().and_then(FrameBirth::forked).unwrap();
+        let fork_birth = fork_frame.header.birth().and_then(FrameBirth::forked).unwrap();
         let filter_opening = fork_payload.fork_filter_opening(filter.clone(), fork_birth).unwrap();
         assert_ne!(filter_opening.salt, *fork_payload.salt(), "fork opening never reveals record salt");
         assert_eq!(filter_opening.salt, fork_filter_salt(fork_payload.salt()));

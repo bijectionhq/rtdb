@@ -64,7 +64,7 @@ impl RecordProtection for LogRecordProtection {
 
     async fn puncture(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8]) -> Result<()> {
         let address = opening.header.address(at)?;
-        if opening.header.restore_digest.is_some() {
+        if opening.header.restore_digest().is_some() {
             let commit = opening.commitment()?;
             match self.open_payload(at, opening, &commit, sealed).await {
                 Ok(None) => return Ok(()),
@@ -201,7 +201,7 @@ mod tests {
         let (opening, sealed, _) = protection.seal(
             Lsn(1), FrameCoordinates::default(), 500, FrameKind::Control, None, Some(claimed), None, &plain,
         ).await.unwrap();
-        assert!(opening.header.restore_digest.is_some());
+        assert!(opening.header.restore_digest().is_some());
         let commit = opening.commitment().unwrap();
         assert_eq!(
             protection.open_payload(Lsn(1), &opening, &commit, &sealed).await.unwrap_err().code,

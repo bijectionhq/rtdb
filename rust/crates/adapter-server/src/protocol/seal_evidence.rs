@@ -213,7 +213,7 @@ pub fn verify_created_birth(
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame(frame, sealed, genesis.base)?;
-    let birth = header.birth.and_then(|birth| birth.created()).ok_or(SealRefused::Malformed)?;
+    let birth = header.birth().and_then(|birth| birth.created()).ok_or(SealRefused::Malformed)?;
     if birth.database != rtdb_log::log_address::database(&genesis.db)
         || birth.database.is_nil()
         || birth.history.is_nil()
@@ -242,8 +242,8 @@ pub fn verify_fork_birth_with_genesis(
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame(frame, sealed, genesis.base)?;
-    let birth = header.birth.and_then(|birth| match birth {
-        rtdb_log::frame_header::FrameBirth::Forked(fork) => Some(fork),
+    let birth = header.birth().and_then(|birth| match birth {
+        rtdb_log::frame_header::FrameBirth::Forked(fork) => Some(fork.clone()),
         rtdb_log::frame_header::FrameBirth::Created(_) => None,
     }).ok_or(SealRefused::Malformed)?;
     if birth.cut.child != rtdb_log::log_address::database(&genesis.db) { return Err(SealRefused::Discontinuous); }
@@ -332,7 +332,7 @@ pub fn verify_restored_opening(
     frame: &proto::FrameEvidence,
     opening: &proto::RestoredRecordOpening,
 ) -> Result<(rtdb_log::frame_header::RestoredControlFields, SegmentGenesis), SealRefused> {
-    use rtdb_log::frame_header::{FrameKind, RestoredControlFields, RestoredRecordOpening};
+    use rtdb_log::frame_header::{FrameHeader, FrameKind, RestoredControlFields, RestoredRecordOpening};
 
     let cap = opening.cap.as_ref()
         .filter(|cap| cap.database_id.as_ref() == database_id)
@@ -359,7 +359,7 @@ pub fn verify_restored_opening(
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame(frame, sealed, Lsn(parsed.fields.marker_position))?;
-    if header.kind != FrameKind::Control || header.birth.is_some() {
+    if !matches!(&header, FrameHeader::Continuing(next) if next.kind == FrameKind::Control) {
         return Err(SealRefused::Malformed);
     }
     if !parsed.verifies(&header).map_err(|_| SealRefused::Malformed)? {

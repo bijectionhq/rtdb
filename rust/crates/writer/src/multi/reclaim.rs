@@ -339,7 +339,7 @@ impl super::MultiDatabase {
         let stored = StoredFrame::decode(&record.bytes)?;
         let opened = self.db_log.open_frame(position, record, segment, &batch).await
             .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(uncertified)?;
-        let digest = stored.opening.header.digest;
+        let digest = stored.opening.header.digest();
         let decoded = self.db_log.decode(position, &opened)?.record;
         let name = rtdb_unit_store::record_payload::record_object(database, stored.opening.header.address(position)?)?;
         let seal = rtdb_unit_store::unit::UnitHeader::parse(&name, stored.ciphertext)?.seal;

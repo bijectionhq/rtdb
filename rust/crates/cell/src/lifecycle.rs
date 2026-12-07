@@ -703,7 +703,7 @@ impl CellLifecycle {
         let (_, record) = page.records.first().filter(|(at, _)| *at == newest).ok_or_else(unreadable_stream)?;
         let batch = log.segments.plain_batch(&segment, newest).await.map_err(log_error)?;
         let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, newest, record, &batch)?;
-        StreamMap::of_frame(&proof.opening.header.coordinates)
+        StreamMap::of_frame(&proof.opening.header.coordinates())
     }
 
     /// The record `db`'s cut at version `position` ends at, through the stream map `head` shows.

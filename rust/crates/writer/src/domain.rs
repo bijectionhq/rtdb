@@ -516,7 +516,7 @@ impl DomainStorage {
         let Some((payload, rtdb_format::log_record::Record::Forked { filter: Some(filter), .. }, _)) =
             protection.open_payload(at, frame, &frame.commitment()?, &ciphertext).await?
         else { return Ok(None); };
-        let header = frame.header.birth.as_ref().and_then(rtdb_log::frame_header::FrameBirth::forked)
+        let header = frame.header.birth().and_then(rtdb_log::frame_header::FrameBirth::forked)
             .ok_or_else(rtdb_log::seal_pack::malformed)?;
         payload.fork_filter_opening(filter, header).map(Some)
     }

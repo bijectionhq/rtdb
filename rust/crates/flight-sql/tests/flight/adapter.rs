@@ -621,7 +621,7 @@ fn created_scope() -> proto::ServingScope {
 
 fn created_birth() -> proto::BirthEvidence {
     use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
-    use rtdb_log::{frame_header::{CreatedBirth, FrameBirth, FrameHeader, FrameKind, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    use rtdb_log::{frame_header::{CreatedBirth, FrameBirth, FrameHeader, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::from_seed(&[7; 32]);
     let db = DbId(u128::from_be_bytes(TENANT.0));
     let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() }).collect();
@@ -640,13 +640,10 @@ fn created_birth() -> proto::BirthEvidence {
     };
     let id = uuid::Uuid::from_bytes(TENANT.0);
     let opening = FrameOpening {
-        header: FrameHeader {
-            recorded_micros: 42,
-            kind: FrameKind::Control,
+        header: FrameHeader::Genesis {
             coordinates: Default::default(),
             digest: [3; 32],
-            birth: Some(FrameBirth::Created(CreatedBirth { database: id, history: id, writer_epoch: 1 })),
-            restore_digest: None,
+            birth: FrameBirth::Created(CreatedBirth { database: id, history: id, writer_epoch: 1 }),
         },
         record_leaf: [5; 32],
     };

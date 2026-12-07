@@ -113,9 +113,9 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
         return Err(malformed());
     }
 
-    let birth = openings.first().is_some_and(|opening| opening.header.birth.is_some());
+    let birth = openings.first().is_some_and(|opening| opening.header.birth().is_some());
     if birth && (first != genesis.base || first_batch.last != first) { return Err(malformed()); }
-    if openings.iter().skip(1).any(|opening| opening.header.birth.is_some()) { return Err(malformed()); }
+    if openings.iter().skip(1).any(|opening| opening.header.birth().is_some()) { return Err(malformed()); }
     let start = first_batch.previous_last;
     let mut previous_last = start;
     let mut previous = if first == genesis.base { chain_base(genesis.id()) } else { first_batch.previous };

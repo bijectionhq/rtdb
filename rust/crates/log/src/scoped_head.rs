@@ -235,7 +235,7 @@ impl AdoptedHead {
         let birth = decode_birth(&self.db, &self.birth)?;
         let loss = decode_loss(&self.db, &self.loss)?;
         if let Some(birth) = &birth {
-            match birth.frame.opening.header.birth.as_ref().ok_or(Refusal::Corrupted)? {
+            match birth.frame.opening.header.birth().ok_or(Refusal::Corrupted)? {
                 crate::frame_header::FrameBirth::Forked(fork) => {
                     let cut = fork.cut;
                     if cut.parent == cut.child || cut.position > birth.witness.genesis.predecessor_end().0

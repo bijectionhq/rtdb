@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{Lsn, PlainBatch, PlainCommitmentPath};
 
-use {rtdb_value::error::Result, crate::{frame_header::{CreatedBirth, ForkBirth, FrameBirth, FrameKind, FrameOpening, RestoredRecordOpening}, seal_pack::malformed, writer_seal::WriterSeal}};
+use {rtdb_value::error::Result, crate::{frame_header::{CreatedBirth, ForkBirth, FrameBirth, FrameOpening, RestoredRecordOpening}, seal_pack::malformed, writer_seal::WriterSeal}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameProof {
@@ -61,7 +61,7 @@ impl SealedBirth {
     }
 
     pub fn birth(&self) -> Option<&FrameBirth> {
-        self.frame.opening.header.birth.as_ref()
+        self.frame.opening.header.birth()
     }
 
     pub fn created(&self) -> Option<CreatedBirth> {
@@ -83,7 +83,7 @@ impl SealedBirth {
     pub fn verify(&self) -> Result<()> {
         let genesis = &self.witness.genesis;
         let seal = self.witness.seal.as_ref().ok_or_else(malformed)?;
-        let birth = self.frame.opening.header.birth.as_ref().ok_or_else(malformed)?;
+        let birth = self.frame.opening.header.birth().ok_or_else(malformed)?;
         let valid_birth = match birth {
             FrameBirth::Created(created) => {
                 matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
@@ -163,12 +163,10 @@ impl SealedRestore {
             || !genesis.well_formed()
             || !self.opening.verifies(&self.frame.opening.header)?
             || !seal.holds(Lsn(marker))
-            || self.frame.opening.header.kind != FrameKind::Control
-            || self.frame.opening.header.birth.is_some()
         {
             return Err(malformed());
         }
-        self.frame.opening.header.coordinates.address(Lsn(marker))?;
+        self.frame.opening.header.address(Lsn(marker))?;
         self.frame.verify(&self.sealed, Lsn(marker))
     }
 

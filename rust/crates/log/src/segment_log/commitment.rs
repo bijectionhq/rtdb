@@ -91,7 +91,7 @@ pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &Pl
     let commit = opening.commitment()?;
     if commit != record.plain_commit
         || !batch.seal.verifies_plain_commitment(&segment.genesis.header(), at, &commit, &path)
-        || opening.header.birth.as_ref().is_some_and(|birth| {
+        || opening.header.birth().is_some_and(|birth| {
             birth.database() != Uuid::from_u128(segment.genesis.db.db.0) || path.index != 0
                 || batch.seal.last != at || segment.genesis.base != at
         })
@@ -164,7 +164,7 @@ impl crate::DatabaseLog {
     pub async fn fork_birth_ciphertext(&self) -> Result<Option<(crate::sealed_frame::SealedBirth, Bytes)>> {
         let Some(registers) = &self.scoped_heads else { return Ok(None); };
         let Some(birth) = registers.fork_birth(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None); };
-        if !birth.frame.opening.header.birth.as_ref().is_some_and(|birth| birth.filter_digest().is_some()) {
+        if !birth.frame.opening.header.birth().is_some_and(|birth| birth.filter_digest().is_some()) {
             return Ok(None);
         }
         let segment = SegmentRef::new(birth.witness.genesis.clone());

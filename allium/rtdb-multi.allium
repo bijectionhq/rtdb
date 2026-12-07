@@ -165,6 +165,8 @@ contract DomainCollection {
         -- Fork adoption and the first wake match the immutable parent root to the root named by the child's `RootBasis::Fork`.
 
     @invariant ForkBirthEvidenceOutlivesHistory
+        -- The signed frame header has a genesis variant carrying the birth and a continuing variant carrying entry metadata.
+        -- Genesis carries no entry time or restore commitment, and a continuing header carries no birth.
         -- Every created or forked database archives its original singleton birth batch with its segment evidence before dropping that segment.
         -- The database's scoped head retains the verified birth opening and Exact seal independently of segment pack collection and restorable floor advances.
         -- A created database's first writer appends `Created` at position 1 with `database_id`, `history_id` and its birth `writer_epoch` in the signed frame header; `Created` and `Attach` replies carry `BirthEvidence` (`created` or `forked`).

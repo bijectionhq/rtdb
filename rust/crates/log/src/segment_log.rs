@@ -543,9 +543,9 @@ impl SegmentLog {
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
         let staged = birth.as_ref().filter(|birth| birth.filter().is_some()).and(self.fork_birth.as_ref()).and_then(|(_, staged)| staged.as_deref());
         let (opening, ciphertext, restore_opening) = protection.seal(lsn, coordinates, time, kind, birth, restore, staged, &plain).await?;
-        let fork_filter_digest = opening.header.birth.as_ref().and_then(|birth| birth.filter_digest());
+        let fork_filter_digest = opening.header.birth().and_then(|birth| birth.filter_digest());
         let commit = opening.commitment()?;
-        let digest = opening.header.digest;
+        let digest = opening.header.digest();
         let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;
         let accepted = commitment::StoredFrame { opening, ciphertext: &plain }.encode_opened(sealed.len())?;
         let record = if masking { KeeperRecord::masking(sealed, commit) } else { KeeperRecord::plain(sealed, commit) };

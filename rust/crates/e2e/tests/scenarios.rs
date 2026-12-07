@@ -2083,7 +2083,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
 
     let opening = node.storage().open_fork_filter(&log).await.unwrap().unwrap();
     assert_eq!(opening.filter, filter);
-    assert!(opening.verifies(header.birth.as_ref().and_then(rtdb_log::frame_header::FrameBirth::forked).unwrap()).unwrap());
+    assert!(opening.verifies(header.birth().and_then(rtdb_log::frame_header::FrameBirth::forked).unwrap()).unwrap());
     assert!(!bytes.windows(opening.salt.len()).any(|part| part == opening.salt.as_slice()));
 
     node.park(child).await.unwrap();
@@ -2103,7 +2103,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     ).await.unwrap();
     drop(session);
     let scope = node.lifecycle().serving_scope(child).await.unwrap().r#ref;
-    let cut = header.birth.as_ref().and_then(rtdb_log::frame_header::FrameBirth::forked).unwrap().cut;
+    let cut = header.birth().and_then(rtdb_log::frame_header::FrameBirth::forked).unwrap().cut;
     let to = TerminalCut { position: cut.position, time_micros: cut.time_micros };
     let (outcome, _, receipt) = node.lifecycle().restore("child", scope, to, None, None, None).await.unwrap();
     assert_eq!(outcome, Outcome::Done);

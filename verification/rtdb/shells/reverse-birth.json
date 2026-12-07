@@ -53,7 +53,7 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "the birth batch is archived with its original seal and opening": "let birth = first == segment\\.genesis\\.base && self\\.birth_segment\\(segment\\);\\s*if birth != openings\\.first\\(\\)\\.is_some_and\\(\\|frame\\| frame\\.header\\.birth\\.is_some\\(\\)\\) \\{ return Err\\(invalid_evidence\\(\\)\\); \\}\\s*let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*archive\\.repair_pack_name\\(&pack, options\\.units\\.keys\\(\\), &publication\\.keys\\)\\.await\\?;\\s*archive\\.publish\\(pack\\)\\.await\\?;"
+        "the birth batch is archived with its original seal and opening": "let birth = first == segment\\.genesis\\.base && self\\.birth_segment\\(segment\\);\\s*if birth != openings\\.first\\(\\)\\.is_some_and\\(\\|frame\\| frame\\.header\\.birth\\(\\)\\.is_some\\(\\)\\) \\{ return Err\\(invalid_evidence\\(\\)\\); \\}\\s*let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*archive\\.repair_pack_name\\(&pack, options\\.units\\.keys\\(\\), &publication\\.keys\\)\\.await\\?;\\s*archive\\.publish\\(pack\\)\\.await\\?;"
       }
     },
     {
@@ -61,7 +61,7 @@
         "rust/crates/log/src/seal_pack.rs"
       ],
       "require": {
-        "the archive encoder accepts a birth only in the first singleton batch": "let birth = openings\\.first\\(\\)\\.is_some_and\\(\\|opening\\| opening\\.header\\.birth\\.is_some\\(\\)\\);\\s*if birth && \\(first != genesis\\.base \\|\\| first_batch\\.last != first\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*if openings\\.iter\\(\\)\\.skip\\(1\\)\\.any\\(\\|opening\\| opening\\.header\\.birth\\.is_some\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
+        "the archive encoder accepts a birth only in the first singleton batch": "let birth = openings\\.first\\(\\)\\.is_some_and\\(\\|opening\\| opening\\.header\\.birth\\(\\)\\.is_some\\(\\)\\);\\s*if birth && \\(first != genesis\\.base \\|\\| first_batch\\.last != first\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*if openings\\.iter\\(\\)\\.skip\\(1\\)\\.any\\(\\|opening\\| opening\\.header\\.birth\\(\\)\\.is_some\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
       }
     },
     {
@@ -78,7 +78,7 @@
       ],
       "require": {
         "archive retirement applies to birth packs": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*pub async fn retired\\([^\\n]*\\{\\s*if floor == 0 \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\]\\.iter\\(\\)\\.map\\(\\|pack\\| self\\.key\\(pack\\.range\\)\\)\\.collect\\(\\))",
-        "birth replay reads the singleton batch and its retained authenticated opening": "let Some\\(pack\\) = manifest\\.packs\\.first\\(\\)\\.filter\\(\\|pack\\| pack\\.birth\\) else \\{ return Ok\\(None\\); \\};\\s*let range = pack\\.range;\\s*let Some\\(mut page\\) = self\\.page\\(range, &self\\.key\\(range\\)\\?, range\\.first, 1\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*let SealedFrames \\{ witness, mut frames \\} = page\\.pop\\(\\)\\.ok_or_else\\(seal_pack::malformed\\)\\?;\\s*let frame = frames\\.pop\\(\\)\\.filter\\(\\|frame\\| frames\\.is_empty\\(\\) && frame\\.opening\\.header\\.birth\\.is_some\\(\\)\\)"
+        "birth replay reads the singleton batch and its retained authenticated opening": "let Some\\(pack\\) = manifest\\.packs\\.first\\(\\)\\.filter\\(\\|pack\\| pack\\.birth\\) else \\{ return Ok\\(None\\); \\};\\s*let range = pack\\.range;\\s*let Some\\(mut page\\) = self\\.page\\(range, &self\\.key\\(range\\)\\?, range\\.first, 1\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*let SealedFrames \\{ witness, mut frames \\} = page\\.pop\\(\\)\\.ok_or_else\\(seal_pack::malformed\\)\\?;\\s*let frame = frames\\.pop\\(\\)\\.filter\\(\\|frame\\| frames\\.is_empty\\(\\) && frame\\.opening\\.header\\.birth\\(\\)\\.is_some\\(\\)\\)"
       }
     },
     {

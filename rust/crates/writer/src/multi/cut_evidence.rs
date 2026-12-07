@@ -62,7 +62,7 @@ impl WriteView<'_> {
                 Ok(batch) => {
                     let seal = batch.witness.seal.as_ref().ok_or_else(invalid_evidence)?;
                     let frame = batch.frames.get((at.0 - seal.previous_last.0 - 1) as usize).ok_or_else(invalid_evidence)?;
-                    return Ok(Some((frame.opening.header.digest, batch.witness)));
+                    return Ok(Some((frame.opening.header.digest(), batch.witness)));
                 }
                 Err(error) if matches!(error.category, AnomalyCategory::NotFound | AnomalyCategory::Unavailable) => {}
                 Err(error) => return Err(error),
@@ -190,7 +190,7 @@ impl WriteView<'_> {
                 }
             }
             let birth = first == segment.genesis.base && self.birth_segment(segment);
-            if birth != openings.first().is_some_and(|frame| frame.header.birth.is_some()) { return Err(invalid_evidence()); }
+            if birth != openings.first().is_some_and(|frame| frame.header.birth().is_some()) { return Err(invalid_evidence()); }
             let bytes = seal_pack::encode(&segment.genesis, &seals, &openings)?;
             let publication = self.database.flush_read().publications_under(epoch).publication();
             let range = SegmentRange { first: first.0, last: last.0, segment: segment.id.0 };
@@ -242,7 +242,7 @@ impl WriteView<'_> {
                 let stored = StoredFrame::decode(&record.bytes)?;
                 let name = rtdb_unit_store::record_payload::record_object(database, stored.opening.header.address(at)?)?;
                 let seal = rtdb_unit_store::unit::UnitHeader::parse(&name, stored.ciphertext)?.seal;
-                if !clip.permits_puncture(at.0, seal, stored.opening.header.digest) { return Err(uncertified()); }
+                if !clip.permits_puncture(at.0, seal, stored.opening.header.digest()) { return Err(uncertified()); }
                 if !clip.excludes_from_puncture(at.0) {
                     self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;
                 }

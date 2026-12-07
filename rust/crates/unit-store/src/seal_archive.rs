@@ -229,7 +229,7 @@ impl<'a> Archive<'a> {
         let range = pack.range;
         let Some(mut page) = self.page(range, &self.key(range)?, range.first, 1).await? else { return Ok(None); };
         let SealedFrames { witness, mut frames } = page.pop().ok_or_else(seal_pack::malformed)?;
-        let frame = frames.pop().filter(|frame| frames.is_empty() && frame.opening.header.birth.is_some())
+        let frame = frames.pop().filter(|frame| frames.is_empty() && frame.opening.header.birth().is_some())
             .ok_or_else(seal_pack::malformed)?;
         Ok(Some((frame, witness)))
     }
@@ -244,7 +244,7 @@ impl<'a> Archive<'a> {
         let SealedFrames { witness, frames } = page.pop().ok_or_else(seal_pack::malformed)?;
         let first = witness.seal.as_ref().ok_or_else(seal_pack::malformed)?.previous_last.0 + 1;
         let frame = frames.get((position - first) as usize).ok_or_else(seal_pack::malformed)?;
-        Ok(Some((frame.opening.header.digest, witness)))
+        Ok(Some((frame.opening.header.digest(), witness)))
     }
 
     /// The contiguous archive prefix above `after`. A missing pack leaves the caller at the last signed batch.

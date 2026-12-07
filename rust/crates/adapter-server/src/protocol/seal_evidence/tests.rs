@@ -169,7 +169,7 @@ fn the_genesis_before_feed_keys_is_refused() {
 pub(crate) fn created_birth_evidence(
     database: [u8; 16], history: [u8; 16], writer_epoch: u64, pool: &str, cell: &str,
 ) -> proto::CreatedBirthEvidence {
-    use rtdb_log::{frame_header::{CreatedBirth, FrameBirth, FrameHeader, FrameKind, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    use rtdb_log::{frame_header::{CreatedBirth, FrameBirth, FrameHeader, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::generate();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db = DbRef {
@@ -179,13 +179,13 @@ pub(crate) fn created_birth_evidence(
     };
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
-        header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, coordinates: Default::default(), digest: [3; 32],
-            birth: Some(FrameBirth::Created(CreatedBirth {
+        header: FrameHeader::Genesis { coordinates: Default::default(), digest: [3; 32],
+            birth: FrameBirth::Created(CreatedBirth {
                 database: uuid::Uuid::from_bytes(database),
                 history: uuid::Uuid::from_bytes(history),
                 writer_epoch,
-            })),
-            restore_digest: None },
+            }),
+        },
         record_leaf: [5; 32],
     };
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
@@ -197,18 +197,18 @@ pub(crate) fn created_birth_evidence(
 pub(crate) fn birth_evidence(
     child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>, filter: Option<rtdb_value::lineage::ForkFilter>,
 ) -> proto::ForkBirthEvidence {
-    use rtdb_log::{frame_header::{ForkBirth, ForkBirthCut, FrameBirth, FrameHeader, FrameKind, FrameOpening, fork_filter_digest}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    use rtdb_log::{frame_header::{ForkBirth, ForkBirthCut, FrameBirth, FrameHeader, FrameOpening, fork_filter_digest}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::generate();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
-        header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, coordinates: Default::default(), digest: [3; 32],
-            birth: Some(FrameBirth::Forked(ForkBirth {
+        header: FrameHeader::Genesis { coordinates: Default::default(), digest: [3; 32],
+            birth: FrameBirth::Forked(ForkBirth {
                 cut: ForkBirthCut { child: uuid::Uuid::from_bytes(child), parent: uuid::Uuid::from_bytes(parent), position, time_micros },
                 filter_digest: filter.as_ref().map(|filter| fork_filter_digest(&[4; 32], filter).unwrap().into()),
-            })),
-            restore_digest: None },
+            }),
+        },
         record_leaf: [5; 32],
     };
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
@@ -228,7 +228,8 @@ fn a_created_birth_evidence_binds_database_history_and_scope() {
     let mut edited = created;
     let frame = edited.frame.as_mut().unwrap();
     let mut header = rtdb_log::frame_header::FrameHeader::decode(&frame.header).unwrap();
-    header.recorded_micros += 1;
+    let rtdb_log::frame_header::FrameHeader::Genesis { digest, .. } = &mut header else { panic!("genesis header") };
+    digest[0] ^= 1;
     frame.header = header.encode().unwrap().into();
     assert!(matches!(verify_created_birth(&edited), Err(SealRefused::BadSignature)));
 }
@@ -242,7 +243,8 @@ fn a_birth_header_verifies_without_the_record_key_or_salt() {
     let mut edited = receipt.clone();
     let frame = edited.frame.as_mut().unwrap();
     let mut header = rtdb_log::frame_header::FrameHeader::decode(&frame.header).unwrap();
-    header.recorded_micros += 1;
+    let rtdb_log::frame_header::FrameHeader::Genesis { digest, .. } = &mut header else { panic!("genesis header") };
+    digest[0] ^= 1;
     frame.header = header.encode().unwrap().into();
     assert!(matches!(verify_fork_birth(&edited), Err(SealRefused::BadSignature)));
 }

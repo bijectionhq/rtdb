@@ -1218,7 +1218,7 @@ class ShellTests(unittest.TestCase):
             ("readback checks the signed opening before decrypting",
              "if commitment::verify_opening(segment, at, record, batch).is_err() { return Err(fault().await); }", ""),
             ("the decrypted salt and payload must recompute the commitment",
-             "header.digest != payload.digest() || header.commitment(&payload.leaf())? != *commit", "false"),
+             "header.digest() != payload.digest() || header.commitment(&payload.leaf())? != *commit", "false"),
             ("the production open reads a fresh key and verifies the payload",
              "let keys = match self.keys.fresh(&name, seal).await {",
              "let keys = match self.keys.lease(&name, seal).await.map(|(keys, _)| keys) {"),
@@ -1248,7 +1248,7 @@ class ShellTests(unittest.TestCase):
 
     def test_restored_puncture_exemption_requires_decoded_record_kind(self):
         decoded_check = (
-            "if opening.header.restore_digest.is_some() {\n"
+            "if opening.header.restore_digest().is_some() {\n"
             "            let commit = opening.commitment()?;\n"
             "            match self.open_payload(at, opening, &commit, sealed).await {\n"
             "                Ok(None) => return Ok(()),\n"
@@ -1263,7 +1263,7 @@ class ShellTests(unittest.TestCase):
             "frame-commitment", "puncture uses the same record position",
             decoded_check,
             (
-                "if opening.header.restore_digest.is_some() {\n            return Ok(());\n        }",
+                "if opening.header.restore_digest().is_some() {\n            return Ok(());\n        }",
                 decoded_check.replace(
                     "Ok(Some((_, Record::Restored { .. }, _))) => return Ok(()),",
                     "Ok(Some(_)) => return Ok(()),",
@@ -1274,7 +1274,7 @@ class ShellTests(unittest.TestCase):
             "frame-commitment", "puncture checks the original frame then punctures its ciphertext",
             "protection.puncture(at, &frame.opening, frame.ciphertext).await?;",
             (
-                "if frame.opening.header.restore_digest.is_some() { return Ok(()); }\n"
+                "if frame.opening.header.restore_digest().is_some() { return Ok(()); }\n"
                 "        protection.puncture(at, &frame.opening, frame.ciphertext).await?;",
             ),
         )
@@ -1286,7 +1286,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture takes each original record with its batch",
             "if !clip.excludes_from_puncture(at.0) {",
-            ("if !clip.excludes_from_puncture(at.0) && stored.opening.header.restore_digest.is_none() {",),
+            ("if !clip.excludes_from_puncture(at.0) && stored.opening.header.restore_digest().is_none() {",),
         )
 
     def test_fork_filter_opening_requires_the_original_signed_birth_and_current_authority(self):

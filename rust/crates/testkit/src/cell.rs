@@ -647,7 +647,7 @@ impl SeatStorage for FakeStorage {
             let tail = held_tail(&log, &won.value).await;
             if let Some(cold) = rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&previous) {
                 use rtdb_fold_persisted::placed_roots::ColdRoot;
-                use rtdb_log::frame_header::{CreatedBirth, ForkBirth, ForkBirthCut, FrameBirth, FrameHeader, FrameKind, FrameOpening};
+                use rtdb_log::frame_header::{CreatedBirth, ForkBirth, ForkBirthCut, FrameBirth, FrameHeader, FrameOpening};
                 let birth = match cold.decode()? {
                     ColdRoot::Fork(root) => {
                         let selected = root.filtered_child(root.parent, db.0);
@@ -668,8 +668,9 @@ impl SeatStorage for FakeStorage {
                     _ => None,
                 };
                 if let Some(birth) = birth {
-                    let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, coordinates: Default::default(),
-                        digest: [3; 32], birth: Some(birth), restore_digest: None }, record_leaf: [7; 32] };
+                    let opening = FrameOpening { header: FrameHeader::Genesis {
+                        birth, coordinates: Default::default(), digest: [3; 32],
+                    }, record_leaf: [7; 32] };
                     let commit = opening.commitment()?;
                     let bytes = rtdb_log::segment_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode()?;
                     let at = writer.segment().genesis.base;
@@ -830,14 +831,13 @@ impl RestoreStorage for FakeStorage {
                 salt: rtdb_log::frame_header::restore_open_salt(&record_salt),
             };
             let frame_opening = rtdb_log::frame_header::FrameOpening {
-                header: rtdb_log::frame_header::FrameHeader {
+                header: rtdb_log::frame_header::FrameHeader::Continuing(rtdb_log::frame_header::ContinuingHeader {
                     recorded_micros: cap_time_micros.unwrap_or(0),
                     kind: rtdb_log::frame_header::FrameKind::Control,
                     coordinates: Default::default(),
                     digest: rtdb_log::frame_header::hiding_digest(&record_salt, &bytes),
-                    birth: None,
                     restore_digest: Some(restore_opening.digest()?),
-                },
+                }),
                 record_leaf: rtdb_log::frame_header::record_leaf(&record_salt, &bytes),
             };
             let commit = frame_opening.commitment()?;
@@ -845,7 +845,7 @@ impl RestoreStorage for FakeStorage {
                 opening: frame_opening.clone(),
                 ciphertext: &bytes,
             }.encode()?;
-            let frame_digest = frame_opening.header.digest;
+            let frame_digest = frame_opening.header.digest();
             let (hot, writer) = log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.map_err(write_error)?.into_parts();
             let writer = writer.expect("the restore's writer");
             assert_eq!(hot.version.0, scope_change.successor_epoch);

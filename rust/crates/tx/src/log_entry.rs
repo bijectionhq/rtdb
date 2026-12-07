@@ -75,9 +75,9 @@ impl RecordLog for SegmentLog {
         let record = Record::decode(&framed.record)?;
         let header = StoredFrame::opening(bytes)?.header;
         let fork_filter_digest = if matches!(record, Record::Forked { .. }) {
-            header.birth.and_then(|birth| birth.filter_digest())
+            header.birth().and_then(|birth| birth.filter_digest())
         } else { None };
-        Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork_filter_digest, coordinates: header.coordinates })
+        Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork_filter_digest, coordinates: header.coordinates() })
     }
 }
 
@@ -86,17 +86,20 @@ pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], rtdb_log::scoped_head::
     use rtdb_log::scoped_head::FrameTime;
 
     let header = StoredFrame::opening(bytes)?.header;
-    let time = match header.kind {
+    let FrameHeader::Continuing(next) = &header else {
+        return Ok((header.digest(), FrameTime::Control));
+    };
+    let time = match next.kind {
         FrameKind::Control => FrameTime::Control,
-        FrameKind::Batch => FrameTime::Batch(header.recorded_micros),
-        FrameKind::Pending => FrameTime::Pending(header.recorded_micros),
+        FrameKind::Batch => FrameTime::Batch(next.recorded_micros),
+        FrameKind::Pending => FrameTime::Pending(next.recorded_micros),
         // The terminal and the transaction it names are frames of one aligned stream, so the terminal's own offset
         // maps the original's version to its log position (SHARD-v1 A32).
-        FrameKind::Terminal(original) => FrameTime::Terminal(Lsn(header.coordinates.offset.checked_neg()
+        FrameKind::Terminal(original) => FrameTime::Terminal(Lsn(next.coordinates.offset.checked_neg()
             .and_then(|back| original.0.checked_add_signed(back))
             .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A terminal names a version below its stream's offset"))?)),
     };
-    Ok((header.digest, time))
+    Ok((header.digest(), time))
 }
 
 fn frame_kind(record: &Record, now: i64) -> Result<(FrameKind, i64)> {
@@ -144,15 +147,17 @@ pub fn agrees_with_header(
     filter_digest: impl FnOnce(&ForkFilter) -> Result<[u8; 32]>,
     restore_digest: impl FnOnce(&rtdb_log::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
 ) -> Result<bool> {
-    let (kind, time) = frame_kind(record, header.recorded_micros)?;
-    if (header.kind, header.recorded_micros) != (kind, time) { return Ok(false); }
-    if let Some(fields) = restored_control_fields(at, record) {
-        return Ok(header.birth.is_none() && header.restore_digest == Some(restore_digest(&fields)?));
+    if let FrameHeader::Continuing(next) = header {
+        let (kind, time) = frame_kind(record, next.recorded_micros)?;
+        if (next.kind, next.recorded_micros) != (kind, time) { return Ok(false); }
+        if let Some(fields) = restored_control_fields(at, record) {
+            return Ok(next.restore_digest == Some(restore_digest(&fields)?));
+        }
+        if next.restore_digest.is_some() {
+            return Ok(false);
+        }
     }
-    if header.restore_digest.is_some() {
-        return Ok(false);
-    }
-    match (record, &header.birth) {
+    match (record, header.birth()) {
         (Record::Created { database: record_db, history, writer_epoch }, Some(FrameBirth::Created(birth))) => Ok(
             birth.database == database
                 && *record_db == database
@@ -379,10 +384,11 @@ mod tests {
 
         let beacon = Record::Beacon;
         let (kind, recorded_micros) = frame_kind(&beacon, 29).unwrap();
-        let header = FrameHeader { recorded_micros, kind, coordinates: Default::default(), digest: [3; 32], birth: None, restore_digest: None };
+        let header = FrameHeader::Continuing(rtdb_log::frame_header::ContinuingHeader { recorded_micros, kind, coordinates: Default::default(), digest: [3; 32], restore_digest: None });
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
-        assert_eq!(StoredFrame::decode(&frame).unwrap().opening.header.recorded_micros, 29);
+        let FrameHeader::Continuing(decoded) = StoredFrame::decode(&frame).unwrap().opening.header else { panic!("continuing frame") };
+        assert_eq!(decoded.recorded_micros, 29);
         let (digest, time) = frame_evidence(&frame).unwrap();
         assert_eq!(digest, [3; 32]);
         assert!(matches!(time, FrameTime::Control));
@@ -396,12 +402,12 @@ mod tests {
         let (kind, _) = frame_kind(&Record::Settle { tx: Version(14) }, 29).unwrap();
         assert_eq!(kind, FrameKind::Terminal(Version(14)));
         for (offset, original) in [(0, Lsn(14)), (10, Lsn(4))] {
-            let header = FrameHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], birth: None, restore_digest: None };
+            let header = FrameHeader::Continuing(rtdb_log::frame_header::ContinuingHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], restore_digest: None });
             let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
             let (_, time) = frame_evidence(&frame).unwrap();
             assert!(matches!(time, FrameTime::Terminal(at) if at == original), "offset {offset}");
         }
-        let header = FrameHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], birth: None, restore_digest: None };
+        let header = FrameHeader::Continuing(rtdb_log::frame_header::ContinuingHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], restore_digest: None });
         let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
         assert_eq!(frame_evidence(&frame).unwrap_err().code, "rtdb/version-unmapped");
     }
