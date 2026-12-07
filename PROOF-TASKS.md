@@ -1128,7 +1128,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Bound the placed reclaim certification register
 
-- status: todo
+- status: claimed RT-A 2026-12-07T17:20:24+0100
 - files: `rust/crates/reclaim/src/collection/placed.rs`, `rust/crates/writer/src/multi/{cut_evidence,flush,reclaim}.rs`, and `rust/crates/erasure/src/passes/{collection,erasure}.rs`.
 - binding: Extend the authenticated reclaim range model with `PlacedHistory::fold` and bind publication to `PlacedReclaim::change`.
   Bind the floor input to the committed head annex and puncture progress to `complete_clip` after the final `puncture_frame` succeeds.
