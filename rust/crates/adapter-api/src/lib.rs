@@ -1,39 +1,9 @@
 #![forbid(unsafe_code)]
 
-//! Wire messages and passive Flight framing codec for `rtdb.data.v1` and `rtdb.cell.v1`.
+//! Wire messages (`rtdb.data.v1` and `rtdb.cell.v1`, compiled once in `rtdb-wire` and
+//! published here per DEVIATIONS Amendment 10) and passive Flight framing codec.
 
-pub mod data {
-    pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/rtdb.data.v1.rs"));
-
-        impl ServingScope {
-            pub fn placed(scope: ScopeRef, pool: impl Into<String>, cell: impl Into<String>) -> Self {
-                Self {
-                    r#ref: Some(scope),
-                    pool: pool.into(),
-                    cell: cell.into(),
-                }
-            }
-        }
-    }
-}
-
-pub mod cell {
-    pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/rtdb.cell.v1.rs"));
-
-        impl From<&seal_terminal_request::Cause> for terminal_sealed::Cause {
-            fn from(cause: &seal_terminal_request::Cause) -> Self {
-                match cause {
-                    seal_terminal_request::Cause::SuccessorDatabaseId(id) => {
-                        Self::SuccessorDatabaseId(id.clone())
-                    }
-                    seal_terminal_request::Cause::Split(split) => Self::Split(split.clone()),
-                }
-            }
-        }
-    }
-}
+pub use rtdb_wire::{cell, data};
 
 pub mod codec;
 

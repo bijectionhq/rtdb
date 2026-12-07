@@ -1,0 +1,374 @@
+//! Single construction and decode point for `rtdb.error.v1.Error` (Pass N §3.2 & DEVIATIONS Amendment 9).
+
+use std::time::Duration;
+
+use prost::Message;
+use rtdb_value::error::{
+    Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind,
+    InterruptedKind, Kind, LimitKind as NativeLimit, NotFoundKind, OutcomeEffect as NativeEffect,
+    RouteRefusal as NativeRoute, UnavailableKind,
+};
+
+use crate::error::v1::{
+    Error, ErrorDiagnostics, ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect,
+    RouteRefusal as WireRoute, route_refusal::Refusal as WireRouteOneof,
+};
+
+pub fn wire_kind(kind: &Kind) -> ErrorKind {
+    match kind {
+        Kind::Incorrect(IncorrectKind::Invalid) => ErrorKind::IncorrectInvalid,
+        Kind::Incorrect(IncorrectKind::ProtocolViolation) => ErrorKind::IncorrectProtocolViolation,
+        Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed) => {
+            ErrorKind::IncorrectTransactionCharacteristicsFixed
+        }
+        Kind::Incorrect(IncorrectKind::NumericValueOutOfRange) => {
+            ErrorKind::IncorrectNumericValueOutOfRange
+        }
+        Kind::Incorrect(IncorrectKind::InputOutOfOrder) => ErrorKind::IncorrectInputOutOfOrder,
+        Kind::Incorrect(IncorrectKind::InvalidEntityId) => ErrorKind::IncorrectInvalidEntityId,
+        Kind::Incorrect(IncorrectKind::UnindexedTx) => ErrorKind::IncorrectUnindexedTx,
+        Kind::Incorrect(IncorrectKind::InvalidArgText) => ErrorKind::IncorrectInvalidArgText,
+        Kind::Incorrect(IncorrectKind::InvalidArgBinary) => ErrorKind::IncorrectInvalidArgBinary,
+        Kind::Incorrect(IncorrectKind::UnknownBasis) => ErrorKind::IncorrectUnknownBasis,
+        Kind::Incorrect(IncorrectKind::LimitExceeded(_)) => ErrorKind::IncorrectLimitExceeded,
+        Kind::Unsupported => ErrorKind::Unsupported,
+        Kind::NotFound(NotFoundKind::NotFound) => ErrorKind::NotFound,
+        Kind::NotFound(NotFoundKind::Database) => ErrorKind::NotFoundDatabase,
+        Kind::NotFound(NotFoundKind::Table) => ErrorKind::NotFoundTable,
+        Kind::NotFound(NotFoundKind::MissingObject) => ErrorKind::NotFoundMissingObject,
+        Kind::Forbidden(ForbiddenKind::PermissionDenied) => ErrorKind::ForbiddenPermissionDenied,
+        Kind::Forbidden(ForbiddenKind::AuthenticationFailed) => {
+            ErrorKind::ForbiddenAuthenticationFailed
+        }
+        Kind::Forbidden(ForbiddenKind::NoMatchingRule) => ErrorKind::ForbiddenNoMatchingRule,
+        Kind::Conflict(ConflictKind::Conflict) => ErrorKind::Conflict,
+        Kind::Conflict(ConflictKind::OptimisticConflict) => ErrorKind::ConflictOptimistic,
+        Kind::Conflict(ConflictKind::SerializationFailure) => {
+            ErrorKind::ConflictSerializationFailure
+        }
+        Kind::Conflict(ConflictKind::AssertFailed) => ErrorKind::ConflictAssertFailed,
+        Kind::Conflict(ConflictKind::PreparedQueryOutOfDate) => {
+            ErrorKind::ConflictPreparedQueryOutOfDate
+        }
+        Kind::Conflict(ConflictKind::ReadExpired) => ErrorKind::ConflictReadExpired,
+        Kind::Conflict(ConflictKind::KeyConflict) => ErrorKind::ConflictKeyConflict,
+        Kind::Conflict(ConflictKind::Suspended) => ErrorKind::ConflictSuspended,
+        Kind::Conflict(ConflictKind::HeadMoved) => ErrorKind::ConflictHeadMoved,
+        Kind::Conflict(ConflictKind::CutUndone) => ErrorKind::ConflictCutUndone,
+        Kind::Busy(BusyKind::Busy) => ErrorKind::Busy,
+        Kind::Busy(BusyKind::Overloaded) => ErrorKind::BusyOverloaded,
+        Kind::Busy(BusyKind::ResourceExhausted) => ErrorKind::BusyResourceExhausted,
+        Kind::Busy(BusyKind::BasisAhead) => ErrorKind::BusyBasisAhead,
+        Kind::Busy(BusyKind::ErasurePending) => ErrorKind::BusyErasurePending,
+        Kind::Unavailable(UnavailableKind::Unavailable) => ErrorKind::Unavailable,
+        Kind::Unavailable(UnavailableKind::Stopping) => ErrorKind::UnavailableStopping,
+        Kind::Unavailable(UnavailableKind::PeerIo) => ErrorKind::UnavailablePeerIo,
+        Kind::Unavailable(UnavailableKind::TerminalUnsealed) => {
+            ErrorKind::UnavailableTerminalUnsealed
+        }
+        Kind::Unavailable(UnavailableKind::ReadRestartsExhausted) => {
+            ErrorKind::UnavailableReadRestartsExhausted
+        }
+        Kind::Interrupted(InterruptedKind::Cancelled) => ErrorKind::InterruptedCancelled,
+        Kind::Interrupted(InterruptedKind::DeadlineExceeded) => {
+            ErrorKind::InterruptedDeadlineExceeded
+        }
+        Kind::Interrupted(InterruptedKind::CompletionUnknown) => {
+            ErrorKind::InterruptedCompletionUnknown
+        }
+        Kind::Fault(FaultKind::Internal) => ErrorKind::FaultInternal,
+        Kind::Fault(FaultKind::CorruptObject) => ErrorKind::FaultCorruptObject,
+        Kind::Route(NativeRoute::Gone { .. }) => ErrorKind::RouteGone,
+        Kind::Route(NativeRoute::NotHere { .. }) => ErrorKind::RouteNotHere,
+        Kind::Route(NativeRoute::WriterClosing) => ErrorKind::RouteWriterClosing,
+        Kind::Route(NativeRoute::NoWriter) => ErrorKind::RouteNoWriter,
+    }
+}
+
+pub fn wire_effect(effect: NativeEffect) -> WireEffect {
+    match effect {
+        NativeEffect::NotApplied => WireEffect::NotApplied,
+        NativeEffect::MayHaveApplied => WireEffect::MayHaveApplied,
+    }
+}
+
+pub fn wire_limit(limit: NativeLimit) -> WireLimit {
+    match limit {
+        NativeLimit::MemoryBudget => WireLimit::MemoryBudget,
+        NativeLimit::Configuration => WireLimit::Configuration,
+        NativeLimit::Program => WireLimit::Program,
+        NativeLimit::MessageSize => WireLimit::MessageSize,
+        NativeLimit::RequestSize => WireLimit::RequestSize,
+        NativeLimit::QuerySpill => WireLimit::QuerySpill,
+        NativeLimit::BatchSize => WireLimit::BatchSize,
+        NativeLimit::KeySize => WireLimit::KeySize,
+        NativeLimit::RowCount => WireLimit::RowCount,
+    }
+}
+
+pub fn native_limit(limit: WireLimit) -> Option<NativeLimit> {
+    Some(match limit {
+        WireLimit::Unspecified => return None,
+        WireLimit::MemoryBudget => NativeLimit::MemoryBudget,
+        WireLimit::Configuration => NativeLimit::Configuration,
+        WireLimit::Program => NativeLimit::Program,
+        WireLimit::MessageSize => NativeLimit::MessageSize,
+        WireLimit::RequestSize => NativeLimit::RequestSize,
+        WireLimit::QuerySpill => NativeLimit::QuerySpill,
+        WireLimit::BatchSize => NativeLimit::BatchSize,
+        WireLimit::KeySize => NativeLimit::KeySize,
+        WireLimit::RowCount => NativeLimit::RowCount,
+    })
+}
+
+pub fn native_effect(effect: WireEffect) -> Option<NativeEffect> {
+    Some(match effect {
+        WireEffect::Unspecified => return None,
+        WireEffect::NotApplied => NativeEffect::NotApplied,
+        WireEffect::MayHaveApplied => NativeEffect::MayHaveApplied,
+    })
+}
+
+fn wire_route(kind: &Kind) -> Option<WireRoute> {
+    let Kind::Route(route) = kind else {
+        return None;
+    };
+    let refusal = match route {
+        NativeRoute::Gone { rescope } => {
+            WireRouteOneof::GoneRescope(rescope.clone().unwrap_or_default())
+        }
+        NativeRoute::NotHere { redirect } => {
+            WireRouteOneof::NotHereRedirect(redirect.clone().unwrap_or_default())
+        }
+        NativeRoute::WriterClosing => WireRouteOneof::WriterClosing(()),
+        NativeRoute::NoWriter => WireRouteOneof::NoWriter(()),
+    };
+    Some(WireRoute {
+        refusal: Some(refusal),
+    })
+}
+
+fn proto_duration(delay: Duration) -> prost_types::Duration {
+    prost_types::Duration {
+        seconds: i64::try_from(delay.as_secs()).unwrap_or(i64::MAX),
+        nanos: delay.subsec_nanos() as i32,
+    }
+}
+
+fn native_duration(delay: &prost_types::Duration) -> Option<Duration> {
+    if delay.seconds < 0 || delay.nanos < 0 || delay.nanos >= 1_000_000_000 {
+        return None;
+    }
+    Some(Duration::new(delay.seconds as u64, delay.nanos as u32))
+}
+
+/// Canonical single encoder from Foundation `Anomaly` to `rtdb.error.v1.Error`.
+pub fn encode_anomaly(native: &Anomaly) -> Error {
+    let kind = native.typed_kind();
+    let message = native.message.as_deref().unwrap_or(native.code.as_str());
+    Error {
+        kind: wire_kind(kind) as i32,
+        code: native.code.clone(),
+        message: message.to_owned(),
+        diagnostics: Some(ErrorDiagnostics {
+            retry_after: native.retry_after().map(proto_duration),
+            effect: wire_effect(native.effect()) as i32,
+            limit: native.limit().map(|limit| wire_limit(limit) as i32),
+        }),
+        route: wire_route(kind),
+        feature: native
+            .context
+            .get("feature")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+    }
+}
+
+/// Canonical single decoder from `rtdb.error.v1.Error` to Foundation `Anomaly`.
+pub fn decode_anomaly(wire: &Error) -> Anomaly {
+    let limit = wire
+        .diagnostics
+        .as_ref()
+        .and_then(|d| d.limit)
+        .and_then(|raw| WireLimit::try_from(raw).ok())
+        .and_then(native_limit);
+    let kind = match ErrorKind::try_from(wire.kind).unwrap_or(ErrorKind::Unspecified) {
+        ErrorKind::Unspecified | ErrorKind::FaultInternal => Kind::Fault(FaultKind::Internal),
+        ErrorKind::IncorrectInvalid => Kind::Incorrect(IncorrectKind::Invalid),
+        ErrorKind::IncorrectProtocolViolation => Kind::Incorrect(IncorrectKind::ProtocolViolation),
+        ErrorKind::IncorrectTransactionCharacteristicsFixed => {
+            Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed)
+        }
+        ErrorKind::IncorrectNumericValueOutOfRange => {
+            Kind::Incorrect(IncorrectKind::NumericValueOutOfRange)
+        }
+        ErrorKind::IncorrectInputOutOfOrder => Kind::Incorrect(IncorrectKind::InputOutOfOrder),
+        ErrorKind::IncorrectGrammarRejected => Kind::Incorrect(IncorrectKind::Invalid),
+        ErrorKind::IncorrectInvalidEntityId => Kind::Incorrect(IncorrectKind::InvalidEntityId),
+        ErrorKind::IncorrectUnindexedTx => Kind::Incorrect(IncorrectKind::UnindexedTx),
+        ErrorKind::IncorrectInvalidArgText => Kind::Incorrect(IncorrectKind::InvalidArgText),
+        ErrorKind::IncorrectInvalidArgBinary => Kind::Incorrect(IncorrectKind::InvalidArgBinary),
+        ErrorKind::IncorrectUnknownBasis => Kind::Incorrect(IncorrectKind::UnknownBasis),
+        ErrorKind::IncorrectLimitExceeded => {
+            Kind::Incorrect(IncorrectKind::LimitExceeded(limit.unwrap_or(NativeLimit::Program)))
+        }
+        ErrorKind::Unsupported => Kind::Unsupported,
+        ErrorKind::NotFound => Kind::NotFound(NotFoundKind::NotFound),
+        ErrorKind::NotFoundDatabase => Kind::NotFound(NotFoundKind::Database),
+        ErrorKind::NotFoundTable => Kind::NotFound(NotFoundKind::Table),
+        ErrorKind::NotFoundMissingObject => Kind::NotFound(NotFoundKind::MissingObject),
+        ErrorKind::ForbiddenPermissionDenied => Kind::Forbidden(ForbiddenKind::PermissionDenied),
+        ErrorKind::ForbiddenAuthenticationFailed => {
+            Kind::Forbidden(ForbiddenKind::AuthenticationFailed)
+        }
+        ErrorKind::ForbiddenNoMatchingRule => Kind::Forbidden(ForbiddenKind::NoMatchingRule),
+        ErrorKind::Conflict => Kind::Conflict(ConflictKind::Conflict),
+        ErrorKind::ConflictOptimistic => Kind::Conflict(ConflictKind::OptimisticConflict),
+        ErrorKind::ConflictSerializationFailure => {
+            Kind::Conflict(ConflictKind::SerializationFailure)
+        }
+        ErrorKind::ConflictAssertFailed => Kind::Conflict(ConflictKind::AssertFailed),
+        ErrorKind::ConflictPreparedQueryOutOfDate => {
+            Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)
+        }
+        ErrorKind::ConflictReadExpired => Kind::Conflict(ConflictKind::ReadExpired),
+        ErrorKind::ConflictKeyConflict => Kind::Conflict(ConflictKind::KeyConflict),
+        ErrorKind::ConflictSuspended => Kind::Conflict(ConflictKind::Suspended),
+        ErrorKind::ConflictHeadMoved => Kind::Conflict(ConflictKind::HeadMoved),
+        ErrorKind::ConflictCutUndone => Kind::Conflict(ConflictKind::CutUndone),
+        ErrorKind::Busy => Kind::Busy(BusyKind::Busy),
+        ErrorKind::BusyOverloaded => Kind::Busy(BusyKind::Overloaded),
+        ErrorKind::BusyResourceExhausted => Kind::Busy(BusyKind::ResourceExhausted),
+        ErrorKind::BusyBasisAhead => Kind::Busy(BusyKind::BasisAhead),
+        ErrorKind::BusyErasurePending => Kind::Busy(BusyKind::ErasurePending),
+        ErrorKind::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
+        ErrorKind::UnavailableStopping => Kind::Unavailable(UnavailableKind::Stopping),
+        ErrorKind::UnavailablePeerIo => Kind::Unavailable(UnavailableKind::PeerIo),
+        ErrorKind::UnavailableTerminalUnsealed => {
+            Kind::Unavailable(UnavailableKind::TerminalUnsealed)
+        }
+        ErrorKind::UnavailableReadRestartsExhausted => {
+            Kind::Unavailable(UnavailableKind::ReadRestartsExhausted)
+        }
+        ErrorKind::InterruptedCancelled => Kind::Interrupted(InterruptedKind::Cancelled),
+        ErrorKind::InterruptedDeadlineExceeded => {
+            Kind::Interrupted(InterruptedKind::DeadlineExceeded)
+        }
+        ErrorKind::InterruptedCompletionUnknown => {
+            Kind::Interrupted(InterruptedKind::CompletionUnknown)
+        }
+        ErrorKind::FaultCorruptObject => Kind::Fault(FaultKind::CorruptObject),
+        ErrorKind::RouteGone => {
+            let rescope = wire
+                .route
+                .as_ref()
+                .and_then(|r| match &r.refusal {
+                    Some(WireRouteOneof::GoneRescope(s)) if !s.is_empty() => Some(s.clone()),
+                    _ => None,
+                });
+            Kind::Route(NativeRoute::Gone { rescope })
+        }
+        ErrorKind::RouteNotHere => {
+            let redirect = wire
+                .route
+                .as_ref()
+                .and_then(|r| match &r.refusal {
+                    Some(WireRouteOneof::NotHereRedirect(s)) if !s.is_empty() => Some(s.clone()),
+                    _ => None,
+                });
+            Kind::Route(NativeRoute::NotHere { redirect })
+        }
+        ErrorKind::RouteWriterClosing => Kind::Route(NativeRoute::WriterClosing),
+        ErrorKind::RouteNoWriter => Kind::Route(NativeRoute::NoWriter),
+    };
+    let mut anomaly = Anomaly::new(kind.category(), wire.code.clone(), wire.message.clone())
+        .with_typed_kind(kind);
+    if let Some(diag) = &wire.diagnostics {
+        if let Some(delay) = diag.retry_after.as_ref().and_then(native_duration) {
+            anomaly = anomaly.with_retry_after(delay);
+        }
+        if let Some(effect) = WireEffect::try_from(diag.effect)
+            .ok()
+            .and_then(native_effect)
+        {
+            anomaly = anomaly.with_effect(effect);
+        }
+        if let Some(limit) = limit {
+            anomaly = anomaly.with_limit(limit);
+        }
+    }
+    if let Some(feature) = &wire.feature {
+        anomaly = anomaly.with_context("feature", serde_json::Value::String(feature.clone()));
+    }
+    anomaly
+}
+
+pub fn encode_error_bytes(native: &Anomaly) -> Vec<u8> {
+    encode_anomaly(native).encode_to_vec()
+}
+
+pub fn decode_error_bytes(bytes: &[u8]) -> Result<Anomaly, prost::DecodeError> {
+    Error::decode(bytes).map(|wire| decode_anomaly(&wire))
+}
+
+/// Builds an `rtdb.error.v1.Error` directly from a static `Code` and message.
+pub fn encode_code(code: Code, message: impl Into<String>) -> Error {
+    encode_anomaly(&Anomaly::from_code(code, message))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anomaly_error_wire_roundtrip_preserves_kind_effect_limit_route_and_retry_after() {
+        let cases = [
+            Anomaly::from_code(
+                Code::new(
+                    "rtdb.session/interrupted",
+                    Kind::Interrupted(InterruptedKind::CompletionUnknown),
+                ),
+                "send fate unknown",
+            ),
+            Anomaly::from_code(
+                Code::new(
+                    "rtdb.session/deadline",
+                    Kind::Interrupted(InterruptedKind::DeadlineExceeded),
+                ),
+                "budget lapsed",
+            )
+            .with_retry_after(Duration::from_millis(75)),
+            Anomaly::from_code(
+                Code::new(
+                    "rtdb.columnar/limit",
+                    Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowCount)),
+                ),
+                "too many rows",
+            )
+            .with_limit(NativeLimit::RowCount),
+            Anomaly::route(
+                NativeRoute::NotHere {
+                    redirect: Some("node-2:5432".into()),
+                },
+                "database resides elsewhere",
+            ),
+            Anomaly::route(
+                NativeRoute::Gone {
+                    rescope: Some("db-id-2".into()),
+                },
+                "name rebound",
+            ),
+            Anomaly::route(NativeRoute::WriterClosing, "writer closing"),
+        ];
+
+        for expected in cases {
+            let bytes = encode_error_bytes(&expected);
+            let actual = decode_error_bytes(&bytes).unwrap();
+            assert_eq!(actual.typed_kind(), expected.typed_kind());
+            assert_eq!(actual.code, expected.code);
+            assert_eq!(actual.effect(), expected.effect());
+            assert_eq!(actual.retry_after(), expected.retry_after());
+            assert_eq!(actual.limit(), expected.limit());
+        }
+    }
+}

@@ -1,20 +1,16 @@
 syntax = "proto3";
 package rtdb.v1;
 
-import "google/protobuf/duration.proto";
 import "google/protobuf/empty.proto";
+import "rtdb.error.v1.proto";
+import "rtdb.session.v1.proto";
 
-// Query and Changes use DoGet with google.protobuf.Any tickets.
-// Each reply sends Arrow Flight schema and batch data, followed by a metadata-only FlightData carrying its protobuf trailer.
-// The remaining verbs use DoAction with the rtdb.v1.<verb> type and the serialized protobuf request and result bodies.
+// Native database API served over tonic gRPC on the node's HTTP/2 listener.
 service Rtdb {
   rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
   rpc OpenExactRead(OpenExactReadRequest) returns (OpenExactReadResponse);
   rpc CloseExactRead(CloseExactReadRequest) returns (google.protobuf.Empty);
   rpc Query(QueryRequest) returns (stream QueryFrame);
-  rpc OfferDecisionClock(OfferDecisionClockRequest) returns (DecisionClockOffer);
-  rpc PrepareFundedAppointment(PrepareFundedAppointmentRequest) returns (FundedAppointment);
-  rpc ActivateFundedAppointment(ActivateFundedAppointmentRequest) returns (FundedAppointment);
   rpc Transact(TransactRequest) returns (Receipt);
   rpc TxStatus(TxStatusRequest) returns (Receipt);
   rpc Changes(ChangesRequest) returns (stream ChangesFrame);
@@ -35,7 +31,8 @@ message At {
 }
 enum Layer { LAYER_MERGED = 0; LAYER_LOCAL = 1; }
 message Source {
-  string branch = 1;
+  reserved 1;
+  reserved "branch";
   // Omission selects Latest.
   At at = 2;
   Layer layer = 3;
@@ -184,12 +181,12 @@ message TransactRequest {
   repeated Op otherwise = 6;
   // Preconditions on the original state. CountAtMost uses WHEN_BEFORE here.
   repeated Guard requires = 7;
-  // Funded requests also list transact.decision-clock-offer in require.
-  optional bytes decision_clock_offer = 8;
-  FundedAppointmentUse funded_appointment = 9;
-  // Absent anchors the receipt at Home. A funded or workload request that
-  // names one is refused rtdb.place/anchor-unsupported.
+  reserved 8, 9;
+  reserved "decision_clock_offer", "funded_appointment";
+  // Absent anchors the receipt at Home.
   Anchor anchor = 10;
+  // Client retry key validity cutoff in microseconds since Unix epoch.
+  optional sint64 not_after_micros = 11;
 }
 // The locality value a request's receipt is anchored at, under the locality
 // group that places it; the empty group names an ungrouped PLACE BY.
@@ -203,45 +200,6 @@ message TxStatusRequest {
   // receipt (SHARD-v1 §7). Absent reads the receipt at Home, as before; a
   // cross-shard transaction's receipt is at its anchor.
   Anchor anchor = 2;
-}
-message OfferDecisionClockRequest {
-  // The exact logical Transact to book, with decision_clock_offer absent.
-  TransactRequest transaction = 1;
-  Basis predecessor = 2;
-}
-message DecisionClockOffer {
-  bytes booking = 1;
-  Basis predecessor = 2;
-  // Original writer coordinates are omitted from a scoped response.
-  optional sint64 reading_micros = 3;
-  optional sint64 before_micros = 4;
-}
-
-message PrepareFundedAppointmentRequest {
-  bytes key = 1;
-  Basis predecessor = 2;
-  // Version.Absent on the Original main branch with an explicit valid-time point.
-  Version receipt_absent = 3;
-  bytes intent_sha256 = 4;
-  sint64 before_micros = 5;
-}
-message ActivateFundedAppointmentRequest {
-  // The guarded control transaction names the prepared key and requires transact.funded-appointment.
-  TransactRequest transaction = 1;
-  bytes booking = 2;
-}
-message FundedAppointmentUse {
-  bytes booking = 1;
-  bytes intent_sha256 = 2;
-}
-message FundedAppointment {
-  bytes booking = 1;
-  // Preparation returns its own Basis. Activation and a terminal receipt return the activation Basis.
-  Basis basis = 2;
-  sint64 reading_micros = 3;
-  sint64 decision_before_micros = 4;
-  sint64 log_before_micros = 5;
-  bytes certificate_sha256 = 6;
 }
 
 message WorkloadWriter { bytes assignment_id = 1; string db_writer = 2; }
@@ -344,7 +302,8 @@ message Guard {
   }
 }
 message Version {
-  string branch = 1;
+  reserved 1;
+  reserved "branch";
   string table = 2;
   Cell id = 3;
   optional sint64 valid_at_micros = 4;
@@ -356,7 +315,8 @@ message Version {
 }
 enum When { WHEN_BEFORE = 0; WHEN_AFTER = 1; }
 message CountAtMost {
-  string branch = 1;
+  reserved 1;
+  reserved "branch";
   string table = 2;
   string index = 3;
   Cell lower = 4;
@@ -385,9 +345,9 @@ message Row {
   reserved 2, 3;
   map<string, Cell> cells = 1;
 }
-message Put { string branch = 1; string table = 2; repeated Row rows = 3; bool if_absent = 4; }
-message Delete { string branch = 1; string table = 2; repeated Cell ids = 3; Interval valid = 4; }
-message Erase { optional string branch = 1; string table = 2; repeated Cell ids = 3; }
+message Put { reserved 1; reserved "branch"; string table = 2; repeated Row rows = 3; bool if_absent = 4; }
+message Delete { reserved 1; reserved "branch"; string table = 2; repeated Cell ids = 3; Interval valid = 4; }
+message Erase { reserved 1; reserved "branch"; string table = 2; repeated Cell ids = 3; }
 message Schema { bytes arrow_schema_ipc = 1; }
 enum IndexKind {
   INDEX_KIND_UNSPECIFIED = 0;
@@ -447,22 +407,14 @@ message Declare {
     google.protobuf.Empty erasable = 9;
   }
 }
-message BranchBasis { string branch = 1; Basis basis = 2; }
-message Fork { string child = 1; BranchBasis from = 2; bool writable = 3; optional sint64 expires_at_micros = 4; }
-message Renew { string branch = 1; sint64 expires_at_micros = 2; }
-message Merge { string from = 1; string into = 2; }
-message DropBranch { string branch = 1; }
 message Op {
-  reserved 9, 10, 11, 12, 13, 14;
+  reserved 5, 6, 7, 8, 9, 10, 11, 12, 13, 14;
+  reserved "fork", "renew", "merge", "drop_branch";
   oneof op {
     Put put = 1;
     Delete delete = 2;
     Erase erase = 3;
     Declare declare = 4;
-    Fork fork = 5;
-    Renew renew = 6;
-    Merge merge = 7;
-    DropBranch drop_branch = 8;
   }
 }
 message Otherwise { repeated uint32 failed = 1; }
@@ -474,12 +426,12 @@ message Receipt {
   oneof outcome {
     google.protobuf.Empty then = 4;
     Otherwise otherwise = 5;
-    Error refused = 6;
+    rtdb.error.v1.Error refused = 6;
   }
   bool replayed = 7;
   Erasure erasure = 8;
-  DecisionClockOffer decision_clock = 9;
-  FundedAppointment funded_appointment = 10;
+  reserved 9, 10;
+  reserved "decision_clock", "funded_appointment";
 }
 enum Order { ORDER_ASCENDING = 0; ORDER_DESCENDING = 1; }
 enum Images {
@@ -490,7 +442,8 @@ enum Images {
   IMAGES_BOTH = 4;
 }
 message ChangesRequest {
-  string branch = 1;
+  reserved 1;
+  reserved "branch";
   repeated string tables = 2;
   // Exclusive lower bound. Omission selects the beginning of history.
   Basis after = 3;
@@ -531,101 +484,4 @@ message ChangesFrame {
     // Field 4, not 3: decoded as a ChangesTrailer, field 3 would read as a custody_release_proof.
     ChangesRestored restored = 4;
   }
-}
-enum AnomalyCategory {
-  ANOMALY_CATEGORY_UNSPECIFIED = 0;
-  ANOMALY_CATEGORY_INCORRECT = 1;
-  ANOMALY_CATEGORY_UNSUPPORTED = 2;
-  ANOMALY_CATEGORY_NOT_FOUND = 3;
-  ANOMALY_CATEGORY_FORBIDDEN = 4;
-  ANOMALY_CATEGORY_CONFLICT = 5;
-  ANOMALY_CATEGORY_BUSY = 6;
-  ANOMALY_CATEGORY_UNAVAILABLE = 7;
-  ANOMALY_CATEGORY_INTERRUPTED = 8;
-  ANOMALY_CATEGORY_FAULT = 9;
-}
-enum OutcomeEffect {
-  OUTCOME_EFFECT_UNSPECIFIED = 0;
-  OUTCOME_EFFECT_NOT_APPLIED = 1;
-  OUTCOME_EFFECT_MAY_HAVE_APPLIED = 2;
-}
-enum LimitKind {
-  LIMIT_KIND_UNSPECIFIED = 0;
-  LIMIT_KIND_MEMORY_BUDGET = 1;
-  LIMIT_KIND_CONFIGURATION = 2;
-  LIMIT_KIND_PROGRAM = 3;
-  LIMIT_KIND_MESSAGE_SIZE = 4;
-  LIMIT_KIND_REQUEST_SIZE = 5;
-  LIMIT_KIND_QUERY_SPILL = 6;
-  LIMIT_KIND_BATCH_SIZE = 7;
-  LIMIT_KIND_KEY_SIZE = 8;
-  LIMIT_KIND_ROW_COUNT = 9;
-}
-enum ErrorKind {
-  ERROR_KIND_UNSPECIFIED = 0;
-  ERROR_KIND_INCORRECT_INVALID = 1;
-  ERROR_KIND_INCORRECT_PROTOCOL_VIOLATION = 2;
-  ERROR_KIND_INCORRECT_TRANSACTION_CHARACTERISTICS_FIXED = 3;
-  ERROR_KIND_INCORRECT_NUMERIC_VALUE_OUT_OF_RANGE = 4;
-  ERROR_KIND_INCORRECT_INPUT_OUT_OF_ORDER = 5;
-  ERROR_KIND_INCORRECT_GRAMMAR_REJECTED = 6;
-  ERROR_KIND_INCORRECT_INVALID_ENTITY_ID = 7;
-  ERROR_KIND_INCORRECT_UNINDEXED_TX = 8;
-  ERROR_KIND_INCORRECT_INVALID_ARG_TEXT = 9;
-  ERROR_KIND_INCORRECT_INVALID_ARG_BINARY = 10;
-  ERROR_KIND_INCORRECT_UNKNOWN_BASIS = 11;
-  ERROR_KIND_INCORRECT_LIMIT_EXCEEDED = 12;
-  ERROR_KIND_UNSUPPORTED = 13;
-  ERROR_KIND_NOT_FOUND = 14;
-  ERROR_KIND_NOT_FOUND_DATABASE = 15;
-  ERROR_KIND_NOT_FOUND_TABLE = 16;
-  ERROR_KIND_NOT_FOUND_MISSING_OBJECT = 17;
-  ERROR_KIND_FORBIDDEN_PERMISSION_DENIED = 18;
-  ERROR_KIND_FORBIDDEN_AUTHENTICATION_FAILED = 19;
-  ERROR_KIND_FORBIDDEN_NO_MATCHING_RULE = 20;
-  ERROR_KIND_CONFLICT = 21;
-  ERROR_KIND_CONFLICT_OPTIMISTIC = 22;
-  ERROR_KIND_CONFLICT_SERIALIZATION_FAILURE = 23;
-  ERROR_KIND_CONFLICT_ASSERT_FAILED = 24;
-  ERROR_KIND_CONFLICT_PREPARED_QUERY_OUT_OF_DATE = 25;
-  ERROR_KIND_CONFLICT_READ_EXPIRED = 26;
-  ERROR_KIND_CONFLICT_KEY_CONFLICT = 27;
-  ERROR_KIND_CONFLICT_SUSPENDED = 28;
-  ERROR_KIND_CONFLICT_HEAD_MOVED = 29;
-  ERROR_KIND_CONFLICT_CUT_UNDONE = 30;
-  ERROR_KIND_BUSY = 31;
-  ERROR_KIND_BUSY_OVERLOADED = 32;
-  ERROR_KIND_BUSY_RESOURCE_EXHAUSTED = 33;
-  ERROR_KIND_BUSY_BASIS_AHEAD = 34;
-  ERROR_KIND_BUSY_ERASURE_PENDING = 35;
-  ERROR_KIND_UNAVAILABLE = 36;
-  ERROR_KIND_UNAVAILABLE_STOPPING = 37;
-  ERROR_KIND_UNAVAILABLE_PEER_IO = 38;
-  ERROR_KIND_UNAVAILABLE_TERMINAL_UNSEALED = 39;
-  ERROR_KIND_UNAVAILABLE_READ_RESTARTS_EXHAUSTED = 40;
-  ERROR_KIND_INTERRUPTED_CANCELLED = 41;
-  ERROR_KIND_INTERRUPTED_DEADLINE_EXCEEDED = 42;
-  ERROR_KIND_INTERRUPTED_COMPLETION_UNKNOWN = 43;
-  ERROR_KIND_FAULT_INTERNAL = 44;
-  ERROR_KIND_FAULT_CORRUPT_OBJECT = 45;
-  ERROR_KIND_ROUTE_GONE = 46;
-  ERROR_KIND_ROUTE_NOT_HERE = 47;
-  ERROR_KIND_ROUTE_WRITER_CLOSING = 48;
-  ERROR_KIND_ROUTE_NO_WRITER = 49;
-}
-message ErrorDiagnostics {
-  optional google.protobuf.Duration retry_after = 1;
-  OutcomeEffect effect = 2;
-  optional LimitKind limit = 3;
-}
-// Serialized in the rtdb-error-bin status metadata.
-message Error {
-  AnomalyCategory category = 1;
-  string code = 2;
-  string message = 3;
-  optional string feature = 4;
-  reserved 5;
-  reserved "retry_after_millis";
-  ErrorKind kind = 6;
-  ErrorDiagnostics diagnostics = 7;
 }

@@ -1,0 +1,22 @@
+syntax = "proto3";
+package rtdb.gateway.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Frame sent from an RTDB node to an mTLS-authenticated gateway listener over the reserved pgwire tag.
+message NodeFrame {
+  oneof frame {
+    // Sealed<PgHandoff> carrying idle SessionImage and protocol-level prepared statements.
+    bytes state = 1;
+    // Generic plaintext delivery cutoff (DeliveryDeadline).
+    google.protobuf.Timestamp answer_deadline = 2;
+  }
+}
+
+// Frame sent from an mTLS-authenticated gateway to an RTDB node as the first post-authentication message.
+message GatewayFrame {
+  oneof frame {
+    // Sealed<PgHandoff> to restore into an idle freshly authenticated session.
+    bytes restore = 1;
+  }
+}

@@ -325,7 +325,7 @@ impl Service {
             .ok_or_else(|| error::incorrect("Query requires a Source"))?;
         let layer = proto::Layer::try_from(source.layer)
             .map_err(|_| error::incorrect("Unknown source layer"))?;
-        require_main_source(&source.branch, layer)?;
+        require_main_source(layer)?;
         let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
         if source.at.is_some() && selection.is_none() {
             return Err(error::incorrect("Empty At selector"));
@@ -430,7 +430,7 @@ impl Service {
             .ok_or_else(|| error::incorrect("Query requires a Source"))?;
         let layer = proto::Layer::try_from(source.layer)
             .map_err(|_| error::incorrect("Unknown source layer"))?;
-        require_main_source(&source.branch, layer)?;
+        require_main_source(layer)?;
         let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
         if source.at.is_some() && selection.is_none() {
             return Err(error::incorrect("Empty At selector"));
@@ -475,7 +475,7 @@ impl Service {
                 return Err(error::unsupported("query.follower-authority"));
             }
         }
-        let database = self.wire_database(call, &source.branch, layer, Verb::Query).await?;
+        let database = self.wire_database(call, layer, Verb::Query).await?;
         let exact_read = request.exact_read_scope.as_deref()
             .map(|handle| self.exact_read(call, &database, handle)).transpose()?;
         let mut admitted = self.admit_attached(call, &database, Verb::Query)?;

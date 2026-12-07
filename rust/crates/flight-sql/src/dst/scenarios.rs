@@ -11,7 +11,6 @@ fn dst_transact(id: u8) -> v1::TransactRequest {
         key: vec![id; 16],
         ops: vec![v1::Op {
             op: Some(v1::op::Op::Put(v1::Put {
-                branch: "main".into(),
                 table: "dst_items".into(),
                 rows: vec![v1::Row {
                     cells: [("_id".into(), v1::Cell {

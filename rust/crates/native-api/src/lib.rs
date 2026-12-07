@@ -1,14 +1,6 @@
-//! Messages for the native database and deployment administration APIs.
+//! Messages and error/transaction codecs for the native database and deployment administration APIs.
 
-pub mod v1 {
-    include!(concat!(env!("OUT_DIR"), "/rtdb.v1.rs"));
-}
-
-pub mod admin {
-    pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/rtdb.admin.v1.rs"));
-    }
-}
+pub use rtdb_wire::{admin, error as error_v1, error_codec, gateway, session as session_v1, v1};
 
 pub mod deployment;
 pub mod grant_roots;

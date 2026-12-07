@@ -14,6 +14,7 @@ rtdb-fold-persisted.workspace = true
 rtdb-tx.workspace = true
 rtdb-keys.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-wire.workspace = true
 tokio.workspace = true
 rtdb-plan.workspace = true
 lz4_flex.workspace = true
@@ -36,10 +37,6 @@ tonic = "=0.14.5"
 uuid.workspace = true
 
 [dev-dependencies]
-
-[build-dependencies]
-prost-build.workspace = true
-protoc-bin-vendored.workspace = true
 
 [lints]
 workspace = true

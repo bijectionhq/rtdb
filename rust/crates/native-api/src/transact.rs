@@ -6,7 +6,7 @@ use {
     rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_fold_persisted::valid_time::{ValidTime, ValidTimeBound},
     rtdb_keys::claims::Claim,
-    rtdb_tx::transaction_api::{DecisionClockEvidence, FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus, request::{Anchor, Cell, CountRange, Declaration, GroupedCount, Guard, Op, RankedIndexKind, Row, Transact, Version, When, Window}},
+    rtdb_tx::transaction_api::{FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus, request::{Anchor, Cell, CountRange, Declaration, GroupedCount, Guard, Op, RankedIndexKind, Row, Transact, Version, When, Window}},
 };
 use tonic::Status;
 
@@ -17,12 +17,6 @@ pub fn request(
     memory: &Arc<MemoryBudget>,
 ) -> Result<Transact, Status> {
     check_key(&request.key)?;
-    if request.decision_clock_offer.is_some() {
-        return Err(error::incorrect("A DecisionClock booking must be consumed through Transact"));
-    }
-    if request.funded_appointment.is_some() {
-        return Err(error::incorrect("A funded appointment must be consumed through Transact"));
-    }
     let mut require = request.require;
     require.sort_unstable();
     require.dedup();
@@ -80,7 +74,7 @@ fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard
         {
             WireGuard::Unchanged(claim) => Guard::Unchanged(Claim::from_bytes(claim.value)),
             WireGuard::Version(version) => Guard::Version {
-                table: { main(&version.branch)?; table(&version.table)? },
+                table: table(&version.table)?,
                 id: entity(version.id, memory)?,
                 valid_at: version.valid_at_micros.map(Timestamp),
                 expect: match version
@@ -94,7 +88,7 @@ fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard
             },
             WireGuard::CountAtMost(count) => Guard::CountAtMost {
                 range: CountRange {
-                    table: { main(&count.branch)?; table(&count.table)? },
+                    table: table(&count.table)?,
                     index: count.index,
                     lower: count
                         .lower
@@ -123,7 +117,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
     Ok(
         match op.op.ok_or_else(|| error::incorrect("Missing operation"))? {
             WireOp::Put(put) => Op::Put {
-                table: { main(&put.branch)?; table(&put.table)? },
+                table: table(&put.table)?,
                 rows: put
                     .rows
                     .into_iter()
@@ -132,7 +126,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                 if_absent: put.if_absent,
             },
             WireOp::Delete(delete) => Op::Delete {
-                table: { main(&delete.branch)?; table(&delete.table)? },
+                table: table(&delete.table)?,
                 ids: delete
                     .ids
                     .into_iter()
@@ -141,7 +135,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                 valid: delete.valid.map(interval).transpose()?,
             },
             WireOp::Erase(erase) => Op::Erase {
-                table: { erase.branch.as_deref().map(main).transpose()?; table(&erase.table)? },
+                table: table(&erase.table)?,
                 ids: erase
                     .ids
                     .into_iter()
@@ -152,9 +146,6 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                 let table = table(&declare.table)?;
                 let change = declaration(&table, declare.change, memory)?;
                 Op::Declare { table, change }
-            }
-            WireOp::Fork(_) | WireOp::Renew(_) | WireOp::Merge(_) | WireOp::DropBranch(_) => {
-                return Err(error::anomaly(rtdb_tx::transaction_api::branches_retired()));
             }
         },
     )
@@ -374,10 +365,6 @@ fn bound_bytes(bound: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>
     }
 }
 
-fn main(branch: &str) -> Result<(), Status> {
-    require_main_source(branch, proto::Layer::Merged)
-}
-
 fn table(name: &str) -> Result<TableRef, Status> {
     TableRef::parse(name).map_err(error::anomaly)
 }
@@ -403,33 +390,16 @@ pub fn receipt(receipt: NativeReceipt) -> proto::Receipt {
             NativeOutcome::Refused(anomaly) => Outcome::Refused(error::detail(anomaly)),
         }),
         replayed: receipt.replayed,
-        decision_clock: None,
-        funded_appointment: None,
         erasure: receipt.unreadable_by.map(|time| proto::Erasure { unreadable_by_micros: time.0 }),
     }
 }
 
-pub fn transaction_status(status: NativeTxStatus, scoped: bool) -> Result<proto::Receipt, Status> {
+pub fn transaction_status(status: NativeTxStatus, _scoped: bool) -> Result<proto::Receipt, Status> {
     Ok(match status {
-        NativeTxStatus::Ordinary { receipt: native, decision_clock: evidence } => {
-            let mut receipt = receipt(native);
-            receipt.decision_clock = evidence.map(|offer| decision_clock(offer, scoped));
-            receipt
-        }
-        NativeTxStatus::Appointment { receipt: native, evidence } => {
-            let mut receipt = receipt(native);
-            receipt.funded_appointment = Some(proto::FundedAppointment {
-                booking: evidence.booking.to_vec(),
-                basis: Some(evidence.basis.into()),
-                reading_micros: evidence.reading.0,
-                decision_before_micros: evidence.decision_before.0,
-                log_before_micros: evidence.log.before().0,
-                certificate_sha256: evidence.log.certificate_sha256().to_vec(),
-            });
-            receipt
-        }
+        NativeTxStatus::Ordinary { receipt: native, .. } => receipt(native),
+        NativeTxStatus::Appointment { receipt: native, .. } => receipt(native),
         NativeTxStatus::UnknownAppointment => {
-            return Err(error::not_found("rtdb/unknown-transaction", "No matching Original appointment has committed"));
+            return Err(error::not_found("rtdb/unknown-transaction", "No matching transaction has committed"));
         }
         NativeTxStatus::UnsupportedAppointment => return Err(error::unsupported(FUNDED_APPOINTMENT)),
     })
@@ -441,17 +411,8 @@ fn unmatched_appointment_status_returns_unknown_transaction() {
     let status = transaction_status(NativeTxStatus::UnknownAppointment, false).unwrap_err();
     assert_eq!(status.code(), tonic::Code::NotFound);
     let bytes = status.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
-    let detail = <proto::Error as prost::Message>::decode(bytes).unwrap();
+    let detail = <rtdb_wire::error::v1::Error as prost::Message>::decode(bytes).unwrap();
     assert_eq!(detail.code, "rtdb/unknown-transaction");
-}
-
-pub fn decision_clock(offer: DecisionClockEvidence, scoped: bool) -> proto::DecisionClockOffer {
-    proto::DecisionClockOffer {
-        booking: offer.booking.to_vec(),
-        predecessor: Some(offer.predecessor.into()),
-        reading_micros: (!scoped).then(|| offer.reading.0),
-        before_micros: (!scoped).then(|| offer.before.0),
-    }
 }
 
 pub fn check_key(key: &[u8]) -> Result<(), Status> {
@@ -462,9 +423,9 @@ pub fn check_key(key: &[u8]) -> Result<(), Status> {
     }
 }
 
-/// The wire still carries a source branch and layer; the database's own history is the only one left.
-pub fn require_main_source(branch: &str, layer: proto::Layer) -> Result<(), Status> {
-    if (branch.is_empty() || branch == "main") && layer == proto::Layer::Merged {
+/// Only the merged layer remains; branch fields have been removed from the wire.
+pub fn require_main_source(layer: proto::Layer) -> Result<(), Status> {
+    if layer == proto::Layer::Merged {
         Ok(())
     } else {
         Err(error::anomaly(rtdb_tx::transaction_api::branches_retired()))

@@ -6,70 +6,9 @@ use arrow_array::ArrayRef;
 use arrow_flight::{FlightData, Ticket};
 use prost::Name;
 use rtdb_native_api::v1::{self as v1, at::Selection};
-use rtdb_value::id::EntityId;
+use rtdb_value::{error::AnomalyCategory, id::EntityId};
 
 const CHANGE_IMAGE_HEADER: &str = "x-rtdb-changes-images";
-
-fn assert_kernel_unavailable(status: Status) {
-    assert_eq!(status.code(), tonic::Code::Unavailable);
-    let detail = error(status, v1::AnomalyCategory::Unavailable, "rtdb/funding-kernel-unavailable");
-    assert!(detail.message.contains("Bijection Kernel"));
-}
-
-#[tokio::test]
-async fn without_a_kernel_funded_calls_refuse_before_serving() {
-    let running = Running::start(Some("secret"), FlightConfig::default()).await;
-    let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
-    for action in [
-        "rtdb.v1.OfferDecisionClock",
-        "rtdb.v1.PrepareFundedAppointment",
-        "rtdb.v1.ActivateFundedAppointment",
-    ] {
-        assert_kernel_unavailable(client.action(action, Bytes::new()).await.unwrap_err());
-    }
-    let request = v1::TransactRequest { key: vec![7; 16], ..Default::default() };
-    for funded in [
-        v1::TransactRequest {
-            require: vec!["transact.decision-clock-offer".into()],
-            ..request.clone()
-        },
-        v1::TransactRequest {
-            require: vec!["transact.funded-appointment".into()],
-            ..request.clone()
-        },
-        v1::TransactRequest {
-            require: vec!["transact.decision-clock-offer".into()],
-            decision_clock_offer: Some(vec![5; 16]),
-            ops: vec![v1::Op {
-                op: Some(v1::op::Op::Put(v1::Put {
-                    branch: "main".into(),
-                    table: "funded_probe".into(),
-                    rows: vec![v1::Row {
-                        cells: [("_id".into(), integer_cell(1))].into(),
-                        ..Default::default()
-                    }],
-                    ..Default::default()
-                })),
-            }],
-            ..request.clone()
-        },
-        v1::TransactRequest {
-            funded_appointment: Some(v1::FundedAppointmentUse {
-                booking: vec![5; 16], intent_sha256: vec![6; 32],
-            }),
-            ..request.clone()
-        },
-    ] {
-        let status = client.action("rtdb.v1.Transact", funded.encode_to_vec().into()).await.unwrap_err();
-        assert_kernel_unavailable(status);
-    }
-    let reply = client.action("rtdb.v1.Capabilities", Bytes::new()).await.unwrap();
-    let capabilities = v1::CapabilitiesResponse::decode(reply[0].body.clone()).unwrap();
-    assert!(capabilities.features.iter().all(|feature| !matches!(
-        feature.as_str(), "transact.decision-clock-offer" | "transact.funded-appointment"
-    )));
-    running.stop().await;
-}
 
 #[tokio::test]
 async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailable() {
@@ -172,8 +111,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
             key: vec![key_byte; 16],
             ops: vec![v1::Op {
                 op: Some(v1::op::Op::Put(v1::Put {
-                    branch: "main".into(),
-                    table: "items".into(),
+                                        table: "items".into(),
                     rows: vec![v1::Row {
                         cells: [
                             ("_id".into(), integer_cell(id)),
@@ -202,8 +140,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
 
     let exact_request = |basis: v1::Basis| v1::QueryRequest {
         source: Some(v1::Source {
-            branch: "main".into(),
-            at: Some(v1::At { selection: Some(v1::at::Selection::Exactly(basis)) }),
+                        at: Some(v1::At { selection: Some(v1::at::Selection::Exactly(basis)) }),
             layer: v1::Layer::Merged as i32,
         }),
         sql: "SELECT _id, n FROM items ORDER BY _id".into(),
@@ -211,8 +148,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     };
     let at_least_request = |basis: v1::Basis, page: Option<v1::Page>| v1::QueryRequest {
         source: Some(v1::Source {
-            branch: "main".into(),
-            at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(basis)) }),
+                        at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(basis)) }),
             layer: v1::Layer::Merged as i32,
         }),
         sql: "SELECT _id, n FROM items ORDER BY _id".into(),
@@ -254,7 +190,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     );
 
     let latest = v1::QueryRequest {
-        source: Some(v1::Source { branch: "main".into(), at: None, layer: v1::Layer::Merged as i32 }),
+        source: Some(v1::Source { at: None, layer: v1::Layer::Merged as i32 }),
         sql: "SELECT _id FROM items".into(),
         ..Default::default()
     };
@@ -291,8 +227,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     assert_eq!(db_writer.action("rtdb.v1.Transact", v1::TransactRequest { key: vec![9; 16], ..Default::default() }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
     let linearizable = v1::QueryRequest {
         source: Some(v1::Source {
-            branch: "main".into(),
-            at: Some(v1::At { selection: Some(v1::at::Selection::Linearizable(())) }),
+                        at: Some(v1::At { selection: Some(v1::at::Selection::Linearizable(())) }),
             layer: v1::Layer::Merged as i32,
         }),
         sql: "SELECT 1".into(),
@@ -440,8 +375,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             key: vec![key_byte; 16],
             ops: vec![v1::Op {
                 op: Some(v1::op::Op::Put(v1::Put {
-                    branch: "main".into(),
-                    table: "items".into(),
+                                        table: "items".into(),
                     rows: vec![v1::Row {
                         cells: [
                             ("_id".into(), integer_cell(id)),
@@ -465,8 +399,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     ).await;
     let multi_batch_query = v1::QueryRequest {
         source: Some(v1::Source {
-            branch: "main".into(),
-            at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
+                        at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
             layer: v1::Layer::Merged as i32,
         }),
         sql: "SELECT _id, n FROM items WHERE _id = 1 UNION ALL SELECT _id, n FROM items WHERE _id = 2".into(),
@@ -500,12 +433,12 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     let mid_stream_err = stream.next().await.unwrap().unwrap_err();
     assert_eq!(mid_stream_err.code(), tonic::Code::NotFound);
-    error(mid_stream_err, v1::AnomalyCategory::NotFound, "rtdb/erased-under-view");
+    error(mid_stream_err, AnomalyCategory::NotFound, "rtdb/erased-under-view");
 
     fenced.pause_on_call.store(0, Ordering::SeqCst);
     let retired_err = get::<_, v1::QueryTrailer>(&mut replica, multi_batch_query.clone()).await.unwrap_err();
     assert_eq!(retired_err.code(), tonic::Code::NotFound);
-    error(retired_err, v1::AnomalyCategory::NotFound, "rtdb/erased-under-view");
+    error(retired_err, AnomalyCategory::NotFound, "rtdb/erased-under-view");
 
     fenced.active_generation.store(successor_gen.generation, Ordering::SeqCst);
     let (batches, _): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, multi_batch_query.clone()).await.unwrap();
@@ -534,8 +467,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     *resolver.0.lock().unwrap() = Some(attachment(instance));
     let paged_query = |after: Vec<u8>| v1::QueryRequest {
         source: Some(v1::Source {
-            branch: "main".into(),
-            at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
+                        at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
             layer: v1::Layer::Merged as i32,
         }),
         sql: "SELECT _id, n FROM items ORDER BY _id".into(),
@@ -549,7 +481,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     retirement.destroy(&condemn(token_gen)).await.unwrap();
     let token_err = get::<_, v1::QueryTrailer>(&mut replica, paged_query(token)).await.unwrap_err();
     assert_eq!(token_err.code(), tonic::Code::NotFound);
-    error(token_err, v1::AnomalyCategory::NotFound, "rtdb/erased-under-view");
+    error(token_err, AnomalyCategory::NotFound, "rtdb/erased-under-view");
 
     running.stop().await;
 }
@@ -557,8 +489,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 fn input(sql: &str) -> v1::QueryRequest {
     v1::QueryRequest {
         source: Some(v1::Source {
-            branch: "main".into(),
-            at: None,
+                        at: None,
             layer: v1::Layer::Merged as i32,
         }),
         sql: sql.into(),
@@ -602,13 +533,17 @@ async fn get_response<M: Message + Name, R: Message + Default>(
     Ok((batches, trailer, metadata))
 }
 
-fn error(status: Status, expected: v1::AnomalyCategory, code: &str) -> v1::Error {
+fn error(
+    status: Status,
+    expected: AnomalyCategory,
+    code: &str,
+) -> rtdb_native_api::error_v1::v1::Error {
     let metadata = status
         .metadata()
         .get_bin("rtdb-error-bin")
         .expect("typed error");
-    let detail = v1::Error::decode(metadata.to_bytes().unwrap()).unwrap();
-    assert_eq!(detail.category, expected as i32);
+    let detail = rtdb_native_api::error_v1::v1::Error::decode(metadata.to_bytes().unwrap()).unwrap();
+    assert_eq!(rtdb_native_api::error_codec::decode_anomaly(&detail).category, expected);
     assert_eq!(detail.code, code);
     detail
 }
@@ -648,10 +583,10 @@ async fn page_tokens_resume_within_their_ttl_and_are_refused_after_it() {
     let mut continuation = request.clone();
     continuation.page.as_mut().unwrap().after = first.next.unwrap();
     let status = get::<_, v1::QueryTrailer>(&mut client, continuation.clone()).await.unwrap_err();
-    error(status, v1::AnomalyCategory::Incorrect, "rtdb/page-token-expired");
+    error(status, AnomalyCategory::Incorrect, "rtdb/page-token-expired");
     continuation.sql = "SELECT _id FROM pagettl ORDER BY _id DESC".into();
     let status = get::<_, v1::QueryTrailer>(&mut client, continuation).await.unwrap_err();
-    error(status, v1::AnomalyCategory::Incorrect, "rtdb/page-token-expired");
+    error(status, AnomalyCategory::Incorrect, "rtdb/page-token-expired");
     running.stop().await;
 }
 
@@ -680,7 +615,7 @@ async fn query_parameters_require_one_row_and_continuations_bind_the_exact_ipc()
 
     continuation.params_ipc = Some(stream(&batch("renamed", vec![2]), 1));
     let status = get::<_, v1::QueryTrailer>(&mut client, continuation).await.unwrap_err();
-    let detail = error(status, v1::AnomalyCategory::Incorrect, "rtdb/invalid-request");
+    let detail = error(status, AnomalyCategory::Incorrect, "rtdb/invalid-request");
     assert_eq!(detail.message, "Continuation belongs to a different query");
 
     for (bytes, message) in [
@@ -691,7 +626,7 @@ async fn query_parameters_require_one_row_and_continuations_bind_the_exact_ipc()
     ] {
         request.params_ipc = Some(bytes);
         let status = get::<_, v1::QueryTrailer>(&mut client, request.clone()).await.unwrap_err();
-        let detail = error(status, v1::AnomalyCategory::Incorrect, "rtdb/invalid-request");
+        let detail = error(status, AnomalyCategory::Incorrect, "rtdb/invalid-request");
         assert_eq!(detail.message, message);
     }
     running.stop().await;
@@ -903,7 +838,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
             .unwrap_err();
         let detail = error(
             status,
-            v1::AnomalyCategory::Incorrect,
+            AnomalyCategory::Incorrect,
             "rtdb/invalid-request",
         );
         assert_eq!(detail.message, "data exception - division by zero");
@@ -934,7 +869,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
             rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap(),
         );
         let status = get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err();
-        let detail = error(status, v1::AnomalyCategory::Incorrect, "rtdb/invalid-request");
+        let detail = error(status, AnomalyCategory::Incorrect, "rtdb/invalid-request");
         assert_eq!(detail.message, "Illegal scheme name");
     }
     running.stop().await;
@@ -979,7 +914,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     client.headers.insert("authorization", "Bearer unknown-session".parse().unwrap());
     let refusal = get::<_, v1::QueryTrailer>(&mut client, bound).await.unwrap_err();
     assert_eq!(refusal.code(), tonic::Code::Unauthenticated);
-    assert_eq!(error(refusal, v1::AnomalyCategory::Forbidden, "rtdb/forbidden").message, "unknown session");
+    assert_eq!(error(refusal, AnomalyCategory::Forbidden, "rtdb/forbidden").message, "unknown session");
     running.stop().await;
 }
 
@@ -1217,26 +1152,20 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
     let status = get::<_, v1::QueryTrailer>(&mut client, request)
         .await
         .unwrap_err();
-    error(status, v1::AnomalyCategory::NotFound, "rtdb/cursor-expired");
+    error(status, AnomalyCategory::NotFound, "rtdb/cursor-expired");
 
-    let mut branch = input("SELECT 1");
-    branch.source.as_mut().unwrap().branch = "feature".into();
-    let status = get::<_, v1::QueryTrailer>(&mut client, branch)
-        .await
-        .unwrap_err();
-    error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
     let mut layer = input("SELECT 1");
     layer.source.as_mut().unwrap().layer = v1::Layer::Local as i32;
     let status = get::<_, v1::QueryTrailer>(&mut client, layer)
         .await
         .unwrap_err();
-    error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
+    error(status, AnomalyCategory::Unsupported, "rtdb/branches-retired");
     let status = get::<_, v1::QueryTrailer>(&mut client, input("DELETE FROM wire_rows"))
         .await
         .unwrap_err();
     error(
         status,
-        v1::AnomalyCategory::Incorrect,
+        AnomalyCategory::Incorrect,
         "rtdb/invalid-request",
     );
     let status = client
@@ -1245,7 +1174,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
         .unwrap_err();
     error(
         status,
-        v1::AnomalyCategory::Incorrect,
+        AnomalyCategory::Incorrect,
         "rtdb/invalid-request",
     );
     running.stop().await;
@@ -1297,7 +1226,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     let foreign = Running::start(None, FlightConfig::default()).await;
     let mut client = Client::connect(&foreign.server, None).await;
     let status = get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err();
-    error(status, v1::AnomalyCategory::NotFound, "rtdb/cursor-expired");
+    error(status, AnomalyCategory::NotFound, "rtdb/cursor-expired");
     foreign.stop().await;
 }
 
@@ -1360,8 +1289,7 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
         .await
         .1;
     let request = v1::ChangesRequest {
-        branch: "main".into(),
-        tables: vec!["wire_changes".into()],
+                tables: vec!["wire_changes".into()],
         after: start.basis.clone(),
         images: v1::Images::Both as i32,
         limit: 1,
@@ -1411,13 +1339,13 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
     let status = get::<_, v1::ChangesTrailer>(&mut reader, request.clone())
         .await
         .unwrap_err();
-    error(status, v1::AnomalyCategory::NotFound, "rtdb/cursor-expired");
+    error(status, AnomalyCategory::NotFound, "rtdb/cursor-expired");
     running.flush("xtdb").await;
     request.after = start.basis;
     let status = get::<_, v1::ChangesTrailer>(&mut reader, request)
         .await
         .unwrap_err();
-    error(status, v1::AnomalyCategory::NotFound, "rtdb/cursor-expired");
+    error(status, AnomalyCategory::NotFound, "rtdb/cursor-expired");
     running.stop().await;
 }
 
@@ -1429,8 +1357,7 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
     let mut client = Client::connect(&running.server, None).await;
     let put = |table: &str, ids: &[i64]| v1::Op {
         op: Some(v1::op::Op::Put(v1::Put {
-            branch: "main".into(),
-            table: table.into(),
+                        table: table.into(),
             rows: ids.iter().map(|&id| v1::Row {
                 cells: [("_id".into(), integer_cell(id))].into(),
                 ..Default::default()
@@ -1452,8 +1379,7 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
         (v1::Order::Descending, later.system_time_micros, &["public.wire_a", "public.wire_a"][..]),
     ] {
         let mut request = v1::ChangesRequest {
-            branch: "main".into(),
-            tables: vec!["wire_z".into(), "wire_a".into()],
+                        tables: vec!["wire_z".into(), "wire_a".into()],
             after: start.basis.clone(),
             until: later.basis.clone(),
             order: order as i32,
@@ -1500,14 +1426,13 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
             .unwrap_err();
         error(
             status,
-            v1::AnomalyCategory::Incorrect,
+            AnomalyCategory::Incorrect,
             "rtdb/invalid-request",
         );
     }
 
     let mut request = v1::ChangesRequest {
-        branch: "main".into(),
-        tables: vec!["wire_a".into()],
+                tables: vec!["wire_a".into()],
         after: start.basis,
         limit: 1,
         wait_millis: Some(30_000),
@@ -1644,7 +1569,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     let put = |key: u8, rows| v1::TransactRequest {
         key: vec![key; 16],
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-            branch: "main".into(), table: "public.ranked_rows".into(), rows, if_absent: false,
+            table: "public.ranked_rows".into(), rows, if_absent: false,
         })) }],
         ..Default::default()
     };
@@ -1713,7 +1638,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     request.track = true;
     request.require_clear_rank_input = true;
     let status = get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err();
-    error(status, v1::AnomalyCategory::Unsupported, "rtdb/unsupported");
+    error(status, AnomalyCategory::Unsupported, "rtdb/unsupported");
 
     for (anchor, expected) in [(0, vec![1, 2]), (1, vec![2]), (2, vec![])] {
         let point = "X('00010100000000000000000000000000000000000000')";
@@ -1764,7 +1689,7 @@ async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
     let readiness = rtdb_native_api::capability_names::RANKED_ARTEFACT_READINESS;
     assert!(!capabilities.features.iter().any(|feature| feature == readiness));
     let request = v1::QueryRequest {
-        source: Some(v1::Source { branch: "main".into(), layer: v1::Layer::Merged as i32, at: None }),
+        source: Some(v1::Source { layer: v1::Layer::Merged as i32, at: None }),
         sql: "SELECT 1".into(),
         verify_ranked_artefacts: true,
         ..Default::default()
@@ -1873,7 +1798,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     let put = transact_wire(&mut client, v1::TransactRequest {
         key: vec![4; 16],
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-            branch: "main".into(), table: "public.events".into(),
+            table: "public.events".into(),
             rows: (1..=3).map(|id| v1::Row {
                 cells: [("_id".into(), integer_cell(id)), ("partition_key".into(), integer_cell(1)),
                     ("sequence_no".into(), integer_cell(id))].into_iter().collect(),
@@ -1908,11 +1833,11 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     assert!(caps.features.iter().any(|feature| feature == "transact.requires"));
 
     let put = |id, n| v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-        branch: "main".into(), table: "public.wire_owner".into(), if_absent: false,
+        table: "public.wire_owner".into(), if_absent: false,
         rows: vec![v1::Row { cells: [("_id".into(), integer_cell(id)), ("n".into(), integer_cell(n))].into_iter().collect() }],
     })) };
     let version = |id, expect| v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
-        branch: "main".into(), table: "public.wire_owner".into(), id: Some(integer_cell(id)),
+        table: "public.wire_owner".into(), id: Some(integer_cell(id)),
         valid_at_micros: None, expect: Some(expect),
     })) };
     let owner = transact_wire(&mut client, v1::TransactRequest {
@@ -1938,7 +1863,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     };
     let refused = transact_wire(&mut client, stale.clone()).await.unwrap();
     let Some(Outcome::Refused(refusal)) = &refused.outcome else { panic!("expected refusal"); };
-    assert_eq!(refusal.category(), v1::AnomalyCategory::Conflict);
+    assert_eq!(rtdb_native_api::error_codec::decode_anomaly(refusal).category, AnomalyCategory::Conflict);
     assert_eq!(refusal.code, "rtdb/requirement-failed");
     assert_eq!(refusal.message, "Requirement 0 failed");
     assert!(!refused.replayed);

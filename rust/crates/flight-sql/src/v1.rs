@@ -194,11 +194,10 @@ impl Service {
     async fn wire_database(
         &self,
         call: &Call,
-        branch: &str,
         layer: proto::Layer,
         verb: Verb,
     ) -> Result<Arc<Database>, Status> {
-        require_main_source(branch, layer)?;
+        require_main_source(layer)?;
         #[cfg(feature = "multi")]
         if let Some(follower) = self.follower() {
             return follower.current(&self.0.node).map_err(error::anomaly);

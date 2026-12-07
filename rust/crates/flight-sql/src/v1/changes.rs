@@ -31,7 +31,7 @@ impl Service {
         request: proto::ChangesRequest,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let database = self
-            .wire_database(&call, &request.branch, proto::Layer::Merged, Verb::Changes)
+            .wire_database(&call, proto::Layer::Merged, Verb::Changes)
             .await
             .map_err(|status| call.error(status))?;
         self.applied_changes(call, database, request).await

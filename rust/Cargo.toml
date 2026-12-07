@@ -30,6 +30,7 @@ rtdb-auth = { path = "crates/auth" }
 rtdb-fold-core = { path = "crates/fold-core" }
 rtdb-fold-persisted = { path = "crates/fold-persisted" }
 rtdb-value = { path = "crates/value" }
+rtdb-wire = { path = "crates/wire" }
 rtdb-columnar = { path = "crates/columnar" }
 rtdb-format = { path = "crates/format" }
 rtdb-geometry = { path = "crates/geometry" }

@@ -1,0 +1,67 @@
+syntax = "proto3";
+package rtdb.session.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// Client retry key for a read-write transaction (Pass N §3.1, Pass E).
+message ClientKey {
+  bytes nonce = 1;
+  google.protobuf.Timestamp not_after = 2;
+}
+
+message ReadOnlyCharacteristics {}
+
+message ReadWriteCharacteristics {
+  // Optional client retry key covering the transaction's single commit.
+  ClientKey key = 1;
+}
+
+// Sealed transaction access mode: only read-write transactions carry a ClientKey.
+message TxnCharacteristics {
+  oneof access {
+    ReadOnlyCharacteristics read_only = 1;
+    ReadWriteCharacteristics read_write = 2;
+  }
+}
+
+// Typed session configuration used by Flight SQL and the native ABI `session_configure`.
+message Settings {
+  optional string database = 1;
+  optional string timezone = 2;
+  repeated string search_path = 3;
+  optional bool default_read_only = 4;
+  optional google.protobuf.Duration statement_timeout = 5;
+  optional google.protobuf.Timestamp pinned_clock = 6;
+  optional string application_name = 7;
+  map<string, string> user_gucs = 8;
+}
+
+// Arrow IPC payload carried over tonic gRPC services.
+message ArrowFrame {
+  bytes arrow_ipc = 1;
+}
+
+enum Feature {
+  FEATURE_UNSPECIFIED = 0;
+  FEATURE_INGEST_APPEND_ON_EXISTS = 1;
+  FEATURE_INGEST_CREATE_ON_MISSING = 2;
+  FEATURE_EXACT_READ = 3;
+  FEATURE_CHANGES_PROGRESS_ONLY = 4;
+  FEATURE_CHANGES_APPLIED_POSITIONS = 5;
+  FEATURE_ROW_DEADLINES = 6;
+}
+
+message ServiceLimits {
+  uint32 max_page_rows = 1;
+  uint32 max_change_groups = 2;
+  uint64 max_wait_millis = 3;
+  uint32 min_key_bytes = 4;
+  uint32 max_key_bytes = 5;
+  uint32 max_row_deadlines = 6;
+}
+
+message Capabilities {
+  repeated Feature features = 1;
+  ServiceLimits limits = 2;
+}

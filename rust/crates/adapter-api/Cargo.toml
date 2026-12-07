@@ -14,10 +14,7 @@ arrow-ipc.workspace = true
 arrow-schema.workspace = true
 bytes.workspace = true
 prost.workspace = true
-
-[build-dependencies]
-prost-build.workspace = true
-protoc-bin-vendored.workspace = true
+rtdb-wire.workspace = true
 
 [lints]
 workspace = true
