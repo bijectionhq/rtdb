@@ -570,10 +570,6 @@ impl MaintenanceWriter for NodeWriter {
     fn witness_beacon(&self) -> Fut<'_, ()> {
         Box::pin(async move { self.serving.writer().witness_beacon().await })
     }
-
-    fn scan_store_closure(&self) -> Fut<'_, bool> {
-        Box::pin(async move { self.serving.scan_store_closure().await })
-    }
 }
 
 impl ParkedSource for NodeWriter {

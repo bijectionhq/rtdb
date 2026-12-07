@@ -5,7 +5,6 @@ use super::shard::{ShardReply, ShardRequest};
 
 use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_tx::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
-use rtdb_store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, StoreWatchReceiver};
 use rtdb_log::no_writer;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -22,15 +21,13 @@ use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload};
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload};
 use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactSource};
-use rtdb_store::read::KeyRange;
 use rtdb_fold_persisted::table_catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
 use rtdb_format::source::{SourceBinding, SourceCursor};
-use rtdb_store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
@@ -58,10 +55,9 @@ use rtdb_tx::request::{SourceRetry, SourceStep};
 use super::flush::UploadedCut;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
-    Entry, LogAppend, LogBudget, AppendAuthority, MultiDatabase, Parked, Role, StoreReadTurn,
+    Entry, LogAppend, LogBudget, AppendAuthority, MultiDatabase, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
     sequencer::{GrantRequest, Sequencer},
-    store_hold::StoreReadPoint,
     envelope, erasure_pending, obligation_sink, terminal_outcome,
 };
 
@@ -77,16 +73,6 @@ pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRAN
 pub(super) const MANAGED_APPOINTMENT_FEATURES: &[&str] = &[TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME];
 type Reply<T> = oneshot::Sender<Result<T>>;
 
-/// One step of the Store closure scan.
-enum ScanStep {
-    /// A page of the route was appended.
-    Appended,
-    /// The route's next page waits for a later write, or for the writer's in-flight work to settle.
-    Stalled(ClosureRoute),
-    /// No route is owed, or no Store writer is claimed to scan under.
-    Idle,
-}
-
 enum Command {
     Transact(Work),
     ServingSubmit { request: Box<Transact>, epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
@@ -99,32 +85,10 @@ enum Command {
         reply: Reply<Receipt>,
     },
     Workload(Box<workload::Request>, Reply<workload::Reply>),
-    ScanStoreClosure(Reply<bool>),
     Ordered(Operation),
     AfterCut(Operation),
     Shutdown(Reply<()>),
     FenceForMove(Reply<Lsn>),
-    PublishStorePurgeFloor {
-        since: Basis,
-        keep_from: u64,
-        retention_micros: i64,
-        reads: Vec<KeyRange>,
-        writer: Option<StoreWriterClaim>,
-        request_memory: Arc<MemoryReservation>,
-        reply: Reply<()>,
-    },
-    StoreVersionHold {
-        reader: [u8; 32],
-        request: StoreVersionHoldRequest,
-        reply: Reply<StoreVersionHoldReply>,
-    },
-    EnterHeldStoreRead {
-        point: StoreReadPoint,
-        reader: [u8; 32],
-        hold: StoreVersionHoldKey,
-        receiver: StoreWatchReceiver,
-        reply: Reply<StoreReadTurn>,
-    },
     Flush(Reply<Option<LogPosition>>),
     Park(Reply<Parked>),
     AdapterSubmit {
@@ -135,7 +99,6 @@ enum Command {
         grant_expiry: Option<Timestamp>,
         reply: Reply<(Receipt, Option<rtdb_log::writer_seal::WriterSeal>)>,
     },
-    TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
     BindSource {
         retry_key: Vec<u8>,
         binding: Box<SourceBinding>,
@@ -384,42 +347,8 @@ impl WriterHandle {
 
     pub async fn job_root(&self) -> Option<rtdb_maintenance::jobs::JobRoot> {
         self.ordered(|database| Box::pin(async move {
-            database.observe_reader_leases().await;
             Ok(database.flush_read().job_root())
         })).await.ok().flatten()
-    }
-
-    pub async fn store_version_hold(
-        &self, reader: [u8; 32], request: StoreVersionHoldRequest,
-    ) -> Result<StoreVersionHoldReply> {
-        self.request(|reply| Command::StoreVersionHold { reader, request, reply }).await
-    }
-
-    pub async fn enter_held_store_watch(
-        &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: StoreWatchReceiver,
-    ) -> Result<StoreReadTurn> {
-        self.enter_held_store_turn(StoreReadPoint::Watch(after), reader, hold, receiver).await
-    }
-
-    pub async fn enter_held_store_read(
-        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: StoreWatchReceiver,
-    ) -> Result<StoreReadTurn> {
-        let point = if retention_window { StoreReadPoint::ReadWindow(at) } else { StoreReadPoint::Read(at) };
-        self.enter_held_store_turn(point, reader, hold, receiver).await
-    }
-
-    async fn enter_held_store_turn(
-        &self, point: StoreReadPoint, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: StoreWatchReceiver,
-    ) -> Result<StoreReadTurn> {
-        self.request(|reply| Command::EnterHeldStoreRead { point, reader, hold, receiver, reply }).await
-    }
-
-    /// Keeps an admitted publication in the writer's queue after the caller drops its reply.
-    pub async fn publish_store_purge_floor(
-        &self, since: Basis, keep_from: u64, retention_micros: i64, reads: Vec<KeyRange>, writer: Option<StoreWriterClaim>,
-        request_memory: Arc<MemoryReservation>,
-    ) -> Result<()> {
-        self.request(|reply| Command::PublishStorePurgeFloor { since, keep_from, retention_micros, reads, writer, request_memory, reply }).await
     }
 
     /// Runs a flush cut between ordered writes if policy calls for one, and reports the position of its `RootPublish`.
@@ -439,11 +368,6 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal, grant_expiry: Option<Timestamp>,
     ) -> Result<(Receipt, Option<rtdb_log::writer_seal::WriterSeal>)> {
         self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), seal, grant_expiry, reply }).await
-    }
-
-    /// Orders a Kernel authorization and its timed Store effect between writes, admitted by signed time.
-    pub async fn append_timed_store(&self, request: super::TimedStoreAppend) -> Result<super::TimedStoreReceipt> {
-        self.request(|reply| Command::TimedStore(Box::new(request), reply)).await
     }
 
     /// Binds the database's external source between ordered writes.
@@ -543,12 +467,6 @@ impl WriterHandle {
             command: rtdb_tx::transact::FundingCommand::Appointment(command),
             managed: Some(Box::new(appointment)), reply,
         }).await
-    }
-
-    /// Advances the Store closure scan by a step that progresses, past routes that cannot yet
-    /// ([`Writes::advance_store_closure`]); answers whether one did. The writer tick drives it.
-    pub async fn scan_store_closure(&self) -> Result<bool> {
-        self.request(Command::ScanStoreClosure).await
     }
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
@@ -904,7 +822,6 @@ impl Writer {
         let Self { mut database, status, mut input, mut controls } = self;
         let mut barrier = None;
         let mut pending = None;
-        let mut closure_route = None;
         // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
         let mut upload: Option<AbortOnDropHandle<Result<UploadedCut>>> = None;
         let mut waiting = Waiting::default();
@@ -1064,9 +981,6 @@ impl Writer {
                         upload = start_cut(&mut database).await;
                         status.publish(&database);
                     }
-                    if let Err(error) = Box::pin(async { database.writes().advance_store_closure(&mut closure_route).await }).await {
-                        tracing::warn!(code = %error.code, "A Store closure scan could not advance");
-                    }
                     status.publish(&database);
                 }
                 Command::Transact(work) => {
@@ -1094,11 +1008,6 @@ impl Writer {
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
-                Command::ScanStoreClosure(reply) => {
-                        let result = Box::pin(async { database.writes().advance_store_closure(&mut closure_route).await }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
                 Command::Shutdown(reply) => {
                     let result = Box::pin(async { database.writes().shutdown_writer().await }).await;
                     status.publish(&database);
@@ -1110,25 +1019,6 @@ impl Writer {
                     let _ = reply.send(result);
                 }
                 Command::Ordered(run) | Command::AfterCut(run) => run(&mut database, &status).await,
-                Command::PublishStorePurgeFloor { since, keep_from, retention_micros, reads, writer, request_memory: _request_memory, reply } => {
-                    let result = Box::pin(async {
-                        database.store_retention().publish_store_purge_floor(since, keep_from, retention_micros, &reads, writer).await
-                    }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Command::StoreVersionHold { reader, request, reply } => {
-                    let result = Box::pin(async { database.store_retention().store_version_hold(reader, request).await }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Command::EnterHeldStoreRead { point, reader, hold, receiver, reply } => {
-                    let result = Box::pin(async {
-                        database.store_retention().enter_held_store_turn(point, reader, hold, receiver).await
-                    }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
                 Command::Flush(reply) => {
                     let result = Box::pin(async { database.flush_writer().flush().await }).await;
                     status.publish(&database);
@@ -1182,11 +1072,6 @@ impl Writer {
                 }
                 Command::Ingest(batch, reply) => {
                     let result = Box::pin(async { database.source_ingest().ingest(*batch).await }).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Command::TimedStore(request, reply) => {
-                    let result = Box::pin(async { database.writes().append_timed_store_serial(*request).await }).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -1870,64 +1755,6 @@ impl Writes<'_> {
         let writer_epoch = self.database.authority()?;
         self.database.write_view().check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
         Ok(self.database.write_view().durable_lookup(appointment.read_keys(&self.database.options.lineage_keys), |state, set| appointment.status(state, set, key)).await?.0)
-    }
-
-    /// Steps along the Store closure scan's routes, past each that cannot yet progress, until a step appends a page, no
-    /// route is owed, or the walk returns to the first route that could not. Answers whether a page was appended.
-    pub(super) async fn advance_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<bool> {
-        let mut first_stalled = None;
-        loop {
-            match self.scan_store_closure(after).await? {
-                ScanStep::Appended => return Ok(true),
-                ScanStep::Idle => return Ok(false),
-                ScanStep::Stalled(route) if first_stalled == Some(route) => return Ok(false),
-                ScanStep::Stalled(route) => { first_stalled.get_or_insert(route); }
-            }
-        }
-    }
-
-    async fn scan_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<ScanStep> {
-        let Some(writer) = self.database.write_state.writer.as_ref() else { return Ok(ScanStep::Idle); };
-        let head = writer.pipeline.durable().head().clone();
-        let Some(claim) = head.meta.writer_claim_at(head.cut().basis.position()) else { return Ok(ScanStep::Idle); };
-        let buffers = Arc::clone(&self.database.buffers);
-        let mut admission = Admission::read(&self.database.options.memory)?;
-        let previous = *after;
-        let pipeline = &writer.pipeline;
-        let (route, mut reads) = read_until(&head, &buffers, &mut admission, BTreeSet::new(),
-            |set| pipeline.next_closure_scan_route(set, previous)).await?;
-        let Some(route) = route else { return Ok(ScanStep::Idle); };
-        *after = Some(route);
-        let writer_epoch = self.database.authority()?;
-        self.database.erasure().require_armed_erasure()?;
-        let stream = self.database.state().stream;
-        let now = (self.database.clock)();
-        let commit_ts = self.database.commit_time().await?;
-        let decision = loop {
-            let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-            let grant = writer.grant(stream, GrantRequest::observed(now, false))?;
-            match writer.pipeline.decide_closure_scan(grant.frame().with_commit_ts(commit_ts), route, claim, &reads, now)? {
-                None => return Ok(ScanStep::Stalled(route)),
-                Some(Decision::NeedReads(more)) => reads.merge(prefetch(&head, &buffers, &more, head.cut(), &mut admission).await?)?,
-                Some(decision) => {
-                    writer.took(stream, grant, &decision)?;
-                    break decision;
-                }
-            }
-        };
-        let result = match plan(decision, writer_epoch, stream) {
-            Ok(Planned::Append(write)) => self.commit_one(writer_epoch, write).await.map(|_| ()),
-            Ok(Planned::Answer(_)) => Err(order_error("A prepared closure scan needs a log record")),
-            Err(error) => Err(error),
-        };
-        let Err(mut error) = result else { return Ok(ScanStep::Appended); };
-        if self.database.write_state.writer.as_ref().is_some_and(|writer| !writer.recovering && writer.pipeline.in_flight() != 0) {
-            error = self.begin_write_recovery(AttemptError::Local(error));
-        }
-        if self.database.write_state.writer.as_ref().is_some_and(|writer| writer.recovering) {
-            self.recover_after_failure().await;
-        }
-        Err(error)
     }
 
     pub(super) async fn apply_source(&mut self, step: &SourceStep) -> Result<Receipt> {
@@ -2676,11 +2503,6 @@ impl Writes<'_> {
     pub async fn original_custody_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {
         self.database.refresh().await?;
         Ok(self.database.write_view().durable_lookup(BTreeSet::new(), |state, set| state.original_custody_receipt(set, key, None, basis)).await?.0)
-    }
-
-    pub async fn store_writer_handoff_receipt(&mut self, handoff: StoreWriterHandoff) -> Result<Receipt> {
-        self.database.seat_lifecycle().confirm_fresh_read().await?;
-        Ok(self.database.write_view().durable_lookup(BTreeSet::new(), |state, set| state.store_writer_handoff_receipt(set, handoff)).await?.0)
     }
 
     pub async fn original_writer_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {

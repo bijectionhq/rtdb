@@ -1,28 +1,23 @@
 mod work_gate;
 
 use rtdb_tx::transaction_api::workload::denied as workload_denied;
-use rtdb_store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use std::future::Future;
 use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
 use async_trait::async_trait;
 use crate::connection::Writer;
 use crate::feeds::{
-    AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, FollowerStoreDelivery, MultiFollowerProgress,
-    StoreChangedKeys, StoreChanges, StoreWatch, StreamFeed, WorkloadReadCut, change_page, merged_change_page,
+    AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, MultiFollowerProgress,
+    StreamFeed, WorkloadReadCut, change_page, merged_change_page,
 };
 use rtdb_cell::database_handle::transaction::OrderedReceipt;
 use rtdb_cell::database_handle::managed_workload;
-use rtdb_cell::database_handle::store_reads::StoreWatchResult;
 use rtdb_cell::database_handle::read_tokens::ReadTokens;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, maintenance::DatabaseMaintenance, read_progress::InflightBasis};
 use rtdb_cell::database_handle::{read_capture::CapturedHead, sharded_read, transaction::OrderedTransaction};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_store::read::{KeyRange, StorePage, StoreRead};
-use rtdb_cell::database_handle::store_reads::StoreSizes;
-use rtdb_store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_fold_persisted::custody_release::{CustodyWriterFence, TrustedCustodyCommand};
 use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use {
@@ -36,8 +31,7 @@ use tokio_util::sync::CancellationToken;
 use work_gate::WriterWorkGate;
 
 use crate::custody::release::CustodyOrdering;
-use rtdb_cell::database_handle::{history::StoreReadTurn, store_reads::{require_unlabelled_store, store_page, store_size_snapshot}};
-use rtdb_cell::database_handle::{read_progress::AppliedProgress, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
+use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_cell::AdapterLifecycle;
 use crate::{Adapter, custody::CustodyScan, QueryHead, QueryView, ServingScope, cut::{self, QuerySource}};
 
@@ -81,66 +75,8 @@ impl MultiFollower {
         std::ptr::eq(Arc::as_ptr(&self.serving), attachment)
     }
 
-    pub async fn read_store(
-        &self, read: StoreRead, at: At, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<(StorePage, FollowerStoreDelivery)> {
-        self.serving.serve(async {
-            cancellation.run_until_cancelled(async {
-                let at = self.confirmed(at).await?;
-                let head = self.follower_head().await?;
-                let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.serving.storage, at).await?;
-                let page = store_page(&head, &self.serving.storage, selected, &read).await?;
-                self.serving.handle.check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
-                let delivery = FollowerStoreDelivery::new(page.cut.basis, &self.owner);
-                Ok((page, delivery))
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    pub async fn read_store_batch(
-        &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
-        at: At, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<(Vec<StorePage>, Option<FollowerStoreDelivery>)> {
-        crate::feeds::read_follower_store_batch(reads, at, |read, at| {
-            self.read_store(read, at, now, cancellation)
-        }).await
-    }
-
     async fn follower_head(&self) -> Result<CapturedHead> {
         self.serving.handle.follower_head(&self.owner).await
-    }
-
-    pub async fn check_store_delivery(
-        &self, delivery: &FollowerStoreDelivery, ranges: &[KeyRange], cancellation: &CancellationToken,
-    ) -> Result<()> {
-        self.serving.serve(async {
-            cancellation.run_until_cancelled(async {
-                if !delivery.belongs_to(&self.owner) {
-                    return Err(interrupted());
-                }
-                let head = self.follower_head().await?;
-                if head.cut().basis.database_id() != delivery.basis().database_id() {
-                    return Err(interrupted());
-                }
-                self.serving.handle.check_follower_store_basis(&self.owner, delivery.basis(), ranges).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    pub async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<(StoreWatchResult, FollowerStoreDelivery)> {
-        self.follower_head().await?;
-        let result = self.serving.store_watch(watch, cancellation).await?;
-        let delivery = FollowerStoreDelivery::new(watch.after, &self.owner);
-        self.check_store_delivery(&delivery, &watch.ranges, cancellation).await?;
-        Ok((result, delivery))
-    }
-
-    pub async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<(StoreChangedKeys, FollowerStoreDelivery)> {
-        self.follower_head().await?;
-        let page = self.serving.store_changed_keys(changes, cancellation).await?;
-        let delivery = FollowerStoreDelivery::new(changes.after, &self.owner);
-        self.check_store_delivery(&delivery, changes.ranges(), cancellation).await?;
-        Ok((page, delivery))
     }
 
     async fn progress(&self, cut: Cut, observe: bool, cancellation: &CancellationToken)
@@ -263,25 +199,6 @@ struct AdmittedRead {
 }
 
 impl Attachment {
-    async fn store_changed_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.current_head().await?;
-                require_unlabelled_store(&head)?;
-                let floor = Basis::new(self.database_id, head.store_history_floor());
-                let page = crate::feeds::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
-                Ok(page)
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn store_watch(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
-        self.serve(watch.poll_attachment(
-            self.watch_applied(), || self.current_head(), || self.runtime_now(), interrupted,
-            &self.storage, &self.memory, self.database_id, cancellation,
-        )).await
-    }
-
     async fn serve<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
         let _admitted = self.writer_gate.enter()?;
         operation.await
@@ -553,8 +470,6 @@ impl Attachment {
 
     pub fn feed(&self) -> FeedPort<'_> { FeedPort(self) }
 
-    pub fn store(&self) -> StorePort<'_> { StorePort(self) }
-
     pub fn custody(&self) -> CustodyPort<'_> { CustodyPort(self) }
 
     pub fn lifecycle(&self) -> LifecyclePort<'_> { LifecyclePort(self) }
@@ -570,9 +485,6 @@ pub struct WritePort<'a>(&'a Attachment);
 
 #[derive(Clone, Copy)]
 pub struct FeedPort<'a>(&'a Attachment);
-
-#[derive(Clone, Copy)]
-pub struct StorePort<'a>(&'a Attachment);
 
 #[derive(Clone, Copy)]
 pub struct CustodyPort<'a>(&'a Attachment);
@@ -736,13 +648,6 @@ impl WritePort<'_> {
     }
 
     pub fn features(&self) -> &'static [&'static str] { self.0.handle.write_features() }
-
-    pub async fn order_store_writer(
-        &self, command: rtdb_cell::database_handle::store_writer::StoreWriterCommand, database: [u8; 16],
-        memory: Arc<MemoryReservation>, cancellation: &CancellationToken,
-    ) -> Result<rtdb_cell::database_handle::store_writer::StoreWriterSettlement> {
-        self.transact(command.transaction(database, memory), cancellation).await.map(Into::into)
-    }
 }
 
 #[async_trait]
@@ -944,21 +849,6 @@ impl Adapter for Attachment {
     }
 }
 
-impl StorePort<'_> {
-    pub async fn admits_timed_append(&self) -> bool {
-        self.0.handle.admits_timed_append().await
-    }
-
-    pub async fn append_timed_store(
-        &self, request: TimedStoreRequest, cancellation: &CancellationToken,
-    ) -> Result<TimedStoreReceipt> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(self.0.handle.append_timed_store(request))
-                .await.ok_or_else(interrupted)?
-        }).await
-    }
-}
-
 #[async_trait]
 impl AdapterLifecycle for Attachment {
     async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_value::coord::TimedCut> {
@@ -980,135 +870,12 @@ impl LifecyclePort<'_> {
         self.0.serve(async { Ok(self.0.is_writer().await) }).await.unwrap_or(false)
     }
 
-    pub async fn store_version_hold(
-        &self, reader: [u8; 32], request: StoreVersionHoldRequest, cancellation: &CancellationToken,
-    ) -> Result<StoreVersionHoldReply> {
-        cancellation.run_until_cancelled(self.0.serve(self.0.handle.store_version_hold(reader, request)))
-            .await.ok_or_else(interrupted)?
-    }
-
-    pub async fn publish_store_purge_floor(
-        &self, since: Basis, keep_from: u64, retention_micros: i64, reads: Vec<KeyRange>, writer: StoreWriterClaim,
-        memory: Arc<MemoryReservation>, cancellation: &CancellationToken,
-    ) -> Result<()> {
-        cancellation.run_until_cancelled(self.0.serve(
-            self.0.handle.publish_store_purge_floor(since, keep_from, retention_micros, reads, writer, memory),
-        )).await.ok_or_else(interrupted)?
-    }
-
     pub async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<Vec<CustodyGroupId>> {
         self.0.serve(async {
             cancellation.run_until_cancelled(async {
                 self.0.handle.reclaim_keys().await
             }).await.ok_or_else(interrupted)?
         }).await
-    }
-}
-
-impl StorePort<'_> {
-    pub async fn read_store(
-        &self, read: StoreRead, at: At, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<StorePage> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.0.head_for(at).await?;
-                require_unlabelled_store(&head)?;
-                let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.0.storage, at).await?;
-                self.0.handle.require_store_basis_retained(selected.basis).await?;
-                store_page(&head, &self.0.storage, selected, &read).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken, turn: Option<&StoreReadTurn>) -> Result<()> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.0.handle.check_local_store_basis(basis, ranges, turn).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    pub async fn enter_local_store_read(&self, at: At, cancellation: &CancellationToken) -> Result<StoreReadTurn> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.0.handle.enter_local_store_read(at).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    pub async fn enter_local_store_watch(&self, after: Basis, cancellation: &CancellationToken) -> Result<StoreReadTurn> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.0.handle.enter_local_store_watch(after).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    pub async fn enter_held_store_read(
-        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_store::hold::StoreWatchReceiver, cancellation: &CancellationToken,
-    ) -> Result<StoreReadTurn> {
-        cancellation.run_until_cancelled(self.0.serve(self.0.handle.enter_held_store_read(at, retention_window, reader, hold, receiver)))
-            .await.ok_or_else(interrupted)?
-    }
-
-    pub async fn enter_held_store_watch(
-        &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_store::hold::StoreWatchReceiver, cancellation: &CancellationToken,
-    ) -> Result<StoreReadTurn> {
-        cancellation.run_until_cancelled(self.0.serve(self.0.handle.enter_held_store_watch(after, reader, hold, receiver)))
-            .await.ok_or_else(interrupted)?
-    }
-
-    pub async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StoreSizes> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.0.current_head().await?;
-                store_size_snapshot(&head, &self.0.storage).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    pub async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
-        self.0.store_watch(watch, cancellation).await
-    }
-
-    pub async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
-        self.0.store_changed_keys(changes, cancellation).await
-    }
-
-    pub async fn read_store_batch(
-        &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
-        mut at: At, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<Vec<StorePage>> {
-        let mut pages = Vec::with_capacity(reads.len());
-        for read in reads {
-            let page = self.read_store(read, at, now, cancellation).await?;
-            at = At::Exactly(page.cut.basis);
-            pages.push(page);
-        }
-        Ok(pages)
-    }
-
-    pub async fn read_store_batch_in_turn(
-        &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
-        at: At, now: Timestamp, retained: Option<StoreReadTurn>, cancellation: &CancellationToken,
-    ) -> Result<(Vec<StorePage>, StoreReadTurn)> {
-        let hold = match retained {
-            Some(turn) => turn,
-            None => self.enter_local_store_read(at, cancellation).await?,
-        };
-        let at = At::Exactly(hold.basis());
-        let pages = self.read_store_batch(reads, at, now, cancellation).await?;
-        Ok((pages, hold))
-    }
-
-    pub async fn watch_store_in_turn(
-        &self, watch: &mut StoreWatch, turn: Option<&StoreReadTurn>, cancellation: &CancellationToken,
-    ) -> Result<StoreWatchResult> {
-        if let Some(turn) = turn.filter(|turn| turn.delivery_deadline().is_some()) {
-            self.check_local_store_basis(watch.after, &watch.ranges, cancellation, Some(turn)).await?;
-            watch.deadline = turn.bound_watch_deadline(watch.deadline)?;
-        }
-        self.watch_store(watch, cancellation).await
     }
 }
 
@@ -1175,16 +942,6 @@ impl<'a> CustodyPort<'a> {
     }
 
     pub(crate) fn attachment(&self) -> &'a Attachment { self.0 }
-}
-
-impl StorePort<'_> {
-    pub async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff, cancellation: &CancellationToken) -> Result<rtdb_cell::database_handle::store_writer::StoreWriterSettlement> {
-        self.0.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.0.handle.store_writer_handoff_receipt(handoff).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
 }
 
 impl QueryPort<'_> {
@@ -1436,304 +1193,6 @@ mod tests {
         let dispatcher = Arc::new(JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls)));
         let pacing = JobPacing { every: Duration::from_secs(30), backstop: Duration::from_secs(600) };
         assert_eq!(scratch.handle().run_jobs(dispatcher, pacing, Default::default()).await.unwrap_err().code, "rtdb/no-writer");
-    }
-
-    #[tokio::test]
-    async fn store_close_fences_delivery_until_the_writer_tick_scans_every_route() {
-        use rtdb_store::read::Projection;
-        use rtdb_fold_persisted::store::{closure_fence::SCAN_PROGRESS};
-        use rtdb_store::writer::StoreWriterFence;
-        use rtdb_store::append::StoreWrite;
-        use rtdb_tx::transact::{ClosureRoute, FactClosePolicy, Guard, LogicalFactId, StoreAddressClose, StoreAppend, StoreClose, StoreFactClose};
-
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        cell.create(id).await;
-        let memory = Arc::clone(&cell.memory);
-        let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&memory));
-        let follower = Arc::new(Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&memory)));
-        let cancellation = CancellationToken::new();
-        let database_id = writer.database_id();
-        let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
-        let claim = [3; 16];
-        let generation = writer.write().transact(Transact::claim_store_writer(database_id, fence, claim).into(), &cancellation)
-            .await.unwrap().basis.position();
-        let request = |key, op| Transact {
-            key: vec![key; 16], require: vec![], window: Window::default(),
-            guards: vec![Guard::StoreWriterGeneration { database_id, fence, generation, claim }],
-            ops: vec![op], otherwise: vec![], requires: vec![], custody_request_digest: None, request_memory: None, anchor: Default::default(),
-        };
-        let route = ClosureRoute { partition: [4; 16], world: [0; 16], relation: [5; 16] };
-        let key = [&[0, 16][..], &route.partition, &[17, 1]].concat();
-        let point = |key: &[u8]| KeyRange { start: key.to_vec(), end: Some([key, &[0]].concat()) };
-        let range = point(&key);
-        let disjoint = point(&[&[0, 16][..], &[9; 16], &[17, 1]].concat());
-        let read = StoreRead { range: range.clone(), after: None, limit: 1, projection: Projection::Values, filter: None, reverse: false };
-        let empty = StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None };
-        let append = StoreAppend { writes: vec![StoreWrite { key, value: Some(vec![1]), key_stamp: None, value_stamp: None }], ..empty.clone() };
-        let first = writer.write().transact(request(4, Op::Store(append)).into(), &cancellation).await.unwrap().basis;
-        let assigned = follower.assign_follower().await.unwrap();
-        let turn = writer.store().enter_local_store_read(At::Exactly(first), &cancellation).await.unwrap();
-        let (page, delivery) = assigned.read_store(read, At::Exactly(first), Timestamp(10), &cancellation).await.unwrap();
-        assert_eq!(page.entries[0].value.as_deref(), Some(&[1][..]));
-        let close = StoreAddressClose { family_token: [6; 32], source: route, routes: vec![route], excluded_epochs: vec![], hold_window_micros: 120_000_000 };
-        let fact_route = ClosureRoute { partition: [1; 16], ..route };
-        let fact = StoreFactClose { logical_fact_id: LogicalFactId::try_from(format!("a1_{}", "A".repeat(64))).unwrap(),
-            source: fact_route, routes: vec![fact_route],
-            policy: FactClosePolicy::decode(br#"{"hold_window_micros":100,"canonical_label":"public","covering_member_tags":[]}"#).unwrap() };
-        let closed = writer.write().transact(request(5, Op::StoreCloses {
-            append: empty, closes: vec![StoreClose::Fact(fact), StoreClose::Address(close)],
-        }).into(), &cancellation)
-            .await.unwrap().basis;
-
-        let stale = follower.handle.follower_head(&assigned.owner).await.unwrap().cut().basis;
-        assert_eq!(stale, first);
-        let err = assigned.check_store_delivery(&delivery, std::slice::from_ref(&range), &cancellation).await.unwrap_err();
-        assert_eq!(err.code, "rtdb.store/derivative-building");
-        assigned.check_store_delivery(&delivery, std::slice::from_ref(&disjoint), &cancellation).await.unwrap();
-        let err = writer.store().check_local_store_basis(first, std::slice::from_ref(&range), &cancellation, Some(&turn)).await.unwrap_err();
-        assert_eq!(err.code, "rtdb.store/derivative-building");
-        let watch = StoreWatch { ranges: vec![range.clone()], after: first, deadline: Instant::now() };
-        assert_eq!(writer.store().watch_store(&watch, &cancellation).await.unwrap_err().code, "rtdb.store/derivative-building");
-        let changes = StoreChanges::new(vec![range], first, closed, None, 1).unwrap();
-        assert_eq!(writer.store().changed_store_keys(&changes, &cancellation).await.err().unwrap().code, "rtdb.store/derivative-building");
-
-        let scan_progress = |route: ClosureRoute| StoreRead {
-            range: point(&[SCAN_PROGRESS, &route.partition, &route.world, &route.relation].concat()),
-            after: None, limit: 1, projection: Projection::Keys, filter: None, reverse: false,
-        };
-        assert!(owes_closure(&writer).await);
-        assert!(scan_until_idle(&writer).await > 0);
-        let progress = writer.store().read_store(scan_progress(route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
-        let scanned_at = progress.entries[0].written;
-        assert!(scanned_at > closed);
-        let fact_progress = writer.store().read_store(scan_progress(fact_route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
-        assert!(!fact_progress.entries.is_empty());
-        let progress_watch = StoreWatch { ranges: vec![scan_progress(route).range], after: closed, deadline: Instant::now() };
-        let (replayed, _) = assigned.watch_store(&progress_watch, &cancellation).await.unwrap();
-        assert_eq!(replayed.touched, Some(scanned_at));
-        assert!(!owes_closure(&writer).await);
-    }
-
-    /// Claims a Store writer on `writer`, writes a key under each of two routes, and closes an address over both.
-    async fn close_two_routes(writer: &Attachment) -> [rtdb_tx::transact::ClosureRoute; 2] {
-        use rtdb_store::writer::StoreWriterFence;
-        use rtdb_store::append::StoreWrite;
-        use rtdb_tx::transact::{ClosureRoute, Guard, StoreAddressClose, StoreAppend};
-
-        let cancellation = CancellationToken::new();
-        let database_id = writer.database_id();
-        let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
-        let claim = [3; 16];
-        let generation = writer.write().transact(Transact::claim_store_writer(database_id, fence, claim).into(), &cancellation)
-            .await.unwrap().basis.position();
-        let request = |key, op| Transact {
-            key: vec![key; 16], require: vec![], window: Window::default(),
-            guards: vec![Guard::StoreWriterGeneration { database_id, fence, generation, claim }],
-            ops: vec![op], otherwise: vec![], requires: vec![], custody_request_digest: None, request_memory: None, anchor: Default::default(),
-        };
-        let routes = [4, 7].map(|partition| ClosureRoute { partition: [partition; 16], world: [0; 16], relation: [5; 16] });
-        let empty = StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None };
-        let writes = routes.iter().map(|route| StoreWrite {
-            key: [&[0, 16][..], &route.partition, &[17, 1]].concat(), value: Some(vec![1]), key_stamp: None, value_stamp: None,
-        }).collect();
-        writer.write().transact(request(4, Op::Store(StoreAppend { writes, ..empty.clone() })).into(), &cancellation).await.unwrap();
-        let close = StoreAddressClose { family_token: [6; 32], source: routes[0], routes: routes.to_vec(), excluded_epochs: vec![],
-            hold_window_micros: 120_000_000 };
-        writer.write().transact(request(5, Op::StoreAddressCloses { append: empty, closes: vec![close] }).into(), &cancellation)
-            .await.unwrap();
-        routes
-    }
-
-    async fn scanned(writer: &Attachment, route: rtdb_tx::transact::ClosureRoute) -> bool {
-        use rtdb_store::read::Projection;
-        use rtdb_fold_persisted::store::{closure_fence::SCAN_PROGRESS};
-
-        let key = [SCAN_PROGRESS, &route.partition, &route.world, &route.relation].concat();
-        let read = StoreRead { range: KeyRange { start: key.clone(), end: Some([&key[..], &[0]].concat()) },
-            after: None, limit: 1, projection: Projection::Keys, filter: None, reverse: false };
-        !writer.store().read_store(read, At::Latest, Timestamp(10), &CancellationToken::new()).await.unwrap().entries.is_empty()
-    }
-
-    async fn owes_closure(writer: &Attachment) -> bool {
-        writer.maintenance().obligations().await.unwrap().obligations.iter()
-            .any(|obligation| obligation.reason == rtdb_store::directory::obligations::ObligationReason::Closure)
-    }
-
-    /// Runs the writer tick's scan until it answers that no step progressed.
-    async fn scan_until_idle(writer: &Attachment) -> usize {
-        let mut steps = 0;
-        while writer.handle().scan_store_closure().await.unwrap() {
-            steps += 1;
-            assert!(steps < 32, "a finite closure finishes");
-        }
-        steps
-    }
-
-    #[tokio::test]
-    async fn an_idle_writer_finishes_a_store_closure_with_no_further_writes() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        cell.create(id).await;
-        let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
-        let routes = close_two_routes(&writer).await;
-        assert!(owes_closure(&writer).await);
-
-        assert!(scan_until_idle(&writer).await > 0);
-        for route in routes {
-            assert!(scanned(&writer, route).await);
-        }
-        assert!(!owes_closure(&writer).await);
-    }
-
-    #[tokio::test]
-    async fn a_parked_database_with_an_incomplete_store_closure_wakes_and_finishes_it() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        cell.create(id).await;
-        let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
-        let routes = close_two_routes(&writer).await;
-
-        let parked = writer.handle().park().await.unwrap();
-        let due: Vec<_> = parked.obligations.obligations.iter().map(|obligation| obligation.reason).collect();
-        assert!(due.contains(&rtdb_store::directory::obligations::ObligationReason::Closure), "{due:?}");
-
-        let woken = Attachment::new(DatabaseHandle::open(cell.writer(id, 2).await), Arc::clone(&cell.memory));
-        assert!(owes_closure(&woken).await);
-        assert!(scan_until_idle(&woken).await > 0);
-        for route in routes {
-            assert!(scanned(&woken, route).await);
-        }
-        assert!(!owes_closure(&woken).await);
-    }
-
-    #[tokio::test]
-    async fn store_watch_and_read_delivery_are_fenced_by_multi_purge() {
-        use rtdb_store::read::Projection;
-        use rtdb_store::writer::StoreWriterFence;
-        use rtdb_store::append::StoreWrite;
-        use rtdb_tx::transact::{Guard, StoreAppend};
-
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        cell.create(id).await;
-        let memory = Arc::clone(&cell.memory);
-        let writer = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&memory));
-        let follower = Arc::new(Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&memory)));
-        let cancellation = CancellationToken::new();
-        let store_write = |request_key, key: &[u8], value: &[u8]| Transact {
-            custody_request_digest: None,
-            request_memory: None, anchor: Default::default(),
-            key: vec![request_key; 16],
-            require: Vec::new(),
-            window: Window::default(),
-            guards: Vec::new(),
-            requires: Vec::new(),
-            ops: vec![Op::Store(StoreAppend { alternative: None,
-                writes: vec![StoreWrite { key: key.to_vec(), value: Some(value.to_vec()), key_stamp: None, value_stamp: None }],
-                bounds: Vec::new(),
-                derives: Vec::new(),
-                window: Window::default(),
-            })],
-            otherwise: Vec::new(),
-        };
-        let first = writer.write().transact(store_write(1, b"a", b"original").into(), &cancellation).await.unwrap().basis;
-        let assigned = follower.assign_follower().await.unwrap();
-        let floor = writer.write().transact(store_write(2, b"a", b"replacement").into(), &cancellation).await.unwrap().basis;
-        let database_id = floor.database_id();
-        let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
-        let first_attempt = [3; 16];
-        let first_claim = writer.write().transact(Transact::claim_store_writer(database_id, fence, first_attempt).into(), &cancellation)
-            .await.unwrap().basis;
-        let first_writer = StoreWriterClaim { fence, generation: first_claim.position(), claim: first_attempt };
-        let guards = || vec![KeyRange { start: b"b".to_vec(), end: Some(b"c".to_vec()) }];
-        let reserve = || memory.try_reserve(4096).unwrap();
-        let read = || StoreRead {
-            range: KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) },
-            after: None, limit: 1, projection: Projection::Values, filter: None, reverse: false,
-        };
-        let original = writer.store().read_store(read(), At::Exactly(first), Timestamp(100), &cancellation).await.unwrap();
-        assert_eq!(original.entries[0].value.as_deref(), Some(b"original".as_slice()));
-        assert_eq!(writer.store().check_local_store_basis(original.cut.basis, &[], &cancellation, None).await.unwrap_err().code,
-            "rtdb.store/stale-read-turn");
-        assert!(follower.store().enter_local_store_read(At::Exactly(first), &cancellation).await.is_err());
-        let (original, delivery) = assigned.read_store(read(), At::Exactly(first), Timestamp(100), &cancellation).await.unwrap();
-        assert_eq!(original.entries[0].value.as_deref(), Some(b"original".as_slice()));
-        assigned.check_store_delivery(&delivery, &[], &cancellation).await.unwrap();
-        let watch = StoreWatch { ranges: vec![read().range], after: first, deadline: Instant::now() };
-        let (changes, watch_delivery) = assigned.watch_store(&watch, &cancellation).await.unwrap();
-        assert_eq!(changes.touched, Some(floor));
-        assert_eq!(changes.through, floor);
-        let (disjoint, _) = assigned.watch_store(&StoreWatch { ranges: guards(), ..watch }, &cancellation).await.unwrap();
-        assert_eq!(disjoint.touched, None);
-        assert_eq!(disjoint.through, first_claim);
-
-        assert!(!follower.lifecycle().orders_writes().await);
-        let refusal = follower.lifecycle().publish_store_purge_floor(floor, floor.position(), 0, guards(), first_writer, reserve(), &cancellation)
-            .await.unwrap_err();
-        assert_eq!(refusal.code, "rtdb/no-writer");
-        assert!(writer.lifecycle().orders_writes().await);
-        let active = writer.store().enter_local_store_read(At::Exactly(first), &cancellation).await.unwrap();
-        assert_eq!(active.basis(), first);
-        writer.store().check_local_store_basis(first, &[], &cancellation, Some(&active)).await.unwrap();
-        assert_eq!(writer.store().check_local_store_basis(floor, &[], &cancellation, Some(&active)).await.unwrap_err().code,
-            "rtdb.store/stale-read-turn");
-        let retained = writer.lifecycle().publish_store_purge_floor(floor, floor.position(), 0, guards(), first_writer, reserve(), &cancellation)
-            .await.unwrap_err();
-        assert_eq!(retained.code, "rtdb.store/purge-retention");
-        drop(active);
-        writer.lifecycle().publish_store_purge_floor(floor, floor.position(), 0, guards(), first_writer, reserve(), &cancellation)
-            .await.unwrap();
-
-        assert_eq!(writer.handle().require_store_basis_retained(first).await.unwrap_err().code, "rtdb/cursor-expired");
-        match writer.store().enter_local_store_read(At::Exactly(first), &cancellation).await {
-            Err(error) => assert_eq!(error.code, "rtdb/cursor-expired"),
-            Ok(_) => panic!("the purged basis cannot start another writer read"),
-        }
-        let old_writer_turn = writer.store().enter_local_store_read(At::Exactly(floor), &cancellation).await.unwrap();
-        writer.store().check_local_store_basis(floor, &[], &cancellation, Some(&old_writer_turn)).await.unwrap();
-
-        let expired = assigned.check_store_delivery(&delivery, &[], &cancellation).await.unwrap_err();
-        assert_eq!(expired.code, "rtdb/cursor-expired");
-        let expired = assigned.check_store_delivery(&watch_delivery, &[], &cancellation).await.unwrap_err();
-        assert_eq!(expired.code, "rtdb/cursor-expired");
-        let expired = writer.store().watch_store(&watch, &cancellation).await.unwrap_err();
-        assert_eq!(expired.code, "rtdb/cursor-expired");
-
-        let second_attempt = [4; 16];
-        let second_claim = writer.write().transact(Transact::claim_store_writer(database_id, fence, second_attempt).into(), &cancellation)
-            .await.unwrap().basis;
-        let current_writer = StoreWriterClaim { fence, generation: second_claim.position(), claim: second_attempt };
-        assert_eq!(writer.store().check_local_store_basis(floor, &[], &cancellation, Some(&old_writer_turn)).await.unwrap_err().code,
-            "rtdb.store/stale-read-turn");
-        let current_turn = writer.store().enter_local_store_read(At::Exactly(floor), &cancellation).await.unwrap();
-        assert!(!old_writer_turn.same_writer(&current_turn));
-        writer.store().check_local_store_basis(floor, &[], &cancellation, Some(&current_turn)).await.unwrap();
-        drop(old_writer_turn);
-        drop(current_turn);
-        for stale in [first_writer, StoreWriterClaim { claim: first_attempt, ..current_writer }] {
-            let refusal = writer.lifecycle().publish_store_purge_floor(floor, floor.position(), 0, guards(), stale, reserve(), &cancellation)
-                .await.unwrap_err();
-            assert_eq!(refusal.code, "rtdb.store/stale-writer");
-        }
-        writer.lifecycle().publish_store_purge_floor(floor, floor.position(), 0, guards(), current_writer, reserve(), &cancellation)
-            .await.unwrap();
-
-        let expired = writer.store().read_store(read(), At::Exactly(first), Timestamp(100), &cancellation).await.unwrap_err();
-        assert_eq!(expired.code, "rtdb/cursor-expired");
-        let expired = assigned.read_store(read(), At::Exactly(first), Timestamp(100), &cancellation).await.unwrap_err();
-        assert_eq!(expired.code, "rtdb/cursor-expired");
-        let retained = writer.store().read_store(read(), At::Exactly(floor), Timestamp(100), &cancellation).await.unwrap();
-        assert_eq!(retained.entries[0].value.as_deref(), Some(b"replacement".as_slice()));
-
-        let mut write = store_write(3, b"b", b"new");
-        write.guards.push(Guard::StoreWriterGeneration {
-            database_id, fence, generation: current_writer.generation, claim: current_writer.claim,
-        });
-        writer.write().transact(write.into(), &cancellation).await.unwrap();
-        let refusal = writer.lifecycle().publish_store_purge_floor(floor, floor.position(), 0, guards(), current_writer, reserve(), &cancellation)
-            .await.unwrap_err();
-        assert_eq!(refusal.code, "rtdb.store/purge-guard");
     }
 
     #[tokio::test]
@@ -3029,12 +2488,6 @@ mod tests {
         let (db_writer, successor, second) = deposed_writer(&cell, Uuid::from_u128(7)).await;
         let refusal = db_writer.query().open(linearizable(), false, Timestamp(1000), &cancellation).await.err().unwrap();
         assert_eq!(refusal.code, rtdb_value::error::NOT_HELD, "the deposed writer does not answer from its stale state");
-        let store = StoreRead {
-            range: KeyRange { start: Vec::new(), end: None },
-            after: None, limit: 1, projection: rtdb_store::read::Projection::Keys, filter: None, reverse: false,
-        };
-        assert_eq!(db_writer.store().read_store(store, At::Linearizable, Timestamp(1000), &cancellation).await.err().unwrap().code,
-            rtdb_value::error::NOT_HELD, "the byte store is fenced the same way");
         let view = successor.query().open(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
         assert_eq!(view.cut.basis, second, "the new writer serves its own commit");
     }

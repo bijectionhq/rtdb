@@ -1,11 +1,10 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_tx::transact::prepare_custody;
 use rtdb_tx::transaction_api::ROW_CUSTODY;
-use {rtdb_value::{error::Result, timestamp::Timestamp, coord::Cut as Basis}, rtdb_budget::kernel::LabelScope, rtdb_store::writer::StoreWriterHandoff};
+use {rtdb_value::{error::Result, timestamp::Timestamp, coord::Cut as Basis}, rtdb_budget::kernel::LabelScope};
 
 use super::DatabaseHandle;
 use super::transaction::{OrderedReceipt, OrderedTransaction};
-use super::store_writer::StoreWriterSettlement;
 
 impl DatabaseHandle {
     /// `request` as the writer takes it, anchored at the place its client's anchor names in this database's lineage.
@@ -72,10 +71,6 @@ impl DatabaseHandle {
 
     pub async fn original_writer_receipt(&self, key: &[u8], basis: Basis) -> Result<OrderedReceipt> {
         self.writes.original_writer_receipt(key, basis).await.map(Into::into)
-    }
-
-    pub async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff) -> Result<StoreWriterSettlement> {
-        self.writes.store_writer_handoff_receipt(handoff).await.map(Into::into)
     }
 }
 

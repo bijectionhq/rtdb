@@ -291,10 +291,6 @@ pub trait MaintenanceWriter: Send + Sync {
     /// Appends a `Record::Beacon`, whose signed header folds that pending witness, so an "after T" action does not wait
     /// on the next write (storage's `MultiDatabase::witness_beacon`).
     fn witness_beacon(&self) -> Fut<'_, ()>;
-
-    /// One step of the Store closure scan that progresses, past routes waiting on a later write (storage's
-    /// `Writes::advance_store_closure`); answers whether one did. A writer owing none answers `false`.
-    fn scan_store_closure(&self) -> Fut<'_, bool>;
 }
 
 pub trait ParkedSource: Send + Sync {

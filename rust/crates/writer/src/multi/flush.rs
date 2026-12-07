@@ -481,7 +481,6 @@ impl FlushWriter<'_> {
 
     /// Writes and publishes the root once, unless an erase entry overtook it, in which case nothing is appended.
     async fn publish_root_once(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Option<Lsn>> {
-        self.database.observe_reader_leases().await;
         let state = self.database.state();
         let (through, meta) = match cut {
             RootCut::Flush { through, meta } => (*through, Arc::clone(meta)),
@@ -502,8 +501,7 @@ impl FlushWriter<'_> {
         }
         let t_through = meta.head().system_time;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&meta);
-        let writer_history_floor = self.database.flush_read().writer_history_floor(&meta, through, reader_lease_floor).await?;
-        let meta = meta.compact_writer_history(writer_history_floor)?;
+        let writer_history_floor = 0u64;
         let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
@@ -568,7 +566,6 @@ impl FlushWriter<'_> {
         if self.database.state().cut.is_some() {
             return Err(cut_in_progress());
         }
-        self.database.observe_reader_leases().await;
         let event = CatalogEvent::Publish(record.clone());
         let resident = self.database.state().transactions.head().make_event_resident(&event).await?;
         self.database.seat.health.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
@@ -702,7 +699,6 @@ impl FlushWriter<'_> {
     pub(super) async fn cut_root(
         &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: rtdb_budget::kernel::Digest, last_masking: Lsn,
     ) -> Result<RootRef> {
-        self.database.observe_reader_leases().await;
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
         let cleared = self.database.state().transactions.head().without_pending_sketches();
@@ -714,8 +710,8 @@ impl FlushWriter<'_> {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A parked root would cover rows that no file it names holds"));
         }
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta);
-        let writer_history_floor = self.database.flush_read().writer_history_floor(&head.meta, through, reader_lease_floor).await?;
-        let meta = head.meta.compact_writer_history(writer_history_floor)?;
+        let writer_history_floor = 0u64;
+        let meta = Arc::clone(&head.meta);
         let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
@@ -785,30 +781,14 @@ impl FlushRead<'_> {
     }
 
     pub(super) fn compaction_horizon(&self) -> Timestamp {
-        self.database.reader_leases.horizon(self.database.state().compaction_horizon())
+        self.database.state().compaction_horizon()
     }
 
     fn reader_lease_floor(&self, meta: &FoldMeta) -> Timestamp {
         let head = self.database.state().transactions.head();
         let mut history = head.catalog.fold().clone();
         history.fold_publish(meta.head().system_time, meta.readable_window(), head.meta.oldest_pin());
-        self.database.reader_leases.horizon(history.read_floor())
-    }
-
-    async fn writer_history_floor(&self, meta: &FoldMeta, through: Version, reader_lease_floor: Timestamp) -> Result<u64> {
-        if !meta.has_store_writer_fences() || reader_lease_floor == Timestamp::MIN {
-            return Ok(0);
-        }
-        let store = self.database.store.as_ref();
-        let db = self.database.options.database;
-        let head = self.database.state().transactions.head();
-        let lease = rtdb_fold_persisted::persisted::batch_written_at(head, &self.database.buffers, reader_lease_floor).await?;
-        let pins = meta.fork_pins().map(|(_, pin)| pin.at).min();
-        let edges = rtdb_unit_store::crypt::lineage::lineage(store, db).await?;
-        let edge_pin = edges.edges.values().flat_map(|edge| edge.pinned().map(|(at, _)| *at)).min();
-        let oldest_root = rtdb_fold_persisted::placed_roots::oldest_root_position(store, db).await?;
-        Ok([oldest_root, pins, edge_pin, meta.oldest_scoped_hold_basis(), Some(lease), Some(through.0)]
-            .into_iter().flatten().min().unwrap_or(0))
+        history.read_floor()
     }
 
     /// The root a writer plans jobs at: its newest published one.

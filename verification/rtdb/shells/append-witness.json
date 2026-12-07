@@ -32,14 +32,6 @@
       "require": {
         "replay checks the first folded witness covering the original before settling": "let\\s+witnessed_in_time\\s+=\\s+\\|before:\\s*Timestamp\\|\\s*self\\.witnesses\\.range\\(original\\.\\.\\)\\.next\\(\\)\\s*\\.is_some_and\\(\\|\\(_,\\s*witness\\)\\|\\s*witness\\.hi\\s*<\\s*before\\.0\\);\\s*let\\s+record\\s+=\\s+match\\s+\\&entry\\.record\\s+\\{\\s*Record::Settle\\s+\\{\\s*\\.\\.\\s*\\}\\s+if\\s+self\\.transactions\\.pending_before\\(tx\\)\\.is_none_or\\(witnessed_in_time\\)\\s*=>\\s*TransactionRecord::Settle\\s+\\{\\s*tx\\s*\\},\\s*_\\s*=>\\s*TransactionRecord::Refuse\\s+\\{\\s*tx\\s*\\},"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/multi/timed_store.rs"
-      ],
-      "require": {
-        "the timed Store reply waits for the terminal selected by the original witness": "let\\s+effect_at\\s+=\\s+write\\.at;\\s*write\\.admit_before\\s+=\\s+Some\\(decision_before\\);\\s*let\\s+\\(witnessed,\\s*_\\)\\s+=\\s+self\\.commit_one\\(writer_epoch,\\s*write\\)\\.await\\?;[\\s\\S]*?let\\s+\\(terminal,\\s*_\\)\\s+=\\s*self\\.decide_terminal\\(writer_epoch,\\s*effect_at,\\s*witnessed\\)\\s*\\.map_err\\(\\|error\\|\\s*self\\.begin_write_recovery\\(AttemptError::Local\\(error\\)\\)\\)\\?;\\s*let\\s+settled\\s+=\\s*matches!\\(terminal\\.entry\\.record,\\s*Record::Settle\\s*\\{\\s*\\.\\.\\s*\\}\\);\\s*let\\s+terminal_at\\s+=\\s*terminal\\.at;\\s*let\\s+\\(_,\\s*receipts\\)\\s+=\\s*self\\.commit_one\\(writer_epoch,\\s*terminal\\)\\.await\\?;\\s*if\\s+!settled\\s+\\{\\s*return\\s+Err\\(late\\(\\)\\);\\s*\\}"
-      }
     }
   ]
 }

@@ -132,7 +132,6 @@
         "the attachment provides a concrete write port": "pub fn write\\(&self\\) -> WritePort<'_> \\{ WritePort\\(self\\) \\}",
         "the attachment provides a concrete feed port": "pub fn feed\\(&self\\) -> FeedPort<'_> \\{ FeedPort\\(self\\) \\}",
         "the attachment provides a concrete custody port": "pub fn custody\\(&self\\) -> CustodyPort<'_> \\{ CustodyPort\\(self\\) \\}",
-        "the attachment provides a concrete store port": "pub fn store\\(&self\\) -> StorePort<'_> \\{ StorePort\\(self\\) \\}",
         "the attachment provides a concrete lifecycle port": "pub fn lifecycle\\(&self\\) -> LifecyclePort<'_> \\{ LifecyclePort\\(self\\) \\}",
         "the attachment provides a concrete query port": "pub fn query\\(&self\\) -> QueryPort<'_> \\{ QueryPort\\(self\\) \\}",
         "the attachment provides a concrete health port": "pub fn health\\(&self\\) -> HealthPort<'_> \\{ HealthPort\\(self\\) \\}"

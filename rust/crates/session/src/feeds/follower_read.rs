@@ -1,40 +1,5 @@
-use std::{future::Future, sync::{Arc, Weak}};
-
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_store::read::{StorePage, StoreRead};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Cut as Basis}, rtdb_log::selection::At};
-
-#[derive(Debug)]
-pub struct FollowerStoreDelivery {
-    basis: Basis,
-    owner: Weak<()>,
-}
-
-impl FollowerStoreDelivery {
-    pub fn new(basis: Basis, owner: &Arc<()>) -> Self { Self { basis, owner: Arc::downgrade(owner) } }
-
-    pub fn basis(&self) -> Basis { self.basis }
-
-    pub fn belongs_to(&self, owner: &Arc<()>) -> bool { self.owner.ptr_eq(&Arc::downgrade(owner)) }
-
-    pub fn include(&mut self, other: Self) -> Result<()> {
-        if !self.owner.ptr_eq(&other.owner) || self.basis.database_id() != other.basis.database_id() {
-            return Err(Anomaly::new(AnomalyCategory::Interrupted, "rtdb/request-cancelled", "The request was cancelled"));
-        }
-        self.basis = self.basis.min(other.basis);
-        Ok(())
-    }
-
-    pub fn include_in(admitted: &mut Option<Self>, read: Self) -> Result<()> {
-        match admitted {
-            Some(admitted) => admitted.include(read),
-            None => {
-                *admitted = Some(read);
-                Ok(())
-            },
-        }
-    }
-}
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Cut as Basis};
 
 pub struct MultiFollowerProgress {
     pub applied_position: u64,
@@ -52,24 +17,4 @@ impl MultiFollowerProgress {
         }
         Ok(Self { applied_position, retained_from, writer_head, writer_head_position })
     }
-}
-
-/// A batch of follower Store reads shares the first page's exact cut.
-pub async fn read_follower_store_batch<Page>(
-    reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
-    at: At, mut read_page: impl FnMut(StoreRead, At) -> Page,
-) -> Result<(Vec<StorePage>, Option<FollowerStoreDelivery>)>
-where
-    Page: Future<Output = Result<(StorePage, FollowerStoreDelivery)>>,
-{
-    let mut page_at = at;
-    let mut pages = Vec::with_capacity(reads.len());
-    let mut delivery = None;
-    for read in reads {
-        let (page, received) = read_page(read, page_at).await?;
-        FollowerStoreDelivery::include_in(&mut delivery, received)?;
-        page_at = At::Exactly(page.cut.basis);
-        pages.push(page);
-    }
-    Ok((pages, delivery))
 }

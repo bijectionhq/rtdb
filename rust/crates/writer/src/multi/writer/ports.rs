@@ -43,10 +43,6 @@ impl WriterHandle {
         self.ordered(move |db| Box::pin(async move { db.writes().original_writer_receipt(&key, basis).await })).await
     }
 
-    pub async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff) -> Result<Receipt> {
-        self.ordered(move |db| Box::pin(async move { db.writes().store_writer_handoff_receipt(handoff).await })).await
-    }
-
     pub async fn managed_appointment_ready(&self, appointment: &ManagedAppointment) -> Result<bool> {
         let appointment = appointment.clone();
         self.ordered(move |db| Box::pin(async move { db.writes().managed_appointment_ready(&appointment).await })).await
@@ -93,11 +89,6 @@ impl WriterHandle {
         self.ordered(move |db| Box::pin(async move { db.follower_writer_head(&owner).await })).await
     }
 
-    pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
-        let (owner, ranges) = (Arc::clone(owner), ranges.to_vec());
-        self.ordered(move |db| Box::pin(async move { db.check_follower_store_basis(&owner, basis, &ranges).await })).await
-    }
-
     pub async fn erase_inflight(
         &self, positions: Vec<u64>,
     ) -> Result<(EraseInflight, BTreeMap<u64, EraseInflight>, Arc<dyn rtdb_log::WitnessSource>)> {
@@ -110,27 +101,6 @@ impl WriterHandle {
             }
             Ok((current, bounds, witnesses))
         })).await
-    }
-
-    pub async fn supports_timed_store_append(&self) -> Result<bool> {
-        self.ordered(|db| Box::pin(async move { Ok(db.write_view().supports_timed_store_append()) })).await
-    }
-
-    pub async fn require_store_basis_retained(&self, basis: Basis) -> Result<()> {
-        self.ordered(move |db| Box::pin(async move { db.store_retention().require_store_basis_retained(basis) })).await
-    }
-
-    pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
-        let (ranges, turn) = (ranges.to_vec(), turn.cloned());
-        self.ordered(move |db| Box::pin(async move { db.check_local_store_basis(basis, &ranges, turn.as_ref()).await })).await
-    }
-
-    pub async fn enter_local_store_read(&self, at: At) -> Result<StoreReadTurn> {
-        self.ordered(move |db| Box::pin(async move { db.store_retention().enter_local_store_read(at).await })).await
-    }
-
-    pub async fn enter_local_store_watch(&self, after: Basis) -> Result<StoreReadTurn> {
-        self.ordered(move |db| Box::pin(async move { db.store_retention().enter_local_store_watch(after).await })).await
     }
 
     pub async fn adapter_writer(&self) -> Result<AdapterWriter> {

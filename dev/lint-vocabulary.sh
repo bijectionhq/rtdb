@@ -145,13 +145,11 @@ clock_files=(
   rust/crates/erasure/src/passes/erasure.rs rust/crates/erasure/src/passes/collection.rs rust/crates/erasure/src/passes/collector.rs rust/crates/fold-persisted/src/ledger/erase_ledger.rs
   rust/crates/erasure/src/passes/erase_progress.rs rust/crates/erasure/src/passes/erasure/*.rs
   rust/crates/writer/src/multi/reclaim.rs rust/crates/writer/src/multi/obligations.rs
-  rust/crates/writer/src/multi/store_hold.rs rust/crates/writer/src/multi/park.rs rust/crates/writer/src/multi/erasure.rs
+  rust/crates/writer/src/multi/park.rs rust/crates/writer/src/multi/erasure.rs
 )
 clock_reads=(
   # When the next disposal pass runs.
   'rust/crates/erasure/src/passes/collection.rs:Timestamp((self.storage.options().clock)().0.saturating_add(micros(self.storage.options().disposal_pace)))'
-  # The transport's local sample of a Store hold's remaining allowance, which the keepers' upper bound decided.
-  'rust/crates/writer/src/multi/store_hold.rs:let wall = SystemTime::now();'
 )
 clock_raw=$(rg --no-heading --line-number -e 'options(\(\))?\.clock\)\(\)|\(self\.(database\.)?clock\)\(\)|SystemTime::now\(\)' "${clock_files[@]}")
 status=$?

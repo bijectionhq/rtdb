@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::{Arc, Mutex, Weak, atomic::Ordering}};
+use std::{collections::BTreeMap, sync::{Arc, Mutex, Weak}};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Anomaly;
@@ -10,7 +10,6 @@ pub enum ClientSessionError {
     Closed,
     WrongDeployment,
     PlacementChanged,
-    WrongStoreDrainDeployment,
 }
 
 /// Attachments and native connections supplied by the session's serving host.
@@ -77,46 +76,23 @@ impl<D> SessionPlacement<D> {
     }
 }
 
-#[derive(Default)]
-struct StoreReadDrain {
-    active: std::sync::atomic::AtomicUsize,
-    finished: tokio::sync::Notify,
-}
-
-/// One admitted call, including all Flight-owned copies of its reply buffer.
-pub struct StoreReadLease(Arc<StoreReadDrain>);
-
-impl Drop for StoreReadLease {
-    fn drop(&mut self) {
-        if self.0.active.fetch_sub(1, Ordering::AcqRel) == 1 {
-            self.0.finished.notify_waiters();
-        }
-    }
-}
-
-pub struct ClientSession<B: ClientSessionBackend, R, T> {
+pub struct ClientSession<B: ClientSessionBackend> {
     pub id: String,
     pub caller: Arc<Caller<B::Principal>>,
     pub fresh_replica: bool,
-    pub store_release: Option<R>,
-    pub timed_store: Option<T>,
-    pub store_drain_enrolled: bool,
     pub exact_resume_principal: Option<String>,
     placement: Option<SessionPlacement<B::Attachment>>,
     state: Mutex<ClientSessionState<B::Connection>>,
-    store_reads: Arc<StoreReadDrain>,
     _reservation: Arc<MemoryReservation>,
 }
 
-impl<B: ClientSessionBackend, R, T> ClientSession<B, R, T> {
+impl<B: ClientSessionBackend> ClientSession<B> {
     pub fn new(id: String, caller: Arc<Caller<B::Principal>>, placement: Option<SessionPlacement<B::Attachment>>, fresh_replica: bool,
-        store_release: Option<R>, timed_store: Option<T>,
-        store_drain_enrolled: bool, exact_resume_principal: Option<String>, reservation: Arc<MemoryReservation>) -> Self {
+        exact_resume_principal: Option<String>, reservation: Arc<MemoryReservation>) -> Self {
         Self {
-            id, caller, placement, fresh_replica, store_release, timed_store, store_drain_enrolled,
+            id, caller, placement, fresh_replica,
             exact_resume_principal,
             state: Mutex::new(ClientSessionState::Open { connections: BTreeMap::new(), catalog: None }),
-            store_reads: Arc::default(),
             _reservation: reservation,
         }
     }
@@ -127,28 +103,6 @@ impl<B: ClientSessionBackend, R, T> ClientSession<B, R, T> {
             return Err(B::status(ClientSessionError::Closed));
         }
         register()
-    }
-
-    pub fn enter_store_read(&self) -> Result<Arc<StoreReadLease>, B::Error> {
-        let mut lease = None;
-        self.register_read(|| {
-            self.store_reads.active.fetch_add(1, Ordering::AcqRel);
-            lease = Some(Arc::new(StoreReadLease(self.store_reads.clone())));
-            Ok(())
-        })?;
-        Ok(lease.expect("Store reader registered under the session lock"))
-    }
-
-    pub async fn wait_store_reads(&self) {
-        loop {
-            let completion = self.store_reads.finished.notified();
-            tokio::pin!(completion);
-            completion.as_mut().enable();
-            if self.store_reads.active.load(Ordering::Acquire) == 0 {
-                return;
-            }
-            completion.await;
-        }
     }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { self._reservation.budget() }
@@ -200,18 +154,6 @@ impl<B: ClientSessionBackend, R, T> ClientSession<B, R, T> {
         self.resolve_route(header, node, true)
     }
 
-    /// A Store close needs only the original session and the matching name.
-    /// It does not open the live catalog or an attachment for that name.
-    pub fn store_drain_database(&self, header: Option<&str>) -> Result<String, B::Error> {
-        match self.placed_database() {
-            Some(original) if header.is_some_and(|database| database != original) => {
-                Err(B::status(ClientSessionError::WrongStoreDrainDeployment))
-            },
-            Some(original) => Ok(original.to_owned()),
-            None => Ok(header.unwrap_or("xtdb").to_owned()),
-        }
-    }
-
     fn resolve_route(&self, header: Option<&str>, node: &B::Node, close: bool) -> Result<(String, Option<Arc<B::Attachment>>), B::Error> {
         let state = self.state.lock().expect("session lock");
         let catalog = match &*state {
@@ -246,7 +188,7 @@ impl<B: ClientSessionBackend, R, T> ClientSession<B, R, T> {
     }
 }
 
-impl<B: ClientSessionBackend, R, T> ClientSession<B, R, T> {
+impl<B: ClientSessionBackend> ClientSession<B> {
     fn close_resources(&self) {
         let state = std::mem::replace(&mut *self.state.lock().expect("session lock"), ClientSessionState::Closed);
         if let ClientSessionState::Open { connections, .. } = state {
@@ -254,9 +196,7 @@ impl<B: ClientSessionBackend, R, T> ClientSession<B, R, T> {
         }
     }
 }
-impl<B: ClientSessionBackend, R: Send + Sync, T: Send + Sync> Leased for ClientSession<B, R, T> {
+impl<B: ClientSessionBackend> Leased for ClientSession<B> {
     fn close(&self) { self.close_resources(); }
-    fn retain_close_on_expiry(&self) -> bool { self.store_release.is_some() }
-    fn closed_reads_pending(&self) -> bool { self.store_reads.active.load(Ordering::Acquire) != 0 }
 }
-impl<B: ClientSessionBackend, R, T> Drop for ClientSession<B, R, T> { fn drop(&mut self) { self.close_resources(); } }
+impl<B: ClientSessionBackend> Drop for ClientSession<B> { fn drop(&mut self) { self.close_resources(); } }

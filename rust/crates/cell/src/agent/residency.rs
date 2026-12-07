@@ -812,15 +812,6 @@ impl Residency {
             tracing::warn!(%db, code = %error.code, "A revoked custody group's key is still not destroyed; the next visit retries");
             again = true;
         }
-        if let Some(maintenance) = &writer.maintenance {
-            match maintenance.scan_store_closure().await {
-                Ok(advanced) => again |= advanced,
-                Err(error) => {
-                    tracing::warn!(%db, code = %error.code, "A Store closure scan could not advance; the next visit retries");
-                    again = true;
-                }
-            }
-        }
         again
     }
 

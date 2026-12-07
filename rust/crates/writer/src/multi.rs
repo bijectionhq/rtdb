@@ -7,7 +7,6 @@ use rtdb_unit_store::crypt::{database_keys::DatabaseKeys, token_keys::StoredToke
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
-use rtdb_store::read::KeyRange;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect};
 use logkeeper_contract::Lsn;
@@ -58,21 +57,16 @@ pub(crate) mod writer;
 mod sequencer;
 pub mod shard;
 use sequencer::{GlobalGate, Grant, GrantRequest, Predecessor, Sequencer};
-mod store_floor;
 pub mod suspension;
 mod quarantine;
 #[path = "replay.rs"]
 mod replay;
-pub(crate) mod store_hold;
-mod timed_store;
 pub use flush::Parked;
 use flush::FlushCut;
 pub use flush::page_cache;
 pub use erase_predicate::PREDICATE_READ_BYTES;
 pub use writer::{PlannedPublisher, WriterHandle, WriterStatus};
 pub use reclaim::ReclaimedKeys;
-pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
-pub use store_hold::StoreReadTurn;
 
 /// How long an adapter receipt answers a retry in a deployment that names none
 /// (`MultiOptions::adapter_receipt_retention`), as long as the lifecycle's retry keys.
@@ -290,7 +284,6 @@ pub struct MultiDatabase {
     ledger_reads: rtdb_fold_persisted::ledger::erase_ledger::LedgerReads,
     applied: tokio::sync::watch::Sender<u64>,
     on_progress: Option<Box<dyn Fn() + Send + Sync>>,
-    reader_leases: store_hold::ReaderLeases,
     /// The stage-1 shard runtime, while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
     sharded: Option<Box<shard::Sharded>>,
 }
@@ -340,7 +333,6 @@ impl MultiDatabase {
             ledger_reads: rtdb_fold_persisted::ledger::erase_ledger::LedgerReads::default(),
             applied: tokio::sync::watch::channel(0).0,
             on_progress: None,
-            reader_leases: store_hold::ReaderLeases::default(),
             sharded: None,
         })
     }
@@ -594,23 +586,6 @@ impl MultiDatabase {
         Ok(heads)
     }
 
-    pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
-        self.follower_state(owner)?.require_retained_store_delivery(&self.db_log, &self.buffers, basis, basis, ranges).await
-    }
-
-    /// The final byte reply must still admit its oldest consulted basis.
-    pub async fn check_local_store_basis(&mut self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
-        self.refresh().await?;
-        if basis.database_id() != self.database_id() {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
-        }
-        let turn = turn.ok_or_else(store_hold::stale_read_turn)?;
-        self.store_retention().require_local_store_turn(basis, turn).await?;
-        let state = self.state();
-        state.require_retained_store_delivery(&self.db_log, &self.buffers, turn.retained_from(), basis, ranges).await?;
-        turn.require_unexpired(self.keeper_time().await?.upper.0)
-    }
-
     fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {
         self.require_locally_clear()?;
         if !self.seat.assigned_follower.ptr_eq(&Arc::downgrade(owner)) || self.write_state.writer.is_some() {
@@ -696,12 +671,6 @@ impl MultiDatabase {
             return Err(no_writer());
         }
         Ok(())
-    }
-
-    async fn observe_reader_leases(&self) {
-        if self.reader_leases.needs_witness() && let Ok(time) = self.keeper_time().await {
-            self.reader_leases.observe(time);
-        }
     }
 
     /// Keeper-witnessed time, asked after this call began: an after-T judgement needs `lower >= T`, a before-T one

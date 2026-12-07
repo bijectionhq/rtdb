@@ -414,12 +414,6 @@ impl SeatLifecycle<'_> {
         if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_)) {
             rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
-        if !unwritten || matches!(cold, ColdRoot::Root(_)) {
-            let floor = self.database.state().newest_root()
-                .map_or(Timestamp::MIN, |root| root.root_publish.reader_lease_floor);
-            self.database.reader_leases.recover(floor);
-            self.database.observe_reader_leases().await;
-        }
         if let ColdRoot::Fork(fork) = &cold {
             let (position, time_micros) = match fork.cut {
                 rtdb_fold_persisted::placed_roots::ForkCut::Exact { position, time, .. } => (position, Some(time.0)),

@@ -2,7 +2,7 @@ use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
 use super::read_capture::CapturedHead;
-use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_store::read::KeyRange};
+use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 
 use super::DatabaseHandle;
 use super::read_progress::{self, InflightBasis};
@@ -33,10 +33,6 @@ impl DatabaseHandle {
 
     pub async fn follower_progress(&self, owner: &Arc<()>) -> Result<(Basis, u64)> {
         self.writes.follower_progress(owner).await
-    }
-
-    pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
-        self.writes.check_follower_store_basis(owner, basis, ranges).await
     }
 
     pub async fn check_erased_since(&self, head: &CapturedHead, basis: &InflightBasis) -> Result<()> {

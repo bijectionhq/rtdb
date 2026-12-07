@@ -43,32 +43,3 @@ mod tests {
         assert_eq!(check_read_floor(None, [], 23, None), Ok(()));
     }
 }
-
-/// Holds the retention turn for an ordered Store read or watch until delivery completes.
-pub struct StoreReadTurn(rtdb_writer::StoreReadTurn);
-
-impl StoreReadTurn {
-    pub(crate) fn from_writer(turn: rtdb_writer::StoreReadTurn) -> Self {
-        Self(turn)
-    }
-
-    pub(crate) fn writer(&self) -> &rtdb_writer::StoreReadTurn {
-        &self.0
-    }
-
-    pub fn basis(&self) -> rtdb_value::coord::Cut {
-        self.0.basis()
-    }
-
-    pub fn delivery_deadline(&self) -> Option<super::delivery::DeliveryCutoff> {
-        self.0.delivery_deadline().map(super::delivery::DeliveryCutoff::from)
-    }
-
-    pub fn bound_watch_deadline(&self, deadline: tokio::time::Instant) -> Result<tokio::time::Instant, rtdb_value::error::Anomaly> {
-        self.0.bound_watch_deadline(deadline)
-    }
-
-    pub fn same_writer(&self, other: &Self) -> bool {
-        self.0.same_writer(&other.0)
-    }
-}

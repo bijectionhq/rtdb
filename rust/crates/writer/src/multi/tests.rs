@@ -295,22 +295,6 @@ async fn a_fenced_old_segment_never_answers_the_exact_head() {
 }
 
 #[tokio::test]
-async fn store_read_turn_selects_exact_and_as_of_bases_at_the_bounded_head() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
-    writer.writes().witness_beacon().await.unwrap();
-    let control = Basis::new(first.basis.database_id(), writer.state().head.0);
-    let second = writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
-
-    assert_eq!(writer.store_retention().enter_local_store_read(At::Exactly(first.basis)).await.unwrap().basis(), first.basis);
-    assert_eq!(writer.store_retention().enter_local_store_read(At::AsOf(first.system_time)).await.unwrap().basis(), first.basis);
-    assert_eq!(writer.store_retention().enter_local_store_read(At::AtLeast(first.basis)).await.unwrap().basis(), second.basis);
-    assert!(writer.store_retention().enter_local_store_read(At::Exactly(control)).await.is_err());
-}
-
-#[tokio::test]
 async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaffected() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1560,8 +1544,7 @@ async fn a_fork_at_the_earliest_restorable_time_serves_store_reads_there() {
     assert!(parent.forks().fork_point(Timestamp(range.from.0.saturating_sub(1))).await.is_err() || range.from == Timestamp::MIN,
         "a time below the range is refused");
 
-    let mut child = capped_fork(&cell, &mut parent, cut).await;
-    assert!(child.store_retention().enter_local_store_read(At::AsOf(cut)).await.is_ok(), "the child serves store reads at its restore point");
+    let child = capped_fork(&cell, &mut parent, cut).await;
     assert_eq!(visible_docs(&child).await, 1);
 }
 
@@ -2060,7 +2043,6 @@ async fn read_commands_share_the_actor_without_appending_or_granting_write_autho
 
     pipeline.confirm_read().await.unwrap();
     pipeline.confirmed_head().await.unwrap();
-    assert!(!pipeline.scan_store_closure().await.unwrap());
     assert_eq!(applied.load(std::sync::atomic::Ordering::Relaxed), 0);
 
     let receipt = pipeline.transact(put(1, 1, "first write")).await.unwrap();
@@ -2201,137 +2183,6 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
 
     gate.add_permits(1 << 16);
     tokio::time::timeout(Duration::from_secs(30), writes).await.expect("the writer finishes").unwrap();
-}
-
-#[tokio::test]
-async fn concurrent_store_leases_and_watch_turns_leave_the_log_unchanged() {
-    use rtdb_store::hold::StoreWatchReceiver;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    cell.at(1_000_000);
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let basis = writer.apply_transaction(&put(1, 1, "watched")).await.unwrap().basis;
-    let log = writer.db_log.clone();
-    let before = log.head().await.unwrap();
-    let pipeline = Arc::new(crate::WriterHandle::new(writer));
-    let mut readers = tokio::task::JoinSet::new();
-    for _ in 0..384 {
-        let pipeline = Arc::clone(&pipeline);
-        readers.spawn(async move {
-            let reader = [7; 32];
-            let reply = pipeline.store_version_hold(reader, StoreVersionHoldRequest::Retain {
-                basis, expires_at: Timestamp(601_000_000), change_history: true,
-            }).await.unwrap();
-            let StoreVersionHoldReply::Held(hold) = reply else { panic!("expected a lease") };
-            let receiver = StoreWatchReceiver { session: [3; 16], drain_key: [4; 32] };
-            let turn = pipeline.enter_held_store_watch(basis, reader, hold.key, receiver).await.unwrap();
-            (hold.key, turn)
-        });
-    }
-    let mut turns = Vec::new();
-    while let Some(joined) = readers.join_next().await { turns.push(joined.unwrap()); }
-    assert_eq!(turns.len(), 384);
-    assert_eq!(log.head().await.unwrap(), before);
-    for (key, turn) in turns {
-        pipeline.store_version_hold([7; 32], StoreVersionHoldRequest::Release(key)).await.unwrap();
-        drop(turn);
-    }
-    assert_eq!(log.head().await.unwrap(), before);
-}
-
-#[tokio::test]
-async fn the_horizon_advances_to_the_next_live_lease_at_expiry() {
-    use rtdb_store::hold::StoreWatchReceiver;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
-    cell.at(1_000_000);
-    let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap().basis;
-    writer.flush_writer().flush().await.unwrap().unwrap();
-    let first_floor = writer.history_floor();
-    let reply = writer.store_retention().store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
-        basis: first, expires_at: Timestamp(104_000_000), change_history: true,
-    }).await.unwrap();
-    let StoreVersionHoldReply::Held(first_lease) = reply else { panic!("expected a lease") };
-
-    cell.at(2_000_000);
-    let second = writer.apply_transaction(&put(2, 1, "second")).await.unwrap().basis;
-    writer.flush_writer().flush().await.unwrap().unwrap();
-    let second_floor = writer.history_floor();
-    let receiver = StoreWatchReceiver { session: [3; 16], drain_key: [4; 32] };
-    let watch = writer.store_retention().enter_held_store_turn(
-        super::store_hold::StoreReadPoint::Watch(first), [7; 32], first_lease.key, receiver,
-    ).await.unwrap();
-    writer.store_retention().store_version_hold([7; 32], StoreVersionHoldRequest::Release(first_lease.key)).await.unwrap();
-    writer.store_retention().store_version_hold([8; 32], StoreVersionHoldRequest::Retain {
-        basis: second, expires_at: Timestamp(205_000_000), change_history: false,
-    }).await.unwrap();
-
-    cell.at(3_000_000);
-    writer.apply_transaction(&put(3, 1, "third")).await.unwrap();
-    writer.flush_writer().flush().await.unwrap().unwrap();
-    assert!(first_floor < second_floor && second_floor < writer.history_floor());
-    assert_eq!(writer.flush_read().compaction_horizon(), first_floor);
-    let before = writer.db_log.head().await.unwrap();
-    cell.at(104_000_000);
-    writer.observe_reader_leases().await;
-    assert_eq!(writer.flush_read().compaction_horizon(), second_floor);
-    assert!(writer.store_retention().require_local_store_turn(first, &watch).await.is_err());
-    cell.at(205_000_000);
-    writer.observe_reader_leases().await;
-    assert_eq!(writer.flush_read().compaction_horizon(), writer.history_floor());
-    assert_eq!(writer.db_log.head().await.unwrap(), before);
-}
-
-#[tokio::test]
-async fn a_promoted_writer_keeps_the_flushed_reader_floor_for_the_lease_grace() {
-    use rtdb_maintenance::jobs::{JobBuilder, JobKind};
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
-    cell.at(500_000);
-    writer.apply_transaction(&put(9, 9, "before the hold")).await.unwrap();
-    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
-    cell.at(1_000_000);
-    let held = writer.apply_transaction(&put(1, 1, "held")).await.unwrap().basis;
-    let reply = writer.store_retention().store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
-        basis: held, expires_at: Timestamp(1_000_000 + 600_000_000), change_history: false,
-    }).await.unwrap();
-    let StoreVersionHoldReply::Held(lease) = reply else { panic!("expected a lease") };
-    for key in 2..=3u8 {
-        cell.at(i64::from(key) * 1_000_000);
-        writer.apply_transaction(&put(key, 1, "superseding")).await.unwrap();
-        writer.flush_writer().flush().await.unwrap().expect("live rows are due");
-    }
-    let horizon = writer.flush_read().compaction_horizon();
-    assert!(horizon < Timestamp(2_000_000), "the hold keeps the horizon below the held version's successor");
-    assert!(horizon < writer.history_floor());
-    let follower = cell.reader(DATABASE).await;
-    assert_eq!(follower.state().newest_root().unwrap().root_publish.reader_lease_floor, horizon);
-    drop(follower);
-    drop(writer);
-
-    let mut promoted = cell.writer(DATABASE, 2).await;
-    assert_eq!(promoted.flush_read().compaction_horizon(), horizon);
-    let refused = promoted.store_retention().store_version_hold([7; 32], StoreVersionHoldRequest::Reopen(lease.key)).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb.store/hold-unavailable");
-    assert!(promoted.reader_leases.check_floor(held.position() + 1).is_err());
-    let root = promoted.flush_read().job_root().expect("a published root");
-    let request = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
-        .expect("the flushed files are offered for compaction");
-    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
-        .await.unwrap().expect("the root offers the job");
-    assert!(built.publication().horizon.is_none_or(|planned| planned <= horizon),
-        "the promoted writer's compaction keeps every version a read at the held basis sees");
-    cell.at(3_000_000 + 3_600_000_000);
-    promoted.observe_reader_leases().await;
-    assert!(promoted.flush_read().compaction_horizon() > horizon);
-    assert!(promoted.reader_leases.check_floor(held.position() + 1).is_ok());
 }
 
 #[tokio::test]
@@ -4532,7 +4383,7 @@ async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
     let cell = unlimited();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    assert!(!writer.write_view().supports_funded_transact() && !writer.write_view().supports_timed_store_append());
+    assert!(!writer.write_view().supports_funded_transact());
     let predecessor = writer.apply_transaction(&put(1, 1, "predecessor")).await.unwrap().basis;
     let head = writer.state().head;
 

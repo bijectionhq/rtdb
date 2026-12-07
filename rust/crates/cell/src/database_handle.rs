@@ -13,16 +13,11 @@ pub mod read_progress;
 pub mod read_tokens;
 pub mod retained_batches;
 pub mod sharded_read;
-pub mod store_append;
-pub mod store_reads;
-pub mod store_writer;
-pub mod timed_store;
 pub mod transaction;
 pub mod visibility;
 
 mod adapter;
 mod read;
-mod store;
 mod view_cache;
 mod writes;
 
@@ -200,11 +195,6 @@ impl DatabaseHandle {
         self.stop_source();
         self.stop_jobs();
         self.writes.fence_for_move().await
-    }
-
-    /// Advances the Store closure scan by one step that progresses, between ordered writes; the writer tick drives it.
-    pub async fn scan_store_closure(&self) -> Result<bool> {
-        self.writes.scan_store_closure().await
     }
 
     /// Parks the database between ordered writes, after stopping its source and its job loop.

@@ -38,7 +38,6 @@ impl ClientSessionBackend for FlightNode {
             ClientSessionError::Closed => Status::not_found("session closed"),
             ClientSessionError::WrongDeployment => Status::permission_denied("This Flight SQL session belongs to another deployment"),
             ClientSessionError::PlacementChanged => placement_changed(),
-            ClientSessionError::WrongStoreDrainDeployment => Status::permission_denied("This Store drain belongs to another deployment"),
         }
     }
 

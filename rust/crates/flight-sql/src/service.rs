@@ -36,7 +36,7 @@ pub(crate) struct Inner {
     pub config: FlightConfig,
     binding: Binding,
     pub cancellation: CancellationToken,
-    pub sessions: Registry<String, ClientSession<FlightNode, (), ()>>,
+    pub sessions: Registry<String, ClientSession<FlightNode>>,
     pub transactions: Registry<Bytes, Transaction>,
     pub prepared: Registry<Bytes, Prepared>,
     pub exact_read_slots: Arc<Semaphore>,
@@ -106,7 +106,7 @@ impl CallKind {
 }
 pub(crate) struct Call {
     service: Service,
-    pub session: Arc<ClientSession<FlightNode, (), ()>>,
+    pub session: Arc<ClientSession<FlightNode>>,
     pub minted: bool,
     pub database: String,
     pub cancellation: CancellationToken,
@@ -125,7 +125,7 @@ impl Admission {
     fn new(service: Service, permit: Option<OwnedSemaphorePermit>) -> Self { service.0.status.send_modify(|status| status.active_calls += 1); Self { service, permit } }
 }
 impl Drop for Admission { fn drop(&mut self) { self.permit.take(); self.service.0.status.send_modify(|status| status.active_calls -= 1); self.service.publish(); } }
-struct AcquiredSession { service: Service, session: Arc<ClientSession<FlightNode, (), ()>> }
+struct AcquiredSession { service: Service, session: Arc<ClientSession<FlightNode>> }
 impl Drop for AcquiredSession { fn drop(&mut self) { self.service.0.sessions.release(&self.session.id); self.service.publish(); } }
 impl Drop for Call {
     fn drop(&mut self) { self.cancellation.cancel(); self._lease.take(); }
@@ -290,11 +290,11 @@ impl Service {
         pub(crate) fn ticket_binding<'a>(&self, call: &'a Call) -> crate::ticket::Binding<'a> {
         crate::ticket::Binding { mac: self.0.auth.keys.ticket_mac(), session: &call.session.id, owner: call.session.caller.owner }
     }
-    fn fence_session(&self, session: &ClientSession<FlightNode, (), ()>) {
+    fn fence_session(&self, session: &ClientSession<FlightNode>) {
         session.close();
         self.0.exact_reads.close_where(|read| read.session == session.id);
     }
-    fn retire_session(&self, session: &ClientSession<FlightNode, (), ()>) {
+    fn retire_session(&self, session: &ClientSession<FlightNode>) {
         self.fence_session(session);
         self.0.sessions.retire(&session.id);
     }
@@ -536,8 +536,8 @@ impl Service {
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment, exact_writer))
             };
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
-            let session = Arc::new(ClientSession::<FlightNode, (), ()>::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
-                placement, fresh_replica, None, None, false,
+            let session = Arc::new(ClientSession::<FlightNode>::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
+                placement, fresh_replica,
                 exact_resume_principal,
                 memory.reserve(capacity).map_err(|error| {
                     if kind.uses_unary_permit() { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
