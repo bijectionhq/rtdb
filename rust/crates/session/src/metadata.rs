@@ -108,9 +108,9 @@ impl<'a> DriverMetadata<'a> {
                 if table_filter.is_some_and(|filter| filter != table.name.table.table) {
                     continue;
                 }
-                let table_type = match table.source {
-                    TableSource::User => "TABLE",
-                    TableSource::System(_) => "SYSTEM TABLE",
+                let table_type = match table.source() {
+                    TableSource::Stored => "TABLE",
+                    TableSource::Virtual(_) => "SYSTEM TABLE",
                 };
                 out.push(TableMetadata {
                     catalog: db.to_owned(),

@@ -1,12 +1,11 @@
 use super::Error;
 use async_trait::async_trait;
-use rtdb_auth::{DatabaseAccess, SessionIdentity};
+use rtdb_auth::{AuthUser, AuthUsers, DatabaseAccess, SessionIdentity};
 use rtdb_cell::PlacementAt;
 use rtdb_columnar::read_value;
 use rtdb_conformance::{ObservationReceipt, Outcome};
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_session::connection::{AutonomousTxOptions, NativeSession, NativeSessionService};
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_session::serving::Attachment;
@@ -38,8 +37,8 @@ impl SessionIdentity for Identity {
 }
 
 struct RuntimeCatalog;
-impl CatalogUsers for RuntimeCatalog {
-    fn users(&self) -> RtdbResult<CatalogRows<CatalogUser>> {
+impl AuthUsers for RuntimeCatalog {
+    fn users(&self) -> RtdbResult<CatalogRows<AuthUser>> {
         Ok(CatalogRows::new(Vec::new(), Arc::new(())))
     }
     fn is_superuser(&self, _: &str) -> bool { true }

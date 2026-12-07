@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use rtdb_cell::{LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, PlacementAt, Reopen};
 use rtdb_cell::agent::admission::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_plan::CatalogUsers;
+use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -23,6 +23,7 @@ mod database;
 mod metrics;
 pub mod registry;
 mod runtime;
+pub use runtime::build_auth_batches;
 
 pub use config::NodeOptions;
 pub use database::{Database, WriteResolverContext};
@@ -39,7 +40,7 @@ pub struct NodeServices {
     pub transaction_authorization: Arc<dyn TransactionAuthorization>,
     pub clock: Arc<dyn WallClock>,
     pub decision_clock: Option<Arc<dyn rtdb_tx::decision_clock::DecisionObserver>>,
-    pub catalog_users: Arc<dyn CatalogUsers>,
+    pub catalog_users: Arc<dyn AuthUsers>,
     pub catalog_metrics: Arc<dyn CatalogMetrics>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
@@ -358,7 +359,14 @@ impl PlacedSessionHost for Node {
         let snapshots = BTreeMap::from([(database.to_owned(), crate::query_view::engine_snapshot(read, &held.storage))]);
         let mut catalog = CatalogSnapshot::new(database, snapshots, false)?;
         if !matches!(cut, CatalogReadCut::Single) {
-            catalog = catalog.with_runtime(Arc::new(runtime::NodeCatalogRuntime::new(Arc::clone(&self.runtime), cancellation.clone())));
+            catalog = catalog.with_virtual_providers(rtdb_query::VirtualProviders {
+                auth: Some(Arc::new(runtime::NodeAuthVirtualRelation::new(
+                    Arc::clone(&self.runtime),
+                    cancellation.clone(),
+                ))),
+                log_inspection: None,
+                metrics: Some(Arc::clone(&self.runtime.metrics)),
+            });
         }
         catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?

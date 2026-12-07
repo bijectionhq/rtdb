@@ -1,12 +1,16 @@
 use std::{collections::BTreeSet, sync::Arc};
 
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_core::temporal::time_map::{BATCH_T, batch_iid, batches_table};
+use rtdb_format::data::StoredOperation;
 use rtdb_unit_store::cache::BufferPool;
-use crate::table_catalog::{Limits, UnpublishedBudget};
-use crate::snapshot::ReadBasis;
-use rtdb_fold_core::temporal::time_map::batches_table;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::TimeUnit, position::TransactionKey, timestamp::Timestamp, value::Value};
+use tokio_util::sync::CancellationToken;
 
-use super::{ReadKey, prefetch};
+use crate::snapshot::{ReadBasis, Snapshot};
+use crate::table_catalog::{Limits, UnpublishedBudget};
+
+use super::{ReadKey, page_reader::trie_predecessor, prefetch};
 
 /// The system time of `head`'s batch at `position`.
 pub async fn batch_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
@@ -89,4 +93,91 @@ pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, 
         if resident_recorded_time(head, storage, middle).await?.is_some_and(|at| at >= time) { high = middle } else { low = middle + 1 }
     }
     Ok(low)
+}
+
+/// Whether `basis` names an applied transaction (committed or aborted) recorded in `snapshot` at or below its cut.
+pub async fn records_transaction(
+    snapshot: &Snapshot,
+    storage: &Arc<BufferPool>,
+    memory: &Arc<MemoryBudget>,
+    cancellation: &CancellationToken,
+    basis: TransactionKey,
+) -> Result<bool> {
+    if snapshot.has_overlays() {
+        return Ok(false);
+    }
+    if snapshot.system_time_cap().is_some_and(|cap| basis.system_time > cap) {
+        return Ok(false);
+    }
+    if snapshot.tx_basis().is_some_and(|head| basis.tx_id > head.tx_id) {
+        return Ok(false);
+    }
+    let Ok(pos) = u64::try_from(basis.tx_id.0) else {
+        return Ok(false);
+    };
+    if let Some(&recorded) = snapshot.live().batch_times().get(&pos) {
+        return Ok(recorded == basis.system_time);
+    }
+    let table = batches_table();
+    let target = batch_iid(pos);
+    for segment in snapshot.iter_segments(&table) {
+        for row in segment.ordered_events()? {
+            if row.header.iid == target {
+                let event = row.source.event()?;
+                return Ok(event_batch_time(&event.operation) == Some(basis.system_time));
+            }
+        }
+    }
+    if let Some(entry) = snapshot.table_entry(&table) {
+        for trie in snapshot.trie_entries(&table) {
+            if let Some(event) = trie_predecessor(storage, memory, cancellation, &entry.slug, trie, target).await?
+                && event.iid == target
+            {
+                return Ok(event_batch_time(&event.operation) == Some(basis.system_time));
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn event_batch_time(operation: &StoredOperation) -> Option<Timestamp> {
+    let StoredOperation::Put(cells) = operation else { return None; };
+    match cells.get(BATCH_T)? {
+        Value::Timestamp { value, unit: TimeUnit::Microsecond, .. } => Some(Timestamp(*value)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_value::{id::TableRef, ordered::StructFields, position::TxId, time::Interval};
+
+    #[tokio::test]
+    async fn records_transaction_matches_live_batch_times_and_respects_cap() {
+        let memory = MemoryBudget::new(1 << 20);
+        let pool = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic()));
+        let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let tx0 = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
+        let mut buf = crate::live::TransactionBuffer::new(state.value().snapshot(), tx0, Arc::clone(&memory)).unwrap();
+        buf.put(TableRef::new("public", "docs"), StructFields::from([("_id".into(), Value::I64(1))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
+        state.apply(&buf.stage().unwrap()).unwrap();
+        let tx1 = TransactionKey { tx_id: TxId(1), system_time: Timestamp(200) };
+        let mut buf = crate::live::TransactionBuffer::new(state.value().snapshot(), tx1, Arc::clone(&memory)).unwrap();
+        buf.put(TableRef::new("public", "docs"), StructFields::from([("_id".into(), Value::I64(2))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
+        state.apply(&buf.stage().unwrap()).unwrap();
+
+        let snap = state.value().snapshot();
+        let cancel = CancellationToken::new();
+        assert!(records_transaction(&snap, &pool, &memory, &cancel, tx0).await.unwrap());
+        assert!(records_transaction(&snap, &pool, &memory, &cancel, tx1).await.unwrap());
+        assert!(!records_transaction(&snap, &pool, &memory, &cancel, TransactionKey { tx_id: TxId(1), system_time: Timestamp(201) }).await.unwrap());
+        assert!(!records_transaction(&snap, &pool, &memory, &cancel, TransactionKey { tx_id: TxId(2), system_time: Timestamp(300) }).await.unwrap());
+        assert!(!records_transaction(&snap, &pool, &memory, &cancel, TransactionKey { tx_id: TxId(-1), system_time: Timestamp(100) }).await.unwrap());
+
+        let capped = snap.with_system_time_cap(Some(Timestamp(100))).unwrap();
+        assert!(records_transaction(&capped, &pool, &memory, &cancel, tx0).await.unwrap());
+        assert!(!records_transaction(&capped, &pool, &memory, &cancel, tx1).await.unwrap());
+    }
 }

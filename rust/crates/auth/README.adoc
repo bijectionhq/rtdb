@@ -29,7 +29,7 @@ A login without a user can select the default root account only when the root au
 GRANT and REVOKE require the primary database and a principal recognized as a superuser by the configured authenticator.
 Other database reads and writes have no database-specific role gate in the pinned implementation.
 The native `SessionIdentity` hook remains available for an explicitly supplied application policy.
-Configured users and superuser flags are exposed through a charged `CatalogUsers` snapshot without password material.
+Configured users and superuser flags are exposed through a charged `AuthUsers` snapshot without password material.
 
 OIDC supports password, client-credentials, device, and refresh-token grants.
 An issuer can attach `rtdb_label_scope` to its UserInfo response.

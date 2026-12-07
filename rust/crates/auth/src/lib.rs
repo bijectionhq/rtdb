@@ -516,13 +516,26 @@ impl TransactionAuthorization for Authenticator {
     }
 }
 
-impl rtdb_plan::CatalogUsers for Authenticator {
+/// Configured user identity exposed to virtual catalog queries without credentials.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuthUser {
+    pub name: String,
+    pub superuser: bool,
+}
+
+/// Passive auth directory exposing configured users without credentials.
+pub trait AuthUsers: Send + Sync {
+    fn users(&self) -> Result<rtdb_observe::CatalogRows<AuthUser>>;
+    fn is_superuser(&self, user: &str) -> bool;
+}
+
+impl AuthUsers for Authenticator {
     fn is_superuser(&self, user: &str) -> bool { Authenticator::is_superuser(self, user) }
-    fn users(&self) -> Result<rtdb_observe::CatalogRows<rtdb_plan::CatalogUser>> {
+    fn users(&self) -> Result<rtdb_observe::CatalogRows<AuthUser>> {
         let names: Vec<&str> = match &self.authentication { Authentication::UserList { users, .. } => users.keys().map(String::as_str).collect(), _ => vec!["xtdb"] };
-        let bytes = names.iter().try_fold(names.capacity() * std::mem::size_of::<rtdb_plan::CatalogUser>(), |bytes, name| bytes.checked_add(name.len()).ok_or_else(|| Anomaly::incorrect("rtdb.auth/user-allocation", "Configured user allocation exceeds addressable memory")))?;
+        let bytes = names.iter().try_fold(names.capacity() * std::mem::size_of::<AuthUser>(), |bytes, name| bytes.checked_add(name.len()).ok_or_else(|| Anomaly::incorrect("rtdb.auth/user-allocation", "Configured user allocation exceeds addressable memory")))?;
         let reservation = self.memory.reserve(bytes)?;
-        let rows = names.into_iter().map(|name| rtdb_plan::CatalogUser { name: name.into(), superuser: self.is_superuser(name) }).collect();
+        let rows = names.into_iter().map(|name| AuthUser { name: name.into(), superuser: self.is_superuser(name) }).collect();
         Ok(rtdb_observe::CatalogRows::new(rows, reservation))
     }
 }

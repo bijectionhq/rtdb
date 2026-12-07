@@ -10,7 +10,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
-use rtdb_plan::{CatalogRuntime, CatalogUser, CatalogUsers};
+use rtdb_auth::{AuthUser, AuthUsers};
+use rtdb_plan::{Scan, VirtualRelation, VirtualRelationId};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
@@ -28,12 +29,19 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
     }
     let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, rtdb_testkit::monotonic())), rtdb_query::open_source);
     let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
-    if with_runtime { catalog = catalog.with_runtime(Arc::new(Runtime(Arc::clone(&memory)))); }
+    if with_runtime {
+        let runtime = Arc::new(Runtime(Arc::clone(&memory)));
+        catalog = catalog.with_virtual_providers(rtdb_query::VirtualProviders {
+            auth: Some(Arc::clone(&runtime) as Arc<dyn VirtualRelation>),
+            log_inspection: None,
+            metrics: Some(runtime),
+        });
+    }
     QueryContext::new(catalog, memory, Timestamp(10), "UTC", QueryOptions { batch_rows: 2, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 struct Runtime(Arc<MemoryBudget>);
-impl CatalogUsers for Runtime {
-    fn users(&self) -> Result<CatalogRows<CatalogUser>> { Ok(CatalogRows::new(vec![CatalogUser { name: "alice".into(), superuser: false }], self.0.reserve(4096)?)) }
+impl AuthUsers for Runtime {
+    fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(vec![AuthUser { name: "alice".into(), superuser: false }], self.0.reserve(4096)?)) }
     fn is_superuser(&self, user: &str) -> bool { user == "xtdb" }
 }
 impl CatalogMetrics for Runtime {
@@ -42,14 +50,30 @@ impl CatalogMetrics for Runtime {
     }
 }
 #[async_trait]
-impl CatalogRuntime for Runtime {
-    async fn memberships(&self) -> Result<CatalogRows<(String, String)>> {
-        Ok(CatalogRows::new(vec![
-            ("alice".into(), "reader".into()),
-            ("xtdb".into(), "alice".into()),
-            ("member\u{ff21}".into(), "role\u{ff21}".into()),
-            ("member\u{10400}".into(), "role\u{10400}".into()),
-        ], self.0.reserve(4096)?))
+impl VirtualRelation for Runtime {
+    async fn open(
+        &self,
+        id: VirtualRelationId,
+        scan: &Scan,
+        memory: &Arc<MemoryBudget>,
+        batch_rows: usize,
+    ) -> Result<rtdb_columnar::BoxBatchCursor> {
+        let memberships = match id {
+            VirtualRelationId::PgRoles | VirtualRelationId::PgAuthMembers => Some(CatalogRows::new(vec![
+                ("alice".into(), "reader".into()),
+                ("xtdb".into(), "alice".into()),
+                ("member\u{ff21}".into(), "role\u{ff21}".into()),
+                ("member\u{10400}".into(), "role\u{10400}".into()),
+            ], self.0.reserve(4096)?)),
+            _ => None,
+        };
+        struct VecCursor(std::vec::IntoIter<rtdb_columnar::ColumnBatch>);
+        #[async_trait]
+        impl rtdb_columnar::BatchCursor for VecCursor {
+            async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> { Ok(self.0.next()) }
+        }
+        let batches = rtdb_session::node_runtime::build_auth_batches(id, scan, memory, batch_rows, self, memberships)?;
+        Ok(Box::new(VecCursor(batches.into_iter())))
     }
 }
 async fn query(context: &Arc<QueryContext>, sql: &str) -> Vec<Vec<Value>> {

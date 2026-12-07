@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::Monotonic;
 use rtdb_observe::{TraceSpan, TraceValue};
-use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanPath, TableSource};
+use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanPath};
 use rtdb_query_operators::trace::{OperatorCounter, OperatorFlag, OperatorObservation};
 use rtdb_query_scan::{JoinFilterBuild, JoinFilterHeaders, JoinFilterObservation, OrderedScanCounts, OrderedScanMode, ScanCounts, ScanObservation};
 use rtdb_value::{error::Result, id::Keyword, logical::TimeUnit, ordered::StructFields, value::Value};
@@ -431,7 +431,7 @@ impl OperatorObservation for AnalysisNode {
 fn node_kind(physical: &PhysicalNode) -> NodeKind {
     match physical.operator() {
         PhysicalOperator::Scan { scan, source, .. }
-            if matches!(source, TableSource::Stored | TableSource::Transactions) =>
+            if source.is_stored() =>
         {
             NodeKind::Scan(ScanState::new(
                 scan.table.name.database.clone(),

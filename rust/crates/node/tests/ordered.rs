@@ -14,7 +14,7 @@ use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::NativeSession;
 use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_plan::{CatalogUser, CatalogUsers};
+use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_query::QueryCursor;
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::{TxOp};
@@ -35,8 +35,8 @@ impl SessionIdentity for Authority {
     fn authorize_database(&self, _: &str, _: DatabaseAccess) -> Result<()> { Ok(()) }
 }
 struct CatalogFixtures;
-impl CatalogUsers for CatalogFixtures {
-    fn users(&self) -> Result<CatalogRows<CatalogUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
+impl AuthUsers for CatalogFixtures {
+    fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
     fn is_superuser(&self, _: &str) -> bool { false }
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }

@@ -449,9 +449,11 @@ fn scan_names<'work>(fields: &[Field], work: &'work ExplainWork) -> Result<WorkV
 
 fn access_path(source: TableSource, path: ScanPath) -> &'static str {
     match source {
-        TableSource::System(_) => "system",
-        TableSource::Inspection(_) => "inspection",
-        TableSource::Stored | TableSource::Transactions => path.name(),
+        TableSource::Virtual(id) => match id.family() {
+            crate::VirtualRelationFamily::LogInspection => "inspection",
+            _ => "system",
+        },
+        TableSource::Stored => path.name(),
     }
 }
 

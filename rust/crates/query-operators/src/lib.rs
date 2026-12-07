@@ -8,7 +8,6 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::An
     rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
-pub mod system;
 pub mod spill;
 pub mod expression_execution;
 pub mod expressions;

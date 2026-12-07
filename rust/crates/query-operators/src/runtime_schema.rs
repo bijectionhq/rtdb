@@ -123,6 +123,14 @@ impl RuntimeSchema {
     pub fn schema(&self) -> &Schema { &self.schema }
 }
 
+fn runtime_scan_type(table: &rtdb_plan::TableBinding, field: &Field) -> L {
+    if table.source().is_virtual() && !table.columns.contains_key(&field.name) {
+        L::Null
+    } else {
+        rtdb_columnar::execution_type(&field.data_type)
+    }
+}
+
 fn field_type(field: &Field, data_type: L) -> Field { let mut field = field.clone(); field.data_type = data_type; field }
 fn relation_types(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Result<Arc<EmittedRelation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || relation_types_at(physical, emitter))
@@ -156,7 +164,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         Op::Scan { scan, .. } => {
             let schema = Schema::new(scan.columns.iter().map(|field| match emitter.mode {
                 EmissionMode::ArrowFields => field.clone(),
-                EmissionMode::Execution => field_type(field, crate::system::runtime_scan_type(&scan.table, field)),
+                EmissionMode::Execution => field_type(field, runtime_scan_type(&scan.table, field)),
             }).collect())?;
             for filter in [&scan.valid_time, &scan.system_time] {
                 match filter {

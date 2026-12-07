@@ -9,7 +9,6 @@ mod expr;
 mod relation;
 mod physical;
 mod statement;
-mod runtime;
 mod control;
 mod inspection;
 mod temporal;
@@ -37,7 +36,6 @@ pub use rtdb_lang::{CastPlan, CastTarget, CastTimezone, IntervalField, IntervalQ
 pub use relation::*;
 pub use physical::{PhysicalNode, PhysicalOperator, ScanPath};
 pub use statement::*;
-pub use runtime::*;
 pub use control::*;
 pub use inspection::*;
 pub use temporal::temporal_arithmetic_type;

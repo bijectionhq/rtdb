@@ -48,7 +48,7 @@ fn build_batch_input_with_state(
         let already_in_operator = execution.context.operator_root.is_some();
         let mut execution = execution.in_operator();
         let context = Arc::clone(&execution.context);
-        let metadata_scan = matches!(physical.operator(), Op::Scan { source: TableSource::System(_) | TableSource::Inspection(_), .. });
+        let metadata_scan = matches!(physical.operator(), Op::Scan { source: TableSource::Virtual(_), .. });
         let analysis = match execution.analysis.clone() {
             Some(node) => Some(node),
             None if !already_in_operator && !metadata_scan && crate::trace::operator_evidence_enabled(&context) => {
@@ -100,7 +100,7 @@ async fn build_batches_at(
         Op::LiteralPages { .. } => {
             Ok(Some((Box::new(LiteralBatchCursor::new(Arc::clone(&physical), runtime.schema().len(), execution.expressions())), false)))
         }
-        Op::Scan { scan, source: TableSource::Stored | TableSource::Transactions, .. } => {
+        Op::Scan { scan, source: TableSource::Stored, .. } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Scan { filter } = template.as_ref() else { return Err(template_mismatch()); };
             let labels = execution.context.label_filter(&scan.table.name).map(|(column, filter)| (column.to_owned(), Arc::clone(filter)));
@@ -119,8 +119,8 @@ async fn build_batches_at(
             };
             Ok(Some((batches,false)))
         }
-        Op::Scan { scan, source: source @ (TableSource::System(_) | TableSource::Inspection(_)), .. } => {
-            let batches = open_catalog_scan(scan, source, &runtime, execution).await?;
+        Op::Scan { scan, source: TableSource::Virtual(id), .. } => {
+            let batches = open_virtual_relation(scan, id, &runtime, execution).await?;
             Ok(Some((batches, false)))
         }
         Op::ColumnTable { expr, .. } => {
@@ -736,21 +736,13 @@ fn batch_shape_at(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
     })
 }
 
-async fn open_catalog_scan(scan: &rtdb_plan::Scan, source: TableSource, runtime: &Arc<EmittedRelation>, execution: Execution) -> Result<rtdb_columnar::BoxBatchCursor> {
+async fn open_virtual_relation(scan: &rtdb_plan::Scan, id: rtdb_plan::VirtualRelationId, runtime: &Arc<EmittedRelation>, execution: Execution) -> Result<rtdb_columnar::BoxBatchCursor> {
     let execution = execution.in_operator();
     execution.context.check_cancelled()?;
     let reservation = state_reservation(runtime, &execution)?;
     let analysis = execution.analysis.clone();
     let context = Arc::clone(&execution.context);
-    let input: rtdb_columnar::BoxBatchCursor = match source {
-        TableSource::Inspection(table) => {
-            let mut constraints = crate::inspection::Constraints::default();
-            for predicate in &scan.predicates { constraints.add(predicate); }
-            Box::new(crate::inspection::InspectionCursor::new(scan.clone(), table, execution.clone(), &constraints).await?)
-        }
-        TableSource::System(_) => Box::new(crate::system::SystemCursor::new(scan.clone(), execution.clone())),
-        TableSource::Stored | TableSource::Transactions => unreachable!("stored scans have their own cursor"),
-    };
+    let input = crate::catalog_relation::open_virtual_scan(scan, id, &execution).await?;
     let batches: rtdb_columnar::BoxBatchCursor = match scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right)) {
         Some(predicate) => Box::new(rtdb_query_operators::expressions::BatchFilter::new(input, runtime.schema().clone(), predicate, execution.expressions())),
         None => input,
@@ -809,7 +801,7 @@ fn ordered_input(
     let mut build = Box::pin(async move {
         let execution = execution.in_operator();
         let input = match runtime.physical().operator() {
-            Op::Scan { scan, source: TableSource::Stored | TableSource::Transactions, path: rtdb_plan::ScanPath::Ordered } => {
+            Op::Scan { scan, source: TableSource::Stored, path: rtdb_plan::ScanPath::Ordered } => {
                 let Some(input) = crate::scan::ordered_input(scan, &execution, limit, offset, &projection).await? else { return Ok(None); };
                 input
             }

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_observe::CatalogMetrics;
-use rtdb_plan::CatalogUsers;
+use rtdb_auth::AuthUsers;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
@@ -48,18 +48,18 @@ fn default_search(format: SearchFileFormat) -> SearchServices {
     SearchServices { artefact_kinds: vec![runtime.artefacts()], indexes: vec![runtime.accelerator()] }
 }
 struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>>, indexes: Vec<Arc<dyn rtdb_query::IndexAccess>> }
-pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {
+pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {
     local_services_with_search_format(authorization, users, metrics, SearchFileFormat::default())
 }
 
 pub fn local_services_with_search_format(authorization: Arc<dyn TransactionAuthorization>,
-    users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat) -> NodeServices {
+    users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat) -> NodeServices {
     local_services_with_artefacts(authorization, users, metrics, format).0
 }
 
 /// The node's query services and the corresponding artefacts for a local placed writer.
 pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthorization>,
-    users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat,
+    users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat,
 ) -> (NodeServices, Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>>) {
     let search = default_search(format);
     let artefact_kinds: Vec<_> = search.artefact_kinds.into_iter().chain([

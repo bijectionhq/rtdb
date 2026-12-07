@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
-use rtdb_plan::{CatalogUser, CatalogUsers};
+use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_host::{health::{HealthConfig, HealthDriver}, prometheus};
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -10,8 +10,8 @@ use tokio_util::sync::CancellationToken;
 
 struct Fixtures;
 impl TransactionAuthorization for Fixtures { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-impl CatalogUsers for Fixtures {
-    fn users(&self) -> Result<CatalogRows<CatalogUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
+impl AuthUsers for Fixtures {
+    fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
     fn is_superuser(&self, _: &str) -> bool { false }
 }
 impl CatalogMetrics for Fixtures {

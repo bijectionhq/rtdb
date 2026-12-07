@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_unit_store::artefact_io::LocalArtefactStager;
 use rtdb_observe::CatalogMetrics;
 use rtdb_ordered_index::{CacheSynchronization, DecodeScheduler, DecodeWork, ExclusiveState, ExclusiveValue, MemoLoad, MemoSlot, MemoValue, OrderedIndexRuntime};
-use rtdb_plan::CatalogUsers;
+use rtdb_auth::AuthUsers;
 use rtdb_query::IndexAccess;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -14,7 +14,7 @@ use crate::TestHostClock;
 /// Builds the services used by in-process protocol tests on a placed test cell.
 pub fn local_services(
     transaction_authorization: Arc<dyn TransactionAuthorization>,
-    catalog_users: Arc<dyn CatalogUsers>,
+    catalog_users: Arc<dyn AuthUsers>,
     catalog_metrics: Arc<dyn CatalogMetrics>,
 ) -> NodeServices {
     let search = rtdb_search::SearchRuntime::new(256 << 20, &LocalArtefactStager);

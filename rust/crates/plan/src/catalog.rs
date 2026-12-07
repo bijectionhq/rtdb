@@ -1,7 +1,11 @@
 use rtdb_format::SystemColumn;
 use rtdb_value::ordered::StructFields;
 use crate::{ColumnId, Expr};
-use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, logical::LogicalType, id::TableRef};
+use rtdb_value::{
+    error::{Anomaly, AnomalyKind, Result},
+    id::TableRef,
+    logical::{ListKind, LogicalType, ScalarType, TimeUnit},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,105 +24,292 @@ impl Identifier {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct QualifiedTable { pub database: String, pub table: TableRef }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TableSource {
-    Stored,
-    Transactions,
-    System(SystemTable),
-    Inspection(InspectionTable),
+/// Routing demand declared by each entry in [`VirtualCatalog`] for [`crate::access::ScanKeys`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PlaceDemand {
+    /// Reads only the catalog/home partition.
+    Home,
+    /// Lists every partition of the database (`ScanKeys` yields `TableKeys::Unbounded`).
+    EveryPlace,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InspectionTable {
-    SourceLogMsgs,
-    ReplicaLogMsgs,
+/// Fixed RTDB provider families in [`VirtualCatalog`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum VirtualRelationFamily {
+    Catalog,
+    StorageInventory,
+    LogInspection,
+    Auth,
+    Metrics,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum TableSource {
+    #[default]
+    Stored,
+    Virtual(VirtualRelationId),
 }
 
 impl TableSource {
     pub fn resolve(table: &TableRef) -> Self {
-        match (table.schema.as_str(), table.table.as_str()) {
-            ("xt", "txs") => Self::Transactions,
-            ("xt", "source_log_msgs") => Self::Inspection(InspectionTable::SourceLogMsgs),
-            ("xt", "replica_log_msgs") => Self::Inspection(InspectionTable::ReplicaLogMsgs),
-            (schema, table) => SystemTable::resolve(schema, table).map_or(Self::Stored, Self::System),
-        }
+        VirtualCatalog::rtdb().resolve(table)
     }
 
     pub fn is_stored(self) -> bool {
-        matches!(self, Self::Stored | Self::Transactions)
+        matches!(self, Self::Stored)
+    }
+
+    pub fn is_virtual(self) -> bool {
+        matches!(self, Self::Virtual(_))
+    }
+
+    pub fn virtual_id(self) -> Option<VirtualRelationId> {
+        match self {
+            Self::Virtual(id) => Some(id),
+            Self::Stored => None,
+        }
     }
 
     pub fn catalog_name(self) -> Option<(&'static str, &'static str)> {
-        match self {
-            Self::System(table) => Some(table.name()),
-            Self::Inspection(InspectionTable::SourceLogMsgs) => Some(("xt", "source_log_msgs")),
-            Self::Inspection(InspectionTable::ReplicaLogMsgs) => Some(("xt", "replica_log_msgs")),
-            Self::Stored | Self::Transactions => None,
-        }
+        self.virtual_id().map(|id| VirtualCatalog::rtdb().spec(id).name())
     }
 }
 
-macro_rules! system_tables {
-    ($($kind:ident => ($schema:literal, $table:literal)),+ $(,)?) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum SystemTable { $($kind),+ }
+macro_rules! virtual_relations {
+    ($($kind:ident => ($schema:literal, $table:literal, $family:ident, $demand:ident, $fields:literal)),+ $(,)?) => {
+        /// Closed identity of one fixed RTDB virtual relation.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        pub enum VirtualRelationId { $($kind),+ }
 
-        impl SystemTable {
-            fn resolve(schema: &str, table: &str) -> Option<Self> {
-                match (schema, table) {
-                    $(($schema, $table) => Some(Self::$kind),)+
-                    _ => None,
-                }
-            }
-
+        impl VirtualRelationId {
             pub fn name(self) -> (&'static str, &'static str) {
                 match self { $(Self::$kind => ($schema, $table)),+ }
+            }
+
+            pub fn family(self) -> VirtualRelationFamily {
+                match self { $(Self::$kind => VirtualRelationFamily::$family),+ }
+            }
+
+            pub fn place_demand(self) -> PlaceDemand {
+                match self { $(Self::$kind => PlaceDemand::$demand),+ }
+            }
+        }
+
+        const VIRTUAL_SPECS: &[VirtualRelationSpec] = &[
+            $(VirtualRelationSpec {
+                id: VirtualRelationId::$kind,
+                schema: $schema,
+                table: $table,
+                family: VirtualRelationFamily::$family,
+                place_demand: PlaceDemand::$demand,
+                fields: $fields,
+            }),+
+        ];
+
+        fn resolve_virtual_id(schema: &str, table: &str) -> Option<VirtualRelationId> {
+            match (schema, table) {
+                $(($schema, $table) => Some(VirtualRelationId::$kind),)+
+                _ => None,
             }
         }
     };
 }
 
-system_tables! {
-    Tables => ("information_schema", "tables"),
-    Columns => ("information_schema", "columns"),
-    Schemata => ("information_schema", "schemata"),
-    TableConstraints => ("information_schema", "table_constraints"),
-    KeyColumnUsage => ("information_schema", "key_column_usage"),
-    ConstraintColumnUsage => ("information_schema", "constraint_column_usage"),
-    PgTables => ("pg_catalog", "pg_tables"),
-    PgType => ("pg_catalog", "pg_type"),
-    PgClass => ("pg_catalog", "pg_class"),
-    PgDescription => ("pg_catalog", "pg_description"),
-    PgViews => ("pg_catalog", "pg_views"),
-    PgMatviews => ("pg_catalog", "pg_matviews"),
-    PgAttribute => ("pg_catalog", "pg_attribute"),
-    PgNamespace => ("pg_catalog", "pg_namespace"),
-    PgProc => ("pg_catalog", "pg_proc"),
-    PgDatabase => ("pg_catalog", "pg_database"),
-    PgStatUserTables => ("pg_catalog", "pg_stat_user_tables"),
-    PgSettings => ("pg_catalog", "pg_settings"),
-    PgRange => ("pg_catalog", "pg_range"),
-    PgAm => ("pg_catalog", "pg_am"),
-    PgUser => ("pg_catalog", "pg_user"),
-    PgRoles => ("pg_catalog", "pg_roles"),
-    PgAuthMembers => ("pg_catalog", "pg_auth_members"),
-    PgDepend => ("pg_catalog", "pg_depend"),
-    PgEnum => ("pg_catalog", "pg_enum"),
-    PgConstraint => ("pg_catalog", "pg_constraint"),
-    PgExtension => ("pg_catalog", "pg_extension"),
-    PgAttrdef => ("pg_catalog", "pg_attrdef"),
-    PgSequence => ("pg_catalog", "pg_sequence"),
-    PgCollation => ("pg_catalog", "pg_collation"),
-    PgOpclass => ("pg_catalog", "pg_opclass"),
-    PgIndex => ("pg_catalog", "pg_index"),
-    TrieStats => ("xt", "trie_stats"),
-    Indexes => ("xt", "indexes"),
-    LiveTrieArtefacts => ("xt", "live_trie_artefacts"),
-    LiveTables => ("xt", "live_tables"),
-    LiveColumns => ("xt", "live_columns"),
-    MetricsTimers => ("xt", "metrics_timers"),
-    MetricsGauges => ("xt", "metrics_gauges"),
-    MetricsCounters => ("xt", "metrics_counters"),
+/// Static descriptor of one entry in [`VirtualCatalog`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VirtualRelationSpec {
+    pub id: VirtualRelationId,
+    pub schema: &'static str,
+    pub table: &'static str,
+    pub family: VirtualRelationFamily,
+    pub place_demand: PlaceDemand,
+    fields: &'static str,
+}
+
+impl VirtualRelationSpec {
+    pub fn name(&self) -> (&'static str, &'static str) {
+        (self.schema, self.table)
+    }
+
+    pub fn allocation_bound(&self, database: &str) -> Result<usize> {
+        database
+            .len()
+            .checked_add(self.schema.len())
+            .and_then(|n| n.checked_add(self.table.len()))
+            .and_then(|n| n.checked_add(self.fields.len()))
+            .and_then(|n| n.checked_mul(256))
+            .and_then(|n| n.checked_add(4096))
+            .ok_or_else(virtual_catalog_size)
+    }
+
+    pub fn columns(&self) -> StructFields<LogicalType> {
+        let mut fields: Vec<(String, LogicalType)> = self
+            .fields
+            .split_ascii_whitespace()
+            .map(|field| {
+                let (name, ty) = field.split_once(':').expect("catalog field delimiter");
+                let base = ty.strip_suffix('?').unwrap_or(ty);
+                let value = match base {
+                    "s" => LogicalType::Scalar(ScalarType::Utf8),
+                    "i" => LogicalType::Scalar(ScalarType::I32),
+                    "l" => LogicalType::Scalar(ScalarType::I64),
+                    "i16" => LogicalType::Scalar(ScalarType::I16),
+                    "b" => LogicalType::Scalar(ScalarType::Bool),
+                    "f" => LogicalType::Scalar(ScalarType::F64),
+                    "null" => LogicalType::Null,
+                    "li" => LogicalType::list(LogicalType::Scalar(ScalarType::I32)),
+                    "ls" => LogicalType::list(LogicalType::Scalar(ScalarType::Utf8)),
+                    "date" => LogicalType::Scalar(ScalarType::DateDay),
+                    "duration" => LogicalType::Scalar(ScalarType::Duration(TimeUnit::Nanosecond)),
+                    "instant" => virtual_instant_type(),
+                    "tags" => LogicalType::List {
+                        kind: ListKind::Map { sorted: false },
+                        element: Box::new(LogicalType::Struct(StructFields::from([
+                            ("key".into(), LogicalType::Scalar(ScalarType::Utf8)),
+                            ("value".into(), LogicalType::Scalar(ScalarType::Utf8)),
+                        ]))),
+                    },
+                    "temporal" => LogicalType::Struct(
+                        [
+                            "min_valid_from",
+                            "max_valid_from",
+                            "min_valid_to",
+                            "max_valid_to",
+                            "min_system_from",
+                            "max_system_from",
+                        ]
+                        .into_iter()
+                        .map(|name| (name.into(), virtual_instant_type()))
+                        .collect(),
+                    ),
+                    _ => unreachable!("catalog field type"),
+                };
+                (name.to_owned(), if ty.ends_with('?') { value.maybe() } else { value })
+            })
+            .collect();
+        fields.sort_by(|(left, _), (right, _)| left.cmp(right));
+        fields.into_iter().collect()
+    }
+
+    pub fn binding(&self, database: &str) -> TableBinding {
+        TableBinding::virtual_relation(database, self.id, self.columns())
+    }
+}
+
+pub fn virtual_instant_type() -> LogicalType {
+    LogicalType::Scalar(ScalarType::Timestamp {
+        unit: TimeUnit::Microsecond,
+        timezone: Some("UTC".into()),
+    })
+}
+
+fn virtual_catalog_size() -> Anomaly {
+    Anomaly::incorrect("rtdb.plan/catalog-size", "Virtual catalog allocation exceeds addressable memory")
+}
+
+/// Fixed RTDB registry of virtual schemas and relations, built once by host assembly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VirtualCatalog {
+    entries: &'static [VirtualRelationSpec],
+}
+
+impl Default for VirtualCatalog {
+    fn default() -> Self {
+        Self::rtdb()
+    }
+}
+
+impl VirtualCatalog {
+    pub const fn rtdb() -> Self {
+        Self { entries: VIRTUAL_SPECS }
+    }
+
+    pub fn entries(&self) -> &'static [VirtualRelationSpec] {
+        self.entries
+    }
+
+    pub fn resolve(&self, table: &TableRef) -> TableSource {
+        resolve_virtual_id(&table.schema, &table.table).map_or(TableSource::Stored, TableSource::Virtual)
+    }
+
+    pub fn lookup(&self, table: &TableRef) -> Option<&'static VirtualRelationSpec> {
+        let id = resolve_virtual_id(&table.schema, &table.table)?;
+        Some(self.spec(id))
+    }
+
+    pub fn spec(&self, id: VirtualRelationId) -> &'static VirtualRelationSpec {
+        self.entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .expect("every VirtualRelationId is registered in VirtualCatalog::rtdb()")
+    }
+
+    pub fn place_demand(&self, id: VirtualRelationId) -> PlaceDemand {
+        self.spec(id).place_demand
+    }
+
+    pub fn binding(&self, database: &str, id: VirtualRelationId) -> TableBinding {
+        self.spec(id).binding(database)
+    }
+
+    pub fn contains_schema(&self, schema: &str) -> bool {
+        self.entries.iter().any(|entry| entry.schema == schema)
+    }
+
+    pub fn schemas(&self) -> BTreeSet<&'static str> {
+        self.entries.iter().map(|entry| entry.schema).collect()
+    }
+
+    pub fn allocation_bound(&self, database: &str) -> Result<usize> {
+        self.entries.iter().try_fold(4096usize, |bytes, spec| {
+            bytes.checked_add(spec.allocation_bound(database)?).ok_or_else(virtual_catalog_size)
+        })
+    }
+}
+
+virtual_relations! {
+    Tables => ("information_schema", "tables", Catalog, Home, "table_catalog:s table_schema:s table_name:s table_type:s"),
+    Columns => ("information_schema", "columns", Catalog, Home, "table_catalog:s table_schema:s table_name:s column_name:s data_type:s udt_schema:s udt_name:s ordinal_position:i column_default:s? is_nullable:s is_identity:s is_generated:s generation_expression:s? character_maximum_length:i? character_octet_length:i? numeric_precision:i? numeric_scale:i? datetime_precision:i? numeric_precision_radix:i? character_set_catalog:s? character_set_schema:s? character_set_name:s? collation_catalog:s? collation_name:s? xt_type:s"),
+    Schemata => ("information_schema", "schemata", Catalog, Home, "catalog_name:s schema_name:s schema_owner:s"),
+    TableConstraints => ("information_schema", "table_constraints", Catalog, Home, "constraint_catalog:s? constraint_schema:s? constraint_name:s? table_catalog:s? table_schema:s? table_name:s? constraint_type:s? is_deferrable:s? initially_deferred:s?"),
+    KeyColumnUsage => ("information_schema", "key_column_usage", Catalog, Home, "constraint_catalog:s? constraint_schema:s? constraint_name:s? table_catalog:s? table_schema:s? table_name:s? column_name:s? ordinal_position:i? position_in_unique_constraint:i?"),
+    ConstraintColumnUsage => ("information_schema", "constraint_column_usage", Catalog, Home, "table_catalog:s? table_schema:s? table_name:s? column_name:s? constraint_catalog:s? constraint_schema:s? constraint_name:s?"),
+    PgTables => ("pg_catalog", "pg_tables", Catalog, Home, "schemaname:s tablename:s tableowner:s tablespace:null"),
+    PgType => ("pg_catalog", "pg_type", Catalog, Home, "oid:i typname:s typnamespace:i typowner:i typcategory:s typtype:s typbasetype:i typnotnull:b typtypmod:i typsend:s typreceive:s typinput:s typoutput:s typrelid:i typelem:i typarray:i typlen:i? typbyval:b? typalign:s? typstorage:s? typcollation:i? typdefault:s? typndims:i? typdelim:s? typispreferred:b? typisdefined:b?"),
+    PgClass => ("pg_catalog", "pg_class", Catalog, Home, "oid:i relname:s relnamespace:i relowner:i relkind:s relam:i relchecks:i relhasindex:b relhasrules:b relhastriggers:b relrowsecurity:b relforcerowsecurity:b relispartition:b reltablespace:i reloftype:i relpersistence:s relreplident:s reltoastrelid:i reltype:i? reltuples:f? relpages:i? relallvisible:i? relnatts:i? relhassubclass:b? relpartbound:s? reloptions:ls?"),
+    PgDescription => ("pg_catalog", "pg_description", Catalog, Home, "objoid:i classoid:i objsubid:i16 description:s"),
+    PgViews => ("pg_catalog", "pg_views", Catalog, Home, "schemaname:s viewname:s viewowner:s"),
+    PgMatviews => ("pg_catalog", "pg_matviews", Catalog, Home, "schemaname:s matviewname:s matviewowner:s"),
+    PgAttribute => ("pg_catalog", "pg_attribute", Catalog, Home, "attrelid:i attname:s atttypid:i attlen:i attnum:i attisdropped:b attnotnull:b atttypmod:i attidentity:s attgenerated:s attcompression:s attstorage:s? attalign:s? atthasdef:b? attcollation:i? attislocal:b? attinhcount:i? atthasmissing:b? attndims:i?"),
+    PgNamespace => ("pg_catalog", "pg_namespace", Catalog, Home, "oid:i nspname:s nspowner:i nspacl:null"),
+    PgProc => ("pg_catalog", "pg_proc", Catalog, Home, "oid:i proname:s pronamespace:i"),
+    PgDatabase => ("pg_catalog", "pg_database", Catalog, Home, "oid:i datname:s datallowconn:b datistemplate:b datcollate:s"),
+    PgStatUserTables => ("pg_catalog", "pg_stat_user_tables", Catalog, Home, "relid:i schemaname:s relname:s n_live_tup:l"),
+    PgSettings => ("pg_catalog", "pg_settings", Catalog, Home, "name:s setting:s"),
+    PgRange => ("pg_catalog", "pg_range", Catalog, Home, "rngtypid:i rngsubtype:i rngmultitypid:i rngcollation:i rngsubopc:i rngcanonical:s rngsubdiff:s"),
+    PgAm => ("pg_catalog", "pg_am", Catalog, Home, "oid:i amname:s amhandler:s amtype:s"),
+    PgUser => ("pg_catalog", "pg_user", Auth, Home, "usename:s usesuper:b passwd:s?"),
+    PgRoles => ("pg_catalog", "pg_roles", Auth, Home, "oid:i rolname:s rolsuper:b rolcanlogin:b"),
+    PgAuthMembers => ("pg_catalog", "pg_auth_members", Auth, Home, "roleid:i member:i grantor:i? admin_option:b"),
+    PgDepend => ("pg_catalog", "pg_depend", Catalog, Home, "classid:i objid:i objsubid:i refclassid:i refobjid:i refobjsubid:i deptype:s"),
+    PgEnum => ("pg_catalog", "pg_enum", Catalog, Home, "oid:i enumtypid:i enumsortorder:f enumlabel:s"),
+    PgConstraint => ("pg_catalog", "pg_constraint", Catalog, Home, "oid:i conname:s connamespace:i contype:s condeferrable:b condeferred:b convalidated:b conrelid:i contypid:i conindid:i conparentid:i confrelid:i confupdtype:s confdeltype:s confmatchtype:s conislocal:b coninhcount:i connoinherit:b conkey:li? confkey:li?"),
+    PgExtension => ("pg_catalog", "pg_extension", Catalog, Home, "oid:i extname:s extowner:i extnamespace:i extrelocatable:b extversion:s extconfig:li? extcondition:ls?"),
+    PgAttrdef => ("pg_catalog", "pg_attrdef", Catalog, Home, "oid:i adrelid:i adnum:i adbin:s?"),
+    PgSequence => ("pg_catalog", "pg_sequence", Catalog, Home, "seqrelid:i seqtypid:i seqstart:l seqincrement:l seqmax:l seqmin:l seqcache:l seqcycle:b"),
+    PgCollation => ("pg_catalog", "pg_collation", Catalog, Home, "oid:i collname:s collnamespace:i collowner:i collprovider:s collisdeterministic:b collencoding:i collcollate:s? collctype:s? colliculocale:s? collversion:s?"),
+    PgOpclass => ("pg_catalog", "pg_opclass", Catalog, Home, "oid:i opcmethod:i opcname:s opcnamespace:i opcowner:i opcfamily:i opcintype:i opcdefault:b opckeytype:i"),
+    PgIndex => ("pg_catalog", "pg_index", Catalog, Home, "indexrelid:i indrelid:i indnatts:i indnkeyatts:i indisunique:b indnullsnotdistinct:b indisprimary:b indisexclusion:b indimmediate:b indisclustered:b indisvalid:b indcheckxmin:b indisready:b indislive:b indisreplident:b indkey:li? indcollation:li? indclass:li? indoption:li? indexprs:s? indpred:s?"),
+    TrieStats => ("xt", "trie_stats", StorageInventory, EveryPlace, "schema_name:s table_name:s trie_key:s level:i recency:date? trie_state:s data_file_size:l row_count:l? temporal_metadata:temporal?"),
+    Indexes => ("xt", "indexes", Catalog, Home, "table:s name:s kind:s columns:ls partition_columns:ls generation:l options:tags"),
+    LiveTrieArtefacts => ("xt", "live_trie_artefacts", StorageInventory, EveryPlace, "schema_name:s table_name:s object_key:s owner:s kind:s definition_name:s? generation:l format:s historical:b file_size:l?"),
+    LiveTables => ("xt", "live_tables", Catalog, Home, "schema_name:s table_name:s row_count:l"),
+    LiveColumns => ("xt", "live_columns", Catalog, Home, "schema_name:s table_name:s col_name:s col_type:s"),
+    MetricsTimers => ("xt", "metrics_timers", Metrics, Home, "name:s tags:tags count:l mean_time:duration? p75_time:duration? p95_time:duration? p99_time:duration? p999_time:duration? max_time:duration?"),
+    MetricsGauges => ("xt", "metrics_gauges", Metrics, Home, "name:s tags:tags value:f"),
+    MetricsCounters => ("xt", "metrics_counters", Metrics, Home, "name:s tags:tags count:f"),
+    SourceLogMsgs => ("xt", "source_log_msgs", LogInspection, Home, "msg_id:l log_offset:l log_timestamp:instant msg_type:s msg:s tx_ops:s?"),
+    ReplicaLogMsgs => ("xt", "replica_log_msgs", LogInspection, Home, "msg_id:l log_offset:l log_timestamp:instant msg_type:s msg:s"),
 }
 
 /// A validated user column name that cannot shadow any RTDB [`SystemColumn`] or [`rtdb_format::Period`].
@@ -197,11 +388,11 @@ impl TableBinding {
 
     pub fn source(&self) -> TableSource { self.source }
 
-    pub fn catalog(database: &str, source: TableSource, columns: StructFields<LogicalType>) -> Option<Self> {
-        let (schema, table) = source.catalog_name()?;
+    pub fn virtual_relation(database: &str, id: VirtualRelationId, columns: StructFields<LogicalType>) -> Self {
+        let (schema, table) = id.name();
         let table = TableRef::new(schema, table);
         let oid = Some(rtdb_pg_codec::pg_table_oid(None, &table));
-        Some(Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source })
+        Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source: TableSource::Virtual(id) }
     }
 
     /// Resolves a scan column, including system columns absent from document schemas.
@@ -504,5 +695,26 @@ mod user_column_name_tests {
         }
         assert!(UserColumnName::try_new("").is_err());
         assert_eq!(UserColumnName::try_new("amount").unwrap().as_str(), "amount");
+    }
+
+    #[test]
+    fn virtual_catalog_columns_are_ordered_alphabetically_and_place_demands_match_families() {
+        let catalog = VirtualCatalog::rtdb();
+        for entry in catalog.entries() {
+            let names: Vec<_> = entry.columns().keys().cloned().collect();
+            let mut sorted = names.clone();
+            sorted.sort();
+            assert_eq!(names, sorted, "{}.{} columns must be sorted alphabetically", entry.schema, entry.table);
+            let expected_demand = match entry.family {
+                VirtualRelationFamily::StorageInventory => PlaceDemand::EveryPlace,
+                _ => PlaceDemand::Home,
+            };
+            assert_eq!(entry.place_demand, expected_demand);
+        }
+        assert_eq!(catalog.resolve(&TableRef::new("xt", "txs")), TableSource::Stored);
+        assert_eq!(catalog.resolve(&TableRef::new("xt", "trie_stats")), TableSource::Virtual(VirtualRelationId::TrieStats));
+        assert_eq!(catalog.place_demand(VirtualRelationId::TrieStats), PlaceDemand::EveryPlace);
+        assert_eq!(catalog.place_demand(VirtualRelationId::LiveTrieArtefacts), PlaceDemand::EveryPlace);
+        assert_eq!(catalog.place_demand(VirtualRelationId::Indexes), PlaceDemand::Home);
     }
 }

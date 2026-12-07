@@ -215,7 +215,7 @@ Catalog lookup recording and replay remain plan contracts in `rtdb-plan`.
 **Forbidden knowledge.** Keep client framing, concrete backends and side-index implementations out of the session.
 Database lifecycle, placement and kernel access go through the cell's contracts.
 
-**Allowed dependencies.** `rtdb-auth` may use Foundation and `rtdb-plan` for catalog users.
+**Allowed dependencies.** `rtdb-auth` may use Foundation and its named storage/log/index/write contracts.
 `rtdb-session` uses Foundation and the query engine for SQL and query execution, the cell and auth for lifecycle and admission, and the defining contracts in keys, log, Store, fold and transaction crates.
 The concrete resolver and side-index plug-ins are supplied at assembly.
 

@@ -232,6 +232,17 @@ impl Snapshot {
         self.holds.delivery_holds()
     }
     pub fn tx_basis(&self) -> Option<TransactionKey> { self.visible.basis }
+
+    /// Whether `basis` names an applied transaction (committed or aborted) recorded in this snapshot at or below its cut.
+    pub async fn records_transaction(
+        &self,
+        storage: &Arc<rtdb_unit_store::cache::BufferPool>,
+        memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+        cancellation: &tokio_util::sync::CancellationToken,
+        basis: TransactionKey,
+    ) -> Result<bool> {
+        crate::persisted::records_transaction(self, storage, memory, cancellation, basis).await
+    }
     /// Owns derived state for this immutable snapshot and its clones.
     pub fn memo<T: Any + Send + Sync>(&self, create: impl FnOnce() -> T) -> Arc<T> {
         self.visible.memos.memo(create)

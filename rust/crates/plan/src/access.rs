@@ -13,7 +13,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{Expr, QualifiedTable, Relation, RelationNode, Scan, SystemTable, TableSource};
+use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, VirtualCatalog};
 
 /// The bound parameter cells relevant to point access and routing.
 pub trait IdentityParameters {
@@ -168,7 +168,7 @@ impl ScanKeys {
             if let RelationNode::Scan(scan) = relation.node() {
                 let name = &scan.table.name;
                 match scan.table.source() {
-                    TableSource::Stored | TableSource::Transactions => {
+                    TableSource::Stored => {
                         let found = TableKeys::for_scan(scan, parameters, &keying(name)?);
                         match keys.stored.entry(name.clone()) {
                             Entry::Vacant(slot) => {
@@ -180,17 +180,16 @@ impl ScanKeys {
                             }
                         }
                     }
-                    TableSource::System(
-                        SystemTable::TrieStats
-                        | SystemTable::LiveTrieArtefacts,
-                    ) => {
-                        keys.virtual_places = Some(TableKeys::Unbounded);
-                    }
-                    TableSource::System(_) | TableSource::Inspection(_) => {
-                        keys.virtual_places.get_or_insert_with(|| {
-                            TableKeys::Places(BTreeSet::from([Place::Home]))
-                        });
-                    }
+                    TableSource::Virtual(id) => match VirtualCatalog::rtdb().place_demand(id) {
+                        PlaceDemand::EveryPlace => {
+                            keys.virtual_places = Some(TableKeys::Unbounded);
+                        }
+                        PlaceDemand::Home => {
+                            keys.virtual_places.get_or_insert_with(|| {
+                                TableKeys::Places(BTreeSet::from([Place::Home]))
+                            });
+                        }
+                    },
                 }
             }
             pending.extend(relation.children().into_iter().map(|child| child.as_ref()));

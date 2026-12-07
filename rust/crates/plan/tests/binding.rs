@@ -216,13 +216,13 @@ fn log_requires_two_arguments_matching_xtdb() {
 
 #[test]
 fn table_bindings_resolve_sources_by_qualified_name_on_construction_and_decode() {
-    use rtdb_plan::{InspectionTable, SystemTable, TableSource};
+    use rtdb_plan::{TableSource, VirtualRelationId};
 
     for (schema, table, source) in [
         ("public", "pg_type", TableSource::Stored),
-        ("pg_catalog", "pg_type", TableSource::System(SystemTable::PgType)),
-        ("xt", "txs", TableSource::Transactions),
-        ("xt", "source_log_msgs", TableSource::Inspection(InspectionTable::SourceLogMsgs)),
+        ("pg_catalog", "pg_type", TableSource::Virtual(VirtualRelationId::PgType)),
+        ("xt", "txs", TableSource::Stored),
+        ("xt", "source_log_msgs", TableSource::Virtual(VirtualRelationId::SourceLogMsgs)),
     ] {
         let binding = TableBinding::new(QualifiedTable {
             database: "xtdb".into(), table: TableRef::new(schema, table),

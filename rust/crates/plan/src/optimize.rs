@@ -7,7 +7,24 @@ use crate::{Ids, decorrelate, with_children};
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
     let relation = if decorrelates { decorrelate(relation, &mut ids)? } else { relation };
-    prepare_with(relation, &mut ids)
+    let prepared = prepare_with(relation, &mut ids)?;
+    validate_log_inspection_scans(&prepared)?;
+    Ok(prepared)
+}
+
+fn validate_log_inspection_scans(relation: &Relation) -> Result<()> {
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
+        if let RelationNode::Scan(scan) = relation.node()
+            && let crate::TableSource::Virtual(id) = scan.table.source()
+            && id.family() == crate::VirtualRelationFamily::LogInspection
+        {
+            crate::LogBoundSpec::bind(scan)?;
+        }
+        for child in relation.children() {
+            validate_log_inspection_scans(child)?;
+        }
+        Ok(())
+    })
 }
 
 /// The row counts of the tables a plan scans, and the distinct values of their columns, which order its joins.
