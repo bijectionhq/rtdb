@@ -367,8 +367,10 @@ impl ShardWriter {
             if !frames.is_empty() || !released.is_empty() {
                 // Where this writer's stream stood before the submission: a reopen reads what landed above it.
                 let before = self.stream_applied();
+                let alone = requests.iter().any(|ready| ready.transact.adapter_submit().is_some());
                 let batch = FrameBatch {
-                    terms: AppendTerms { admit_before }, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames, released,
+                    terms: AppendTerms { admit_before, alone }, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames,
+                    released,
                 };
                 let submitted = match self.port.submit(batch).await {
                     Ok(submitted) => submitted,
@@ -588,7 +590,7 @@ impl ShardWriter {
         let Terminal { position, record, .. } = self.pipeline.terminal(version.0, upper)?;
         let frame = ShardFrame { version: Version(position), record: log_record(record)? };
         let settles = matches!(frame.record, Record::Settle { .. });
-        let batch = FrameBatch { terms: AppendTerms { admit_before: admit_before.filter(|_| settles) },
+        let batch = FrameBatch { terms: AppendTerms { admit_before: admit_before.filter(|_| settles), alone: false },
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames: vec![frame], released: Vec::new(),
         };
         let bound = self.port.submit(batch).await?

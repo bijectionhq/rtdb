@@ -721,7 +721,7 @@ async fn home_refuses_at_its_append_a_batch_whose_decision_the_witnessed_lower_b
     home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let batch = |version, admit_before| FrameBatch {
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
-        frames: vec![ShardFrame { version, record: Record::Beacon }], terms: AppendTerms { admit_before: Some(admit_before) },
+        frames: vec![ShardFrame { version, record: Record::Beacon }], terms: AppendTerms { admit_before: Some(admit_before), alone: false },
     };
 
     let early = home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;

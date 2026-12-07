@@ -270,6 +270,33 @@ async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on
     assert_eq!(replayed.basis, committed.basis);
 }
 
+/// At N = 2 an adapter submission asking for an Exact seal gets the seal of an append home made of its frame alone,
+/// read through the database's merged view of home's log at the position home appended it, as today's submit is its
+/// own append; its exact retry answers the same seal.
+#[tokio::test]
+async fn a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_own_append() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let writes = [(1, b"a"), (2, b"b"), (3, b"c")].map(|(retry, key)| submission(&cell, &writer, retry, vec![], vec![put_value(key, b"v")]));
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+    let pipeline = crate::WritePipeline::new(writer);
+
+    for write in writes {
+        let (receipt, exact) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::Exact, None).await.unwrap();
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        let exact = exact.expect("the seal of the append holding the submission");
+        let seal = exact.seal.clone().expect("an exact seal");
+        assert!(seal.verifies_batch(&exact.genesis.header()), "signed by the segment's writer key");
+        assert_eq!(seal.last.0, seal.previous_last.0 + 1, "home appended the submission's frame alone");
+        let (retried, again) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None).await.unwrap();
+        assert!(retried.replayed);
+        assert_eq!(again.and_then(|again| again.seal).map(|again| again.last), Some(seal.last), "a retry answers the same seal");
+    }
+}
+
 #[tokio::test]
 async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
     let cell = Cell::new();

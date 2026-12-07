@@ -232,6 +232,12 @@ impl StreamIndexes {
         self.streams.values().find_map(|stream| stream.version(lsn))
     }
 
+    /// The log position of the frame at `version`, whichever stream holds it: versions are unique per database (V1),
+    /// so at most one stream does. `None` below the trim floor, or for a version no frame holds.
+    pub fn lsn(&self, version: Version) -> Option<Lsn> {
+        self.streams.values().find_map(|stream| stream.lsn(version))
+    }
+
     /// The last version each stream holds, by stream ordinal: where home resumes each stream (V1).
     pub fn heads(&self) -> impl Iterator<Item = (u32, Version)> + '_ {
         self.streams.iter().filter_map(|(&ordinal, stream)| stream.last().map(|(_, version)| (ordinal, version)))
@@ -1621,6 +1627,10 @@ mod stream_map_tests {
         assert_eq!(one.version(Lsn(6)), None, "home's frame is there");
         assert_eq!(streams.stream(0).unwrap().own_lsn(Version(10)).unwrap(), Lsn(6));
         assert_eq!(streams.stream(2).unwrap().own_lsn(Version(6)).unwrap_err().code, "rtdb/version-unmapped");
+        // Whichever stream holds a version, the log position home appended it at: no one offset gives them.
+        assert_eq!([6, 7, 8, 9, 10].map(|version| streams.lsn(Version(version))),
+            [Some(Lsn(5)), Some(Lsn(8)), Some(Lsn(7)), Some(Lsn(4)), Some(Lsn(6))]);
+        assert_eq!(streams.lsn(Version(5)), None, "no frame holds version 5");
 
         // A stream's own regression is refused, whatever the other streams hold.
         let regressed = FrameCoordinates { stream: shard(1), offset: 7 - 9, ordinal: 0 };

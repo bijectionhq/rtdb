@@ -887,10 +887,15 @@ async fn run(
                         rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => {
                             drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
                         }
-                        // The seal reads the log holding the receipt's batch, so it waits for the receipt.
+                        // The seal reads the log holding the receipt's batch, so it waits for the receipt, and reads
+                        // the database's merged view of home's log through it: home appended the submission's frame
+                        // alone, at the position its stream map gives.
                         rtdb_tx::adapter_request::SubmitSeal::Exact => {
                             let result = match answer.await {
-                                Ok(receipt) => database.write_view().adapter_exact_seal(&receipt).await.map(|seal| (receipt, seal)),
+                                Ok(receipt) => match database.applied_through(receipt.basis.position()).await {
+                                    Ok(()) => database.write_view().adapter_exact_seal(&receipt).await.map(|seal| (receipt, seal)),
+                                    Err(error) => Err(error),
+                                },
                                 Err(error) => Err(error),
                             };
                             let _ = reply.send(result);

@@ -607,7 +607,7 @@ impl Home {
         }
     }
 
-    /// Drains the submission queue, one group at a time, until it is empty.
+    /// Drains the submission queue, one group at a time, until it is empty ([`take_group`]).
     async fn lead(&self) {
         loop {
             let queued = {
@@ -617,7 +617,7 @@ impl Home {
                     self.idle.notify_waiters();
                     return;
                 }
-                std::mem::take(&mut state.queue)
+                take_group(&mut state.queue)
             };
             self.append_group(queued).await;
         }
@@ -811,6 +811,29 @@ impl Home {
     }
 }
 
+/// The most frames one group appends, as today's group commit holds at most `CAPACITY` transactions.
+const GROUP_FRAMES: usize = 64;
+
+/// The next group of `queue`, in arrival order: batches up to [`GROUP_FRAMES`] frames, the first always, and a batch
+/// whose terms ask it ([`AppendTerms::alone`]) on its own, so its frames end an append no other batch shares. Every
+/// stream has at most one submission in flight, so splitting the queue reorders no stream (V1).
+fn take_group(queue: &mut Vec<Queued>) -> Vec<Queued> {
+    let mut taken = 0;
+    let mut frames = 0;
+    for queued in queue.iter() {
+        let alone = queued.batch.terms.alone;
+        if taken > 0 && (alone || frames + queued.batch.frames.len() > GROUP_FRAMES) {
+            break;
+        }
+        taken += 1;
+        frames += queued.batch.frames.len();
+        if alone {
+            break;
+        }
+    }
+    queue.drain(..taken).collect()
+}
+
 /// The checks that stay with the appender (SHARD-v1 §5): a batch whose decision is due before `admit_before` is refused
 /// once the keepers' witnessed `lower` has reached it, appending nothing, with the refusal today's append gives.
 fn admit_terms(batch: &FrameBatch, lower: Timestamp) -> Result<()> {
@@ -977,5 +1000,45 @@ impl ShardPort for Home {
             outstanding.insert(version);
         }
         Ok(Reopened { epoch, landed })
+    }
+}
+
+#[cfg(test)]
+mod group_tests {
+    use rtdb_format::log_record::{Record, shard::ShardId};
+    use rtdb_log::segment_log::Epoch;
+    use rtdb_value::position::Version;
+    use tokio::sync::oneshot;
+
+    use super::super::{AppendTerms, FrameBatch, ShardFrame};
+    use super::{GROUP_FRAMES, Queued, take_group};
+
+    fn queued(shard: u32, frames: usize, alone: bool) -> Queued {
+        let frames = (0..frames).map(|offset| ShardFrame { version: Version(offset as u64 + 1), record: Record::Beacon }).collect();
+        let batch = FrameBatch {
+            shard: ShardId(shard), epoch: 1, home_epoch: Epoch(7), frames, released: Vec::new(),
+            terms: AppendTerms { admit_before: None, alone },
+        };
+        Queued { batch, reply: oneshot::channel().0 }
+    }
+
+    fn shards(group: &[Queued]) -> Vec<u32> { group.iter().map(|queued| queued.batch.shard.0).collect() }
+
+    /// Home's group commit takes the queue in arrival order across shards, up to today's group size, and appends an
+    /// adapter submission's batch on its own, so its Exact seal is its own append's.
+    #[test]
+    fn a_group_takes_the_queue_in_arrival_order_up_to_its_size_and_an_alone_batch_by_itself() {
+        let mut queue = vec![queued(1, 2, false), queued(2, 1, false), queued(0, 1, true), queued(3, 1, false)];
+        assert_eq!(shards(&take_group(&mut queue)), vec![1, 2], "the group ends before the batch that must be alone");
+        assert_eq!(shards(&take_group(&mut queue)), vec![0], "that batch is a group of its own");
+        assert_eq!(shards(&take_group(&mut queue)), vec![3]);
+        assert!(queue.is_empty());
+
+        let mut queue = vec![queued(1, GROUP_FRAMES - 1, false), queued(2, 2, false), queued(3, 1, false)];
+        assert_eq!(shards(&take_group(&mut queue)), vec![1], "a batch that would pass the group size waits for the next");
+        assert_eq!(shards(&take_group(&mut queue)), vec![2, 3]);
+
+        let mut queue = vec![queued(1, GROUP_FRAMES + 5, false), queued(2, 1, false)];
+        assert_eq!(shards(&take_group(&mut queue)), vec![1], "the first batch is taken whatever its size");
     }
 }

@@ -516,6 +516,16 @@ impl MultiDatabase {
         }
     }
 
+    /// Brings the database's merged view of home's log through the frame at `position`, which home has appended: a
+    /// read of that frame's evidence (an adapter submission's Exact seal) finds it at the position its stream map
+    /// gives. A view that maps it already reads nothing.
+    pub(crate) async fn applied_through(&mut self, position: u64) -> Result<()> {
+        if self.state().streams.lsn(Version(position)).is_some() || !self.state().multiplexed() {
+            return Ok(());
+        }
+        self.refresh().await
+    }
+
     /// Flushes every shard and publishes the root of roots ([`Sharded::flush_all`]); answers where the `RootPublish`
     /// landed in home's log.
     pub async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>> {

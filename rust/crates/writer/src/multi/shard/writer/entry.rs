@@ -42,7 +42,13 @@ impl ShardRequest {
 
     /// Whether the request runs alone in its batch: a funded or a workload request, verified or prepared at the head
     /// its decision is taken at.
-    pub(super) fn alone(&self) -> bool { matches!(self, Self::Funded { .. } | Self::Workload(_)) }
+    pub(super) fn alone(&self) -> bool {
+        matches!(self, Self::Funded { .. } | Self::Workload(_)) || self.adapter()
+    }
+
+    /// Whether the request is an adapter submission: it runs alone, and home appends its frame alone, so its Exact
+    /// seal is its own append's, as today's.
+    pub(super) fn adapter(&self) -> bool { self.transact().is_some_and(|transact| transact.adapter_submit().is_some()) }
 }
 
 /// What a funded transaction brings to its shard writer, checked by the router against what the database holds.

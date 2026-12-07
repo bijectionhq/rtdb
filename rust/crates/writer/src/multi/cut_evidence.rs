@@ -27,9 +27,16 @@ impl WriteView<'_> {
     }
 
     /// The record a cut at version `position` ends at, through the database's stream map: a seal and a frame are
-    /// held by log position (SHARD-v1 §11 F1).
+    /// held by log position (SHARD-v1 §11 F1). Home's multiplexed log (N > 1) holds the frame on whichever stream
+    /// carries the version, at the position home appended it in arrival order, which no one offset gives.
     pub(super) fn cut_lsn(&self, position: u64) -> Result<Lsn> {
-        self.database.state().stream.own_lsn(rtdb_value::position::Version(position))
+        let state = self.database.state();
+        let version = rtdb_value::position::Version(position);
+        if state.multiplexed() {
+            return state.streams.lsn(version)
+                .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A version names no record of home's log"));
+        }
+        state.stream.own_lsn(version)
     }
 
     /// The evidence of the cut ending at the record `at`.

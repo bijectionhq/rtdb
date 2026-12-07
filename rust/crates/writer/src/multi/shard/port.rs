@@ -149,6 +149,9 @@ pub struct AppendTerms {
     /// The keepers' newest witnessed lower bound must lie below this at the append: a decision due before it that
     /// witnessed time already shows late is refused, appending nothing, as today's append refuses it (`admit_before`).
     pub admit_before: Option<Timestamp>,
+    /// The batch's frames end one append of their own, which no other batch shares: an adapter submission, whose
+    /// Exact seal is the seal of the append that ends at its frame, as today's adapter submit is its own append.
+    pub alone: bool,
 }
 
 /// Where home appended a submission: the log position of its last frame, home's committed seal for the append that
