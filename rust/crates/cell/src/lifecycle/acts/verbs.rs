@@ -14,6 +14,7 @@ use rtdb_store::PutOutcome;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::{BirthPlan, Born, LifecycleActs, PostSealRecord, SealOp, SealOutcome, SealPlan};
+use crate::decide::LossEvidence;
 use crate::due::{Disposition, DueSet, EndDisposition};
 use crate::lifecycle::admit_fork_filter;
 use crate::lifecycle::desk::LifecycleAct;
@@ -71,7 +72,9 @@ impl LifecycleActs {
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::ClearQuarantine { db, .. } => self.clear_quarantine(db).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => self.seal_terminal(db, evidence).await,
-            LifecycleAct::DeclareLost { db, successor, window, .. } => self.declare_lost(db, successor, window).await,
+            LifecycleAct::DeclareLost { db, successor, window, evidence, .. } => {
+                self.declare_lost(db, successor, window, evidence).await
+            }
         }
     }
 
@@ -199,7 +202,7 @@ impl LifecycleActs {
                 ));
             }
             _ => {
-                let bytes = self.heads.retire_unborn(child).await?;
+                let bytes = self.heads.retire_unborn(child, order).await?;
                 let next = ForkDisposition::Discarded { order, fence: ForkDiscardFence::Unborn(bytes.clone()) };
                 match self.records.put_fork_disposition(&self.pool, child, observed.as_ref().map(|tagged| &tagged.tag), &next).await? {
                     PutOutcome::Applied(_) => bytes,
@@ -294,6 +297,7 @@ impl LifecycleActs {
         db: Db,
         successor: (DatabaseName, Db),
         window: Duration,
+        evidence: LossEvidence,
     ) -> Result<LifecycleOutcome> {
         let (name, successor) = successor;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
@@ -307,7 +311,7 @@ impl LifecycleActs {
             return Ok(LifecycleOutcome::Lost { database: db, successor, end_position: *end_position, birth_bytes: born.birth_bytes });
         }
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
-        current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
+        current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
         self.heads.await_quiet(db).await?;
         let named = NamedRecord { succeeds: Some(db), ..NamedRecord::new(name.as_str()) };
         let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window }, named).await?;
@@ -315,7 +319,7 @@ impl LifecycleActs {
         let plan = SealPlan::bracketed(
             &standing,
             after,
-            SealOp::End { expected_version: version, decision },
+            SealOp::DeclareLost { expected_version: version, successor, end_position: lsn, evidence },
             version + 1,
             lsn,
         );

@@ -27,6 +27,7 @@ use crate::records::{
     TerminalSealEvidenceRecord,
 };
 use rtdb_history::lineage::ForkFilter;
+use crate::decide::{LossEvidence, check_loss_evidence};
 use crate::standing::{ExpectedHead, SuspensionId};
 pub use super::receipt_step::{
     ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
@@ -159,6 +160,8 @@ pub enum LifecycleRequest {
         db: Db,
         successor: (DatabaseName, Db),
         history_window: Option<Duration>,
+        /// The operator's evidence that the lost keepers' instances are terminated.
+        evidence: LossEvidence,
     },
 }
 
@@ -316,12 +319,24 @@ impl LifecycleRequest {
                 h.update(db.0.as_bytes());
                 h.update(evidence.digest());
             }
-            Self::DeclareLost { db, successor: (successor_name, successor), history_window, .. } => {
+            Self::DeclareLost { db, successor: (successor_name, successor), history_window, evidence, .. } => {
                 h.update(db.0.as_bytes());
                 h.update(successor_name.as_str().as_bytes());
                 h.update([0]);
                 h.update(successor.0.as_bytes());
                 window(&mut h, *history_window);
+                h.update((evidence.keepers.len() as u64).to_be_bytes());
+                for keeper in &evidence.keepers {
+                    h.update(keeper.to_be_bytes());
+                }
+                h.update((evidence.terminated.len() as u64).to_be_bytes());
+                for instance in &evidence.terminated {
+                    h.update((instance.len() as u64).to_be_bytes());
+                    h.update(instance.as_bytes());
+                }
+                h.update((evidence.statement.len() as u64).to_be_bytes());
+                h.update(evidence.statement.as_bytes());
+                h.update([u8::from(evidence.confirmed)]);
             }
         }
         Ok(h.finalize().into())
@@ -345,7 +360,7 @@ pub enum LifecycleAct {
     EditHistoryWindow { name: DatabaseName, db: Db, window: Duration },
     ClearQuarantine { name: DatabaseName, db: Db },
     SealTerminal { name: DatabaseName, db: Db, evidence: TerminalSealEvidenceRecord },
-    DeclareLost { name: DatabaseName, db: Db, successor: (DatabaseName, Db), window: Duration },
+    DeclareLost { name: DatabaseName, db: Db, successor: (DatabaseName, Db), window: Duration, evidence: LossEvidence },
 }
 
 /// Passive dispatch port to the pool node hosting `LifecycleActs`.
@@ -464,9 +479,16 @@ impl LifecycleDesk {
                 }
                 LifecycleAct::SealTerminal { name: name.clone(), db: *db, evidence: evidence.clone() }
             }
-            LifecycleRequest::DeclareLost { name, db, successor, history_window, .. } => {
+            LifecycleRequest::DeclareLost { name, db, successor, history_window, evidence, .. } => {
+                check_loss_evidence(evidence)?;
                 let window = self.policy.resolve(*history_window)?;
-                LifecycleAct::DeclareLost { name: name.clone(), db: *db, successor: successor.clone(), window }
+                LifecycleAct::DeclareLost {
+                    name: name.clone(),
+                    db: *db,
+                    successor: successor.clone(),
+                    window,
+                    evidence: evidence.clone(),
+                }
             }
         };
 
@@ -943,6 +965,49 @@ mod tests {
         let moved_cut = LifecycleRequest::Fork { parent, parent_db, cut_position: 11, filter, child, pool, history_window, planned };
         assert_ne!(base.fingerprint().unwrap(), moved_cut.fingerprint().unwrap());
         assert_eq!(base.fingerprint().unwrap(), base.clone().fingerprint().unwrap());
+    }
+
+    fn declared_loss(evidence: LossEvidence) -> LifecycleRequest {
+        LifecycleRequest::DeclareLost {
+            name: DatabaseName::parse("orders").unwrap(),
+            pool: Pool::new("p1"),
+            db: Db(Uuid::from_u128(1)),
+            successor: (DatabaseName::parse("orders").unwrap(), Db(Uuid::from_u128(2))),
+            history_window: None,
+            evidence,
+        }
+    }
+
+    fn complete_evidence() -> LossEvidence {
+        LossEvidence {
+            keepers: vec![1, 2],
+            terminated: vec!["i-1".into(), "i-2".into()],
+            statement: "terminated by the operator".into(),
+            confirmed: true,
+        }
+    }
+
+    #[test]
+    fn a_declared_loss_fingerprint_binds_its_operator_evidence() {
+        let base = declared_loss(complete_evidence());
+        let other = declared_loss(LossEvidence { statement: "another statement".into(), ..complete_evidence() });
+        assert_ne!(base.fingerprint().unwrap(), other.fingerprint().unwrap());
+        assert_eq!(base.fingerprint().unwrap(), base.clone().fingerprint().unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_declared_loss_without_complete_evidence_is_refused_before_any_dispatch() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+        let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
+        let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
+        let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "lost-1".into() };
+
+        let unconfirmed = declared_loss(LossEvidence { confirmed: false, ..complete_evidence() });
+        let refused = desk.admit(&caller, &key, 1_000, unconfirmed).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb.multi/loss-unconfirmed");
+        assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
     }
 
     #[test]

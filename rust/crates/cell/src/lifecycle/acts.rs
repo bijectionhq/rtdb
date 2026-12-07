@@ -21,9 +21,10 @@ use rtdb_writer::EquivocationReport;
 
 use crate::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use crate::records::{
-    ControlFamily, ControlRecords, DropRecord, LifecycleOutcome, QuarantineEvidenceRecord,
+    ControlFamily, ControlRecords, DropRecord, ForkDiscard, LifecycleOutcome, QuarantineEvidenceRecord,
     TerminalSealEvidenceRecord,
 };
+use crate::decide::LossEvidence;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use crate::standing::{
     ExpectedHead, Quarantine, Service, Standing, StandingEvent, SuspensionCut, SuspensionId,
@@ -111,6 +112,9 @@ pub enum SealOp {
     /// (the source's `Live` standing, so a suspension keeps its identity across the move). A
     /// retry finds the head already adopted here and answers it.
     Adopt { from_pool: Pool, next_standing: Standing },
+    /// Declare the `Hot` database lost at `end_position` over the operator's `evidence`, with no
+    /// quorum fence, naming `successor` (already born from its newest durable root).
+    DeclareLost { expected_version: u64, successor: Db, end_position: u64, evidence: LossEvidence },
 }
 
 /// What a birth seals: the database is born `Cold` with no writer.
@@ -166,7 +170,7 @@ pub trait HeadAuthority: Send + Sync {
     /// Appends pass B's `Record::HistoryWindow` (an admitted window edit), answering its position.
     async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64>;
     /// Retires an unborn reserved child, answering the keepers' fence receipt bytes.
-    async fn retire_unborn(&self, child: Db) -> Result<Vec<u8>>;
+    async fn retire_unborn(&self, child: Db, order: ForkDiscard) -> Result<Vec<u8>>;
     /// Waits out the declared-loss [`QuietWindow`](crate::decide::QuietWindow) built from the keepers'
     /// required limits (never 0 ms).
     async fn await_quiet(&self, db: Db) -> Result<()>;
@@ -242,7 +246,7 @@ impl LifecycleActs {
     ) -> Result<SealOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::End { .. });
+        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::End { .. } | SealOp::DeclareLost { .. });
 
         // 1. Pre-seal cover report (when needed).
         if let Some(cover) = &plan.cover {
@@ -535,6 +539,13 @@ mod tests {
                     state.2 = next_standing;
                     self.events.lock().push(format!("adopt:v{}:{from_pool}", state.0));
                 }
+                SealOp::DeclareLost { expected_version, successor, end_position, evidence } => {
+                    assert_eq!(state.0, expected_version, "declared-loss expected_version mismatch");
+                    assert!(evidence.is_complete(), "a declared loss carries complete operator evidence");
+                    state.0 += 1;
+                    state.2 = Standing::Ended(TerminalDecision::Lost { successor: successor.0, end_position });
+                    self.events.lock().push(format!("lost:v{}", state.0));
+                }
             }
             Ok(SealOutcome::Sealed { version: state.0, lsn: state.1, writer_epoch: *self.epoch.lock() })
         }
@@ -564,7 +575,7 @@ mod tests {
             Ok(state.1)
         }
 
-        async fn retire_unborn(&self, child: Db) -> Result<Vec<u8>> {
+        async fn retire_unborn(&self, child: Db, _order: ForkDiscard) -> Result<Vec<u8>> {
             self.retired.lock().push(child);
             self.events.lock().push(format!("retire-unborn:{child}"));
             Ok(b"fence".to_vec())
@@ -950,14 +961,25 @@ mod tests {
         let successor = Db(Uuid::from_u128(71));
 
         let outcome = acts
-            .act(LifecycleAct::DeclareLost { name: name("orders"), db: lost, successor: (name("orders"), successor), window: Duration::from_secs(60) })
+            .act(LifecycleAct::DeclareLost {
+                name: name("orders"),
+                db: lost,
+                successor: (name("orders"), successor),
+                window: Duration::from_secs(60),
+                evidence: crate::decide::LossEvidence {
+                    keepers: vec![1, 2],
+                    terminated: vec!["i-1".into(), "i-2".into()],
+                    statement: "terminated by the operator".into(),
+                    confirmed: true,
+                },
+            })
             .await
             .unwrap();
         assert!(matches!(outcome, LifecycleOutcome::Lost { database, successor: s, end_position: 10, .. } if database == lost && s == successor));
         let events = trace.events.lock().clone();
         assert_eq!(events[0], "quiet");
         assert_eq!(events[1], format!("birth:{successor}"));
-        assert!(events.iter().position(|event| event == "end:v5") > events.iter().position(|event| *event == format!("birth:{successor}")));
+        assert!(events.iter().position(|event| event == "lost:v5") > events.iter().position(|event| *event == format!("birth:{successor}")));
         assert_eq!(records.binding(&Cell::new("c1"), successor).await.unwrap().unwrap().succeeds, Some(lost));
     }
 

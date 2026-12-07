@@ -4,8 +4,8 @@
 //! [`PoolHeads`] owns every act on `head/<pool>/<hh>/<db>` that needs no seated writer: reading the
 //! committed [`Standing`], the versioned CAS of `Standing` in the head annex's control section, the
 //! `End` seal of a parked (`Cold`) head, reading the `Live` standing a pool move carried in its
-//! `End`, and the declared-loss quiet window. The writer-bound half (seat, park of a `Hot` head,
-//! restore, births and derivation over a seated writer) composes with it in the node's
+//! `End`, the retirement of an unborn fork child, and the declared-loss quiet window. The writer-bound half (seat, park of a `Hot` head,
+//! restore, declared loss, births and derivation over a seated writer) composes with it in the node's
 //! `HeadAuthority`.
 //!
 //! `Standing` is the annex's control section on a `Live` head. An `End` head is final: Logkeeper
@@ -18,7 +18,10 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use logkeeper_contract::{EndCause, Ending, Head, HeadVersion, Lsn, Next, Refusal, Sealed, Versioned, WriteError};
+use logkeeper_contract::{
+    EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, Refusal, RetireUnborn, RetireUnbornOutcome, Sealed, Versioned,
+    WriteError,
+};
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::{DatabaseLog, PoolLog, log_address, log_error};
 use rtdb_store::register::{Cell, Db, Pool};
@@ -27,7 +30,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, HEAD_MOVED, Result};
 use super::acts::SealOutcome;
 use crate::PoolLogs;
 use crate::decide::{AfterUnknown, QuietWindow, after_unknown_seal};
-use crate::records::{ControlFamily, ControlRecords};
+use crate::records::{ControlFamily, ControlRecords, ForkDiscard};
 use crate::standing::{Standing, TerminalDecision};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
@@ -126,6 +129,10 @@ const fn decision_end(decision: &TerminalDecision) -> u64 {
 
 fn head_moved(db: Db, detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, HEAD_MOVED, format!("{db}'s head moved: {detail}"))
+}
+
+fn fork_conflict() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/fork-disposition", "The disposal names another fork reservation")
 }
 
 fn not_parked(db: Db) -> Anomaly {
@@ -291,6 +298,23 @@ impl PoolHeads {
             return Err(Anomaly::fault("rtdb.multi/standing-state", "A moved head's annex carried an Ended standing"));
         }
         Ok(carried)
+    }
+
+    /// Retires `child`, a reserved fork never born, by the keepers' create-only fence keyed by its
+    /// reserved feed key and `order`, answering the fence receipt's bytes. A retry answers the same
+    /// receipt; a child that was born is not retired here (its discard ends it by drop).
+    pub async fn retire_unborn(&self, child: Db, order: ForkDiscard) -> Result<Vec<u8>> {
+        let named = self.records.named(&self.cell, child).await?.ok_or_else(fork_conflict)?.value;
+        let feed_key = FeedKey::new(named.feed_key).ok_or_else(fork_conflict)?;
+        let log = self.log(child);
+        let retirement =
+            RetireUnborn { child: log.db.clone(), feed_key, reservation: order.reservation, decision: order.decision };
+        match log.heads.retire_unborn(retirement.clone()).await.map_err(rtdb_log::write_error)? {
+            RetireUnbornOutcome::RetiredUnborn(receipt) if receipt == retirement.receipt() => Ok(receipt.bytes()),
+            RetireUnbornOutcome::RetiredUnborn(_) => Err(fork_conflict()),
+            RetireUnbornOutcome::Occupied(_) => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/fork-disposition",
+                format!("{child} was born; its discard ends it by drop"))),
+        }
     }
 
     /// The declared-loss wait, from the keepers' required limits (never 0 ms).
