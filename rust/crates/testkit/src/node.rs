@@ -9,8 +9,6 @@ use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, Ru
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
-use crate::TestHostClock;
-
 /// Builds the services used by in-process protocol tests on a placed test cell.
 pub fn local_services(
     transaction_authorization: Arc<dyn TransactionAuthorization>,
@@ -113,8 +111,7 @@ pub fn trace_recording(
     query: bool,
     transaction: bool,
 ) -> Result<(Arc<rtdb_metrics::TraceRecorder>, rtdb_metrics::TraceReceiver)> {
-    let clock = Arc::new(crate::TestHostClock);
-    rtdb_metrics::TraceRecorder::new(memory, capacity, query, transaction, Arc::clone(&clock), Arc::clone(&clock), clock)
+    rtdb_metrics::TraceRecorder::new(memory, capacity, query, transaction, crate::monotonic(), crate::wall(), crate::entropy())
 }
 
 pub fn enable_diagnostic_recording() {

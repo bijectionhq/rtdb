@@ -33,9 +33,9 @@ impl EmbeddedRegion {
         let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
         let name = name.to_owned();
         let node = Self::run_on(&runtime, move || async move {
-            let clock = rtdb_host::process_runtime::process_clock();
-            let configuration = command::configuration(&arguments, "peer", clock)?;
-            EmbeddedNode::open(&arguments, configuration, &name, clock).await
+            let effects = rtdb_host::host_effects::os_effects();
+            let configuration = command::configuration(&arguments, "peer", effects.wall().as_ref())?;
+            EmbeddedNode::open(&arguments, configuration, &name, effects).await
         })?;
         let server = node.server().clone();
         let reservation = match server.node().memory().reserve(std::mem::size_of::<Self>() + 8192) {

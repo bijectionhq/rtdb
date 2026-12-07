@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
 use rtdb_store::directory::{Db, Pool};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::runtime::HostClock};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_effects::WallClock};
 
 use crate::{
     decide::Outcome, lifecycle::CellLifecycle, peer::{Answer, Dialer, NodeRef, Request}, seam::Fut,
@@ -38,10 +38,10 @@ pub struct PoolActs {
 }
 
 impl PoolActs {
-    pub fn new(identity: &NodeIdentity, clock: &'static dyn HostClock) -> Result<Self> {
+    pub fn new(identity: &NodeIdentity, wall: Arc<dyn WallClock>) -> Result<Self> {
         Ok(Self {
             local: OnceLock::new(),
-            dialer: Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT, Arc::new(crate::HostWall(clock)))?,
+            dialer: Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT, wall)?,
         })
     }
 
@@ -88,7 +88,6 @@ impl crate::control::Acts for PoolActs {
 #[cfg(test)]
 #[test]
 fn the_control_target_is_pool_scoped_and_expires_with_its_lifecycle() {
-    use rtdb_testkit::TestHostClock;
     use rtdb_store::directory::{Domain, NodeId};
     use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node, pool, registers};
 
@@ -97,7 +96,7 @@ fn the_control_target_is_pool_scoped_and_expires_with_its_lifecycle() {
     let storage = Arc::new(FakeStorage::default());
     let node = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "n", key(1));
     let presence = Arc::new(MemberPresence::new(
-        &TestHostClock, pool.clone(), NodeId::new("n"), Arc::default(), registers, Domain::new("d"),
+        rtdb_testkit::wall(), pool.clone(), NodeId::new("n"), Arc::default(), registers, Domain::new("d"),
         key(1), "localhost:1".into(), &super::AgentOptions::default(),
     ));
     let target = LocalPool { lifecycle: Arc::downgrade(&node.lifecycle), presence: Arc::downgrade(&presence) };

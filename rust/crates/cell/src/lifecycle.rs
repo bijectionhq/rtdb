@@ -15,7 +15,8 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use rtdb_effects::{Monotonic, Tick, WallClock};
 
 use parking_lot::Mutex;
 use crate::records::{HistoryPolicy, NameRecord};
@@ -159,7 +160,8 @@ pub struct DueTimers {
 
 /// The lifecycle of one node of one pool.
 pub struct CellLifecycle {
-    clock: &'static dyn rtdb_budget::runtime::HostClock,
+    monotonic: Arc<dyn Monotonic>,
+    wall: Arc<dyn WallClock>,
     registers: Registers,
     logs: LifecycleLogs,
     own: PoolLog,
@@ -171,17 +173,18 @@ pub struct CellLifecycle {
 
 impl CellLifecycle {
     pub fn new(
-        registers: Registers, logs: LifecycleLogs, storage: LifecycleStorage, options: Options, clock: &'static dyn rtdb_budget::runtime::HostClock,
+        registers: Registers, logs: LifecycleLogs, storage: LifecycleStorage, options: Options,
+        monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
     ) -> Result<Arc<Self>> {
         let own = logs.pools.of(&options.pool)?;
-        Ok(Self::with_pool_log(registers, logs, storage, options, clock, own))
+        Ok(Self::with_pool_log(registers, logs, storage, options, monotonic, wall, own))
     }
 
     pub(super) fn with_pool_log(
         registers: Registers, logs: LifecycleLogs, storage: LifecycleStorage, options: Options,
-        clock: &'static dyn rtdb_budget::runtime::HostClock, own: PoolLog,
+        monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, own: PoolLog,
     ) -> Arc<Self> {
-        Arc::new(Self { registers, logs, own, storage, options, clock, held: Mutex::default(), turns: Mutex::default() })
+        Arc::new(Self { registers, logs, own, storage, options, monotonic, wall, held: Mutex::default(), turns: Mutex::default() })
     }
 
     /// Opens a timer driver for this lifecycle with a per-shard batch limit.
@@ -227,7 +230,7 @@ impl CellLifecycle {
         if peer.scope.pool() != self.pool().as_str() {
             return false;
         }
-        let now = crate::wall_millis(self.clock);
+        let now = crate::wall_millis(self.wall.as_ref());
         let node = NodeId::new(peer.node.to_string());
         self.registers.control_records().read_member(self.pool(), &node).await.is_ok_and(|member| {
             member.is_some_and(|record| {
@@ -258,7 +261,7 @@ impl CellLifecycle {
     }
 
     fn timer(&self, kind: DueKind, db: Db, after: Duration) -> DueMarker {
-        DueMarker::of_db(self.options.pool.clone(), crate::wall_millis(self.clock).saturating_add(millis(after)), kind, db)
+        DueMarker::of_db(self.options.pool.clone(), crate::wall_millis(self.wall.as_ref()).saturating_add(millis(after)), kind, db)
     }
 
     async fn arm(&self, marker: &DueMarker, name: Option<&str>) -> Result<()> {
@@ -461,10 +464,10 @@ impl CellLifecycle {
     /// fails it over. A losing CAS leaves only these timers, which find another writer or a parked head and settle.
     async fn seal_me(&self, db: Db, current: &Versioned<Head>) -> Result<std::result::Result<Sealed, Refusal>> {
         if let Head::Hot { genesis, .. } = &current.value {
-            let orphan = orphan_marker(&self.options.pool, genesis, crate::wall_millis(self.clock), self.options.timing.awake);
+            let orphan = orphan_marker(&self.options.pool, genesis, crate::wall_millis(self.wall.as_ref()), self.options.timing.awake);
             self.registers.timers().arm_segment(&orphan, self.options.node.as_str(), &segment_subject(db, genesis)).await?;
         }
-        let awake = awake_marker(&self.options.pool, db, crate::wall_millis(self.clock), self.options.timing.awake);
+        let awake = awake_marker(&self.options.pool, db, crate::wall_millis(self.wall.as_ref()), self.options.timing.awake);
         self.arm(&awake, None).await?;
         // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over it, and
         // the parking node, which alone cached them, may be gone.
@@ -857,22 +860,22 @@ impl CellLifecycle {
     // ---------------------------------------------------------------------------------------------
     // Declared loss
 
-    fn loss_deadline(&self, evidence: &LossEvidence) -> Result<Instant> {
+    fn loss_deadline(&self, evidence: &LossEvidence) -> Result<Tick> {
         check_loss_evidence(evidence)?;
         // A loss can seal without a fence quorum. Termination excludes new quorum acknowledgements, so one quiet
         // window from receipt of the evidence outlasts any segment lease started before termination.
         let quiet = decide::QuietWindow::from_limits(self.own.limits)?;
-        Ok(self.clock.runtime_now() + quiet.duration())
+        Ok(self.monotonic.now() + quiet.duration())
     }
 
-    async fn wait_for_loss_deadline(&self, deadline: Instant) {
-        if self.clock.runtime_now() < deadline {
-            tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+    async fn wait_for_loss_deadline(&self, deadline: Tick) {
+        if self.monotonic.now() < deadline {
+            self.monotonic.sleep_until(deadline).await;
         }
     }
 
     async fn seal_lost_head(
-        &self, db: Db, expected: HeadVersion, evidence: &LossEvidence, continued: Option<Continued>, deadline: Instant,
+        &self, db: Db, expected: HeadVersion, evidence: &LossEvidence, continued: Option<Continued>, deadline: Tick,
     ) -> Result<std::result::Result<Sealed, Refusal>> {
         self.wait_for_loss_deadline(deadline).await;
         self.seal(db, expected, decide::lost(evidence, continued)).await
@@ -922,7 +925,7 @@ impl CellLifecycle {
     }
 
     async fn prepare_loss_at(
-        &self, name: &str, evidence: &LossEvidence, successor: Db, deadline: Instant,
+        &self, name: &str, evidence: &LossEvidence, successor: Db, deadline: Tick,
     ) -> Result<(Outcome, Option<SurvivingCut>)> {
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
@@ -990,7 +993,7 @@ impl CellLifecycle {
         self.seal_loss_at(name, evidence, successor, deadline).await
     }
 
-    async fn seal_loss_at(&self, name: &str, evidence: &LossEvidence, successor: Db, deadline: Instant) -> Result<Outcome> {
+    async fn seal_loss_at(&self, name: &str, evidence: &LossEvidence, successor: Db, deadline: Tick) -> Result<Outcome> {
         let (db, observed) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
@@ -1020,7 +1023,7 @@ impl CellLifecycle {
         let durable = self.storage.loss.durable(db).await?
             .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-durable", format!("{name} has a loss successor but no durable point")))?;
         // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
-        let fence = DueMarker::of_segment(self.options.pool.clone(), crate::wall_millis(self.clock), DueKind::Fence, segment.0);
+        let fence = DueMarker::of_segment(self.options.pool.clone(), crate::wall_millis(self.wall.as_ref()), DueKind::Fence, segment.0);
         self.registers.timers().arm_segment(&fence, self.options.node.as_str(), &segment_subject(db, &genesis)).await?;
         let continued = Continued {
             successor: log_address::successor_ref(pool_id(&self.options.pool)?, successor.0),

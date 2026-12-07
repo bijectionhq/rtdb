@@ -157,7 +157,7 @@ impl CellLifecycle {
                 // drop were never retried. An `awake` marker on a `Cold` head settles without waking it, and on the
                 // `End` runs the disposal backstop (`DueTimers::backstop_disposal`). If the drop never seals and the
                 // database is woken later, it is one more cover of that writer, under the wake's own window key.
-                self.arm(&awake_marker(&self.options.pool, db, crate::wall_millis(self.clock), self.options.timing.awake), None).await?;
+                self.arm(&awake_marker(&self.options.pool, db, crate::wall_millis(self.wall.as_ref()), self.options.timing.awake), None).await?;
                 self.record_drop_with_origin(db, origin, None).await?;
                 ended(self.seal(db, version, decide::end(current.value.recorded())).await?)?;
             }

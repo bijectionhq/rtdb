@@ -14,7 +14,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text and error values.
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
-`rtdb-budget` owns memory admission, allocation lifetimes, page geometry and runtime ports.
+`rtdb-budget` owns memory admission, allocation lifetimes and page geometry.
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM and HKDF-SHA256.
 `rtdb-effects` owns narrow host-effect ports (`Monotonic`, `WallClock`, `Entropy`, `CpuMeter`), constant keeper-clock skew (`Skew`, `Skewed`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
 `rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, and authenticated fork-filter opening.

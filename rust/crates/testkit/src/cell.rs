@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool};
 use rtdb_cell::registers::Registers;
 use crate::memory_store::MemoryStore;
-use crate::TestHostClock;
+use crate::wall_millis;
 use rtdb_cell::registers::due::{DueKind, DueMarker};
 #[cfg(test)]
 use rtdb_cell::records::{MemberRecord, MemberRole};
@@ -1316,7 +1316,7 @@ pub fn node_with_history_policy(
     };
     let pools = Pools { logs: logs.into_iter().map(|(pool, (log, _))| (pool, log)).collect() };
     let logs = LifecycleLogs { pools: Arc::new(pools), head_feed, parent_roots: None };
-    let lifecycle = CellLifecycle::new(registers.clone(), logs, storage.lifecycle_ports(), options, &crate::TestHostClock).expect("lifecycle");
+    let lifecycle = CellLifecycle::new(registers.clone(), logs, storage.lifecycle_ports(), options, crate::monotonic(), crate::wall()).expect("lifecycle");
     Node { lifecycle, log, handle }
 }
 
@@ -1349,7 +1349,7 @@ async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest
             draining: false,
             utilization: 0.0,
         },
-        expires_at_millis: TestHostClock.wall_millis() + 3_600_000,
+        expires_at_millis: wall_millis() + 3_600_000,
     };
     let records = registers.control_records();
     let key = records.member_key(pool, &node).expect("key");
@@ -1365,7 +1365,7 @@ async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> V
 
 /// Fires every due `dispose` marker of `db`, once each.
 pub async fn fire_disposals(registers: &Registers, runner: &DueTimers, pool: &Pool, db: Db) {
-    let now = TestHostClock.wall_millis();
+    let now = wall_millis();
     for marker in markers(registers, pool, db, DueKind::Dispose).await {
         if marker.at <= now {
             runner.fire(&marker, now).await.expect("dispose");

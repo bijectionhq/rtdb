@@ -22,7 +22,7 @@ pub use trace::{
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_effects::{Monotonic, Tick};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows, ConnectionEvent, ExecutionError, ExecutionObserver, ExecutionTimer, ReclaimObserver};
@@ -290,13 +290,6 @@ fn metric_bytes(metric: &CatalogMetric) -> Result<usize> {
     metric.tags().iter().try_fold(metric.name().len().checked_add(512).ok_or_else(overflow)?, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|bytes| bytes.checked_add(value.len())).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow))
 }
 pub fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.metrics/allocation-overflow", "Metric allocation exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
-pub struct ProcessClock;
-
-impl rtdb_budget::runtime::HostClock for ProcessClock {
-    fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
-    fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
-    fn wall_now(&self) -> SystemTime { SystemTime::now() }
-}
 
 #[cfg(test)]
 mod tests {

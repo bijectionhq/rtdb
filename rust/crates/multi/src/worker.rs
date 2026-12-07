@@ -21,7 +21,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 pub struct WorkerSettings {
-    pub clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub identity: NodeIdentity,
     pub registers: Registers,
     pub jobs: Arc<dyn JobService>,
@@ -37,11 +37,11 @@ pub struct WorkerSettings {
 
 /// Runs a worker until cancelled, delegating membership presence to [`MembershipAgent`] (Pass C §3.3, I05-37).
 pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToken) -> Result<()> {
-    let WorkerSettings { clock, identity, registers, jobs, listener, addr, zone, member_ttl, cache, peer_cache } = settings;
+    let WorkerSettings { wall, identity, registers, jobs, listener, addr, zone, member_ttl, cache, peer_cache } = settings;
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let node = NodeId::new(identity.node().to_string());
     let agent = Arc::new(MembershipAgent::new(
-        clock,
+        wall,
         pool,
         node,
         zone,

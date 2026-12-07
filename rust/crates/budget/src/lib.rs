@@ -1,4 +1,4 @@
-//! Passive allocation budgets and the runtime and kernel contracts that use them.
+//! Passive allocation budgets and the kernel contracts that use them.
 
 pub mod allocation;
 pub mod arena;
@@ -9,5 +9,4 @@ pub mod lru;
 pub mod memory;
 pub mod page_layout;
 pub mod position;
-pub mod runtime;
 pub mod version;

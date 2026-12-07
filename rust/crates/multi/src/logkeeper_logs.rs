@@ -13,7 +13,7 @@ use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
 use rtdb_store::directory::{Pool, RegisterObjects};
 use rtdb_store::ObjectStore;
 use rtdb_identity::NodeIdentity;
-use rtdb_budget::runtime::HostClock;
+use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog};
 use rtdb_log::keeper::{LogTier, Placement, Scale, Zones};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -68,9 +68,9 @@ impl LogkeeperLogs {
     /// `segment_keys` is where the log client keeps each segment's data key (IDEAL §0.1).
     pub(crate) async fn connect(
         identity: &NodeIdentity, store: Arc<dyn ObjectStore>, limits: CellLimits, scale: Scale, zones: Zones,
-        segment_keys: Arc<dyn SegmentKeys>, clock: &'static dyn HostClock,
+        segment_keys: Arc<dyn SegmentKeys>, effects: &Effects,
     ) -> Result<Arc<Self>> {
-        let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterObjects::new(Arc::clone(&store)), clock));
+        let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterObjects::new(Arc::clone(&store)), Arc::clone(effects.monotonic())));
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
         let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
@@ -79,7 +79,7 @@ impl LogkeeperLogs {
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
         let logs = Self::over(identity, transport, directory, port, store, limits, scale, ca_verifier(identity.trust()), segment_keys,
-            clock)?;
+            effects)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
@@ -122,7 +122,7 @@ impl LogkeeperLogs {
         scale: Scale,
         verifier: Arc<dyn IdentityVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
-        clock: &'static dyn HostClock,
+        effects: &Effects,
     ) -> Result<Arc<Self>> {
         if port.key() != identity.key().digest() {
             return Err(Anomaly::fault(
@@ -149,7 +149,8 @@ impl LogkeeperLogs {
             Err(_) => ParentRoots::cached(),
         });
         let hint_registers = RegisterObjects::new(store);
-        let heads = Arc::new(LogRegisters::new(hint_registers.clone(), clock));
+        let heads = Arc::new(LogRegisters::new(hint_registers.clone(), Arc::clone(effects.monotonic())));
+        let wall = Arc::clone(effects.wall());
         let tier = LogTier::new(
             port,
             heads.clone(),
@@ -163,7 +164,7 @@ impl LogkeeperLogs {
         )
         .map_err(tier_error)?
         .with_head_feed(Arc::new(rtdb_log::head_feed::HeadFeed::new(heads)),
-            move || u64::try_from(rtdb_effects::WallTime::from_system_time(clock.wall_now()).as_secs().max(0)).unwrap_or_default())
+            move || u64::try_from(wall.now().as_secs().max(0)).unwrap_or_default())
         .with_root_time(cold_root_time);
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));

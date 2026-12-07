@@ -397,7 +397,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, ColdRoot, put_birth_root}};
     use rtdb_format::census::{CensusGroup, CensusRegister};
     use rtdb_log::{head_feed::HeadFeed, keeper::{LogTier, Placement}};
-    use rtdb_testkit::{TestHostClock, cell::FakeStorage, placed::FixedWitnesses};
+    use rtdb_testkit::{cell::FakeStorage, placed::FixedWitnesses};
 
     use crate::{
         decide::Outcome,
@@ -438,7 +438,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));
     let cell_id = CellId::new("cell").unwrap();
     let scope_of = |pool: &Pool| Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
-    let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), &TestHostClock));
+    let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()));
     let feed = Arc::new(HeadFeed::new(raw.clone()));
     let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
     let open = |pool: &Pool| {
@@ -464,7 +464,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             storage, Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, &TestHostClock,
+            }, rtdb_testkit::monotonic(), rtdb_testkit::wall(),
         ).unwrap()
     };
     let (source, destination) = (lifecycle(&from), lifecycle(&to));

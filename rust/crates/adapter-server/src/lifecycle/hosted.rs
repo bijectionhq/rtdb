@@ -32,9 +32,9 @@ impl LifecycleApi {
     #[cfg(test)]
     fn for_test(
         registers: rtdb_cell::registers::Registers, cell: Cell, acts: Arc<dyn rtdb_cell::control::Acts>,
-        options: rtdb_cell::lifecycle_directory::LifecycleOptions, clock: &'static dyn rtdb_budget::runtime::HostClock,
+        options: rtdb_cell::lifecycle_directory::LifecycleOptions, wall: Arc<dyn rtdb_effects::WallClock>,
     ) -> Arc<Self> {
-        Self::new(Arc::new(CellLifecycle::new(registers, cell, acts, options, clock)))
+        Self::new(Arc::new(CellLifecycle::new(registers, cell, acts, options, wall)))
     }
 
     #[cfg(test)]

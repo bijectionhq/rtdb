@@ -71,14 +71,14 @@ pub trait Acts: Send + Sync {
 pub(crate) struct ControlDisposal {
     pub(crate) registers: Registers,
     pub(crate) dialer: Dialer,
-    pub(crate) clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub(crate) wall: Arc<dyn rtdb_effects::WallClock>,
 }
 
 impl ControlDisposal {
     pub(crate) async fn retire(&self, marker: &crate::registers::due::DueMarker) -> Result<()> {
         let control = Pool::new(rtdb_identity::CONTROL_POOL);
         let rank_key = format!("{}/{}/{}", marker.pool, marker.subject(), marker.at);
-        let now = crate::wall_millis(self.clock);
+        let now = crate::wall_millis(self.wall.as_ref());
         let records = self.registers.control_records();
         let live: Vec<_> = records
             .list_members(&control)
@@ -113,20 +113,26 @@ impl ControlDisposal {
 pub struct ControlPlane {
     control: RouteControl,
     grant_roots: crate::grant_roots::GrantRoots,
-    clock: &'static dyn rtdb_budget::runtime::HostClock,
+    wall: Arc<dyn rtdb_effects::WallClock>,
     edge: CellRouter,
     dialer: Dialer,
 }
 
 impl ControlPlane {
     /// `dialer` presents the process's control pool certificate; nodes refuse an act from any other pool.
-    pub fn new(store: Arc<dyn rtdb_store::ObjectStore>, cell: Cell, dialer: Dialer, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Arc<Self> {
+    pub fn new(
+        store: Arc<dyn rtdb_store::ObjectStore>,
+        cell: Cell,
+        dialer: Dialer,
+        monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        wall: Arc<dyn rtdb_effects::WallClock>,
+    ) -> Arc<Self> {
         let registers = Registers::new(store.clone());
         Arc::new(Self {
-            grant_roots: crate::grant_roots::GrantRoots::new(store, clock),
-            clock,
-            control: RouteControl { registers: registers.clone(), cell: cell.clone() },
-            edge: CellRouter::new(registers, cell, EDGE_TTL, None, clock),
+            grant_roots: crate::grant_roots::GrantRoots::new(store, monotonic),
+            edge: CellRouter::new(registers.clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)),
+            wall,
+            control: RouteControl { registers, cell },
             dialer,
         })
     }
@@ -300,7 +306,7 @@ impl ControlPlane {
         let membership = self.edge.membership();
         let Some(view) = membership.pool(pool) else { return };
         let request = peer::Request::RootsRotated { pool: pool.clone(), version };
-        let addresses: Vec<_> = view.live_nodes(crate::wall_millis(self.clock))
+        let addresses: Vec<_> = view.live_nodes(crate::wall_millis(self.wall.as_ref()))
             .map(|node| node.record.addr().to_owned())
             .collect();
         let request = &request;

@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_budget::runtime::HostClock;
+use rtdb_effects::WallClock;
 use rtdb_store::directory::{NodeId, Pool};
 use rtdb_store::{PutOutcome, Tag};
 use rtdb_value::error::{Anomaly, Result};
@@ -191,7 +191,7 @@ impl MembershipConfig {
 
 /// One membership Active Object per process (node, worker or control).
 pub struct MembershipAgent {
-    clock: &'static dyn HostClock,
+    wall: Arc<dyn WallClock>,
     pool: Pool,
     node: NodeId,
     zone: String,
@@ -204,7 +204,7 @@ pub struct MembershipAgent {
 
 impl MembershipAgent {
     pub fn new(
-        clock: &'static dyn HostClock,
+        wall: Arc<dyn WallClock>,
         pool: Pool,
         node: NodeId,
         zone: String,
@@ -214,7 +214,7 @@ impl MembershipAgent {
         drain: Arc<dyn DisplacedDrain>,
     ) -> Self {
         Self {
-            clock,
+            wall,
             pool,
             node,
             zone,
@@ -254,7 +254,7 @@ impl MembershipAgent {
     /// - A transport error leaves renewal retrying and enters [`PresenceState::Lapsed`] once
     ///   `expires_at_millis` passes.
     pub async fn renew_once(&self) -> PresenceState {
-        let now = crate::wall_millis(self.clock);
+        let now = crate::wall_millis(self.wall.as_ref());
         let current = RenewState::from(self.state());
         let Some((last_tag, prior_expiry)) = plan_renew(&current) else {
             return PresenceState::Displaced;
@@ -338,7 +338,7 @@ impl MembershipAgent {
     /// While holding the snapshot-refresher slot, scans pool members and deletes expired records
     /// by their observed [`Tag`] (T23; replaces `expire_control`).
     pub async fn expire_stale_members(&self) -> Result<usize> {
-        let now = crate::wall_millis(self.clock);
+        let now = crate::wall_millis(self.wall.as_ref());
         let prefix = ControlFamily::Member.prefix(self.pool.as_str(), &[])?;
         let keys = self.records.store().list_all(prefix.as_str()).await?;
         let reg = self.records.members();
@@ -397,7 +397,6 @@ mod tests {
     use super::*;
     use crate::membership::pool::{MemberStatus, PoolMembership};
     use crate::records::PoolSnapshotRecord;
-    use rtdb_testkit::TestHostClock;
     use rtdb_testkit::memory_store::MemoryStore;
 
     struct RecordingDrain(AtomicBool);
@@ -425,7 +424,7 @@ mod tests {
             utilization: 0.0,
         };
         let agent = Arc::new(MembershipAgent::new(
-            &TestHostClock,
+            rtdb_testkit::wall(),
             pool.clone(),
             node.clone(),
             "z1".into(),
@@ -467,7 +466,7 @@ mod tests {
 
         let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
         let agent = MembershipAgent::new(
-            &TestHostClock,
+            rtdb_testkit::wall(),
             pool.clone(),
             NodeId::new("live-node"),
             "z1".into(),
@@ -519,7 +518,7 @@ mod tests {
             utilization: 0.0,
         };
         let agent = Arc::new(MembershipAgent::new(
-            &TestHostClock,
+            rtdb_testkit::wall(),
             pool.clone(),
             node.clone(),
             "z1".into(),

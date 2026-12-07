@@ -60,22 +60,22 @@ pub fn cache_lifetime(root: &Path) -> Result<Uuid> {
 
 /// The zone's peer-cache addresses from the pool's current membership version.
 pub struct RosterPeers {
-    clock: &'static dyn rtdb_budget::runtime::HostClock,
+    wall: Arc<dyn rtdb_effects::WallClock>,
     membership: Arc<Membership>,
     pool: Pool,
     zone: String,
 }
 
 impl RosterPeers {
-    pub fn new(membership: Arc<Membership>, pool: Pool, zone: String, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Arc<Self> {
-        Arc::new(Self { membership, pool, zone, clock })
+    pub fn new(membership: Arc<Membership>, pool: Pool, zone: String, wall: Arc<dyn rtdb_effects::WallClock>) -> Arc<Self> {
+        Arc::new(Self { membership, pool, zone, wall })
     }
 }
 
 impl ZonePeers for RosterPeers {
     fn peers(&self) -> Vec<(NodeId, SocketAddr)> {
         self.membership.pool(&self.pool).map_or_else(Vec::new, |snapshot| {
-            snapshot.cache_peers(&self.zone, crate::wall_millis(self.clock))
+            snapshot.cache_peers(&self.zone, crate::wall_millis(self.wall.as_ref()))
         })
     }
 }

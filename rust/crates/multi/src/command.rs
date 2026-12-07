@@ -92,9 +92,9 @@ impl StartedNode {
 
 /// Starts the node `arguments` describe, serving `configuration` (read with [`configuration`]): the agent, the relay
 /// and the serving engine.
-pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<StartedNode> {
-    let (identity, standing, renewal) = identity(arguments, runtime_clock).await?;
-    let store = register_store(arguments.required("registers")?, runtime_clock).await?;
+pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration, effects: rtdb_effects::Effects) -> Result<StartedNode> {
+    let (identity, standing, renewal) = identity(arguments, &effects).await?;
+    let store = register_store(arguments.required("registers")?, Arc::clone(effects.monotonic())).await?;
     let registers = Registers::new(Arc::clone(&store));
     let limits = CellLimits::from_quiet_ms(
         arguments.required_number("q-cell-ms")?,
@@ -105,7 +105,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
     let credentials: Arc<dyn rtdb_keys::secret_vault::SecretVault> = Arc::new(crate::domain_source_credentials(settings).await?);
     let logs = LogkeeperLogs::connect(&identity, store, limits, scale(arguments)?, keeper_zones(arguments)?,
-        crate::domain_segment_keys(settings).await?, runtime_clock).await?;
+        crate::domain_segment_keys(settings).await?, &effects).await?;
     {
         let logs = Arc::clone(&logs);
         tokio::spawn(async move { logs.run_keepers(CancellationToken::new()).await });
@@ -155,10 +155,9 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let tls_key = zeroize::Zeroizing::new(std::fs::read(arguments.required("tls-private-key")?).map_err(io)?);
     let client_tls = client_tls(arguments.required("tls-certificate")?, &tls_key)?;
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
-    let effects = crate::host_effects::os_effects();
     let sources = crate::source_kinds(&credentials, &effects);
     let running = process::start_node(NodeSettings {
-        runtime_clock,
+        effects,
         identity, registers: registers.clone(), logs: logs.lifecycle_logs(), heads, standing, configuration,
         allocation_limit_bytes, memory,
         peer, client, client_tls,
@@ -172,23 +171,24 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     Ok(StartedNode { running, registers, _renewal: renewal })
 }
 
-pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<()> {
+pub async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
 
     let scope = rtdb_identity::PoolAddress::new(arguments.required("cell")?, arguments.required("pool")?)?;
     let pool = rtdb_cell::peer::own_pool(&scope)?;
     let version = arguments.required_number("version")?;
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
-    let config = if arguments.present("local") { NodeConfiguration::from_local_multi_yaml(&yaml, clock.wall_now())? }
-        else { NodeConfiguration::from_hosted_yaml(&yaml, clock.wall_now())? };
+    let now = effects.wall().now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
+    let config = if arguments.present("local") { NodeConfiguration::from_local_multi_yaml(&yaml, now)? }
+        else { NodeConfiguration::from_hosted_yaml(&yaml, now)? };
     let domain = config.domain_storage.as_ref()
         .ok_or_else(|| usage("A due signing key is kept in the key home of the configuration's domain storage".into()))?;
-    let store = register_store(arguments.required("registers")?, clock).await?;
+    let store = register_store(arguments.required("registers")?, Arc::clone(effects.monotonic())).await?;
     let records = rtdb_cell::records::ControlRecords::new(store.clone());
     if records.pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != domain.domain.as_str()) {
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
     let keys = crate::resources::domain_due_signing_keys(domain, &scope.cell, &scope.pool).await?;
-    rtdb_cell::grant_roots::GrantRoots::new(store, clock).activate_signer(&pool, version, &keys).await
+    rtdb_cell::grant_roots::GrantRoots::new(store, Arc::clone(effects.monotonic())).activate_signer(&pool, version, &keys).await
 }
 
 /// `--peer-cache-port`, else `zone_peers::PEER_CACHE_PORT`.
@@ -197,8 +197,7 @@ pub fn peer_cache_port(arguments: &Arguments) -> Result<u16> {
 }
 
 /// The process identity, its renewal standing, and the renewal task that must live as long as the process.
-pub async fn identity(arguments: &Arguments, _runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
-    let effects = crate::host_effects::os_effects();
+pub async fn identity(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
     let wall = Arc::clone(effects.wall());
     let monotonic = Arc::clone(effects.monotonic());
     let trust = Trust::from_pem(
@@ -279,15 +278,14 @@ fn client_tls(certificate: &str, private_key: &[u8]) -> Result<Arc<rustls::Serve
     Ok(Arc::new(crate::tls::pool_identity(&certificate, private_key)?))
 }
 
-pub async fn registers(spec: &str, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<Registers> {
-    Ok(Registers::new(register_store(spec, clock).await?))
+pub async fn registers(spec: &str, monotonic: Arc<dyn rtdb_effects::Monotonic>) -> Result<Registers> {
+    Ok(Registers::new(register_store(spec, monotonic).await?))
 }
 
 /// `--registers`: `file:PATH` (a directory, for development) or `s3://BUCKET[/PREFIX]` (conditional puts).
-pub async fn register_store(spec: &str, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<Arc<dyn ObjectStore>> {
+pub async fn register_store(spec: &str, monotonic: Arc<dyn rtdb_effects::Monotonic>) -> Result<Arc<dyn ObjectStore>> {
     if let Some(path) = spec.strip_prefix("file:") {
-        let _ = clock;
-        return Ok(Arc::new(rtdb_store_fs::LocalStore::open(Path::new(path), Arc::clone(crate::host_effects::os_effects().monotonic()))?));
+        return Ok(Arc::new(rtdb_store_fs::LocalStore::open(Path::new(path), monotonic)?));
     }
     if let Some(location) = spec.strip_prefix("s3://") {
         let (bucket, root) = location.split_once('/').unwrap_or((location, ""));
@@ -382,11 +380,12 @@ pub fn execution_memory(configuration: &NodeConfiguration, allocation_limit_byte
     Ok(rtdb_budget::memory::MemoryBudget::new(configuration.node_options(allocation_limit_bytes)?.execution_memory_bytes))
 }
 
-pub fn configuration(arguments: &Arguments, bind_flag: &str, clock: &dyn rtdb_budget::runtime::HostClock) -> Result<NodeConfiguration> {
+pub fn configuration(arguments: &Arguments, bind_flag: &str, wall: &dyn rtdb_effects::WallClock) -> Result<NodeConfiguration> {
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
-    if !arguments.present("local") { return NodeConfiguration::from_hosted_yaml(&yaml, clock.wall_now()); }
+    let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
+    if !arguments.present("local") { return NodeConfiguration::from_hosted_yaml(&yaml, now); }
     local_process_arguments(arguments, bind_flag)?;
-    NodeConfiguration::from_local_multi_yaml(&yaml, clock.wall_now())
+    NodeConfiguration::from_local_multi_yaml(&yaml, now)
 }
 
 pub fn local_process_arguments(arguments: &Arguments, bind_flag: &str) -> Result<()> {

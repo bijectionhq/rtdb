@@ -143,11 +143,3 @@ async fn documents(head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<Mem
 }
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
-
-struct TestHostClock;
-
-impl rtdb_budget::runtime::HostClock for TestHostClock {
-    fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
-    fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
-    fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }
-}

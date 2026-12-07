@@ -4,7 +4,7 @@ use rtdb_store::directory::{Db, Pool, Tagged};
 use crate::registers::{Registers, due::DueMarker};
 use rtdb_store::PutOutcome;
 use crate::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::runtime::HostClock};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_effects::WallClock};
 
 use crate::control::{Acts, RETRY_FOR, RETRY_KEY_REUSED};
 use crate::lifecycle::millis;
@@ -36,15 +36,15 @@ pub(super) struct LifecycleRetries {
     acts: Arc<dyn Acts>,
     retry_for: Duration,
     armed_by: String,
-    clock: &'static dyn HostClock,
+    wall: Arc<dyn WallClock>,
 }
 
 impl LifecycleRetries {
     pub fn new(
         registers: Registers, retry_pool: Pool, acts: Arc<dyn Acts>, retry_for: Duration, armed_by: String,
-        clock: &'static dyn HostClock,
+        wall: Arc<dyn WallClock>,
     ) -> Self {
-        Self { registers, retry_pool, acts, retry_for, armed_by, clock }
+        Self { registers, retry_pool, acts, retry_for, armed_by, wall }
     }
 
     fn registers(&self) -> &Registers { &self.registers }
@@ -92,7 +92,7 @@ impl LifecycleRetries {
                             }
                             expires_at
                         }
-                        None => crate::wall_millis(self.clock).saturating_add(millis(self.retry_for)),
+                        None => crate::wall_millis(self.wall.as_ref()).saturating_add(millis(self.retry_for)),
                     };
                     // Timer before decision: a record never outlives its timer.
                     let timer = RetryTimer { pool: self.retry_pool.clone(), at: expires_at, id: id.clone() };

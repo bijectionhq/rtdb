@@ -1,5 +1,7 @@
+use std::sync::Arc;
+
 use bytes::Bytes;
-use rtdb_budget::runtime::HostClock;
+use rtdb_effects::Monotonic;
 use logkeeper::{Condition, HintStore, RegisterError, RegisterStore, Tag};
 use logkeeper_contract::BoxFuture;
 use rtdb_store::directory::{OUTCOME_UNKNOWN, RegisterObjects};
@@ -10,11 +12,11 @@ use rtdb_value::error::{Anomaly, AnomalyCategory};
 /// The byte-store adapter for Logkeeper heads, keeper hints and head feed registers.
 pub struct LogRegisters {
     objects: RegisterObjects,
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
 }
 
 impl LogRegisters {
-    pub fn new(objects: RegisterObjects, clock: &'static dyn HostClock) -> Self { Self { objects, clock } }
+    pub fn new(objects: RegisterObjects, monotonic: Arc<dyn Monotonic>) -> Self { Self { objects, monotonic } }
 }
 
 fn keeper_tag(tag: rtdb_store::Tag) -> std::result::Result<Tag, RegisterError> {
@@ -55,7 +57,7 @@ impl RegisterStore for LogRegisters {
 }
 
 impl rtdb_log::head_feed::FeedRegisters for LogRegisters {
-    fn runtime_now(&self) -> std::time::Instant { self.clock.runtime_now() }
+    fn runtime_now(&self) -> std::time::Instant { self.monotonic.now().into_std() }
 
     fn list_heads<'a>(&'a self, prefix: &'a str, after: &'a str, limit: usize) -> BoxFuture<'a, Result<Vec<String>, RegisterError>> {
         Box::pin(async move { self.objects.list(prefix, Some(after), limit).await.map_err(register_error) })

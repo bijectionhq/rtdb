@@ -52,7 +52,7 @@ pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 /// are sealed by Logkeeper's client under each segment's own key `K_S`.
 pub async fn domain_storage(
     configuration: &NodeConfiguration, scope: &rtdb_identity::PoolAddress, memory: &Arc<MemoryBudget>,
-    cache: Option<&Arc<DiskCache>>, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
+    cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
 ) -> Result<DomainStorage> {
     let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
         Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
@@ -76,7 +76,7 @@ pub async fn domain_storage(
         DomainObjects::Files(directory) => {
             let local: Arc<dyn ObjectStore> = Arc::new(LocalStore::open(
                 directory.join("objects").join(domain.as_str()),
-                Arc::clone(crate::host_effects::os_effects().monotonic()),
+                Arc::clone(effects.monotonic()),
             )?);
             rtdb_unit_store::unit_store::UnitStore::open(local, Arc::clone(&keyrings), plaintext_tier.clone())?
         }
@@ -85,7 +85,7 @@ pub async fn domain_storage(
             let mut objects = rtdb_s3::S3Config::new(bucket.clone());
             objects.prefix = prefix.clone();
             objects.region = aws.region().map(|region| region.as_ref().to_owned());
-            let wall = Arc::clone(crate::host_effects::os_effects().wall());
+            let wall = Arc::clone(effects.wall());
             let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
             let opened = objects
                 .open(creds, rtdb_blob::IoRegion::new(), &rtdb_blob::StorageRoot::parse(format!("data/{domain}"))?)
@@ -111,8 +111,8 @@ pub async fn domain_storage(
         Arc::new(units.clone()),
         Arc::clone(keyrings.lineages()),
     ));
-    let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || Timestamp(rtdb_effects::WallTime::from_system_time(runtime_clock.wall_now()).as_micros()));
-    let effects = crate::host_effects::os_effects();
+    let wall = Arc::clone(effects.wall());
+    let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || Timestamp(wall.now().as_micros()));
     let options = DomainOptions::placed(PlacedDomainInputs {
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
@@ -171,7 +171,7 @@ async fn open_cloud_objects(
 }
 
 pub struct NodeSettings {
-    pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub effects: rtdb_effects::Effects,
     pub identity: NodeIdentity,
     /// The registers (`route/`, `name/`, `member/`, `due/`): `--registers`.
     pub registers: rtdb_cell::registers::Registers,
@@ -336,41 +336,41 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let memory = Arc::clone(&settings.memory);
     let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
     let membership = Arc::new(rtdb_cell::membership::Membership::default());
-    let lifecycle_acts = Arc::new(PoolActs::new(&settings.identity, settings.runtime_clock)?);
+    let effects = settings.effects;
+    let lifecycle_acts = Arc::new(PoolActs::new(&settings.identity, Arc::clone(effects.wall()))?);
     let cell_lifecycle = Arc::new(CellLifecycle::new(
         settings.registers.clone(), rtdb_store::directory::Cell::new(settings.identity.scope().cell.to_string()),
         lifecycle_acts.clone(),
         LifecycleOptions { pool: Some(pool.clone()), history_policy: settings.history_policy,
             armed_by: settings.identity.node().to_string(), ..LifecycleOptions::default() },
-        settings.runtime_clock,
+        Arc::clone(effects.wall()),
     ));
     let lifecycle = Arc::new(PoolLifecycle::new(Arc::clone(&cell_lifecycle), pool.clone()));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     settings.configuration = settings.configuration.with_adapter_handoff(Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
-        &settings.identity, Arc::clone(&membership), settings.runtime_clock,
+        &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
     )?));
     let adapter = Arc::new(PoolAdapter { pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default() });
     let placed = PlacedOptions { adapter_ingress: Some(adapter.clone()), ..Default::default() };
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
-        settings.configuration, settings.allocation_limit_bytes, memory, placed, settings.runtime_clock,
+        settings.configuration, settings.allocation_limit_bytes, memory, placed, effects.clone(),
     )).await?;
     let opened = async {
         let own_log = settings.logs.pools.of(&pool)?;
-        let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?
+        let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), &effects).await?
             .with_reclaim_observer(server.metrics().clone());
         let domain = storage_configuration.domain_storage.as_ref().ok_or_else(||
             Anomaly::incorrect("rtdb.multi/domain-storage", "A node needs its pool's domain storage"))?;
         let due_keys = crate::resources::domain_due_signing_keys(
             domain, settings.identity.scope().cell.as_str(), pool.as_str(),
         ).await?;
-        let effects = crate::host_effects::os_effects();
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.logs.head_feed.clone(), own_log.scope.pool.clone());
         settings.heads.attach_pool_watch(pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness());
-        let control_dialer = rtdb_cell::peer::Dialer::new(settings.identity.clone(), Duration::from_secs(2), Arc::clone(crate::host_effects::os_effects().wall()))?;
+        let control_dialer = rtdb_cell::peer::Dialer::new(settings.identity.clone(), Duration::from_secs(2), Arc::clone(effects.wall()))?;
         settings.heads.attach_remote_footprint_roots(rtdb_cell::grant_roots::RemoteFootprintRoots::new(
-            settings.registers.clone(), control_dialer, settings.runtime_clock,
+            settings.registers.clone(), control_dialer, Arc::clone(effects.wall()),
         ));
         settings.heads.attach_seal_history(rtdb_cell::seal_history::SealHistory::new(storage.buffers().object_store().clone(), storage.domain_name().into()));
         settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(storage.clone()));
@@ -411,7 +411,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         agent_options.cache = Some(lifetime.hyphenated().to_string());
         if let Some(bind) = settings.peer_cache {
             let peer = PeerCache {
-                clock: settings.runtime_clock,
+                wall: Arc::clone(effects.wall()),
                 identity: &settings.identity, registers: settings.registers.clone(), membership: Some(Arc::clone(&membership)),
                 zone: agent_options.zone.clone(), settings: &peer_cache_settings, cache, lifetime, memory: &settings.memory,
                 bind, advertise_host: settings.advertise_host.as_deref(),
@@ -420,7 +420,8 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         }
     }
     let agent = Agent::new(AgentParts {
-        clock: settings.runtime_clock,
+        monotonic: Arc::clone(effects.monotonic()),
+        wall: Arc::clone(effects.wall()),
         identity: settings.identity.clone(), registers: settings.registers.clone(),
         logs: settings.logs, databases, sources: settings.sources, attachments: Arc::new(server.node().clone()), addr, standing: settings.standing,
         retries: Some(cell_lifecycle),
@@ -435,7 +436,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
     let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight, roots_rotated, membership });
-    tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::clone(crate::host_effects::os_effects().wall()), handler, cancellation.clone()));
+    tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     Ok(RunningNode { server, agent, lifecycle, peer_address, client_address, cancellation, tasks })
 }
 
@@ -466,7 +467,7 @@ impl RunningNode {
 }
 
 pub struct IngressSettings {
-    pub clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub cell: rtdb_store::directory::Cell,
     pub registers: rtdb_cell::registers::Registers,
     pub membership_client: MembershipClient,
@@ -477,7 +478,8 @@ pub struct IngressSettings {
 
 /// Runs the edge until cancelled. It splices client TLS and learns pool membership from authenticated servers.
 pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationToken) -> Result<()> {
-    let router = CellRouter::new(settings.registers.clone(), settings.cell, settings.options.route_ttl, None, settings.clock);
+    let wall = settings.wall;
+    let router = CellRouter::new(settings.registers.clone(), settings.cell, settings.options.route_ttl, None, Arc::clone(&wall));
     let membership = Arc::clone(router.membership());
     let ingress = Ingress::new(router, settings.options)?;
     let mut served = JoinSet::new();
@@ -485,7 +487,6 @@ pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationTo
         served.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));
     }
     let refresh = cancellation.child_token();
-    let wall = Arc::clone(crate::host_effects::os_effects().wall());
     let membership_task = tokio::spawn(async move {
         rtdb_cell::membership::run_cell(&membership, &settings.registers, &settings.membership_client, wall.as_ref(), refresh).await;
     });
@@ -502,7 +503,7 @@ fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavaila
 
 /// What one process brings to its zone's peer cache.
 pub struct PeerCache<'a> {
-    pub clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub identity: &'a NodeIdentity,
     pub registers: Registers,
     pub membership: Option<Arc<rtdb_cell::membership::Membership>>,
@@ -534,7 +535,7 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
         let pool = pool.clone();
         let client = MembershipClient::new(&peer.identity.scope().cell, peer.identity.trust().clone())?;
         let id = peer.identity.node().to_string();
-        let wall = Arc::clone(crate::host_effects::os_effects().wall());
+        let wall = Arc::clone(&peer.wall);
         let cancellation = cancellation.clone();
         tasks.spawn(async move {
             rtdb_cell::membership::run_pool(&reader, &registers, &client, &pool, &id, wall.as_ref(), cancellation).await;
@@ -542,7 +543,7 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
         });
         membership
     };
-    let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, peer.clock);
+    let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, peer.wall);
     let client = peer.identity.client_config(admitted())?;
     if peer.settings.enabled {
         crate::peer_cache_server::attach_peer_cache(peer.settings.timeout, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;

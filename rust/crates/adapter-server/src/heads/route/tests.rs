@@ -180,7 +180,7 @@ pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
         users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), RightSet::only(Right::Read))).collect())].into(),
-    }, MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp)).await.unwrap();
+    }, MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp)).await.unwrap();
     auth.authenticate_trusted("reader").unwrap()
 }
 
@@ -260,9 +260,9 @@ impl Fixture {
             Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
         );
         let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Pool::new("pool"));
-        let clock = Arc::new(rtdb_testkit::TestHostClock);
-        let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(&clock), source, due_keys);
-        heads.attach_pool_watch("pool".into(), Arc::clone(&clock), clock, follower.freshness());
+        let effects = rtdb_testkit::effects();
+        let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, due_keys);
+        heads.attach_pool_watch("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(None, pool_id());
         drop(tokio::spawn(follower.follow(rotations, CancellationToken::new())));
         Self { memory, keepers, head_registers, logs, log, changing, feed, registers, heads, roots }
@@ -423,7 +423,7 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
-    let grants = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
+    let grants = GrantRoots::new(store, rtdb_testkit::monotonic());
     let pool = Pool::new("pool");
     let first = PoolSigner::new(1, &[1; 32]);
     let second = PoolSigner::new(2, &[2; 32]);
@@ -432,7 +432,7 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     grants.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
     watch.roots.for_version(1).await.unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let principal = |signer: &PoolSigner, pool: &str| {
@@ -545,7 +545,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let rights = RightSet::only(Right::ReadFootprint);
     let key = NodeKey::generate().unwrap();
     let root_id = RootId::try_from("billing".to_owned()).unwrap();
-    let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
+    let roots = GrantRoots::new(store, rtdb_testkit::monotonic());
     roots.apply(&Pool::new("pool"), 1, RootTransition::Register {
         id: root_id.clone(),
         ceiling: RootCeiling { coverage: coverage.clone(), rights },
@@ -568,7 +568,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let signed = Signed::sign(&leaf, key.signer()).unwrap();
     let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, vec![signed]).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let raw = chain.encode_cbor();
     assert!(auth.authenticate_capability_chain(&raw, None, now).is_err());
@@ -965,7 +965,7 @@ async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     let db = fixture.create("idle", 29).await;
     let pool = Pool::new("pool");
     let signer = PoolSigner::new(1, &[1; 32]);
-    rtdb_cell::grant_roots::GrantRoots::new(store, &rtdb_testkit::TestHostClock).activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
+    rtdb_cell::grant_roots::GrantRoots::new(store, rtdb_testkit::monotonic()).activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
     watch.roots.for_version(1).await.unwrap();
     let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
@@ -979,7 +979,7 @@ async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
         now,
     ).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let principal = auth.authenticate_capability_chain(&chain.encode_cbor(), Some([7; 32]), now).unwrap();
     let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
@@ -1033,7 +1033,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
-    let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
+    let roots = GrantRoots::new(store, rtdb_testkit::monotonic());
     let pool = Pool::new("pool");
     let key = NodeKey::generate().unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
@@ -1062,7 +1062,7 @@ async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let signed = Signed::sign(&leaf, key.signer()).unwrap();
     let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, vec![signed]).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let principal = auth.authenticate_capability_chain(&chain.encode_cbor(), Some([7; 32]), now).unwrap();
     let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
@@ -1247,7 +1247,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
         last: Some(seal_evidence(&segment.genesis, Some(&held_seal), proto::SealKind::Covering)),
     };
 
-    let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
+    let roots = GrantRoots::new(store, rtdb_testkit::monotonic());
     let pool = Pool::new("pool");
     let key = NodeKey::generate().unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
@@ -1276,7 +1276,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     let signed = Signed::sign(&leaf, key.signer()).unwrap();
     let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, vec![signed]).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let principal = auth.authenticate_capability_chain(&chain.encode_cbor(), Some([7; 32]), now).unwrap();
     let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
@@ -2208,7 +2208,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     fixture.registers.control_records().put_name(&dest_pool, "moved", None, &NameRecord::bound(moved)).await.unwrap();
 
     let key = NodeKey::generate().unwrap();
-    let roots = GrantRoots::new(store, &rtdb_testkit::TestHostClock);
+    let roots = GrantRoots::new(store, rtdb_testkit::monotonic());
     let root_id = RootId::try_from("billing".to_owned()).unwrap();
     let rights = RightSet::only(Right::ReadFootprint);
     roots.apply(&source_pool, 1, RootTransition::Register {
@@ -2218,7 +2218,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     }).await.unwrap();
     let now = rtdb_value::timestamp::Timestamp(fixture.heads.pool_watch.get().unwrap().wall.now().as_micros());
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(rtdb_testkit::TestHostClock), Arc::new(NoHttp),
+        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_testkit::wall(), Arc::new(NoHttp),
     ).await.unwrap();
     let cell_name = CellName::try_from("cell".to_owned()).unwrap();
     let pool_name = PoolName::try_from("pool".to_owned()).unwrap();

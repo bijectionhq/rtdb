@@ -125,7 +125,7 @@ fn unavailable(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_identity::{Certified, NodeIdentity, PoolAddress, NodeSubject};
-    use rtdb_testkit::{TestHostClock, identity::FakeAuthority, memory_store::MemoryStore};
+    use rtdb_testkit::{identity::FakeAuthority, memory_store::MemoryStore};
     use tokio::net::TcpListener;
     use tokio_util::sync::CancellationToken;
 
@@ -149,12 +149,13 @@ mod tests {
 
     #[tokio::test]
     async fn membership_gossips_changed_versions_to_a_keyless_client() {
-        let authority = FakeAuthority::new(Arc::new(TestHostClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let wall = rtdb_testkit::wall();
+        let authority = FakeAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let pool = Pool::new("pool");
         let subject = NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: PoolAddress::new("cell", pool.as_str()).unwrap() };
-        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), TestHostClock.now().to_system_time().unwrap()).await.unwrap();
+        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let now = TestHostClock.now().as_millis().max(0);
+        let now = wall.now().as_millis().max(0);
         let target_record = MemberRecord {
             node: rtdb_store::directory::NodeId::new(identity.node().to_string()),
             zone: "a".into(),
@@ -184,20 +185,20 @@ mod tests {
         let node = Arc::new(GossipNode(Membership::default()));
         node.0.refresh_authority(&registers, &pool).await.unwrap();
         let cancel = CancellationToken::new();
-        let serving = tokio::spawn(peer::serve(listener, identity, Arc::new(TestHostClock), node.clone(), cancel.clone()));
+        let serving = tokio::spawn(peer::serve(listener, identity, Arc::clone(&wall), node.clone(), cancel.clone()));
 
-        let first = client.follow(&pool, &target, None, &TestHostClock).await.unwrap().unwrap();
+        let first = client.follow(&pool, &target, None, wall.as_ref()).await.unwrap().unwrap();
         assert_eq!(first.version, tag);
         assert!(first.encoded.len() > 64 << 10);
-        assert!(client.follow(&pool, &target, Some(&first), &TestHostClock).await.unwrap().is_none());
+        assert!(client.follow(&pool, &target, Some(&first), wall.as_ref()).await.unwrap().is_none());
         let next = PoolSnapshotRecord { version: 2, refresh_by_millis: snapshot.refresh_by_millis + 1, ..snapshot };
         let next_tag = records.put_snapshot(&pool, Some(&tag), &next).await.unwrap().applied().unwrap();
         node.0.refresh_authority(&registers, &pool).await.unwrap();
-        let second = client.follow(&pool, &target, Some(&first), &TestHostClock).await.unwrap().unwrap();
+        let second = client.follow(&pool, &target, Some(&first), wall.as_ref()).await.unwrap().unwrap();
         assert_eq!(second.version, next_tag);
-        assert!(client.follow(&Pool::new("wrong-pool"), &target, None, &TestHostClock).await.is_err());
+        assert!(client.follow(&Pool::new("wrong-pool"), &target, None, wall.as_ref()).await.is_err());
         node.0.replace(&pool, Some(&second), Some(first));
-        assert!(client.follow(&pool, &target, Some(&second), &TestHostClock).await.is_err());
+        assert!(client.follow(&pool, &target, Some(&second), wall.as_ref()).await.is_err());
 
         cancel.cancel();
         serving.await.unwrap().unwrap();

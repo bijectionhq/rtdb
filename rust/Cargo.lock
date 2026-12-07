@@ -5265,6 +5265,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-cell",
  "rtdb-edge",
+ "rtdb-effects",
  "rtdb-format",
  "rtdb-host",
  "rtdb-keys",

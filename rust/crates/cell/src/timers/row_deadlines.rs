@@ -137,7 +137,7 @@ mod tests {
         head_feed::{FeedRegisters, HeadFeed, TaggedSummary},
         keeper::{LogTier, Placement},
     };
-    use rtdb_testkit::{TestHostClock, memory_store::MemoryStore};
+    use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_value::id::TableRef;
     use uuid::Uuid;
 
@@ -189,7 +189,7 @@ mod tests {
         let fresh_owner = || {
             let registers = Registers::new(objects.clone());
             let raw = Arc::new(FireStore {
-                inner: LogRegisters::new(registers.shared().objects().clone(), &TestHostClock),
+                inner: LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()),
                 fail_publication: fail_publication.clone(),
                 fail_adoption: None,
             });
@@ -287,7 +287,7 @@ mod tests {
         let fail_adoption = Arc::new(AtomicBool::new(true));
         let dest_key = logkeeper::head_key(&rtdb_log::log_address::db_ref(&scope(&to), db.0));
         let raw = Arc::new(FireStore {
-            inner: LogRegisters::new(registers.shared().objects().clone(), &TestHostClock),
+            inner: LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()),
             fail_publication: Arc::new(AtomicBool::new(false)),
             fail_adoption: Some((dest_key, fail_adoption.clone())),
         });
@@ -313,7 +313,7 @@ mod tests {
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, &TestHostClock,
+            }, rtdb_testkit::monotonic(), rtdb_testkit::wall(),
         ).unwrap();
         let (source, destination) = (lifecycle(&from), lifecycle(&to));
         let (from_runner, to_runner) = (source.due_timers(8), destination.due_timers(8));
@@ -419,7 +419,7 @@ mod tests {
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let db = Db(Uuid::from_u128(17));
         let registers = Registers::new(objects);
-        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), &TestHostClock));
+        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()));
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
             Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
@@ -496,7 +496,7 @@ mod tests {
         let pool = Pool::new("pool");
         let cell_id = CellId::new("cell").unwrap();
         let scope = Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
-        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), &TestHostClock));
+        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()));
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let tier = LogTier::new(
@@ -514,7 +514,7 @@ mod tests {
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, &TestHostClock,
+            }, rtdb_testkit::monotonic(), rtdb_testkit::wall(),
         ).unwrap();
         let runner = lifecycle.due_timers(8);
         let db = Db(Uuid::from_u128(27));
@@ -679,7 +679,7 @@ mod tests {
         let pool = Pool::new("pool");
         let cell_id = CellId::new("cell").unwrap();
         let scope = Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
-        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), &TestHostClock));
+        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_testkit::monotonic()));
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let tier = LogTier::new(
@@ -697,7 +697,7 @@ mod tests {
             ports.lifecycle_ports(), Options {
                 cell: Cell::new("cell"), pool: pool.clone(), node: rtdb_store::directory::NodeId::new("node"),
                 me: [1; 32], timing: Timing::default(), history_policy: crate::records::HistoryPolicy::default(),
-            }, &TestHostClock,
+            }, rtdb_testkit::monotonic(), rtdb_testkit::wall(),
         ).unwrap();
         let runner = lifecycle.due_timers(8);
         let db = Db(Uuid::from_u128(41));

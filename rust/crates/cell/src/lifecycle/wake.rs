@@ -151,7 +151,7 @@ impl CellLifecycle {
             Reseal::Reseal => {}
         }
         // Timer before decision: a roll's CAS, in place or by teardown, installs a segment of this node.
-        let awake = awake_marker(&self.options.pool, db, crate::wall_millis(self.clock), self.options.timing.awake);
+        let awake = awake_marker(&self.options.pool, db, crate::wall_millis(self.wall.as_ref()), self.options.timing.awake);
         self.arm(&awake, None).await?;
         match writer.seat.roll().await? {
             Roll::InPlace(_) => {

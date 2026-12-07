@@ -3,7 +3,7 @@ use std::{cmp::Reverse, net::SocketAddr, sync::Arc, time::Duration};
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::directory::Db;
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}}, rtdb_budget::runtime::HostClock};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}}, rtdb_effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
 use crate::{decide::Outcome, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
@@ -23,7 +23,7 @@ pub enum AdapterWriter {
 }
 
 pub struct Mover {
-    clock: &'static dyn HostClock,
+    wall: Arc<dyn WallClock>,
     residency: Arc<Residency>,
     presence: Arc<MemberPresence>,
     dialer: Dialer,
@@ -33,12 +33,13 @@ pub struct Mover {
 
 impl Mover {
     pub(super) fn new(
-        identity: NodeIdentity, clock: &'static dyn HostClock, residency: Arc<Residency>,
+        identity: NodeIdentity, wall: Arc<dyn WallClock>, residency: Arc<Residency>,
         presence: Arc<MemberPresence>, drain_per_second: u32, exit: CancellationToken,
     ) -> Result<Self> {
         Ok(Self {
-            clock, residency, presence, exit,
-            dialer: Dialer::new(identity, TAKEOVER_WITHIN, Arc::new(crate::HostWall(clock)))?,
+            residency, presence, exit,
+            dialer: Dialer::new(identity, TAKEOVER_WITHIN, Arc::clone(&wall))?,
+            wall,
             pace: Duration::from_secs(1) / drain_per_second.max(1),
         })
     }
@@ -107,7 +108,7 @@ impl Mover {
 
     fn successor(&self, db_id: DatabaseId) -> Option<(KeyDigest, String)> {
         self.presence.membership().pool(self.residency.cell().pool())?
-            .rank(&Db(db_id.uuid()).to_string(), crate::wall_millis(self.clock), None)
+            .rank(&Db(db_id.uuid()).to_string(), crate::wall_millis(self.wall.as_ref()), None)
             .into_iter()
             .filter(|candidate| &candidate.key.node != self.presence.node())
             .find_map(|candidate| Some((candidate.record.writer_key()?, candidate.record.addr().to_owned())))

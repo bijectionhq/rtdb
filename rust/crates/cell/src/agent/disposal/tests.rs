@@ -4,7 +4,7 @@ use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegister
 use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_store::{Condition, ObjectStore};
 use rtdb_store::directory::registers::{named::{ForkDisposition, ForkName, NamedRecord}, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
-use rtdb_testkit::{TestHostClock, log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
+use rtdb_testkit::{log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
 use rtdb_unit_store::crypt::lineage;
 use rtdb_writer::{DomainStorage, WriterHandle};
 use uuid::Uuid;
@@ -85,7 +85,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     shared.drops().record_drop(&pool, db, &drop).await.unwrap();
     fixture_logs.log().lock().unwrap().set_time(crate::timers::drop_deadline_retained_through(&drop) + 60_000_000);
     let ended = fixture_logs.end(db.0).await.unwrap();
-    let runner = DisposalRunner::new(&TestHostClock, cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases(storage.clone())));
+    let runner = DisposalRunner::new(rtdb_testkit::wall(), cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases(storage.clone())));
     assert!(runner.dispose_until(ended).await.unwrap().is_some());
     let mut before = keys(&store).await;
     assert!(before.contains(&current_route));

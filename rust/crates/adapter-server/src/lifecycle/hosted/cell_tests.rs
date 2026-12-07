@@ -16,7 +16,7 @@ use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_cell::registers::{Registers};
 use rtdb_store::{ObjectStore, PutOutcome};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_testkit::TestHostClock;
+use rtdb_testkit::wall_millis;
 use rtdb_cell::registers::retry::{RetryId, RetryRecord};
 use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord, SurvivingCut};
 use rtdb_cell::records::NameRecord;
@@ -173,7 +173,7 @@ fn local_with_feed(registers: &Registers, feed: Option<Arc<rtdb_log::head_feed::
     let log = SharedLog::default().as_writer(key(1));
     let node = cell::node_with_head_feed(registers, &storage, vec![(pool("p"), log)], "x", key(1), feed);
     let local = Local::on(node, SealFault::None);
-    (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), &rtdb_testkit::TestHostClock), local, storage)
+    (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), rtdb_testkit::wall()), local, storage)
 }
 
 fn retry_key(n: u8) -> Bytes { Bytes::from(vec![n; 16]) }
@@ -280,11 +280,11 @@ async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves(
     let (_, local) = local(&registers);
     let cell = Cell::new("c");
     let acts = Arc::new(ObserveCreate { registers: registers.clone(), local });
-    let api = LifecycleApi::for_test(registers.clone(), cell.clone(), acts, options(), &rtdb_testkit::TestHostClock);
+    let api = LifecycleApi::for_test(registers.clone(), cell.clone(), acts, options(), rtdb_testkit::wall());
     let request = create("orders", 1);
     let created = api.bind("alice").create(request.clone()).await.unwrap();
     let edge = CellRouter::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
-        &rtdb_testkit::TestHostClock);
+        rtdb_testkit::wall());
     assert_eq!(created.database_id, request.database_id);
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(birth)) }) = &created.birth else {
         panic!("create must return signed CreatedBirthEvidence");
@@ -697,7 +697,7 @@ fn two_nodes(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Routed>, Arc<Fake
     let x = node(registers, &storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
     let y = node(registers, &storage, vec![(pool("p"), shared.as_writer(key(2)))], "y", key(2));
     let routed = Arc::new(Routed { nodes: [x, y], entry: AtomicUsize::new(X), lose_answers: AtomicUsize::new(0) });
-    (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&routed) as Arc<dyn Acts>, options(), &rtdb_testkit::TestHostClock), routed, storage)
+    (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&routed) as Arc<dyn Acts>, options(), rtdb_testkit::wall()), routed, storage)
 }
 
 /// `orders`, created through `x` and awake there, so `x` writes it.
@@ -896,7 +896,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
         let id = RetryId::new(principal, &attempt.retry_key);
         let value = RetryRecord {
             request: Request::Drop(attempt.clone()).digest(), planned: None, outcome: None,
-            expires_at: TestHostClock.wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR), fork: None,
+            expires_at: wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR), fork: None,
         };
         registers.retries().put_retry(api.cell.retry_pool(), &id, None, &value).await.unwrap();
         assert!(matches!(api.bind(principal).drop_database(attempt).await, Err(Reason::Gone(_))));
@@ -1104,7 +1104,7 @@ async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
     let receipt = backend.fork(fork.clone()).await.unwrap();
     let child = db_of(&receipt.database_id);
     let edge = CellRouter::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
-        &rtdb_testkit::TestHostClock);
+        rtdb_testkit::wall());
     assert!(edge.resolve("copy").await.is_err());
     assert!(!registers.shared().named_records().admits(&cell, child, Some("alice")).await.unwrap());
     let birth = registers.shared().named_records().named(&cell, child).await.unwrap().unwrap();
@@ -1186,8 +1186,8 @@ async fn retry_records_expire_by_their_timer() {
     api.bind("alice").create(create("orders", 1)).await.expect("create");
     let id = RetryId::new("alice", &retry_key(1));
     assert!(registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().is_some());
-    assert_eq!(expire_retry_timers(&api, &local, &registers, TestHostClock.wall_millis()).await, 0, "not due yet");
-    let later = TestHostClock.wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
+    assert_eq!(expire_retry_timers(&api, &local, &registers, wall_millis()).await, 0, "not due yet");
+    let later = wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
     assert_eq!(expire_retry_timers(&api, &local, &registers, later).await, 1);
     assert!(registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().is_none());
     // The key is free again: another request under it acts.
@@ -1202,7 +1202,7 @@ async fn bound(registers: &Registers, db: Db) {
 }
 
 fn scripted(registers: &Registers, outcome: Answered) -> Arc<LifecycleApi> {
-    LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::new(Scripted(outcome)), options(), &rtdb_testkit::TestHostClock)
+    LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::new(Scripted(outcome)), options(), rtdb_testkit::wall())
 }
 
 fn drop_request(db: Db, key: u8) -> proto::DropRequest {
@@ -1319,7 +1319,7 @@ fn loss_cell(registers: &Registers, storage: &Arc<FakeStorage>, fault: SealFault
     let x = node(registers, storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
     let o = node(registers, storage, vec![(pool("p"), shared.as_writer(key(3)))], "o", key(3));
     let local = Local::on(o, fault);
-    let api = LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), &rtdb_testkit::TestHostClock);
+    let api = LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), rtdb_testkit::wall());
     (shared, x, local, api)
 }
 
@@ -1522,7 +1522,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     let decision = TerminalDecision::successor(successor, TerminalCut { position: 7, time_micros: Some(700) }, [9; 32]);
     let api_answering = |answer: Option<wire::TerminalAnswer>| {
         let acts = Arc::new(TerminalScripted { answer, acts: Default::default() });
-        (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), &rtdb_testkit::TestHostClock), acts)
+        (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), rtdb_testkit::wall()), acts)
     };
     let order = seal_terminal_request(db, successor, proto::LifecycleMode::Order);
 
@@ -1567,7 +1567,7 @@ async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() 
     bound(&registers, db).await;
     let decision = TerminalDecision::successor(successor, TerminalCut { position: 0, time_micros: None }, [9; 32]);
     let acts = Arc::new(TerminalScripted { answer: Some(wire::TerminalAnswer::Sealed { decision: decision.clone(), evidence: None }), acts: Default::default() });
-    let api = LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), &rtdb_testkit::TestHostClock);
+    let api = LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), rtdb_testkit::wall());
     let untimed = proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 0, time_micros: None };
     let order = proto::SealTerminalRequest {
         expected_head: Some(untimed.clone()), ..seal_terminal_request(db, successor, proto::LifecycleMode::Order)
@@ -1839,7 +1839,7 @@ async fn a_retried_admin_create_answers_the_same_database_and_its_id_binds_no_ot
     assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("other", Some(LEDGER))).await, Err(Reason::KeyConflict(Empty {})));
     assert!(registers.control_records().name(&pool("p"), "other").await.unwrap().is_none());
 
-    let later = TestHostClock.wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
+    let later = wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
     expire_retry_timers(&api, &local, &registers, later).await;
     assert_eq!(api.create_deployment(&Caller::Control, &request).await, first, "past its record, the name that binds the id answers");
 }
@@ -1850,7 +1850,7 @@ async fn an_admin_create_under_an_id_whose_database_ended_is_gone() {
     let (api, local) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await.expect("delete");
-    expire_retry_timers(&api, &local, &registers, TestHostClock.wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await;
+    expire_retry_timers(&api, &local, &registers, wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await;
     assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger2", Some(LEDGER))).await, Err(crate::protocol::gone(GoneCause::Dropped)));
     assert!(registers.control_records().name(&pool("p"), "ledger2").await.unwrap().is_none());
 }
@@ -1871,7 +1871,7 @@ async fn an_admin_delete_answers_the_deadline_its_drop_recorded_on_every_retry()
     assert_eq!(proof.unreadable_by_micros, dropped.unreadable_by_micros);
     assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap(), dropped, "the proof is the recorded Dropped");
 
-    expire_retry_timers(&api, &local, &registers, TestHostClock.wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await;
+    expire_retry_timers(&api, &local, &registers, wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await;
     assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Err(crate::protocol::gone(GoneCause::Dropped)));
 }
 
@@ -1890,7 +1890,7 @@ async fn an_admin_create_of_a_live_id_whose_named_hint_is_gone_is_refused() {
     let (api, local) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     registers.shared().named_records().forget_named(&Cell::new("c"), db_of(&LEDGER)).await.unwrap();
-    expire_retry_timers(&api, &local, &registers, TestHostClock.wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await;
+    expire_retry_timers(&api, &local, &registers, wall_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await;
     assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("other", Some(LEDGER))).await, Err(Reason::Forbidden(Empty {})));
     assert!(registers.control_records().name(&pool("p"), "other").await.unwrap().is_none(), "no second name binds the live database");
 }

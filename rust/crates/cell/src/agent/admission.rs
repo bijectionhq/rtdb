@@ -236,7 +236,7 @@ const MAX_OBSERVED: usize = 256;
 /// Monitor Object: the node's admission state, which queued requests wait on. One lock, and every release or refill
 /// is a reason to re-evaluate, so a waiter arriving later may reach a different verdict.
 pub struct Admission {
-    clock: &'static dyn rtdb_budget::runtime::HostClock,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
     options: AdmissionOptions,
     state: Mutex<State>,
     changed: Notify,
@@ -255,10 +255,10 @@ impl Drop for Admitted<'_> {
 }
 
 impl Admission {
-    pub fn new(options: AdmissionOptions, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Self {
-        let now = Instant::from_std(clock.runtime_now());
+    pub fn new(options: AdmissionOptions, monotonic: Arc<dyn rtdb_effects::Monotonic>) -> Self {
+        let now = monotonic.now().into_tokio();
         Self {
-            clock,
+            monotonic,
             state: Mutex::new(State {
                 activations: 0, queued: 0,
                 geneses: Bucket::new(options.geneses_per_second, now),
@@ -274,7 +274,7 @@ impl Admission {
     pub async fn admit(&self, activation: Activation, database: Uuid, prefix: u8, load: impl Fn() -> Load)
         -> std::result::Result<Admitted<'_>, ResidencyOverload>
     {
-        let deadline = Instant::from_std(self.clock.runtime_now()) + self.options.queue_within;
+        let deadline = self.monotonic.now().into_tokio() + self.options.queue_within;
         let mut queued = false;
         loop {
             let changed = self.changed.notified();
@@ -284,7 +284,7 @@ impl Admission {
                 Decision::Refuse(cause) => return Err(cause),
                 Decision::Queue(_) => {}
             }
-            let now = Instant::from_std(self.clock.runtime_now());
+            let now = self.monotonic.now().into_tokio();
             if now >= deadline {
                 self.dequeue(&mut queued);
                 return Err(ResidencyOverload::WakesInFlight);
@@ -300,7 +300,7 @@ impl Admission {
 
     pub(super) fn utilization(&self, load: Load, memory_limit: u64) -> f64 {
         let options = &self.options;
-        let now = Instant::from_std(self.clock.runtime_now());
+        let now = self.monotonic.now().into_tokio();
         let state = self.state.lock();
         let tokens = state.geneses.tokens_at(options.geneses_per_second, now);
         let genesis_used = if tokens < 1.0 {
@@ -329,7 +329,7 @@ impl Admission {
     /// One decision under the lock, and its effect on the state.
     fn step(&self, activation: Activation, database: Uuid, prefix: u8, load: Load, queued: &mut bool) -> Decision {
         let options = &self.options;
-        let now = Instant::from_std(self.clock.runtime_now());
+        let now = self.monotonic.now().into_tokio();
         let mut state = self.state.lock();
         let state = &mut *state;
         let genesis = state.geneses.pace(options.geneses_per_second, now);
@@ -465,7 +465,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_single_activation_slot_can_serve_a_wake() {
-        let admission = Admission::new(AdmissionOptions::for_memory(ACTIVATION_FOOTPRINT), &rtdb_testkit::TestHostClock);
+        let admission = Admission::new(AdmissionOptions::for_memory(ACTIVATION_FOOTPRINT), rtdb_testkit::monotonic());
         assert!(admission.admit(Activation::Wake, Uuid::nil(), 0, load).await.is_ok());
     }
 
@@ -476,7 +476,7 @@ mod tests {
             max_activations: 2, failover_share: 0.0, geneses_per_second: 1.0,
             ..AdmissionOptions::for_memory(memory)
         };
-        let admission = Admission::new(options, &rtdb_testkit::TestHostClock);
+        let admission = Admission::new(options, rtdb_testkit::monotonic());
         assert_eq!(admission.utilization(load(), memory), 0.0);
         let admitted = admission.admit(Activation::Wake, Uuid::nil(), 0, load).await.unwrap();
         assert_eq!(admission.utilization(load(), memory), 1.0);
@@ -493,7 +493,7 @@ mod tests {
     #[tokio::test]
     async fn an_activation_past_the_default_open_cap_refuses_and_one_below_it_is_admitted() {
         let options = AdmissionOptions::for_memory(512 << 20);
-        let admission = Admission::new(options, &rtdb_testkit::TestHostClock);
+        let admission = Admission::new(options, rtdb_testkit::monotonic());
         let at = |open| move || Load { memory_available: 1 << 30, open, writes_in_flight: 0 };
         for activation in [Activation::Wake, Activation::Failover] {
             assert_eq!(admission.admit(activation, Uuid::from_u128(1), 0, at(options.max_open)).await.err(),
@@ -505,7 +505,7 @@ mod tests {
     #[tokio::test]
     async fn unrelated_databases_share_the_genesis_pace_without_a_key_pace() {
         let options = AdmissionOptions { geneses_per_second: 2.0, prefix_reads_per_second: 1.0, ..AdmissionOptions::default() };
-        let admission = Admission::new(options, &rtdb_testkit::TestHostClock);
+        let admission = Admission::new(options, rtdb_testkit::monotonic());
         let first = admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.unwrap();
         let second = admission.admit(Activation::Failover, Uuid::from_u128(2), 1, load).await.unwrap();
         drop((first, second));
@@ -514,7 +514,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_queued_failover_is_admitted_once_an_activation_finishes() {
-        let admission = Admission::new(AdmissionOptions { max_activations: 1, failover_share: 0.0, ..AdmissionOptions::default() }, &rtdb_testkit::TestHostClock);
+        let admission = Admission::new(AdmissionOptions { max_activations: 1, failover_share: 0.0, ..AdmissionOptions::default() }, rtdb_testkit::monotonic());
         let held = admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.unwrap();
         let waiting = admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load);
         let release = async { tokio::task::yield_now().await; drop(held); };
@@ -526,7 +526,7 @@ mod tests {
 
     #[tokio::test]
     async fn each_decision_is_observed_with_its_database() {
-        let admission = Admission::new(AdmissionOptions { max_activations: 1, failover_share: 0.0, ..AdmissionOptions::default() }, &rtdb_testkit::TestHostClock);
+        let admission = Admission::new(AdmissionOptions { max_activations: 1, failover_share: 0.0, ..AdmissionOptions::default() }, rtdb_testkit::monotonic());
         let (first, second) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let _held = admission.admit(Activation::Wake, first, 0, load).await.unwrap();
         assert!(admission.admit(Activation::Wake, second, 1, load).await.is_err());
@@ -540,7 +540,7 @@ mod tests {
     async fn a_queued_request_refuses_after_its_wait() {
         let admission = Admission::new(AdmissionOptions {
             max_activations: 1, queue_within: Duration::from_millis(30), ..AdmissionOptions::default()
-        }, &rtdb_testkit::TestHostClock);
+        }, rtdb_testkit::monotonic());
         let _held = admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.unwrap();
         assert_eq!(admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.err(), Some(ResidencyOverload::WakesInFlight));
     }

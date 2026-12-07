@@ -132,14 +132,14 @@ mod grant_rotation_tests {
         let cell = rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap();
         let pool_name = rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap();
         let home = || DueSigningKeys::new(&domain, &cell, &pool_name, primary.clone(), replica.clone(), kms.clone());
-        let clock = crate::process_runtime::process_clock();
+        let effects = crate::host_effects::os_effects();
         let store = Arc::new(MemoryStore::default());
         let pool = Pool::new("pool");
-        GrantRoots::new(store.clone(), clock).activate_signer(&pool, 1, &home()).await.unwrap();
+        GrantRoots::new(store.clone(), Arc::clone(effects.monotonic())).activate_signer(&pool, 1, &home()).await.unwrap();
         let registers = Registers::new(store);
         let cancellation = tokio_util::sync::CancellationToken::new();
         let _cancel_tasks = cancellation.clone().drop_guard();
-        let monotonic: Arc<dyn rtdb_effects::Monotonic> = Arc::new(crate::host_effects::OsHost);
+        let monotonic = Arc::clone(effects.monotonic());
         let node = || async {
             let follower = TrustRootFollower::new(Arc::clone(&monotonic), GrantSource::new(registers.shared().clone(), pool.clone()), home());
             let monitor = follower.freshness();

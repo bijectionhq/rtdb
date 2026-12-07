@@ -32,17 +32,8 @@
 
 pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
 
-pub(crate) fn wall_millis(clock: &dyn rtdb_budget::runtime::HostClock) -> i64 {
-    rtdb_effects::WallTime::from_system_time(clock.wall_now()).as_millis().max(0)
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct HostWall(pub &'static dyn rtdb_budget::runtime::HostClock);
-
-impl rtdb_effects::WallClock for HostWall {
-    fn now(&self) -> rtdb_effects::WallTime {
-        rtdb_effects::WallTime::from_system_time(self.0.wall_now())
-    }
+pub(crate) fn wall_millis(wall: &dyn rtdb_effects::WallClock) -> i64 {
+    wall.now().as_millis().max(0)
 }
 
 pub(crate) mod admin;

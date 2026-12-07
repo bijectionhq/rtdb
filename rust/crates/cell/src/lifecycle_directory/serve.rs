@@ -797,7 +797,7 @@ mod tests {
 
     fn lifecycle(registers: Registers) -> CellLifecycle {
         CellLifecycle::new(registers, Cell::new("c"), Arc::new(NoActs),
-            LifecycleOptions::default(), &rtdb_testkit::TestHostClock)
+            LifecycleOptions::default(), rtdb_testkit::wall())
     }
 
     #[tokio::test]

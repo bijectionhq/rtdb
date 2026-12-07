@@ -104,7 +104,8 @@ pub struct Agent {
 }
 
 pub struct AgentParts {
-    pub clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub identity: NodeIdentity,
     pub registers: Registers,
     pub logs: crate::lifecycle::LifecycleLogs,
@@ -119,7 +120,7 @@ pub struct AgentParts {
 
 impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
-        let AgentParts { clock, identity, registers, logs, databases, sources, retries, attachments, addr, standing, options } = parts;
+        let AgentParts { monotonic, wall, identity, registers, logs, databases, sources, retries, attachments, addr, standing, options } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(identity.node().to_string());
@@ -134,13 +135,13 @@ impl Agent {
         let membership_client = crate::membership::MembershipClient::new(cell_id.as_str(), identity.trust().clone())?;
         let log = logs.pools.of(&pool)?;
         let disposal = Arc::new(DisposalRunner::new(
-            clock, cell_id.clone(), pool.clone(), registers.clone(), log.clone(), databases.clone(),
+            Arc::clone(&wall), cell_id.clone(), pool.clone(), registers.clone(), log.clone(), databases.clone(),
         ));
         let storage = Arc::new(NodeStorage {
             registers: registers.clone(), pool: pool.clone(), log: log.clone(), databases: databases.clone(),
         });
         let domain = Domain::new(databases.storage().domain().as_str());
-        let presence = Arc::new(MemberPresence::new(clock, pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options));
+        let presence = Arc::new(MemberPresence::new(Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options));
         let residency = Arc::new_cyclic(|me| {
             let ports = LifecycleStorage {
                 birth: storage.clone(),
@@ -151,16 +152,16 @@ impl Agent {
             let cell = CellLifecycle::with_pool_log(registers.clone(), logs, ports, CellOptions {
                 cell: cell_id, pool, node: presence.node().clone(), me: writer_key, timing: options.timing,
                 history_policy: options.history_policy,
-            }, clock, log);
+            }, Arc::clone(&monotonic), Arc::clone(&wall), log);
             Residency::new(
-                me.clone(), clock, cell, presence.clone(), standing, databases.clone(),
+                me.clone(), Arc::clone(&monotonic), cell, presence.clone(), standing, databases.clone(),
                 jobs, sources.clone(), attachments, &options,
             )
         });
         let exit = CancellationToken::new();
-        let timer_dialer = crate::peer::Dialer::new(identity.clone(), Duration::from_secs(2), Arc::new(crate::HostWall(clock)))?;
-        let mover = Mover::new(identity, clock, residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
-        let timers = TimerHost::new(clock, presence.clone(), residency.clone(), disposal, retries, &options, exit.clone(), timer_dialer);
+        let timer_dialer = crate::peer::Dialer::new(identity.clone(), Duration::from_secs(2), Arc::clone(&wall))?;
+        let mover = Mover::new(identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
+        let timers = TimerHost::new(monotonic, wall, presence.clone(), residency.clone(), disposal, retries, &options, exit.clone(), timer_dialer);
         let agent = Arc::new(Self { presence, membership_client, residency, mover, timers, exit });
         Ok(agent)
     }

@@ -87,7 +87,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
             .into(),
         },
         MemoryBudget::new(1 << 20),
-        Arc::new(rtdb_testkit::TestHostClock),
+        rtdb_testkit::wall(),
         Arc::new(NoHttp),
     )
     .await
@@ -508,7 +508,6 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     use rtdb_trust::capability::Attestation;
     use rtdb_log::deadline::{RowDeadlineRoots, row::{Edit, Slots}};
     use rtdb_store::directory::registers::terminal::TerminalCause;
-    use rtdb_testkit::TestHostClock;
     use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -532,7 +531,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let pool_name = rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap();
     let due_keys = || DueSigningKeys::new(&domain, &cell_name, &pool_name, due_key_bucket.clone(), due_replica_bucket.clone(), kms.clone());
     let signer = due_keys().stage(1).await.unwrap();
-    GrantRoots::new(directory, &TestHostClock).activate_signer(&pool, 1, &due_keys()).await.unwrap();
+    GrantRoots::new(directory, rtdb_testkit::monotonic()).activate_signer(&pool, 1, &due_keys()).await.unwrap();
 
     let db = Db(Uuid::from_u128(31));
     register_database(&registers, "orders", db).await;
@@ -568,8 +567,8 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     }
 
     let source = GrantSource::new(registers.shared().clone(), pool.clone());
-    let host = Arc::new(TestHostClock);
-    let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(&host) as Arc<dyn rtdb_effects::Monotonic>, source, due_keys());
+    let effects = rtdb_testkit::effects();
+    let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, due_keys());
     let roots = follower.freshness();
     let rotations = rtdb_cell::grant_roots::GrantRotations::new(None, logkeeper_contract::PoolId::new(pool.as_str()).unwrap());
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -586,8 +585,8 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, None, Cell::new("cell")));
         heads.attach_pool_watch(
             pool.to_string(),
-            Arc::clone(&host) as Arc<dyn rtdb_effects::Monotonic>,
-            Arc::clone(&host) as Arc<dyn rtdb_effects::WallClock>,
+            Arc::clone(effects.monotonic()),
+            Arc::clone(effects.wall()),
             Arc::clone(&roots),
         );
         heads.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), cell.storage().clone()));

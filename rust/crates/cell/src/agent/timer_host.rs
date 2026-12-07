@@ -1,6 +1,6 @@
 use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
-use rtdb_budget::runtime::HostClock;
+use rtdb_effects::{Monotonic, WallClock};
 use tokio_util::sync::CancellationToken;
 
 use crate::{lifecycle::DueTimers, registers::due::DueKind};
@@ -23,7 +23,8 @@ pub fn timer_failure_totals() -> impl Iterator<Item = (&'static str, &'static st
 }
 
 pub struct TimerHost {
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
+    wall: Arc<dyn WallClock>,
     presence: Arc<MemberPresence>,
     residency: Arc<Residency>,
     disposal: Arc<DisposalRunner>,
@@ -36,17 +37,17 @@ pub struct TimerHost {
 
 impl TimerHost {
     pub(super) fn new(
-        clock: &'static dyn HostClock, presence: Arc<MemberPresence>, residency: Arc<Residency>,
+        monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, presence: Arc<MemberPresence>, residency: Arc<Residency>,
         disposal: Arc<DisposalRunner>, retries: Option<Arc<crate::lifecycle_directory::CellLifecycle>>,
         options: &AgentOptions, exit: CancellationToken, timer_dialer: crate::peer::Dialer,
     ) -> Self {
         let cell = residency.cell();
         let control = crate::control::ControlDisposal {
-            registers: cell.registers().clone(), dialer: timer_dialer.clone(), clock,
+            registers: cell.registers().clone(), dialer: timer_dialer.clone(), wall: Arc::clone(&wall),
         };
         let runner = cell.due_timers_as(presence.key(), 64, retries, Some(control));
         Self {
-            clock, presence, residency, disposal, runner, timer_dialer, exit,
+            monotonic, wall, presence, residency, disposal, runner, timer_dialer, exit,
             every: options.timers_every,
             audit_every: options.collection_every,
         }
@@ -56,7 +57,7 @@ impl TimerHost {
 
     pub(super) async fn run(&self, cancellation: CancellationToken) {
         tokio::join!(
-            self.runner.run(self.every, self.clock, self.presence.membership(), &self.timer_dialer, cancellation.clone()),
+            self.runner.run(self.every, Arc::clone(&self.monotonic), Arc::clone(&self.wall), self.presence.membership(), &self.timer_dialer, cancellation.clone()),
             self.run_writer_tick(cancellation.clone()),
             self.run_audit(cancellation),
         );
@@ -213,7 +214,6 @@ mod tests {
     use rtdb_store::directory::{Db, Millis, Pool};
     use crate::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_testkit::TestHostClock;
     use rtdb_log::PoolLog;
     use rtdb_value::timestamp::Timestamp;
 
@@ -227,7 +227,7 @@ mod tests {
         fn end_unbound(&self, db: Db, _name: Option<String>) -> Fut<'_, Outcome> { unreachable!("{db}") }
         fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { unreachable!("{:?}", ended.db()) }
         fn erase(&self, db: Db) -> Fut<'_, ()> {
-            self.erased.lock().push((db, crate::wall_millis(&TestHostClock)));
+            self.erased.lock().push((db, crate::wall_millis(rtdb_testkit::wall().as_ref())));
             Box::pin(async { Ok(()) })
         }
         fn close_fork_edge(&self, parent: Db, _child: Db) -> Fut<'_, ()> { unreachable!("{parent}") }
@@ -244,78 +244,73 @@ mod tests {
         PoolLog::new(Arc::new(handle), verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope)
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn owned_timer_shard_fires_rebuilt_and_new_deadlines_between_repairs() {
-        struct Clock(tokio::time::Instant);
-
-        impl HostClock for Clock {
-            fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
-            fn steady_now(&self) -> std::time::Instant { self.runtime_now() }
-            fn wall_now(&self) -> std::time::SystemTime {
-                std::time::UNIX_EPOCH + self.0.elapsed()
-            }
-        }
-
+    #[test]
+    fn owned_timer_shard_fires_rebuilt_and_new_deadlines_between_repairs() {
         use crate::membership::Membership;
         use crate::records::{MemberRecord, MemberRole, PoolSnapshotRecord};
+        use rtdb_effects::{WallTime, deterministic::{DeterministicEffects, FaultPlan, Seed}};
 
-        let clock = Box::leak(Box::new(Clock(tokio::time::Instant::now())));
-        let store = Arc::new(MemoryStore::default());
-        let registers = Registers::new(store.clone());
-        let pool = Pool::new("pool");
-        let me = crate::rank::uncached("runner");
-        let membership = Arc::new(Membership::default());
-        let record = MemberRecord {
-            node: me.node.clone(),
-            zone: "zone".into(),
-            role: MemberRole::Node {
-                writer_key: [0xaa; 32],
-                addr: "localhost:1".into(),
-                peer_cache: None,
-                cache: None,
-                reads_up_to: 1,
-                draining: false,
-                utilization: 0.0,
-            },
-            expires_at_millis: 20_000,
-        };
-        registers.control_records().put_snapshot(&pool, None, &PoolSnapshotRecord {
-            version: 1, updated_at_millis: 0, refresh_by_millis: 20_000, members: vec![record],
-        }).await.unwrap();
-        membership.refresh_authority(&registers, &pool).await.unwrap();
-        let recovered = DueMarker::of_db(pool.clone(), 150, DueKind::Erasure, Db(uuid::Uuid::from_u128(1)));
-        let armed = DueMarker::of_db(pool.clone(), 80, DueKind::Erasure, Db(uuid::Uuid::from_u128(2)));
-        let cancelled = DueMarker::of_db(pool.clone(), 90, DueKind::Erasure, Db(uuid::Uuid::from_u128(3)));
-        let writer = Registers::new(store);
-        let timers = writer.timers();
-        timers.arm(&recovered, "writer").await.unwrap();
-        let requests = Arc::new(ErasesOnly::default());
-        let runner = DueTimers {
-            registers: registers.clone(), pool: pool.clone(), me, log: pool_log(),
-            requests: requests.clone(), awake: Duration::from_secs(300), batch: 64,
-        };
-        let clock: &'static dyn HostClock = clock;
-        let worker = tokio::spawn(async move { runner.own_shards(Duration::from_secs(5), clock, &membership).await });
-        tokio::time::advance(Duration::from_millis(1)).await;
-        tokio::task::yield_now().await;
+        let det = DeterministicEffects::with_epoch(Seed(1), WallTime::from_micros(0), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        det.block_on(async move {
+            let store = Arc::new(MemoryStore::default());
+            let registers = Registers::new(store.clone());
+            let pool = Pool::new("pool");
+            let me = crate::rank::uncached("runner");
+            let membership = Arc::new(Membership::default());
+            let record = MemberRecord {
+                node: me.node.clone(),
+                zone: "zone".into(),
+                role: MemberRole::Node {
+                    writer_key: [0xaa; 32],
+                    addr: "localhost:1".into(),
+                    peer_cache: None,
+                    cache: None,
+                    reads_up_to: 1,
+                    draining: false,
+                    utilization: 0.0,
+                },
+                expires_at_millis: 20_000,
+            };
+            registers.control_records().put_snapshot(&pool, None, &PoolSnapshotRecord {
+                version: 1, updated_at_millis: 0, refresh_by_millis: 20_000, members: vec![record],
+            }).await.unwrap();
+            membership.refresh_authority(&registers, &pool).await.unwrap();
+            let recovered = DueMarker::of_db(pool.clone(), 150, DueKind::Erasure, Db(uuid::Uuid::from_u128(1)));
+            let armed = DueMarker::of_db(pool.clone(), 80, DueKind::Erasure, Db(uuid::Uuid::from_u128(2)));
+            let cancelled = DueMarker::of_db(pool.clone(), 90, DueKind::Erasure, Db(uuid::Uuid::from_u128(3)));
+            let writer = Registers::new(store);
+            let timers = writer.timers();
+            timers.arm(&recovered, "writer").await.unwrap();
+            let requests = Arc::new(ErasesOnly::default());
+            let runner = DueTimers {
+                registers: registers.clone(), pool: pool.clone(), me, log: pool_log(),
+                requests: requests.clone(), awake: Duration::from_secs(300), batch: 64,
+            };
+            let monotonic = Arc::clone(effects.monotonic());
+            let wall = Arc::clone(effects.wall());
+            let worker = tokio::spawn(async move { runner.own_shards(Duration::from_secs(5), monotonic, wall, &membership).await });
+            effects.monotonic().sleep(Duration::from_millis(1)).await;
+            effects.monotonic().yield_now().await;
 
-        let mut relay = writer.timer_notices().outbound().unwrap();
-        timers.arm(&armed, "writer").await.unwrap();
-        timers.arm(&cancelled, "writer").await.unwrap();
-        timers.clear(&cancelled).await.unwrap();
-        for _ in 0..3 {
-            let (work, armed) = relay.try_recv().unwrap();
-            registers.receive_timer_notice(&pool, &work.key(), armed).unwrap();
-        }
-        tokio::time::advance(Duration::from_millis(78)).await;
-        assert!(requests.erased.lock().is_empty());
-        tokio::time::advance(Duration::from_millis(1)).await;
-        tokio::task::yield_now().await;
-        assert_eq!(requests.erased.lock().iter().map(|(db, _)| Some(*db)).collect::<Vec<_>>(), [armed.db()]);
-        tokio::time::advance(Duration::from_millis(70)).await;
-        tokio::task::yield_now().await;
-        assert_eq!(requests.erased.lock().iter().map(|(db, _)| Some(*db)).collect::<Vec<_>>(), [armed.db(), recovered.db()]);
-        worker.abort();
+            let mut relay = writer.timer_notices().outbound().unwrap();
+            timers.arm(&armed, "writer").await.unwrap();
+            timers.arm(&cancelled, "writer").await.unwrap();
+            timers.clear(&cancelled).await.unwrap();
+            for _ in 0..3 {
+                let (work, armed) = relay.try_recv().unwrap();
+                registers.receive_timer_notice(&pool, &work.key(), armed).unwrap();
+            }
+            effects.monotonic().sleep(Duration::from_millis(78)).await;
+            assert!(requests.erased.lock().is_empty());
+            effects.monotonic().sleep(Duration::from_millis(1)).await;
+            effects.monotonic().yield_now().await;
+            assert_eq!(requests.erased.lock().iter().map(|(db, _)| Some(*db)).collect::<Vec<_>>(), [armed.db()]);
+            effects.monotonic().sleep(Duration::from_millis(70)).await;
+            effects.monotonic().yield_now().await;
+            assert_eq!(requests.erased.lock().iter().map(|(db, _)| Some(*db)).collect::<Vec<_>>(), [armed.db(), recovered.db()]);
+            worker.abort();
+        });
     }
 
     #[tokio::test]
@@ -376,7 +371,7 @@ mod tests {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(8));
-        let due = crate::wall_millis(&TestHostClock);
+        let due = crate::wall_millis(rtdb_testkit::wall().as_ref());
         let marker = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db);
         let prefix = marker.prefix();
         let other = (10..).map(|id| Db(uuid::Uuid::from_u128(id)))
@@ -418,7 +413,7 @@ mod tests {
             fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome> { self.inner.end_unbound(db, name) }
             fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { self.inner.dispose(ended) }
             fn erase(&self, db: Db) -> Fut<'_, ()> {
-                self.inner.erased.lock().push((db, crate::wall_millis(&TestHostClock)));
+                self.inner.erased.lock().push((db, crate::wall_millis(rtdb_testkit::wall().as_ref())));
                 Box::pin(async { Err(rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Busy,
                     "rtdb.multi/erase-audit-unfinished", "a pass within the margin, its incident raised")) })
             }
@@ -430,7 +425,7 @@ mod tests {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(9));
-        let due = crate::wall_millis(&TestHostClock);
+        let due = crate::wall_millis(rtdb_testkit::wall().as_ref());
         let set = ObligationSet {
             through: 3,
             obligations: vec![Obligation {
@@ -477,7 +472,7 @@ mod tests {
                 } else {
                     DisposalStep::Deferred
                 };
-                let retry = crate::agent::disposal::disposal_retry(step, crate::wall_millis(&TestHostClock));
+                let retry = crate::agent::disposal::disposal_retry(step, crate::wall_millis(rtdb_testkit::wall().as_ref()));
                 Box::pin(async move { Ok(retry) })
             }
             fn erase(&self, db: Db) -> Fut<'_, ()> { self.inner.erase(db) }
@@ -512,11 +507,11 @@ mod tests {
         };
         let prefix = armed[0].prefix();
 
-        let first = crate::wall_millis(&TestHostClock);
+        let first = crate::wall_millis(rtdb_testkit::wall().as_ref());
         assert_eq!(runner.pass_prefix(prefix.clone(), first).await.unwrap(), 1, "the deferral settles the marker that fired");
         let retry = dispose(&registers).await;
         assert_eq!(retry.len(), 2, "and arms the next one beside the expiry marker");
-        assert!((first + crate::agent::disposal::DISPOSAL_RETRY_MS..=crate::wall_millis(&TestHostClock) + crate::agent::disposal::DISPOSAL_RETRY_MS).contains(&retry[0].at),
+        assert!((first + crate::agent::disposal::DISPOSAL_RETRY_MS..=crate::wall_millis(rtdb_testkit::wall().as_ref()) + crate::agent::disposal::DISPOSAL_RETRY_MS).contains(&retry[0].at),
             "thirty seconds on: {} after {first}", retry[0].at);
         assert_eq!(retry[1], expiry);
         assert_eq!(runner.pass_prefix(retry[0].prefix(), retry[0].at - 1).await.unwrap(), 0, "not before then");

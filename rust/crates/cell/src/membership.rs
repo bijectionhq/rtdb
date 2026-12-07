@@ -402,7 +402,6 @@ pub(crate) fn interval(every: Duration) -> tokio::time::Interval {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_testkit::TestHostClock;
     use rtdb_testkit::identity::FakeAuthority;
     use rtdb_testkit::memory_store::MemoryStore;
     use crate::records::MemberRole;
@@ -454,12 +453,13 @@ mod tests {
 
     #[tokio::test]
     async fn membership_non_refreshers_do_not_read_the_authoritative_version() {
-        let authority = FakeAuthority::new(Arc::new(TestHostClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let wall = rtdb_testkit::wall();
+        let authority = FakeAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let records = registers.control_records();
         let pool = Pool::new("pool");
-        let now = TestHostClock.now().as_millis().max(0);
+        let now = wall.now().as_millis().max(0);
         let snapshot = snap(now + 30_000, (0..8).map(|id| node_record(&format!("node-{id}"), now + 60_000)).collect());
         let tag = records.put_snapshot(&pool, None, &snapshot).await.unwrap().applied().unwrap();
         let refresher = Membership::default();
@@ -471,20 +471,21 @@ mod tests {
         let reader = view.clockwise(pool.as_str()).nth(REFRESHERS).unwrap().key.node.clone();
         let next = PoolSnapshotRecord { version: 2, refresh_by_millis: snapshot.refresh_by_millis + 1, ..snapshot };
         let next = records.put_snapshot(&pool, Some(&tag), &next).await.unwrap().applied().unwrap();
-        follower.refresh_node(&registers, &client, &pool, &reader, &TestHostClock, Duration::from_secs(10), false).await.unwrap();
-        refresher.refresh_node(&registers, &client, &pool, &publisher, &TestHostClock, Duration::from_secs(10), false).await.unwrap();
+        follower.refresh_node(&registers, &client, &pool, &reader, wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
+        refresher.refresh_node(&registers, &client, &pool, &publisher, wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
         assert!(Arc::ptr_eq(&view, &follower.pool(&pool).unwrap()));
         assert_eq!(refresher.pool(&pool).unwrap().version, next);
     }
 
     #[tokio::test]
     async fn membership_recovers_from_an_expired_snapshot_using_live_advertisements() {
-        let authority = FakeAuthority::new(Arc::new(TestHostClock), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let wall = rtdb_testkit::wall();
+        let authority = FakeAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let records = registers.control_records();
         let pool = Pool::new("pool");
-        let now = TestHostClock.now().as_millis().max(0);
+        let now = wall.now().as_millis().max(0);
         let expired = NodeId::new("expired");
         let replacement = NodeId::new("live");
         let expired_record = node_record("expired", now - 1);
@@ -495,7 +496,7 @@ mod tests {
         records.members().create(&records.member_key(&pool, &replacement).unwrap(), &live_record).await.unwrap();
 
         let membership = Membership::default();
-        membership.refresh_node(&registers, &client, &pool, &replacement, &TestHostClock, Duration::from_secs(10), false).await.unwrap();
+        membership.refresh_node(&registers, &client, &pool, &replacement, wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
         let current = membership.pool(&pool).unwrap();
         assert_ne!(current.version, prior);
         assert_eq!(current.live_nodes(now).map(|node| &node.key.node).collect::<Vec<_>>(), vec![&replacement]);
@@ -582,13 +583,14 @@ mod tests {
     async fn placement_uses_new_advertised_pressure_while_background_ownership_stays_stable() {
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let records = registers.control_records();
+        let wall = rtdb_testkit::wall();
         let edge = crate::routing::CellRouter::new(registers.clone(), rtdb_store::directory::Cell::new("c"),
-            Duration::from_secs(60), None, &rtdb_testkit::TestHostClock);
+            Duration::from_secs(60), None, Arc::clone(&wall));
         let membership = edge.membership();
         let pool = Pool::new("p");
         let db = rtdb_store::directory::Db(uuid::Uuid::nil());
         let key = db.to_string();
-        let now = TestHostClock.now().as_millis().max(0);
+        let now = wall.now().as_millis().max(0);
         let expires_at = now + 60_000;
         let mut snapshot = snap(expires_at, ["a", "b"].into_iter().map(|name| node_record(name, expires_at)).collect());
         let version = records.put_snapshot(&pool, None, &snapshot).await.unwrap().applied().unwrap();

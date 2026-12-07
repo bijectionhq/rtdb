@@ -26,22 +26,22 @@ impl GrantRootAdmin for RootAdmin {
 
 /// Runs the operator API under the control pool's identity (Pass C §3.3, I05-36: wiring only).
 pub async fn run_control(
-    identity: NodeIdentity, store: Arc<dyn rtdb_store::ObjectStore>, listener: TcpListener, addr: String, clock: &'static dyn rtdb_budget::runtime::HostClock, cancellation: CancellationToken,
+    identity: NodeIdentity, store: Arc<dyn rtdb_store::ObjectStore>, listener: TcpListener, addr: String, effects: &rtdb_effects::Effects, cancellation: CancellationToken,
 ) -> Result<()> {
     if !identity.scope().is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", "The control process needs a certificate of the cell's control pool"));
     }
     let cell = Cell::new(identity.scope().cell.to_string());
-    let peer_wall = Arc::clone(crate::host_effects::os_effects().wall());
+    let peer_wall = Arc::clone(effects.wall());
     let dialer = Dialer::new(identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
-    let plane = ControlPlane::new(store.clone(), cell.clone(), dialer, clock);
+    let plane = ControlPlane::new(store.clone(), cell.clone(), dialer, Arc::clone(effects.monotonic()), Arc::clone(&peer_wall));
     let registers = Registers::new(store.clone());
     let membership = Arc::clone(plane.membership());
     let membership_registers = registers.clone();
     let membership_client = MembershipClient::new(cell.as_str(), identity.trust().clone())?;
     let member_cancel = cancellation.child_token();
     let member_agent = Arc::new(MembershipAgent::new(
-        clock,
+        Arc::clone(&peer_wall),
         Pool::new(rtdb_identity::CONTROL_POOL),
         NodeId::new(identity.node().to_string()),
         "control".into(),

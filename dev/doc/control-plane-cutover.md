@@ -666,7 +666,7 @@ pub async fn serve_jobs(&self, listener: TcpListener, tls: Arc<rustls::ServerCon
 pub fn new(storage: DomainStorage, directory: Arc<dyn WorkerDirectory>, tls: Arc<rustls::ClientConfig>) -> Self;
 
 // rtdb_host::process (landed): the ledger cipher is derived inside storage, from the domain KeyService
-pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::PoolAddress, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<rtdb_writer::DomainStorage>;
+pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::PoolAddress, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects) -> Result<rtdb_writer::DomainStorage>;
 
 // Serving API at the control-plane cutover (historical)
 pub fn database(&self) -> &Arc<tokio::sync::Mutex<MultiDatabase>>;

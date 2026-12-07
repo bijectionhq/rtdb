@@ -6,13 +6,13 @@ use std::{
 };
 
 use futures::{StreamExt, stream};
-use rtdb_budget::runtime::HostClock;
+use rtdb_effects::{Monotonic, WallClock};
 use rtdb_store::{Tag, directory::Millis};
 use rtdb_value::error::Result;
 use tokio::{
     sync::{Semaphore, broadcast},
     task::JoinSet,
-    time::{Instant, MissedTickBehavior},
+    time::MissedTickBehavior,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -27,22 +27,25 @@ type ShardIndex = BTreeMap<String, Vec<(DueShard, bool, Option<u64>)>>;
 
 impl DueTimers {
     pub(crate) async fn run(
-        &self, every: Duration, clock: &'static dyn HostClock, membership: &Arc<Membership>,
+        &self, every: Duration, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, membership: &Arc<Membership>,
         dialer: &Dialer, cancellation: CancellationToken,
     ) {
         cancellation.run_until_cancelled(async {
-            tokio::join!(self.own_shards(every, clock, membership), self.relay_notices(clock, membership, dialer));
+            tokio::join!(
+                self.own_shards(every, monotonic, Arc::clone(&wall), membership),
+                self.relay_notices(wall.as_ref(), membership, dialer),
+            );
         }).await;
     }
 
-    async fn relay_notices(&self, clock: &dyn HostClock, membership: &Membership, dialer: &Dialer) {
+    async fn relay_notices(&self, wall: &dyn WallClock, membership: &Membership, dialer: &Dialer) {
         let notices = self.registers.timer_notices();
         let Some(mut outbound) = notices.outbound() else { return; };
         let messages = stream::poll_fn(|cx| outbound.poll_recv(cx));
         messages.for_each_concurrent(16, |(work, armed)| async move {
             if work.marker.pool != self.pool { return; }
             let Some(view) = membership.pool(&self.pool) else { return; };
-            let Some(owner) = view.background_owner(&work.shard().rank_key(&self.pool), crate::wall_millis(clock)) else { return; };
+            let Some(owner) = view.background_owner(&work.shard().rank_key(&self.pool), crate::wall_millis(wall)) else { return; };
             let key = work.key();
             if owner.key.node == self.me.node {
                 let _ = self.registers.receive_timer_notice(&self.pool, &key, armed);
@@ -58,7 +61,7 @@ impl DueTimers {
         }).await;
     }
 
-    pub(crate) async fn own_shards(&self, every: Duration, clock: &'static dyn HostClock, membership: &Arc<Membership>) {
+    pub(crate) async fn own_shards(&self, every: Duration, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, membership: &Arc<Membership>) {
         let mut tick = tokio::time::interval(every);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut tasks = JoinSet::new();
@@ -72,7 +75,7 @@ impl DueTimers {
                 _ = notices.topology().notified() => {}
                 _ = tasks.join_next(), if !tasks.is_empty() => {}
             }
-            let now = crate::wall_millis(clock);
+            let now = crate::wall_millis(wall.as_ref());
             let timers = self.registers.timers();
             let map = match timers.shard_map(&self.pool).await {
                 Ok(map) => map,
@@ -127,8 +130,10 @@ impl DueTimers {
                     let runner = self.clone();
                     let membership = Arc::clone(membership);
                     let fires = Arc::clone(&fires);
+                    let monotonic = Arc::clone(&monotonic);
+                    let wall = Arc::clone(&wall);
                     (route, tasks.spawn(async move {
-                        runner.run_shard(shard, route.0, every, clock, &membership, subscription, fires).await;
+                        runner.run_shard(shard, route.0, every, monotonic.as_ref(), wall.as_ref(), &membership, subscription, fires).await;
                     }))
                 });
             }
@@ -136,7 +141,7 @@ impl DueTimers {
     }
 
     async fn run_shard(
-        &self, shard: DueShard, mut split: bool, every: Duration, clock: &dyn HostClock, membership: &Membership,
+        &self, shard: DueShard, mut split: bool, every: Duration, monotonic: &dyn Monotonic, wall: &dyn WallClock, membership: &Membership,
         mut notices: broadcast::Receiver<(DueWork, bool)>, fires: Arc<Semaphore>,
     ) {
         let timers = self.registers.timers();
@@ -145,7 +150,7 @@ impl DueTimers {
             Ok(work) => deadlines.extend(work.into_iter().map(|work| (work.key(), work))),
             Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not rebuild timer deadlines"),
         }
-        let mut tick = tokio::time::interval_at(Instant::from_std(clock.runtime_now()) + every, every);
+        let mut tick = tokio::time::interval_at(monotonic.now().into_tokio() + every, every);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut repair = JoinSet::new();
         let mut repair_cursor = None;
@@ -158,8 +163,8 @@ impl DueTimers {
         loop {
             let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
             tokio::select! {
-                () = wait_for_deadline(next, clock), if firing.is_empty() => {
-                    let now = crate::wall_millis(clock);
+                () = wait_for_deadline(next, monotonic, wall), if firing.is_empty() => {
+                    let now = crate::wall_millis(wall);
                     if !membership.pool(&self.pool).is_some_and(|view| view.ranks_first(&self.me.node, &rank_key, now)) {
                         return;
                     }
@@ -260,14 +265,14 @@ fn apply_repair_page(
     deadlines.extend(durable.into_iter().filter(|(key, _)| !changes.contains(key) && !in_flight.contains(key)));
 }
 
-async fn wait_for_deadline(next: Option<Millis>, clock: &dyn HostClock) {
+async fn wait_for_deadline(next: Option<Millis>, monotonic: &dyn Monotonic, wall: &dyn WallClock) {
     match next {
         Some(at) => {
-            let remaining = at.saturating_sub(crate::wall_millis(clock)).max(0) as u64;
-            let now = Instant::from_std(clock.runtime_now());
+            let remaining = at.saturating_sub(crate::wall_millis(wall)).max(0) as u64;
+            let now = monotonic.now();
             let wait = now.checked_add(Duration::from_millis(remaining));
             match wait {
-                Some(wait) => tokio::time::sleep_until(wait).await,
+                Some(wait) => monotonic.sleep_until(wait).await,
                 None => std::future::pending().await,
             }
         }

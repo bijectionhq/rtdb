@@ -3,13 +3,13 @@ use std::sync::Arc;
 use logkeeper_contract::Head;
 use rtdb_log::{KeeperWitness, PoolLog, WitnessSource, log_error};
 use rtdb_store::directory::{Cell, Db, Domain, Millis, Pool, log_ended::LogEnded};
-use {rtdb_budget::runtime::HostClock, rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp}};
+use {rtdb_effects::WallClock, rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp}};
 use rtdb_writer::domain::DisposalStep;
 
 use crate::{databases::WriterDatabases, registers::{Registers, due::{DueKind, DueMarker}}, seam::{DisposalStorage, Fut}};
 
 pub(super) struct DisposalRunner {
-    clock: &'static dyn HostClock,
+    wall: Arc<dyn WallClock>,
     cell: Cell,
     pool: Pool,
     registers: Registers,
@@ -19,10 +19,10 @@ pub(super) struct DisposalRunner {
 
 impl DisposalRunner {
     pub(super) fn new(
-        clock: &'static dyn HostClock, cell: Cell, pool: Pool, registers: Registers,
+        wall: Arc<dyn WallClock>, cell: Cell, pool: Pool, registers: Registers,
         log: PoolLog, databases: Arc<dyn WriterDatabases>,
     ) -> Self {
-        Self { clock, cell, pool, registers, log, databases }
+        Self { wall, cell, pool, registers, log, databases }
     }
 
     pub(super) async fn audit(&self, db: DatabaseId) {
@@ -41,14 +41,14 @@ impl DisposalRunner {
             && matches!(self.log.database(db.0).head().await.map_err(log_error)?.value, Head::End { root: None, .. })
         {
             self.page_unfinished_drop(db.0).await;
-            return Ok(Some(crate::wall_millis(self.clock) + DISPOSAL_RETRY_MS));
+            return Ok(Some(crate::wall_millis(self.wall.as_ref()) + DISPOSAL_RETRY_MS));
         }
         let step = self.dispose_step(ended).await;
         if !matches!(step, Ok(None)) {
             self.page_unfinished_drop(ended.db()).await;
             return step;
         }
-        let now = crate::wall_millis(self.clock);
+        let now = crate::wall_millis(self.wall.as_ref());
         let storage = self.databases.storage();
         if storage.disposed(ended.db()).await? {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
@@ -77,7 +77,7 @@ impl DisposalRunner {
 
     async fn dispose_step(&self, ended: LogEnded) -> Result<Option<Millis>> {
         let step = self.databases.storage().dispose(&self.log, ended).await?;
-        let now = crate::wall_millis(self.clock);
+        let now = crate::wall_millis(self.wall.as_ref());
         let next = disposal_retry(step, now);
         // A whole-database destroy can lift the hold before the expiry in the terminal register.
         if let DisposalStep::Remaining { until } = step

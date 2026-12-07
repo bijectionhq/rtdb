@@ -41,9 +41,9 @@ struct Attached {
 
 impl EmbeddedNode {
     /// Starts the node `arguments` describe, serving `configuration`, and attaches the database `name`.
-    pub async fn open(arguments: &Arguments, configuration: NodeConfiguration, name: &str, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<Self> {
+    pub async fn open(arguments: &Arguments, configuration: NodeConfiguration, name: &str, effects: rtdb_effects::Effects) -> Result<Self> {
         rtdb_cell::DatabaseName::parse(name)?;
-        let node = start_node(arguments, configuration, runtime_clock).await?;
+        let node = start_node(arguments, configuration, effects).await?;
         match attach(&node, name).await {
             Ok(attached) => Ok(Self { node, attached }),
             Err(error) => {

@@ -7,7 +7,7 @@ use rtdb_identity::Standing;
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::directory::{Db, registers::suspension::WriterAdmission};
 use rtdb_tx::ingest::SourceRuntime;
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}}, rtdb_budget::runtime::HostClock};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}}, rtdb_effects::Monotonic};
 use crate::residency::ResidencyOverload;
 use rtdb_writer::{JobDispatcher, JobPacing};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
@@ -197,7 +197,7 @@ pub struct InUse { residency: Weak<Residency>, db_id: DatabaseId, attachment: We
 impl Drop for InUse {
     fn drop(&mut self) {
         let Some(residency) = self.residency.upgrade() else { return };
-        let serving = residency.holdings.lock().leave(self.db_id, &self.attachment, residency.clock.runtime_now().into());
+        let serving = residency.holdings.lock().leave(self.db_id, &self.attachment, residency.monotonic.now().into_tokio());
         let Some((serving, transient_erase)) = serving else { return };
         if transient_erase {
             residency.rescheduled.notify_one();
@@ -272,7 +272,7 @@ pub trait LocalAttachments: Send + Sync {
 
 pub struct Residency {
     me: Weak<Residency>,
-    clock: &'static dyn HostClock,
+    monotonic: Arc<dyn Monotonic>,
     cell: Arc<CellLifecycle>,
     presence: Arc<MemberPresence>,
     standing: Receiver<Standing>,
@@ -294,17 +294,18 @@ pub struct Residency {
 
 impl Residency {
     pub(super) fn new(
-        me: Weak<Self>, clock: &'static dyn HostClock, cell: Arc<CellLifecycle>, presence: Arc<MemberPresence>,
+        me: Weak<Self>, monotonic: Arc<dyn Monotonic>, cell: Arc<CellLifecycle>, presence: Arc<MemberPresence>,
         standing: Receiver<Standing>, databases: Arc<dyn WriterDatabases>, jobs: Arc<JobDispatcher>,
         sources: Arc<dyn SourceRuntime>, attachments: Arc<dyn LocalAttachments>, options: &AgentOptions,
     ) -> Self {
+        let admission = Admission::new(options.admission, Arc::clone(&monotonic));
         Self {
-            me, clock, presence, standing, databases, jobs, sources, attachments,
+            me, monotonic, presence, standing, databases, jobs, sources, attachments,
             fresh: FreshProbes::new(cell.log().clone()),
             cell,
             holdings: Default::default(),
             rescheduled: Notify::new(),
-            admission: Admission::new(options.admission, clock),
+            admission,
             cover_failures: AtomicU64::new(0),
             job_pacing: JobPacing { every: options.job_every, backstop: options.job_every * JOB_BACKSTOP },
             park_after: options.park_after,
@@ -347,7 +348,7 @@ impl Residency {
     }
 
     pub(super) fn use_holding_for(&self, db_id: DatabaseId, kind: WakeKind) -> Option<InUse> {
-        let attachment = self.holdings.lock().enter(db_id, self.clock.runtime_now().into(), kind)?;
+        let attachment = self.holdings.lock().enter(db_id, self.monotonic.now().into_tokio(), kind)?;
         Some(InUse { residency: self.me.clone(), db_id, attachment })
     }
 
@@ -491,7 +492,7 @@ impl Residency {
         let serving = {
             let mut holdings = self.holdings.lock();
             let tenancy = holdings.get_mut(&db_id)?;
-            tenancy.last_used = self.clock.runtime_now().into();
+            tenancy.last_used = self.monotonic.now().into_tokio();
             Arc::clone(&tenancy.serving)
         };
         if !handed_off(&serving) {
@@ -663,7 +664,7 @@ impl Residency {
         });
         let placement = PlacementAt { database: db_id.uuid(), version: version.0, segment };
         self.attachments.attach(catalog_name(db_id), Arc::clone(&serving), placement, permit, access, self.cell.pool().to_string(), feed_key).await?;
-        let now = Instant::from_std(self.clock.runtime_now());
+        let now = self.monotonic.now().into_tokio();
         let transient_erase = matches!(admission, WriterAdmission::Suspended { .. });
         // The returning wake has one tick to transfer the seat to the erase request.
         let first_visit = if transient_erase { now + self.tick } else { now };
@@ -735,7 +736,7 @@ impl Residency {
 
     /// `due`, most unflushed bytes first (§9 Q7).
     pub(super) fn take_due(&self) -> Vec<DatabaseId> {
-        let mut due = self.holdings.lock().take_due(self.clock.runtime_now().into());
+        let mut due = self.holdings.lock().take_due(self.monotonic.now().into_tokio());
         due.sort_by_cached_key(|db_id| {
             (std::cmp::Reverse(self.cell.writer(Db(db_id.uuid())).map_or(0, |writer| writer.seat.unflushed_bytes())), *db_id)
         });
@@ -744,14 +745,14 @@ impl Residency {
 
     /// Brings `db_id`'s visit forward to within a tick: a splice or call on it ended, or it appended.
     fn visit_soon(&self, db_id: DatabaseId) {
-        let at = tokio::time::Instant::from_std(self.clock.runtime_now()) + self.tick;
+        let at = self.monotonic.now().into_tokio() + self.tick;
         if self.holdings.lock().schedule(db_id, at) {
             self.rescheduled.notify_one();
         }
     }
 
     fn appended(&self, db_id: DatabaseId, attachment: &Weak<DatabaseHandle>) {
-        let now = tokio::time::Instant::from_std(self.clock.runtime_now());
+        let now = self.monotonic.now().into_tokio();
         if self.holdings.lock().record_progress(db_id, attachment, now, self.tick) {
             self.rescheduled.notify_one();
         }
@@ -784,7 +785,7 @@ impl Residency {
         }
         let again = self.chores(db).await;
         self.plan_jobs(db_id).await;
-        let now = tokio::time::Instant::from_std(self.clock.runtime_now());
+        let now = self.monotonic.now().into_tokio();
         let left = {
             let holdings = self.holdings.lock();
             let Some(tenancy) = holdings.get(&db_id) else { return };
@@ -831,7 +832,7 @@ impl Residency {
     /// Whether `db_id` is unused for `after` and its source committed nothing in it.
     fn idle_for(&self, db_id: DatabaseId, after: Duration) -> bool {
         self.holdings.lock().get(&db_id).is_some_and(|tenancy| {
-            tenancy.usage == Usage::Serving(0) && tokio::time::Instant::from_std(self.clock.runtime_now()).saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.source_quiet_for(after)
+            tenancy.usage == Usage::Serving(0) && self.monotonic.now().into_tokio().saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.source_quiet_for(after)
         })
     }
 

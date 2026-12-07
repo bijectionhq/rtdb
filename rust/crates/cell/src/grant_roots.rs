@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use logkeeper::{Condition, RegisterError, Tag};
-use rtdb_budget::runtime::HostClock;
+use rtdb_effects::{Monotonic, WallClock};
 use rtdb_log::head_feed::HeadFeed;
 use rtdb_store::{
     ObjectStore,
@@ -72,12 +72,12 @@ fn invalid_roots() -> Anomaly {
 pub struct RemoteFootprintRoots {
     registers: crate::registers::Registers,
     dialer: crate::peer::Dialer,
-    clock: &'static dyn HostClock,
+    wall: Arc<dyn WallClock>,
 }
 
 impl RemoteFootprintRoots {
-    pub fn new(registers: crate::registers::Registers, dialer: crate::peer::Dialer, clock: &'static dyn HostClock) -> Self {
-        Self { registers, dialer, clock }
+    pub fn new(registers: crate::registers::Registers, dialer: crate::peer::Dialer, wall: Arc<dyn WallClock>) -> Self {
+        Self { registers, dialer, wall }
     }
 
     pub async fn read(&self, pool: &str) -> Result<Option<RootSet>> {
@@ -85,7 +85,7 @@ impl RemoteFootprintRoots {
         use std::time::Duration;
 
         let control = Pool::new(rtdb_identity::CONTROL_POOL);
-        let now = crate::wall_millis(self.clock);
+        let now = crate::wall_millis(self.wall.as_ref());
         let records = self.registers.control_records();
         let live: Vec<_> = records
             .list_members(&control)
@@ -123,10 +123,10 @@ pub struct GrantRoots {
 }
 
 impl GrantRoots {
-    pub fn new(store: Arc<dyn ObjectStore>, clock: &'static dyn HostClock) -> Self {
+    pub fn new(store: Arc<dyn ObjectStore>, monotonic: Arc<dyn Monotonic>) -> Self {
         Self {
             registers: Registers::new(store.clone()),
-            feed: HeadFeed::new(Arc::new(crate::registers::log::LogRegisters::new(RegisterObjects::new(store), clock))),
+            feed: HeadFeed::new(Arc::new(crate::registers::log::LogRegisters::new(RegisterObjects::new(store), monotonic))),
         }
     }
 
@@ -216,7 +216,7 @@ mod tests {
 
     #[tokio::test]
     async fn operator_edits_publish_only_registration_widening_and_removal() {
-        let grants = GrantRoots::new(Arc::new(MemoryStore::default()), &rtdb_testkit::TestHostClock);
+        let grants = GrantRoots::new(Arc::new(MemoryStore::default()), rtdb_testkit::monotonic());
         let pool = Pool::new("pool");
         let scope = crate::pool_id(&pool).unwrap();
         let database_id = [8; 16];
@@ -267,7 +267,7 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_admin_updates_publish_only_the_winning_version_to_the_pool_feed() {
-        let grants = GrantRoots::new(Arc::new(MemoryStore::default()), &rtdb_testkit::TestHostClock);
+        let grants = GrantRoots::new(Arc::new(MemoryStore::default()), rtdb_testkit::monotonic());
         let pool = Pool::new("pool");
         let scope = crate::pool_id(&pool).unwrap();
         let register = |name: &str| RootTransition::Register {
@@ -304,7 +304,7 @@ mod tests {
 
     #[tokio::test]
     async fn pool_signer_rotation_publishes_the_version_that_refuses_old_chains() {
-        let grants = GrantRoots::new(Arc::new(MemoryStore::default()), &rtdb_testkit::TestHostClock);
+        let grants = GrantRoots::new(Arc::new(MemoryStore::default()), rtdb_testkit::monotonic());
         let pool = Pool::new("pool");
         let scope = crate::pool_id(&pool).unwrap();
         let cell_name = CellName::try_from("cell".to_owned()).unwrap();

@@ -65,16 +65,15 @@ impl ServerDriver {
     /// The supplied execution budget must match the cache/execution split of the process allocation ceiling.
     pub async fn open_placed_application(
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
-        clock: &'static dyn rtdb_budget::runtime::HostClock,
+        effects: rtdb_effects::Effects,
     ) -> Result<(ServerHandle, Self)> {
-        Self::open_mode(config, allocation_limit_bytes, memory, placed, None, clock).await
+        Self::open_mode(config, allocation_limit_bytes, memory, placed, None, effects).await
     }
 
-    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, placed_tls: Option<Tls>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<(ServerHandle, Self)> {
+    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, placed_tls: Option<Tls>, effects: rtdb_effects::Effects) -> Result<(ServerHandle, Self)> {
         rtdb_metrics::storage_trace::install();
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.server/invalid-memory-budget", "Supplied execution budget differs from the configured allocation split")); }
-        let effects = crate::host_effects::os_effects();
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
         let metric_export = crate::metric_export::MetricsExporter::open(
             &config.modules,

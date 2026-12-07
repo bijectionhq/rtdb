@@ -3196,7 +3196,7 @@ class ShellTests(unittest.TestCase):
     def test_declared_loss_waits_before_taking_either_turn_and_reuses_the_deadline(self):
         for law, original, replacement in (
             ("a declared loss samples confirmed termination before its quiet deadline",
-             "self.clock.runtime_now() + quiet.duration()", "self.clock.runtime_now()"),
+             "self.monotonic.now() + quiet.duration()", "self.monotonic.now()"),
             ("both parts of a one-call declaration share the deadline",
              "self.seal_loss_at(name, evidence, successor, deadline).await?, surviving",
              "self.seal_loss_at(name, evidence, successor, self.loss_deadline(evidence)?).await?, surviving"),

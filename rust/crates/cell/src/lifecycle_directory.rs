@@ -14,7 +14,7 @@ use crate::registers::Registers;
 use rtdb_store::directory::registers::dropped::DropRecord;
 use crate::records::{HistoryPolicy, NameRecord};
 use rtdb_store::directory::registers::suspension::{Suspension, SuspensionRecord};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::runtime::HostClock, rtdb_store::directory::registers::named::TenantAccess};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_effects::WallClock, rtdb_store::directory::registers::named::TenantAccess};
 
 use crate::control::{Acts, RETRY_FOR, name_database};
 use crate::decide::{CLAIMED_ID_TAKEN, Outcome};
@@ -135,9 +135,9 @@ pub struct CellLifecycle {
 }
 
 impl CellLifecycle {
-    pub fn new(registers: Registers, cell: Cell, acts: Arc<dyn Acts>, options: LifecycleOptions, clock: &'static dyn HostClock) -> Self {
+    pub fn new(registers: Registers, cell: Cell, acts: Arc<dyn Acts>, options: LifecycleOptions, wall: Arc<dyn WallClock>) -> Self {
         let retry_pool = options.pool.clone().unwrap_or_else(|| Pool::new("control"));
-        let retries = LifecycleRetries::new(registers.clone(), retry_pool, Arc::clone(&acts), options.retry_for, options.armed_by.clone(), clock);
+        let retries = LifecycleRetries::new(registers.clone(), retry_pool, Arc::clone(&acts), options.retry_for, options.armed_by.clone(), wall);
         Self { registers, cell, retries, acts, options }
     }
 

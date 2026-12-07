@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use logkeeper_contract::KeyDigest;
 use rtdb_store::directory::{Domain, NodeId, Pool};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::runtime::HostClock};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -22,7 +22,7 @@ use super::AgentOptions;
 const DISPLACED_PARK_DEADLINE: Duration = Duration::from_secs(30);
 
 pub(super) struct MemberPresence {
-    clock: &'static dyn HostClock,
+    wall: Arc<dyn WallClock>,
     pool: Pool,
     node: NodeId,
     rank_id: String,
@@ -36,7 +36,7 @@ pub(super) struct MemberPresence {
 
 impl MemberPresence {
     pub(super) fn new(
-        clock: &'static dyn HostClock, pool: Pool, node: NodeId, membership: Arc<Membership>,
+        wall: Arc<dyn WallClock>, pool: Pool, node: NodeId, membership: Arc<Membership>,
         registers: Registers, domain: Domain, writer: KeyDigest, addr: String, options: &AgentOptions,
     ) -> Self {
         let rank_id = options.cache.clone().unwrap_or_else(|| node.as_str().to_owned());
@@ -52,7 +52,7 @@ impl MemberPresence {
             utilization: 0.0,
         };
         let agent = Arc::new(MembershipAgent::new(
-            clock,
+            Arc::clone(&wall),
             pool.clone(),
             node.clone(),
             options.zone.clone(),
@@ -62,7 +62,7 @@ impl MemberPresence {
             Arc::new(StatelessDrain),
         ));
         Self {
-            clock, pool, node, rank_id, membership, registers, domain, agent,
+            wall, pool, node, rank_id, membership, registers, domain, agent,
             ttl,
             draining: AtomicBool::new(false),
         }
@@ -116,7 +116,7 @@ impl MemberPresence {
     }
 
     pub(super) async fn writer_advertised(&self, writer: KeyDigest) -> bool {
-        let now = crate::wall_millis(self.clock);
+        let now = crate::wall_millis(self.wall.as_ref());
         if let Some(view) = self.membership.pool(&self.pool)
             && view.by_writer(writer, now).is_some()
         {
@@ -127,7 +127,7 @@ impl MemberPresence {
 
     /// The member advertising writer key `writer`, as a redirect names it.
     pub(super) async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
-        let now = crate::wall_millis(self.clock);
+        let now = crate::wall_millis(self.wall.as_ref());
         if let Some(view) = self.membership.pool(&self.pool)
             && let Some(candidate) = view.by_writer(writer, now)
         {
@@ -190,7 +190,7 @@ pub(super) async fn run_membership(presence: &MemberPresence, client: &Membershi
         loop {
             ticks.tick().await;
             if let Err(error) = presence.membership.refresh_node(
-                &presence.registers, client, &presence.pool, &presence.node, &presence.clock, heartbeat, presence.is_draining(),
+                &presence.registers, client, &presence.pool, &presence.node, presence.wall.as_ref(), heartbeat, presence.is_draining(),
             ).await {
                 tracing::warn!(code = %error.code, pool = %presence.pool, "Could not refresh pool membership");
             }
@@ -201,7 +201,6 @@ pub(super) async fn run_membership(presence: &MemberPresence, client: &Membershi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_testkit::TestHostClock;
     use rtdb_testkit::memory_store::MemoryStore;
 
     #[tokio::test]
@@ -210,7 +209,7 @@ mod tests {
         options.cache = Some("cache-life".into());
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let presence = MemberPresence::new(
-            &TestHostClock, Pool::new("p"), NodeId::new("n"), Arc::default(),
+            rtdb_testkit::wall(), Pool::new("p"), NodeId::new("n"), Arc::default(),
             registers.clone(), Domain::new("d"),
             [1; 32], "localhost:1".into(), &options,
         );

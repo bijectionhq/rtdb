@@ -190,7 +190,7 @@ impl Cell {
             keepers,
             registers: Registers::new(objects.clone()),
             register_store,
-            authority: FakeAuthority::new(Arc::new(rtdb_testkit::TestHostClock), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
+            authority: FakeAuthority::new(rtdb_testkit::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
             objects: Arc::new(MemoryStore::default()),
             key_files: tempdir::Dir::new(),
             witness_ahead: std::sync::Mutex::new(0),
@@ -256,17 +256,19 @@ impl Cell {
         let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
         let placed = PlacedOptions { decision_clock: None, capabilities: None, flight_peer: None, exact_replicas: None, ..Default::default() };
-        let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, rtdb_host::process_runtime::process_clock())).await?;
+        let effects = rtdb_host::host_effects::os_effects();
+        let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, effects.clone())).await?;
         let node_id = rtdb_store::directory::NodeId::new(identity.node().to_string());
         let pool = Pool::new(options.pool.as_str());
-        let workers = MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(rtdb_host::host_effects::os_effects().wall()));
+        let workers = MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(effects.wall()));
         let (storage, keyrings) = self.domain_storage(&memory).await?;
         let storage = writer_storage(storage, &self.registers, rtdb_store::directory::Cell::new(CELL), &pool, &node_id, &workers)
             .with_parent_roots(Arc::clone(&parent_roots));
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let agent = Agent::new(AgentParts {
-            clock: rtdb_host::process_runtime::process_clock(),
+            monotonic: Arc::clone(effects.monotonic()),
+            wall: Arc::clone(effects.wall()),
             identity: identity.clone(),
             registers: self.registers.clone(),
             logs: LifecycleLogs { pools: Arc::clone(&logs), head_feed: None, parent_roots: Some(parent_roots) },
