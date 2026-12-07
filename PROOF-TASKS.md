@@ -1802,7 +1802,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass E-assign — keeper-witnessed row write admission: the assignment half
 
-- status: claimed RT-B 2026-12-07T17:19
+- status: written 63d86ef51a
 - split: coordinator ruling 2026-12-07; the original Pass E task is divided into E-assign and E-window.
 - files: `rust/crates/log/src/time.rs` (`KeeperTime::bounded`, `Witnessed`), `rust/crates/tx/src/time.rs` (`assign`), `rust/crates/tx/src/transact/pipeline.rs` (`assign_witnessed_time`), `rust/crates/writer/src/multi.rs` (`Speculation::grant_witnessed`, `Speculation::took`), and `rust/crates/writer/src/multi/writer.rs` (`WriteView::retry_receipt`, `WriteView::write_witness`, `Writes::decide_one`, `Writes::decide_group`).
 - obligation: For ordinary row and catalog writes without a deadline, the proposed position is the next log position in the active stream, and assigned system time is at least the witnessed upper bound and strictly later than the speculative predecessor when one exists.
