@@ -1568,6 +1568,9 @@ rule HeadsReadNeverWakes {
     -- Create records a versioned CensusRegister of up to 64 named disjoint key prefixes.
     -- A database created without a declaration starts at register version 1 with all keys ungrouped.
     -- A fork inherits the register from its parent checkpoint, including when it materializes a filtered birth.
+    -- A filtered birth folds its selected live rows into the inherited register's groups and ungrouped remainder as it materializes the child.
+    -- The filtered catalog binds those totals to the filter's source cut and the inherited register.
+    -- The materialized rows begin in fresh level-zero files without derived index files.
     -- Restore carries the database's register into its restored fold.
     -- Read access to a database's Heads also admits LogicalCensus.
     -- LogicalCensus reads the expected head version's recorded cut for parked and sealing databases, and refuses Gone for a version a resume retired or an ended database.

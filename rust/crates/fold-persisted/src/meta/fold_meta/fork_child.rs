@@ -82,6 +82,7 @@ impl FoldMeta {
             source, // (1): its owner stays the parent, so the child runs none of it
             shard_placement: _, // (2): the child is born at one shard (SHARD-v1 §8)
             census, // (1)
+            filtered_birth_census: _, // (2)
             limits: _, // (2)
             read_masks: _, // (2)
         } = parent;

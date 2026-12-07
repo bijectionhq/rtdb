@@ -75,7 +75,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 13;
+const PAGE_FORMAT: u32 = 14;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -1041,6 +1041,9 @@ fn encode_top(page: &TopPage) -> Result<Bytes> {
 fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     let mut rest = bytes;
     let mut page: TopPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    if page.format != PAGE_FORMAT {
+        return Err(corrupt("The catalog root uses a retired page format"));
+    }
     if !rest.is_empty() {
         page.tail = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
         if !rest.is_empty() || page.tail.is_empty() || page.tail.places.as_ref().is_some_and(Vec::is_empty)
@@ -1870,6 +1873,19 @@ mod tests {
         let database = uuid::Uuid::from_u128(7);
         assert_eq!(catalog_id(database, ShardId::HOME), super::database_id(database), "home names its pages as before shards");
         assert_ne!(catalog_id(database, ShardId(1)), super::database_id(database));
+    }
+
+    #[test]
+    fn catalog_root_refuses_the_page_format_before_filtered_birth_census() {
+        let empty = BoundedCatalog::empty(
+            database_id(), registry(), Arc::new(MemoryStore::default()),
+            rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)),
+        );
+        let delta = empty.write_delta(&empty, Lsn(0)).unwrap();
+        let (_, top) = delta.pages.last().unwrap();
+        let mut retired = decode_top(top).unwrap();
+        retired.format = 13;
+        assert!(decode_top(&encode_top(&retired).unwrap()).is_err());
     }
 
     #[tokio::test]

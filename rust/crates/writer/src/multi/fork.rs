@@ -27,6 +27,8 @@ use uuid::Uuid;
 use super::{Lsn, MultiDatabase, WriterEpoch, flush::Trigger};
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, RootRef};
 
+mod census;
+
 /// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
 /// that point's publication, which the child's `RootBasis::Fork` names, capped at its `through`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,6 +107,7 @@ impl Forks<'_> {
         // Epoch zero keeps uploads covered until this reserved child first registers a writer's root or is disposed.
         let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&store), child, Some(0));
         let memory = &self.database.catalogs.memory;
+        let mut birth_census = census::MaterializedCensus::new(&head.meta, cut, self.database.token_authority().custody_vault());
         for table in head.catalog.tables() {
             if *table == rtdb_fold_core::temporal::time_map::receipts_table() || rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table) {
                 continue;
@@ -113,12 +116,13 @@ impl Forks<'_> {
                 &head, &self.database.buffers, memory, table, filter, cut.basis.position(), cut.system_time,
             ).await?;
             if rows.row_count() == 0 { continue; }
+            birth_census.add(&head.meta, &rows, memory).await?;
             let (keys, output) = self.database.options.units.publication(tag.clone());
             let file = crate::flush_cut::write_l0(&rows, Vec::new(), through, &output, memory, head.snapshot.stats_seed(), &mut crate::flush_cut::FreshNames::new()).await?;
             keys.publish().await?;
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
         }
-        let meta = head.meta.materialized_through(fork.at);
+        let meta = head.meta.materialized_through(fork.at).with_filtered_birth_census(birth_census.finish());
         let catalog = catalog.with_fold_meta(&meta)?;
         let (keys, output) = self.database.options.units.publication(tag);
         let (root, _) = write_root(&catalog, &empty, rtdb_value::position::Lsn(fork.at), &output).await?;

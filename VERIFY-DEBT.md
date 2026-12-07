@@ -44,6 +44,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(fold,writer): record census totals during filtered fork materialization` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-writer a_filtered_fork_re_roots_and_keeps_its_cut_rows`, `cargo test --locked -p rtdb-fold-persisted catalog_root_refuses_the_page_format_before_filtered_birth_census`, and `cargo test --locked -p rtdb-format format_201_predates_filtered_birth_census_totals`.
+
 - `refactor(fold): track census contributions across valid-time transitions` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted census_valid_time_and_erase_transitions_match_a_recount_of_committed_history`.
 
 - `refactor(fold): define checked census aggregate transitions` (SC-SCALE-47). Built: no. From `rust/`, run `cargo test --locked -p rtdb-fold-persisted census::tests`.

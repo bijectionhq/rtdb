@@ -213,6 +213,12 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
     {
         return Err(refused("the filtered root does not match the fork it belongs to"));
     }
+    if meta.filtered_birth_census().is_none_or(|birth| {
+        birth.position != image.position || birth.time != image.time
+            || birth.aggregate.register() != meta.census_register()
+    }) {
+        return Err(refused("the filtered root has no census for its birth cut and register"));
+    }
     if image.owner != database {
         if !matches!(fork.cut, crate::placed_roots::ForkCut::DeclaredLoss { .. }) {
             return Err(refused("the filtered root belongs to another database"));

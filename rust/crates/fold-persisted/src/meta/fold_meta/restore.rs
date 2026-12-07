@@ -107,6 +107,7 @@ impl FoldMeta {
             source,
             shard_placement,
             census,
+            filtered_birth_census,
             limits,
             read_masks: _,
         } = pinned;
@@ -145,6 +146,7 @@ impl FoldMeta {
             read_masks: super::ReadMaskMemo::default(),
             shard_placement,
             census,
+            filtered_birth_census,
         })
     }
 
