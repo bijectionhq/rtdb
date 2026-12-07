@@ -501,11 +501,10 @@ theorem the_watermark_never_regresses {g : Guards} {r : Race} {w w' : World Out}
   | recheck c rechecking => exact Int.le_refl _
   | advance through =>
     show w.watermark ≤ (if through ≤ w.watermark then w.watermark else through)
-    by_cases behind : through ≤ w.watermark
-    · rw [if_pos behind]
-      exact Int.le_refl _
-    · rw [if_neg behind]
-      exact Int.le_of_lt (Int.not_le.mp behind)
+    split
+    · exact Int.le_refl _
+    · rename_i ahead
+      exact Int.le_of_lt (Int.not_le.mp ahead)
 
 theorem step_preserves {r : Race} {w w' : World Out} (inv : Inv r w) (step : Step Guards.code r w w') :
     Inv r w' := by
