@@ -1,0 +1,532 @@
+//! Per-database seal-gating state stored in the head annex's control section (Pass C §3.1, T5,
+//! T5a, and binding Amendment 8).
+//!
+//! [`Standing`] replaces the separate `suspension/`, `quarantine/` (status), and `terminal/`
+//! (decision) CAS registers. It is written with a seal or via an annex-only CAS on a `Hot` head
+//! under the database's turn, and [`Standing::step`] is total over [`Standing::Live`] and refuses
+//! every event on [`Standing::Ended`].
+//!
+//! Binding Amendment 8 (suspension):
+//! - A suspended database holds no seat or writer while idle; an erasure-only seat is transient,
+//!   acquired only for an erase.
+//! - While `Suspended`, the parked head advances only by ordered erase, restorable-floor raise,
+//!   or pool move (preserving [`SuspensionId`]).
+//! - Both erase-while-suspended and `Resume` carry a mandatory `expected_head` CAS; any mismatch
+//!   returns `(current_head, current_version, suspension_identity)`.
+
+use bytes::Bytes;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+const STANDING_TAG: &[u8] = b"rtdb/standing/v1\0";
+
+/// Identity of a held suspension, preserved across pool moves and returned on CAS mismatches
+/// (Amendment 8).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuspensionId {
+    pub database_id: Uuid,
+    pub writer_epoch: u64,
+    pub retry_key: Vec<u8>,
+}
+
+/// The parked head position and version fixed by a suspension or advanced by an admitted
+/// erase / floor raise / pool move while suspended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuspensionCut {
+    pub head_position: u64,
+    pub head_version: u64,
+    pub time_micros: Option<i64>,
+    pub frame_digest: Option<[u8; 32]>,
+}
+
+/// Mandatory CAS precondition on erase-while-suspended and `Resume` (Amendment 8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExpectedHead {
+    pub position: u64,
+    pub version: u64,
+}
+
+/// Service sub-state of a [`Standing::Live`] database.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Service {
+    /// Normal serving (or cold/parked) state; `retired_through` records the highest writer epoch
+    /// retired by any prior resume.
+    Serving { retired_through: u64 },
+    /// Admission narrowed to erasure-only and draining wider commits before parking into
+    /// [`Service::Suspended`].
+    Suspending {
+        identity: SuspensionId,
+        cut: SuspensionCut,
+        retired_through: u64,
+    },
+    /// Parked and suspended: holds no idle writer/seat (Amendment 8).
+    /// Admits only transient erase-only seats (with `expected_head` CAS), restorable-floor raises,
+    /// pool moves (preserving `identity`), and `Resume` (with `expected_head` CAS).
+    Suspended {
+        identity: SuspensionId,
+        cut: SuspensionCut,
+        verified_through: u64,
+        non_erase_at: Option<u64>,
+        retired_through: u64,
+    },
+    /// Resuming: retires every epoch up to `retired_through`; once a successor epoch seats above
+    /// `retired_through`, transitions to [`Service::Serving`].
+    Resuming {
+        identity: SuspensionId,
+        retired_through: u64,
+    },
+}
+
+impl Default for Service {
+    fn default() -> Self { Self::Serving { retired_through: 0 } }
+}
+
+impl Service {
+    pub const fn retired_through(&self) -> u64 {
+        match self {
+            Self::Serving { retired_through }
+            | Self::Suspending { retired_through, .. }
+            | Self::Suspended { retired_through, .. }
+            | Self::Resuming { retired_through, .. } => *retired_through,
+        }
+    }
+
+    pub fn suspension_identity(&self) -> Option<&SuspensionId> {
+        match self {
+            Self::Serving { .. } => None,
+            Self::Suspending { identity, .. }
+            | Self::Suspended { identity, .. }
+            | Self::Resuming { identity, .. } => Some(identity),
+        }
+    }
+
+    /// True only when no idle seat or writer may be held (Amendment 8).
+    pub const fn requires_idle_parked(&self) -> bool {
+        matches!(self, Self::Suspended { .. })
+    }
+}
+
+/// Quarantine mark recorded in `Standing` when the writer reports equivocation.
+/// Full genesis/held/sent bytes live in the create-only quarantine evidence cell record referenced
+/// by `evidence_digest`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Quarantine {
+    pub evidence_digest: [u8; 32],
+    pub verified_through: Option<u64>,
+}
+
+/// Terminal decision sealed in an `End{Terminal}` (or `Dropped` / `Moved` / `Lost`) head.
+/// Once in [`Standing::Ended`], every further event is refused.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TerminalDecision {
+    Dropped { end_position: u64 },
+    Sealed { successor: Uuid, capture_digest: [u8; 32], end_position: u64, evidence_digest: [u8; 32] },
+    Moved { to_pool: String, end_position: u64 },
+    Lost { successor: Uuid, end_position: u64 },
+}
+
+/// Seal-gating control state stored in the head annex's control section.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Standing {
+    Live {
+        service: Service,
+        quarantine: Option<Quarantine>,
+    },
+    Ended(TerminalDecision),
+}
+
+impl Default for Standing {
+    fn default() -> Self {
+        Self::Live { service: Service::default(), quarantine: None }
+    }
+}
+
+/// Every control-plane event that transitions [`Standing`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StandingEvent {
+    /// Begin suspending after draining wider commits under the turn.
+    BeginSuspend { identity: SuspensionId, cut: SuspensionCut },
+    /// Complete parking the database into `Suspended` (no idle seat).
+    CompleteSuspend { identity: SuspensionId, cut: SuspensionCut },
+    /// Transient erase-only act while `Suspended`, gated by mandatory `expected_head` CAS.
+    EraseWhileSuspended {
+        expected_head: ExpectedHead,
+        next_cut: SuspensionCut,
+        non_erase_at: Option<u64>,
+    },
+    /// Restorable-floor raise while `Live` (admitted while `Suspended`, advancing `head_version`).
+    RaiseFloor { next_head_version: u64 },
+    /// Pool move of a `Live` database (admitted while `Suspended`, preserving `SuspensionId`).
+    PoolMove { next_head_version: u64 },
+    /// Resume a `Suspended` database, gated by mandatory `expected_head` CAS.
+    BeginResume { expected_head: ExpectedHead, retire_through: u64 },
+    /// Finish resuming once a successor writer epoch above `retired_through` is seated.
+    CompleteResume { successor_epoch: u64 },
+    /// Record writer equivocation quarantine (withdraws writer; blocks terminal seal).
+    RecordQuarantine(Quarantine),
+    /// Advance verified recovery bound on an active quarantine.
+    VerifyQuarantine { verified_through: u64 },
+    /// Operator-admitted clearance of quarantine.
+    ClearQuarantine,
+    /// Seal a terminal decision (`End{Terminal}` / `Dropped` / `Moved` / `Lost`).
+    End(TerminalDecision),
+}
+
+/// Typed refusal returned by [`Standing::step`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StandingRefusal {
+    /// The database is already `Ended`; no event is admitted.
+    Ended(TerminalDecision),
+    /// A terminal decision or serving resume is blocked while quarantined.
+    Quarantined,
+    /// The database is not in a service state that admits this transition.
+    InvalidState { expected: &'static str },
+    /// `expected_head` CAS failed on erase-while-suspended or `Resume` (Amendment 8).
+    HeadMismatch {
+        current_head: u64,
+        current_version: u64,
+        suspension_identity: SuspensionId,
+    },
+    /// A non-erase record was observed above the suspension fence; cannot resume cleanly.
+    NonEraseObserved { position: u64 },
+    /// A resume completed with a writer epoch at or below `retired_through`.
+    EpochRetired { retired_through: u64, attempted: u64 },
+}
+
+impl StandingRefusal {
+    pub fn into_anomaly(self) -> Anomaly {
+        match self {
+            Self::Ended(_) => Anomaly::gone("The database has already ended"),
+            Self::Quarantined => Anomaly::new(
+                AnomalyCategory::Conflict,
+                rtdb_value::error::WRITER_QUARANTINED,
+                "The database is quarantined and refuses this lifecycle transition",
+            ),
+            Self::InvalidState { expected } => Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/standing-state",
+                format!("Standing state does not admit this transition (expected {expected})"),
+            ),
+            Self::HeadMismatch { current_head, current_version, suspension_identity } => Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/head-moved",
+                "The suspended database head moved before this operation",
+            )
+            .with_context("current-head", current_head.into())
+            .with_context("current-version", current_version.into())
+            .with_context("suspension-epoch", suspension_identity.writer_epoch.into()),
+            Self::NonEraseObserved { position } => Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/suspension-non-erase-record",
+                format!("Non-erase record observed at position {position} past the suspension fence"),
+            ),
+            Self::EpochRetired { retired_through, attempted } => Anomaly::gone(format!(
+                "Writer epoch {attempted} is retired at or below {retired_through}"
+            )),
+        }
+    }
+}
+
+impl Standing {
+    /// Total pure state transition over `Standing::Live`, refusing every event on `Standing::Ended`.
+    pub fn step(&self, event: StandingEvent) -> std::result::Result<Self, StandingRefusal> {
+        let Self::Live { service, quarantine } = self else {
+            let Self::Ended(decision) = self else { unreachable!() };
+            return Err(StandingRefusal::Ended(decision.clone()));
+        };
+
+        match event {
+            StandingEvent::BeginSuspend { identity, cut } => match service {
+                Service::Serving { retired_through } => Ok(Self::Live {
+                    service: Service::Suspending { identity, cut, retired_through: *retired_through },
+                    quarantine: *quarantine,
+                }),
+                Service::Suspending { identity: existing, .. } if *existing == identity => Ok(self.clone()),
+                _ => Err(StandingRefusal::InvalidState { expected: "serving" }),
+            },
+
+            StandingEvent::CompleteSuspend { identity, cut } => match service {
+                Service::Suspending { identity: existing, retired_through, .. } if *existing == identity => {
+                    Ok(Self::Live {
+                        service: Service::Suspended {
+                            identity,
+                            cut,
+                            verified_through: cut.head_position,
+                            non_erase_at: None,
+                            retired_through: *retired_through,
+                        },
+                        quarantine: *quarantine,
+                    })
+                }
+                Service::Suspended { identity: existing, .. } if *existing == identity => Ok(self.clone()),
+                _ => Err(StandingRefusal::InvalidState { expected: "suspending" }),
+            },
+
+            StandingEvent::EraseWhileSuspended { expected_head, next_cut, non_erase_at } => match service {
+                Service::Suspended { identity, cut, verified_through, non_erase_at: existing_non_erase, retired_through } => {
+                    if expected_head.position != cut.head_position || expected_head.version != cut.head_version {
+                        return Err(StandingRefusal::HeadMismatch {
+                            current_head: cut.head_position,
+                            current_version: cut.head_version,
+                            suspension_identity: identity.clone(),
+                        });
+                    }
+                    let merged_non_erase = match (*existing_non_erase, non_erase_at) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                    Ok(Self::Live {
+                        service: Service::Suspended {
+                            identity: identity.clone(),
+                            cut: next_cut,
+                            verified_through: (*verified_through).max(next_cut.head_position),
+                            non_erase_at: merged_non_erase,
+                            retired_through: *retired_through,
+                        },
+                        quarantine: *quarantine,
+                    })
+                }
+                _ => Err(StandingRefusal::InvalidState { expected: "suspended" }),
+            },
+
+            StandingEvent::RaiseFloor { next_head_version } | StandingEvent::PoolMove { next_head_version } => {
+                // Admitted in every Live service state; preserves SuspensionId and cut position
+                // while advancing head_version (Amendment 8).
+                let next_service = match service {
+                    Service::Serving { retired_through } => Service::Serving { retired_through: *retired_through },
+                    Service::Suspending { identity, cut, retired_through } => Service::Suspending {
+                        identity: identity.clone(),
+                        cut: SuspensionCut { head_version: next_head_version, ..*cut },
+                        retired_through: *retired_through,
+                    },
+                    Service::Suspended { identity, cut, verified_through, non_erase_at, retired_through } => {
+                        Service::Suspended {
+                            identity: identity.clone(),
+                            cut: SuspensionCut { head_version: next_head_version, ..*cut },
+                            verified_through: *verified_through,
+                            non_erase_at: *non_erase_at,
+                            retired_through: *retired_through,
+                        }
+                    }
+                    Service::Resuming { identity, retired_through } => Service::Resuming {
+                        identity: identity.clone(),
+                        retired_through: *retired_through,
+                    },
+                };
+                Ok(Self::Live { service: next_service, quarantine: *quarantine })
+            }
+
+            StandingEvent::BeginResume { expected_head, retire_through } => {
+                if quarantine.is_some() {
+                    return Err(StandingRefusal::Quarantined);
+                }
+                match service {
+                    Service::Suspended { identity, cut, non_erase_at, retired_through, .. } => {
+                        if let Some(position) = *non_erase_at {
+                            return Err(StandingRefusal::NonEraseObserved { position });
+                        }
+                        if expected_head.position != cut.head_position || expected_head.version != cut.head_version {
+                            return Err(StandingRefusal::HeadMismatch {
+                                current_head: cut.head_position,
+                                current_version: cut.head_version,
+                                suspension_identity: identity.clone(),
+                            });
+                        }
+                        Ok(Self::Live {
+                            service: Service::Resuming {
+                                identity: identity.clone(),
+                                retired_through: (*retired_through).max(retire_through).max(identity.writer_epoch),
+                            },
+                            quarantine: None,
+                        })
+                    }
+                    Service::Resuming { .. } => Ok(self.clone()),
+                    _ => Err(StandingRefusal::InvalidState { expected: "suspended" }),
+                }
+            }
+
+            StandingEvent::CompleteResume { successor_epoch } => match service {
+                Service::Resuming { retired_through, .. } => {
+                    if successor_epoch <= *retired_through {
+                        return Err(StandingRefusal::EpochRetired {
+                            retired_through: *retired_through,
+                            attempted: successor_epoch,
+                        });
+                    }
+                    Ok(Self::Live {
+                        service: Service::Serving { retired_through: *retired_through },
+                        quarantine: *quarantine,
+                    })
+                }
+                Service::Serving { retired_through } if successor_epoch > *retired_through => Ok(self.clone()),
+                _ => Err(StandingRefusal::InvalidState { expected: "resuming" }),
+            },
+
+            StandingEvent::RecordQuarantine(mark) => Ok(Self::Live {
+                service: service.clone(),
+                quarantine: Some(quarantine.unwrap_or(mark)),
+            }),
+
+            StandingEvent::VerifyQuarantine { verified_through } => match quarantine {
+                Some(existing) => Ok(Self::Live {
+                    service: service.clone(),
+                    quarantine: Some(Quarantine {
+                        evidence_digest: existing.evidence_digest,
+                        verified_through: Some(existing.verified_through.map_or(verified_through, |v| v.max(verified_through))),
+                    }),
+                }),
+                None => Err(StandingRefusal::InvalidState { expected: "quarantined" }),
+            },
+
+            StandingEvent::ClearQuarantine => Ok(Self::Live {
+                service: service.clone(),
+                quarantine: None,
+            }),
+
+            StandingEvent::End(decision) => {
+                // Terminal seal requests are refused while quarantined; operator-approved drops
+                // clear quarantine or use explicit DropQuarantined (Pass C §3.2).
+                if quarantine.is_some() && matches!(decision, TerminalDecision::Sealed { .. }) {
+                    return Err(StandingRefusal::Quarantined);
+                }
+                Ok(Self::Ended(decision))
+            }
+        }
+    }
+
+    pub fn is_ended(&self) -> bool { matches!(self, Self::Ended(_)) }
+    pub fn is_quarantined(&self) -> bool { matches!(self, Self::Live { quarantine: Some(_), .. }) }
+    pub fn is_suspended(&self) -> bool { matches!(self, Self::Live { service: Service::Suspended { .. }, .. }) }
+
+    /// Encodes `Standing` for the head annex's opaque control section.
+    /// The default live state (`Serving { retired_through: 0 }`, unquarantined) encodes to empty
+    /// bytes so untouched heads pay zero annex overhead.
+    pub fn encode(&self) -> Result<Bytes> {
+        if *self == Self::default() {
+            return Ok(Bytes::new());
+        }
+        let body = serde_json::to_vec(self)
+            .map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
+        let mut out = Vec::with_capacity(STANDING_TAG.len() + body.len());
+        out.extend_from_slice(STANDING_TAG);
+        out.extend_from_slice(&body);
+        Ok(out.into())
+    }
+
+    /// Decodes `Standing` from the head annex's control section, refusing unknown tags.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        if bytes.is_empty() {
+            return Ok(Self::default());
+        }
+        let body = bytes.strip_prefix(STANDING_TAG).ok_or_else(|| {
+            Anomaly::incorrect("rtdb.directory/format-unsupported", "Unknown Standing control annex tag")
+        })?;
+        serde_json::from_slice(body)
+            .map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id() -> SuspensionId {
+        SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 5, retry_key: b"suspend-1".to_vec() }
+    }
+
+    fn cut(position: u64, version: u64) -> SuspensionCut {
+        SuspensionCut { head_position: position, head_version: version, time_micros: Some(1_000), frame_digest: Some([7; 32]) }
+    }
+
+    #[test]
+    fn suspension_preserves_identity_across_floor_raise_pool_move_and_enforces_cas() {
+        let standing = Standing::default();
+        let suspending = standing.step(StandingEvent::BeginSuspend { identity: id(), cut: cut(10, 5) }).unwrap();
+        let suspended = suspending.step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5) }).unwrap();
+        assert!(suspended.is_suspended());
+        assert!(matches!(&suspended, Standing::Live { service, .. } if service.requires_idle_parked()));
+
+        // Floor raise and pool move stay admitted while suspended and preserve SuspensionId.
+        let floored = suspended.step(StandingEvent::RaiseFloor { next_head_version: 6 }).unwrap();
+        let moved = floored.step(StandingEvent::PoolMove { next_head_version: 7 }).unwrap();
+        match &moved {
+            Standing::Live { service: Service::Suspended { identity, cut: current, .. }, .. } => {
+                assert_eq!(identity, &id());
+                assert_eq!(current.head_position, 10);
+                assert_eq!(current.head_version, 7);
+            }
+            other => panic!("expected suspended after move, got {other:?}"),
+        }
+
+        // Erase-while-suspended with stale expected_head returns current head, version and identity.
+        let mismatch = moved.step(StandingEvent::EraseWhileSuspended {
+            expected_head: ExpectedHead { position: 10, version: 5 },
+            next_cut: cut(11, 8),
+            non_erase_at: None,
+        }).unwrap_err();
+        assert_eq!(mismatch, StandingRefusal::HeadMismatch {
+            current_head: 10,
+            current_version: 7,
+            suspension_identity: id(),
+        });
+
+        // Matching expected_head advances the suspended cut transiently.
+        let erased = moved.step(StandingEvent::EraseWhileSuspended {
+            expected_head: ExpectedHead { position: 10, version: 7 },
+            next_cut: cut(11, 8),
+            non_erase_at: None,
+        }).unwrap();
+
+        // Resume with wrong expected_head refuses with HeadMismatch carrying identity.
+        assert_eq!(
+            erased.step(StandingEvent::BeginResume { expected_head: ExpectedHead { position: 10, version: 7 }, retire_through: 8 }),
+            Err(StandingRefusal::HeadMismatch { current_head: 11, current_version: 8, suspension_identity: id() })
+        );
+
+        // Matching expected_head resumes and retires prior epochs.
+        let resuming = erased.step(StandingEvent::BeginResume { expected_head: ExpectedHead { position: 11, version: 8 }, retire_through: 8 }).unwrap();
+        assert_eq!(
+            resuming.step(StandingEvent::CompleteResume { successor_epoch: 8 }),
+            Err(StandingRefusal::EpochRetired { retired_through: 8, attempted: 8 })
+        );
+        let serving = resuming.step(StandingEvent::CompleteResume { successor_epoch: 9 }).unwrap();
+        assert_eq!(serving, Standing::Live { service: Service::Serving { retired_through: 8 }, quarantine: None });
+    }
+
+    #[test]
+    fn quarantine_blocks_terminal_seal_and_ended_refuses_all_events() {
+        let q = Quarantine { evidence_digest: [9; 32], verified_through: None };
+        let quarantined = Standing::default().step(StandingEvent::RecordQuarantine(q)).unwrap();
+        assert!(quarantined.is_quarantined());
+        let decision = TerminalDecision::Sealed {
+            successor: Uuid::from_u128(2),
+            capture_digest: [3; 32],
+            end_position: 12,
+            evidence_digest: [4; 32],
+        };
+        assert_eq!(quarantined.step(StandingEvent::End(decision.clone())), Err(StandingRefusal::Quarantined));
+
+        let cleared = quarantined.step(StandingEvent::ClearQuarantine).unwrap();
+        let ended = cleared.step(StandingEvent::End(decision.clone())).unwrap();
+        assert!(ended.is_ended());
+        assert_eq!(ended.step(StandingEvent::RaiseFloor { next_head_version: 2 }), Err(StandingRefusal::Ended(decision.clone())));
+        assert_eq!(ended.step(StandingEvent::ClearQuarantine), Err(StandingRefusal::Ended(decision)));
+    }
+
+    #[test]
+    fn standing_encoding_round_trips_and_refuses_unknown_tag() {
+        assert!(Standing::default().encode().unwrap().is_empty());
+        assert_eq!(Standing::decode(&[]).unwrap(), Standing::default());
+
+        let suspended = Standing::default()
+            .step(StandingEvent::BeginSuspend { identity: id(), cut: cut(10, 5) }).unwrap()
+            .step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5) }).unwrap();
+        let bytes = suspended.encode().unwrap();
+        assert_eq!(Standing::decode(&bytes).unwrap(), suspended);
+        assert_eq!(Standing::decode(b"rtdb/standing/v0\0{}").unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
+}

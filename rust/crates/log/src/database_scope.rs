@@ -178,7 +178,8 @@ impl DatabaseLog {
         if version < observed.last_seal || version > observed.head.version {
             return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
         }
-        loop {
+        const MAX_ANNEX_RETRY: usize = 16;
+        for _ in 0..MAX_ANNEX_RETRY {
             let expected = observed.head.version;
             let seal = self.heads.seal(&self.db, expected, next.clone());
             let result = match (&next, cut) {
@@ -203,6 +204,27 @@ impl DatabaseLog {
                 result => return result,
             }
         }
+        Err(Refusal::Busy.into())
+    }
+
+    /// Reads the opaque control-plane section carried by `observed`'s head annex.
+    pub fn control_annex(observed: &Versioned<Head>) -> ReadResult<Bytes> {
+        Ok(crate::head_annex::HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?.control)
+    }
+
+    /// Atomically updates the opaque control-plane section in `observed`'s head annex, keeping the
+    /// writer epoch and all other annex sections intact (Pass C §3.1, T5).
+    pub async fn compare_control_annex(
+        &self, observed: Versioned<Head>, control: Bytes,
+    ) -> WriteResult<Versioned<Head>> {
+        self.check_head(&observed.value)?;
+        let mut annex = crate::head_annex::HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+        annex.control = control;
+        let encoded = annex.encode();
+        if encoded.len() > logkeeper_contract::MAX_HEAD_ANNEX {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        self.heads.set_annex(&self.db, observed.version, encoded).await
     }
 
     async fn birth_feed_key(&self) -> WriteResult<FeedKey> {

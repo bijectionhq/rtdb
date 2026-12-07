@@ -847,8 +847,8 @@ impl CellLifecycle {
         check_loss_evidence(evidence)?;
         // A loss can seal without a fence quorum. Termination excludes new quorum acknowledgements, so one quiet
         // window from receipt of the evidence outlasts any segment lease started before termination.
-        let quiet_ms = self.own.limits.map_or(0, |limits| limits.quiet_ms);
-        Ok(self.clock.runtime_now() + Duration::from_millis(quiet_ms))
+        let quiet = decide::QuietWindow::from_limits(self.own.limits)?;
+        Ok(self.clock.runtime_now() + quiet.duration())
     }
 
     async fn wait_for_loss_deadline(&self, deadline: Instant) {

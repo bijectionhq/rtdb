@@ -4,18 +4,26 @@ use logkeeper_contract::Lsn;
 
 use crate::{deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
-const TAG: &[u8] = b"rtdb/head-annex/v3\0";
+const TAG: &[u8] = b"rtdb/head-annex/v4\0";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct HeadAnnex {
-    pub(crate) floor: RestorableFloor,
-    pub(crate) row_deadlines: RowDeadlineRoots,
-    pub(crate) row_deadline_append: Option<RowDeadlineAppend>,
+/// Owner-sectioned head annex carried by Logkeeper heads (Pass C §3.1, §4; Amendment 7 keeps
+/// row-deadline roots alongside `RestorableFloor` and the opaque control-plane `Standing` section).
+///
+/// `rtdb-log` frames and transports `control` without interpreting control-plane state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HeadAnnex {
+    pub floor: RestorableFloor,
+    pub row_deadlines: RowDeadlineRoots,
+    pub row_deadline_append: Option<RowDeadlineAppend>,
+    /// Opaque control-plane section owned by `rtdb-cell` (encodes `Standing`).
+    pub control: Bytes,
 }
 
 impl HeadAnnex {
-    pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.is_empty() { return Some(Self::default()); }
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        if bytes.is_empty() {
+            return Some(Self::default());
+        }
         let (position, mut remaining) = bytes.strip_prefix(TAG)?.split_first_chunk::<8>()?;
         let position = u64::from_be_bytes(*position);
         let time_micros = read_optional(&mut remaining)?.map(i64::from_be_bytes);
@@ -34,12 +42,25 @@ impl HeadAnnex {
             }
             _ => return None,
         };
-        let value = Self { floor: RestorableFloor { position, time_micros }, row_deadlines, row_deadline_append };
-        (remaining.is_empty() && (position != 0 || time_micros.is_none()) && value != Self::default()).then_some(value)
+        let (control_len, rest) = remaining.split_first_chunk::<2>()?;
+        let control_len = u16::from_be_bytes(*control_len) as usize;
+        let (control, rest) = rest.split_at_checked(control_len)?;
+        remaining = rest;
+        let value = Self {
+            floor: RestorableFloor { position, time_micros },
+            row_deadlines,
+            row_deadline_append,
+            control: Bytes::copy_from_slice(control),
+        };
+        (remaining.is_empty() && (position != 0 || time_micros.is_none()) && value != Self::default())
+            .then_some(value)
     }
 
-    pub(crate) fn encode(self) -> Bytes {
-        if self == Self::default() { return Bytes::new(); }
+    pub fn encode(&self) -> Bytes {
+        if *self == Self::default() {
+            return Bytes::new();
+        }
+        let control_len = u16::try_from(self.control.len()).expect("control annex section fits u16");
         let mut bytes = TAG.to_vec();
         bytes.extend_from_slice(&self.floor.position.to_be_bytes());
         put_optional(&mut bytes, self.floor.time_micros.map(i64::to_be_bytes));
@@ -50,6 +71,8 @@ impl HeadAnnex {
             bytes.extend_from_slice(&append.plain_commit());
             put_roots(&mut bytes, append.next());
         }
+        bytes.extend_from_slice(&control_len.to_be_bytes());
+        bytes.extend_from_slice(&self.control);
         bytes.into()
     }
 }
@@ -89,11 +112,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_head_annex_round_trips_and_refuses_the_floor_only_encoding() {
+    fn the_head_annex_v4_round_trips_control_section_and_refuses_older_versions() {
         let value = HeadAnnex {
             floor: RestorableFloor { position: 9, time_micros: Some(-1) },
             row_deadlines: RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) },
-            row_deadline_append: RowDeadlineAppend::new(Lsn(10), [3; 32], RowDeadlineRoots { slots: Some([4; 32]), fired: Some([5; 32]) }),
+            row_deadline_append: RowDeadlineAppend::new(
+                Lsn(10),
+                [3; 32],
+                RowDeadlineRoots { slots: Some([4; 32]), fired: Some([5; 32]) },
+            ),
+            control: Bytes::from_static(b"standing-payload"),
         };
         let encoded = value.encode();
         assert!(encoded.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
@@ -107,10 +135,9 @@ mod tests {
         floor_only.extend_from_slice(&9u64.to_be_bytes());
         assert_eq!(HeadAnnex::decode(&floor_only), None);
 
-        let previous = [b"rtdb/head-annex/v2\0".as_slice(), &encoded[TAG.len()..]].concat();
-        assert_eq!(HeadAnnex::decode(&previous), None);
-
-        let old_annex = [b"rtdb/head-annex/v1\0".as_slice(), &encoded[TAG.len()..TAG.len() + 83]].concat();
-        assert_eq!(HeadAnnex::decode(&old_annex), None);
+        for legacy in [b"rtdb/head-annex/v3\0".as_slice(), b"rtdb/head-annex/v2\0".as_slice(), b"rtdb/head-annex/v1\0".as_slice()] {
+            let old = [legacy, &encoded[TAG.len()..]].concat();
+            assert_eq!(HeadAnnex::decode(&old), None);
+        }
     }
 }

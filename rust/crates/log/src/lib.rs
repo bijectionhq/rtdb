@@ -9,7 +9,7 @@ pub mod segment_log;
 pub mod limits;
 pub mod refusal;
 pub mod restorable_floor;
-mod head_annex;
+pub mod head_annex;
 pub mod scoped_head;
 pub mod head_feed;
 pub mod seat;

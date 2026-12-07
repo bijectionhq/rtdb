@@ -49,6 +49,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(cell): a suspended erase seat parks on release` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due` and exercise a suspended erase on the placed adapter, waiting for the cold head after the reply.
 
 - `tidy(resolve): session effect lowering lives with captured resolution` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-resolve lower::tests`.
+- `refactor(log,cell,format): add Standing in HeadAnnex v4, bound scoped_head CAS, and require QuietWindow` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log head_annex`, `cargo test --locked -p rtdb-cell standing`, `cargo test --locked -p rtdb-cell decide`, and `cargo test --locked -p rtdb-format format_227_predates_head_annex_v4_control_section`.
 
 - `tidy(columnar): document layout normalization lives with Arrow` (ex-writer). Built: no. From `rust/`, run `cargo test --locked -p rtdb-tx nested_ingest` and `cargo test --locked -p rtdb-tx canonical_fixed_float_union_arguments_preserve_padding_under_null_vectors`.
 - `refactor(store): add generic rtdb-store::register primitive with RegisterFamily and bounded CAS` (cx-control). Built: no. From `rust/`, run `cargo test --locked -p rtdb-store register`.

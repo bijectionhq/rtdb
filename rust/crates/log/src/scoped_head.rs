@@ -18,6 +18,9 @@ const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v7\0";
 
 const HEADER_SIZE: usize = 16 + PublicationId::SIZE;
 
+/// Maximum CAS attempts for a single head register update before returning `Refusal::Busy` (I04-46).
+const MAX_HEAD_CAS_ATTEMPTS: usize = 16;
+
 #[derive(Clone)]
 struct RestoreTurn {
     db: DbRef,
@@ -354,7 +357,7 @@ impl ScopedHeadRegisters {
         let event = birth.is_forked().then_some((ChangeKind::Forked, evidence.as_slice()));
         let db = &birth.witness.genesis.db;
         let key = head_key(db);
-        loop {
+        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
             let (prior, _) = split_birth(&bytes).ok_or(Refusal::Corrupted)?;
             if !prior.fork.is_empty() {
@@ -371,6 +374,7 @@ impl ScopedHeadRegisters {
                 Err(error) => return Err(read_error(error)),
             }
         }
+        Err(Refusal::Busy)
     }
 
     pub async fn publish_fork_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
@@ -388,7 +392,7 @@ impl ScopedHeadRegisters {
         evidence.extend_from_slice(&proof.basis);
         decode_loss(db, &evidence)?;
         let key = head_key(db);
-        loop {
+        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
             let (prior, _) = split_birth(&bytes).ok_or(Refusal::Corrupted)?;
             let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
@@ -406,6 +410,7 @@ impl ScopedHeadRegisters {
                 Err(error) => return Err(read_error(error)),
             }
         }
+        Err(Refusal::Busy)
     }
 
     pub async fn read(&self, db: &DbRef) -> ReadResult<HeadObservation> {
@@ -441,7 +446,7 @@ impl ScopedHeadRegisters {
         -> ReadResult<(Versioned<Head>, Versioned<Head>)>
     {
         let key = head_key(db);
-        loop {
+        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
             if let Some(pending) = PendingRestore::decode(&bytes) {
                 if (pending.retry, pending.predecessor_epoch) != (retry, predecessor_epoch) { return Err(Refusal::Busy); }
@@ -462,6 +467,7 @@ impl ScopedHeadRegisters {
                 Err(error) => return Err(read_error(error)),
             }
         }
+        Err(Refusal::Busy)
     }
 
     /// The administrative time lookup can read the original history while the new head is private.
@@ -528,7 +534,7 @@ impl ScopedHeadRegisters {
     /// Publishes an awake restore's evidence into the head register's monotone restore chain.
     pub async fn publish_last_restore(&self, db: &DbRef, last_restore: &LastRestoreEvidence) -> ReadResult<()> {
         let key = head_key(db);
-        loop {
+        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
             if bytes.starts_with(RESTORE_TAG) {
                 return Err(Refusal::Busy);
@@ -550,6 +556,7 @@ impl ScopedHeadRegisters {
                 Err(error) => return Err(read_error(error)),
             }
         }
+        Err(Refusal::Busy)
     }
 }
 
@@ -768,7 +775,7 @@ impl ScopedHeadRegisters {
         let roots = match annex.row_deadline_append {
             Some(append) if append.at() <= through => {
                 let log = self.source.get().and_then(|(log, _)| log.upgrade()).ok_or_else(malformed)?;
-                decided_row_deadline_roots(log.as_ref(), &current.head, Some(through), annex).await.map_err(unreadable)?
+                decided_row_deadline_roots(log.as_ref(), &current.head, Some(through), &annex).await.map_err(unreadable)?
             }
             _ => annex.row_deadlines,
         };
@@ -785,7 +792,7 @@ impl ScopedHeadRegisters {
         if annex.row_deadline_append.is_none() { return Ok(false); }
         let through = next.head.recorded();
         let log = self.source.get().and_then(|(log, _)| log.upgrade()).ok_or_else(malformed)?;
-        annex.row_deadlines = decided_row_deadline_roots(log.as_ref(), &current.head, Some(through), annex)
+        annex.row_deadlines = decided_row_deadline_roots(log.as_ref(), &current.head, Some(through), &annex)
             .await.map_err(unreadable)?;
         annex.row_deadline_append = None;
         next.annex = annex.encode();

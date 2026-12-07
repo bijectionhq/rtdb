@@ -123,7 +123,7 @@ impl DatabaseLog {
     pub async fn read_row_deadline_head(&self, observed: &Versioned<Head>) -> ReadResult<RowDeadlineHead> {
         self.check_head(&observed.value)?;
         let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
-        let roots = self.decided_row_deadline_roots(&observed.value, annex).await?;
+        let roots = self.decided_row_deadline_roots(&observed.value, &annex).await?;
         Ok(RowDeadlineHead::at_head(&observed.value, roots))
     }
 
@@ -134,12 +134,12 @@ impl DatabaseLog {
         }
         let mut annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
         if annex.row_deadline_append.is_none() { return Ok(observed); }
-        annex.row_deadlines = self.decided_row_deadline_roots(&observed.value, annex).await?;
+        annex.row_deadlines = self.decided_row_deadline_roots(&observed.value, &annex).await?;
         annex.row_deadline_append = None;
         self.heads.set_annex(&self.db, observed.version, annex.encode()).await
     }
 
-    async fn decided_row_deadline_roots(&self, head: &Head, annex: HeadAnnex) -> ReadResult<RowDeadlineRoots> {
+    async fn decided_row_deadline_roots(&self, head: &Head, annex: &HeadAnnex) -> ReadResult<RowDeadlineRoots> {
         let through = match head {
             Head::Cold(_) | Head::End { .. } => Some(head.recorded()),
             Head::Hot { .. } => None,
@@ -156,7 +156,7 @@ pub(crate) fn terminal_end(head: &Head) -> Option<Lsn> {
 }
 
 pub(crate) async fn decided_row_deadline_roots(
-    segments: &dyn SegmentReads, head: &Head, through: Option<Lsn>, annex: HeadAnnex,
+    segments: &dyn SegmentReads, head: &Head, through: Option<Lsn>, annex: &HeadAnnex,
 ) -> ReadResult<RowDeadlineRoots> {
     let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
     if through.is_some_and(|end| end < append.at) {

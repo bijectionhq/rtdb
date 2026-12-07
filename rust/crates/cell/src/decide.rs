@@ -39,6 +39,32 @@ pub enum Outcome {
     Gone,
 }
 
+/// Non-zero declared-loss quiet window derived from required keeper limits (Pass C §3.2, I05-06).
+///
+/// Never constructible as 0 ms: missing or zero keeper quiet limits are refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuietWindow(Duration);
+
+impl QuietWindow {
+    pub fn from_limits(limits: Option<rtdb_log::LogLimits>) -> Result<Self> {
+        let Some(limits) = limits else {
+            return Err(Anomaly::incorrect(
+                "rtdb.multi/quiet-window",
+                "Declared loss requires configured keeper limits with a non-zero quiet window",
+            ));
+        };
+        if limits.quiet_ms == 0 {
+            return Err(Anomaly::incorrect(
+                "rtdb.multi/quiet-window",
+                "Keeper quiet_ms must be non-zero for a declared loss",
+            ));
+        }
+        Ok(Self(Duration::from_millis(limits.quiet_ms)))
+    }
+
+    pub const fn duration(self) -> Duration { self.0 }
+}
+
 /// The operator's evidence for a declared loss (SPEC r4 §3.3, §9 Q11): the lost keepers' instances are terminated, so
 /// their disks cannot return and serve the old quorum. Never produced automatically.
 #[derive(Clone, Debug, PartialEq, Eq)]
