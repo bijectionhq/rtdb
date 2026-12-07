@@ -1,0 +1,787 @@
+import Std
+
+set_option autoImplicit false
+set_option linter.unusedVariables false
+set_option linter.unusedSimpArgs false
+
+/-!
+Pass C3-concurrent: `LifecycleDesk` receipts under concurrent retries and a moving `expired_through` watermark.
+
+`RTDB.Cell.Receipts` models one admission at a time. This module interleaves any number of admissions of one
+receipt key with each other and with advances of the pool's watermark, one store operation per step.
+
+Production correspondence (`shells/lifecycle-receipts.json`):
+- `rust/crates/cell/src/lifecycle/desk.rs`: `LifecycleDesk::admit` is the caller program below. Its steps are the
+  first watermark read with `ReceiptKey::check_admission` (`Step.start`), `ControlRecords::begin_receipt`
+  (`Step.beginFresh`, `Step.beginHeld`), the confirming watermark read and `admit_receipt_step` (`Step.confirm`,
+  `admitStep`), the `delete_unfinished_receipt` of a receipt the refused admission created (`Step.cleanup`), the
+  dispatch (`Step.dispatch`), `ControlRecords::finish_receipt` (`Step.finishApplied`, `Step.finishLost`), the
+  readback with `finish_receipt_step` (`Step.readback`, `finishStep`) and the last watermark re-check
+  (`Step.recheck`).
+- `rust/crates/cell/src/records.rs`: `ControlRecords::advance_receipt_watermark` (`Step.advance`).
+
+Each store operation is one atomic step. `begin_receipt` is a create and, on conflict, a read; it is modelled at the
+read. `finish_receipt`'s `Contended` and `Unchanged` both continue to a readback, modelled as its own step, so the
+readback may observe any later state. `delete_unfinished_receipt` reads the receipt and then deletes it; the model
+makes the read and the delete one conditional step. The `Controls` section shows what the split allows: with the
+condition dropped at the moment of deletion, a finished receipt is removed after a caller answered from it.
+
+Nothing else deletes a receipt in the code, and the model has no other deletion.
+
+`Guards` names each guard the code holds; `Guards.code` holds them all. The laws are stated for `Guards.code`, and
+each control drops one guard and exhibits a reachable state that breaks the law named beside it.
+-/
+
+namespace RTDB.Cell.ReceiptRace
+
+variable {Out : Type}
+
+structure Receipt (Out : Type) where
+  fingerprint : Nat
+  outcome : Option Out
+  deriving DecidableEq
+
+/-- What an admission answers. `ok` is `LifecycleDesk::admit` returning an outcome, whether recorded by its own
+finish, replayed from the receipt it began on, or read back from the race winner. -/
+inductive Answer (Out : Type) where
+  | expired
+  | skewed
+  | conflict
+  | unavailable
+  | ok (outcome : Out)
+  deriving DecidableEq
+
+/-- `ReceiptKey::check_admission`: `none` passes, otherwise the refusal. -/
+def checks (issuedAt now maxSkew watermark : Int) : Option (Answer Out) :=
+  if issuedAt ≤ watermark then some .expired
+  else if now + maxSkew < issuedAt then some .skewed
+  else none
+
+/-- `ReceiptAdmissionStep`. -/
+inductive AdmitStep (Out : Type) where
+  | expired
+  | skewed
+  | conflict
+  | replay (outcome : Out)
+  | dispatch
+  deriving DecidableEq
+
+/-- The receipt half of `admit_receipt_step`. -/
+def receiptStep (fingerprint : Nat) : Option (Receipt Out) → AdmitStep Out
+  | none => .dispatch
+  | some held =>
+    if held.fingerprint = fingerprint then
+      match held.outcome with
+      | some outcome => .replay outcome
+      | none => .dispatch
+    else .conflict
+
+/-- `admit_receipt_step`. -/
+def admitStep (issuedAt now maxSkew watermark : Int) (fingerprint : Nat) (existing : Option (Receipt Out)) :
+    AdmitStep Out :=
+  if issuedAt ≤ watermark then .expired
+  else if now + maxSkew < issuedAt then .skewed
+  else receiptStep fingerprint existing
+
+/-- `FinishReceiptStep`. -/
+inductive FinishStep (Out : Type) where
+  | recorded (outcome : Out)
+  | replayWinner (outcome : Out)
+  | conflict
+  | unavailable
+  deriving DecidableEq
+
+/-- `finish_receipt_step`. -/
+def finishStep (fingerprint : Nat) (dispatched : Out) (applied : Bool) (recorded : Option (Receipt Out)) :
+    FinishStep Out :=
+  if applied then .recorded dispatched
+  else
+    match recorded with
+    | none => .unavailable
+    | some held =>
+      if held.fingerprint = fingerprint then
+        match held.outcome with
+        | some winner => .replayWinner winner
+        | none => .unavailable
+      else .conflict
+
+/-- Where one admission is. `beganUnder` is the watermark when its receipt was begun and `confirmedUnder` the one
+its confirming read returned; both are carried for the expiry laws and change nothing. -/
+inductive Phase (Out : Type) where
+  | idle
+  | ready (firstRead : Int)
+  | began (fresh : Bool) (existing : Option (Receipt Out)) (firstRead beganUnder : Int)
+  | cleaning (refusal : Answer Out)
+  | dispatching (beganUnder confirmedUnder : Int)
+  | dispatched (outcome : Out) (beganUnder confirmedUnder : Int)
+  | lost (outcome : Out) (beganUnder confirmedUnder : Int)
+  | rechecking
+  | done (answer : Answer Out)
+  deriving DecidableEq
+
+/-- One receipt key of one pool: its receipt, the pool's watermark, and every caller's admission. -/
+structure World (Out : Type) where
+  receipt : Option (Receipt Out)
+  watermark : Int
+  phase : Nat → Phase Out
+
+structure Caller where
+  fingerprint : Nat
+  now : Int
+
+/-- The key's `issued_at_millis`, the desk's skew bound, and each caller's request fingerprint and clock. -/
+structure Race where
+  issuedAt : Int
+  maxSkew : Int
+  caller : Nat → Caller
+
+structure Guards where
+  /-- `LifecycleDesk::admit` re-reads the watermark after `begin_receipt`. -/
+  confirm : Bool
+  /-- `finish_receipt` records only on an unfinished receipt of the same request. -/
+  finishGuard : Bool
+  /-- A caller whose finish lost answers from the recorded receipt (`finish_receipt_step`). -/
+  readback : Bool
+  /-- `delete_unfinished_receipt` deletes only an unfinished receipt of the same request. -/
+  cleanupGuard : Bool
+
+def Guards.code : Guards := ⟨true, true, true, true⟩
+
+def World.set (w : World Out) (c : Nat) (p : Phase Out) : World Out :=
+  { w with phase := fun d => if d = c then p else w.phase d }
+
+theorem World.set_same (w : World Out) (c : Nat) (p : Phase Out) : (w.set c p).phase c = p := by
+  simp [World.set]
+
+theorem World.set_other (w : World Out) {c d : Nat} (p : Phase Out) (different : d ≠ c) :
+    (w.set c p).phase d = w.phase d := by
+  simp [World.set, different]
+
+def initial (receipt : Option (Receipt Out)) (watermark : Int) : World Out :=
+  ⟨receipt, watermark, fun _ => .idle⟩
+
+/-- The receipt is unfinished and records this request. -/
+def unfinishedOf (fingerprint : Nat) : Option (Receipt Out) → Bool
+  | none => false
+  | some held =>
+    match held.outcome with
+    | none => decide (held.fingerprint = fingerprint)
+    | some _ => false
+
+def finishApplies (g : Guards) (fingerprint : Nat) (receipt : Option (Receipt Out)) : Bool :=
+  if g.finishGuard then unfinishedOf fingerprint receipt else receipt.isSome
+
+def cleanupReceipt (g : Guards) (fingerprint : Nat) (receipt : Option (Receipt Out)) : Option (Receipt Out) :=
+  if g.cleanupGuard then (if unfinishedOf fingerprint receipt then none else receipt) else none
+
+def confirmRead (g : Guards) (current firstRead : Int) : Int :=
+  if g.confirm then current else firstRead
+
+def startPhase (r : Race) (c : Nat) (watermark : Int) : Phase Out :=
+  match checks (Out := Out) r.issuedAt (r.caller c).now r.maxSkew watermark with
+  | some refusal => .done refusal
+  | none => .ready watermark
+
+def confirmPhase (r : Race) (c : Nat) (fresh : Bool) (beganUnder read : Int) (existing : Option (Receipt Out)) :
+    Phase Out :=
+  match admitStep r.issuedAt (r.caller c).now r.maxSkew read (r.caller c).fingerprint existing with
+  | .expired => if fresh then .cleaning .expired else .done .expired
+  | .skewed => if fresh then .cleaning .skewed else .done .skewed
+  | .conflict => .done .conflict
+  | .replay outcome => .done (.ok outcome)
+  | .dispatch => .dispatching beganUnder read
+
+def readbackCode (fingerprint : Nat) (dispatched : Out) (receipt : Option (Receipt Out)) : Phase Out :=
+  match finishStep fingerprint dispatched false receipt with
+  | .recorded outcome => .done (.ok outcome)
+  | .replayWinner outcome => .done (.ok outcome)
+  | .conflict => .done .conflict
+  | .unavailable => .rechecking
+
+def readbackPhase (g : Guards) (fingerprint : Nat) (dispatched : Out) (receipt : Option (Receipt Out)) :
+    Phase Out :=
+  if g.readback then readbackCode fingerprint dispatched receipt else .done (.ok dispatched)
+
+def recheckAnswer (r : Race) (c : Nat) (watermark : Int) : Answer Out :=
+  match checks (Out := Out) r.issuedAt (r.caller c).now r.maxSkew watermark with
+  | some refusal => refusal
+  | none => .unavailable
+
+theorem confirmRead_code (current firstRead : Int) : confirmRead Guards.code current firstRead = current := rfl
+
+theorem readbackPhase_code (fingerprint : Nat) (dispatched : Out) (receipt : Option (Receipt Out)) :
+    readbackPhase Guards.code fingerprint dispatched receipt = readbackCode fingerprint dispatched receipt := rfl
+
+/-- One atomic store operation of one caller, or an advance of the watermark. -/
+inductive Step (g : Guards) (r : Race) : World Out → World Out → Prop where
+  | start {w : World Out} (c : Nat) (idle : w.phase c = .idle) :
+      Step g r w (w.set c (startPhase r c w.watermark))
+  | beginFresh {w : World Out} (c : Nat) (firstRead : Int) (ready : w.phase c = .ready firstRead)
+      (absent : w.receipt = none) :
+      Step g r w (World.set { w with receipt := some ⟨(r.caller c).fingerprint, none⟩ } c
+        (.began true none firstRead w.watermark))
+  | beginHeld {w : World Out} (c : Nat) (firstRead : Int) (found : Receipt Out)
+      (ready : w.phase c = .ready firstRead) (present : w.receipt = some found) :
+      Step g r w (w.set c (.began false (some found) firstRead w.watermark))
+  | confirm {w : World Out} (c : Nat) (fresh : Bool) (existing : Option (Receipt Out)) (firstRead beganUnder : Int)
+      (began : w.phase c = .began fresh existing firstRead beganUnder) :
+      Step g r w (w.set c (confirmPhase r c fresh beganUnder (confirmRead g w.watermark firstRead) existing))
+  | cleanup {w : World Out} (c : Nat) (refusal : Answer Out) (cleaning : w.phase c = .cleaning refusal) :
+      Step g r w (World.set { w with receipt := cleanupReceipt g (r.caller c).fingerprint w.receipt } c
+        (.done refusal))
+  | dispatch {w : World Out} (c : Nat) (outcome : Out) (beganUnder confirmedUnder : Int)
+      (dispatching : w.phase c = .dispatching beganUnder confirmedUnder) :
+      Step g r w (w.set c (.dispatched outcome beganUnder confirmedUnder))
+  | finishApplied {w : World Out} (c : Nat) (outcome : Out) (beganUnder confirmedUnder : Int)
+      (dispatched : w.phase c = .dispatched outcome beganUnder confirmedUnder)
+      (applies : finishApplies g (r.caller c).fingerprint w.receipt = true) :
+      Step g r w (World.set { w with receipt := some ⟨(r.caller c).fingerprint, some outcome⟩ } c
+        (.done (.ok outcome)))
+  | finishLost {w : World Out} (c : Nat) (outcome : Out) (beganUnder confirmedUnder : Int)
+      (dispatched : w.phase c = .dispatched outcome beganUnder confirmedUnder)
+      (refused : finishApplies g (r.caller c).fingerprint w.receipt = false) :
+      Step g r w (w.set c (.lost outcome beganUnder confirmedUnder))
+  | readback {w : World Out} (c : Nat) (outcome : Out) (beganUnder confirmedUnder : Int)
+      (lost : w.phase c = .lost outcome beganUnder confirmedUnder) :
+      Step g r w (w.set c (readbackPhase g (r.caller c).fingerprint outcome w.receipt))
+  | recheck {w : World Out} (c : Nat) (rechecking : w.phase c = .rechecking) :
+      Step g r w (w.set c (.done (recheckAnswer r c w.watermark)))
+  | advance {w : World Out} (through : Int) :
+      Step g r w { w with watermark := if through ≤ w.watermark then w.watermark else through }
+
+inductive Reach (g : Guards) (r : Race) (w0 : World Out) : World Out → Prop where
+  | refl : Reach g r w0 w0
+  | step {w w' : World Out} : Reach g r w0 w → Step g r w w' → Reach g r w0 w'
+
+/-! Facts about the pure steps. -/
+
+theorem checks_refuses {issuedAt now maxSkew watermark : Int} {refusal : Answer Out}
+    (refused : checks issuedAt now maxSkew watermark = some refusal) :
+    refusal = .expired ∨ refusal = .skewed := by
+  unfold checks at refused
+  by_cases expired : issuedAt ≤ watermark
+  · rw [if_pos expired] at refused
+    exact Or.inl (Option.some.inj refused).symm
+  · rw [if_neg expired] at refused
+    by_cases ahead : now + maxSkew < issuedAt
+    · rw [if_pos ahead] at refused
+      exact Or.inr (Option.some.inj refused).symm
+    · rw [if_neg ahead] at refused
+      cases refused
+
+theorem admitStep_dispatch {issuedAt now maxSkew watermark : Int} {fingerprint : Nat}
+    {existing : Option (Receipt Out)}
+    (dispatches : admitStep issuedAt now maxSkew watermark fingerprint existing = .dispatch) :
+    watermark < issuedAt := by
+  unfold admitStep at dispatches
+  by_cases expired : issuedAt ≤ watermark
+  · rw [if_pos expired] at dispatches
+    cases dispatches
+  · exact Int.not_le.mp expired
+
+theorem admitStep_replay {issuedAt now maxSkew watermark : Int} {fingerprint : Nat}
+    {existing : Option (Receipt Out)} {outcome : Out}
+    (replays : admitStep issuedAt now maxSkew watermark fingerprint existing = .replay outcome) :
+    existing = some ⟨fingerprint, some outcome⟩ := by
+  unfold admitStep at replays
+  by_cases expired : issuedAt ≤ watermark
+  · rw [if_pos expired] at replays
+    cases replays
+  · rw [if_neg expired] at replays
+    by_cases ahead : now + maxSkew < issuedAt
+    · rw [if_pos ahead] at replays
+      cases replays
+    · rw [if_neg ahead] at replays
+      cases existing with
+      | none => simp [receiptStep] at replays
+      | some held =>
+        cases held with
+        | mk f recorded =>
+          by_cases same : f = fingerprint
+          · subst same
+            cases recorded with
+            | none => simp [receiptStep] at replays
+            | some v =>
+              simp [receiptStep] at replays
+              subst replays
+              rfl
+          · simp [receiptStep, same] at replays
+
+theorem applies_unfinished {fingerprint : Nat} {receipt : Option (Receipt Out)}
+    (applies : finishApplies Guards.code fingerprint receipt = true) : ∃ f, receipt = some ⟨f, none⟩ := by
+  cases receipt with
+  | none => simp [finishApplies, unfinishedOf, Guards.code] at applies
+  | some held =>
+    cases held with
+    | mk f recorded =>
+      cases recorded with
+      | none => exact ⟨f, rfl⟩
+      | some v => simp [finishApplies, unfinishedOf, Guards.code] at applies
+
+theorem cleanup_keeps_finished {fingerprint : Nat} {receipt : Option (Receipt Out)} {held : Receipt Out}
+    (present : receipt = some held) (finished : held.outcome ≠ none) :
+    cleanupReceipt Guards.code fingerprint receipt = some held := by
+  subst present
+  cases held with
+  | mk f recorded =>
+    cases recorded with
+    | none => exact (finished rfl).elim
+    | some v => rfl
+
+/-! The invariant, one clause per phase of one caller. -/
+
+def PhaseOk (r : Race) (w : World Out) (c : Nat) : Phase Out → Prop
+  | .done (.ok outcome) => w.receipt = some ⟨(r.caller c).fingerprint, some outcome⟩
+  | .began _ existing _ beganUnder =>
+    (∀ held : Receipt Out, existing = some held → held.outcome ≠ none → w.receipt = some held) ∧
+      beganUnder ≤ w.watermark
+  | .cleaning refusal => refusal = .expired ∨ refusal = .skewed
+  | .dispatching beganUnder _ => beganUnder < r.issuedAt
+  | .dispatched _ beganUnder _ => beganUnder < r.issuedAt
+  | .lost _ beganUnder _ => beganUnder < r.issuedAt
+  | _ => True
+
+def Inv (r : Race) (w : World Out) : Prop := ∀ c, PhaseOk r w c (w.phase c)
+
+theorem PhaseOk.transfer {r : Race} {w w' : World Out} {c : Nat} {p : Phase Out}
+    (kept : ∀ held : Receipt Out, w.receipt = some held → held.outcome ≠ none → w'.receipt = some held)
+    (rises : w.watermark ≤ w'.watermark) (ok : PhaseOk r w c p) : PhaseOk r w' c p := by
+  cases p with
+  | idle => exact True.intro
+  | ready _ => exact True.intro
+  | began fresh existing firstRead beganUnder =>
+    have old : (∀ held : Receipt Out, existing = some held → held.outcome ≠ none → w.receipt = some held) ∧
+        beganUnder ≤ w.watermark := ok
+    exact And.intro (fun held found finished => kept held (old.1 held found finished) finished)
+      (Int.le_trans old.2 rises)
+  | cleaning refusal => exact ok
+  | dispatching _ _ => exact ok
+  | dispatched _ _ _ => exact ok
+  | lost _ _ _ => exact ok
+  | rechecking => exact True.intro
+  | done answer =>
+    cases answer with
+    | ok outcome =>
+      have old : w.receipt = some ⟨(r.caller c).fingerprint, some outcome⟩ := ok
+      exact kept _ old (Option.some_ne_none outcome)
+    | expired => exact True.intro
+    | skewed => exact True.intro
+    | conflict => exact True.intro
+    | unavailable => exact True.intro
+
+theorem inv_set {r : Race} {w base : World Out} {c : Nat} {p : Phase Out} (inv : Inv r w)
+    (kept : ∀ held : Receipt Out, w.receipt = some held → held.outcome ≠ none → (base.set c p).receipt = some held)
+    (rises : w.watermark ≤ (base.set c p).watermark)
+    (phases : ∀ d, base.phase d = w.phase d)
+    (stepped : PhaseOk r (base.set c p) c p) : Inv r (base.set c p) := by
+  intro d
+  by_cases same : d = c
+  · rw [same, World.set_same]
+    exact stepped
+  · have old : PhaseOk r w d (base.phase d) := by
+      rw [phases d]
+      exact inv d
+    rw [World.set_other base p same]
+    exact PhaseOk.transfer kept rises old
+
+theorem initial_inv (r : Race) (receipt : Option (Receipt Out)) (watermark : Int) :
+    Inv r (initial receipt watermark) := by
+  intro _
+  exact True.intro
+
+theorem startPhase_ok {r : Race} {v : World Out} {c : Nat} {watermark : Int} :
+    PhaseOk r v c (startPhase r c watermark) := by
+  unfold startPhase
+  cases refused : checks (Out := Out) r.issuedAt (r.caller c).now r.maxSkew watermark with
+  | none => exact True.intro
+  | some refusal =>
+    rcases checks_refuses refused with expired | skewed
+    · subst expired
+      exact True.intro
+    · subst skewed
+      exact True.intro
+
+theorem confirmPhase_ok {r : Race} {v : World Out} {c : Nat} {fresh : Bool} {beganUnder read : Int}
+    {existing receipt : Option (Receipt Out)}
+    (held : ∀ h : Receipt Out, existing = some h → h.outcome ≠ none → receipt = some h)
+    (below : beganUnder ≤ read) (current : v.receipt = receipt) :
+    PhaseOk r v c (confirmPhase r c fresh beganUnder read existing) := by
+  unfold confirmPhase
+  cases decided : admitStep r.issuedAt (r.caller c).now r.maxSkew read (r.caller c).fingerprint existing with
+  | expired =>
+    cases fresh
+    · exact True.intro
+    · exact Or.inl rfl
+  | skewed =>
+    cases fresh
+    · exact True.intro
+    · exact Or.inr rfl
+  | conflict => exact True.intro
+  | replay outcome =>
+    have found := admitStep_replay decided
+    exact current.trans (held _ found (Option.some_ne_none outcome))
+  | dispatch => exact Int.lt_of_le_of_lt below (admitStep_dispatch decided)
+
+theorem readbackCode_ok {r : Race} {v : World Out} {c : Nat} {dispatched : Out} {receipt : Option (Receipt Out)}
+    (current : v.receipt = receipt) : PhaseOk r v c (readbackCode (r.caller c).fingerprint dispatched receipt) := by
+  cases receipt with
+  | none => exact True.intro
+  | some held =>
+    cases held with
+    | mk f recorded =>
+      by_cases same : f = (r.caller c).fingerprint
+      · cases recorded with
+        | none =>
+          have answer : readbackCode (r.caller c).fingerprint dispatched (some ⟨f, none⟩) = .rechecking := by
+            simp [readbackCode, finishStep, same]
+          rw [answer]
+          exact True.intro
+        | some winner =>
+          have answer : readbackCode (r.caller c).fingerprint dispatched (some ⟨f, some winner⟩) =
+              .done (.ok winner) := by
+            simp [readbackCode, finishStep, same]
+          rw [answer]
+          show v.receipt = some ⟨(r.caller c).fingerprint, some winner⟩
+          rw [current, same]
+      · have answer : readbackCode (r.caller c).fingerprint dispatched (some ⟨f, recorded⟩) = .done .conflict := by
+          simp [readbackCode, finishStep, same]
+        rw [answer]
+        exact True.intro
+
+theorem recheck_ok {r : Race} {v : World Out} {c : Nat} {watermark : Int} :
+    PhaseOk r v c (.done (recheckAnswer r c watermark)) := by
+  unfold recheckAnswer
+  cases refused : checks (Out := Out) r.issuedAt (r.caller c).now r.maxSkew watermark with
+  | none => exact True.intro
+  | some refusal =>
+    rcases checks_refuses refused with expired | skewed
+    · subst expired
+      exact True.intro
+    · subst skewed
+      exact True.intro
+
+/-! Laws of a single step. -/
+
+/-- A finished receipt is never replaced or removed: no create, finish or cleanup touches it. -/
+theorem a_finished_receipt_is_never_replaced_or_removed {r : Race} {w w' : World Out}
+    (step : Step Guards.code r w w') (held : Receipt Out) (present : w.receipt = some held)
+    (finished : held.outcome ≠ none) : w'.receipt = some held := by
+  cases step with
+  | start c idle => exact present
+  | beginFresh c firstRead ready absent =>
+    rw [absent] at present
+    cases present
+  | beginHeld c firstRead found ready found_present => exact present
+  | confirm c fresh existing firstRead beganUnder began => exact present
+  | cleanup c refusal cleaning =>
+    exact cleanup_keeps_finished (fingerprint := (r.caller c).fingerprint) present finished
+  | dispatch c outcome beganUnder confirmedUnder dispatching => exact present
+  | finishApplied c outcome beganUnder confirmedUnder dispatched applies =>
+    obtain ⟨f, unfinished⟩ := applies_unfinished applies
+    rw [unfinished] at present
+    cases present
+    exact (finished rfl).elim
+  | finishLost c outcome beganUnder confirmedUnder dispatched refused => exact present
+  | readback c outcome beganUnder confirmedUnder lost => exact present
+  | recheck c rechecking => exact present
+  | advance through => exact present
+
+theorem the_watermark_never_regresses {g : Guards} {r : Race} {w w' : World Out} (step : Step g r w w') :
+    w.watermark ≤ w'.watermark := by
+  cases step with
+  | start c idle => exact Int.le_refl _
+  | beginFresh c firstRead ready absent => exact Int.le_refl _
+  | beginHeld c firstRead found ready present => exact Int.le_refl _
+  | confirm c fresh existing firstRead beganUnder began => exact Int.le_refl _
+  | cleanup c refusal cleaning => exact Int.le_refl _
+  | dispatch c outcome beganUnder confirmedUnder dispatching => exact Int.le_refl _
+  | finishApplied c outcome beganUnder confirmedUnder dispatched applies => exact Int.le_refl _
+  | finishLost c outcome beganUnder confirmedUnder dispatched refused => exact Int.le_refl _
+  | readback c outcome beganUnder confirmedUnder lost => exact Int.le_refl _
+  | recheck c rechecking => exact Int.le_refl _
+  | advance through =>
+    show w.watermark ≤ (if through ≤ w.watermark then w.watermark else through)
+    by_cases behind : through ≤ w.watermark
+    · rw [if_pos behind]
+      exact Int.le_refl _
+    · rw [if_neg behind]
+      exact Int.le_of_lt (Int.not_le.mp behind)
+
+theorem step_preserves {r : Race} {w w' : World Out} (inv : Inv r w) (step : Step Guards.code r w w') :
+    Inv r w' := by
+  have kept := a_finished_receipt_is_never_replaced_or_removed step
+  have rises := the_watermark_never_regresses step
+  cases step with
+  | start c idle =>
+    refine inv_set inv kept rises (fun _ => rfl) ?_
+    exact startPhase_ok
+  | beginFresh c firstRead ready absent =>
+    refine inv_set inv kept rises (fun _ => rfl) ?_
+    exact And.intro (fun held found _ => by cases found) (Int.le_refl _)
+  | beginHeld c firstRead found ready present =>
+    refine inv_set inv kept rises (fun _ => rfl) ?_
+    refine And.intro ?_ (Int.le_refl _)
+    intro held same _
+    cases same
+    exact present
+  | confirm c fresh existing firstRead beganUnder began =>
+    have old : (∀ held : Receipt Out, existing = some held → held.outcome ≠ none → w.receipt = some held) ∧
+        beganUnder ≤ w.watermark := by
+      have here := inv c
+      rw [began] at here
+      exact here
+    refine inv_set inv kept rises (fun _ => rfl) ?_
+    rw [confirmRead_code]
+    refine confirmPhase_ok old.1 old.2 ?_
+    rfl
+  | cleanup c refusal cleaning =>
+    have old : refusal = .expired ∨ refusal = .skewed := by
+      have here := inv c
+      rw [cleaning] at here
+      exact here
+    refine inv_set inv kept rises (fun _ => rfl) ?_
+    rcases old with expired | skewed
+    · subst expired
+      exact True.intro
+    · subst skewed
+      exact True.intro
+  | dispatch c outcome beganUnder confirmedUnder dispatching =>
+    have old : beganUnder < r.issuedAt := by
+      have here := inv c
+      rw [dispatching] at here
+      exact here
+    exact inv_set inv kept rises (fun _ => rfl) old
+  | finishApplied c outcome beganUnder confirmedUnder dispatched applies =>
+    refine inv_set inv kept rises (fun _ => rfl) ?_
+    show some ⟨(r.caller c).fingerprint, some outcome⟩ = some ⟨(r.caller c).fingerprint, some outcome⟩
+    rfl
+  | finishLost c outcome beganUnder confirmedUnder dispatched refused =>
+    have old : beganUnder < r.issuedAt := by
+      have here := inv c
+      rw [dispatched] at here
+      exact here
+    exact inv_set inv kept rises (fun _ => rfl) old
+  | readback c outcome beganUnder confirmedUnder lost =>
+    refine inv_set inv kept rises (fun _ => rfl) ?_
+    rw [readbackPhase_code]
+    refine readbackCode_ok ?_
+    rfl
+  | recheck c rechecking =>
+    refine inv_set inv kept rises (fun _ => rfl) ?_
+    exact recheck_ok
+  | advance through =>
+    intro d
+    exact PhaseOk.transfer kept rises (inv d)
+
+theorem reach_inv {r : Race} {w0 w : World Out} (inv0 : Inv r w0) (reach : Reach Guards.code r w0 w) :
+    Inv r w := by
+  induction reach with
+  | refl => exact inv0
+  | step _ last ih => exact step_preserves ih last
+
+/-! Laws of every reachable state, from any starting receipt and watermark with every caller idle. -/
+
+section Reachable
+
+variable {r : Race} {seed : Option (Receipt Out)} {floor : Int} {w : World Out}
+
+/-- Every outcome an admission answers is the outcome recorded on the receipt, under that admission's own request:
+the winner of `finish_receipt` answers what it recorded, a replay answers what it found, and the loser of the race
+answers what it reads back. -/
+theorem every_answer_is_the_recorded_outcome (reach : Reach Guards.code r (initial seed floor) w) {c : Nat}
+    {outcome : Out} (answered : w.phase c = .done (.ok outcome)) :
+    w.receipt = some ⟨(r.caller c).fingerprint, some outcome⟩ := by
+  have here := reach_inv (initial_inv r seed floor) reach c
+  rw [answered] at here
+  exact here
+
+/-- Concurrent retries answer one outcome: any two admissions of the key that answer an outcome answer the same
+one, and for the same request. -/
+theorem concurrent_retries_answer_one_outcome (reach : Reach Guards.code r (initial seed floor) w) {c d : Nat}
+    {first second : Out} (answeredFirst : w.phase c = .done (.ok first))
+    (answeredSecond : w.phase d = .done (.ok second)) :
+    first = second ∧ (r.caller c).fingerprint = (r.caller d).fingerprint := by
+  have recordedFirst := every_answer_is_the_recorded_outcome reach answeredFirst
+  have recordedSecond := every_answer_is_the_recorded_outcome reach answeredSecond
+  rw [recordedFirst] at recordedSecond
+  have same := Receipt.mk.inj (Option.some.inj recordedSecond)
+  exact ⟨Option.some.inj same.2, same.1⟩
+
+/-- Expiry: an admission dispatches only if the watermark was still below its key when it began its receipt. A
+receipt begun once the watermark reached the key, including one recreated after a stale first read, is never
+dispatched. -/
+theorem a_dispatching_admission_began_below_its_key (reach : Reach Guards.code r (initial seed floor) w)
+    {c : Nat} {beganUnder confirmedUnder : Int}
+    (dispatching : w.phase c = .dispatching beganUnder confirmedUnder) : beganUnder < r.issuedAt := by
+  have here := reach_inv (initial_inv r seed floor) reach c
+  rw [dispatching] at here
+  exact here
+
+theorem a_dispatched_admission_began_below_its_key (reach : Reach Guards.code r (initial seed floor) w)
+    {c : Nat} {outcome : Out} {beganUnder confirmedUnder : Int}
+    (dispatched : w.phase c = .dispatched outcome beganUnder confirmedUnder) : beganUnder < r.issuedAt := by
+  have here := reach_inv (initial_inv r seed floor) reach c
+  rw [dispatched] at here
+  exact here
+
+theorem a_finishing_admission_began_below_its_key (reach : Reach Guards.code r (initial seed floor) w)
+    {c : Nat} {outcome : Out} {beganUnder confirmedUnder : Int}
+    (lost : w.phase c = .lost outcome beganUnder confirmedUnder) : beganUnder < r.issuedAt := by
+  have here := reach_inv (initial_inv r seed floor) reach c
+  rw [lost] at here
+  exact here
+
+end Reachable
+
+/-- Expiry: once the watermark reaches the key, an admission that starts is refused before it writes. -/
+theorem an_admission_starting_at_or_past_its_key_is_refused (r : Race) (c : Nat) (watermark : Int)
+    (expired : r.issuedAt ≤ watermark) : startPhase (Out := Out) r c watermark = .done .expired := by
+  simp [startPhase, checks, expired]
+
+/-- Expiry: a confirming read at or past the key refuses, and a receipt the admission created goes to cleanup. -/
+theorem a_confirm_at_or_past_its_key_refuses (r : Race) (c : Nat) (fresh : Bool) (beganUnder read : Int)
+    (existing : Option (Receipt Out)) (expired : r.issuedAt ≤ read) :
+    confirmPhase r c fresh beganUnder read existing = (if fresh then .cleaning .expired else .done .expired) := by
+  simp [confirmPhase, admitStep, expired]
+
+/-- Expiry: a finish that can be neither recorded nor read back answers the expiry once the watermark reached the
+key, not an unknown outcome. -/
+theorem a_recheck_at_or_past_its_key_refuses (r : Race) (c : Nat) (watermark : Int)
+    (expired : r.issuedAt ≤ watermark) : recheckAnswer (Out := Out) r c watermark = .expired := by
+  simp [recheckAnswer, checks, expired]
+
+/-- The loser of the `finish_receipt` race answers the winner's outcome. -/
+theorem a_lost_finish_answers_the_winner (fingerprint : Nat) (dispatched winner : Out) :
+    readbackCode fingerprint dispatched (some ⟨fingerprint, some winner⟩) = .done (.ok winner) := by
+  simp [readbackCode, finishStep]
+
+/-- Cleanup removes the admission's own unfinished receipt, and leaves every other receipt as it is. -/
+theorem cleanup_removes_its_own_unfinished_receipt (fingerprint : Nat) :
+    cleanupReceipt (Out := Out) Guards.code fingerprint (some ⟨fingerprint, none⟩) = none := by
+  simp [cleanupReceipt, unfinishedOf, Guards.code]
+
+theorem cleanup_leaves_any_other_receipt (fingerprint : Nat) (receipt : Option (Receipt Out))
+    (other : receipt ≠ some ⟨fingerprint, none⟩) : cleanupReceipt Guards.code fingerprint receipt = receipt := by
+  cases receipt with
+  | none => rfl
+  | some held =>
+    cases held with
+    | mk f recorded =>
+      cases recorded with
+      | some v => rfl
+      | none =>
+        have different : f ≠ fingerprint := by
+          intro same
+          subst same
+          exact other rfl
+        simp [cleanupReceipt, unfinishedOf, Guards.code, different]
+
+/-! Negative controls: each drops one guard of `Guards.code` and reaches a state that breaks the law named beside
+it. Callers 0 and 1 send the same request (fingerprint 7) under key 10, with the watermark at 5. -/
+
+namespace Controls
+
+private def race : Race := ⟨10, 100, fun _ => ⟨7, 0⟩⟩
+
+private def empty : World Nat := initial none 5
+
+/-- No confirming read (`a_dispatching_admission_began_below_its_key`): the watermark passes the key between the
+first read and `begin_receipt`, the receipt is created again, and the admission dispatches. -/
+def skipReRead : Guards := { Guards.code with confirm := false }
+
+theorem without_the_confirming_read_an_expired_key_dispatches :
+    ∃ w, Reach skipReRead race empty w ∧ w.phase 0 = .dispatching 20 5 ∧ ¬ ((20 : Int) < race.issuedAt) :=
+  ⟨_,
+    Reach.step (Reach.step (Reach.step (Reach.step Reach.refl
+      (Step.start 0 (by decide)))
+      (Step.advance 20))
+      (Step.beginFresh 0 5 (by decide) (by decide)))
+      (Step.confirm 0 true none 5 20 (by decide)),
+    by decide, by decide⟩
+
+/-- A lost finish answering its own dispatched outcome (`concurrent_retries_answer_one_outcome`). -/
+def answerOwnOutcome : Guards := { Guards.code with readback := false }
+
+theorem answering_a_lost_finish_from_its_own_dispatch_splits_the_answers :
+    ∃ w, Reach answerOwnOutcome race empty w ∧ w.phase 0 = .done (.ok 1) ∧ w.phase 1 = .done (.ok 2) :=
+  ⟨_,
+    Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step
+      (Reach.step (Reach.step (Reach.step Reach.refl
+      (Step.start 0 (by decide)))
+      (Step.start 1 (by decide)))
+      (Step.beginFresh 0 5 (by decide) (by decide)))
+      (Step.beginHeld 1 5 ⟨7, none⟩ (by decide) (by decide)))
+      (Step.confirm 0 true none 5 5 (by decide)))
+      (Step.confirm 1 false (some ⟨7, none⟩) 5 5 (by decide)))
+      (Step.dispatch 0 1 5 5 (by decide)))
+      (Step.dispatch 1 2 5 5 (by decide)))
+      (Step.finishApplied 0 1 5 5 (by decide) (by decide)))
+      (Step.finishLost 1 2 5 5 (by decide) (by decide)))
+      (Step.readback 1 2 5 5 (by decide)),
+    by decide, by decide⟩
+
+/-- The same schedule under the code's guards: the loser answers the winner's outcome. -/
+theorem the_code_answers_a_lost_finish_from_the_winner :
+    ∃ w, Reach Guards.code race empty w ∧ w.phase 0 = .done (.ok 1) ∧ w.phase 1 = .done (.ok 1) :=
+  ⟨_,
+    Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step
+      (Reach.step (Reach.step (Reach.step Reach.refl
+      (Step.start 0 (by decide)))
+      (Step.start 1 (by decide)))
+      (Step.beginFresh 0 5 (by decide) (by decide)))
+      (Step.beginHeld 1 5 ⟨7, none⟩ (by decide) (by decide)))
+      (Step.confirm 0 true none 5 5 (by decide)))
+      (Step.confirm 1 false (some ⟨7, none⟩) 5 5 (by decide)))
+      (Step.dispatch 0 1 5 5 (by decide)))
+      (Step.dispatch 1 2 5 5 (by decide)))
+      (Step.finishApplied 0 1 5 5 (by decide) (by decide)))
+      (Step.finishLost 1 2 5 5 (by decide) (by decide)))
+      (Step.readback 1 2 5 5 (by decide)),
+    by decide, by decide⟩
+
+/-- `finish_receipt` over a finished receipt (`concurrent_retries_answer_one_outcome`). -/
+def finishUnguarded : Guards := { Guards.code with finishGuard := false }
+
+theorem an_unguarded_finish_overwrites_the_first_answer :
+    ∃ w, Reach finishUnguarded race empty w ∧ w.phase 0 = .done (.ok 1) ∧ w.phase 1 = .done (.ok 2) :=
+  ⟨_,
+    Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step
+      (Reach.step (Reach.step Reach.refl
+      (Step.start 0 (by decide)))
+      (Step.start 1 (by decide)))
+      (Step.beginFresh 0 5 (by decide) (by decide)))
+      (Step.beginHeld 1 5 ⟨7, none⟩ (by decide) (by decide)))
+      (Step.confirm 0 true none 5 5 (by decide)))
+      (Step.confirm 1 false (some ⟨7, none⟩) 5 5 (by decide)))
+      (Step.dispatch 0 1 5 5 (by decide)))
+      (Step.dispatch 1 2 5 5 (by decide)))
+      (Step.finishApplied 0 1 5 5 (by decide) (by decide)))
+      (Step.finishApplied 1 2 5 5 (by decide) (by decide)),
+    by decide, by decide⟩
+
+/-- Cleanup deleting whatever it finds (`every_answer_is_the_recorded_outcome`): caller 1 created the receipt and
+its confirming read finds the key expired; caller 0, which confirmed earlier on caller 1's receipt, finishes it;
+the cleanup then removes the finished receipt caller 0 answered from. This is the window between the read and the
+delete of `delete_unfinished_receipt`. -/
+def cleanupUnguarded : Guards := { Guards.code with cleanupGuard := false }
+
+theorem an_unguarded_cleanup_removes_an_answered_receipt :
+    ∃ w, Reach cleanupUnguarded race empty w ∧ w.phase 0 = .done (.ok 1) ∧ w.receipt = none :=
+  ⟨_,
+    Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step (Reach.step
+      (Reach.step (Reach.step Reach.refl
+      (Step.start 1 (by decide)))
+      (Step.beginFresh 1 5 (by decide) (by decide)))
+      (Step.start 0 (by decide)))
+      (Step.beginHeld 0 5 ⟨7, none⟩ (by decide) (by decide)))
+      (Step.confirm 0 false (some ⟨7, none⟩) 5 5 (by decide)))
+      (Step.advance 20))
+      (Step.confirm 1 true none 5 5 (by decide)))
+      (Step.dispatch 0 1 5 5 (by decide)))
+      (Step.finishApplied 0 1 5 5 (by decide) (by decide)))
+      (Step.cleanup 1 .expired (by decide)),
+    by decide, by decide⟩
+
+end Controls
+
+end RTDB.Cell.ReceiptRace

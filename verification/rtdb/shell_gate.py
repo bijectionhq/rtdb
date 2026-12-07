@@ -805,6 +805,23 @@ class ShellTests(unittest.TestCase):
             ("an outcome is recorded only on an unfinished receipt of the same request",
              "if existing.request_fingerprint != fingerprint || existing.outcome.is_some() {",
              "if existing.request_fingerprint != fingerprint {"),
+            ("a receipt the refused admission created is cleaned up after the confirming read",
+             "ReceiptAdmissionStep::Expired => {\n                if created_fresh {\n                    let _ = self.records.delete_unfinished_receipt(&pool, receipt_key, fingerprint).await;\n                }",
+             "ReceiptAdmissionStep::Expired => {\n                if created_fresh {\n                }"),
+            ("a lost finish answers from the receipt it reads back, and an unreadable one re-checks the watermark",
+             "Some(existing) if existing.request_fingerprint != fingerprint => FinishReceiptStep::Conflict,",
+             "Some(existing) if false => FinishReceiptStep::Conflict,"),
+            ("a lost finish answers from the receipt it reads back, and an unreadable one re-checks the watermark",
+             "UpdateOutcome::Unchanged(existing) => (false, existing.map(|t| t.value)),",
+             "UpdateOutcome::Unchanged(_existing) => (false, None),"),
+            ("a lost finish answers from the receipt it reads back, and an unreadable one re-checks the watermark",
+             "                (false, latest)\n",
+             "                (false, None::<ReceiptRecord>)\n"),
+            ("a lost finish answers from the receipt it reads back, and an unreadable one re-checks the watermark",
+             "receipt_key.check_admission(now_millis, self.max_future_skew_millis, latest_watermark)?;",
+             "let _ = latest_watermark;"),
+            ("the cleanup deletes only an unfinished receipt of the same request",
+             "&& existing.value.outcome.is_none()", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

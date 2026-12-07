@@ -16,6 +16,7 @@ import RTDB.System.Sim
 import RTDB.Cell.Membership
 import RTDB.Cell.Standing
 import RTDB.Cell.Receipts
+import RTDB.Cell.ReceiptRace
 import RTDB.Due.Report
 import RTDB.Writer.Safety
 import RTDB.Writer.AppendWitness
