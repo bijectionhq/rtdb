@@ -625,7 +625,12 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(*position, at);
     assert!(frame.masking);
     assert_eq!(recorded.marker.frame_digest, rtdb_tx::log_entry::frame_evidence(&frame.bytes).unwrap().0);
-    let entry = restorer.db_log.decode(at, &frame.bytes).unwrap();
+    let plain = handle.segments.plain_batch(&segment, at).await.unwrap();
+    let opened = restorer.db_log.open_frame(at, frame, &segment, &plain).await.unwrap().expect("unpunctured restore frame");
+    let restore_opening = restorer.db_log.open_restore_opening(at, frame, &segment, &plain).await.unwrap().expect("authenticated restore opening");
+    let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode(&recorded.sealed_restore).unwrap();
+    assert_eq!(sealed_restore.opening, restore_opening);
+    let entry = restorer.db_log.decode(at, &opened).unwrap();
     let rtdb_format::log_record::Record::Restored { scope_change: Some(bound), position, .. } = entry.record else {
         panic!("a scoped restore record")
     };
@@ -634,7 +639,8 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(bound, recorded.restore.scope_change.clone().unwrap());
     let Some(rtdb_format::log_record::restore::RestoreCutProof::Exact(exact)) = bound.proof else { panic!("the original cut has an Exact seal") };
     assert_eq!(exact.frame_digest, original.0);
-    assert_eq!(WriterSeal::decode(&exact.sealed), Some(original.1));
+    let exact_witness = WriterSeal::decode(&exact.sealed).expect("archived Exact seal");
+    assert_same_batch_seal(&exact_witness, &original.1);
 
     let mut retry = cell.storage.reader_database(DATABASE).await.unwrap();
     assert_eq!(retry.fork_history().recorded_restore([7; 32]).await.unwrap(), Some(recorded.clone()));
