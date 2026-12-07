@@ -1,8 +1,10 @@
 use std::{collections::BTreeSet, time::Duration};
 
+use rtdb_history::lineage::fork_pins::PinnedRoot;
+
 use super::{
     Absence, Addresses, BranchTable, CustodyPlacementEntry, CustodyReservation, EraseRef, FeedRestore,
-    FoldMeta, ForkCap, PinnedRoot, Restore, RestoreCoverage, SourcePhase,
+    FoldMeta, ForkCap, Restore, RestoreCoverage, SourcePhase,
 };
 use {
     rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
@@ -191,9 +193,9 @@ impl FoldMetaView for FoldMeta {
         self.custody.revoked_positions()
     }
 
-    fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.retention.fork_pin(child) }
+    fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
 
-    fn fork_pins(&self) -> impl Iterator<Item = ([u8; 16], PinnedRoot)> + '_ { self.retention.fork_pins() }
+    fn fork_pins(&self) -> impl Iterator<Item = ([u8; 16], PinnedRoot)> + '_ { self.lineage.fork_pins.fork_pins() }
 
     fn history_window(&self) -> Duration { self.retention.history_window() }
 

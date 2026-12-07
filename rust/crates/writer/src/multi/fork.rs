@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use rtdb_format::log_record::Record;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
+use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect};
+use rtdb_history::lineage::fork_pins::PinnedRoot;
 use rtdb_fold_persisted::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_value::lineage::{Digest, ForkFilter, LineageDbId};

@@ -7,7 +7,8 @@
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
 use rtdb_format::log_record::{KeptFork, Record};
-use rtdb_fold_persisted::meta::{FoldMetaEffect, FoldMetaView, PinnedRoot, Restore};
+use rtdb_fold_persisted::meta::{FoldMetaEffect, FoldMetaView, Restore};
+use rtdb_history::lineage::fork_pins::PinnedRoot;
 use rtdb_unit_store::receipt_seals;
 use {rtdb_log::scoped_head::DeclaredLossBasis, rtdb_format::log_record::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
 use rtdb_log::sealed_frame::SealedBirth;

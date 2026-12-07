@@ -1942,11 +1942,11 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_fold_meta_an_effect_cannot_step_an_extra_subfold(self):
-        release = "FoldMetaEffect::ForkReleased { child } => self.retention.release_fork(&child),"
+        release = "FoldMetaEffect::ForkReleased { child } => self.lineage.fork_pins.release_fork(&child),"
         self.check_rejected_replacements(
-            "fold-meta", "ForkReleased routes only to retention",
+            "fold-meta", "ForkReleased routes only to lineage pins",
             release, ("FoldMetaEffect::ForkReleased { child } => { "
-                      "self.retention.release_fork(&child); self.lineage.materialize(0); }",),
+                      "self.lineage.fork_pins.release_fork(&child); self.lineage.materialize(0); }",),
         )
 
     def test_terminal_register_cannot_refuse_a_sealed_decision(self):

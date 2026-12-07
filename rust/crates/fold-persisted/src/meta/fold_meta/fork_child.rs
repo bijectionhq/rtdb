@@ -55,6 +55,7 @@ impl FoldMeta {
                 caps: fork_caps, // (3)
                 restores: _, // (2): the parent's restores are positions of the parent's feed
                 evicted_restore: _, // (2)
+                fork_pins: _, // (2)
                 kept_names: _, // (2)
             },
             definitions: Definitions {
@@ -69,7 +70,6 @@ impl FoldMeta {
             retention: Retention {
                 scoped: _, // (2)
                 pins: _, // (2)
-                fork_pins: _, // (2)
                 window_micros: history_window_micros, // (1)
             },
             format_floor: FormatFloor(format_floor), // (1)
@@ -189,7 +189,7 @@ mod tests {
             .apply(FoldMetaEffect::Define { table, definition: BranchTable { generation: 2, ..BranchTable::default() } })?
             .apply(FoldMetaEffect::RevokeCustodyGroup { group: [6; 16] })?
             .apply(FoldMetaEffect::SetHistoryWindow { micros: 5 })?
-            .apply(FoldMetaEffect::ForkPinned { child: [9; 16], pin: crate::meta::fold_meta::PinnedRoot { at: 1, root: [3; 32] } })?
+            .apply(FoldMetaEffect::ForkPinned { child: [9; 16], pin: rtdb_history::lineage::fork_pins::PinnedRoot { at: 1, root: [3; 32] } })?
             .raise_format_floor(3)
             .advance(timed(3, 300))
     }
@@ -236,7 +236,7 @@ mod tests {
             "an inherited placement keeps the basis its protected row names, and the child's cut reaches it");
         assert_eq!(child.custody_inventory([5; 16]).map(|inventory| inventory.placements), Some(1));
 
-        assert_eq!(child.retention().fork_pins().count(), 0);
+        assert_eq!(child.lineage.fork_pins.fork_pins().count(), 0);
         assert_eq!(child.custody().latest_revocation(), None);
         assert_eq!(child.definitions().changed_catalog(), None);
         Ok(())

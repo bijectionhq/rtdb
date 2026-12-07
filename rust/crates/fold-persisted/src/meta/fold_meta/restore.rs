@@ -15,6 +15,7 @@ use rtdb_format::log_record::restore::RestoreScopeChange;
 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
+use rtdb_history::lineage::fork_pins::PinnedRoot;
 
 use rtdb_format::source::SourceBinding;
 
@@ -101,11 +102,11 @@ impl FoldMeta {
         }
         let mut pinned = self.clone();
         if let Some(kept) = &kept {
-            pinned.retention.pin_fork(kept.child, super::PinnedRoot { at: through, root })?;
+            pinned.lineage.fork_pins.pin_fork(kept.child, PinnedRoot { at: through, root })?;
         }
         let FoldMeta {
             head: Head { cut: head, witnessed_lo },
-            lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: mut fork_caps, restores: mut restores, evicted_restore: mut evicted_restore, kept_names: mut kept_names },
+            lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: mut fork_caps, restores: mut restores, evicted_restore: mut evicted_restore, kept_names: mut kept_names, fork_pins },
             definitions: Definitions { tables: definitions, changed: _ },
             custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor },
             retention,
@@ -142,7 +143,7 @@ impl FoldMeta {
         fork_caps.push(ForkCap { at, position, system_time: cap });
         Ok(Self {
             head: Head { cut: head, witnessed_lo },
-            lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names },
+            lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names, fork_pins },
             definitions: Definitions { tables: definitions, changed: Some(head.basis) },
             custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor },
             retention,
@@ -415,7 +416,7 @@ mod tests {
         assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(10)), Some(Timestamp(300)));
         let kept = Restore { kept: Some(KeptFork { child: [7; 16], name: "orders-before".into() }), ..restore(300) };
         let kept = at(9, 900).restored(kept)?;
-        assert_eq!(kept.retention().fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
+        assert_eq!(kept.lineage.fork_pins.fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
             "folding the restore pins the undone head for the kept fork in the same record");
         assert_eq!((kept.lineage().restores()[0].kept, kept.lineage().kept_name(&[7; 16])), (Some([7; 16]), Some("orders-before")));
         assert!(kept.named().kept_names.contains_key(&[7; 16]), "the kept fork's name is named state");

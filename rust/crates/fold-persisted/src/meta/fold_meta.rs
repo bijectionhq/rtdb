@@ -10,6 +10,7 @@ use {
 };
 use {rtdb_fold_core::ancestry::Ancestor, rtdb_format::source::{SourceBinding, SourceCursor}};
 use serde::{Deserialize, Serialize};
+use rtdb_history::lineage::fork_pins::{ForkPins, PinnedRoot};
 
 mod addresses;
 mod custody;
@@ -18,7 +19,6 @@ mod custody_release;
 mod definitions;
 mod erasure;
 mod fork_child;
-mod fork_pins;
 mod missing_key;
 mod pins;
 mod lineage;
@@ -34,7 +34,6 @@ pub use view::FoldMetaView;
 pub use addresses::Addresses;
 pub(crate) use erasure::Erasure;
 pub use fork_child::fork_depth_overflow;
-pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
 pub use shard_placement::{
@@ -536,7 +535,7 @@ struct FoldMetaWire {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ancestors: Vec<Ancestor>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    fork_pins: Map<[u8; 16], PinnedRoot>,
+    fork_pins: ForkPins,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     fork_caps: Vec<ForkCap>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -571,7 +570,7 @@ struct FoldMetaWire {
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
+        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, .. }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, shard_placement, census, census_registers, filtered_birth_census, .. } = meta;
         Self { head, lineage, edge, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, shard_placement, census: census.summary(), census_registers, filtered_birth_census, applied_lineage_erases, applied_lineage_revocations }
     }
 }
@@ -588,7 +587,7 @@ impl TryFrom<FoldMetaWire> for FoldMeta {
         {
             return Err(Anomaly::fault("rtdb.census/register-mismatch", "The census register history does not match the active fold"));
         }
-        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default(), read_masks: Default::default() })
+        Ok(Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, fork_pins, kept_names: Default::default() }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through, applied_lineage_erases, applied_lineage_revocations }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, shard_placement, census: Arc::new(census), census_registers, filtered_birth_census, limits: Default::default(), read_masks: Default::default() })
     }
 }
 
@@ -849,8 +848,8 @@ impl FoldMeta {
             FoldMetaEffect::CustodyRelease(release) => self.custody.apply_release(release, head)?,
             FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.retention.apply_scoped(command, observed_at, floor, addresses)?,
             FoldMetaEffect::SetHistoryWindow { micros } => self.retention.set_window(micros)?,
-            FoldMetaEffect::ForkPinned { child, pin } => self.retention.pin_fork(child, pin)?,
-            FoldMetaEffect::ForkReleased { child } => self.retention.release_fork(&child),
+            FoldMetaEffect::ForkPinned { child, pin } => self.lineage.fork_pins.pin_fork(child, pin)?,
+            FoldMetaEffect::ForkReleased { child } => self.lineage.fork_pins.release_fork(&child),
             FoldMetaEffect::Pin { name, time, expires, at, after } => {
                 self.retention.apply_pin(name, HeldPin { time, expires, at, after }, self.head.witnessed_lo, self.limits.pins)?;
             }

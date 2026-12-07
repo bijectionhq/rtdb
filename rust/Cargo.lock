@@ -5394,6 +5394,7 @@ dependencies = [
 name = "rtdb-history"
 version = "0.1.0"
 dependencies = [
+ "imbl",
  "prost",
  "prost-build",
  "prost-types",

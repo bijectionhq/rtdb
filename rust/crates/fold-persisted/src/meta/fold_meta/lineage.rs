@@ -4,6 +4,8 @@
 use rtdb_history::lineage::RestoreMark;
 use {rtdb_value::{timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{ForkEdge as KernelEdge, LineageId}};
 
+use rtdb_history::lineage::fork_pins::ForkPins;
+
 use super::{Ancestor, ForkCap, ForkEdge, Map, Restore};
 
 #[derive(Clone, Debug)]
@@ -22,6 +24,7 @@ pub(crate) struct Lineage {
     /// The caps of the forks this database id descends from at a cut below their basis root, until every file they
     /// cap has been rewritten.
     pub(super) caps: Vec<ForkCap>,
+    pub(super) fork_pins: ForkPins,
     /// The newest in-place restores of this database id, oldest first, at most [`super::MAX_RESTORES`].
     pub(super) restores: Vec<Restore>,
     /// The newest restore dropped from `restores` past [`super::MAX_RESTORES`], so that a cursor below the feed's floor
@@ -35,7 +38,7 @@ impl Lineage {
     pub(super) fn genesis(database_id: [u8; 16]) -> Self {
         Self {
             id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Vec::new(),
-            restores: Vec::new(), evicted_restore: None, kept_names: Map::new(),
+            fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: None, kept_names: Map::new(),
         }
     }
 

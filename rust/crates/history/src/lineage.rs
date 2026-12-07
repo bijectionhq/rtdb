@@ -1,3 +1,5 @@
+pub mod fork_pins;
+
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
