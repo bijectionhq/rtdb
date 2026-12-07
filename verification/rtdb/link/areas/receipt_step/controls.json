@@ -1,0 +1,29 @@
+[
+  {
+    "name": "dispatch_at_the_watermark",
+    "theorem": "link_admission_code",
+    "file": "verification/verus/receipt_step/link_projection.rs",
+    "find": "    if issued_at <= watermark { (1, 0) }",
+    "replace": "    if issued_at < watermark { (1, 0) }"
+  },
+  {
+    "name": "replay_a_receipt_of_another_request",
+    "theorem": "link_admission_code",
+    "file": "verification/verus/receipt_step/link_projection.rs",
+    "find": "    else if !same { (3, 0) }\n    else if finished { (4, recorded) }",
+    "replace": "    else if finished { (4, recorded) }"
+  },
+  {
+    "name": "loser_records_its_own_outcome",
+    "theorem": "link_finish_code",
+    "file": "verification/verus/receipt_step/link_projection.rs",
+    "find": "    else if finished { (1, recorded) }",
+    "replace": "    else if finished { (0, dispatched) }"
+  },
+  {
+    "name": "lean_reads_a_conflict_as_unavailable",
+    "theorem": "link_finish_code",
+    "find": "  | .conflict => (2, 0)",
+    "replace": "  | .conflict => (3, 0)"
+  }
+]

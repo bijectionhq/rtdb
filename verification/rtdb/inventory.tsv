@@ -29,6 +29,7 @@ dev/tla/RTDBRecoveryWitness.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws i
 rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs	erase_kernel	verus	retire	eg-multi-serve	input deleted at 99e38d4759; was: RTDB.Erase custody retirement page (cc39406a02)	design	retired
 rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs	erase_kernel	verus	retire	eg-multi-serve	input deleted at 99e38d4759; was: RTDB.Erase	inferred	retired
 rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs	erase_kernel	verus	retire	eg-multi-serve	input deleted at 99e38d4759; was: RTDB.Erase mounted survivor readiness admission (0b22cb0dcc)	design	retired
+rust/crates/cell/src/lifecycle/receipt_step.rs	receipt_step	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
 rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_checkpoint_prefix	verus	retire	eg-multi-holder	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_multikey_replay	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
@@ -1548,6 +1549,14 @@ verification/verus/readback_identity/projection.rs	-	verus	retire	r-w2-fold	clas
 verification/verus/readback_identity/projection.rs	readback_identity	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/readback_identity/proof.rs	-	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/readback_identity/proof.rs	readback_identity	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
+verification/verus/receipt_step/area.json	-	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
+verification/verus/receipt_step/area.json	receipt_step	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
+verification/verus/receipt_step/laws.rs	-	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
+verification/verus/receipt_step/laws.rs	receipt_step	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
+verification/verus/receipt_step/link_projection.rs	-	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
+verification/verus/receipt_step/link_projection.rs	receipt_step	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
+verification/verus/receipt_step/proof.rs	-	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
+verification/verus/receipt_step/proof.rs	receipt_step	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
 verification/verus/receiver_clock/area.json	-	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 verification/verus/receiver_clock/area.json	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 verification/verus/receiver_clock/laws.rs	-	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired

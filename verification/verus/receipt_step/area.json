@@ -1,0 +1,166 @@
+{
+  "summary": "Pass C3 receipt steps: expiry at the pool watermark, then the skew ceiling, then the receipt the admission began on; a lost finish answers the recorded winner and never records its own outcome.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws",
+    "--verify-module",
+    "link_projection"
+  ],
+  "required_functions": {
+    "proof::production::admit_receipt_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::production::finish_receipt_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::laws::a_key_at_or_below_the_watermark_is_expired": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::a_key_past_the_skew_ceiling_is_refused": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::dispatch_only_above_the_watermark_on_an_unfinished_receipt_of_the_request": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::a_receipt_of_another_request_conflicts": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::a_finished_receipt_replays_its_outcome_and_never_dispatches": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::an_applied_finish_records_its_own_outcome": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::a_lost_finish_never_records_its_own_outcome": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::a_lost_finish_answers_the_recorded_winner": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::a_lost_finish_on_a_receipt_of_another_request_conflicts": "verification/verus/receipt_step/laws.rs",
+    "proof::laws::a_lost_finish_without_a_recorded_outcome_is_unavailable": "verification/verus/receipt_step/laws.rs",
+    "proof::link_projection::receipt_admission_projects_to_the_link": "verification/verus/receipt_step/link_projection.rs",
+    "proof::link_projection::receipt_finish_projects_to_the_link": "verification/verus/receipt_step/link_projection.rs"
+  },
+  "controls": {
+    "expired_key_dispatches": {
+      "defect": "A key at or below the pool's expired_through watermark is dispatched.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "        return ReceiptAdmissionStep::Expired;",
+          "replace": "        return ReceiptAdmissionStep::Dispatch;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "admit_receipt_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skew_ceiling_inclusive": {
+      "defect": "A key issued exactly at now plus the skew ceiling is refused as future skew.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "    if issued_at_millis as i128 > now_millis as i128 + max_future_skew_millis as i128 {",
+          "replace": "    if issued_at_millis as i128 >= now_millis as i128 + max_future_skew_millis as i128 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "admit_receipt_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_receipt_dispatches": {
+      "defect": "A receipt of another request is dispatched over instead of conflicting.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "            return ReceiptAdmissionStep::Conflict;",
+          "replace": "            return ReceiptAdmissionStep::Dispatch;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "admit_receipt_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "finished_receipt_dispatches": {
+      "defect": "A finished receipt of the request is dispatched again instead of replayed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "            return ReceiptAdmissionStep::Replay(outcome.clone());",
+          "replace": "            return ReceiptAdmissionStep::Dispatch;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "admit_receipt_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loser_records_its_own_outcome": {
+      "defect": "A caller whose finish_receipt lost answers its own dispatched outcome instead of the recorded winner.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "            Some(winner) => FinishReceiptStep::ReplayWinner(winner.clone()),",
+          "replace": "            Some(_) => FinishReceiptStep::Recorded(dispatched),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "finish_receipt_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loser_records_its_own_outcome_and_contract": {
+      "defect": "A caller whose finish_receipt lost answers its own dispatched outcome instead of the recorded winner.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "            Some(winner) => FinishReceiptStep::ReplayWinner(winner.clone()),",
+          "replace": "            Some(_) => FinishReceiptStep::Recorded(dispatched),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "                    Some(winner) => step is ReplayWinner && cloned(winner, step->ReplayWinner_0),",
+          "replace": "                    Some(winner) => step is Recorded,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_step/laws.rs",
+          "function": "a_lost_finish_never_records_its_own_outcome",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/receipt_step/laws.rs",
+          "function": "a_lost_finish_answers_the_recorded_winner",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/receipt_step/link_projection.rs",
+          "function": "receipt_finish_projects_to_the_link",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "finish_ignores_the_fingerprint": {
+      "defect": "A lost finish answers from a receipt of another request.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "        Some(existing) if !existing.fingerprint_matches => FinishReceiptStep::Conflict,",
+          "replace": "        Some(existing) if false && !existing.fingerprint_matches => FinishReceiptStep::Conflict,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "finish_receipt_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

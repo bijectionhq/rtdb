@@ -196,5 +196,11 @@
     "rust/crates/maintenance/src/merge/row_heap.rs": {
       "all_heads": "RTDB.Repr.Heap.everyHead"
     }
+  },
+  "receipt_step": {
+    "verification/verus/receipt_step/link_projection.rs": {
+      "admission_code": "RTDB.Cell.ReceiptRace.admitStep",
+      "finish_code": "RTDB.Cell.ReceiptRace.finishStep"
+    }
   }
 }

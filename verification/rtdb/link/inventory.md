@@ -17,6 +17,7 @@ Area owners can register additional links as the source definitions and projecti
 | `framing_decoders` | `Core.History` frame, header, entry and stored digest | Ready for projected tag and header checks using byte sequences and enums. | Project slice lengths and numeric ranges. Frame codec, native decoding and authenticated envelopes by differential. |
 | `retained_change_history` | `Read.Changes` cut and cursor expiry | Ready for cut ordering and refusal enum. Project page bounds and whole batches. | Range iteration and projection of the retained source by differential. |
 | `codec` | `Recovery.Image` checkpoint and restore | Differential for full round trip and canonical serialized bytes. | Reuse frame and digest projections. Codec, compression and storage parsers have native contracts. |
+| `receipt_step` | `Cell.ReceiptRace.admitStep` and `finishStep` | `link_admission_code` and `link_finish_code` link coded admission and finish steps over Int, with the receipt projected to presence, request match and recorded outcome. | The request fingerprint is compared by the caller and enters as a `bool`; the store race is `RTDB.Cell.ReceiptRace`'s. |
 | `system_time` | `Core.History.Time.assign` | Ready over Int for recorded time and request enum. | Check signed wire bounds explicitly, including the reserved ceiling. |
 | `temporal` | `Core.Temporal` window, basis admission, step and answer | Ready for windows and admission with basis, selectors and outcome carrier. Project step to the affected entity and answer to point selection. | Resolver indexes and row construction by differential. |
 | `sql_resolution_candidate` | `Core.Resolve` resolution basis and eligible guards | Ready for comparisons over the candidate's applied and observed cuts. | SQL plan execution and proof of predicate evaluation are outside the first-order emitter. |
@@ -87,6 +88,7 @@ These names come from the current area manifests and their matching equivalence 
 | `search_visibility` | `link_merge_rule`, `link_can_shadow_rule` |
 | `search_windows` | `link_scans_document` |
 | `sql_resolution_candidate` | `link_counter_sum_is_bounded`, `link_release_candidate` |
+| `receipt_step` | `link_admission_code`, `link_finish_code` |
 | `system_time` | `link_assign` |
 | `temporal` | `link_admit`, `link_step`, `link_window`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
 | `trie_leaf_load` | `link_ordered` |

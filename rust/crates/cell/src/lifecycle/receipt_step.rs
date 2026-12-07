@@ -2,6 +2,80 @@
 //!
 //! Self-contained module with no async or store types: generic over the recorded outcome `O`,
 //! with request-fingerprint equality passed as a `bool`.
+//!
+//! `verification/verus/receipt_step` mounts this file; its contracts state `admitStep` and `finishStep` of
+//! `RTDB.Cell.ReceiptRace`.
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// `checks`' expiry refusal: the key was issued at or below the confirmed watermark.
+pub open spec fn receipt_expired(issued_at: int, watermark: int) -> bool {
+    issued_at <= watermark
+}
+
+/// `checks`' skew refusal: the key was issued past `now` plus the skew ceiling.
+pub open spec fn receipt_skewed(issued_at: int, now: int, max_skew: int) -> bool {
+    now + max_skew < issued_at
+}
+
+/// `admitStep`: expiry, then skew, then the receipt the admission began on.
+pub open spec fn admits<O: Clone>(
+    issued_at: i64,
+    now: i64,
+    max_skew: i64,
+    watermark: i64,
+    existing: Option<&ExistingReceipt<O>>,
+    step: ReceiptAdmissionStep<O>,
+) -> bool {
+    if receipt_expired(issued_at as int, watermark as int) {
+        step is Expired
+    } else if receipt_skewed(issued_at as int, now as int, max_skew as int) {
+        step is FutureSkew
+    } else {
+        match existing {
+            None => step is Dispatch,
+            Some(held) => if !held.fingerprint_matches {
+                step is Conflict
+            } else {
+                match held.outcome {
+                    Some(outcome) => step is Replay && cloned(outcome, step->Replay_0),
+                    None => step is Dispatch,
+                }
+            },
+        }
+    }
+}
+
+/// `finishStep`: an applied finish records its own outcome; a lost one answers from the receipt it reads back.
+pub open spec fn finishes<O: Clone>(
+    dispatched: O,
+    applied: bool,
+    recorded: Option<&ExistingReceipt<O>>,
+    step: FinishReceiptStep<O>,
+) -> bool {
+    if applied {
+        step == FinishReceiptStep::Recorded(dispatched)
+    } else {
+        match recorded {
+            None => step is Unavailable,
+            Some(held) => if !held.fingerprint_matches {
+                step is Conflict
+            } else {
+                match held.outcome {
+                    Some(winner) => step is ReplayWinner && cloned(winner, step->ReplayWinner_0),
+                    None => step is Unavailable,
+                }
+            },
+        }
+    }
+}
+
+}
 
 /// Pure view of an existing receipt record for [`admit_receipt_step`] and [`finish_receipt_step`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +101,9 @@ pub enum ReceiptAdmissionStep<O> {
 }
 
 /// Pure step function for C3 receipt admission (Verus-verifiable, no async, no store types).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures admits(issued_at_millis, now_millis, max_future_skew_millis, watermark_millis, existing, out),
+))]
 pub fn admit_receipt_step<O: Clone>(
     issued_at_millis: i64,
     now_millis: i64,
@@ -65,6 +142,9 @@ pub enum FinishReceiptStep<O> {
 }
 
 /// Pure step function resolving the `finish_receipt` race (Verus-verifiable, no async, no store types).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures finishes(dispatched, applied, recorded, out),
+))]
 pub fn finish_receipt_step<O: Clone>(
     dispatched: O,
     applied: bool,
