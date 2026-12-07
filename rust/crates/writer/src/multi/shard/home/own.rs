@@ -26,7 +26,7 @@
 //! of §6.3 step 5. A participant's grant that would wait on its own owed frame returns to its port instead, which
 //! delivers it and asks again ([`Home::grant_for`]).
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Version, timestamp::Timestamp};
@@ -69,11 +69,23 @@ pub(super) struct OwnStreams {
     pub(super) unknown_through: BTreeMap<ShardId, Version>,
     /// The read side of each such shard's own log, which home reads a coordinator's installed end from (§6.6).
     pub(super) readers: BTreeMap<ShardId, Arc<dyn HomeLog>>,
+    /// For each such shard, the versions of appends to its own log whose outcome was lost and is not yet resolved: until
+    /// a takeover of its database or a fence of its epoch fixes its log's end, each may still land, so home takes the
+    /// shard as complete through none of them (V5, V9).
+    pub(super) lost: BTreeMap<ShardId, BTreeSet<Version>>,
+    /// The batches home owed such a shard whose append was lost, in order: once the log's end is fixed, each frame the
+    /// log holds landed, and each it does not hold is owed again.
+    pub(super) lost_mail: BTreeMap<ShardId, Vec<FrameBatch>>,
 }
 
 impl OwnStreams {
     /// Whether home owes `shard` a frame its own writer appends.
     pub(super) fn owes(&self, shard: ShardId) -> bool { self.mail.get(&shard).is_some_and(|mail| !mail.is_empty()) }
+
+    /// Whether an append to `shard`'s own log at or below `v` was lost and is not yet resolved: it may still land.
+    pub(super) fn lost_through(&self, shard: ShardId, v: Version) -> bool {
+        self.lost.get(&shard).is_some_and(|lost| lost.range(..=v).next().is_some())
+    }
 
     /// Raises the lease to the one a `VersionLease` record durable in home's log names.
     pub(super) fn leased(&mut self, through: Version, time: Timestamp) {
@@ -278,8 +290,12 @@ impl Home {
                     state.slots.landed(shard, &frame.record);
                 }
                 // What home forwards the shard, as for a frame home appended itself: a `Settle`'s original, and the
-                // frames owed on its behalf that its next grant ships.
-                state.forwarded.entry(shard).or_default().push(frame.clone());
+                // frames owed on its behalf that its next grant ships. A frame read back after a lost append may be
+                // reported twice, by its port's own recovery and by its writer's reopen: it is forwarded once.
+                let forwarded = state.forwarded.entry(shard).or_default();
+                if !forwarded.iter().any(|held| held.version == frame.version) {
+                    forwarded.push(frame.clone());
+                }
             }
             self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true)
         };
@@ -312,9 +328,12 @@ impl Home {
     pub(crate) fn release_own(self: &Arc<Self>, shard: ShardId, versions: &[Version]) { self.release(shard, versions); }
 
     /// Records that an append to `shard`'s own log holding `versions` failed with its outcome unknown: the stream goes
-    /// on above them, as home's own lost group does, until the shard's writer reopens it ([`Home::reopened_own`]).
+    /// on above them, as home's own lost group does, but home takes the shard as complete through none of them until
+    /// the log's end is fixed and they are resolved ([`Home::resolve_lost_own`]): by a takeover of the shard's database,
+    /// its writer's reopen or its port's own recovery, or by its failover's fence (V9).
     pub(crate) fn lost_own(&self, shard: ShardId, versions: &[Version]) {
         let mut state = self.lock();
+        state.own.lost.entry(shard).or_default().extend(versions.iter().copied());
         for version in versions {
             let head = state.streams.entry(shard).or_insert(*version);
             *head = (*head).max(*version);
@@ -324,6 +343,46 @@ impl Home {
                 outstanding.remove(version);
             }
         }
+    }
+
+    /// Records that `batches`, frames home owed `shard`, were lost in its port's append, in order: their versions are
+    /// lost ([`Home::lost_own`]) and the batches are resolved with them.
+    pub(crate) fn lost_mail_own(&self, shard: ShardId, batches: Vec<FrameBatch>) {
+        let versions: Vec<Version> = batches.iter().flat_map(|batch| batch.frames.iter().map(|frame| frame.version)).collect();
+        self.lost_own(shard, &versions);
+        self.lock().own.lost_mail.entry(shard).or_default().extend(batches);
+    }
+
+    /// The version below the lowest unresolved lost append to `shard`'s own log: the stream is read back above it to
+    /// resolve them all. `None` with none lost.
+    pub fn lost_floor(&self, shard: ShardId) -> Option<Version> {
+        self.lock().own.lost.get(&shard).and_then(|lost| lost.first()).map(|first| Version(first.0.saturating_sub(1)))
+    }
+
+    /// Resolves every lost append to `shard`'s own log (SHARD-v1 §3, V5, V9) from `read`, the stream's frames above
+    /// [`Home::lost_floor`] read back once the log's end is fixed: by a takeover of the database, which fences every
+    /// earlier seat, or after a fence of the shard's epoch. Nothing lost lands after that, so each lost frame `read`
+    /// holds landed and each it does not hold never will: a lost frame home owed that did not land is owed again, and a
+    /// writer's lost version that did not land is a hole. Frames above `reported_above` were reported landed already.
+    pub(crate) fn resolve_lost_own(self: &Arc<Self>, shard: ShardId, read: &[CommittedFrame], reported_above: Option<Version>) {
+        let (lost, mail) = {
+            let mut state = self.lock();
+            (state.own.lost.remove(&shard).unwrap_or_default(), state.own.lost_mail.remove(&shard).unwrap_or_default())
+        };
+        let unreported = |frame: &&CommittedFrame| reported_above.is_none_or(|above| frame.version <= above);
+        let landed: Vec<CommittedFrame> = read.iter().filter(|frame| lost.contains(&frame.version)).filter(unreported).cloned().collect();
+        if !landed.is_empty() {
+            self.landed_own(shard, &landed, &[]);
+        }
+        for batch in mail {
+            let missing: Vec<super::ShardFrame> = batch.frames.iter()
+                .filter(|frame| !read.iter().any(|held| held.version == frame.version)).cloned().collect();
+            if !missing.is_empty() {
+                self.refused_own(&FrameBatch { frames: missing, ..batch });
+            }
+        }
+        // Completeness waits on nothing lost any more.
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
     }
 
     /// Records what `shard`'s writer read back from its own log after a lost append (SHARD-v1 §3, as today's writer

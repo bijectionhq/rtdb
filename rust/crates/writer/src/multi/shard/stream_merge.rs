@@ -74,3 +74,50 @@ pub fn fences(home: &[CommittedFrame]) -> BTreeMap<ShardId, Version> {
     }
     fenced
 }
+
+impl super::super::MultiDatabase {
+    /// The assigned follower's merge of this database's streams across the logs they live in (SHARD-v1 §4, V5, §9
+    /// "Moving a shard to stage 2"), from above `after`: home's stream and every stream still in home's log read from
+    /// home's log, and each stream that moved to its own database read across home's log through its `Stream` and its
+    /// own log above ([`super::tail_across`]), through a reader seat on it ([`super::ShardDatabases::reader`]). Each
+    /// stream is proven complete by its own frames or by a `Place` that bumped its epoch ([`fences`]); a version lease's
+    /// void counts as such a fence through the new home's beacon, a frame of every moved stream above the old lease, so
+    /// it needs no record of its own. In stage 1 every stream is read from home's log, and at N = 1 home's alone.
+    pub async fn follower_merge(&self, owner: &std::sync::Arc<()>, after: Version) -> Result<FollowerMerge> {
+        let databases = self.shard_databases()?;
+        self.follower_merge_with(owner, databases.as_ref(), after).await
+    }
+
+    /// [`Self::follower_merge`] with the shards' own databases read through `databases`.
+    pub async fn follower_merge_with(
+        &self, owner: &std::sync::Arc<()>, databases: &dyn super::ShardDatabases, after: Version,
+    ) -> Result<FollowerMerge> {
+        use super::StreamTail as _;
+        let state = self.follower_state(owner)?;
+        let placement = state.transactions.head().meta.shard_placement().clone();
+        // Home's log read through the follower's seat, which appends nothing.
+        let log = super::SegmentHomeLog::new(
+            self.db_log.clone(), rtdb_log::segment_log::Epoch(0), std::sync::Arc::clone(&self.clock), state.head,
+        )?;
+        let everything = Version(u64::MAX);
+        // Every `Place` of home's stream, so each fence is found whatever `after` is.
+        let home = log.tail(ShardId::HOME, Version(0), everything).await?;
+        let fenced = fences(&home);
+        let mut reads = vec![StreamRead {
+            shard: ShardId::HOME, frames: home.into_iter().filter(|frame| frame.version > after).collect(), fenced_through: Version(0),
+        }];
+        let shards: Vec<ShardId> = placement.shards()
+            .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
+        for shard in shards {
+            let frames = match placement.stream_of(shard) {
+                Some(own) => {
+                    let reader = databases.reader(own.database()).await?;
+                    super::tail_across(&log, reader.as_ref(), shard, Version(own.since), after, everything).await?
+                }
+                None => log.tail(shard, after, everything).await?,
+            };
+            reads.push(StreamRead { shard, frames, fenced_through: fenced.get(&shard).copied().unwrap_or(Version(0)) });
+        }
+        merge_streams(&reads, after)
+    }
+}

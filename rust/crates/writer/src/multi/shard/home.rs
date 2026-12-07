@@ -685,6 +685,7 @@ impl Home {
         !state.outstanding.get(&shard).is_some_and(|outstanding| outstanding.range(..=v).next().is_some())
             && !state.slots.open_through(shard, v)
             && !Self::below_lost_lease(&state, shard, v)
+            && !state.own.lost_through(shard, v)
     }
 
     /// V7: whether home took over from a home whose lease may have granted `shard`, a shard writing its own log, a
@@ -1482,7 +1483,8 @@ impl ShardPort for Home {
         let unwritten = state.outstanding.get(&shard).is_some_and(|outstanding| outstanding.range(..=through).next().is_some());
         // A participant of a slot at or below `through` is complete through it only once its ending lands (§6.3 step 6).
         let slotted = state.slots.open_through(shard, through);
-        if Self::below_lost_lease(&state, shard, through) {
+        // Stage 2: an append to the shard's own log whose outcome was lost may still land until it is resolved.
+        if Self::below_lost_lease(&state, shard, through) || state.own.lost_through(shard, through) {
             return Ok(false);
         }
         // A version not yet taken may still be granted at or below `through`.

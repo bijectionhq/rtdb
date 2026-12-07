@@ -279,6 +279,10 @@ impl SegmentLog {
         Self { protection: Some(protection), ..self }
     }
 
+    /// The protection this log seals and opens its frames under: what a stage-2 shard's own database seals its frames
+    /// under too, its keyring units named by the database and the stream (SHARD-v1 §3 step 4, §9 stage 2).
+    pub fn protection(&self) -> Option<Arc<dyn commitment::RecordProtection>> { self.protection.clone() }
+
     pub fn set_fork_birth(&mut self, cut: crate::frame_header::ForkBirthCut, sealed_filter: Option<Bytes>) {
         self.fork_birth = Some((cut, sealed_filter));
     }

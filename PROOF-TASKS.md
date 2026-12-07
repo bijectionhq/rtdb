@@ -1633,3 +1633,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (a) the merged frontier is at most the version through which every stream is complete by its own frames or a fence of its epoch (V5, V9); (b) every frame at or below the frontier and above `after` is delivered exactly once, in version order; (c) a stream out of version order, or two streams at one version, is refused, never merged (V1); (d) only a `Place` that raises a shard's epoch counts as its fence.
 - maps-to: SHARD-v1 §4, V1, V5, V7 (the beacon covers the lease's void), V9.
 - mutation-controls: take the frontier as the maximum rather than the minimum; count a same-epoch `Place` as a fence; deliver a frame above the frontier; merge two frames at one version.
+
+## SHARD-v1 V5/V9 stage 2: a lost own-log append is resolved definitely
+
+- status: todo
+- files: `rust/crates/writer/src/multi/shard/home/own.rs` (`lost_own`, `lost_mail_own`, `resolve_lost_own`, `OwnStreams::lost_through`), `rust/crates/writer/src/multi/shard/home.rs` (`complete_through`, `completeness`), `rust/crates/writer/src/multi/shard/own_log.rs` (`OwnLogPort::recover_lost`, `reopen`, `fail_over_own`, `copied_within`, `adopt_own`).
+- obligation: (a) while an append to a shard's own log whose answer was lost is unresolved, home takes the shard as complete through none of its versions (V5); (b) it is resolved only from a read of the log after a takeover that fenced every earlier seat, or after the shard's epoch fence (V9), so a frame read back landed and a frame not read back never lands; (c) a lost frame home owed that did not land is owed again, and one that landed is forwarded exactly once; (d) a copied adopted tail past `U` is refused before the receiver applies or appends anything.
+- maps-to: SHARD-v1 §3, §8 merge step 2 (stage 2 copies at most U), §9 split step 1, V1, V5, V9.
+- mutation-controls: resolve before the takeover; read the stream from above the highest lost version; drop the lost check from `completeness`; report a landed frame twice to `forwarded`; check `U` after `apply_tail`.

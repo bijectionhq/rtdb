@@ -22,6 +22,7 @@ mod exact;
 mod executor;
 mod reads;
 mod stage2;
+mod stage2b;
 mod topology;
 
 const HOME_EPOCH: Epoch = Epoch(7);

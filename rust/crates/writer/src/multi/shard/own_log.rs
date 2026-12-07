@@ -46,7 +46,15 @@ pub trait ShardDatabases: Send + Sync {
     /// Ends `database`'s log for good (TERM-v1): its shard's stream went back to home's log, or home never placed the
     /// shard it was prepared for.
     async fn dispose(&self, database: Uuid) -> Result<()>;
+
+    /// A read-only seat on `database`'s log, as a follower opens one (SHARD-v1 §4): it reads the stream back, and
+    /// appends nothing.
+    async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>>;
 }
+
+/// The code of a copied adopted tail past `U` (SHARD-v1 §8 merge step 2 in stage 2): the giver flushes first, so its tail
+/// above its root is short, and the handoff is tried again.
+pub const SHARD_TAIL_OVER_U: &str = "rtdb.shard/tail-over-u";
 
 /// The port of a shard writing its own log (stage 2).
 pub struct OwnLogPort {
@@ -59,9 +67,6 @@ pub struct OwnLogPort {
     log: Mutex<Arc<dyn HomeLog>>,
     /// One append to the own log at a time, so the stream's frames land in version order (V1).
     appending: tokio::sync::Mutex<()>,
-    /// The batches home owed the shard whose append failed with the outcome unknown: the next reopen reads back
-    /// whether each landed.
-    lost: Mutex<Vec<FrameBatch>>,
 }
 
 impl OwnLogPort {
@@ -72,7 +77,6 @@ impl OwnLogPort {
         home.read_own_log(shard, Arc::clone(&log));
         Self {
             shard, home: Mutex::new(home), databases, database, log: Mutex::new(log), appending: tokio::sync::Mutex::new(()),
-            lost: Mutex::new(Vec::new()),
         }
     }
 
@@ -87,22 +91,48 @@ impl OwnLogPort {
 
     fn home(&self) -> Arc<Home> { Arc::clone(&self.home.lock().unwrap_or_else(|error| error.into_inner())) }
 
-    fn log(&self) -> Arc<dyn HomeLog> { Arc::clone(&self.log.lock().unwrap_or_else(|error| error.into_inner())) }
+    pub(super) fn log(&self) -> Arc<dyn HomeLog> { Arc::clone(&self.log.lock().unwrap_or_else(|error| error.into_inner())) }
 
-    /// Appends the frames home owes the shard, in order (§6.8, V7), until it owes none.
+    /// Resolves every lost append to the shard's own log, then appends the frames home owes the shard, in order (§6.8,
+    /// V7), until it owes none.
     async fn deliver(&self) -> Result<()> {
         let home = self.home();
-        if !home.owes(self.shard) {
+        if !home.owes(self.shard) && home.lost_floor(self.shard).is_none() {
             return Ok(());
         }
         let _appending = self.appending.lock().await;
+        self.recover_held(&home).await?;
         self.deliver_held(&home).await
     }
 
+    /// Resolves every append to the shard's own log whose outcome was lost, without the writer's reopen (SHARD-v1 §3,
+    /// V5, V9): a writer whose lane is idle, or one that died, never reopens, and a frame home owed it was never the
+    /// writer's to reopen. The port takes the shard's database over, which fences every earlier seat, its own
+    /// included, so nothing lost lands after; it reads the stream back above the lowest lost version and reports it to
+    /// home ([`Home::resolve_lost_own`]): a lost frame the log holds landed, and one it does not hold never will. The
+    /// shard's epoch stays: the takeover is the fence. Nothing to do when nothing is lost.
+    pub async fn recover_lost(&self) -> Result<()> {
+        let _appending = self.appending.lock().await;
+        self.recover_held(&self.home()).await
+    }
+
+    /// [`OwnLogPort::recover_lost`] while this port holds the append.
+    async fn recover_held(&self, home: &Arc<Home>) -> Result<()> {
+        let Some(floor) = home.lost_floor(self.shard) else { return Ok(()) };
+        let log = self.databases.take_over(self.database).await?;
+        *self.log.lock().unwrap_or_else(|error| error.into_inner()) = Arc::clone(&log);
+        home.read_own_log(self.shard, Arc::clone(&log));
+        let read = log.stream_end(self.shard, floor).await?;
+        home.resolve_lost_own(self.shard, &read, None);
+        Ok(())
+    }
+
     /// [`OwnLogPort::deliver`] while this port holds the append. A batch home refuses is reported refused, and home owes
-    /// what it covered again; an append that fails leaves the rest owed and fails the call, and the writer's reopen
-    /// reads back what landed.
+    /// what it covered again; an append that fails with its outcome unknown is lost, with the rest of the mail, and the
+    /// port resolves it at once ([`OwnLogPort::recover_lost`]), so what did not land is owed again, and delivers what
+    /// home owes then; a second loss in one call fails it, and the port's next call resolves it.
     async fn deliver_held(&self, home: &Arc<Home>) -> Result<()> {
+        let mut recovered = false;
         loop {
             let mail = home.take_mail(self.shard);
             if mail.is_empty() {
@@ -124,13 +154,13 @@ impl OwnLogPort {
                         return Err(error);
                     }
                     Err(error) => {
-                        let versions: Vec<Version> = batch.frames.iter().map(|frame| frame.version).collect();
-                        home.lost_own(self.shard, &versions);
-                        let mut lost = self.lost.lock().unwrap_or_else(|error| error.into_inner());
-                        lost.push(batch);
-                        // What was not tried is owed still; the reopen hands it back once the stream's end is known.
-                        lost.extend(mail);
-                        return Err(error);
+                        // What was not tried is lost with it: it is owed again once the stream's end is known.
+                        home.lost_mail_own(self.shard, std::iter::once(batch).chain(mail).collect());
+                        if recovered || self.recover_held(home).await.is_err() {
+                            return Err(error);
+                        }
+                        recovered = true;
+                        break;
                     }
                 }
             }
@@ -204,10 +234,12 @@ impl ShardPort for OwnLogPort {
 
     /// Admits `batch` with home, appends it to the shard's own log and reports it landed. Home's refusal appends
     /// nothing and releases the batch's versions; an append that fails leaves its outcome unknown, and the stream goes
-    /// on above its versions until the writer reopens it.
+    /// on above its versions, the shard complete through none of them, until the writer reopens it or the port's next
+    /// call resolves it ([`OwnLogPort::recover_lost`]).
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
         let _appending = self.appending.lock().await;
         let home = self.home();
+        self.recover_held(&home).await?;
         self.deliver_held(&home).await?;
         let shard = batch.shard;
         let versions: Vec<Version> = batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()).collect();
@@ -266,26 +298,12 @@ impl ShardPort for OwnLogPort {
         let log = self.databases.take_over(self.database).await?;
         *self.log.lock().unwrap_or_else(|error| error.into_inner()) = Arc::clone(&log);
         home.read_own_log(shard, Arc::clone(&log));
-        let lost: Vec<FrameBatch> = std::mem::take(&mut *self.lost.lock().unwrap_or_else(|error| error.into_inner()));
-        let floor = lost.iter().flat_map(|batch| batch.frames.iter().map(|frame| frame.version)).min()
-            .map_or(after, |first| after.min(Version(first.0.saturating_sub(1))));
+        let floor = home.lost_floor(shard).map_or(after, |lost| after.min(lost));
         let read = log.stream_end(shard, floor).await?;
         let landed: Vec<CommittedFrame> = read.iter().filter(|frame| frame.version > after).cloned().collect();
         home.reopened_own(shard, epoch, home_epoch, after, &landed, owed)?;
-        for batch in lost {
-            let (held, missing): (Vec<_>, Vec<_>) = batch.frames.iter()
-                .partition(|frame| read.iter().any(|landed| landed.version == frame.version));
-            if !held.is_empty() {
-                // Those above `after` were reported with `landed`.
-                let frames: Vec<CommittedFrame> = read.iter()
-                    .filter(|landed| landed.version <= after && held.iter().any(|frame| frame.version == landed.version))
-                    .cloned().collect();
-                home.landed_own(shard, &frames, &[]);
-            }
-            if !missing.is_empty() {
-                home.refused_own(&FrameBatch { frames: missing.into_iter().cloned().collect(), ..batch.clone() });
-            }
-        }
+        // Every lost append is resolved from what the log holds; those above `after` were reported with `landed`.
+        home.resolve_lost_own(shard, &read, Some(after));
         Ok(Reopened { epoch, landed })
     }
 }
@@ -298,9 +316,18 @@ impl ShardPort for OwnLogPort {
 /// after `Stream` is refused [`SHARD_STALE`](super::SHARD_STALE) and appends nothing. A crash between `Prepare` and
 /// `Stream` leaves a prepared database no stream names, which the next home disposes of.
 pub async fn move_to_own(home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid) -> Result<OwnLogPort> {
-    use rtdb_format::log_record::{Record, shard::ShardRecord};
     if shard == ShardId::HOME || home.placement().epoch(shard).is_none() {
         return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "Only a placed shard other than home moves to its own database"));
+    }
+    stream_to_own(home, shard, databases, database).await
+}
+
+/// Home's side of a move to stage 2 for `shard`, placed already or the receiver of a split still to come (SHARD-v1 §9
+/// split step 1): `Prepare`, the database created born empty, a version lease (V7), and `Stream`. Answers its port.
+pub(super) async fn stream_to_own(home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid) -> Result<OwnLogPort> {
+    use rtdb_format::log_record::{Record, shard::ShardRecord};
+    if shard == ShardId::HOME {
+        return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "Home's stream is its own database's log"));
     }
     if home.placement().stream_of(shard).is_some() {
         return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "The shard's stream already lives in its own database"));
@@ -324,8 +351,15 @@ pub async fn fail_over_own(
         return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "The shard's stream does not live in that database"));
     }
     let log = databases.take_over(database).await?;
-    let port = OwnLogPort::new(shard, Arc::clone(home), databases, database, log);
+    let floor = home.lost_floor(shard);
+    let port = OwnLogPort::new(shard, Arc::clone(home), databases, database, Arc::clone(&log));
     let epoch = home.fence(shard).await?;
+    // The dead writer never reopens: what it lost is resolved by the takeover and the fence (V9), read back from the
+    // log whose end they fixed.
+    if let Some(floor) = floor {
+        let read = log.stream_end(shard, floor).await?;
+        home.resolve_lost_own(shard, &read, None);
+    }
     Ok((FailedOver { shard, epoch, node: successor_node(database, shard, nodes, failed).cloned() }, port))
 }
 
@@ -334,6 +368,58 @@ pub async fn fail_over_own(
 pub fn copied(frames: &[CommittedFrame]) -> Result<rtdb_format::log_record::shard::AdoptedTail> {
     frames.iter().map(|frame| rtdb_tx::log_entry::copied_frame(frame.version, &frame.record)).collect::<Result<Vec<_>>>()
         .map(rtdb_format::log_record::shard::AdoptedTail::Copied)
+}
+
+/// [`copied`], refused [`SHARD_TAIL_OVER_U`] past `unpublished`, the giver's `U` (SHARD-v1 §8 merge step 2: in stage 2
+/// the receiver copies at most `U`). Stage 1's trim forces a shard whose own frames above its root exceed `U` to flush
+/// (§8 "Trim, stage 1"), and stage 2 keeps the rule in each own log, so a giver that flushed before the handoff holds
+/// a tail under `U`; one that did not flushes, and the handoff is tried again.
+pub fn copied_within(frames: &[CommittedFrame], unpublished: u64) -> Result<rtdb_format::log_record::shard::AdoptedTail> {
+    let tail = copied(frames)?;
+    let rtdb_format::log_record::shard::AdoptedTail::Copied(copies) = &tail else { return Ok(tail) };
+    let bytes: u64 = copies.iter().map(|copy| copy.len() as u64).sum();
+    if bytes > unpublished {
+        return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, SHARD_TAIL_OVER_U, format!(
+            "The copied tail holds {bytes} bytes, past the giver's {unpublished}; flush the giver and hand off again")));
+    }
+    Ok(tail)
+}
+
+/// The receiving side of a split into a new stage-2 shard (SHARD-v1 §9 steps 2 and 5, stage 2): once the giver is
+/// complete through the `Place`, `receiver`, whose port appends to its own log, takes over the giver's frames above
+/// `frontier` through the `Place`, read from the log they lie in ([`tail_across`] where the giver writes its own log),
+/// with home's global records over the same versions, and appends `Adopted` to its own log carrying them copied, at
+/// most `unpublished` bytes of them ([`copied_within`]): the receiver's log is not the giver's, so no reference into
+/// it would read. Idempotent, keyed by the `Place`'s version, as stage 1's [`super::adopt`] is.
+pub async fn adopt_own(
+    home: &Home, home_log: &dyn StreamTail, giver_log: Option<(&dyn HomeLog, Version)>, handoff: &super::Handoff,
+    receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
+) -> Result<Option<Bound>> {
+    if receiver.shard() != handoff.receiver {
+        return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "Only the shard a Place gave places to adopts its tail"));
+    }
+    if receiver.adopted(handoff.place) {
+        return Ok(None);
+    }
+    if !home.complete_through(handoff.giver, handoff.place) {
+        return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, GIVER_INCOMPLETE,
+            "The giver holds a version below the Place it has not written; adopt once it is complete"));
+    }
+    let frames = match giver_log {
+        Some((own, since)) => tail_across(home_log, own, handoff.giver, since, frontier, handoff.place).await?,
+        None => home_log.tail(handoff.giver, frontier, handoff.place).await?,
+    };
+    let tail = copied_within(&frames, unpublished)?;
+    let applied = receiver.applied_through();
+    let unapplied: Vec<CommittedFrame> = frames.iter().filter(|frame| frame.version > applied).cloned().collect();
+    let globals = if handoff.giver == ShardId::HOME {
+        // Home's own tail holds its global records.
+        Vec::new()
+    } else {
+        super::topology::global_records(home_log, frontier.max(applied), handoff.place).await?
+    };
+    receiver.apply_tail(&unapplied, globals, handoff.place, &handoff.places)?;
+    receiver.append_adopted(handoff.place, handoff.giver, None, tail).await
 }
 
 /// `shard`'s committed frames in `(after, through]` across the two logs its stream has lived in: home's log through
@@ -353,11 +439,11 @@ pub async fn tail_across(
 /// takes over the giver's tail above its root, read across both logs, as a copied `Adopted`, and re-admits the giver's
 /// files; the giver ends, home appends `Stream{shard -> nil}`, and the giver's database is disposed of (TERM-v1).
 ///
-/// The giver flushes first where its tail is long: a copied tail carries at most `U` bytes, and a tail transaction at or
-/// below home's head is refused [`SHARD_TAIL_BELOW_HEAD`](super::SHARD_TAIL_BELOW_HEAD) as stage 1 refuses it.
+/// The giver flushes first where its tail is long: a copied tail carries at most `unpublished` bytes, `U`, past which it
+/// is refused [`SHARD_TAIL_OVER_U`] before anything is adopted, and a tail transaction at or below home's head is refused [`SHARD_TAIL_BELOW_HEAD`](super::SHARD_TAIL_BELOW_HEAD) as stage 1 refuses it.
 pub async fn merge_own_into_home(
     home: &Arc<Home>, home_log: &dyn StreamTail, port: &OwnLogPort, databases: &dyn ShardDatabases, mut giver: ShardWriter,
-    home_writer: &mut ShardWriter, giver_root: Option<rtdb_fold_persisted::pages::ShardRoot>,
+    home_writer: &mut ShardWriter, giver_root: Option<rtdb_fold_persisted::pages::ShardRoot>, unpublished: u64,
 ) -> Result<Merged> {
     use rtdb_format::log_record::{Record, shard::ShardRecord};
     let shard = giver.shard();
@@ -375,9 +461,10 @@ pub async fn merge_own_into_home(
         None
     } else {
         let frames = tail_across(home_log, port.log().as_ref(), shard, Version(own.since), giver.head().catalog.frontier(), handoff.place).await?;
+        let tail = copied_within(&frames, unpublished)?;
         home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places)?;
         let root = giver_root.as_ref().map(|root| root.root.digest);
-        home_writer.append_adopted(handoff.place, shard, root, copied(&frames)?).await?
+        home_writer.append_adopted(handoff.place, shard, root, tail).await?
     };
     let at = adopted.as_ref().map_or(handoff.place, |bound| bound.through);
     home_writer.readmit(at, giver.head()).await?;
@@ -482,6 +569,8 @@ impl ShardDatabases for MemoryShardDatabases {
         *database.seat.lock().unwrap_or_else(|error| error.into_inner()) += 1;
         Ok(())
     }
+
+    async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> { MemoryShardDatabases::reader(self, database) }
 }
 
 #[async_trait::async_trait]

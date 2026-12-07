@@ -636,6 +636,7 @@
    "rtdb.shard/share-invalid",
    "rtdb.shard/stale",
    "rtdb.shard/tail-below-head",
+   "rtdb.shard/tail-over-u",
    "rtdb.shard/topology-invalid",
    "rtdb.shard/unsupported",
    "rtdb.shard/write-unrouted",

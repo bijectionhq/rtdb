@@ -2334,6 +2334,78 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     assert_eq!(super::visible_docs(&woken).await, 2);
 }
 
+/// SHARD-v1 stage 2 on Logkeeper (§8, §9, §4), at N = 2 and N = 4: a database of shards that opted into stage 2
+/// splits each shard off home into its own Logkeeper database, a sibling of home's created born empty and seated by a
+/// `Hot` seal; the receiver's copied `Adopted` and its writes land there, its root's `through` is a position of that
+/// log and the root of roots lists it; a follower merges the streams across the logs; and a merge back disposes of the
+/// database with a terminal end. A database that did not opt in moves nothing.
+#[tokio::test]
+async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_logkeeper_database() {
+    use crate::multi::shard::{HomeLog as _, ShardDatabases as _, SHARD_UNSUPPORTED};
+    use rtdb_format::log_record::shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord};
+    use rtdb_value::{id::Place, position::Version};
+
+    for shards in [2u32, 4] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (handle, cold) = born(&cell, &log).await;
+        let mut writer = wake(&cell, &handle, cold).await;
+        writer.options.shards = std::num::NonZeroU32::new(shards).unwrap();
+        writer.start_shards().await.unwrap();
+        assert_eq!(writer.move_shard_to_own(ShardId(1)).await.unwrap_err().code, SHARD_UNSUPPORTED, "stage 2 is opt-in");
+        writer.opt_into_stage_2().unwrap();
+
+        let mut moved = Vec::new();
+        for shard in 1..shards {
+            let first = 0x40 * u8::try_from(shard).unwrap();
+            let places = vec![PlaceRange::Prefixes { start: [first, 0, 0, 0], end: first.checked_add(0x40).map(|end| [end, 0, 0, 0]) }];
+            let (handoff, database) = writer.split_shard_to_own(ShardId::HOME, ShardId(shard), places).await.unwrap();
+            assert_eq!(handoff.receiver, ShardId(shard));
+            moved.push((ShardId(shard), database, first));
+        }
+        let databases = writer.shard_databases().unwrap();
+        let mut written = Vec::new();
+        for (shard, database, first) in &moved {
+            let key = u8::try_from(shard.0).unwrap();
+            let receipt = writer.shard_transact(&placed_put(key, i64::from(shard.0), "own", Place::At([first + 0x10, 0, 0, 0]))).await.unwrap();
+            let version = receipt.basis.position();
+            written.push((*shard, version));
+            assert!(matches!(databases.log_of(*database).head().await.unwrap().value, Head::Hot { .. }),
+                "shard {} writes a Logkeeper database of its own (N = {shards})", shard.0);
+            let frames = databases.reader(*database).await.unwrap().stream_end(*shard, Version(0)).await.unwrap();
+            assert!(matches!(frames.first().map(|frame| &frame.record),
+                Some(Record::Shard(ShardRecord::Adopted { tail: AdoptedTail::Copied(_), .. }))), "its first frame is its copied Adopted");
+            assert!(frames.iter().any(|frame| frame.version.0 == version), "its write is in its own log");
+        }
+
+        writer.shard_flush().await.unwrap().unwrap();
+        let roots = writer.sharded().unwrap().roots();
+        assert_eq!(roots.len(), moved.len(), "the root of roots lists every own-log shard's root");
+        for root in &roots {
+            let (_, database, _) = moved.iter().find(|(shard, _, _)| *shard == root.shard).unwrap();
+            let frames = databases.reader(*database).await.unwrap().stream_end(root.shard, Version(0)).await.unwrap();
+            let covered = frames.iter().filter(|frame| frame.version <= root.frontier).last().map(|frame| frame.lsn.0);
+            assert_eq!(covered, Some(root.through.0), "the root's `through` is its own log's position of the last frame it covers");
+        }
+
+        // A follower reads home's log and each own log, and merges the streams by version.
+        let mut follower = cell.storage.reader_database(DATABASE).await.unwrap();
+        follower.seat_lifecycle().open_reader(handle.clone(), handle.head().await.unwrap(), cell.store.as_ref(), None).await.unwrap();
+        let owner = Arc::new(());
+        follower.assign_follower(&owner).await.unwrap();
+        let merged = follower.follower_merge(&owner, Version(0)).await.unwrap();
+        for (shard, version) in &written {
+            assert_eq!(merged.frames.iter().any(|(at, frame)| at == shard && frame.version.0 == *version), *version <= merged.frontier.0,
+                "shard {}'s write is merged once the frontier reaches it", shard.0);
+        }
+
+        // Merging a shard back copies its tail into home's log and disposes of its database.
+        let (shard, database, _) = moved[0];
+        writer.merge_shard(shard).await.unwrap();
+        assert!(matches!(databases.log_of(database).head().await.unwrap().value, Head::End { .. }), "the merged shard's database ended");
+    }
+}
+
 /// The flush the trim gate asks reads the lineage chain's ledgers only when the gate asks one: under `U` it reads and
 /// appends nothing, and a later flush of every shard still publishes.
 #[tokio::test]
