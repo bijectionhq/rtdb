@@ -13,7 +13,7 @@ use super::super::{OpenTransaction, tests::NoRoleChecks};
 async fn receipt_retention_without_receipt_tables_skips_and_sees_what_the_transaction_snapshot_sees() -> Result<()> {
     let memory = MemoryBudget::new(1 << 26);
     let context = ResolveContext {
-        footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
+        footprint_grants: Default::default(), decision_clock: None,
         owned_witness_scope: None, database: "xtdb".into(),
         storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(),

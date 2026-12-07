@@ -152,7 +152,6 @@ impl crate::connection::PlacedWriteHost for Database {
 pub struct WriteResolverContext {
     pub footprint_grants: FootprintGrantOptions,
     pub decision_clock: Option<Arc<dyn DecisionObserver>>,
-    pub write_event_origins: bool,
     pub database: String,
     pub files: DatabaseFiles,
     pub memory: Arc<MemoryBudget>,
@@ -180,8 +179,6 @@ pub(crate) struct DatabaseFactory {
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     pub indexes: Arc<[Arc<dyn rtdb_query::IndexAccess>]>,
-    /// Whether the node's artefacts read entity history, so that resolved writes record their events' origins.
-    pub write_event_origins: bool,
 }
 
 impl DatabaseFactory {
@@ -195,7 +192,6 @@ impl DatabaseFactory {
         let resolve = (self.write_resolver)(WriteResolverContext {
             footprint_grants: self.options.footprint_grants,
             decision_clock: self.decision_clock.clone(),
-            write_event_origins: self.write_event_origins,
             database: name.clone(), files: storage.clone(), memory: Arc::clone(&memory),
             query_options: self.options.query.clone(),
             indexes: Arc::clone(&self.indexes),

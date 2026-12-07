@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use rtdb_fold_persisted::derived::ArtefactKind;
 use rtdb_unit_store::artefact_io::LocalArtefactStager;
 use rtdb_observe::CatalogMetrics;
 use rtdb_ordered_index::{CacheSynchronization, DecodeScheduler, DecodeWork, ExclusiveState, ExclusiveValue, MemoLoad, MemoSlot, MemoValue, OrderedIndexRuntime};
@@ -19,7 +18,6 @@ pub fn local_services(
     catalog_metrics: Arc<dyn CatalogMetrics>,
 ) -> NodeServices {
     let search = rtdb_search::SearchRuntime::new(256 << 20, &LocalArtefactStager);
-    let write_event_origins = search.artefacts(rtdb_unit_store::search_staging::SearchStaging::Unavailable).enables_event_history();
     let indexes: Vec<Arc<dyn IndexAccess>> = vec![
         search.accelerator(),
         Arc::new(rtdb_vector::VectorAccelerator::default()),
@@ -37,7 +35,6 @@ pub fn local_services(
         tracer: None,
         decision_clock: None,
         scan_fragmenter: None,
-        write_event_origins,
         indexes,
     }
 }
@@ -49,7 +46,6 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
         write_resolver: |input| Arc::new(rtdb_resolve::SqlResolve::new(rtdb_resolve::ResolveContext {
             footprint_grants: input.footprint_grants,
             decision_clock: input.decision_clock,
-            write_event_origins: input.write_event_origins,
             owned_witness_scope: None,
             database: input.database,
             storage: Arc::clone(input.files.engine_files()),

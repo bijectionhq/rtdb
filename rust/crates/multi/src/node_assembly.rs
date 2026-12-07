@@ -58,7 +58,6 @@ pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthoriza
     ]).collect();
     let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, cpu: Some(Arc::new(crate::host_effects::OsHost)), entropy: Some(Arc::new(crate::host_effects::OsHost)), monotonic: Some(Arc::new(crate::host_effects::OsHost)), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
         decision_clock: None, scan_fragmenter: None,
-        write_event_origins: artefact_kinds.iter().any(|kind| kind.enables_event_history()),
         indexes: search.indexes.into_iter()
             .chain([
                 Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::IndexAccess>,
@@ -80,7 +79,6 @@ pub async fn open_with_memory(
         write_resolver: |input| Arc::new(rtdb_resolve::SqlResolve::new(rtdb_resolve::ResolveContext {
             footprint_grants: input.footprint_grants,
             decision_clock: input.decision_clock,
-            write_event_origins: input.write_event_origins,
             owned_witness_scope: None,
             database: input.database,
             storage: Arc::clone(input.files.engine_files()),

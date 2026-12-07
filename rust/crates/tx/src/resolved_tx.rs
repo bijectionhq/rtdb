@@ -42,14 +42,14 @@ pub struct ResolvedTx {
 }
 
 impl ResolvedTx {
-    /// Retains the resolved deltas and assigns event origins when the writer records them.
+    /// Retains the resolved deltas and assigns an origin to each new event.
     pub fn new(
         writes: StagedWrite, result: TransactionResult, input: ResolvedInput, token: Option<Vec<u8>>,
-        memory: &Arc<MemoryBudget>, write_event_origins: bool,
+        memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         let bound = 4096usize.checked_add(token.as_ref().map_or(0, Vec::capacity)).and_then(|bytes| bytes.checked_add(result.error().map(rtdb_format::transaction_result::anomaly_bytes).transpose().ok()?.unwrap_or(0))).ok_or_else(overflow)?;
         let reservation = memory.reserve(bound)?;
-        let writes = if write_event_origins && writes.row_count()? > 0 { writes.assign_event_origins(memory)? } else { writes };
+        let writes = if writes.row_count()? > 0 { writes.assign_event_origins(memory)? } else { writes };
         Ok(Self { writes: Arc::new(writes), result, input, external_token: token, inline_replica: None, _reservation: reservation })
     }
 

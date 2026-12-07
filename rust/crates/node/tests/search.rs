@@ -50,8 +50,7 @@ fn options() -> NodeOptions { Placed::options() }
 
 async fn placed(options: NodeOptions, services: SearchServices) -> Placed {
     let clock = TestClock::starting_at(1_000_000);
-    let SearchServices { mut node, artefacts: kinds } = services;
-    node.write_event_origins = kinds.iter().any(|kind| kind.enables_event_history());
+    let SearchServices { node, artefacts: kinds } = services;
     Placed::start_building(options, Placed::services(clock.clone(), node), clock, kinds).await
 }
 

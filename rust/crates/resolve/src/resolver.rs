@@ -63,7 +63,6 @@ mod footprint;
 pub struct ResolveContext {
     pub footprint_grants: FootprintGrantOptions,
     pub decision_clock: Option<Arc<dyn DecisionObserver>>,
-    pub write_event_origins: bool,
     pub owned_witness_scope: Option<rtdb_format::PlacedAttemptScope>,
     pub database: String,
     pub storage: Arc<BufferPool>,
@@ -170,7 +169,7 @@ impl Resolving<'_> {
             tx.receipts().write_attempt_outcome(attempt, &result, log_time)?;
         }
         let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
-        let resolved = ResolvedTx::new(tx.writes.buffer.stage()?, result, input, None, &context.memory, context.write_event_origins)?;
+        let resolved = ResolvedTx::new(tx.writes.buffer.stage()?, result, input, None, &context.memory)?;
         Ok((resolved, receipt_time))
     }
 
@@ -420,7 +419,7 @@ impl Resolving<'_> {
         tx.receipts().write_result(&result, metadata.as_ref(), ResultOrigin::External, clock, evidence)?;
         context.check_cancelled()?;
         let input = ResolvedInput::Position(position);
-        let resolved = ResolvedTx::new(tx.writes.buffer.stage()?, result, input, token, &context.memory, context.write_event_origins)?;
+        let resolved = ResolvedTx::new(tx.writes.buffer.stage()?, result, input, token, &context.memory)?;
         Ok((resolved, clock.time()))
     }
 
@@ -558,7 +557,7 @@ impl<'a> OpenTransaction<'a> {
             self.receipts().retire_placed_outcomes(clock).await?;
             self.receipts().write_attempt_outcome(attempt, &result, clock.time())?;
         }
-        ResolvedTx::new(self.writes.buffer.stage()?, result, input, None, &self.reads.context.memory, self.reads.context.write_event_origins)
+        ResolvedTx::new(self.writes.buffer.stage()?, result, input, None, &self.reads.context.memory)
     }
 
     async fn apply(&mut self, operation: &Operation) -> Result<()> {
@@ -777,7 +776,6 @@ mod tests {
         state.publish_catalog_cut(cut, rtdb_budget::position::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false,
             owned_witness_scope: None,
 
             database: "xtdb".into(),
@@ -814,7 +812,6 @@ mod tests {
     async fn a_resolver_keeps_only_plans_that_hold_no_transaction_memory() {
         let memory = MemoryBudget::new(1 << 26);
         let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false,
             owned_witness_scope: None,
 
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
@@ -877,7 +874,6 @@ mod tests {
         let observation = rtdb_format::decision_clock::DecisionObservation { domain: [7; 16], epoch: 1, sequence: 3, instant: Timestamp(950) };
         let context = ResolveContext { footprint_grants: Default::default(),
             decision_clock: Some(Arc::new(FixedDecisionClock(observation))),
-            write_event_origins: false,
             owned_witness_scope: None,
 
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
@@ -909,7 +905,6 @@ mod tests {
     async fn mutation_syntax_is_charged_until_the_plan_takes_ownership() {
         let memory = MemoryBudget::new(1 << 24);
         let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false,
             owned_witness_scope: None,
 
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
@@ -1018,7 +1013,7 @@ mod tests {
     async fn sql_inserts_patches_and_updates_store_the_iid_their_transaction_derives_from_each_id() -> Result<()> {
         let memory = MemoryBudget::new(1 << 26);
         let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
+            footprint_grants: Default::default(), decision_clock: None,
             owned_witness_scope: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
@@ -1052,7 +1047,7 @@ mod tests {
     fn source_delete_pages_keep_the_valid_prefix_and_first_row_error() -> Result<()> {
         let memory = MemoryBudget::new(256 << 10);
         let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
+            footprint_grants: Default::default(), decision_clock: None,
             owned_witness_scope: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),

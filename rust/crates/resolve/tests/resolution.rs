@@ -26,7 +26,7 @@ impl TransactionAuthorization for Denied {
     fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "xtdb/forbidden", "Not authorized")) }
 }
 fn context() -> ResolveContext {
-    ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), memory: MemoryBudget::new(1 << 29), query_options: QueryOptions { batch_rows: 1, ..Default::default() }, indexes: Default::default(), cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Denied), execution_observer: None, tracer: None }
+    ResolveContext { footprint_grants: Default::default(), decision_clock: None, owned_witness_scope: None, database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), memory: MemoryBudget::new(1 << 29), query_options: QueryOptions { batch_rows: 1, ..Default::default() }, indexes: Default::default(), cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Denied), execution_observer: None, tracer: None }
 }
 fn table() -> TableRef { TableRef::new("public", "docs") }
 fn document(value: i64) -> StructFields<Value> { StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(value)), ("keep".into(), Value::Utf8("retained".into()))]) }
@@ -56,6 +56,22 @@ impl rtdb_observe::Tracer for QueryRuns {
         if name == "xtdb.query" { self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
         None
     }
+}
+
+#[tokio::test]
+async fn resolved_insert_assigns_an_event_origin_without_side_indexes() {
+    let context = context();
+    let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let source = request(vec![put(&context, 8, 1, 200)], &context);
+    let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
+    let resolved = resolver.resolve_source(
+        over_bare_snapshot(state.value().snapshot()), rtdb_value::coord::Version(0),
+        SourcePosition(0), Timestamp(100), source,
+    ).await.unwrap();
+    assert!(resolved.result().committed());
+    let event = resolved.writes().tables().get(&table()).unwrap().batch().unwrap().view();
+    assert_eq!(event.len(), 1);
+    assert_eq!(event.origin(0).unwrap().unwrap().source(), rtdb_value::coord::Version(0));
 }
 
 #[tokio::test]

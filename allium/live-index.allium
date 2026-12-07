@@ -275,6 +275,7 @@ entity StagedTxTable {
     -- The staged row owns its metadata after the page closes, including when resolution records an abort.
     -- The native replica transaction carries each table delta as one Arrow record batch.
     -- Ordinary document operations and SQL put mutations stage document vectors with the event headers for their selected positions.
+    -- Resolution assigns an origin to each new staged event independently of the installed side indexes.
     -- When an Arrow document supplies the identity, staging derives its IID from that typed cell.
     -- Staging copies compatible Arrow document columns from their input arrays when combining writes in transaction order.
     -- A typed staging copy reserves its selected positions and output arrays under the transaction memory budget.

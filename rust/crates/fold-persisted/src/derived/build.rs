@@ -77,7 +77,6 @@ pub mod refusals {
 /// A kind of artefact a node can build, such as search files; it opens one builder per database.
 pub trait ArtefactKind<S: ArtefactView>: Send + Sync {
     fn name(&self) -> &str;
-    fn enables_event_history(&self) -> bool { false }
     fn builder(&self, database: S::Database) -> Result<Arc<dyn ArtefactBuilder<S>>>;
 }
 
