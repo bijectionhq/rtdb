@@ -1,0 +1,50 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/live/transaction.rs"
+      ],
+      "require": {
+        "row_iid keys a home row by TableIids::of and a placed row at the place of its locality value": "let\\s+Some\\(column\\)\\s+=\\s+class\\.column\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(keys\\.table\\(table\\)\\.of\\(id\\)\\);\\s+\\};\\s+let\\s+locality\\s+=\\s+if\\s+column\\s+==\\s+\\\"_id\\\"\\s+\\{\\s+id\\.clone\\(\\)\\s+\\}\\s+else\\s+\\{\\s+let\\s+missing\\s+=[^;]*;\\s+let\\s+value\\s+=\\s+document\\.and_then\\(\\|document\\|\\s+document\\.get\\(column\\)\\)\\s+\\.filter\\(\\|value\\|\\s+!matches!\\(value,\\s+Value::Null\\s+\\|\\s+Value::Undefined\\)\\)\\.ok_or_else\\(missing\\)\\?;[\\s\\S]*?\\};\\s+Ok\\(keys\\.table\\(table\\)\\.at\\(keys\\.place_of\\(class,\\s+&locality\\),\\s+id\\)\\)",
+        "the buffer keys a row under the class it declares, else its base's": "pub\\s+fn\\s+placement\\(&self,\\s+table:\\s+&TableRef\\)\\s+->\\s+PlacementClass\\s+\\{\\s+match\\s+self\\.tables\\.get\\(table\\)\\s+\\{\\s+Some\\(pending\\)\\s+if\\s+!pending\\.placement\\.is_home\\(\\)\\s+=>\\s+pending\\.placement\\.clone\\(\\),\\s+_\\s+=>\\s+self\\.base\\.placement\\(table\\),\\s+\\}\\s+\\}",
+        "the buffer's row iid is row_iid under its class": "pub\\s+fn\\s+row_iid\\(&self,\\s+table:\\s+&TableRef,\\s+id:\\s+&EntityId,\\s+document:\\s+Option<&StructFields<Value>>\\)\\s+->\\s+Result<Iid>\\s+\\{\\s+row_iid\\(self\\.base\\.lineage_keys\\(\\),\\s+table,\\s+&self\\.placement\\(table\\),\\s+id,\\s+document\\)\\s+\\}",
+        "a staged put is keyed by its _id with its cells and a staged delete by its id alone": "fn\\s+put_with_id\\([^)]*\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+iid\\s+=\\s+self\\.row_iid\\(&table,\\s+&id,\\s+Some\\(&document\\)\\)\\?;[\\s\\S]*?pub\\s+fn\\s+delete\\(&mut\\s+self,\\s+table:\\s+TableRef,\\s+id:\\s+&EntityId,\\s+valid_time:\\s+Interval\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+iid\\s+=\\s+self\\.row_iid\\(&table,\\s+id,\\s+None\\)\\?;",
+        "declaring a placement records it on the buffer's table": "self\\.tables\\.entry\\(table\\)\\.or_default\\(\\)\\.placement\\s+=\\s+class;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "the decision keys a row under the arm's class, else the head's": "fn\\s+placement\\(&self,\\s+table:\\s+&TableRef\\)\\s+->\\s+rtdb_value::id::PlacementClass\\s+\\{\\s+self\\.placements\\.get\\(table\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\|\\s+self\\.view\\.head\\.snapshot\\.placement\\(table\\)\\.clone\\(\\)\\)\\s+\\}",
+        "key_placed notes nothing for a home row, refuses a delete by _id alone of a column-placed table and notes row_iid otherwise": "let\\s+class\\s+=\\s+self\\.placement\\(table\\);\\s+if\\s+class\\.is_home\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+if\\s+cells\\.is_none\\(\\)\\s+&&\\s+!class\\.placed_by_id\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::incorrect\\(rtdb_value::id::PLACEMENT_LOCALITY,[\\s\\S]*?let\\s+iid\\s+=\\s+rtdb_fold_persisted::live::row_iid\\(self\\.view\\.head\\.snapshot\\.lineage_keys\\(\\),\\s+table,\\s+&class,\\s+id,\\s+cells\\)\\?;[\\s\\S]*?self\\.view\\.reads\\.note_keyed\\(table,\\s+id,\\s+iid,\\s+write\\)",
+        "a put is keyed with its cells before it is written": "let\\s+\\(valid,\\s+cells,\\s+expires_at\\)\\s+=\\s+self\\.put_cells\\(table,\\s+&definition,\\s+row\\)\\?;\\s+self\\.key_placed\\(table,\\s+&row\\.id,\\s+Some\\(&cells\\)\\)\\?;",
+        "a table the arm touched, or one holding rows or a definition, is not placed": "if\\s+self\\.view\\.meta\\(\\)\\.definition\\(table,\\s+self\\.view\\.meta\\(\\)\\.head\\(\\)\\.basis\\)\\.is_some\\(\\)\\s+\\|\\|\\s+self\\.touched\\.contains\\(table\\)\\s+\\|\\|\\s+!self\\.entities\\(table\\)\\?\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(immutable\\(",
+        "placing a table pushes its Place effect": "self\\.placements\\.insert\\(table\\.clone\\(\\),\\s+class\\.clone\\(\\)\\);\\s+self\\.effects\\.push\\(Effect::Place\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+placement:\\s+class\\.clone\\(\\)\\s+\\}\\);",
+        "every row effect touches its table": "Effect::Delete\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id:\\s+id\\.clone\\(\\),\\s+valid\\s+\\},\\s+\\}\\);\\s+\\}\\s+self\\.touched\\.insert\\(table\\.clone\\(\\)\\);[\\s\\S]*?self\\.effects\\.push\\(Effect::DeletePlaced\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+id,\\s+iid,\\s+valid\\s+\\}\\);\\s+self\\.touched\\.insert\\(table\\.clone\\(\\)\\);[\\s\\S]*?self\\.effects\\.push\\(effect\\);\\s+self\\.touched\\.insert\\(table\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "note_keyed leaves the row keyed at the iid it accepts": "placed\\.insert\\(\\(table\\.clone\\(\\),\\s+id\\.clone\\(\\)\\),\\s+PlacedRow\\s+\\{\\s+iid,[\\s\\S]*?if\\s+row\\.iid\\s+==\\s+iid\\s+\\{[\\s\\S]*?return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+if\\s+write\\s+==\\s+PlacedWrite::Put\\s+&&\\s+row\\.deleted\\s+&&\\s+row\\.vacated\\.is_none\\(\\)\\s+\\{\\s+\\*row\\s+=\\s+PlacedRow\\s+\\{\\s+iid,\\s+deleted:\\s+false,\\s+vacated:\\s+Some\\(row\\.iid\\)\\s+\\};\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(",
+        "a decision reads a row at the iid it keyed, else at row_iid under the head's class": "pub\\(crate\\)\\s+fn\\s+entity_iid\\(&self,\\s+table:\\s+&TableRef,\\s+id:\\s+&EntityId\\)\\s+->\\s+Result<Iid>\\s+\\{\\s+if\\s+let\\s+Some\\(iid\\)\\s+=\\s+self\\.placed_iid\\(table,\\s+id\\)\\s+\\{\\s+return\\s+Ok\\(iid\\);\\s+\\}\\s+rtdb_fold_persisted::live::row_iid\\(&self\\.lineage_keys,\\s+table,\\s+self\\.catalog\\.placement\\(table\\),\\s+id,\\s+None\\)\\s+\\}",
+        "staging declares a Place effect's placement before the effects after it": "Effect::Place\\s+\\{\\s+table,\\s+placement\\s+\\}\\s+=>\\s+\\{\\s+buffer\\.declare_table\\(table\\.clone\\(\\),\\s+std::iter::empty::<String>\\(\\)\\)\\?;\\s+buffer\\.declare_placement\\(table\\.clone\\(\\),\\s+placement\\.clone\\(\\)\\)\\?;\\s+\\}",
+        "staging writes puts and deletes by their _id and a placed delete at its iid": "Effect::Put\\s+\\{\\s+table,\\s+valid,\\s+cells\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?buffer\\.put\\(table\\.clone\\(\\),\\s+cells\\.clone\\(\\),\\s+\\*valid\\)\\?;[\\s\\S]*?Effect::Delete\\s+\\{\\s+table,\\s+id,\\s+valid\\s+\\}\\s+=>\\s+buffer\\.delete\\(table\\.clone\\(\\),\\s+id,\\s+\\*valid\\)\\?,\\s+Effect::DeletePlaced\\s+\\{\\s+table,\\s+iid,\\s+valid,\\s+\\.\\.\\s+\\}\\s+=>\\s+buffer\\.delete_iid\\(table,\\s+\\*iid,\\s+\\*valid\\)\\?,",
+        "the reads take their head's keys and catalog": "set,\\s+lineage_keys:\\s+head\\.snapshot\\.lineage_keys\\(\\)\\.clone\\(\\),\\s+catalog:\\s+Arc::clone\\(head\\.snapshot\\.shared_table_catalog\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+      ],
+      "require": {
+        "a snapshot's placement is its table catalog's": "pub\\s+fn\\s+placement\\(&self,\\s+table:\\s+&TableRef\\)\\s+->\\s+&rtdb_value::id::PlacementClass\\s+\\{\\s+self\\.visible\\.table_catalog\\.placement\\(table\\)\\s+\\}",
+        "a snapshot's shared table catalog is its table catalog": "pub\\s+fn\\s+shared_table_catalog\\(&self\\)\\s+->\\s+&Arc<TableCatalog>\\s+\\{\\s+&self\\.visible\\.table_catalog\\s+\\}"
+      }
+    }
+  ]
+}

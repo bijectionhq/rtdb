@@ -1,0 +1,198 @@
+import Std
+
+/-!
+Placed rows are keyed alike by the decision and by staging (SHARD-v1 §7, §11 F5).
+
+Source, bound in `shells/placed-row-keys.json`:
+- `fold-persisted/src/live/transaction.rs` `row_iid`: a row's iid is `TableIids::of(id)` at `Home`, else
+  `TableIids::at(place_of(class, locality), id)`, where the locality value is `_id` for a table placed by id and the
+  put's locality column otherwise; with no cells a table placed by another column is refused `PLACEMENT_LOCALITY`.
+  `TransactionBuffer::{put, delete}` stage at `row_iid` under the buffer's class, the one `declare_placement` (from
+  `Effect::Place`) declared, else the base's.
+- `tx/src/transact/candidate.rs`: `key_placed` refuses a delete or erase by `_id` alone of a table placed by another
+  column and otherwise notes `row_iid` under the arm's class, else the head's; `place` refuses a table the arm has
+  touched, and `write`, `delete_at` and `erase` touch the table they push an effect for.
+- `tx/src/transact/db_writer.rs`: `Reads::note_keyed` leaves the row keyed at the iid it was given whenever it
+  accepts; `Reads::entity_iid` reads the noted iid, else `row_iid` under the head catalog's class with no cells; and
+  `stage_over` declares an `Effect::Place`'s placement on the buffer, and stages a `DeletePlaced` at its own iid.
+
+Ids, places and iids are opaque; a table's iid derivation is a pair of functions.
+-/
+
+namespace RTDB.Writer.PlacedKeys
+
+/-- One table's `PlacementClass`; `place` is `LineageKeys::place_of(class, ·)`. -/
+inductive Placement (Id Place : Type) where
+  | home
+  | byId (place : Id → Place)
+  | byColumn (column : Nat) (place : Id → Place)
+
+/-- One table's iids: `TableIids::of` and `TableIids::at`. -/
+structure Iids (Id Place Iid : Type) where
+  home : Id → Iid
+  placed : Place → Id → Iid
+
+/-- A put's cells, as keying reads them: its `_id`, and each column's locality value (`none` where the value is
+absent, null or of a type no id takes). -/
+structure Cells (Id : Type) where
+  id : Id
+  locality : Nat → Option Id
+
+variable {Id Place Iid : Type}
+
+/-- `row_iid`; `none` is its `PLACEMENT_LOCALITY` refusal. -/
+def rowIid (iids : Iids Id Place Iid) : Placement Id Place → Id → Option (Cells Id) → Option Iid
+  | .home, id, _ => some (iids.home id)
+  | .byId place, id, _ => some (iids.placed (place id) id)
+  | .byColumn column place, id, cells =>
+    match cells.bind fun written => written.locality column with
+    | some locality => some (iids.placed (place locality) id)
+    | none => none
+
+/-- `key_placed`: `some none` where it notes nothing (a home table), `some (some iid)` where it notes `iid`, `none`
+where it refuses. -/
+def keyPlaced (iids : Iids Id Place Iid) : Placement Id Place → Id → Option (Cells Id) → Option (Option Iid)
+  | .home, _, _ => some none
+  | .byId place, id, cells => (rowIid iids (.byId place) id cells).map some
+  | .byColumn column place, id, cells =>
+    match cells with
+    | none => none
+    | some _ => (rowIid iids (.byColumn column place) id cells).map some
+
+/-- `Reads::entity_iid`: the iid the decision noted, else `row_iid` under the head's class with no cells. -/
+def entityIid (iids : Iids Id Place Iid) (headClass : Placement Id Place) (noted : Option Iid) (id : Id) :
+    Option Iid :=
+  match noted with
+  | some iid => some iid
+  | none => rowIid iids headClass id none
+
+/-- `TransactionBuffer::put`: the iid of the put's `_id` under the buffer's class, with its cells. -/
+def stagePut (iids : Iids Id Place Iid) (placement : Placement Id Place) (cells : Cells Id) : Option Iid :=
+  rowIid iids placement cells.id (some cells)
+
+/-- `TransactionBuffer::delete`: the iid of `id` under the buffer's class, with no cells. -/
+def stageDelete (iids : Iids Id Place Iid) (placement : Placement Id Place) (id : Id) : Option Iid :=
+  rowIid iids placement id none
+
+/-- A put of `id` with `cells` is read by the decision and staged at one iid. `keyed.or noted` is the row's noted
+iid after `note_keyed` accepts `keyed`. A home table's class is the head's (an arm declares only a placed class) and
+its rows are never noted. The decision keys and the buffer stages under the same class. -/
+theorem a_put_is_read_and_staged_at_one_iid {iids : Iids Id Place Iid} {placement headClass : Placement Id Place}
+    {id : Id} {cells : Cells Id} {keyed noted : Option Iid}
+    (named : cells.id = id)
+    (homeClass : placement = .home → headClass = .home ∧ noted = none)
+    (keying : keyPlaced iids placement id (some cells) = some keyed) :
+    entityIid iids headClass (keyed.or noted) id = stagePut iids placement cells := by
+  subst named
+  cases placement with
+  | home =>
+    obtain ⟨rfl, rfl⟩ := homeClass rfl
+    simp [keyPlaced] at keying
+    subst keying
+    simp [entityIid, stagePut, rowIid, Option.or]
+  | byId place =>
+    simp [keyPlaced, rowIid] at keying
+    subst keying
+    simp [entityIid, stagePut, rowIid, Option.or]
+  | byColumn column place =>
+    cases found : cells.locality column with
+    | none => simp [keyPlaced, rowIid, found] at keying
+    | some locality =>
+      simp [keyPlaced, rowIid, found] at keying
+      subst keying
+      simp [entityIid, stagePut, rowIid, Option.or, found]
+
+/-- A delete by `_id` of a home table's row or of a row of a table placed by id is read and staged at one iid. -/
+theorem a_delete_by_id_is_read_and_staged_at_one_iid {iids : Iids Id Place Iid}
+    {placement headClass : Placement Id Place} {id : Id} {keyed noted : Option Iid}
+    (homeClass : placement = .home → headClass = .home ∧ noted = none)
+    (keying : keyPlaced iids placement id none = some keyed) :
+    entityIid iids headClass (keyed.or noted) id = stageDelete iids placement id := by
+  cases placement with
+  | home =>
+    obtain ⟨rfl, rfl⟩ := homeClass rfl
+    simp [keyPlaced] at keying
+    subst keying
+    simp [entityIid, stageDelete, rowIid, Option.or]
+  | byId place =>
+    simp [keyPlaced, rowIid] at keying
+    subst keying
+    simp [entityIid, stageDelete, rowIid, Option.or]
+  | byColumn column place => simp [keyPlaced] at keying
+
+/-- A delete or erase by `_id` alone of a table placed by another column is refused by the decision, and staging
+could not take its place either. -/
+theorem a_delete_by_id_alone_of_a_column_placed_table_is_refused (iids : Iids Id Place Iid) (column : Nat)
+    (place : Id → Place) (id : Id) :
+    keyPlaced iids (.byColumn column place) id none = none ∧
+      stageDelete iids (.byColumn column place) id = none :=
+  ⟨rfl, rfl⟩
+
+/-- At N = 1 nothing is placed: the decision notes nothing, and it reads and stages every row at `TableIids::of`. -/
+theorem at_home_both_are_table_iids_of (iids : Iids Id Place Iid) (id : Id) (cells : Option (Cells Id)) :
+    keyPlaced iids .home id cells = some none ∧ entityIid iids .home none id = some (iids.home id) ∧
+      rowIid iids .home id cells = some (iids.home id) :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- The arm's ops, by the table each names. -/
+inductive Op where
+  | place (table : Nat)
+  | row (table : Nat)
+
+/-- The effects of one record, by the table each names. -/
+inductive Effect where
+  | place (table : Nat)
+  | row (table : Nat)
+
+/-- `Candidate::execute` over `place` (refused for a table the arm touched) and the row writes (`write`, `delete_at`,
+`erase`), each of which pushes its effect and touches its table. -/
+def execute (touched : List Nat) : List Op → Option (List Effect)
+  | [] => some []
+  | .place table :: ops =>
+    if table ∈ touched then none else (execute touched ops).map (Effect.place table :: ·)
+  | .row table :: ops => (execute (table :: touched) ops).map (Effect.row table :: ·)
+
+/-- Every `Effect::Place` of a table precedes every row effect of that table: `seen` is the tables a row effect
+already named. -/
+def PlaceFirst : List Nat → List Effect → Prop
+  | _, [] => True
+  | seen, .place table :: rest => table ∉ seen ∧ PlaceFirst seen rest
+  | seen, .row table :: rest => PlaceFirst (table :: seen) rest
+
+theorem an_arm_places_a_table_before_its_rows (ops : List Op) :
+    ∀ (touched : List Nat) (effects : List Effect), execute touched ops = some effects →
+      PlaceFirst touched effects := by
+  induction ops with
+  | nil =>
+    intro touched effects executed
+    simp only [execute] at executed
+    cases executed
+    simp [PlaceFirst]
+  | cons op ops ih =>
+    intro touched effects executed
+    cases op with
+    | place table =>
+      by_cases inTouched : table ∈ touched
+      · simp [execute, inTouched] at executed
+      · cases rest : execute touched ops with
+        | none => simp [execute, inTouched, rest] at executed
+        | some effects' =>
+          simp [execute, inTouched, rest] at executed
+          subst executed
+          simp only [PlaceFirst]
+          exact ⟨inTouched, ih touched effects' rest⟩
+    | row table =>
+      cases rest : execute (table :: touched) ops with
+      | none => simp [execute, rest] at executed
+      | some effects' =>
+        simp [execute, rest] at executed
+        subst executed
+        simp only [PlaceFirst]
+        exact ih (table :: touched) effects' rest
+
+/-- A record whose arm started untouched places each table before its rows. -/
+theorem a_record_places_a_table_before_its_rows {ops : List Op} {effects : List Effect}
+    (executed : execute [] ops = some effects) : PlaceFirst [] effects :=
+  an_arm_places_a_table_before_its_rows ops [] effects executed
+
+end RTDB.Writer.PlacedKeys

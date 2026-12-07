@@ -1230,6 +1230,8 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: for every placed table, the iid the decision reads a row under (`Reads::entity_iid` after `key_placed`) equals the iid `stage_over` writes it under (`TransactionBuffer::row_iid`), given the same placement class and cells; an `Effect::Place` precedes every row effect of its table in a record; and at N = 1 with no `Effect::Place`, both reduce to `TableIids::of`, so every existing effect stages exactly as before.
 - maps-to: SHARD-v1 §7 (iid row) and §11 F5.
 - mutation-controls: key the decision's read at the home iid of a placed row, stage a put before the record's `Effect::Place`, or let a delete by `_id` alone of a table placed by another column stage.
+- note (RT-A): the `ordered_effect_composition` and `ordinary_store_selection` Lean bindings were deleted with the ordered-Store engine (cfe4648e61); the obligation is proved in `RTDB.Writer.PlacedKeys` and bound in `shells/placed-row-keys.json`.
+- question: (RT-A) `Candidate::write` splits a put to a table with a TTL into an `Effect::Put` and, when the TTL ends before the valid interval does, a trailing `Effect::Delete { table, id }` by `_id`. For a table placed by a column other than `_id`, `stage_over` stages that delete through `TransactionBuffer::delete`, whose `row_iid` has no cells and refuses `PLACEMENT_LOCALITY`, so a put the decision accepted fails at staging. Should `write` emit `Effect::DeletePlaced` at the keyed iid for such a table, as `delete_at` does? The proof covers what is staged and leaves this open.
 
 ## Anchored receipts are read where they are written
 

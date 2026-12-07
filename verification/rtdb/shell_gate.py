@@ -1144,6 +1144,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_placed_rows_are_keyed_alike_by_the_decision_and_by_staging(self):
+        shell = "placed-row-keys"
+        for law, original, replacement in (
+            ("a decision reads a row at the iid it keyed, else at row_iid under the head's class",
+             "if let Some(iid) = self.placed_iid(table, id) { return Ok(iid); }\n", ""),
+            ("a table the arm touched, or one holding rows or a definition, is not placed",
+             "|| self.touched.contains(table) || !self.entities(table)?.is_empty()", "|| !self.entities(table)?.is_empty()"),
+            ("staging declares a Place effect's placement before the effects after it",
+             "buffer.declare_placement(table.clone(), placement.clone())?;", ""),
+            ("key_placed notes nothing for a home row, refuses a delete by _id alone of a column-placed table and notes row_iid otherwise",
+             "if cells.is_none() && !class.placed_by_id() {", "if false {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_fork_child_register_holds_only_positions_above_its_birth_edge(self):
         shell = "placed-reclaim-register"
         for law, original, replacement in (
