@@ -147,7 +147,7 @@ The server builds the union for the requested supported codes, in code order.
 
 == Compatibility qualifications and resource accounting
 
-The `FlightSqlTransaction` prose in `dev/doc/tx.allium` describes a handle reachable from any session.
+The `FlightSqlTransaction` semantics follow `spec/transaction.allium`.
 The pinned `XtdbProducer` instead compares caller identity for transaction and prepared handles.
 The native implementation preserves authenticated-session ownership and the shared anonymous owner; the specification retains an open question about that distinction.
 Query tickets are transferable between callers, as the reference's are; native inspection tickets, which the reference does not have, are bound to the issuing session.
@@ -203,7 +203,7 @@ Raw host failures still require their source-specific conversion before entering
 
 == Ordered-bytes adapter
 
-The generic adapter contract is `rtdb.data.v1` and `rtdb.cell.v1`: link:../../../dev/doc/ordered-bytes-store.adoc[versioned ordered bytes over Arrow Flight].
+The generic adapter contract is `rtdb.data.v1` and `rtdb.cell.v1`: see link:../../../dev/architecture/transaction.md[transaction architecture].
 
 == RTDB v1 Flight service
 
@@ -238,7 +238,7 @@ These functions break ranking ties by internal row identity.
 `MATCH`, `SEARCH_SCORE` and `COSINE_DISTANCE` are also available as SQL expressions.
 `MATCH`, `SEARCH_SCORE`, `SEARCH_TERMS` and `SEARCH_LENGTH` take an optional analyzer name as a string literal after their other arguments, `simple` by default.
 `CREATE SEARCH INDEX name ON table (columns) WITH (analyzer = 'english', history = false)` indexes under that analyzer, and a search index serves only queries that name its analyzer.
-The analyzers are `simple`, `standard`, and `dutch`, `english`, `french`, `german`, `italian`, `portuguese` and `spanish` with their `_stop` forms; dev/doc/fts.allium specifies them.
+The analyzers are `simple`, `standard`, and `dutch`, `english`, `french`, `german`, `italian`, `portuguese` and `spanish` with their `_stop` forms; `spec/search.allium` specifies them.
 `CREATE VECTOR INDEX name ON table (column) PARTITION BY (columns) WITH (dimensions = n, method = 'ivf', recall = r)` declares an approximate index; `DROP VECTOR INDEX name` retires it.
 A query opts into the approximate route by adding `APPROXIMATE_NEAREST(column, vector, limit)` to the predicates of `ORDER BY COSINE_DISTANCE(column, vector), _iid LIMIT limit`.
 The route probes the published generations, ranks the rows above their frontier exactly, and returns exact distances for candidates that may omit true neighbours.

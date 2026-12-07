@@ -90,7 +90,7 @@ class Run:
             return [output / "package.json"]
         if runner in {"cargo-production", "native-tests"}:
             features = selection["features"]
-            command = ["cargo", "build" if runner == "cargo-production" else "test", "--manifest-path", str(REPOSITORY / "rust/Cargo.toml"),
+            command = ["cargo", "build" if runner == "cargo-production" else "test", "--manifest-path", str(REPOSITORY / "Cargo.toml"),
                        "--locked", "--workspace", "--all-targets", "--no-default-features", "--message-format=json"]
             if runner == "native-tests":
                 command.append("--no-run")

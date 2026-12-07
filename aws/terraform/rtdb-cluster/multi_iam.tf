@@ -11,7 +11,7 @@
 # collection, granted in its own `multi_node_disposal` policy. Nodes collect: the first node by `rank` of each pool
 # runs `collect` (rust/crates/cell/src/agent/disposal.rs). Workers are denied every delete and never collect.
 #
-# The key home (Logkeeper's `keyhome` crate, pinned in rust/Cargo.toml: home.rs, keyring.rs, lineage.rs, custody.rs,
+# The key home (Logkeeper's `keyhome` crate, pinned in Cargo.toml: home.rs, keyring.rs, lineage.rs, custody.rs,
 # aws_kms.rs, object_store_bucket.rs). Key objects live under `keys/<domain>/` in both key buckets (`multi_key_buckets`), each a
 # revisioned envelope. Every keyhome write is conditional: `If-None-Match: *` to create a name, `If-Match: <etag>` to
 # replace what was read. The primary bucket decides; the secondary follows by revision, create-only where it holds

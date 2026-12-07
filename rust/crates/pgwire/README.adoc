@@ -95,7 +95,7 @@ The server read-only flag applies to DML and COPY IN.
 COPY IN also enforces the connection's read-only transaction state.
 `SET ROLE` follows the pinned no-response visitor.
 CancelRequest uses the connection identifier and ignores the supplied secret; BackendKeyData sends zero as the secret.
-These protocol choices are compatibility behavior, and the read-only/COPY and cancellation policies are recorded as open questions in `dev/doc/tx.allium`.
+These protocol choices are compatibility behavior; transaction lifecycle semantics are specified in `spec/transaction.allium`.
 
 == Hosted capacity publication
 

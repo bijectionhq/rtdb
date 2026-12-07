@@ -2,7 +2,7 @@
 
 Builds and reads full-text search artefacts.
 Bitemporal full-text search: the search files built over trie data files, the lane that builds them, and the accelerator that reads them.
-The behaviour is specified in link:../../../dev/doc/fts.allium[fts.allium]; link:../../../dev/doc/fts-implementation.adoc[the implementation plan] maps each piece to the crate it lives in.
+The behaviour is specified in link:../../../spec/search.allium[search.allium]; link:../../../dev/architecture/search.md[search architecture] maps each piece to the crate it lives in.
 
 == Surfaces
 

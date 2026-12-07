@@ -87,7 +87,7 @@ The resolver intentionally rejects the removed XTQL DML and transaction-function
 Database attach/detach validation and application belong to the node catalog capability; this crate stages the supplied verdict and payload.
 The pinned database-operation resolver uses the source message timestamp directly, whereas document transactions smooth their default clock and reject a nonadvancing explicit clock.
 An earlier database-operation timestamp can therefore fail index predecessor validation; this source/spec disagreement requires a separate decision.
-`allium/live-index.allium` records the unresolved specification question about zero-row declarations.
+`spec/writer.allium` and `spec/transaction.allium` specify admission, staging, and transaction lifecycle.
 
 `prepare_submission_with_sql_options` uses the submitting node's captured SQL preparation settings during static SQL expansion.
 An eligible prepared INSERT or PATCH can retain one static plan from a successful submission expansion.

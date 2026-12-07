@@ -217,7 +217,7 @@ The owned carrier preserves nonliteral host pattern syntax through the native ho
 Native REGEXP_REPLACE host patterns retain their own lexical compilation and invocation phases.
 Simple lexical bindings and pure string/control forms compile independently of XTQL row variables, while raw replacement and flag fields retain their metadata contracts.
 Use a string for a fixed pattern or `java.util.regex.Pattern/quote` to turn supported host text into a literal match.
-Use the fully qualified `clojure.string` spellings listed in the link:../../../dev/doc/rust-regex.adoc[regex reference] when constructing a pattern from static text.
+Use the fully qualified `clojure.string` spellings supported by `rtdb_lang::regex` (see link:../../../dev/architecture/transaction.md[transaction architecture]) when constructing a pattern from static text.
 For row-dependent matching, use `like-regex` with a pattern expression and literal flags.
 For a replacement that needs row values, ambient state, arbitrary interop or unsupported host functions, transform the text in the caller and pass the finished value as a query argument.
 Host `if-let` and `when-let` support one simple-symbol binding.

@@ -62,7 +62,7 @@ The link:../conformance/external-inventory.adoc[external inventory validator] al
 The `native_build_selection` JSON has `schema_version: 1`, `workspace` (absolute `rust` workspace path), `implementation_revision` (clean checkout SHA), `configuration` (native-tests lane ID), `command` (exact Cargo argv) and nonempty `targets`.
 Each target has `package_id` (Cargo package ID string), `target: {name, kind}` (`kind` is an array of Cargo kind strings), and `features` (array of enabled feature strings for that target).
 The target/feature denominator must match the successful Cargo message stream exactly.
-The command is `cargo test --manifest-path ABSOLUTE/rust/Cargo.toml --locked --workspace --all-targets --no-default-features --message-format=json --no-run`, followed by `--features` and the comma-joined lane features when nonempty.
+The command is `cargo test --manifest-path ABSOLUTE/Cargo.toml --locked --workspace --all-targets --no-default-features --message-format=json --no-run`, followed by `--features` and the comma-joined lane features when nonempty.
 
 The control configuration is the JSON object exemplified by link:../conformance/configurations/controls.json[the retained pure-control configuration]: `schema_version: 1`, `applied_basis`, `valid_time`, `system_time` (null for pure controls), `clock`, `timezone`, `storage_version` and `features`.
 Those values become the exact observation configuration and must agree with the control ledger identities.
