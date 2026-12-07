@@ -137,13 +137,16 @@ fn order(mode: i32) -> ServingResult<Order> {
     }
 }
 
-fn fork_filter(request: &proto::ForkRequest) -> Option<rtdb_value::lineage::ForkFilter> {
-    use proto::fork_request::Filter;
-    use rtdb_value::lineage::ForkFilter;
-    request.filter.as_ref().map(|filter| match filter {
-        Filter::KeyPrefix(prefix) => ForkFilter::Prefix(prefix.to_vec()),
-        Filter::KeyRange(range) => ForkFilter::Range { start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()) },
-    })
+fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_value::lineage::ForkFilter>> {
+    use rtdb_value::lineage::{ForkFilter, ForkKeyRange};
+    if request.key_ranges.is_empty() {
+        return Ok(None);
+    }
+    let ranges = request.key_ranges.iter().map(|range| ForkKeyRange {
+        start: range.start.to_vec(),
+        end: range.end.as_ref().map(|end| end.to_vec()),
+    }).collect();
+    ForkFilter::new(ranges).map(Some)
 }
 
 fn fork_parent(request: &proto::ForkRequest) -> Result<ParentCut> {

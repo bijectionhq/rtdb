@@ -31,7 +31,8 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "parking cannot raise the annex from inside the inherited prefix": "if\\s+head\\.meta\\.birth_edge\\(\\)\\.is_some_and\\(\\|edge\\|\\s+position\\s+<=\\s+edge\\.predecessor\\.through\\.0\\)\\s+\\{\\s+return\\s+Ok\\(RestorableFloor::default\\(\\)\\);\\s+\\}\\s+for\\s+restore\\s+in\\s+head\\.meta\\.restores\\(\\)\\s+\\{"
+        "parking cannot raise the annex from inside the inherited prefix": "if\\s+head\\.meta\\.birth_edge\\(\\)\\.is_some_and\\(\\|edge\\|\\s+position\\s+<=\\s+edge\\.predecessor\\.through\\.0\\)\\s+\\{\\s+return\\s+Ok\\(RestorableFloor::default\\(\\)\\);\\s+\\}\\s+for\\s+restore\\s+in\\s+head\\.meta\\.restores\\(\\)\\s+\\{",
+        "filtered birth validates its range set and materializes each table before staging": "pub\\s+async\\s+fn\\s+filtered_birth\\([\\s\\S]*?filter\\.check\\(\\)\\?;[\\s\\S]*?filtered_fork_rows\\(\\s*\\&head,\\s+\\&self\\.database\\.buffers,\\s+memory,\\s+table,\\s+filter,\\s+cut\\.basis\\.position\\(\\),\\s+cut\\.system_time,\\s*\\)\\.await\\?;[\\s\\S]*?stage_fork_filter\\(child,\\s+fork\\.parent,\\s+at,\\s+filter\\)\\.await\\?;"
       }
     },
     {

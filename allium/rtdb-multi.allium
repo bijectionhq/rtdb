@@ -1546,8 +1546,9 @@ rule HeadEvidenceIsTheWritersOwnSeal {
 }
 
 rule ForkFilterOpening {
+    -- A filtered fork selects a sorted, non-overlapping, non-adjacent set of at most 64 half-open byte key ranges (empty means the whole database).
     -- A Forked receipt and a FORKED feed entry carry the signed birth header.
-    -- The header carries the digest of the domain separator, record salt and canonical filter.
+    -- The header carries the digest of the domain separator, record salt and canonical encoding of the whole range set.
     -- A feed grant covering the child's immutable feed key or current read access to the child admits the exchange.
     -- RTDB opens the child's original birth payload and returns the canonical filter and salt.
     -- The caller verifies the signed header and recomputes its filter digest from the opening.

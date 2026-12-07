@@ -121,8 +121,8 @@ The control plane installs the supplied exact principal grants and the default t
 Normal credential and serving-scope checks still apply to the granted principals.
 
 Fork takes a reserved child UUID, a retry key scoped to the authenticated principal, and a parent cut with its Exact writer seal and inline segment genesis.
-Set `key_prefix` to inherit the byte keys starting with that prefix, or `key_range` to inherit a half-open range in unsigned byte order across the parent's tables.
-The child starts with only the selected keys and their history through the requested cut.
+Set `key_ranges` to a sorted, non-overlapping, non-adjacent list of at most 64 half-open byte ranges in unsigned lexicographic order across the parent's tables; write a prefix as its half-open range, or leave `key_ranges` empty to inherit the whole database.
+The child starts with only the union of the selected keys and their history through the requested cut.
 Ordinary collection can reclaim the parent's files once no catalog reaches them.
 The filter is part of the retry request, so changing it under the same retry key returns `KeyConflict`.
 The child is parked and hidden until the ordering principal calls Attach with the child UUID, fork retry key, route name and exact principal grants.

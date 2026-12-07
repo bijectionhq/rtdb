@@ -233,7 +233,7 @@ fn a_created_birth_evidence_binds_database_history_and_scope() {
 
 #[test]
 fn a_birth_header_verifies_without_the_record_key_or_salt() {
-    let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_value::lineage::ForkFilter::Prefix(b"orders/".to_vec())));
+    let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_value::lineage::ForkFilter::prefix(b"orders/")));
     let opened = verify_fork_birth(&receipt).unwrap();
     let cut = opened.cut;
     assert_eq!((*cut.child.as_bytes(), *cut.parent.as_bytes(), cut.position, cut.time_micros), ([6; 16], [8; 16], 21, Some(77)));
@@ -247,14 +247,22 @@ fn a_birth_header_verifies_without_the_record_key_or_salt() {
 
 #[test]
 fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
-    use rtdb_value::lineage::ForkFilter;
-    let filter = ForkFilter::Range { start: b"patient-123".to_vec(), end: Some(b"patient-456".to_vec()) };
+    use rtdb_value::lineage::{ForkFilter, ForkKeyRange};
+    let filter = ForkFilter::new(vec![
+        ForkKeyRange::new(b"patient-100".to_vec(), Some(b"patient-200".to_vec())).unwrap(),
+        ForkKeyRange::new(b"patient-400".to_vec(), None).unwrap(),
+    ]).unwrap();
     let evidence = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(filter.clone()));
     let opening = proto::ForkFilterOpening { canonical_filter: filter.split_bytes().unwrap().into(), salt: vec![4; 32].into() };
     assert_eq!(verify_fork_filter_opening(&evidence, &opening).unwrap(), filter);
-    let different_filter = ForkFilter::Prefix(b"patient-123".to_vec());
+    let different_filter = ForkFilter::prefix(b"patient-100");
     let edited = proto::ForkFilterOpening { canonical_filter: different_filter.split_bytes().unwrap().into(), ..opening.clone() };
     assert_eq!(verify_fork_filter_opening(&evidence, &edited), Err(SealRefused::BadSignature));
     let edited = proto::ForkFilterOpening { salt: vec![5; 32].into(), ..opening };
     assert_eq!(verify_fork_filter_opening(&evidence, &edited), Err(SealRefused::BadSignature));
+    let retired_single = proto::ForkFilterOpening {
+        canonical_filter: br#"{"Prefix":[112,97,116,105,101,110,116]}"#.as_slice().into(),
+        salt: vec![4; 32].into(),
+    };
+    assert_eq!(verify_fork_filter_opening(&evidence, &retired_single), Err(SealRefused::Malformed));
 }

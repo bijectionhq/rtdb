@@ -127,7 +127,32 @@
         "rust/proto/rtdb.adapter.v1.proto"
       ],
       "require": {
-        "fork and split wire messages reserve the clear filter fields": "message\\s+Forked\\s+\\{\\s+reserved\\s+5,\\s+6;\\s+reserved\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?message\\s+SplitChild\\s+\\{\\s+reserved\\s+2,\\s+3;\\s+reserved\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?bytes\\s+filter_digest\\s+=\\s+4;\\s+\\}"
+        "fork and split wire messages reserve the clear filter fields": "message\\s+Forked\\s+\\{\\s+reserved\\s+5,\\s+6;\\s+reserved\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?message\\s+SplitChild\\s+\\{\\s+reserved\\s+2,\\s+3;\\s+reserved\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?bytes\\s+filter_digest\\s+=\\s+4;\\s+\\}",
+        "fork request reserves the retired single-filter fields and carries repeated key ranges": "message\\s+ForkRequest\\s+\\{\\s+reserved\\s+1,\\s+3,\\s+4,\\s+9,\\s+10;\\s+reserved\\s+\"database_id\",\\s+\"child_name\",\\s+\"at\",\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?repeated\\s+ByteRange\\s+key_ranges\\s+=\\s+12;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/lineage.rs"
+      ],
+      "require": {
+        "fork filter enforces sorted non-overlapping non-adjacent bounded ranges and canonical bytes": "pub\\s+const\\s+MAX_FORK_FILTER_RANGES:\\s+usize\\s+=\\s+64;[\\s\\S]*?if\\s+self\\.ranges\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?if\\s+self\\.ranges\\.len\\(\\)\\s+>\\s+MAX_FORK_FILTER_RANGES\\s+\\{[\\s\\S]*?for\\s+range\\s+in\\s+\\&self\\.ranges\\s+\\{\\s+range\\.check\\(\\)\\?;\\s+\\}\\s+for\\s+pair\\s+in\\s+self\\.ranges\\.windows\\(2\\)\\s+\\{\\s+let\\s+Some\\(prev_end\\)\\s+=\\s+\\&pair\\[0\\]\\.end\\s+else\\s+\\{[\\s\\S]*?if\\s+prev_end\\s+>=\\s+\\&pair\\[1\\]\\.start\\s+\\{[\\s\\S]*?if\\s+filter\\.split_bytes\\(\\)\\?\\.as_slice\\(\\)\\s+!=\\s+bytes\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "filtered birth materialization validates the range set and selects the union": "pub\\s+async\\s+fn\\s+filtered_fork_rows\\([\\s\\S]*?filter\\.check\\(\\)\\?;[\\s\\S]*?binary_cell\\(cells\\.get\\(\"_id\"\\)\\)\\.is_some_and\\(\\|key\\|\\s+filter\\.contains\\(key\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/validate.rs"
+      ],
+      "require": {
+        "fork request and receipt validation bind key ranges to the birth filter digest": "if\\s+!request\\.key_ranges\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?rtdb_value::lineage::ForkFilter::new\\(ranges\\)[\\s\\S]*?birth\\.filter_digest\\.is_some\\(\\)\\s+!=\\s+!request\\.key_ranges\\.is_empty\\(\\)"
       }
     },
     {

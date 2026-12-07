@@ -56,7 +56,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
 
     let mut parked = cell.storage.reader_database(DATABASE).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let range = ForkFilter::Range { start: b"left/".to_vec(), end: Some(b"right/".to_vec()) };
+    let range = ForkFilter::range(b"left/".to_vec(), Some(b"right/".to_vec())).unwrap();
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     assert_eq!(fork.catalog_owner(), CHILD);
@@ -104,6 +104,79 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let opened = writer.db_log.open_frame(at, frame, &segment, &batch).await.unwrap().unwrap();
     assert_eq!(writer.db_log.decode(at, &opened).unwrap().record, rtdb_format::log_record::Record::Forked {
         parent: DATABASE, at: rtdb_value::position::Lsn(fork.at), root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter: Some(range),
+    });
+    assert_eq!(fork_byte_rows(&cell.reader(CHILD).await).await, expected);
+}
+
+#[tokio::test]
+async fn a_multi_range_filtered_fork_holds_exactly_the_union_of_its_ranges() {
+    use rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_fold_persisted::placed_roots::{ColdRoot, put_birth_root};
+    use rtdb_log::applied_cut::Cut;
+    use rtdb_tx::log_entry::RecordLog;
+    use rtdb_value::lineage::{ForkFilter, ForkKeyRange};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut parent, epoch) = writer_with_history(&cell).await;
+    let initial = submission(&cell, &parent, 1, vec![], vec![
+        put_value(b"a/0", b"below"),
+        put_value(b"a/1", b"in-first-start"),
+        put_value(b"a/9", b"in-first"),
+        put_value(b"b/", b"at-first-end"),
+        put_value(b"c/1", b"in-gap"),
+        put_value(b"d/0", b"in-second-prefix"),
+        put_value(b"d0", b"at-second-end"),
+        put_value(b"m/1", b"in-second-gap"),
+        put_value(b"z/0", b"in-tail-start"),
+        put_value(b"z/9", b"in-tail"),
+    ]);
+    let receipt = submit(&mut parent, epoch, initial).await;
+    let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
+    let later = submission(&cell, &parent, 2, vec![], vec![
+        put_value(b"a/1", b"post-cut"),
+        put_value(b"d/after", b"post-cut"),
+    ]);
+    submit(&mut parent, epoch, later).await;
+    parent.park().await.unwrap();
+
+    let mut parked = cell.storage.reader_database(DATABASE).await.unwrap();
+    let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
+    let filter = ForkFilter::new(vec![
+        ForkKeyRange::new(b"a/1".to_vec(), Some(b"b/".to_vec())).unwrap(),
+        ForkKeyRange::prefix(b"d/"),
+        ForkKeyRange::new(b"z/".to_vec(), None).unwrap(),
+    ]).unwrap();
+    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut).await.unwrap();
+    let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
+    put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
+    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+    Reclamation::over(cell.passes.storage()).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
+
+    let expected = vec![
+        (b"a/1".to_vec(), b"in-first-start".to_vec()),
+        (b"a/9".to_vec(), b"in-first".to_vec()),
+        (b"d/0".to_vec(), b"in-second-prefix".to_vec()),
+        (b"z/0".to_vec(), b"in-tail-start".to_vec()),
+        (b"z/9".to_vec(), b"in-tail".to_vec()),
+    ];
+    assert_eq!(fork_byte_rows(&cell.reader(CHILD).await).await, expected);
+
+    Collector::over(cell.passes.storage()).dispose(cell.end(DATABASE).await).await.unwrap();
+    collect_all(&cell).await;
+    let writer = cell.writer(CHILD, 1).await;
+    assert_eq!(fork_byte_rows(&writer).await, expected);
+
+    let seat = writer.db_log.seat().unwrap();
+    let segment = seat.segment();
+    let at = segment.genesis.base;
+    let page = seat.log.segments.read(&segment, at, 1).await.unwrap();
+    let [(_, frame)] = page.records.as_slice() else { panic!("expected the birth frame"); };
+    let batch = seat.log.segments.plain_batch(&segment, at).await.unwrap();
+    let opened = writer.db_log.open_frame(at, frame, &segment, &batch).await.unwrap().unwrap();
+    assert_eq!(writer.db_log.decode(at, &opened).unwrap().record, rtdb_format::log_record::Record::Forked {
+        parent: DATABASE, at: rtdb_value::position::Lsn(fork.at), root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter: Some(filter),
     });
     assert_eq!(fork_byte_rows(&cell.reader(CHILD).await).await, expected);
 }

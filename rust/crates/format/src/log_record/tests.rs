@@ -45,9 +45,12 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Fork { child: Uuid::from_u128(7), at: Lsn(u64::MAX), root: [7; 32] },
         Record::Forked { parent: Uuid::from_u128(8), at: Lsn(1), root: [8; 32], cap: None, filter: None },
         Record::Forked { parent: Uuid::from_u128(8), at: Lsn(4), root: [8; 32], cap: Some(150),
-            filter: Some(ForkFilter::Prefix(Vec::new())) },
+            filter: Some(ForkFilter::prefix(&[])) },
         Record::Forked { parent: Uuid::from_u128(8), at: Lsn(4), root: [8; 32], cap: Some(150),
-            filter: Some(ForkFilter::Range { start: vec![0xff], end: None }) },
+            filter: Some(ForkFilter::new(vec![
+                rtdb_value::lineage::ForkKeyRange::new(vec![0x10], Some(vec![0x20])).unwrap(),
+                rtdb_value::lineage::ForkKeyRange::new(vec![0xff], None).unwrap(),
+            ]).unwrap()) },
         Record::ForkMaterialized { at: Version(4) },
         Record::ForkReleased { child: Uuid::from_u128(7) },
         Record::FormatFloor { version: 2 },
@@ -104,6 +107,53 @@ fn an_older_forked_record_without_filter_evidence_is_refused() {
     previous[RECORD_HEADER.len()..][..2].copy_from_slice(&[0xca, 0x01]);
     assert_eq!(Record::decode(&previous).unwrap_err().code, "rtdb.format/invalid-log-envelope");
     assert_eq!(crate::require_format(119).unwrap_err().code, crate::FORMAT_BELOW_FLOOR);
+}
+
+#[test]
+fn fork_filter_refuses_retired_single_selection_tags_and_invalid_range_sets() {
+    let forked_with_filter = |filter_wire: &[u8]| {
+        let mut body = Vec::new();
+        body.extend_from_slice(&[0x0a, 16]);
+        body.extend_from_slice(Uuid::from_u128(8).as_bytes());
+        body.extend_from_slice(&[0x10, 4]);
+        body.extend_from_slice(&[0x1a, 32]);
+        body.extend_from_slice(&[8; 32]);
+        body.push(0x2a);
+        body.push(u8::try_from(filter_wire.len()).unwrap());
+        body.extend_from_slice(filter_wire);
+        let mut encoded = RECORD_HEADER.to_vec();
+        encoded.extend_from_slice(&[0xd2, 0x02, u8::try_from(body.len()).unwrap()]);
+        encoded.extend_from_slice(&body);
+        encoded
+    };
+
+    let retired_prefix = [0x0a, 1, b'a'];
+    let retired_range = [0x12, 6, 0x0a, 1, b'a', 0x12, 1, b'b'];
+    let adjacent_ranges = [
+        0x1a, 6, 0x0a, 1, b'a', 0x12, 1, b'b',
+        0x1a, 6, 0x0a, 1, b'b', 0x12, 1, b'c',
+    ];
+    for rejected in [&retired_prefix[..], &retired_range[..], &adjacent_ranges[..]] {
+        assert_eq!(Record::decode(&forked_with_filter(rejected)).unwrap_err().code, "rtdb.format/invalid-log-envelope");
+    }
+    let valid_union = [
+        0x1a, 6, 0x0a, 1, b'a', 0x12, 1, b'b',
+        0x1a, 6, 0x0a, 1, b'c', 0x12, 1, b'd',
+    ];
+    assert_eq!(
+        Record::decode(&forked_with_filter(&valid_union)).unwrap(),
+        Record::Forked {
+            parent: Uuid::from_u128(8),
+            at: Lsn(4),
+            root: [8; 32],
+            cap: None,
+            filter: Some(ForkFilter::new(vec![
+                rtdb_value::lineage::ForkKeyRange::new(b"a".to_vec(), Some(b"b".to_vec())).unwrap(),
+                rtdb_value::lineage::ForkKeyRange::new(b"c".to_vec(), Some(b"d".to_vec())).unwrap(),
+            ]).unwrap()),
+        },
+    );
+    assert_eq!(crate::require_format(200).unwrap_err().code, crate::FORMAT_BELOW_FLOOR);
 }
 
 #[test]

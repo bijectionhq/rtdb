@@ -562,6 +562,7 @@ pub async fn filtered_fork_rows(
     use crate::live::{IndexBatch, LiveTable, TableWrite};
     use rtdb_format::trie::TrieConfig;
 
+    filter.check()?;
     let resident = head.make_resident(std::slice::from_ref(table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
     let span = EventSelection::Span(Iid::MIN, Iid::MAX);

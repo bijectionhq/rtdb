@@ -301,7 +301,10 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     database.seat_lifecycle().seal_parked(parked).await.unwrap();
     let mut parent_reader = storage.reader_database(parent).await.unwrap();
     let origin = parent_reader.forks().cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let filter = ForkFilter::Prefix(b"private account".to_vec());
+    let filter = ForkFilter::new(vec![
+        rtdb_value::lineage::ForkKeyRange::prefix(b"private account"),
+        rtdb_value::lineage::ForkKeyRange::new(b"public/".to_vec(), None).unwrap(),
+    ]).unwrap();
     let root = parent_reader.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut).await.unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), child, &root).await.unwrap();
     let log = pool.database(child);
@@ -337,7 +340,7 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
 
     let parent = address(Db(Uuid::from_u128(1)));
     let child = address(Db(Uuid::from_u128(2)));
-    let filter = ForkFilter::Prefix(b"private split filter".to_vec());
+    let filter = ForkFilter::prefix(b"private split filter");
     let digest = fork_filter_digest(&[4; 32], &filter).unwrap();
     let observed = HeadObservation::from_parts(logkeeper_contract::Versioned {
         version: logkeeper_contract::HeadVersion(3),

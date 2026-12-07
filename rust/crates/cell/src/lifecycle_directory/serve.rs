@@ -76,8 +76,8 @@ pub enum Command<'a> {
     },
     DeleteDeployment { name: &'a str },
     Drop { scope: Scope, caller_label: &'a [u8] },
-    Fork { child: Result<Db>, parent: Result<Db>, cut: Result<ParentCut>, filter: Option<ForkFilter>, order: ServingResult<Order>, feed_key: &'a [u8] },
-    DiscardFork { child: Result<Db>, parent: Result<Db>, cut: Result<ParentCut>, filter: Option<ForkFilter>, feed_key: &'a [u8] },
+    Fork { child: Result<Db>, parent: Result<Db>, cut: Result<ParentCut>, filter: Result<Option<ForkFilter>>, order: ServingResult<Order>, feed_key: &'a [u8] },
+    DiscardFork { child: Result<Db>, parent: Result<Db>, cut: Result<ParentCut>, filter: Result<Option<ForkFilter>>, feed_key: &'a [u8] },
     Attach { child: Result<Db>, name: &'a str, grants: &'a [String] },
     Restore { scope: Scope, cut: Result<TerminalCut>, keep_as: Option<&'a str>, request_bytes: Vec<u8> },
     BindSource { db: Result<Db>, source: Result<SourceBinding> },
@@ -199,6 +199,7 @@ impl CellLifecycle {
             }
             Command::Fork { child, parent, cut, filter, order, feed_key } => {
                 let child = child?;
+                let filter = filter?;
                 if let Some(filter) = &filter { filter.check()?; }
                 let fork = ForkOrder { parent: parent?, proof: cut?, filter, feed_key };
                 if fork.parent == child { return Err(LifecycleRefusal::Forbidden); }
@@ -209,6 +210,7 @@ impl CellLifecycle {
             }
             Command::DiscardFork { child, parent, cut, filter, feed_key } => {
                 let child = child?;
+                let filter = filter?;
                 if let Some(filter) = &filter { filter.check()?; }
                 let fork = ForkOrder { parent: parent?, proof: cut?, filter, feed_key };
                 if fork.parent == child { return Err(LifecycleRefusal::Forbidden); }

@@ -1,19 +1,12 @@
-use prost::{Message, Oneof};
-use rtdb_value::lineage::ForkFilter;
+use prost::Message;
 use rtdb_value::error::Result;
+use rtdb_value::lineage::{ForkFilter, ForkKeyRange as LineageForkKeyRange};
 
 #[derive(Message)]
 pub(crate) struct WireForkFilter {
-    #[prost(oneof = "Selection", tags = "1, 2")]
-    selection: Option<Selection>,
-}
-
-#[derive(Oneof)]
-enum Selection {
-    #[prost(bytes, tag = "1")]
-    Prefix(Vec<u8>),
-    #[prost(message, tag = "2")]
-    Range(ForkKeyRange),
+    // Tags 1 (prefix) and 2 (single range) were retired at FORMAT 201.
+    #[prost(message, repeated, tag = "3")]
+    ranges: Vec<ForkKeyRange>,
 }
 
 #[derive(Message)]
@@ -29,11 +22,11 @@ impl TryFrom<&ForkFilter> for WireForkFilter {
 
     fn try_from(filter: &ForkFilter) -> Result<Self> {
         filter.check()?;
-        let selection = match filter {
-            ForkFilter::Prefix(key) => Selection::Prefix(key.clone()),
-            ForkFilter::Range { start, end } => Selection::Range(ForkKeyRange { start: start.clone(), end: end.clone() }),
-        };
-        Ok(Self { selection: Some(selection) })
+        let ranges = filter.ranges().iter().map(|range| ForkKeyRange {
+            start: range.start.clone(),
+            end: range.end.clone(),
+        }).collect();
+        Ok(Self { ranges })
     }
 }
 
@@ -41,12 +34,10 @@ impl TryFrom<WireForkFilter> for ForkFilter {
     type Error = rtdb_value::error::Anomaly;
 
     fn try_from(wire: WireForkFilter) -> Result<Self> {
-        let filter = match wire.selection {
-            Some(Selection::Prefix(key)) => Self::Prefix(key),
-            Some(Selection::Range(range)) => Self::Range { start: range.start, end: range.end },
-            None => return Err(crate::log_record::invalid("A fork filter requires a key prefix or range")),
-        };
-        filter.check().map_err(|_| crate::log_record::invalid("A fork range's end must lie above its start"))?;
-        Ok(filter)
+        let ranges = wire.ranges.into_iter().map(|range| LineageForkKeyRange {
+            start: range.start,
+            end: range.end,
+        }).collect();
+        Self::new(ranges).map_err(|error| crate::log_record::invalid(error.message))
     }
 }

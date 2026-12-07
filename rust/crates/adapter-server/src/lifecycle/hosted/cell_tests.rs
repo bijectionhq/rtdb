@@ -329,7 +329,7 @@ async fn exact_fork(node: &Node, name: &str, parent: Db, key: u8) -> proto::Fork
         child_database_id: Bytes::from(vec![key + 100; 16]),
         retry_key: fork_retry_key(node, key).await,
         mode: proto::LifecycleMode::Order.into(),
-        filter: None,
+        key_ranges: Vec::new(),
         feed_key: Bytes::new(),
     }
 }
@@ -1175,16 +1175,19 @@ async fn replay_recovers_a_sealed_fork_and_leaves_its_reserved_sibling_unborn() 
     assert_eq!(api.bind("bob").fork(replay(&sibling)).await, Err(Reason::NoDecision(Empty {})));
 }
 
+fn prefix_range(prefix: &[u8]) -> proto::ByteRange {
+    let range = rtdb_value::lineage::ForkKeyRange::prefix(prefix);
+    proto::ByteRange { start: range.start.into(), end: range.end.map(Into::into) }
+}
+
 #[tokio::test]
 async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_retry_key() {
-    use proto::fork_request::Filter;
-
     let registers = registers();
     let (api, local) = local(&registers);
     let backend = api.bind("alice");
     let parent = backend.create(create("orders", 1)).await.unwrap();
     let mut fork = exact_fork(&local.node, "orders", db_of(&parent.database_id), 2).await;
-    fork.filter = Some(Filter::KeyPrefix(Bytes::from_static(b"left/")));
+    fork.key_ranges = vec![prefix_range(b"left/"), prefix_range(b"middle/")];
 
     local.fail_after_acting.store(1, Ordering::SeqCst);
     assert_eq!(backend.fork(fork.clone()).await, Err(Reason::Unavailable(Empty {})));
@@ -1196,8 +1199,9 @@ async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_re
     let birth = crate::protocol::seal_evidence::verify_fork_birth(evidence).unwrap();
     assert_eq!(birth.cut.child, db_of(&fork.child_database_id).0);
     assert!(birth.filter_digest.is_some());
-    let clear = b"left/";
-    assert!(!receipt.encode_to_vec().windows(clear.len()).any(|window| window == clear));
+    for clear in [b"left/".as_slice(), b"middle/".as_slice()] {
+        assert!(!receipt.encode_to_vec().windows(clear.len()).any(|window| window == clear));
+    }
     let (genesis, batch) = crate::protocol::seal_evidence::decode(evidence.sealed.as_ref().unwrap(), None).unwrap();
     let batch = batch.unwrap();
     let child = local.node.db(db_of(&fork.child_database_id));
@@ -1205,7 +1209,7 @@ async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_re
     assert!(batch.reseals(&original.seal));
     assert_eq!(backend.fork(replay(&fork)).await, Ok(receipt.clone()));
     assert_eq!(backend.fork(fork.clone()).await, Ok(receipt));
-    fork.filter = Some(Filter::KeyPrefix(Bytes::from_static(b"right/")));
+    fork.key_ranges = vec![prefix_range(b"right/")];
     assert_eq!(backend.fork(replay(&fork)).await, Err(Reason::KeyConflict(Empty {})));
 }
 
@@ -1742,7 +1746,7 @@ async fn a_fork_below_a_sealed_parents_floor_returns_cut_retired() {
 #[tokio::test]
 async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its_receipt() {
     use logkeeper_contract::{EndCause, Ending, Next, Record, Refusal, WriteError};
-    use proto::{fork_request, refusal::split_child_rejected::Cause, seal_terminal_request};
+    use proto::{refusal::split_child_rejected::Cause, seal_terminal_request};
     use crate::protocol::seal_evidence;
 
     let digest = |receipt: proto::Forked| {
@@ -1754,10 +1758,10 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     let (api, local) = local(&registers);
     let backend = api.bind("alice");
     let parent = db_of(&backend.create(create("orders", 1)).await.unwrap().database_id);
-    let (left, right) = (Bytes::from_static(b"left/"), Bytes::from_static(b"right/"));
+    let (left, right) = (prefix_range(b"left/"), prefix_range(b"right/"));
 
     let mut early = exact_fork(&local.node, "orders", parent, 2).await;
-    early.filter = Some(fork_request::Filter::KeyPrefix(left.clone()));
+    early.key_ranges = vec![left.clone()];
     let early_digest = digest(backend.fork(early.clone()).await.unwrap());
 
     local.node.lifecycle.wake(parent, false).await.unwrap();
@@ -1765,13 +1769,13 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     let advanced = writer.append(writer.segment().genesis.base,
         vec![Record::plain(Bytes::from_static(b"closing batch"), [0; 32])]).await.unwrap().end;
     let mut first = exact_fork(&local.node, "orders", parent, 3).await;
-    first.filter = Some(fork_request::Filter::KeyPrefix(left.clone()));
+    first.key_ranges = vec![left.clone()];
     let left_digest = digest(backend.fork(first.clone()).await.unwrap());
 
     let mut second = first.clone();
     second.child_database_id = Bytes::from_static(&[104; 16]);
     second.retry_key = fork_retry_key(&local.node, 4).await;
-    second.filter = Some(fork_request::Filter::KeyPrefix(right.clone()));
+    second.key_ranges = vec![right.clone()];
     let right_digest = digest(backend.fork(second.clone()).await.unwrap());
 
     let child = |id, digest| proto::SplitChild { database_id: id, filter_digest: digest };
@@ -1855,14 +1859,14 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
 
 #[tokio::test]
 async fn a_split_can_replace_one_leaf_with_a_filtered_fork_at_its_ancestor_cut() {
-    use proto::{fork_request::Filter, refusal::split_child_rejected::Cause, seal_terminal_request};
+    use proto::{refusal::split_child_rejected::Cause, seal_terminal_request};
 
     let registers = registers();
     let (api, local) = local(&registers);
     let backend = api.bind("alice");
     let ancestor = db_of(&backend.create(create("ancestor", 1)).await.unwrap().database_id);
     let mut leaf = exact_fork(&local.node, "ancestor", ancestor, 2).await;
-    leaf.filter = Some(Filter::KeyPrefix(Bytes::from_static(b"left/")));
+    leaf.key_ranges = vec![prefix_range(b"left/")];
     backend.fork(leaf.clone()).await.unwrap();
     let closing = db_of(&backend.attach(attach(&leaf, "leaf")).await.unwrap().database_id);
 
@@ -1880,7 +1884,7 @@ async fn a_split_can_replace_one_leaf_with_a_filtered_fork_at_its_ancestor_cut()
     };
     let replacement = child(backend.fork(replacement).await.unwrap());
     let mut from_closing = exact_fork(&local.node, "leaf", closing, 4).await;
-    from_closing.filter = leaf.filter.clone();
+    from_closing.key_ranges = leaf.key_ranges.clone();
     let closing_child = child(backend.fork(from_closing.clone()).await.unwrap());
     let source = leaf.parent_cut.unwrap();
     let final_cut = from_closing.parent_cut.unwrap();

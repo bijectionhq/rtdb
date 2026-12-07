@@ -478,7 +478,7 @@ mod tests {
         bytes.extend(Uuid::from_u128(1).as_bytes());
         bytes.extend(19_u64.to_be_bytes());
         bytes.push(0);
-        bytes.extend(ForkFilter::Prefix(b"orders/".to_vec()).split_bytes().unwrap());
+        bytes.extend(ForkFilter::prefix(b"orders/").split_bytes().unwrap());
         assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
     }
 

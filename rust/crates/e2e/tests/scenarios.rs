@@ -2060,7 +2060,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     let child = Db(uuid::Uuid::new_v4());
     let start = b"patient-id-start";
     let end = b"patient-id-stop";
-    let filter = ForkFilter::Range { start: start.to_vec(), end: Some(end.to_vec()) };
+    let filter = ForkFilter::range(start.to_vec(), Some(end.to_vec())).unwrap();
     let acted = wire::run(node.lifecycle(), Act::PrepareFilteredFork {
         parent, child, filter: filter.clone(),
         cut: TerminalCut { position: observed.position, time_micros: observed.time_micros },
@@ -2280,7 +2280,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let sealed = log.head().await.unwrap();
     assert_eq!(RestorableFloor::from_head(&sealed).unwrap(), floor);
 
-    let filter = ForkFilter::Prefix(vec![1]);
+    let filter = ForkFilter::prefix(&[1]);
     let prepare = |child, cut, evidence| wire::run(lifecycle, Act::PrepareFilteredFork {
         parent, child, cut, evidence, tier: Tier::Standard, filter: filter.clone(), expires_at: now_micros().div_euclid(1_000) + 60_000,
     });

@@ -196,7 +196,7 @@ mod tests {
         let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
         let database = uuid::Uuid::from_u128(2);
         let keys = RecordKeys::new(keyrings, LineageId([2; 16]), database);
-        let filter = ForkFilter::Prefix(b"private account".to_vec());
+        let filter = ForkFilter::prefix(b"private account");
         let (digest, staged) = keys.stage_fork_filter(FrameAddress::birth(Lsn(3)), &filter).await.unwrap();
         let (payload, ciphertext) = keys.seal_fork_birth(FrameAddress::birth(Lsn(3)), &filter, &staged, b"birth").await.unwrap();
         let birth = BirthRecord::Forked(rtdb_log::frame_header::ForkBirthRecord {

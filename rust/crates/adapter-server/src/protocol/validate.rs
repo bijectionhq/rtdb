@@ -1361,6 +1361,14 @@ pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
     database(&cut.database_id)?;
     require(cut.database_id != request.child_database_id, "adapter fork requires a distinct child")?;
     require(request.parent_seal.is_some() && cut.time_micros.is_some(), "adapter fork requires an exact cut and its writer seal")?;
+    if !request.key_ranges.is_empty() {
+        let ranges = request.key_ranges.iter().map(|range| rtdb_value::lineage::ForkKeyRange {
+            start: range.start.to_vec(),
+            end: range.end.as_ref().map(|end| end.to_vec()),
+        }).collect();
+        rtdb_value::lineage::ForkFilter::new(ranges)
+            .map_err(|error| Status::invalid_argument(error.message))?;
+    }
     custody_seal(request.parent_seal.as_ref(), cut.position)
         .map_err(|_| Status::invalid_argument("adapter fork requires an Exact seal with inline genesis"))
 }
@@ -1377,7 +1385,7 @@ pub(super) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Re
     let birth = seal_evidence::verify_fork_birth(evidence).map_err(|_| Status::internal("adapter fork has invalid birth evidence"))?;
     if birth.cut.child.as_bytes().as_slice() != request.child_database_id.as_ref()
         || birth.cut.parent.as_bytes().as_slice() != cut.database_id.as_ref() || birth.cut.position != cut.position
-        || birth.cut.time_micros != cut.time_micros || birth.filter_digest.is_some() != request.filter.is_some()
+        || birth.cut.time_micros != cut.time_micros || birth.filter_digest.is_some() != !request.key_ranges.is_empty()
     {
         return Err(Status::internal("adapter fork birth evidence names another decision"));
     }
@@ -1772,9 +1780,7 @@ mod seal_terminal_tests {
         let fork = |position| proto::ForkRequest {
             child_database_id: vec![3; 16].into(),
             parent_cut: Some(proto::Cut { database_id: asked.database_id.clone(), position, time_micros: None }),
-            filter: Some(proto::fork_request::Filter::KeyRange(proto::ByteRange {
-                start: vec![0, 0xff].into(), end: None,
-            })),
+            key_ranges: vec![proto::ByteRange { start: vec![0, 0xff].into(), end: None }],
             ..Default::default()
         };
         let reply = |fork: &proto::ForkRequest, sealed| proto::Forked {
@@ -1785,13 +1791,13 @@ mod seal_terminal_tests {
             birth: Some(seal_evidence::tests::birth_evidence(
                 [3; 16], fork.parent_cut.as_ref().unwrap().database_id.as_ref().try_into().unwrap(),
                 fork.parent_cut.as_ref().unwrap().position, None,
-                Some(rtdb_value::lineage::ForkFilter::Range { start: vec![0, 255], end: None }),
+                Some(rtdb_value::lineage::ForkFilter::range(vec![0, 255], None).unwrap()),
             )),
         };
         let requested = fork(3);
         let receipt = reply(&requested, exact.clone());
         assert!(forked(&receipt, &requested).is_ok());
-        assert!(forked(&receipt, &proto::ForkRequest { filter: None, ..requested.clone() }).is_err());
+        assert!(forked(&receipt, &proto::ForkRequest { key_ranges: Vec::new(), ..requested.clone() }).is_err());
         assert!(forked(&reply(&requested, other_batch), &requested).is_err(), "the seal is of the batch holding the fork's cut");
         let requested = fork(5);
         assert!(forked(&reply(&requested, exact), &requested).is_ok(), "a cut at the batch's end is held by it");
@@ -1997,6 +2003,51 @@ mod suspension_tests {
         assert!(matching_scope(Some(&placed_elsewhere), Some(&scope(5))).is_err());
         let empty = proto::ServingScope::placed(reference.clone(), "", "");
         assert!(matching_scope(Some(&empty), Some(&reference)).is_err());
+    }
+
+    #[test]
+    fn fork_request_validation_enforces_sorted_disjoint_non_adjacent_key_ranges() {
+        let writer = Signer::generate();
+        let parent_seal = exact(&writer, 0, 4);
+        let base = |key_ranges| proto::ForkRequest {
+            retry_key: vec![0, 0, 0, 0, 0, 0, 0, 1, 9, 9, 9, 9, 9, 9, 9, 9].into(),
+            mode: proto::LifecycleMode::Order.into(),
+            parent_cut: Some(proto::Cut {
+                database_id: 1_u128.to_be_bytes().to_vec().into(),
+                position: 3,
+                time_micros: Some(10),
+            }),
+            parent_seal: Some(parent_seal.clone()),
+            child_database_id: vec![3; 16].into(),
+            feed_key: Default::default(),
+            key_ranges,
+        };
+        let range = |start: &[u8], end: Option<&[u8]>| proto::ByteRange {
+            start: start.to_vec().into(),
+            end: end.map(|bytes| bytes.to_vec().into()),
+        };
+
+        assert!(fork(&base(Vec::new())).is_ok(), "empty key_ranges selects the whole database");
+        assert!(fork(&base(vec![range(b"a", Some(b"b")), range(b"c", None)])).is_ok());
+
+        let max_ranges: Vec<_> = (0..rtdb_value::lineage::MAX_FORK_FILTER_RANGES)
+            .map(|i| proto::ByteRange { start: vec![(i * 2) as u8].into(), end: Some(vec![(i * 2 + 1) as u8].into()) })
+            .collect();
+        assert!(fork(&base(max_ranges.clone())).is_ok());
+        let mut too_many = max_ranges;
+        too_many.push(proto::ByteRange { start: vec![(rtdb_value::lineage::MAX_FORK_FILTER_RANGES * 2) as u8].into(), end: None });
+        assert!(fork(&base(too_many)).is_err());
+
+        for invalid in [
+            vec![range(b"b", Some(b"b"))],
+            vec![range(b"c", Some(b"b"))],
+            vec![range(b"c", Some(b"d")), range(b"a", Some(b"b"))],
+            vec![range(b"a", Some(b"c")), range(b"b", Some(b"d"))],
+            vec![range(b"a", Some(b"b")), range(b"b", Some(b"c"))],
+            vec![range(b"a", None), range(b"z", None)],
+        ] {
+            assert_eq!(fork(&base(invalid)).unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
     }
 }
 
