@@ -195,7 +195,7 @@ impl<'a> Patcher<'a> {
             let hides = |iid: rtdb_value::id::Iid, system_from: Timestamp, ordinal: u64| {
                 iids.get(&iid).is_some_and(|erased| (system_from, ordinal) <= (t_e, *erased))
             };
-            let Some(block) = patch_block(&decoder, block, bytes, hides, blooming.contains(&block), site.seed)? else { continue };
+            let Some(block) = patch_block(&decoder, block, bytes, hides, blooming.contains(&block), site.seed, memory)? else { continue };
             let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
             let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
             blocks.insert(block.block, (block.leaf.clone(), block.digest));

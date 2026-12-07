@@ -10,7 +10,6 @@ publish.workspace = true
 rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-reclaim = { path = "../reclaim" }
-arrow-select.workspace = true
 arrow-schema.workspace = true
 arrow-buffer.workspace = true
 arrow-array.workspace = true

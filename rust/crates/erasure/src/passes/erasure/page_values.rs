@@ -40,6 +40,7 @@ pub struct PageRedaction {
 /// byte of the value is left, and a governed row's entity key is emptied.
 pub fn redact_event_page(
     batch: &RecordBatch, hides: impl Fn(Iid, Timestamp, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PageRedaction>> {
     let events = EventBatch::new(batch.clone())?;
     let mut slots = Vec::new();
@@ -54,7 +55,7 @@ pub fn redact_event_page(
     let schema = batch.schema();
     let mut columns: Vec<ArrayRef> = batch.columns().to_vec();
     let index = |name: &str| schema.index_of(name).map_err(invalid);
-    columns[index("op")?] = slotted_operations(batch.column(index("op")?).as_ref(), &slotted)?;
+    columns[index("op")?] = slotted_operations(batch.column(index("op")?).as_ref(), &slotted, memory)?;
     columns[index("_valid_from")?] = with_slot_time(batch.column(index("_valid_from")?).as_ref(), &slotted, Interval::ALL.lower())?;
     columns[index("_valid_to")?] = with_slot_time(batch.column(index("_valid_to")?).as_ref(), &slotted, Interval::ALL.upper())?;
     if let Ok(entity_keys) = schema.index_of(ENTITY_KEY_FIELD) {
@@ -68,7 +69,7 @@ pub fn redact_event_page(
 
 /// The dense operation union with each slotted row moved to the erase leg, and every other leg rebuilt from the rows it
 /// keeps, so a leg's child holds no row the union no longer names.
-fn slotted_operations(op: &dyn Array, slotted: &[bool]) -> Result<ArrayRef> {
+fn slotted_operations(op: &dyn Array, slotted: &[bool], memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     let op = op.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Event operations must be a union"))?;
     let DataType::Union(fields, UnionMode::Dense) = op.data_type() else { return Err(invalid("Event operations must be a dense union")) };
     let erase = fields.iter().find(|(_, field)| field.name() == "erase")
@@ -87,7 +88,8 @@ fn slotted_operations(op: &dyn Array, slotted: &[bool]) -> Result<ArrayRef> {
     }
     let children = fields.iter().zip(kept).map(|((id, field), (_, rows))| {
         if field.data_type() == &DataType::Null { return Ok(new_null_array(&DataType::Null, rows.len())) }
-        arrow_select::take::take(op.child(id).as_ref(), &UInt32Array::from(rows), None).map_err(invalid)
+        let child = rtdb_columnar::kernel::take_from_array(op.child(id).as_ref(), &UInt32Array::from(rows), memory)?;
+        Ok(Arc::clone(child.array()))
     }).collect::<Result<Vec<_>>>()?;
     let union = UnionArray::try_new(fields.clone(), ScalarBuffer::from(type_ids), Some(ScalarBuffer::from(leg_offsets)), children)
         .map_err(invalid)?;
@@ -114,6 +116,7 @@ pub struct PatchedBlock {
 /// and re-encoded to the original block's lengths; `None` where it hides none.
 pub fn patch_block(
     decoder: &PageDecoder, block: usize, bytes: Vec<u8>, hides: impl Fn(Iid, Timestamp, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PatchedBlock>> {
     let (range, metadata) = (decoder.page_range(block)?, decoder.page_metadata_range(block)?);
     if u64::try_from(bytes.len()).map_err(invalid)? != range.end - range.start {
@@ -122,7 +125,7 @@ pub fn patch_block(
     let metadata_length = i32::try_from(metadata.end - metadata.start).map_err(invalid)?;
     let body_length = i64::try_from(range.end - metadata.end).map_err(invalid)?;
     let batch = decoder.decode_page(block, Buffer::from_vec(bytes))?;
-    let Some(redaction) = redact_event_page(&batch, hides, calculate_blooms, seed)? else { return Ok(None) };
+    let Some(redaction) = redact_event_page(&batch, hides, calculate_blooms, seed, memory)? else { return Ok(None) };
     let schema = redaction.batch.schema();
     let bytes = rtdb_format::ipc::encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)?;
     let digest = frame_digest([bytes.as_slice()]);
@@ -208,6 +211,17 @@ mod tests {
 
     const ERASED: Iid = Iid([7; 16]);
 
+    #[test]
+    fn page_redaction_refuses_a_gather_that_cannot_be_funded() {
+        let batch = page("secret");
+        let budget = MemoryBudget::new(0);
+        let error = redact_event_page(
+            &batch, |iid, _, _| iid == ERASED, false, rtdb_testkit::keys::stats_seed(), &budget,
+        ).unwrap_err();
+        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
     fn fields() -> StructFields<LogicalType> {
         StructFields::from([("name".into(), LogicalType::Scalar(ScalarType::Utf8))])
     }
@@ -236,7 +250,7 @@ mod tests {
     }
 
     fn redact(batch: &RecordBatch) -> PageRedaction {
-        redact_event_page(batch, |iid, at, _| iid == ERASED && at <= Timestamp(25), true, rtdb_testkit::keys::stats_seed()).unwrap()
+        redact_event_page(batch, |iid, at, _| iid == ERASED && at <= Timestamp(25), true, rtdb_testkit::keys::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap()
             .expect("the page holds an erased version")
     }
 
@@ -258,9 +272,9 @@ mod tests {
 
     #[test]
     fn a_page_the_erase_does_not_reach_is_left_unpatched() {
-        let hides_none = redact_event_page(&page("secret"), |iid, _, _| iid == Iid([3; 16]), true, rtdb_testkit::keys::stats_seed()).unwrap();
+        let hides_none = redact_event_page(&page("secret"), |iid, _, _| iid == Iid([3; 16]), true, rtdb_testkit::keys::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap();
         assert!(hides_none.is_none());
-        let after = redact_event_page(&page("secret"), |iid, at, _| iid == ERASED && at <= Timestamp(15), true, rtdb_testkit::keys::stats_seed()).unwrap();
+        let after = redact_event_page(&page("secret"), |iid, at, _| iid == ERASED && at <= Timestamp(15), true, rtdb_testkit::keys::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap();
         assert!(after.is_none(), "a version written after t_e is new data");
     }
 
@@ -314,9 +328,9 @@ mod tests {
         let (_, file) = three_blocks();
         let decoder = decoder_of(&file);
         let seed = rtdb_testkit::keys::stats_seed();
-        assert!(patch_block(&decoder, 0, block(&decoder, &file, 0), hides, true, seed).unwrap().is_none());
-        assert!(patch_block(&decoder, 2, block(&decoder, &file, 2), hides, true, seed).unwrap().is_none());
-        let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, seed).unwrap().expect("block 1 holds the erased version");
+        assert!(patch_block(&decoder, 0, block(&decoder, &file, 0), hides, true, seed, &MemoryBudget::new(1 << 20)).unwrap().is_none());
+        assert!(patch_block(&decoder, 2, block(&decoder, &file, 2), hides, true, seed, &MemoryBudget::new(1 << 20)).unwrap().is_none());
+        let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, seed, &MemoryBudget::new(1 << 20)).unwrap().expect("block 1 holds the erased version");
         let range = decoder.page_range(1).unwrap();
         assert_eq!(patched.bytes.len() as u64, range.end - range.start, "the patched block keeps its original's length");
         let mut overlaid = file.clone();
@@ -351,7 +365,7 @@ mod tests {
         let original = metadata_of(&pages).with_page_directory(&directory).unwrap();
         assert!(original.column_sketches().unwrap().is_some());
         let decoder = decoder_of(&file);
-        let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, rtdb_testkit::keys::stats_seed()).unwrap().unwrap();
+        let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, rtdb_testkit::keys::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap().unwrap();
         let blocks = BTreeMap::from([(1, (patched.leaf.clone(), patched.digest))]);
 
         let rebuilt = patch_metadata(Arc::from(original.write().unwrap()), None, &blocks, &memory).unwrap();

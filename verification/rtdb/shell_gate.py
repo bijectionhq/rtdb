@@ -2359,7 +2359,8 @@ class ShellTests(unittest.TestCase):
         statistic = "let leaf = rtdb_format::columns_for_event_page(&batch, calculate_blooms, seed)?;"
         for law, original, replacement in (
             ("nonnull operation children receive only surviving offsets",
-             "arrow_select::take::take(op.child(id).as_ref(), &UInt32Array::from(rows), None).map_err(invalid)",
+             "let child = rtdb_columnar::kernel::take_from_array(op.child(id).as_ref(), &UInt32Array::from(rows), memory)?;\n"
+             "        Ok(Arc::clone(child.array()))",
              "Ok(Arc::clone(op.child(id)))"),
             ("a slot drops its operation payload and blanks its entity key",
              "if *slotted { &[][..] } else { keys.value(row) }", "keys.value(row)"),
