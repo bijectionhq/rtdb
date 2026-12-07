@@ -494,9 +494,28 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 /// N = 1 and answers every way its log or its roots break that, empty when none does:
 ///
 /// - every frame is home's at its own log position: no stream tag (so no shard epoch), version offset 0, ordinal 0;
-/// - no frame is a marker, a frame of another shard's stream closing its holes;
+/// - no frame is a marker on another shard's stream;
 /// - no record is a `Slot`, `Settle`, `Apply`, `Void`, `Place`, `Prepare`, `Stream`, `VersionLease` or `Adopted`;
-/// - no root a `RootPublish` names lists shard roots (`shards`).
+/// - no root a `RootPublish` names lists shard roots (`shards`);
+/// - every `Beacon` is one of three shapes. Anything else is named as a failure:
+///   - a genesis frame (`OpenedBody::Created`, `EmptyLoss`, `Forked`);
+///   - the record carrier of a sections entry (`OpenedBody::Sections`);
+///   - a bare untimed control `Beacon` on home's stream.
+///
+/// The code that writes each kind of `Beacon` at N = 1 (`rust/crates/writer/src/multi`):
+/// - genesis: `writer.rs` `append_genesis` (`reserve_control(.., Record::Beacon)`);
+/// - sections: `writer.rs` `append_sections`, `append_section_group` and `append_restore`; `plan` for a transaction's
+///   `TxBatch` entry; `restore.rs` for the `Restored` entry;
+/// - bare control beacons:
+///   - `park.rs` `park_cold`, when the writer is idle at the root it opened from;
+///   - `flush.rs` `seal_tip`, when the writer has appended nothing to its own segment yet;
+///   - `writer.rs` `append_control` / `append_group`, the paths those two use.
+///
+/// An A7 idle marker (`ShardWriter::mark_idle` / `close_holes` in `multi/shard/writer.rs`) is also a bare untimed
+/// `Beacon` with no sections, on its shard's stream. Home's own marker is on home's stream, where it is byte-for-byte the
+/// shape of the park and seal-tip beacons. So a frame alone cannot tell an A7 marker from those control beacons. At N = 1
+/// no shard runtime runs, so none can be written there. This check rules markers out only on another shard's stream.
+/// Telling a marker apart on home's stream needs a marker flag or section, a format question for the design partner.
 ///
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
@@ -553,7 +572,17 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                     }
                 }
             }
-            _ => {}
+            // Genesis frames carry the Beacon as their record (SHARD-v1 §11; `rtdb_tx::log_entry::decode_body`).
+            OpenedBody::Created | OpenedBody::EmptyLoss(_) | OpenedBody::Forked { .. } => {}
+            // A bare control Beacon: untimed, with no sections, on home's stream (the coordinates were checked above).
+            OpenedBody::Continuing(Record::Beacon) => {
+                let untimed = matches!(header, rtdb_log::frame_header::FrameHeader::Continuing(next)
+                    if next.time == rtdb_log::frame_header::ContinuingTime::Untimed);
+                if !untimed || coordinates.stream != FrameStream::Home {
+                    broken.push(format!("frame at {position}: a Beacon that is neither a genesis frame, nor a sections entry's \
+                        carrier, nor an untimed control beacon on home's stream: {header:?}"));
+                }
+            }
         }
     }
     Ok(broken)

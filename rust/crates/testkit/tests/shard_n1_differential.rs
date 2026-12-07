@@ -25,10 +25,13 @@ async fn n1_frames_keyring_names_and_units_equal_the_pre_shard_build() {
     assert!(differences.is_empty(), "N = 1 differs from {}:\n{}", differential::BASELINE, differences.join("\n"));
 }
 
-/// The structural N = 1 law: at N = 1 no frame carries a stream tag, a version offset, an ordinal or a shard epoch, no
-/// frame is a marker, no record is one of the multi-shard protocol's (`Slot`, `Settle`, `Apply`, `Void`, `Place`,
-/// `Prepare`, `Stream`, `VersionLease`, `Adopted`), and no root lists shard roots. It holds for every workload, the parked
-/// one whose root is published among them, whatever the bytes.
+/// The structural N = 1 law: at N = 1 no frame carries a stream tag, a version offset, an ordinal or a shard epoch; no
+/// frame is a marker on another shard's stream; no record is one of the multi-shard protocol's (`Slot`, `Settle`, `Apply`,
+/// `Void`, `Place`, `Prepare`, `Stream`, `VersionLease`, `Adopted`); no root lists shard roots; and every `Beacon` is
+/// a genesis frame, a sections entry's carrier, or an untimed control beacon on home's stream (see
+/// `differential::n1_structure`). On home's stream an A7 idle marker has the same shape as the park and seal-tip control
+/// beacons, so telling them apart needs a format change. It holds for every workload, the parked one whose root is
+/// published among them, whatever the bytes.
 #[tokio::test]
 async fn n1_writes_nothing_of_the_multi_shard_protocol() {
     let mut broken = Vec::new();
