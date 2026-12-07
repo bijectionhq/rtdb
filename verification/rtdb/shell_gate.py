@@ -658,6 +658,49 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_placed_reclaim_certification_rejects_its_mutants(self):
+        shell = "placed-reclaim-certification"
+        for law, original, replacement in (
+            ("every change commits by comparing the observed revision",
+             "previous.as_ref().map(|revision| &revision.tag), &next_revision", "None, &next_revision"),
+            ("a clip needs the checkpoint's own digest at or after its end, every replica frame, and every crossing arm acknowledged by the checkpoint and masked",
+             "(arm.acknowledgement > cut || arm.ledger_entry > masking)", "(arm.ledger_entry > masking)"),
+            ("a clip needs the checkpoint's own digest at or after its end, every replica frame, and every crossing arm acknowledged by the checkpoint and masked",
+             " || !self.covers_replica(after, through)\n            || self.prefix.last_erase > masking",
+             "\n            || self.prefix.last_erase > masking"),
+            ("certified evidence is never replaced at the same position",
+             "std::collections::btree_map::Entry::Occupied(slot) if slot.get() == value => {}",
+             "std::collections::btree_map::Entry::Occupied(mut slot) => { slot.insert(value.clone()); }"),
+            ("terminal disposal refuses an arm acknowledged after the cut and needs known coverage with intake at the exact cut",
+             "|| cut == 0 || (next.source_at(cut).is_some() && next.covers_replica(0, cut)),",
+             "|| cut == 0 || (next.last_intake(cut).is_some() && next.covers_replica(0, cut)),"),
+            ("terminal disposal refuses an arm acknowledged after the cut and needs known coverage with intake at the exact cut",
+             "if old.is_some_and(|history| history.armed.values().any(|arm| arm.acknowledgement > cut)) {", "if false {"),
+            ("an arm needs this database's admitted erase, its entry at or before the receipt and the acknowledging frame's digest, and never replaces an arm",
+             "if ledger_entry > receipt || receipt >= acknowledgement ||", "if receipt >= acknowledgement ||"),
+            ("an arm needs this database's admitted erase, its entry at or before the receipt and the acknowledging frame's digest, and never replaces an arm",
+             "!self.frames.get(&acknowledgement).is_some_and(|frame| frame.digest == digest)", "!self.frames.contains_key(&acknowledgement)"),
+            ("a puncture needs the authorized range and the certified frame's own leaf and digest",
+             "is_some_and(|frame| frame.seal == seal && frame.digest == digest)", "is_some_and(|frame| frame.digest == digest)"),
+            ("a page rewrite needs a ledger entry folded into the prefix or armed",
+             "|| self.armed.values().any(|arm| arm.ledger_entry == position)", "|| !self.armed.is_empty()"),
+            ("a recorded erase is armed only under a fresh mark covering its acknowledgement and its fold admission",
+             ".erase.is_none_or(|mark| mark < *masked_through)", ".erase.is_none()"),
+            ("the replica frame is the committed page under its verified batch, opened, with the actual unit leaf",
+             "if page.committed < position || !batch.seal.verifies_batch(&segment.genesis.header()) {", "if page.committed < position {"),
+            ("a parked checkpoint is certified only from verified root bytes and keeper evidence",
+             "\n            || checkpoint.verify_evidence(log.verifier.as_ref()).is_err()", ""),
+            ("every puncture is permitted by the clip before the writer punctures",
+             "if !clip.permits_puncture(at.0, seal, stored.opening.header.digest()) { return Err(uncertified()); }", ""),
+            ("an erase page rewrite needs an authenticated ledger entry the placed history authorizes",
+             "if !authority.as_ref().is_some_and(|history| history.authorizes_ledger_entry(position)) {",
+             "if authority.is_none() {"),
+            ("a dropped database's disposal is authorized in its placed history before predicate resolution, retirement and its tombstone",
+             "self.storage.placed_reclaim(ended.db())?.authorize_disposal(ended.into(), checkpoint).await?;\n            dispose(authorized, self).await?;",
+             "dispose(authorized, self).await?;\n            self.storage.placed_reclaim(ended.db())?.authorize_disposal(ended.into(), checkpoint).await?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
         law = "the writer refuses an erase without a matching ledger entry or notice"
         for original, replacement in (

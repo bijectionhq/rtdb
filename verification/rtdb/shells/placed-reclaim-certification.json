@@ -1,0 +1,59 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/reclaim/src/collection/placed.rs"
+      ],
+      "require": {
+        "an arm needs this database's admitted erase, its entry at or before the receipt and the acknowledging frame's digest, and never replaces an arm": "let\\s+database\\s*=\\s*rtdb_budget::kernel::log_database_id\\(\\*self\\.database\\.as_bytes\\(\\)\\);\\s*let\\s+Some\\(\\(receipt,\\s*ledger_entry\\)\\)\\s*=\\s*recorded\\.entry_for\\(database\\)\\s*else\\s*\\{\\s*return\\s+Err\\(inconsistent\\(\\)\\);\\s*\\};\\s*if\\s+ledger_entry\\s*>\\s*receipt\\s*\\|\\|\\s*receipt\\s*>=\\s*acknowledgement\\s*\\|\\|\\s*!self\\.frames\\.get\\(\\&acknowledgement\\)\\.is_some_and\\(\\|frame\\|\\s*frame\\.digest\\s*==\\s*digest\\)\\s*\\{\\s*return\\s+Err\\(inconsistent\\(\\)\\);\\s*\\}\\s*if\\s+let\\s+Some\\(armed\\)\\s*=\\s*self\\.armed\\.get\\(\\&receipt\\)\\s*\\{\\s*return\\s+if\\s+armed\\.acknowledgement\\s*==\\s*acknowledgement\\s*\\&\\&\\s*armed\\.ledger_entry\\s*==\\s*ledger_entry\\s*\\&\\&\\s*armed\\.digest\\s*==\\s*digest\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*else\\s*\\{\\s*Err\\(inconsistent\\(\\)\\)\\s*\\};\\s*\\}\\s*let\\s+erase\\s*=\\s*self\\.frames\\.get\\(\\&ledger_entry\\)\\.ok_or_else\\(uncertified\\)\\?;",
+        "a clip needs the checkpoint's own digest at or after its end, every replica frame, and every crossing arm acknowledged by the checkpoint and masked": "if\\s+cut\\s*<\\s*through\\s*\\|\\|\\s*self\\.catalogs\\.get\\(\\&cut\\)\\s*!=\\s*Some\\(\\&digest\\)\\s*\\|\\|\\s*!self\\.covers_replica\\(after,\\s*through\\)\\s*\\|\\|\\s*self\\.prefix\\.last_erase\\s*>\\s*masking\\s*\\|\\|\\s*self\\.armed\\.values\\(\\)\\.any\\(\\|arm\\|\\s*arm\\.ledger_entry\\s*<=\\s*through\\s*\\&\\&\\s*\\(arm\\.acknowledgement\\s*>\\s*cut\\s*\\|\\|\\s*arm\\.ledger_entry\\s*>\\s*masking\\)\\)\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}",
+        "a puncture needs the authorized range and the certified frame's own leaf and digest": "self\\.first\\.is_some_and\\(\\|first\\|\\s*\\(first\\.\\.=self\\.through\\)\\.contains\\(\\&position\\)\\)\\s*\\&\\&\\s*self\\.history\\.frames\\.get\\(\\&position\\)\\.is_some_and\\(\\|frame\\|\\s*frame\\.seal\\s*==\\s*seal\\s*\\&\\&\\s*frame\\.digest\\s*==\\s*digest\\)",
+        "certified evidence is never replaced at the same position": "std::collections::btree_map::Entry::Vacant\\(slot\\)\\s*=>\\s*\\{\\s*slot\\.insert\\(value\\.clone\\(\\)\\);\\s*\\}\\s*std::collections::btree_map::Entry::Occupied\\(slot\\)\\s*if\\s+slot\\.get\\(\\)\\s*==\\s*value\\s*=>\\s*\\{\\}\\s*_\\s*=>\\s*return\\s+Err\\(inconsistent\\(\\)\\),",
+        "every change commits by comparing the observed revision": "if\\s+cas_at\\(self\\.registers\\.objects\\(\\),\\s*\\&self\\.key,\\s*previous\\.as_ref\\(\\)\\.map\\(\\|revision\\|\\s*\\&revision\\.tag\\),\\s*\\&next_revision,\\s*FORMAT\\)\\s*\\.await\\?\\.applied\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s+Ok\\(next\\);\\s*\\}",
+        "a readback records its frame, a checkpoint strictly before it, and arms from the frame's own digest": "insert\\(\\&mut\\s+next\\.frames,\\s*at,\\s*frame\\)\\?;\\s*if\\s+let\\s+Some\\(\\(through,\\s*digest\\)\\)\\s*=\\s*checkpoint\\s*\\{\\s*if\\s+through\\s*>=\\s*at\\s*\\{\\s*return\\s+Err\\(inconsistent\\(\\)\\);\\s*\\}\\s*if\\s+through\\s*>=\\s*next\\.prefix\\.through\\s*\\{\\s*insert\\(\\&mut\\s+next\\.catalogs,\\s*through,\\s*\\&digest\\)\\?;\\s*\\}\\s*\\}\\s*if\\s+let\\s+Some\\(erase\\)\\s*=\\s*erase\\s*\\{\\s*next\\.arm\\(at,\\s*erase,\\s*frame\\.digest\\)\\?;\\s*\\}",
+        "a parked checkpoint is recorded only at a read frame or its existing catalog entry": "if\\s*!next\\.has_frame\\(through\\)\\s*\\&\\&\\s*!next\\.catalogs\\.contains_key\\(\\&through\\)\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}\\s*insert\\(\\&mut\\s+next\\.catalogs,\\s*through,\\s*\\&digest\\)\\?;",
+        "intake and erase settlement are recorded only at a read frame": "if\\s*!next\\.frames\\.contains_key\\(\\&through\\)\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}\\s*if\\s+let\\s+Some\\(intake\\)\\s*=\\s*intake\\s*\\{\\s*insert\\(\\&mut\\s+next\\.intake,\\s*through,\\s*intake\\)\\?;\\s*\\}",
+        "a clip above the punctured prefix leaves no unpunctured frame before it": "if\\s+next\\.punctured_through\\s*<\\s*first\\s*\\&\\&\\s*next\\.frames\\.range\\(\\(Excluded\\(next\\.punctured_through\\),\\s*Excluded\\(first\\)\\)\\)\\.next\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}\\s*next\\.clip\\(after\\.max\\(next\\.punctured_through\\),\\s*through,\\s*checkpoint,\\s*masking\\)\\?;",
+        "terminal disposal refuses an arm acknowledged after the cut and needs known coverage with intake at the exact cut": "if\\s+old\\.is_some_and\\(\\|history\\|\\s*history\\.armed\\.values\\(\\)\\.any\\(\\|arm\\|\\s*arm\\.acknowledgement\\s*>\\s*cut\\)\\)\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}[\\s\\S]*?let\\s+covered\\s*=\\s*checkpoint\\.map_or_else\\(\\s*\\|\\|\\s*cut\\s*==\\s*0\\s*\\|\\|\\s*\\(next\\.source_at\\(cut\\)\\.is_some\\(\\)\\s*\\&\\&\\s*next\\.covers_replica\\(0,\\s*cut\\)\\),\\s*\\|checkpoint\\|\\s*next\\.collection\\(checkpoint,\\s*cut\\)\\s*==\\s*Coverage::Known,\\s*\\);\\s*covered\\.then_some\\(next\\)\\.ok_or_else\\(uncertified\\)",
+        "a page rewrite needs a ledger entry folded into the prefix or armed": "\\(position\\s*>\\s*0\\s*\\&\\&\\s*position\\s*<=\\s*self\\.prefix\\.last_erase\\)\\s*\\|\\|\\s*self\\.armed\\.values\\(\\)\\.any\\(\\|arm\\|\\s*arm\\.ledger_entry\\s*==\\s*position\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/reclaim.rs"
+      ],
+      "require": {
+        "a readback must reproduce the expected record and digest": "let\\s*\\(frame,\\s*readback\\)\\s*=\\s*self\\.read_replica_frame\\(log,\\s*\\&segment,\\s*position\\)\\.await\\?;\\s*if\\s+frame\\.digest\\s*!=\\s*digest\\s*\\|\\|\\s*\\&readback\\s*!=\\s*expected\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}",
+        "a recorded erase is armed only under a fresh mark covering its acknowledgement and its fold admission": "if\\s+let\\s+Some\\(marks\\)\\s*=\\s*self\\.options\\.domain_storage\\.masking_marks\\(\\)\\s*\\&\\&\\s*marks\\.read\\(database\\)\\.await\\?\\.erase\\.is_none_or\\(\\|mark\\|\\s*mark\\s*<\\s*\\*masked_through\\)\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}\\s*Some\\(match\\s+recovered\\s*\\{\\s*None\\s*=>\\s*self\\.state\\(\\)\\.transactions\\.admit_recorded_erase\\(at\\.0,\\s*\\*ledger_at,\\s*\\*masked_through\\)\\?,",
+        "the replica frame is the committed page under its verified batch, opened, with the actual unit leaf": "if\\s+page\\.committed\\s*<\\s*position\\s*\\|\\|\\s*!batch\\.seal\\.verifies_batch\\(\\&segment\\.genesis\\.header\\(\\)\\)\\s*\\{\\s*return\\s+Err\\(rtdb_log::log_error\\(Refusal::Corrupted\\)\\);\\s*\\}\\s*let\\s+stored\\s*=\\s*StoredFrame::decode\\(\\&record\\.bytes\\)\\?;\\s*let\\s+opened\\s*=\\s*self\\.db_log\\.open_frame\\(position,\\s*record,\\s*segment,\\s*\\&batch\\)\\.await\\s*\\.map_err\\(rtdb_log::segment_log::segment_log_error\\)\\?\\.ok_or_else\\(uncertified\\)\\?;\\s*let\\s+digest\\s*=\\s*stored\\.opening\\.header\\.digest\\(\\);[\\s\\S]*?let\\s+seal\\s*=\\s*rtdb_unit_store::unit::UnitHeader::parse\\(\\&name,\\s*stored\\.ciphertext\\)\\?\\.seal;",
+        "a parked checkpoint is certified only from verified root bytes and keeper evidence": "if\\s+log\\.database\\(\\)\\s*!=\\s*self\\.options\\.database\\s*\\|\\|\\s*checkpoint\\.db\\.db\\s*!=\\s*log\\.db\\.db\\s*\\|\\|\\s*checkpoint\\.through\\s*!=\\s*root\\.through\\s*\\|\\|\\s*!checkpoint\\.names\\(\\&image\\.root\\)\\s*\\|\\|\\s*checkpoint\\.verify_evidence\\(log\\.verifier\\.as_ref\\(\\)\\)\\.is_err\\(\\)\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}\\s*self\\.options\\.domain_storage\\.placed_reclaim\\(self\\.options\\.database\\)\\?\\s*\\.record_checkpoint\\(epoch\\.epoch\\.0,\\s*root\\.root_publish\\.through\\.0,\\s*root\\.root_publish\\.root\\)\\.await",
+        "intake is certified at the applied head only": "let\\s+through\\s*=\\s*state\\.head\\.0;\\s*let\\s+registry\\s*=\\s*self\\.options\\.domain_storage\\.placed_reclaim\\(self\\.options\\.database\\)\\?;\\s*let\\s+Some\\(history\\)\\s*=\\s*registry\\.history\\(\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\};\\s*if\\s*!history\\.has_frame\\(through\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/cut_evidence.rs"
+      ],
+      "require": {
+        "a clip is authorized against the verified root at the keeper checkpoint": "if\\s+log\\.database\\(\\)\\s*!=\\s*database\\s*\\|\\|\\s*logkeeper_contract::root_digest\\(\\&image\\.root\\)\\s*!=\\s*coverage\\.root\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}\\s*let\\s+ColdRoot::Root\\(root\\)\\s*=\\s*image\\.decode\\(\\)\\?\\s*else\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\};\\s*let\\s+checkpoint\\s*=\\s*\\(root\\.root_publish\\.through\\.0,\\s*root\\.root_publish\\.root\\);\\s*let\\s+registry\\s*=\\s*self\\.database\\.options\\.domain_storage\\.placed_reclaim\\(database\\)\\?;\\s*let\\s+clip\\s*=\\s*registry\\.authorize_clip\\(segment\\.genesis\\.base\\.0,\\s*through\\.0,\\s*checkpoint,\\s*coverage\\.last_masking\\.0\\)\\.await\\?;",
+        "every puncture is permitted by the clip before the writer punctures": "if\\s*!clip\\.permits_puncture\\(at\\.0,\\s*seal,\\s*stored\\.opening\\.header\\.digest\\(\\)\\)\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}\\s*if\\s*!clip\\.excludes_from_puncture\\(at\\.0\\)\\s*\\{\\s*self\\.database\\.db_log\\.puncture_frame\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "an erase page rewrite needs an authenticated ledger entry the placed history authorizes": "if\\s*!authority\\.as_ref\\(\\)\\.is_some_and\\(\\|history\\|\\s*history\\.authorizes_ledger_entry\\(position\\)\\)\\s*\\{\\s*return\\s+Err\\(rtdb_reclaim::collection::placed::uncertified\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collector.rs"
+      ],
+      "require": {
+        "a dropped database's disposal is authorized in its placed history before predicate resolution, retirement and its tombstone": "self\\.storage\\.placed_reclaim\\(ended\\.db\\(\\)\\)\\?\\.authorize_disposal\\(ended\\.into\\(\\),\\s*checkpoint\\)\\.await\\?;\\s*dispose\\(authorized,\\s*self\\)\\.await\\?;"
+      }
+    }
+  ]
+}
