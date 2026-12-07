@@ -1,22 +1,24 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-use logkeeper_contract::{Head, Lsn, Versioned};
+use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, RootBasis, SegmentRef, Versioned};
 use rtdb_fold_core::erasure::EraseInflight;
 use rtdb_fold_persisted::{
+    census::Aggregate,
     meta::HeldPin,
     persisted::history::{ForkFrom, RestorableRange},
-    placed_roots::{ColdImage, recovery::Withdrawn},
+    placed_roots::{ColdImage, recovery::{Withdrawn, Won}},
     table_catalog::Decision,
 };
+use rtdb_format::log_record::restore::RestoreScopeChange;
+use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_store::directory::{
     obligations::{ObligationSet, Owing},
-    registers::{fork_staging::WritingForkStaging, suspension::WriterAdmission},
+    registers::{fork_staging::WritingForkStaging, suspension::WriterAdmission, terminal::TerminalCut},
 };
 use rtdb_tx::transact::workload::ManagedAppointment;
 use {
     rtdb_history::lineage::ForkFilter,
-    rtdb_log::writer_seal::WriterSeal,
     rtdb_tx::adapter_request::{AdapterHandoff, AdapterWriter},
     rtdb_value::{
         coord::TimedCut as Cut,
@@ -26,7 +28,7 @@ use {
 };
 
 use super::*;
-use crate::{ColdParked, ReadTo, Restored, Roll, SegmentReading};
+use crate::{ColdParked, ForkOrigin, ForkPoint, ReadTo, RecordedRestore, Restored, Roll, SeatGrant, SegmentReading};
 
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
@@ -88,6 +90,34 @@ pub(super) enum WriterControl {
     SourceAtNewestRoot(Reply<Option<(SourceBinding, SourceStart)>>),
     PinTime { name: String, time: Timestamp, expires: Timestamp, reply: Reply<HeldPin> },
     ReleasePin { name: String, reply: Reply<()> },
+    OpenWriter { won: Box<Won>, reply: Reply<Version> },
+    OpenWriterWithGrant { won: Box<Won>, grant: SeatGrant, reply: Reply<Version> },
+    ReadFresh { probe: FreshProbe, reply: Reply<()> },
+    LostParent(Reply<Option<Uuid>>),
+    Refresh(Reply<()>),
+    LoadBirthRoot(Reply<()>),
+    LoadNewestRoot(Reply<()>),
+    PunctureParkedRecords { log: DatabaseLog, segment: SegmentRef, coverage: Checkpoint, reply: Reply<()> },
+    PendingLineageMasks(Reply<bool>),
+    ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ForkOrigin> },
+    FilteredBirth { child: Uuid, origin: Box<ForkOrigin>, window: Duration, filter: ForkFilter, cut: Cut, reply: Reply<ColdImage> },
+    SharedBirth { child: Uuid, origin: Box<ForkOrigin>, window: Duration, reply: Reply<ColdImage> },
+    ForkLost { durable: Checkpoint, child: Uuid, birth_time: Timestamp, reply: Reply<(ColdImage, RootBasis)> },
+    ResolveRestoreTime { log: DatabaseLog, time: Timestamp, reply: Reply<TerminalCut> },
+    RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
+    CheckRestoreAtHead { log: DatabaseLog, to: TerminalCut, reply: Reply<bool> },
+    RestoreColdCut {
+        log: DatabaseLog,
+        to: TerminalCut,
+        expected: HeadVersion,
+        scope: RestoreScopeChange,
+        reply: Reply<(Versioned<Head>, Option<RecordedRestore>)>,
+    },
+    RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
+    RecordedCensusAt { time: Option<Timestamp>, reply: Reply<(Aggregate, Timestamp)> },
+    ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
+    RetentionFloor { witnessed: Option<Timestamp>, reply: Reply<RestorableFloor> },
+    ErasuresOnlySince { after: u64, reply: Reply<Option<u64>> },
 }
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
@@ -104,6 +134,8 @@ pub(super) enum AfterCutControl {
         staging: Option<WritingForkStaging>,
         reply: Reply<ColdImage>,
     },
+    ForkRoot { child: Uuid, from: ForkFrom, reply: Reply<ForkOrigin> },
+    ForkPoint { time: Timestamp, reply: Reply<ForkPoint> },
     RetainedRoot { at: Option<u64>, reply: Reply<(u64, Digest)> },
     ForkAt { child: LineageDbId, at: u64, reply: Reply<(u64, Digest)> },
     RestoreTo { time: Timestamp, keep_undone: Option<String>, reply: Reply<Restored> },
@@ -386,6 +418,99 @@ impl WriterControl {
                 let result = db.forks().release_pin(&name).await;
                 finish(db, status, reply, result);
             }
+            Self::OpenWriter { won, reply } => {
+                let result = db.seat_lifecycle().open_writer(*won).await;
+                finish(db, status, reply, result);
+            }
+            Self::OpenWriterWithGrant { won, grant, reply } => {
+                let result = db.seat_lifecycle().open_writer_with_grant(*won, grant).await;
+                finish(db, status, reply, result);
+            }
+            Self::ReadFresh { probe, reply } => {
+                db.seat_lifecycle().read_fresh(probe);
+                finish(db, status, reply, Ok(()));
+            }
+            Self::LostParent(reply) => {
+                let result = Ok(db.lost_parent());
+                finish(db, status, reply, result);
+            }
+            Self::Refresh(reply) => {
+                let result = db.refresh().await;
+                finish(db, status, reply, result);
+            }
+            Self::LoadBirthRoot(reply) => {
+                let result = db.forks().load_birth_root().await;
+                finish(db, status, reply, result);
+            }
+            Self::LoadNewestRoot(reply) => {
+                let result = db.forks().load_newest_root().await;
+                finish(db, status, reply, result);
+            }
+            Self::PunctureParkedRecords { log, segment, coverage, reply } => {
+                let result = db.write_view().puncture_parked_records(&log, &segment, &coverage).await;
+                finish(db, status, reply, result);
+            }
+            Self::PendingLineageMasks(reply) => {
+                let result = db.pending_lineage_masks().await;
+                finish(db, status, reply, result);
+            }
+            Self::ColdForkPoint { child, from, reply } => {
+                let result = db.forks().cold_fork_point(child, from).await;
+                finish(db, status, reply, result);
+            }
+            Self::FilteredBirth { child, origin, window, filter, cut, reply } => {
+                let result = db.forks().filtered_birth(child, &origin, window, &filter, cut).await;
+                finish(db, status, reply, result);
+            }
+            Self::SharedBirth { child, origin, window, reply } => {
+                let result = db.forks().shared_birth(child, &origin, window).await;
+                finish(db, status, reply, result);
+            }
+            Self::ForkLost { durable, child, birth_time, reply } => {
+                let result = db.forks().fork_lost(&durable, child, birth_time).await;
+                finish(db, status, reply, result);
+            }
+            Self::ResolveRestoreTime { log, time, reply } => {
+                let result = db.fork_history().resolve_restore_time(&log, time).await;
+                finish(db, status, reply, result);
+            }
+            Self::RecordedRestore { retry, reply } => {
+                let result = db.fork_history().recorded_restore(retry).await;
+                finish(db, status, reply, result);
+            }
+            Self::CheckRestoreAtHead { log, to, reply } => {
+                let result = async {
+                    let history = db.fork_history();
+                    history.exact_restore_cut(&log, to).await?;
+                    Ok(history.at_restore_head(to.position))
+                }
+                .await;
+                finish(db, status, reply, result);
+            }
+            Self::RestoreColdCut { log, to, expected, scope, reply } => {
+                let result = db.forks().restore_cold_cut(&log, to, expected, scope).await;
+                finish(db, status, reply, result);
+            }
+            Self::RestoreCold { log, time, expected, reply } => {
+                let result = db.forks().restore_cold(&log, time, expected).await;
+                finish(db, status, reply, result);
+            }
+            Self::RecordedCensusAt { time, reply } => {
+                let result = db.recorded_census_at(time).await;
+                finish(db, status, reply, result);
+            }
+            Self::ConfirmRecordedMasks { recorded, reply } => {
+                let result = db.confirm_recorded_masks(recorded).await;
+                finish(db, status, reply, result);
+            }
+            Self::RetentionFloor { witnessed, reply } => {
+                let result = db.fork_history().retention_floor(witnessed).await;
+                finish(db, status, reply, result);
+            }
+            Self::ErasuresOnlySince { after, reply } => {
+                let result = db.write_view().erasures_only_since(after).await;
+                finish(db, status, reply, result);
+            }
         }
     }
 }
@@ -419,6 +544,14 @@ impl AfterCutControl {
                     Some(staging) => staging.run(image).await,
                     None => image.await,
                 };
+                finish(db, status, reply, result);
+            }
+            Self::ForkRoot { child, from, reply } => {
+                let result = db.forks().fork_root(child, from).await;
+                finish(db, status, reply, result);
+            }
+            Self::ForkPoint { time, reply } => {
+                let result = db.forks().fork_point(time).await;
                 finish(db, status, reply, result);
             }
             Self::RetainedRoot { at, reply } => {
@@ -706,5 +839,117 @@ impl WriterHandle {
 
     pub async fn accept_job(&self, request: JobRequest, reply_job: JobReply) -> Result<Option<Decision>> {
         self.call_after_cut(|reply| AfterCutControl::AcceptJob { request, reply_job, reply }).await
+    }
+
+    pub async fn open_writer(&self, won: Won) -> Result<Version> {
+        self.call_control(|reply| WriterControl::OpenWriter { won: Box::new(won), reply }).await
+    }
+
+    pub async fn open_writer_with_grant(&self, won: Won, grant: SeatGrant) -> Result<Version> {
+        self.call_control(|reply| WriterControl::OpenWriterWithGrant { won: Box::new(won), grant, reply }).await
+    }
+
+    pub async fn read_fresh(&self, probe: FreshProbe) -> Result<()> {
+        self.call_control(|reply| WriterControl::ReadFresh { probe, reply }).await
+    }
+
+    pub async fn lost_parent(&self) -> Result<Option<Uuid>> {
+        self.call_control(WriterControl::LostParent).await
+    }
+
+    pub async fn refresh(&self) -> Result<()> {
+        self.call_control(WriterControl::Refresh).await
+    }
+
+    pub async fn load_birth_root(&self) -> Result<()> {
+        self.call_control(WriterControl::LoadBirthRoot).await
+    }
+
+    pub async fn load_newest_root(&self) -> Result<()> {
+        self.call_control(WriterControl::LoadNewestRoot).await
+    }
+
+    pub async fn puncture_parked_records(
+        &self, log: &DatabaseLog, segment: &SegmentRef, coverage: &Checkpoint,
+    ) -> Result<()> {
+        let (log, segment, coverage) = (log.clone(), segment.clone(), coverage.clone());
+        self.call_control(|reply| WriterControl::PunctureParkedRecords { log, segment, coverage, reply }).await
+    }
+
+    pub async fn pending_lineage_masks(&self) -> Result<bool> {
+        self.call_control(WriterControl::PendingLineageMasks).await
+    }
+
+    pub async fn cold_fork_point(&self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
+        self.call_control(|reply| WriterControl::ColdForkPoint { child, from, reply }).await
+    }
+
+    pub async fn fork_root(&self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
+        self.call_after_cut(|reply| AfterCutControl::ForkRoot { child, from, reply }).await
+    }
+
+    pub async fn fork_point(&self, time: Timestamp) -> Result<ForkPoint> {
+        self.call_after_cut(|reply| AfterCutControl::ForkPoint { time, reply }).await
+    }
+
+    pub async fn filtered_birth(
+        &self, child: Uuid, origin: &ForkOrigin, window: Duration, filter: &ForkFilter, cut: Cut,
+    ) -> Result<ColdImage> {
+        let (origin, filter) = (Box::new(origin.clone()), filter.clone());
+        self.call_control(|reply| WriterControl::FilteredBirth { child, origin, window, filter, cut, reply }).await
+    }
+
+    pub async fn shared_birth(&self, child: Uuid, origin: &ForkOrigin, window: Duration) -> Result<ColdImage> {
+        let origin = Box::new(origin.clone());
+        self.call_control(|reply| WriterControl::SharedBirth { child, origin, window, reply }).await
+    }
+
+    pub async fn fork_lost(&self, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis)> {
+        let durable = durable.clone();
+        self.call_control(|reply| WriterControl::ForkLost { durable, child, birth_time, reply }).await
+    }
+
+    pub async fn resolve_restore_time(&self, log: &DatabaseLog, time: Timestamp) -> Result<TerminalCut> {
+        let log = log.clone();
+        self.call_control(|reply| WriterControl::ResolveRestoreTime { log, time, reply }).await
+    }
+
+    pub async fn recorded_restore(&self, retry: [u8; 32]) -> Result<Option<RecordedRestore>> {
+        self.call_control(|reply| WriterControl::RecordedRestore { retry, reply }).await
+    }
+
+    pub async fn check_restore_at_head(&self, log: &DatabaseLog, to: TerminalCut) -> Result<bool> {
+        let log = log.clone();
+        self.call_control(|reply| WriterControl::CheckRestoreAtHead { log, to, reply }).await
+    }
+
+    pub async fn restore_cold_cut(
+        &self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
+    ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
+        let log = log.clone();
+        self.call_control(|reply| WriterControl::RestoreColdCut { log, to, expected, scope, reply }).await
+    }
+
+    pub async fn restore_cold(
+        &self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion,
+    ) -> Result<(Versioned<Head>, Restored)> {
+        let log = log.clone();
+        self.call_control(|reply| WriterControl::RestoreCold { log, time, expected, reply }).await
+    }
+
+    pub async fn recorded_census_at(&self, time: Option<Timestamp>) -> Result<(Aggregate, Timestamp)> {
+        self.call_control(|reply| WriterControl::RecordedCensusAt { time, reply }).await
+    }
+
+    pub async fn confirm_recorded_masks(&self, recorded: u64) -> Result<bool> {
+        self.call_control(|reply| WriterControl::ConfirmRecordedMasks { recorded, reply }).await
+    }
+
+    pub async fn retention_floor(&self, witnessed: Option<Timestamp>) -> Result<RestorableFloor> {
+        self.call_control(|reply| WriterControl::RetentionFloor { witnessed, reply }).await
+    }
+
+    pub async fn erasures_only_since(&self, after: u64) -> Result<Option<u64>> {
+        self.call_control(|reply| WriterControl::ErasuresOnlySince { after, reply }).await
     }
 }

@@ -274,8 +274,14 @@ pub struct WriterHandle {
     input: mpsc::Sender<Submission>,
     control: mpsc::Sender<Control>,
     _task: AbortOnDropHandle<()>,
+    database_id: [u8; 16],
+    runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     tokens: TokenAuthority,
-    fresh: Option<rtdb_log::FreshProbe>,
+    write_features: &'static [&'static str],
+    buffers: Arc<rtdb_unit_store::cache::BufferPool>,
+    exact_mirror: Arc<std::sync::RwLock<Option<rtdb_fold_persisted::exact_mirror::VerifiedExactState>>>,
+    on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
+    fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
     status: watch::Receiver<WriterStatus>,
     applied: rtdb_log::AppliedWatch,
     witnessed: Arc<rtdb_log::WitnessedTime>,
@@ -310,15 +316,36 @@ impl WriterStatus {
     }
 }
 
-struct Observations(watch::Sender<WriterStatus>);
+struct Observations {
+    status: watch::Sender<WriterStatus>,
+    fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
+}
 
 impl Observations {
     fn publish(&self, database: &MultiDatabase) {
-        self.0.send_replace(WriterStatus::of(database));
+        *self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().fresh_probe();
+        self.status.send_replace(WriterStatus::of(database));
     }
 }
 
 impl WriterHandle {
+    pub fn database_id(&self) -> [u8; 16] { self.database_id }
+    pub fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.runtime_clock }
+    pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
+    pub fn write_features(&self) -> &'static [&'static str] { self.write_features }
+    pub fn buffers(&self) -> Arc<rtdb_unit_store::cache::BufferPool> { Arc::clone(&self.buffers) }
+
+    /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
+    pub fn exact_mirror(&self) -> rtdb_fold_persisted::exact_mirror::ExactQuorumMirror {
+        let fresh = self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        rtdb_fold_persisted::exact_mirror::ExactQuorumMirror::new(fresh, Arc::clone(&self.exact_mirror))
+    }
+
+    /// Lets the placement schedule its writer visit on apply or flush pressure without a watch task.
+    pub fn on_local_progress(&self, notify: impl Fn() + Send + Sync + 'static) {
+        *self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(notify));
+    }
+
     pub fn status(&self) -> WriterStatus { self.status.borrow().clone() }
 
     pub fn watch_applied(&self) -> rtdb_log::AppliedWatch {
@@ -367,17 +394,44 @@ impl WriterHandle {
     }
 
     pub fn new(database: MultiDatabase) -> Self {
+        let database_id = database.database_id();
+        let runtime_clock = database.runtime_clock();
         let tokens = database.token_authority();
-        let fresh = database.seat_status().fresh_probe();
+        let write_features = database.write_view().write_features();
+        let buffers = database.buffers();
+        let exact_mirror = Arc::clone(&database.exact_mirror);
+        let on_progress = Arc::clone(&database.on_progress);
+        let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
         let applied = database.watch_applied();
         let witnessed = Arc::clone(&database.seat.witnessed);
         let sharded = database.options.shards.get() > 1;
         let (input, receive) = mpsc::channel(CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
-        let writer = Writer { database, status: Observations(observations), input: receive, controls };
+        let writer = Writer {
+            database,
+            status: Observations { status: observations, fresh: Arc::clone(&fresh) },
+            input: receive,
+            controls,
+        };
         let task = tokio::spawn(writer.run());
-        Self { input, control, _task: AbortOnDropHandle::new(task), tokens, fresh, status, applied, witnessed, sharded }
+        Self {
+            input,
+            control,
+            _task: AbortOnDropHandle::new(task),
+            database_id,
+            runtime_clock,
+            tokens,
+            write_features,
+            buffers,
+            exact_mirror,
+            on_progress,
+            fresh,
+            status,
+            applied,
+            witnessed,
+            sharded,
+        }
     }
 
     /// The read side of the database's shard runtime (SHARD-v1 §4), taken between two of its requests: `None` for a
@@ -465,7 +519,8 @@ impl WriterHandle {
 
     /// The cut of a fresh round sent after this call (`FreshProbe::cut`).
     async fn fresh_cut(&self) -> Result<rtdb_log::FreshCut> {
-        self.fresh.as_ref().ok_or_else(super::fresh::unprobed)?.cut().await
+        let probe = self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        probe.ok_or_else(super::fresh::unprobed)?.cut().await
     }
 
     /// The applied head, under the same settled append boundary that the log confirms.
@@ -2635,7 +2690,8 @@ impl Writes<'_> {
             && !std::mem::replace(&mut writer.flush_pressure, true)
         {
             self.database.applied.send_modify(|_| {});
-            if let Some(notify) = &self.database.on_progress { notify(); }
+            let notify = self.database.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+            if let Some(notify) = notify { notify(); }
         }
     }
 

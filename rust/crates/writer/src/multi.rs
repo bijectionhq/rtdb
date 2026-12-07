@@ -294,7 +294,7 @@ pub struct MultiDatabase {
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
     ledger_reads: rtdb_fold_persisted::ledger::erase_ledger::LedgerReads,
     applied: tokio::sync::watch::Sender<u64>,
-    on_progress: Option<Box<dyn Fn() + Send + Sync>>,
+    on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// The stage-1 shard runtime, while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
     sharded: Option<Box<shard::Sharded>>,
 }
@@ -343,7 +343,7 @@ impl MultiDatabase {
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
             ledger_reads: rtdb_fold_persisted::ledger::erase_ledger::LedgerReads::default(),
             applied: tokio::sync::watch::channel(0).0,
-            on_progress: None,
+            on_progress: Arc::new(std::sync::Mutex::new(None)),
             sharded: None,
         })
     }
@@ -606,7 +606,7 @@ impl MultiDatabase {
 
     /// Lets the placement schedule its writer visit on apply or flush pressure without a watch task.
     pub fn on_local_progress(&mut self, notify: impl Fn() + Send + Sync + 'static) {
-        self.on_progress = Some(Box::new(notify));
+        *self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(notify));
     }
 
     /// The parent this database succeeds as a declared loss, from the marker its `ForkRoot` set in its fold: it serves
@@ -621,8 +621,11 @@ impl MultiDatabase {
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
         self.seat.health = seat::Health::Ready(state);
         self.publish_exact_mirror();
-        if advanced && let Some(notify) = &self.on_progress {
-            notify();
+        if advanced {
+            let notify = self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+            if let Some(notify) = notify {
+                notify();
+            }
         }
     }
 

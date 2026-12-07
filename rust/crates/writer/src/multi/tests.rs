@@ -4234,3 +4234,41 @@ async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_ap
     let unscoped = pipeline.transact(put(4, 4, "unscoped")).await.unwrap();
     assert!(unscoped.basis.position() > 0, "the refusals left the shards writing");
 }
+
+#[tokio::test]
+async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use logkeeper_contract::{Head, Heads as _, Next, Sealed};
+    use rtdb_fold_persisted::placed_roots::{ColdImage, recovery::Won};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let database = cell.storage.writer_database(DATABASE).await.unwrap();
+    let handle = crate::WriterHandle::new(database);
+    assert_eq!(handle.database_id(), DATABASE.into_bytes());
+    assert!(!handle.write_features().is_empty());
+
+    let notified = Arc::new(AtomicUsize::new(0));
+    let hits = Arc::clone(&notified);
+    handle.on_local_progress(move || {
+        hits.fetch_add(1, Ordering::SeqCst);
+    });
+
+    let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
+    let current = log.head().await.unwrap();
+    let Head::Cold(..) = current.value else { panic!("expected cold head"); };
+    let Sealed::Hot { head, writer } = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+        panic!("expected hot seal");
+    };
+    let root = ColdImage::of_cold_head(&current.value).unwrap();
+    let won = Won { log: log.clone(), writer, version: head.version, root, tail: Vec::new() };
+    handle.open_writer(won).await.unwrap();
+    assert_eq!(handle.lost_parent().await.unwrap(), None);
+
+    let receipt = handle.transact(put(1, 1, "through-handle")).await.unwrap();
+    assert!(receipt.basis.position() > 0);
+    assert!(notified.load(Ordering::SeqCst) > 0);
+    let confirmed = handle.confirmed_head().await.unwrap();
+    assert!(confirmed.cut().basis.position() >= receipt.basis.position());
+    let _mirror = handle.exact_mirror();
+}
