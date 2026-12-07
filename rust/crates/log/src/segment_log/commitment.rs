@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
-use {rtdb_value::error::{Anomaly, Result}, crate::{frame_header::{BirthRecord, FrameCoordinates, FrameHeader, FrameKind, FrameOpening, RestoredControlFields, RestoredRecordOpening}, sealed_frame::FrameProof}};
+use {rtdb_value::error::{Anomaly, Result}, crate::{frame_header::{BirthRecord, FrameCoordinates, ContinuingTime, FrameHeader, FrameOpening, RestoredControlFields, RestoredRecordOpening}, sealed_frame::FrameProof}};
 use uuid::Uuid;
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x01";
@@ -11,7 +11,7 @@ const OPENED: &[u8] = b"RTDB-OPENED\x01";
 #[async_trait::async_trait]
 pub trait RecordProtection: Send + Sync {
     async fn seal(
-        &self, at: Lsn, coordinates: FrameCoordinates, recorded_micros: i64, kind: FrameKind, birth: Option<BirthRecord<'_>>,
+        &self, at: Lsn, coordinates: FrameCoordinates, time: ContinuingTime, birth: Option<BirthRecord<'_>>,
         restore: Option<RestoredControlFields>, staged_filter: Option<&[u8]>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)>;
 
@@ -101,13 +101,13 @@ pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], FrameTime)> {
     let FrameHeader::Continuing(next) = &header else {
         return Ok((header.digest(), FrameTime::Control));
     };
-    let time = match next.kind {
-        FrameKind::Control => FrameTime::Control,
-        FrameKind::Batch => FrameTime::Batch(next.recorded_micros),
-        FrameKind::Pending => FrameTime::Pending(next.recorded_micros),
+    let time = match next.time {
+        ContinuingTime::Untimed => FrameTime::Control,
+        ContinuingTime::Committed(time) => FrameTime::Batch(time.0),
+        ContinuingTime::Pending(time) => FrameTime::Pending(time.0),
         // The terminal and the transaction it names are frames of one aligned stream, so the terminal's own offset
         // maps the original's version to its log position (SHARD-v1 A32).
-        FrameKind::Terminal(original) => FrameTime::Terminal(Lsn(next.coordinates.offset.checked_neg()
+        ContinuingTime::Terminal(original) => FrameTime::Terminal(Lsn(next.coordinates.offset.checked_neg()
             .and_then(|back| original.0.checked_add_signed(back))
             .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A terminal names a version below its stream's offset"))?)),
     };
@@ -245,14 +245,14 @@ mod tests {
 
     #[test]
     fn a_terminal_names_its_original_by_version_and_its_evidence_maps_it_through_the_frames_offset() {
-        let kind = FrameKind::Terminal(Version(14));
+        let time = ContinuingTime::Terminal(Version(14));
         for (offset, original) in [(0, Lsn(14)), (10, Lsn(4))] {
-            let header = FrameHeader::Continuing(ContinuingHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], restore_digest: None });
+            let header = FrameHeader::Continuing(ContinuingHeader { time, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], restore_digest: None });
             let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
             let (_, time) = frame_evidence(&frame).unwrap();
             assert!(matches!(time, FrameTime::Terminal(at) if at == original), "offset {offset}");
         }
-        let header = FrameHeader::Continuing(ContinuingHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], restore_digest: None });
+        let header = FrameHeader::Continuing(ContinuingHeader { time, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], restore_digest: None });
         let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
         assert_eq!(frame_evidence(&frame).unwrap_err().code, "rtdb/version-unmapped");
     }

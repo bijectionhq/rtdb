@@ -324,7 +324,7 @@ impl Forks<'_> {
                         census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest }],
                     },
                 };
-                let frame = self.database.db_log.encode(at, self.database.state().stream, &mut entry, None, (self.database.clock)().0).await?;
+                let frame = self.database.db_log.encode(at, self.database.state().stream, &mut entry, None).await?;
                 let restore_opening = frame.restore_opening.ok_or_else(invalid_restore)?;
                 (frame.record, frame.accepted, restore_opening)
             }

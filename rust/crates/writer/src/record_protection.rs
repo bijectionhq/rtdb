@@ -3,7 +3,7 @@ use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_format::log_record::Record;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::RecordProtection;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_header::{BirthRecord, FrameCoordinates, FrameKind, FrameOpening, RestoredControlFields, RestoredRecordOpening}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_header::{BirthRecord, FrameCoordinates, ContinuingTime, FrameOpening, RestoredControlFields, RestoredRecordOpening}};
 
 pub(crate) struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
@@ -33,7 +33,7 @@ impl LogRecordProtection {
 #[async_trait::async_trait]
 impl RecordProtection for LogRecordProtection {
     async fn seal(
-        &self, at: Lsn, coordinates: FrameCoordinates, recorded_micros: i64, kind: FrameKind, birth: Option<BirthRecord<'_>>,
+        &self, at: Lsn, coordinates: FrameCoordinates, time: ContinuingTime, birth: Option<BirthRecord<'_>>,
         restore: Option<RestoredControlFields>, staged_filter: Option<&[u8]>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)> {
         let address = coordinates.address(at)?;
@@ -46,7 +46,7 @@ impl RecordProtection for LogRecordProtection {
             }
             _ => return Err(rtdb_log::seal_pack::malformed()),
         };
-        let (opening, restore_opening) = payload.opening_with_restore(recorded_micros, kind, coordinates, birth, restore)?;
+        let (opening, restore_opening) = payload.opening_with_restore(time, coordinates, birth, restore)?;
         Ok((opening, sealed, restore_opening))
     }
 
@@ -99,7 +99,7 @@ mod tests {
     use super::*;
     use rtdb_budget::kernel::LineageId;
     use rtdb_format::log_record::Record;
-    use rtdb_log::frame_header::{FrameCoordinates, FrameKind, RestoredControlFields};
+    use rtdb_log::frame_header::{FrameCoordinates, ContinuingTime, RestoredControlFields};
     use rtdb_value::coord::{Lsn as PosLsn, Version};
     use std::sync::Arc;
     use uuid::Uuid;
@@ -134,7 +134,7 @@ mod tests {
         plain.extend_from_slice(&encoded_record);
         let fields = rtdb_tx::log_entry::restored_control_fields(5, &record).unwrap();
         let (opening, sealed, restored_opening) = protection.seal(
-            Lsn(5), FrameCoordinates::default(), 500, FrameKind::Control, None, Some(fields), None, &plain,
+            Lsn(5), FrameCoordinates::default(), ContinuingTime::Untimed, None, Some(fields), None, &plain,
         ).await.unwrap();
         let restored_opening = restored_opening.expect("restored opening");
         let commit = opening.commitment().unwrap();
@@ -153,7 +153,7 @@ mod tests {
         // A mismatched header.restore_digest (re-committed with wrong fields) faults the writer on open.
         let wrong_fields = RestoredControlFields { cap_position: 1, ..fields };
         let (wrong_opening, wrong_sealed, _) = protection.seal(
-            Lsn(5), FrameCoordinates::default(), 500, FrameKind::Control, None, Some(wrong_fields), None, &plain,
+            Lsn(5), FrameCoordinates::default(), ContinuingTime::Untimed, None, Some(wrong_fields), None, &plain,
         ).await.unwrap();
         let wrong_commit = wrong_opening.commitment().unwrap();
         assert_eq!(
@@ -199,7 +199,7 @@ mod tests {
             restore_time_micros: None,
         };
         let (opening, sealed, _) = protection.seal(
-            Lsn(1), FrameCoordinates::default(), 500, FrameKind::Control, None, Some(claimed), None, &plain,
+            Lsn(1), FrameCoordinates::default(), ContinuingTime::Untimed, None, Some(claimed), None, &plain,
         ).await.unwrap();
         assert!(opening.header.restore_digest().is_some());
         let commit = opening.commitment().unwrap();
@@ -260,7 +260,7 @@ mod tests {
             restore_time_micros: None,
         };
         let (direct_opening, direct_sealed, _) = protection.seal(
-            Lsn(2), FrameCoordinates::default(), 500, FrameKind::Control, None, Some(direct_claimed), None, &plain,
+            Lsn(2), FrameCoordinates::default(), ContinuingTime::Untimed, None, Some(direct_claimed), None, &plain,
         ).await.unwrap();
         let direct_commit = direct_opening.commitment().unwrap();
         protection.puncture(Lsn(2), &direct_opening, &direct_sealed).await.unwrap();

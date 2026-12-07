@@ -832,8 +832,7 @@ impl RestoreStorage for FakeStorage {
             };
             let frame_opening = rtdb_log::frame_header::FrameOpening {
                 header: rtdb_log::frame_header::FrameHeader::Continuing(rtdb_log::frame_header::ContinuingHeader {
-                    recorded_micros: cap_time_micros.unwrap_or(0),
-                    kind: rtdb_log::frame_header::FrameKind::Control,
+                    time: rtdb_log::frame_header::ContinuingTime::Untimed,
                     coordinates: Default::default(),
                     digest: rtdb_log::frame_header::hiding_digest(&record_salt, &bytes),
                     restore_digest: Some(restore_opening.digest()?),

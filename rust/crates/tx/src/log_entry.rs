@@ -5,7 +5,7 @@ use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_fold_persisted::meta::FoldMetaEffect;
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
-use {rtdb_log::frame_header::{BirthRecord, CreatedBirth, ForkBirthRecord, FrameBirth, FrameCoordinates, FrameHeader, FrameKind}, rtdb_value::lineage::ForkFilter};
+use {rtdb_log::frame_header::{BirthRecord, CreatedBirth, ForkBirthRecord, FrameBirth, FrameCoordinates, ContinuingTime, FrameHeader}, rtdb_value::lineage::ForkFilter};
 use crate::{replay::StreamMap, transact::{Effect, TransactionRecord}};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -19,13 +19,13 @@ pub trait RecordLog {
     /// after folding the entry's witness, so the next entry carries the witness instead.
     /// `stream` is the writer's map, which places the frame at `lsn` on the version line (SHARD-v1 §11 F2).
     async fn encode(
-        &self, lsn: Lsn, stream: StreamMap, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64,
+        &self, lsn: Lsn, stream: StreamMap, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
     ) -> Result<PreparedFrame>;
 
     /// As [`Self::encode`], at the `coordinates` the appender places the frame at: on home's multiplexed log in stage 1,
     /// another shard's stream or a version no aligned map names (SHARD-v1 §0, §11 F2).
     async fn encode_placed(
-        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64,
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
     ) -> Result<PreparedFrame>;
 
     fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>>;
@@ -38,18 +38,18 @@ pub trait RecordLog {
 #[async_trait::async_trait]
 impl RecordLog for SegmentLog {
     async fn encode(
-        &self, lsn: Lsn, stream: StreamMap, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64,
+        &self, lsn: Lsn, stream: StreamMap, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
     ) -> Result<PreparedFrame> {
-        self.encode_placed(lsn, stream.coordinates(lsn)?, entry, settled, now).await
+        self.encode_placed(lsn, stream.coordinates(lsn)?, entry, settled).await
     }
 
     async fn encode_placed(
-        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>, now: i64,
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
     ) -> Result<PreparedFrame> {
         coordinates.version(lsn)?;
         let masks = masking(&entry.record, settled)?;
         let folds_witness = !matches!(entry.record, Record::RootPublish(_));
-        let (kind, time) = frame_kind(&entry.record, now)?;
+        let time = frame_time(&entry.record)?;
         let birth = match &entry.record {
             Record::Created { database, history, writer_epoch } => Some(BirthRecord::Created(CreatedBirth {
                 database: *database,
@@ -63,7 +63,7 @@ impl RecordLog for SegmentLog {
             _ => None,
         };
         let restore = restored_control_fields(lsn.0, &entry.record);
-        let frame = self.frame(lsn, coordinates, entry.epoch, &entry.record.encode()?, folds_witness, masks, time, kind, birth, restore).await?;
+        let frame = self.frame(lsn, coordinates, entry.epoch, &entry.record.encode()?, folds_witness, masks, time, birth, restore).await?;
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;
         entry.fork_filter_digest = frame.fork_filter_digest;
@@ -81,18 +81,18 @@ impl RecordLog for SegmentLog {
     }
 }
 
-fn frame_kind(record: &Record, now: i64) -> Result<(FrameKind, i64)> {
+fn frame_time(record: &Record) -> Result<ContinuingTime> {
     match record {
         Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
             TransactionRecord::Tx(tx) => {
-                let kind = if tx.needs_terminal() { FrameKind::Pending } else { FrameKind::Batch };
-                Ok((kind, tx.receipt().system_time.0))
+                let time = tx.receipt().system_time;
+                Ok(if tx.needs_terminal() { ContinuingTime::Pending(time) } else { ContinuingTime::Committed(time) })
             }
-            _ => Ok((FrameKind::Control, now)),
+            _ => Ok(ContinuingTime::Untimed),
         },
         // The header names the original by its version; a reader of the log alone maps it through the frame's offset.
-        Record::Settle { tx } | Record::Refuse { tx } => Ok((FrameKind::Terminal(*tx), now)),
-        _ => Ok((FrameKind::Control, now)),
+        Record::Settle { tx } | Record::Refuse { tx } => Ok(ContinuingTime::Terminal(*tx)),
+        _ => Ok(ContinuingTime::Untimed),
     }
 }
 
@@ -127,8 +127,7 @@ pub fn agrees_with_header(
     restore_digest: impl FnOnce(&rtdb_log::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
 ) -> Result<bool> {
     if let FrameHeader::Continuing(next) = header {
-        let (kind, time) = frame_kind(record, next.recorded_micros)?;
-        if (next.kind, next.recorded_micros) != (kind, time) { return Ok(false); }
+        if next.time != frame_time(record)? { return Ok(false); }
         if let Some(fields) = restored_control_fields(at, record) {
             return Ok(next.restore_digest == Some(restore_digest(&fields)?));
         }
@@ -356,17 +355,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_control_frame_carries_its_recorded_time() {
+    fn a_beacon_does_not_carry_a_system_time() {
         use rtdb_log::frame_header::{FrameHeader, FrameOpening};
         use rtdb_log::segment_log::commitment::{FrameTime, frame_evidence};
 
         let beacon = Record::Beacon;
-        let (kind, recorded_micros) = frame_kind(&beacon, 29).unwrap();
-        let header = FrameHeader::Continuing(rtdb_log::frame_header::ContinuingHeader { recorded_micros, kind, coordinates: Default::default(), digest: [3; 32], restore_digest: None });
+        let time = frame_time(&beacon).unwrap();
+        let header = FrameHeader::Continuing(rtdb_log::frame_header::ContinuingHeader { time, coordinates: Default::default(), digest: [3; 32], restore_digest: None });
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
         let FrameHeader::Continuing(decoded) = StoredFrame::decode(&frame).unwrap().opening.header else { panic!("continuing frame") };
-        assert_eq!(decoded.recorded_micros, 29);
+        assert_eq!(decoded.system_time(), None);
         let (digest, time) = frame_evidence(&frame).unwrap();
         assert_eq!(digest, [3; 32]);
         assert!(matches!(time, FrameTime::Control));
@@ -374,8 +373,8 @@ mod tests {
 
     #[test]
     fn a_terminal_header_names_its_original_by_version() {
-        let (kind, _) = frame_kind(&Record::Settle { tx: Version(14) }, 29).unwrap();
-        assert_eq!(kind, FrameKind::Terminal(Version(14)));
+        let time = frame_time(&Record::Settle { tx: Version(14) }).unwrap();
+        assert_eq!(time, ContinuingTime::Terminal(Version(14)));
     }
 
     #[test]

@@ -778,7 +778,7 @@ impl Authority {
             if !places_version(self.stream, write) {
                 return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
-            let frame = self.db_log.encode(write.at, self.stream, &mut write.entry, write.settled.as_deref(), (self.clock)().0)
+            let frame = self.db_log.encode(write.at, self.stream, &mut write.entry, write.settled.as_deref())
                 .await.map_err(AttemptError::Local)?;
             if let Some(opening) = frame.restore_opening {
                 restore_opening = Some(opening);
@@ -2695,7 +2695,7 @@ impl Writes<'_> {
             witnessed: Vec::new(),
             coordinates: Default::default(),
         };
-        let frame = self.database.db_log.encode(at, self.database.state().stream, &mut entry, None, (self.database.clock)().0).await?;
+        let frame = self.database.db_log.encode(at, self.database.state().stream, &mut entry, None).await?;
         let tail: [u8; 32] = Sha256::digest(&frame.accepted).into();
         let exact = frame.digest;
         let encoded = frame.record;

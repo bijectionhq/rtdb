@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use keyhome::Keyring;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
-use rtdb_log::frame_header::{BirthRecord, ContinuingHeader, ForkBirth, ForkFilterOpening, FrameAddress, FrameBirth, FrameCoordinates, FrameHeader, FrameKind, FrameOpening, RestoredControlFields, RestoredRecordOpening, fork_filter_digest, fork_filter_salt, hiding_digest, record_leaf, restore_digest, restore_open_salt};
+use rtdb_log::frame_header::{BirthRecord, ContinuingHeader, ForkBirth, ForkFilterOpening, FrameAddress, FrameBirth, FrameCoordinates, ContinuingTime, FrameHeader, FrameOpening, RestoredControlFields, RestoredRecordOpening, fork_filter_digest, fork_filter_salt, hiding_digest, record_leaf, restore_digest, restore_open_salt};
 use rtdb_budget::kernel::UnitSeal;
 use rtdb_value::lineage::ForkFilter;
 use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
@@ -52,22 +52,22 @@ impl RecordPayload {
     }
 
     pub fn opening(
-        &self, recorded_micros: i64, kind: FrameKind, coordinates: FrameCoordinates, birth: Option<BirthRecord<'_>>,
+        &self, time: ContinuingTime, coordinates: FrameCoordinates, birth: Option<BirthRecord<'_>>,
     ) -> Result<FrameOpening> {
-        self.opening_with_restore(recorded_micros, kind, coordinates, birth, None).map(|(opening, _)| opening)
+        self.opening_with_restore(time, coordinates, birth, None).map(|(opening, _)| opening)
     }
 
     pub fn opening_with_restore(
-        &self, recorded_micros: i64, kind: FrameKind, coordinates: FrameCoordinates, birth: Option<BirthRecord<'_>>,
+        &self, time: ContinuingTime, coordinates: FrameCoordinates, birth: Option<BirthRecord<'_>>,
         restore: Option<RestoredControlFields>,
     ) -> Result<(FrameOpening, Option<RestoredRecordOpening>)> {
         if let Some(fields) = restore {
-            if birth.is_some() || kind != FrameKind::Control {
+            if birth.is_some() || time != ContinuingTime::Untimed {
                 return Err(invalid_payload());
             }
             let restored = self.restored_opening(fields)?;
             let restore_digest = Some(restored.digest()?);
-            let header = FrameHeader::Continuing(ContinuingHeader { recorded_micros, kind, coordinates, digest: self.digest(), restore_digest });
+            let header = FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest: self.digest(), restore_digest });
             return Ok((FrameOpening { header, record_leaf: self.leaf() }, Some(restored)));
         }
         let birth = birth.map(|birth| match birth {
@@ -78,9 +78,9 @@ impl RecordPayload {
         }).transpose()?;
         let digest = self.digest();
         let header = match birth {
-            Some(birth) if kind == FrameKind::Control => FrameHeader::Genesis { birth, coordinates, digest },
+            Some(birth) if time == ContinuingTime::Untimed => FrameHeader::Genesis { birth, coordinates, digest },
             Some(_) => return Err(invalid_payload()),
-            None => FrameHeader::Continuing(ContinuingHeader { recorded_micros, kind, coordinates, digest, restore_digest: None }),
+            None => FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest, restore_digest: None }),
         };
         Ok((FrameOpening { header, record_leaf: self.leaf() }, None))
     }
@@ -149,6 +149,7 @@ fn invalid_payload() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::timestamp::Timestamp;
     use crate::test_keyrings::{ManualClock, memory_keyrings};
     use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PlainBatch,
         PoolId, Predecessor, SegmentGenesis, Signer, chain_base, plain_root};
@@ -167,7 +168,7 @@ mod tests {
         let position = FrameAddress { stream: 0, version: rtdb_value::coord::Version(1), ordinal: 0 };
         let plain = b"record".as_slice();
         let payload = RecordPayload::new(plain).unwrap();
-        let opening = payload.opening(10, FrameKind::Batch, FrameCoordinates::default(), None).unwrap();
+        let opening = payload.opening(ContinuingTime::Committed(Timestamp(10)), FrameCoordinates::default(), None).unwrap();
         let commit = opening.commitment().unwrap();
         let ciphertext = keys.seal(position, &payload).await.unwrap();
 
@@ -195,7 +196,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         let sealed_at = FrameAddress { stream: 0, version: Version(7), ordinal: 0 };
         let payload = RecordPayload::new(b"record").unwrap();
-        let header = payload.opening(11, FrameKind::Batch, FrameCoordinates::default(), None).unwrap().header;
+        let header = payload.opening(ContinuingTime::Committed(Timestamp(11)), FrameCoordinates::default(), None).unwrap().header;
         let commit = header.commitment(&payload.leaf()).unwrap();
         let (seal, _) = coordinate(0);
         let name = record_object(database, sealed_at).unwrap();
@@ -223,7 +224,7 @@ mod tests {
         for (address, plain) in [(first, b"first".as_slice()), (second, b"second")] {
             let payload = RecordPayload::new(plain).unwrap();
             let coordinates = FrameCoordinates { ordinal: address.ordinal, ..FrameCoordinates::default() };
-            let opening = payload.opening(10, FrameKind::Batch, coordinates, None).unwrap();
+            let opening = payload.opening(ContinuingTime::Committed(Timestamp(10)), coordinates, None).unwrap();
             let commit = opening.commitment().unwrap();
             sealed.push((address, opening, commit, keys.seal(address, &payload).await.unwrap()));
         }
@@ -249,7 +250,7 @@ mod tests {
             },
             filter: Some(&filter),
         });
-        let frame = payload.opening(50, FrameKind::Control, FrameCoordinates::default(), Some(birth)).unwrap();
+        let frame = payload.opening(ContinuingTime::Untimed, FrameCoordinates::default(), Some(birth)).unwrap();
         let birth = frame.header.birth().and_then(FrameBirth::forked).unwrap();
         assert_eq!(birth.filter_digest, Some(digest.into()));
         assert!(keys.open_staged_fork_filter(FrameAddress::birth(Lsn(3)), &staged).await.unwrap().unwrap().verifies(birth).unwrap());
@@ -265,7 +266,7 @@ mod tests {
         let mut batch = Vec::new();
         for (ordinal, bytes) in [b"first".as_slice(), b"erased", b"last"].into_iter().enumerate() {
             let payload = RecordPayload::new(bytes).unwrap();
-            let header = payload.opening(10 + ordinal as i64, FrameKind::Batch, FrameCoordinates::default(), None).unwrap().header;
+            let header = payload.opening(ContinuingTime::Committed(Timestamp(10 + ordinal as i64)), FrameCoordinates::default(), None).unwrap().header;
             let leaf = payload.leaf();
             let commit = header.commitment(&leaf).unwrap();
             let (seal, name) = coordinate(ordinal as u16);
@@ -309,7 +310,7 @@ mod tests {
     fn valid_ciphertext_that_opens_a_different_commitment_is_refused() {
         let keys = Keyring::new().unwrap();
         let payload = RecordPayload::new(b"actual").unwrap();
-        let header = payload.opening(11, FrameKind::Batch, FrameCoordinates::default(), None).unwrap().header;
+        let header = payload.opening(ContinuingTime::Committed(Timestamp(11)), FrameCoordinates::default(), None).unwrap().header;
         let (seal, name) = coordinate(0);
         let bytes = payload.seal(&keys, seal, &name).unwrap();
         let wrong = header.commitment(&record_leaf(payload.salt(), b"claimed")).unwrap();
@@ -329,7 +330,7 @@ mod tests {
         };
         let payload = RecordPayload::new(plain).unwrap();
         let (frame_opening, restored) = payload.opening_with_restore(
-            750, FrameKind::Control, FrameCoordinates::default(), None, Some(fields),
+            ContinuingTime::Untimed, FrameCoordinates::default(), None, Some(fields),
         ).unwrap();
         let restored = restored.expect("restored opening");
         let commit = frame_opening.commitment().unwrap();
@@ -377,7 +378,7 @@ mod tests {
             },
             filter: Some(&filter),
         });
-        let fork_frame = fork_payload.opening(30, FrameKind::Control, FrameCoordinates::default(), Some(birth_record)).unwrap();
+        let fork_frame = fork_payload.opening(ContinuingTime::Untimed, FrameCoordinates::default(), Some(birth_record)).unwrap();
         let fork_birth = fork_frame.header.birth().and_then(FrameBirth::forked).unwrap();
         let filter_opening = fork_payload.fork_filter_opening(filter.clone(), fork_birth).unwrap();
         assert_ne!(filter_opening.salt, *fork_payload.salt(), "fork opening never reveals record salt");

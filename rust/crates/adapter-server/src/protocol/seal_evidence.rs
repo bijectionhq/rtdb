@@ -332,7 +332,7 @@ pub fn verify_restored_opening(
     frame: &proto::FrameEvidence,
     opening: &proto::RestoredRecordOpening,
 ) -> Result<(rtdb_log::frame_header::RestoredControlFields, SegmentGenesis), SealRefused> {
-    use rtdb_log::frame_header::{FrameHeader, FrameKind, RestoredControlFields, RestoredRecordOpening};
+    use rtdb_log::frame_header::{FrameHeader, ContinuingTime, RestoredControlFields, RestoredRecordOpening};
 
     let cap = opening.cap.as_ref()
         .filter(|cap| cap.database_id.as_ref() == database_id)
@@ -359,7 +359,7 @@ pub fn verify_restored_opening(
         return Err(SealRefused::Discontinuous);
     }
     let header = verify_frame(frame, sealed, Lsn(parsed.fields.marker_position))?;
-    if !matches!(&header, FrameHeader::Continuing(next) if next.kind == FrameKind::Control) {
+    if !matches!(&header, FrameHeader::Continuing(next) if next.time == ContinuingTime::Untimed) {
         return Err(SealRefused::Malformed);
     }
     if !parsed.verifies(&header).map_err(|_| SealRefused::Malformed)? {

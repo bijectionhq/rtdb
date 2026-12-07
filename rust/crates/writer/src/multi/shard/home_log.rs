@@ -162,7 +162,7 @@ impl HomeLog for SegmentHomeLog {
                 coordinates: frame.coordinates,
             };
             let settled = frame.settled.as_deref();
-            let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry, settled, (self.clock)().0).await?;
+            let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry, settled).await?;
             records.push((at, prepared.record));
             at = next(at)?;
         }

@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::{AdvanceReplayPage, AdvanceReplayPoint, AdvanceVector, AdvanceRouting, AdvanceStream, OwnerRoute, BatchSeal, FeedKeyRange, OwnerCursor, DbRef, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, Scope, SegmentGenesis, SegmentRef, chain_base, root_digest};
-use rtdb_log::{head_feed::HeadFeed, segment_log::commitment::FrameTime, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
+use rtdb_log::{head_feed::HeadFeed, frame_header::FrameHeader, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
 use rtdb_log::head_feed::{HeadReplayPage, HeadReplayPlan, HeadReplayPoint, HeadReplayTail, HeadSnapshotCursor, HeadSnapshotPage};
 pub use rtdb_log::scoped_head::HeadObservation;
 pub use rtdb_log::head_feed::{ChangeKind, DeadlineDue, HeadChange, HeadFeedError, HeadFeedPage};
@@ -245,9 +245,12 @@ impl PoolWatchLog {
             through = Lsn(records[0].0.0 - 1);
             for (at, record) in records.iter().rev() {
                 let batch = log.segments.plain_batch(&segment, *at).await.map_err(rtdb_log::log_anomaly)?;
-                rtdb_log::segment_log::commitment::verify_opening(&segment, *at, record, &batch)?;
-                let (_, time) = rtdb_log::segment_log::commitment::frame_evidence(&record.bytes)?;
-                if let FrameTime::Batch(time) = time { return Ok(WatchTime::Batch(time)); }
+                let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, *at, record, &batch)?;
+                if let FrameHeader::Continuing(header) = &frame.opening.header
+                    && let Some(time) = header.system_time()
+                {
+                    return Ok(WatchTime::Batch(time.0));
+                }
             }
         }
         Ok(if floor == before { WatchTime::NoBatch } else { WatchTime::Missing })

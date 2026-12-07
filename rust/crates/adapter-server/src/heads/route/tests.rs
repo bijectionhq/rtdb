@@ -113,16 +113,16 @@ fn evidence_record(bytes: &[u8]) -> Record {
 }
 
 fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_log::frame_header::FrameBirth>) -> Record {
-    use rtdb_log::frame_header::{ContinuingHeader, FrameHeader, FrameKind, FrameOpening, hiding_digest, record_leaf};
-    let (kind, recorded_micros) = <[u8; 8]>::try_from(bytes).ok().map_or((FrameKind::Control, 0), |bytes| {
-        (FrameKind::Batch, i64::from_be_bytes(bytes))
+    use rtdb_log::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, hiding_digest, record_leaf};
+    let time = <[u8; 8]>::try_from(bytes).ok().map_or(ContinuingTime::Untimed, |bytes| {
+        ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(i64::from_be_bytes(bytes)))
     });
     let salt = [6; 32];
     let coordinates = Default::default();
     let digest = hiding_digest(&salt, bytes);
     let header = match birth {
         Some(birth) => FrameHeader::Genesis { birth, coordinates, digest },
-        None => FrameHeader::Continuing(ContinuingHeader { recorded_micros, kind, coordinates, digest, restore_digest: None }),
+        None => FrameHeader::Continuing(ContinuingHeader { time, coordinates, digest, restore_digest: None }),
     };
     let opening = FrameOpening { header, record_leaf: record_leaf(&salt, bytes) };
     let commit = opening.commitment().unwrap();
@@ -135,14 +135,13 @@ fn restored_evidence_record(
     record_salt: [u8; 32],
     plaintext: &[u8],
 ) -> (Record, rtdb_log::frame_header::FrameOpening, rtdb_log::frame_header::RestoredRecordOpening) {
-    use rtdb_log::frame_header::{ContinuingHeader, FrameHeader, FrameKind, FrameOpening, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
+    use rtdb_log::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
     let restore_opening = RestoredRecordOpening {
         fields,
         salt: restore_open_salt(&record_salt),
     };
     let header = FrameHeader::Continuing(ContinuingHeader {
-        recorded_micros: fields.restore_time_micros.unwrap_or(0),
-        kind: FrameKind::Control,
+        time: ContinuingTime::Untimed,
         coordinates: Default::default(),
         digest: hiding_digest(&record_salt, plaintext),
         restore_digest: Some(restore_opening.digest().unwrap()),
@@ -887,7 +886,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
             &entry.frames[0], entry.sealed.as_ref().unwrap(), Lsn(at),
         ).unwrap();
         let rtdb_log::frame_header::FrameHeader::Continuing(header) = header else { panic!("continuing frame") };
-        assert_eq!(header.recorded_micros, at as i64);
+        assert_eq!(header.system_time(), Some(rtdb_value::timestamp::Timestamp(at as i64)));
     }
 
     let from_genesis = |genesis: &logkeeper_contract::SegmentGenesis| proto::SealsAfterRequest {

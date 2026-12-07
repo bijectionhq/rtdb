@@ -166,7 +166,9 @@ contract DomainCollection {
 
     @invariant ForkBirthEvidenceOutlivesHistory
         -- The signed frame header has a genesis variant carrying the birth and a continuing variant carrying entry metadata.
-        -- Genesis carries no entry time or restore commitment, and a continuing header carries no birth.
+        -- A continuing header carries entry system time only for a timed entry.
+        -- A beacon advances the version and the witnessed lower bound while leaving the folded system time at its previous value.
+        -- Restore commitments belong to continuing headers and the signed birth belongs to the genesis header.
         -- Every created or forked database archives its original singleton birth batch with its segment evidence before dropping that segment.
         -- The database's scoped head retains the verified birth opening and Exact seal independently of segment pack collection and restorable floor advances.
         -- A created database's first writer appends `Created` at position 1 with `database_id`, `history_id` and its birth `writer_epoch` in the signed frame header; `Created` and `Attach` replies carry `BirthEvidence` (`created` or `forked`).
