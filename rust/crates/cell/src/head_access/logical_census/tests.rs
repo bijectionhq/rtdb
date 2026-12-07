@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use logkeeper_contract::{Ending, HeadVersion, Lsn, Next, Versioned};
 use rtdb_format::{transit::encode_msgpack, transit_cell::document_to_transit};
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
@@ -7,6 +9,7 @@ use rtdb_store::directory::registers::{
 };
 use rtdb_testkit::{memory_store::MemoryStore, placed::TestCell};
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Transact, Window};
+use rtdb_value::{id::{EntityId, TableRef}, value::Value};
 
 use super::*;
 
@@ -107,6 +110,108 @@ async fn logical_census_reads_a_parked_root_and_returns_new_totals_after_an_eras
             if version == after.version.0 && cut.position == after.value.recorded().0));
     assert_eq!(assert_docs(fixture.census(after.version).await, &after, 1)[2], value("retained"));
     assert_eq!(fixture.log.head().await.unwrap(), after);
+}
+
+async fn recount_parked_docs(
+    fixture: &Fixture, head: &Versioned<Head>, register: &CensusRegister, ids: &[i64],
+) -> (BTreeMap<String, rtdb_fold_persisted::census::Totals>, rtdb_fold_persisted::census::Totals) {
+    use rtdb_fold_persisted::{
+        census::Totals, meta::store_rows::StoreReads, persisted::{ReadKey, prefetch}, table_catalog::Admission,
+    };
+    use rtdb_format::data::StoredOperation;
+
+    let reader = fixture.inventory.0.recorded_reader_at_head(fixture.log.clone(), head.clone()).await.unwrap();
+    let snapshot = reader.head();
+    let view = fixture.log.observe_head().await.unwrap();
+    assert_eq!(view.head.version, head.version);
+    let time = view.cut.time_micros.map_or(snapshot.cut().system_time, Timestamp);
+    let table = TableRef::new("public", "docs");
+    let key_id = snapshot.snapshot.lineage_keys().table(&table);
+    let iids = ids.iter().map(|&id| (id, key_id.of(&EntityId::Integer(id)))).collect::<Vec<_>>();
+    let points = iids.iter().map(|&(_, iid)| ReadKey::Point { table: table.clone(), iid }).collect();
+    let mut budget = Admission::read(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
+    let rows = prefetch(&snapshot, &reader.buffers(), &points, snapshot.cut(), &mut budget).await.unwrap();
+    let mut grouped: BTreeMap<String, Totals> = register.groups().iter().map(|group| (group.name.clone(), Totals::default())).collect();
+    let mut remainder = Totals::default();
+    for (id, iid) in iids {
+        let history = rows.point(&table, iid).unwrap();
+        let erased = history.iter().filter(|event| matches!(event.operation, StoredOperation::Erase))
+            .map(|event| event.header().precedence()).max();
+        let visible = history.iter().filter(|event| {
+            !matches!(event.operation, StoredOperation::Erase)
+                && event.system_from <= time && event.valid_time.contains(time)
+                && Some(event.header().precedence()) > erased
+        }).max_by_key(|event| event.header().precedence());
+        let Some(StoredOperation::Put(cells)) = visible.map(|event| &event.operation) else { continue; };
+        let key = ((id as u64) ^ (1 << 63)).to_be_bytes();
+        let Some(Value::Utf8(text)) = cells.get("text") else { panic!("expected the fixture document"); };
+        let value = [("text".into(), Value::Utf8(text.clone()))].into();
+        let total = register.groups().iter().find(|group| key.starts_with(&group.prefix))
+            .map_or(&mut remainder, |group| grouped.get_mut(&group.name).unwrap());
+        total.live_keys += 1;
+        total.logical_key_bytes += 9;
+        total.logical_value_bytes += encode_msgpack(&document_to_transit(&value).unwrap()).unwrap().len() as u64;
+    }
+    (grouped, remainder)
+}
+
+#[tokio::test]
+async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_quarantine() {
+    use rtdb_format::census::CensusGroup;
+
+    let fixture = Fixture::new().await;
+    let database = fixture.log.database();
+    let mut writer = fixture.cell.writer(database, 1).await;
+    let restored_to = writer.apply_transaction(&put(1, 1, "original")).await.unwrap().system_time;
+    writer.apply_transaction(&put(2, 1, "overwritten")).await.unwrap();
+    writer.apply_transaction(&put(3, 2, "deleted")).await.unwrap();
+    writer.apply_transaction(&request(4, Op::Delete {
+        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(2)], valid: None,
+    })).await.unwrap();
+    writer.apply_transaction(&put(5, 3, "erased")).await.unwrap();
+    writer.apply_transaction(&request(6, Op::Erase {
+        table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(3)], permit_digest: None,
+    })).await.unwrap();
+    let before = fixture.park(&mut writer).await;
+    let (version_one, first_remainder) = recount_parked_docs(&fixture, &before, &CensusRegister::ungrouped(), &[1, 2, 3]).await;
+    let Census::At(CensusAt { contents: CensusContents::Exact(prior), .. }) = fixture.census(before.version).await
+        else { panic!("expected a census of the original register"); };
+    assert!(version_one.is_empty());
+    assert_eq!(prior.ungrouped(), first_remainder);
+
+    let mut writer = fixture.cell.writer(database, 1).await;
+    writer.forks().restore_to(restored_to, None).await.unwrap();
+    let restored = fixture.park(&mut writer).await;
+    let (_, restored_remainder) = recount_parked_docs(&fixture, &restored, &CensusRegister::ungrouped(), &[1, 2, 3]).await;
+    let Census::At(CensusAt { contents: CensusContents::Exact(prior), .. }) = fixture.census(restored.version).await
+        else { panic!("expected the restored census"); };
+    assert_eq!(prior.ungrouped(), restored_remainder);
+    assert_eq!(restored_remainder.live_keys, 1);
+    assert!(restored_remainder.logical_value_bytes < first_remainder.logical_value_bytes);
+
+    let mut writer = fixture.cell.writer(database, 1).await;
+    let old = fixture.log.head().await.unwrap();
+    let replacement = CensusRegister::new(2, vec![CensusGroup { name: "positive".into(), prefix: vec![0x80] }]).unwrap();
+    assert!(matches!(fixture.census(old.version).await, Census::At(CensusAt { register, contents: CensusContents::Exact(totals), .. })
+        if register.version() == 1 && totals.ungrouped() == restored_remainder));
+    writer.edit_census_register(replacement.clone()).await.unwrap();
+    let edited = fixture.park(&mut writer).await;
+    let (expected, remainder) = recount_parked_docs(&fixture, &edited, &replacement, &[1, 2, 3]).await;
+    let Census::At(CensusAt { register, contents: CensusContents::Exact(after), cut, .. }) = fixture.census(edited.version).await
+        else { panic!("expected a census under the installed declaration"); };
+    assert_eq!(register, replacement);
+    assert_eq!(after.groups().map(|(name, total)| (name.to_owned(), total)).collect::<BTreeMap<_, _>>(), expected);
+    assert_eq!(after.ungrouped(), remainder);
+
+    let incident = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
+    let shared = fixture.access.registers.shared();
+    let quarantine = shared.quarantines();
+    quarantine.record(&fixture.access.cell, Db(database), &incident).await.unwrap();
+    assert!(matches!(fixture.census(edited.version).await,
+        Census::At(CensusAt { version, cut: quarantined_cut, register, contents: CensusContents::WriterQuarantined })
+            if version == edited.version.0 && quarantined_cut == cut && register.digest() == replacement.digest()));
+    quarantine.forget(&fixture.access.cell, Db(database)).await.unwrap();
+    assert!(matches!(fixture.census(edited.version).await, Census::At(CensusAt { contents: CensusContents::Exact(totals), .. }) if totals == after));
 }
 
 #[tokio::test]

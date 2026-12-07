@@ -2186,6 +2186,8 @@ async fn a_promoted_writer_keeps_the_flushed_reader_floor_for_the_lease_grace() 
 
 #[tokio::test]
 async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_planned() {
+    use rtdb_fold_persisted::census::Totals;
+    use rtdb_format::{transit::encode_msgpack, transit_cell::document_to_transit};
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2212,8 +2214,40 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
     let census_before = writer.head().meta.census_aggregate().clone();
     assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::table_catalog::Decision::Applied));
     assert_eq!(writer.head().meta.census_aggregate(), &census_before);
+    let rows = visible_docs(&writer).await;
+    let document = StructFields::from([("text".into(), Value::Utf8("superseded".into()))]);
+    let value_bytes = encode_msgpack(&document_to_transit(&document).unwrap()).unwrap().len() as u64;
+    assert_eq!(writer.head().meta.census_aggregate().ungrouped(), Totals {
+        live_keys: rows, logical_key_bytes: rows * 9, logical_value_bytes: rows * value_bytes, index_bytes: 0,
+    });
     assert_eq!(cell.reader(DATABASE).await.state().compaction_horizon(), writer.state().compaction_horizon(),
         "a follower folds the same horizon its writer checked the publication against");
+}
+
+#[tokio::test]
+async fn census_store_index_bytes_match_the_live_key_recount_before_and_after_erase() {
+    use rtdb_fold_persisted::{census::Totals, meta::store_rows::store_table};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    put_store_keys(&mut writer, &[b"first", b"second-key", b"third"]).await;
+    async fn assert_recount(database: &MultiDatabase) {
+        let keys = store_keys_listed(database).await;
+        let live_keys = keys.len() as u64;
+        let key_bytes = keys.iter().map(|key| key.len() as u64).sum();
+        assert_eq!(database.head().meta.census_aggregate().ungrouped(), Totals {
+            live_keys, logical_key_bytes: key_bytes, logical_value_bytes: live_keys * b"kept".len() as u64,
+            index_bytes: key_bytes,
+        });
+    }
+    assert_recount(&writer).await;
+    writer.apply_transaction(&request(6, Op::Erase {
+        table: store_table(), ids: vec![EntityId::Binary(b"second-key".to_vec())], permit_digest: None,
+    })).await.unwrap();
+    assert_recount(&writer).await;
+    writer.park().await.unwrap();
+    assert_recount(&cell.reader(DATABASE).await).await;
 }
 
 #[tokio::test]

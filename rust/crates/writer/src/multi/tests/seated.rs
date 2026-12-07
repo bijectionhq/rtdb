@@ -2356,6 +2356,12 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     assert_eq!(totals.live_keys, 2);
     assert_eq!(totals.logical_key_bytes, 18);
     assert_eq!(totals.index_bytes, 0);
+    let logical_value_bytes = |text: &str| {
+        let document = rtdb_value::ordered::StructFields::from([("text".into(), rtdb_value::value::Value::Utf8(text.into()))]);
+        rtdb_format::transit::encode_msgpack(&rtdb_format::transit_cell::document_to_transit(&document).unwrap())
+            .unwrap().len() as u64
+    };
+    assert_eq!(totals.logical_value_bytes, logical_value_bytes("on shard 1") + logical_value_bytes("at home"));
 
     // A park merges shard 1 into home, hands the log back to today's writer and parks at one shard.
     writer.park_shards().await.unwrap();
