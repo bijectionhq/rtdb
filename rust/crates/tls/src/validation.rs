@@ -11,6 +11,18 @@ use webpki::{EndEntityCert, KeyUsage};
 
 pub type PeerAdmission = Arc<dyn Fn(&CertificateDer<'_>) -> Result<(), Error> + Send + Sync>;
 
+pub type ServerPathValidation = Arc<
+    dyn Fn(&CertificateDer<'_>, &[CertificateDer<'_>], &ServerName<'_>, UnixTime) -> Result<(), Error> + Send + Sync,
+>;
+
+pub fn outbound_verifier(provider: &CryptoProvider, validate_path: ServerPathValidation) -> Arc<dyn ServerCertVerifier> {
+    Arc::new(ServerVerifier { validate_path, algorithms: provider.signature_verification_algorithms })
+}
+
+pub fn verify_server_name(leaf: &CertificateDer<'_>, name: &ServerName<'_>) -> Result<(), Error> {
+    rustls::client::verify_server_name(&rustls::server::ParsedCertificate::try_from(leaf)?, name)
+}
+
 pub struct PeerChainVerifier {
     roots: RootCertStore,
     provider: Arc<CryptoProvider>,
@@ -81,7 +93,11 @@ impl PeerChainVerifier {
     }
 
     pub fn server_verifier(self: &Arc<Self>, admission: PeerAdmission) -> Arc<dyn ServerCertVerifier> {
-        Arc::new(ServerVerifier { chain: Arc::clone(self), admission })
+        let chain = Arc::clone(self);
+        outbound_verifier(&self.provider, Arc::new(move |leaf, intermediates, _, now| {
+            chain.verify_server(leaf, intermediates, now, None)?;
+            admission(leaf)
+        }))
     }
 }
 
@@ -146,8 +162,8 @@ impl ClientCertVerifier for ClientVerifier {
 }
 
 struct ServerVerifier {
-    chain: Arc<PeerChainVerifier>,
-    admission: PeerAdmission,
+    validate_path: ServerPathValidation,
+    algorithms: WebPkiSupportedAlgorithms,
 }
 
 impl fmt::Debug for ServerVerifier {
@@ -159,26 +175,53 @@ impl fmt::Debug for ServerVerifier {
 impl ServerCertVerifier for ServerVerifier {
     fn verify_server_cert(
         &self, leaf: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>],
-        _: &ServerName<'_>, _: &[u8], now: UnixTime,
+        name: &ServerName<'_>, _: &[u8], now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
-        self.chain.verify_server(leaf, intermediates, now, None)?;
-        (self.admission)(leaf)?;
+        (self.validate_path)(leaf, intermediates, name, now)?;
         Ok(ServerCertVerified::assertion())
     }
 
     fn verify_tls12_signature(
         &self, message: &[u8], cert: &CertificateDer<'_>, signature: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        verify_tls12_signature(message, cert, signature, &self.chain.provider.signature_verification_algorithms)
+        verify_tls12_signature(message, cert, signature, &self.algorithms)
     }
 
     fn verify_tls13_signature(
         &self, message: &[u8], cert: &CertificateDer<'_>, signature: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        verify_tls13_signature(message, cert, signature, &self.chain.provider.signature_verification_algorithms)
+        verify_tls13_signature(message, cert, signature, &self.algorithms)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.chain.provider.signature_verification_algorithms.supported_schemes()
+        self.algorithms.supported_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outbound_verifier_preserves_the_path_decision_and_provider_schemes() {
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
+        let allowed = ServerName::try_from("registry.test").unwrap();
+        let unknown = ServerName::try_from("unknown.test").unwrap();
+        let validated = allowed.clone();
+        let verifier = outbound_verifier(&provider, Arc::new(move |_, _, name, _| {
+            if name == &validated {
+                Ok(())
+            } else {
+                Err(Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure))
+            }
+        }));
+        let certificate = CertificateDer::from(&[1][..]);
+        let now = UnixTime::since_unix_epoch(std::time::Duration::from_secs(1));
+        assert!(verifier.verify_server_cert(&certificate, &[], &allowed, &[], now).is_ok());
+        assert_eq!(
+            verifier.verify_server_cert(&certificate, &[], &unknown, &[], now).unwrap_err(),
+            Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure),
+        );
+        assert_eq!(verifier.supported_verify_schemes(), provider.signature_verification_algorithms.supported_schemes());
     }
 }

@@ -29,6 +29,7 @@ Provider cache limits, ownership details, and regression-source coverage are rec
 == Kafka and Schema Registry TLS
 
 Kafka logs, Connect source consumers, and dead-letter producers accept the Java SSL configuration names through the native TLS adapter.
+The schema registry supplies its Java-compatible path policy to the outbound rustls verifier in `rtdb-tls`.
 Log administrators, producers, watermark readers, ranges, and tails share the log's prepared TLS configuration.
 Source consumers retain the configuration for their assignment.
 The server supplies its existing memory budget; admitted TLS material remains owned through the last derived native client's destruction.

@@ -1,9 +1,9 @@
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_tls::{IssuerNames, KeyStore};
+use rtdb_tls::{IssuerNames, KeyStore, validation::{outbound_verifier, verify_server_name}};
 use rtdb_value::error::Result;
 use openssl::{asn1::Asn1Time, x509::{X509, store::{X509Store, X509StoreBuilder}}};
-use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme, client::{ClientCertificateRequest, ResolvesClientCert, danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier}}, crypto::{CryptoProvider, WebPkiSupportedAlgorithms}, pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime}, server::ParsedCertificate, sign::CertifiedKey};
+use rustls::{ClientConfig, SignatureScheme, client::{ClientCertificateRequest, ResolvesClientCert}, crypto::CryptoProvider, pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime}, sign::CertifiedKey};
 use crate::tls::keys::{self, Algorithm, KeyManager, KeyType};
 use crate::tls::validation::{self, SimpleTrust};
 use rtdb_testkit::kafka_tls as tls_test_support;
@@ -26,11 +26,14 @@ pub(super) fn configuration(options: &BTreeMap<&str, &str>, trust: Option<&KeySt
         validation::Algorithm::SunX509 => Trust::SunX509(simple_roots(trust, Arc::clone(&charge))?),
     };
     let verify_names = !options.get("endpoint.identification.algorithm").map_or(registry_hostname_policy, |algorithm| matches!(*algorithm, "" | "none"));
-    let verifier = ChainVerifier { roots, algorithms: provider.signature_verification_algorithms, verify_names, _charge: Arc::clone(&charge) };
+    let trust = RegistryTrust { roots, verify_names, charge: Arc::clone(&charge) };
+    let verifier = outbound_verifier(&provider, Arc::new(move |leaf, intermediates, server, now| {
+        trust.verify(leaf, intermediates, server, now)
+    }));
     let algorithm = Algorithm::parse(options.get("keymanager.algorithm").copied().filter(|name| !name.is_empty())).map_err(|cause| error("invalid-plugin-config", cause))?;
     let resolver = ClientKeys::new(identities, &provider, algorithm, charge)?;
     Ok(ClientConfig::builder_with_provider(provider).with_protocol_versions(&versions).map_err(|cause| error("invalid-plugin-config", cause))?
-        .dangerous().with_custom_certificate_verifier(Arc::new(verifier)).with_client_cert_resolver(Arc::new(resolver)))
+        .dangerous().with_custom_certificate_verifier(verifier).with_client_cert_resolver(Arc::new(resolver)))
 }
 struct PkixRoots { store: X509Store, _charge: Arc<MemoryReservation> }
 fn roots(trust: Option<&KeyStore>, charge: Arc<MemoryReservation>) -> Result<PkixRoots> {
@@ -129,42 +132,39 @@ fn error(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anom
 }
 
 enum Trust { Pkix(PkixRoots), SunX509(SimpleTrust) }
-struct ChainVerifier { roots: Trust, algorithms: WebPkiSupportedAlgorithms, verify_names: bool, _charge: Arc<MemoryReservation> }
-impl std::fmt::Debug for ChainVerifier {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.debug_struct("ChainVerifier").field("verify_names", &self.verify_names).finish() }
+struct RegistryTrust {
+    roots: Trust,
+    verify_names: bool,
+    charge: Arc<MemoryReservation>,
 }
-impl ServerCertVerifier for ChainVerifier {
-    fn verify_server_cert(&self, leaf: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], server: &ServerName<'_>, _ocsp: &[u8], now: UnixTime) -> std::result::Result<ServerCertVerified, rustls::Error> {
+
+impl RegistryTrust {
+    fn verify(
+        &self, leaf: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], server: &ServerName<'_>, now: UnixTime,
+    ) -> std::result::Result<(), rustls::Error> {
         let bound = std::iter::once(leaf).chain(intermediates).try_fold(65_536usize, |bytes, certificate| certificate.len().checked_mul(32).and_then(|length| bytes.checked_add(length)).ok_or_else(|| certificate_error("Registry peer chain exceeds allocation range")))?;
-        let _charge = self._charge.budget().reserve(bound).map_err(certificate_error)?;
+        let _charge = self.charge.budget().reserve(bound).map_err(certificate_error)?;
         let peer = std::iter::once(leaf).chain(intermediates).map(|certificate| X509::from_der(certificate).map_err(certificate_error)).collect::<std::result::Result<Vec<_>, _>>()?;
         let seconds = i64::try_from(now.as_secs()).map_err(certificate_error)?;
         let now = Asn1Time::from_unix(seconds).map_err(certificate_error)?;
         match &self.roots {
             Trust::Pkix(roots) => {
-                let verified = validation::pkix::verify_store(&roots.store, &peer, &now, &self._charge).map_err(certificate_error)?;
+                let verified = validation::pkix::verify_store(&roots.store, &peer, &now, &self.charge).map_err(certificate_error)?;
                 if self.verify_names {
                     let leaf = CertificateDer::from(verified.certificates[0].to_der().map_err(certificate_error)?);
-                    rustls::client::verify_server_name(&ParsedCertificate::try_from(&leaf)?, server)?;
+                    verify_server_name(&leaf, server)?;
                 }
             }
             Trust::SunX509(trust) => {
                 let verified = trust.verify(&peer, &now, crate::tls::security::verify_server_chain).map_err(certificate_error)?;
                 if self.verify_names {
                     let leaf = CertificateDer::from(verified[0].to_der().map_err(certificate_error)?);
-                    rustls::client::verify_server_name(&ParsedCertificate::try_from(&leaf)?, server)?;
+                    verify_server_name(&leaf, server)?;
                 }
             }
         }
-        Ok(ServerCertVerified::assertion())
+        Ok(())
     }
-    fn verify_tls12_signature(&self, message: &[u8], certificate: &CertificateDer<'_>, signature: &DigitallySignedStruct) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, certificate, signature, &self.algorithms)
-    }
-    fn verify_tls13_signature(&self, message: &[u8], certificate: &CertificateDer<'_>, signature: &DigitallySignedStruct) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, certificate, signature, &self.algorithms)
-    }
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> { self.algorithms.supported_schemes() }
 }
 fn certificate_error(cause: impl std::fmt::Display) -> rustls::Error {
     rustls::Error::InvalidCertificate(rustls::CertificateError::Other(rustls::OtherError(Arc::new(error("invalid-plugin-config", cause)))))
@@ -285,33 +285,31 @@ mod tests {
     fn disabling_hostnames_preserves_chain_and_validity_verification() {
         let (root,leaf) = certificates(); let leaf = CertificateDer::from(leaf); let mut roots = X509StoreBuilder::new().unwrap(); roots.add_cert(X509::from_der(&root).unwrap()).unwrap();
         let memory = MemoryBudget::new(1 << 24); let charge = memory.reserve(1 << 20).unwrap();
-        let provider = rustls::crypto::aws_lc_rs::default_provider();
-        let mut verifier = ChainVerifier { roots: Trust::Pkix(PkixRoots { store: roots.build(), _charge: Arc::clone(&charge) }), algorithms: provider.signature_verification_algorithms, verify_names:false,_charge:charge };
+        let mut verifier = RegistryTrust { roots: Trust::Pkix(PkixRoots { store: roots.build(), _charge: Arc::clone(&charge) }), verify_names: false, charge };
         let wrong_name = ServerName::try_from("wrong.test").unwrap(); let now = UnixTime::since_unix_epoch(std::time::Duration::from_secs(1_700_000_000));
-        assert!(verifier.verify_server_cert(&leaf,&[],&wrong_name,&[],now).is_ok());
-        verifier.verify_names = true; assert!(verifier.verify_server_cert(&leaf,&[],&wrong_name,&[],now).is_err());
-        assert!(verifier.verify_server_cert(&leaf,&[],&ServerName::try_from("registry.test").unwrap(),&[],now).is_ok());
+        assert!(verifier.verify(&leaf,&[],&wrong_name,now).is_ok());
+        verifier.verify_names = true; assert!(verifier.verify(&leaf,&[],&wrong_name,now).is_err());
+        assert!(verifier.verify(&leaf,&[],&ServerName::try_from("registry.test").unwrap(),now).is_ok());
         verifier.verify_names = false;
-        assert!(verifier.verify_server_cert(&leaf,&[],&wrong_name,&[],UnixTime::since_unix_epoch(std::time::Duration::from_secs(1_950_000_000))).is_err());
-        verifier.roots = Trust::Pkix(PkixRoots { store: X509StoreBuilder::new().unwrap().build(), _charge: Arc::clone(&verifier._charge) }); assert!(verifier.verify_server_cert(&leaf,&[],&wrong_name,&[],now).is_err());
+        assert!(verifier.verify(&leaf,&[],&wrong_name,UnixTime::since_unix_epoch(std::time::Duration::from_secs(1_950_000_000))).is_err());
+        verifier.roots = Trust::Pkix(PkixRoots { store: X509StoreBuilder::new().unwrap().build(), _charge: Arc::clone(&verifier.charge) }); assert!(verifier.verify(&leaf,&[],&wrong_name,now).is_err());
     }
     #[test]
     fn sunx509_registry_verification_preserves_hostname_validity_and_empty_trust() {
         let (root, leaf) = certificates(); let leaf = CertificateDer::from(leaf);
         let memory = MemoryBudget::new(1 << 24); let charge = memory.reserve(1 << 20).unwrap();
         let anchors = SimpleTrust::new(vec![X509::from_der(&root).unwrap()], Arc::clone(&charge)).unwrap();
-        let provider = rustls::crypto::aws_lc_rs::default_provider();
-        let mut verifier = ChainVerifier { roots: Trust::SunX509(anchors), algorithms: provider.signature_verification_algorithms, verify_names: true, _charge: Arc::clone(&charge) };
+        let mut verifier = RegistryTrust { roots: Trust::SunX509(anchors), verify_names: true, charge: Arc::clone(&charge) };
         let server = ServerName::try_from("registry.test").unwrap();
         let wrong = ServerName::try_from("wrong.test").unwrap();
         let now = UnixTime::since_unix_epoch(std::time::Duration::from_secs(1_700_000_000));
-        assert!(verifier.verify_server_cert(&leaf, &[], &server, &[], now).is_ok());
-        assert!(verifier.verify_server_cert(&leaf, &[], &wrong, &[], now).is_err());
+        assert!(verifier.verify(&leaf, &[], &server, now).is_ok());
+        assert!(verifier.verify(&leaf, &[], &wrong, now).is_err());
         verifier.verify_names = false;
-        assert!(verifier.verify_server_cert(&leaf, &[], &wrong, &[], now).is_ok());
-        assert!(verifier.verify_server_cert(&leaf, &[], &server, &[], UnixTime::since_unix_epoch(std::time::Duration::from_secs(1_950_000_000))).is_err());
+        assert!(verifier.verify(&leaf, &[], &wrong, now).is_ok());
+        assert!(verifier.verify(&leaf, &[], &server, UnixTime::since_unix_epoch(std::time::Duration::from_secs(1_950_000_000))).is_err());
         verifier.roots = Trust::SunX509(SimpleTrust::new(vec![], Arc::clone(&charge)).unwrap());
-        assert!(verifier.verify_server_cert(&leaf, &[], &server, &[], now).is_err());
+        assert!(verifier.verify(&leaf, &[], &server, now).is_err());
         drop(verifier); drop(charge); assert_eq!(memory.used_bytes(), 0);
     }
 }
