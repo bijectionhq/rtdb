@@ -1287,7 +1287,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SHARD-v1 placement: a `Place` folds into the placement map, every other reserved kind stays refused
 
-- status: todo
+- status: claimed RT-A 2026-12-07T19:44Z
 - files: `rust/crates/tx/src/replay.rs` (`Committed::apply`, the `Record::Shard` arms), `rust/crates/tx/src/log_entry.rs` (`masking`, `commits_beyond_erasure`), `rust/crates/writer/src/multi/writer.rs` (`append_group`, `reserve_control`, `control_effect`), `rust/crates/fold-persisted/src/meta/fold_meta/shard_placement.rs` (`ShardPlacement::place`, `carve`, `owner`), and the `multi-replay` and `suspension` shells.
 - obligation: restates "Reserved shard records are refused before replay folds them" with `Place` lifted. (a) `apply` refuses every `Record::Shard` other than `Place` before it folds the entry's witnesses; (b) a `Place{places, shard, epoch}` at version `v` folds `ShardPlacement::place`, after which every prefix in `places` is owned by `shard`, every prefix outside them keeps its owner, the ranges stay pairwise disjoint, `epoch(shard) = epoch`, and the map's version is `v`; (c) a `Place` naming an epoch below the shard's current one, `Home` for a shard other than home, an empty range, or a version at or below the map's is refused and leaves the map unchanged (epochs never fall, V9); (d) a database that folds no `Place` encodes no placement byte, so at N = 1 every root is byte-identical.
 - maps-to: SHARD-v1 §1 (Placement, Epoch), V3, V9 and §9 (a shard writer dies, stage 1).
