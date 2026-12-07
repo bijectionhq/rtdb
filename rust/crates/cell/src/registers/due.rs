@@ -85,19 +85,15 @@ pub enum DueKind {
     PinExpiry,
     /// A durable wake request for the parked head whose upstream offset advanced, or a request to restore its watch.
     Source,
-    Deadline,
-    DeadlineEdit,
-    DeadlineReceiptExpiry,
     RetryExpiry,
     RegisterDisposal,
     RowDeadline,
 }
 
 impl DueKind {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 16] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
-        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::Deadline, Self::DeadlineEdit,
-        Self::DeadlineReceiptExpiry, Self::RetryExpiry, Self::RegisterDisposal, Self::RowDeadline,
+        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::RetryExpiry, Self::RegisterDisposal, Self::RowDeadline,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -115,9 +111,6 @@ impl DueKind {
             Self::Sweep => "sweep",
             Self::PinExpiry => "pin_expiry",
             Self::Source => "source",
-            Self::Deadline => "deadline",
-            Self::DeadlineEdit => "deadline_edit",
-            Self::DeadlineReceiptExpiry => "deadline_receipt_expiry",
             Self::RetryExpiry => "retry_expiry",
             Self::RegisterDisposal => "register_disposal",
             Self::RowDeadline => "row_deadline",
@@ -202,7 +195,6 @@ impl DueMarker {
         let (kind, token) = kind.split_once('/').map_or((kind, None), |(kind, token)| (kind, Some(token)));
         let id = token.map_or_else(|| subject.into(), |token| format!("{subject}.{token}"));
         let kind = DueKind::parse(kind)?;
-        if kind == DueKind::DeadlineReceiptExpiry && !id.contains('.') { return None; }
         let marker = Self { pool: pool.clone(), at: at.parse().ok()?, kind, id };
         if marker.kind == DueKind::RowDeadline { marker.row_deadline_subject()?; }
         Some(marker)
@@ -774,7 +766,7 @@ impl DueRegisters<'_> {
         let delay = (1_000_i64 << (failures.min(CAPPED_ATTEMPT) - 1)).min(300_000);
         let at = now.saturating_add(delay).max(work.marker.at.saturating_add(1));
         let id = match work.marker.kind {
-            DueKind::Deadline | DueKind::DeadlineEdit | DueKind::DeadlineReceiptExpiry | DueKind::RetryExpiry | DueKind::RegisterDisposal | DueKind::RowDeadline => work.marker.id.clone(),
+            DueKind::RetryExpiry | DueKind::RegisterDisposal | DueKind::RowDeadline => work.marker.id.clone(),
             _ => format!("{}.{}", work.marker.subject(), work.generation.simple()),
         };
         let later = DueMarker { at, id, ..work.marker.clone() };
@@ -860,19 +852,6 @@ mod tests {
         assert_eq!(marker.db(), Some(db(3)));
         let segment = DueMarker::of_segment(Pool::new("p"), 12, DueKind::Fence, 3);
         assert_eq!(DueMarker::parse(&segment.key()).unwrap().db(), None);
-    }
-
-    #[test]
-    fn a_deadline_receipt_timer_requires_the_database_index_layout() {
-        let pool = Pool::new("p");
-        let db = db(3);
-        let token = uuid::Uuid::from_u128(4).simple();
-        let shard = DueShard::roots().remove(0);
-        let marker = DueMarker { pool: pool.clone(), at: 12, kind: DueKind::DeadlineReceiptExpiry, id: format!("{db}.{token}") };
-        let work = DueWork { marker: marker.clone(), generation: uuid::Uuid::from_u128(5), shard: shard.clone() };
-        assert_eq!(DueWork::parse(&pool, &shard, &work.key()).unwrap().marker, marker);
-        let legacy = work.key().replace(&format!("{db}.{token}"), &format!("{db}-{token}"));
-        assert_eq!(DueWork::parse(&pool, &shard, &legacy).unwrap_err().code, "rtdb.directory/due-key");
     }
 
     struct NoList(MemoryStore);
@@ -1073,7 +1052,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let subject = db(1).to_string();
-        let mut marker = DueMarker { pool: pool.clone(), at: 20, kind: DueKind::Deadline,
+        let mut marker = DueMarker { pool: pool.clone(), at: 20, kind: DueKind::RetryExpiry,
             id: format!("{subject}.{:032x}", 2) };
         timers.arm(&marker, "n").await.unwrap();
         for (index, delay) in [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000, 128_000, 256_000,

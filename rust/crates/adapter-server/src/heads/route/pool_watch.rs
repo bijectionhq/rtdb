@@ -8,7 +8,7 @@ use prost::Message;
 
 use crate::{protocol::seal_evidence::decode, row_due::RowDueStatement};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_cell::pool_watch::{ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatchEntry, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
+use rtdb_cell::pool_watch::{ChangeKind, HeadChange, HeadObservation, HeadFeedError, KeeperWatchEntry, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
 use rtdb_trust::trust_roots::{CapabilityAdmission, TrustRootFreshness};
 use rtdb_auth::{Clock, VerifiedWorkloadGrant};
 use rtdb_cell::head_access::{SuspensionChange, suspension_change};
@@ -326,13 +326,7 @@ impl PoolWatch {
         match entry {
             Entry::Head(change) => {
                 if change.kind == ChangeKind::RowDue { return Ok(Applied::Consumed); }
-                let (mut event, latest) = self.lifecycle(log, change, &id)?;
-                if let Some(proto::pool_watch_lifecycle::Detail::Due(due)) = &mut event.detail {
-                    let certificate = grant.client_certificate().ok_or(Reason::Forbidden(Empty {}))?;
-                    let chain = self.roots.issue_due(node.access.cell(), self.pool.as_str(), change.db.db.0.to_be_bytes(), certificate, now)
-                        .map_err(|error| refusal(&error))?;
-                    due.ticket = serde_json::to_vec(&chain).map_err(|_| incomplete())?.into();
-                }
+                let (event, latest) = self.lifecycle(log, change, &id)?;
                 if let Some(head) = latest {
                     if !links_head(log, &change.db, &state, change, &head)? { return Ok(Applied::AwaitingPredecessor); }
                     scope = head.scope.clone();
@@ -354,20 +348,12 @@ impl PoolWatch {
                     let (placed, cut) = match detail {
                         Detail::Suspension(receipt) => (receipt.scope.clone(), receipt.fence_cut.as_ref()),
                         Detail::Resumption(receipt) => (receipt.successor.clone(), receipt.resumed_cut.as_ref()),
-                        Detail::Restored(_) | Detail::Due(_) | Detail::RootsRotated(_) | Detail::Forked(_) => (None, None),
+                        Detail::Restored(_) | Detail::RootsRotated(_) | Detail::Forked(_) => (None, None),
                     };
                     scope = match detail { Detail::Resumption(_) => placed.or(scope), _ => scope.or(placed) };
                     if let Some(cut) = cut.filter(|cut| state.committed.as_ref().is_none_or(|before| cut.position >= before.position)) {
                         state.committed = Some(cut.clone());
                     }
-                }
-                if scope.is_none() && change.kind == ChangeKind::Due {
-                    let observed = log.current_head(&change.db).await.map_err(|error| refusal(&error))?;
-                    if !log.verify_head(&change.db, &observed) { return Err(incomplete()); }
-                    let head = wire_head(&observed, &change.db, &id)?;
-                    scope = head.scope.clone();
-                    state.committed = head.cut.clone();
-                    state.head = Some(head);
                 }
                 life = Some(event);
             }
@@ -449,13 +435,6 @@ impl PoolWatch {
                         Detail::Resumption(receipt)
                     }
                 })
-            }
-            ChangeKind::Due => {
-                let due = DeadlineDue::decode(&change.detail).ok_or_else(incomplete)?;
-                Some(Detail::Due(proto::Due {
-                    role: due.role, at_micros: due.at_micros, event_id: Bytes::copy_from_slice(due.token.as_bytes()),
-                    range_shard: change.shard.clone(), sequence: change.sequence, ticket: Bytes::new(),
-                }))
             }
             _ if head.is_some() => None,
             _ => return Err(incomplete()),
@@ -748,7 +727,7 @@ mod page_changes_tests {
     fn page_budget_counts_accumulated_lifecycle_and_preserves_the_previous_change() {
         let change = proto::PoolWatchChange {
             database_id: Bytes::from_static(b"database"),
-            lifecycle: vec![proto::PoolWatchLifecycle { kind: ChangeKind::Due as i32, ..Default::default() }],
+            lifecycle: vec![proto::PoolWatchLifecycle { kind: ChangeKind::Created as i32, ..Default::default() }],
             ..Default::default()
         };
         let limit = proto::PoolWatchPage { changes: vec![change.clone()], ..Default::default() }.encoded_len();

@@ -703,6 +703,7 @@ The register of formats:
 | 231 | Frame header v6 seals a genesis birth or a continuing header. Genesis carries its birth, coordinates and hiding digest without an entry time. Only a continuing control frame may carry a restore commitment. Readers refuse format 230 stores and v5 frame headers. Upgrade Adapter clients and servers together. |
 | 232 | Frame header v7 carries system time only for a timed entry, with historical pending and terminal evidence encoded as distinct choices. Beacons and untimed control entries omit the time bytes. Readers refuse format 231 stores and v6 frame headers. Upgrade Adapter clients and servers together. |
 | 233 | Source binding, restart, unbind and ingest decisions store the source retry key and fingerprint without encoding source commands as transaction operations. Readers refuse format 232 stores. |
+| 234 | Database-level named deadlines (`Verb::EditDeadline`, `deadline/` and `deadline-receipt/` registers, `DueKind::{Deadline,DeadlineEdit,DeadlineReceiptExpiry}`, `ChangeKind::Due`, `PoolWatchLifecycle::Detail::Due`) are removed while row deadlines remain. Readers refuse format 233 stores and `ChangeKind` value 12. |
 
 Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
 Upgrade adapter clients and nodes together before admitting format 171 traffic.

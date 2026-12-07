@@ -1709,18 +1709,6 @@ pub(super) fn bind_source(request: &proto::BindSourceRequest) -> Result<(), Stat
     )
 }
 
-pub(super) fn edit_deadline(request: &proto::EditDeadlineRequest) -> Result<(), Status> {
-    use proto::edit_deadline_request::Edit;
-    require(request.database_id.len() == 16, "adapter edit_deadline names a database")?;
-    retry_key(&request.retry_key)?;
-    require(rtdb_log::deadline::valid_role(&request.role), "adapter edit_deadline names a valid role")?;
-    require(match &request.edit {
-        Some(Edit::SetAtMicros(at) | Edit::MoveAtMicros(at)) => *at >= 0,
-        Some(Edit::Cancel(_)) => true,
-        None => false,
-    }, "adapter edit_deadline specifies an action")
-}
-
 pub(super) fn unbind_source(request: &proto::UnbindSourceRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     retry_key(&request.retry_key)

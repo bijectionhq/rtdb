@@ -193,9 +193,6 @@ pub trait Requests: Send + Sync {
     /// Whether storage has tombstoned `db` (`DisposalStorage::disposed`).
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
     fn source_due(&self, _db: Db, _epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
-    fn deadline<'a>(&'a self, _marker: &'a DueMarker) -> Fut<'a, ()> {
-        Box::pin(async { Err(rtdb_value::error::Anomaly::fault("rtdb.cell/deadline", "No pool deadline runner is available")) })
-    }
     fn expire_retry<'a>(&'a self, _marker: &'a DueMarker) -> Fut<'a, ()> {
         Box::pin(async { Err(rtdb_value::error::Anomaly::fault("rtdb.cell/retry-expiry", "No pool retry runner is available")) })
     }
@@ -269,7 +266,6 @@ impl Requests for LocalRequests {
     fn disposed(&self, db: Db) -> Fut<'_, bool> { self.disposal.disposed(db) }
 
     fn source_due(&self, db: Db, epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(self.lifecycle.source_due(db, epoch)) }
-    fn deadline<'a>(&'a self, marker: &'a DueMarker) -> Fut<'a, ()> { Box::pin(self.lifecycle.deadline_timer(marker)) }
     fn expire_retry<'a>(&'a self, marker: &'a DueMarker) -> Fut<'a, ()> {
         Box::pin(async move {
             let service = self.retries.as_ref().ok_or_else(|| {
@@ -493,7 +489,6 @@ impl DueTimers {
                 head => self.backstop_disposal(subject()?, head.as_ref()).await?,
             },
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
-            DueKind::Deadline | DueKind::DeadlineEdit | DueKind::DeadlineReceiptExpiry => self.requests.deadline(marker).await?,
             DueKind::RowDeadline => return row_deadlines::fire(&self.registers, &self.log, marker).await,
             DueKind::RetryExpiry => self.requests.expire_retry(marker).await?,
             DueKind::RegisterDisposal => self.requests.dispose_registers(marker).await?,

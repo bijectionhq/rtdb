@@ -4,8 +4,6 @@ use std::{sync::Arc, time::Duration};
 pub mod serve;
 
 pub use rtdb_store::directory::{Cell, Db, Pool};
-pub use rtdb_store::directory::registers::deadline::DeadlineEdit;
-use rtdb_store::directory::registers::deadline::DeadlineCommand;
 use rtdb_store::directory::registers::dropped::DropOrigin;
 use rtdb_store::directory::registers::named::{ForkDisposition, ForkName, ForkSource, NamedRecord, Provisioned};
 use crate::registers::retry::{RetryId, RetryRecord};

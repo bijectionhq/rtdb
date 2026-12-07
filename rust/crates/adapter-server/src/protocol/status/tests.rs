@@ -48,7 +48,6 @@ fn all_verbs() -> Vec<Verb> {
         Verb::SealTerminal,
         Verb::BindSource,
         Verb::UnbindSource,
-        Verb::EditDeadline,
         Verb::Suspend,
         Verb::ReadSuspension,
         Verb::Resume,
@@ -159,8 +158,8 @@ fn all_reasons() -> Vec<Reason> {
             keeper_floor: None,
         }),
         Reason::LimitExceeded(LimitExceeded {
-            kind: LimitKind::Deadlines.into(),
-            limit: Some(32),
+            kind: LimitKind::RowDeadlines.into(),
+            limit: Some(rtdb_log::deadline::row::MAX_ROW_DEADLINES as u64),
         }),
         Reason::OutsideWindow(refusal::OutsideWindow {
             side: refusal::outside_window::Side::Early.into(),
@@ -303,7 +302,8 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
     }
 
     // Anomaly metadata carried in an external status is decoded into the exact typed Reason.
-    let limit = Anomaly::incorrect("rtdb.cell/deadline-limit", "at capacity");
+    let limit = Anomaly::incorrect("rtdb.adapter/row-deadline-edit", "at capacity")
+        .with_context("kind", "limit".into());
     let raw_anomaly = rtdb_native_api::flight::error::status(limit);
     let wrapped_anomaly = status_from_external(raw_anomaly, RefusalEffect::NotApplied);
     let decoded = decode_status_refusal(&wrapped_anomaly).expect("anomaly status decodes");
@@ -311,8 +311,8 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
         decoded,
         Refusal::new(
             Reason::LimitExceeded(LimitExceeded {
-                kind: LimitKind::Deadlines.into(),
-                limit: Some(32),
+                kind: LimitKind::RowDeadlines.into(),
+                limit: Some(rtdb_log::deadline::row::MAX_ROW_DEADLINES as u64),
             }),
             RefusalEffect::NotApplied,
         )

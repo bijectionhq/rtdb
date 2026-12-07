@@ -95,7 +95,6 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     shared.parked_seals().forget(cell, db).await?;
     shared.census_fences().forget(cell, db).await?;
     shared.masking_marks().forget(domain.as_str(), db).await?;
-    shared.deadlines().forget(cell, pool, db).await?;
     shared.source_watches().forget(pool, db).await?;
     shared.suspensions().forget(cell, db).await?;
     shared.quarantines().forget(cell, db).await?;
@@ -178,9 +177,9 @@ fn disposal_retry_uses_the_collection_outcome() {
 
 #[cfg(test)]
 #[tokio::test]
-async fn completed_storage_disposal_retires_deadlines_timers_and_marks() {
+async fn completed_storage_disposal_retires_timers_and_marks() {
     use crate::registers::due::DueMarker;
-    use rtdb_store::directory::registers::{deadline::{DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlineReceipt}, masking_mark::MaskingMark, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
+    use rtdb_store::directory::registers::{masking_mark::MaskingMark, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
     use rtdb_testkit::memory_store::MemoryStore;
 
     let registers = Registers::new(Arc::new(MemoryStore::default()));
@@ -190,19 +189,12 @@ async fn completed_storage_disposal_retires_deadlines_timers_and_marks() {
     let db = Db(uuid::Uuid::from_u128(1));
     let other = Db(uuid::Uuid::from_u128(2));
     let token = uuid::Uuid::from_u128(3);
-    let receipt = DeadlineReceipt {
-        command: DeadlineCommand { role: "expiry".into(), token, edit: DeadlineEdit::Set(50) },
-        decision: DeadlineDecision::Accepted, expires_at: 20,
-    };
-    let deadlines = registers.shared().deadlines();
     let parks = registers.shared().parked_seals();
     let marks = registers.shared().masking_marks();
     let suspensions = registers.shared().suspensions();
     let quarantines = registers.shared().quarantines();
     let objects = registers.shared().objects();
     for db in [db, other] {
-        deadlines.swap(&pool, db, None, &Default::default()).await.unwrap();
-        deadlines.record_receipt(&cell, db, &receipt).await.unwrap();
         parks.keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] })
             .await.unwrap().applied().unwrap();
         marks.advance_masking_mark(domain.as_str(), db, MaskingMark { erase: Some(1), revocation: None }).await.unwrap();
@@ -212,7 +204,7 @@ async fn completed_storage_disposal_retires_deadlines_timers_and_marks() {
             genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending,
         }).await.unwrap();
         registers.timers().arm(&DueMarker {
-            pool: pool.clone(), at: 20, kind: DueKind::DeadlineReceiptExpiry,
+            pool: pool.clone(), at: 20, kind: DueKind::RetryExpiry,
             id: format!("{db}.{}", token.simple()),
         }, "node").await.unwrap();
     }
@@ -221,10 +213,6 @@ async fn completed_storage_disposal_retires_deadlines_timers_and_marks() {
 
     forget_disposed_registers(&registers, &cell, &pool, &domain, db).await.unwrap();
     forget_disposed_registers(&registers, &cell, &pool, &domain, db).await.unwrap();
-    assert!(deadlines.state(&pool, db).await.unwrap().is_none());
-    assert!(deadlines.receipt(&cell, db, token).await.unwrap().is_none());
-    assert!(deadlines.state(&pool, other).await.unwrap().is_some());
-    assert!(deadlines.receipt(&cell, other, token).await.unwrap().is_some());
     assert!(parks.parked_seal(&cell, db).await.unwrap().is_none());
     assert!(parks.parked_seal(&cell, other).await.unwrap().is_some());
     assert!(marks.masking_mark(domain.as_str(), db).await.unwrap().is_none());

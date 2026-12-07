@@ -45,7 +45,6 @@ impl Registers {
                 self.dispose_name(cell, &bound_pool, db, name).await?;
                 self.shared.named_records().forget_attached_fork(&bound_pool, db).await?;
                 if bound_pool != *pool {
-                    self.shared.deadlines().forget_slots(&bound_pool, db).await?;
                     self.shared.source_watches().forget(&bound_pool, db).await?;
                 }
                 self.forget_disposed_timers(&bound_pool, db).await?;

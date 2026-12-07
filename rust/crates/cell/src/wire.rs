@@ -145,7 +145,6 @@ pub enum Act {
     },
     /// Stop the external source on the writer (waking a parked database), as its own `UnbindSource` under `retry_key`.
     UnbindSource { name: String, retry_key: Vec<u8> },
-    EditDeadline { name: String, db: Db, command: rtdb_store::directory::registers::deadline::DeadlineCommand },
     /// TERM-v1: decide `decision` on the database's terminal register and seal its head terminally with it; with
     /// `replay`, change nothing and answer the decision that stands ([`CellLifecycle::seal_terminal`]).
     SealTerminal { name: String, decision: TerminalDecision, replay: bool },
@@ -242,7 +241,7 @@ impl Act {
             | Self::AcceptQuarantine { name, .. } | Self::ResolveRestoreTime { name, .. } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
             | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
             | Self::SetHistoryWindow { name, .. } | Self::EditCensusRegister { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
-            | Self::UnbindSource { name, .. } | Self::EditDeadline { name, .. } | Self::SealTerminal { name, .. } | Self::ReplayTerminal { name, .. } | Self::Suspend { name, .. } | Self::Resume { name, .. } => name,
+            | Self::UnbindSource { name, .. } | Self::SealTerminal { name, .. } | Self::ReplayTerminal { name, .. } | Self::Suspend { name, .. } | Self::Resume { name, .. } => name,
             Self::Fork { parent, .. } => parent,
             Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. } | Self::ReadForkBirth { .. } | Self::DiscardFork { .. } | Self::ReadForkTime => "fork",
         }
@@ -382,7 +381,7 @@ impl Act {
     pub(crate) fn follows_pool_writer(&self) -> bool {
         matches!(self, Self::DropBound { .. } | Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. } | Self::DiscardFork { .. }
             | Self::Restore { .. } | Self::BindSource { .. } | Self::UnbindSource { .. }
-            | Self::EditDeadline { .. } | Self::SealTerminal { .. } | Self::Suspend { .. } | Self::Resume { .. })
+            | Self::SealTerminal { .. } | Self::Suspend { .. } | Self::Resume { .. })
     }
 }
 
@@ -552,7 +551,6 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             Acted { bound_at, ..plain(outcome) }
         }
         Act::UnbindSource { name, retry_key } => plain(lifecycle.unbind_source(&name, retry_key).await?),
-        Act::EditDeadline { name, db, command } => plain(lifecycle.edit_deadline(&name, db, command).await?),
         Act::SealTerminal { name, decision, replay } => {
             let (outcome, terminal) = lifecycle.seal_terminal(&name, decision, replay).await?;
             Acted { terminal, ..plain(outcome) }

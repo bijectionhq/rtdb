@@ -6,7 +6,7 @@ use logkeeper_contract::{AdvanceReplayPage, AdvanceReplayPoint, AdvanceVector, A
 use rtdb_log::{head_feed::HeadFeed, frame_header::FrameHeader, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
 use rtdb_log::head_feed::{HeadReplayPage, HeadReplayPlan, HeadReplayPoint, HeadReplayTail, HeadSnapshotCursor, HeadSnapshotPage};
 pub use rtdb_log::scoped_head::HeadObservation;
-pub use rtdb_log::head_feed::{ChangeKind, DeadlineDue, HeadChange, HeadFeedError, HeadFeedPage};
+pub use rtdb_log::head_feed::{ChangeKind, HeadChange, HeadFeedError, HeadFeedPage};
 use {rtdb_value::error::Result, rtdb_log::{feed_key::FeedInterval, writer_seal::{BatchEnd, VerifiedSeal}}};
 
 #[async_trait::async_trait]

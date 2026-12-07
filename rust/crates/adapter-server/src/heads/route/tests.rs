@@ -2026,9 +2026,7 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
     assert_eq!(continuation.row_databases[0].through, 3);
 
     // Publish an update and verify resumed incremental RowChange delivery.
-    fixture.feed.publish_due(&address(db), &rtdb_log::head_feed::DeadlineDue {
-        role: "tick".into(), at_micros: 200_000, token: Uuid::from_u128(91),
-    }).await.unwrap();
+    fixture.create("tick-1", 0x6100_0000_0000_0000_0000_0000_0000_0002).await;
     let resumed = backend.pool_watch(proto::PoolWatchRequest {
         pool: "pool".into(), intervals: intervals.clone(), position: Some(continuation),
         databases: Vec::new(), row_selections: selections.clone(), database_id: None,
@@ -2048,9 +2046,7 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
         row_key: b"m/seat-2".to_vec(), position: 9, time_micros: Some(500), ordinal: 0,
         op: RowOp::Put(b"rebuilt".to_vec()),
     }];
-    fixture.feed.publish_due(&address(db), &rtdb_log::head_feed::DeadlineDue {
-        role: "tick".into(), at_micros: 500_000, token: Uuid::from_u128(92),
-    }).await.unwrap();
+    fixture.create("tick-2", 0x6100_0000_0000_0000_0000_0000_0000_0003).await;
     let reset = backend.pool_watch(proto::PoolWatchRequest {
         pool: "pool".into(), intervals: intervals.clone(), position: Some(after_delta),
         databases: Vec::new(), row_selections: selections.clone(), database_id: None,

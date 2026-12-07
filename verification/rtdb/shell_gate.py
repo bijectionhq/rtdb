@@ -183,10 +183,10 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_pool_head_replay_cannot_drop_replaced_writer_transitions(self):
-        selection = "if !interval.contains(entry.key) || matches!(entry.kind, ChangeKind::Due | ChangeKind::RowDue) { continue; }"
+        selection = "if !interval.contains(entry.key) || matches!(entry.kind, ChangeKind::RowDue) { continue; }"
         self.check_rejected_replacements(
             "pool-head-replay", "every selected head or lifecycle transition reaches the replay page",
-            selection, (selection.replace("ChangeKind::Due |", "ChangeKind::Due | ChangeKind::Continued |"),),
+            selection, (selection.replace("ChangeKind::RowDue", "ChangeKind::RowDue | ChangeKind::Continued"),),
         )
 
     def test_pool_head_replay_cannot_treat_history_loss_as_a_proven_empty_span(self):

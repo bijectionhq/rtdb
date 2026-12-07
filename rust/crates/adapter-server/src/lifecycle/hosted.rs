@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, Db, DeadlineEdit, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource, serve::{Birth, Command, CutRefusal, Order, Outcome, ParentCut, ReceiptFormat, Request as CellRequest, Scope, Served, ServingResult, SourceBinding}};
+use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, Db, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, TerminalSource, serve::{Birth, Command, CutRefusal, Order, Outcome, ParentCut, ReceiptFormat, Request as CellRequest, Scope, Served, ServingResult, SourceBinding}};
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{ServingScope, SuspensionRefusal, TerminalAnswer};
 use rtdb_native_api::admin::v1 as admin;
@@ -110,9 +110,6 @@ fn command(request: &Request) -> Command<'_> {
         },
         Request::BindSource(request) => Command::BindSource { db: database_id(&request.database_id), source: source_binding(request) },
         Request::UnbindSource(request) => Command::UnbindSource { db: database_id(&request.database_id) },
-        Request::EditDeadline(request) => Command::EditDeadline {
-            db: database_id(&request.database_id), role: &request.role, edit: deadline_edit(request),
-        },
         Request::SealTerminal(request) => Command::SealTerminal {
             db: database_id(&request.database_id), decision: terminal_decision(request), order: order(request.mode),
         },
@@ -171,16 +168,6 @@ fn resume_target(request: &proto::ResumeRequest) -> Result<TerminalCut> {
 fn source_binding(request: &proto::BindSourceRequest) -> Result<SourceBinding> {
     let spec = request.source.as_ref().ok_or_else(|| Anomaly::incorrect("rtdb.multi/source-spec", "A bind_source names its source"))?;
     Ok(SourceBinding { declaration: declaration(spec)?, cursor: request.cursor.as_ref().map(source_cursor).transpose()? })
-}
-
-fn deadline_edit(request: &proto::EditDeadlineRequest) -> Result<DeadlineEdit> {
-    use proto::edit_deadline_request::Edit;
-    match &request.edit {
-        Some(Edit::SetAtMicros(at)) => Ok(DeadlineEdit::Set(*at)),
-        Some(Edit::MoveAtMicros(at)) => Ok(DeadlineEdit::Move(*at)),
-        Some(Edit::Cancel(_)) => Ok(DeadlineEdit::Cancel),
-        None => Err(Anomaly::incorrect("rtdb.multi/deadline", "A deadline request names an edit")),
-    }
 }
 
 enum WireReplies<'a> {
@@ -268,9 +255,6 @@ impl WireReplies<'_> {
             }
             Outcome::SourceBound { db, bound_at } => Done::SourceBound(proto::SourceBound { database_id: wire(*db), bound_at: *bound_at }),
             Outcome::SourceUnbound { db } => Done::SourceUnbound(proto::SourceUnbound { database_id: wire(*db) }),
-            Outcome::DeadlineEdited { db, role, event } => Done::DeadlineEdited(proto::DeadlineEdited {
-                database_id: wire(*db), role: role.clone(), event_id: event.map_or_else(Bytes::new, |id| Bytes::copy_from_slice(id.as_bytes())),
-            }),
             Outcome::Terminal { db, answer } => return terminal_reply(*db, answer).map(|reply| reply.map(Done::TerminalSealed)),
             Outcome::Suspended { pool, cell, suspension } => {
                 let receipt = suspension_receipt(suspension.into(), pool.as_str(), cell.as_str())?;

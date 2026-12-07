@@ -87,7 +87,6 @@ pub enum Verb {
     SealTerminal,
     BindSource,
     UnbindSource,
-    EditDeadline,
     Suspend,
     ReadSuspension,
     Resume,
@@ -127,7 +126,6 @@ impl Verb {
         Self::SealTerminal,
         Self::BindSource,
         Self::UnbindSource,
-        Self::EditDeadline,
         Self::Suspend,
         Self::ReadSuspension,
         Self::Resume,
@@ -167,7 +165,6 @@ impl Verb {
             Self::SealTerminal => "rtdb.cell.v1.seal_terminal",
             Self::BindSource => "rtdb.cell.v1.bind_source",
             Self::UnbindSource => "rtdb.cell.v1.unbind_source",
-            Self::EditDeadline => "rtdb.cell.v1.edit_deadline",
             Self::Suspend => "rtdb.cell.v1.suspend",
             Self::ReadSuspension => "rtdb.cell.v1.read_suspension",
             Self::Resume => "rtdb.cell.v1.resume",
@@ -226,7 +223,6 @@ impl Verb {
             b"rtdb.cell.v1.seal_terminal" => Some(Self::SealTerminal),
             b"rtdb.cell.v1.bind_source" => Some(Self::BindSource),
             b"rtdb.cell.v1.unbind_source" => Some(Self::UnbindSource),
-            b"rtdb.cell.v1.edit_deadline" => Some(Self::EditDeadline),
             b"rtdb.cell.v1.suspend" => Some(Self::Suspend),
             b"rtdb.cell.v1.read_suspension" => Some(Self::ReadSuspension),
             b"rtdb.cell.v1.resume" => Some(Self::Resume),
@@ -247,7 +243,6 @@ impl Verb {
                 | Self::SealTerminal
                 | Self::BindSource
                 | Self::UnbindSource
-                | Self::EditDeadline
                 | Self::Suspend
                 | Self::ReadSuspension
                 | Self::Resume
@@ -272,7 +267,6 @@ impl Verb {
                 | Self::SealTerminal
                 | Self::BindSource
                 | Self::UnbindSource
-                | Self::EditDeadline
                 | Self::Suspend
                 | Self::Resume
         )

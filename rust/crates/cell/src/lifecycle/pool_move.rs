@@ -45,12 +45,10 @@ impl CellLifecycle {
                     return Err(Anomaly::fault("rtdb.multi/move", "A park installed a head that is not Cold"));
                 };
                 self.require_suspension_verified(db, parked.value.recorded().0).await?;
-                self.move_deadlines_out(db, to).await?;
                 ended(self.seal(db, parked.version, decide::moved_out(successor)).await?)?;
             }
             Place::Parked { version, .. } => {
                 self.require_suspension_verified(db, current.value.recorded().0).await?;
-                self.move_deadlines_out(db, to).await?;
                 ended(self.seal(db, version, decide::moved_out(successor)).await?)?;
             }
         }
@@ -88,7 +86,6 @@ impl CellLifecycle {
             if !decide::owed_after_move(marker.kind) { continue; }
             self.registers.timers().copy_to(&marker, &self.options.pool).await?;
         }
-        self.adopt_deadlines(db, from).await?;
         self.arm(&DueMarker::of_db(self.options.pool.clone(), 0, DueKind::Source, db), None).await?;
         let log = self.db_log(db);
         if self.head(db).await?.is_none() {

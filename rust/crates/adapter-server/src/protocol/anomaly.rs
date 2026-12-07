@@ -86,10 +86,6 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         ERASE_FAMILY_FORBIDDEN => Some(Reason::Forbidden(Empty {})),
         "rtdb/idempotency-key" => Some(Reason::KeyConflict(Empty {})),
         KEY_EXPIRED => Some(Reason::KeyExpired(Empty {})),
-        "rtdb.cell/deadline-limit" => Some(Reason::LimitExceeded(LimitExceeded {
-            kind: LimitKind::Deadlines.into(),
-            limit: Some(rtdb_store::directory::registers::deadline::MAX_ARMED_DEADLINES as u64),
-        })),
         "rtdb.multi/drop-caller-label" => Some(Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::CallerLabelBytes.into(),
             limit: Some(rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES as u64),
@@ -352,13 +348,6 @@ mod tests {
 
     #[test]
     fn limit_anomalies_produce_typed_limit_exceeded_instead_of_unsupported_strings() {
-        assert_eq!(
-            anomaly_refusal(&Anomaly::incorrect("rtdb.cell/deadline-limit", "The database already has 32 armed deadlines")),
-            Some(Reason::LimitExceeded(LimitExceeded {
-                kind: LimitKind::Deadlines.into(),
-                limit: Some(32),
-            }))
-        );
         assert_eq!(
             anomaly_refusal(&Anomaly::incorrect("rtdb.multi/drop-caller-label", "too long")),
             Some(Reason::LimitExceeded(LimitExceeded {

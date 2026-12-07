@@ -82,7 +82,6 @@ pub enum Command<'a> {
     Restore { scope: Scope, cut: Result<TerminalCut>, keep_as: Option<&'a str>, request_bytes: Vec<u8> },
     BindSource { db: Result<Db>, source: Result<SourceBinding> },
     UnbindSource { db: Result<Db> },
-    EditDeadline { db: Result<Db>, role: &'a str, edit: Result<DeadlineEdit> },
     SealTerminal { db: Result<Db>, decision: Result<TerminalDecision>, order: ServingResult<Order> },
     Suspend { scope: Scope },
     ReadSuspension { scope: Scope },
@@ -95,7 +94,7 @@ impl Command<'_> {
             Self::Drop { scope, .. } | Self::Restore { scope, .. } | Self::Suspend { scope }
             | Self::ReadSuspension { scope } | Self::Resume { scope, .. } => &scope.database,
             Self::Fork { parent, .. } | Self::DiscardFork { parent, .. } => parent,
-            Self::BindSource { db, .. } | Self::UnbindSource { db } | Self::EditDeadline { db, .. } | Self::SealTerminal { db, .. } => db,
+            Self::BindSource { db, .. } | Self::UnbindSource { db } | Self::SealTerminal { db, .. } => db,
             Self::Create { .. } | Self::Attach { .. } | Self::DeleteDeployment { .. } => return None,
         };
         db.as_ref().ok().copied().filter(|db| !db.0.is_nil())
@@ -116,7 +115,6 @@ pub enum Outcome {
     Restored { db: Db, kept: Option<Db>, receipt: Box<RestoreReceipt> },
     SourceBound { db: Db, bound_at: u64 },
     SourceUnbound { db: Db },
-    DeadlineEdited { db: Db, role: String, event: Option<uuid::Uuid> },
     Terminal { db: Db, answer: TerminalAnswer },
     Suspended { pool: Pool, cell: Cell, suspension: Suspension },
     Running(ServingScope),
@@ -165,7 +163,6 @@ enum Mutation<'a> {
     Restore { scope: Scope, cut: Result<TerminalCut>, keep_as: Option<&'a str>, request_bytes: Vec<u8> },
     BindSource { db: Result<Db>, source: Result<SourceBinding> },
     UnbindSource { db: Result<Db> },
-    EditDeadline { db: Result<Db>, role: &'a str, edit: Result<DeadlineEdit> },
     Resume { scope: Scope, retry_key: &'a [u8], expected_head: Result<TerminalCut> },
 }
 
@@ -225,7 +222,6 @@ impl CellLifecycle {
             }
             Command::BindSource { db, source } => (id, fingerprint, Plan::Unneeded, Mutation::BindSource { db, source }),
             Command::UnbindSource { db } => (id, fingerprint, Plan::Unneeded, Mutation::UnbindSource { db }),
-            Command::EditDeadline { db, role, edit } => (id, fingerprint, Plan::Unneeded, Mutation::EditDeadline { db, role, edit }),
             Command::SealTerminal { db, decision, order } => {
                 let order = order?;
                 let decision = decision?;
@@ -344,18 +340,6 @@ impl CellLifecycle {
                 let acted = self.act(&target.pool, Some(target.db), &act).await?;
                 self.answer(&target.pool, &target.name, Some(&target), &acted).await??;
                 Ok(Outcome::SourceUnbound { db: target.db })
-            }
-            Mutation::EditDeadline { db, role, edit } => {
-                let edit = edit.clone()?;
-                let target = self.resolve(caller, db.clone()?).await??;
-                let digest = Sha256::digest(writer_key(id));
-                let token = uuid::Uuid::from_bytes(digest[..16].try_into().expect("a SHA-256 digest has sixteen bytes"));
-                let act = Act::EditDeadline {
-                    name: target.name.clone(), db: target.db, command: DeadlineCommand { role: (*role).to_owned(), token, edit },
-                };
-                let acted = self.act(&target.pool, Some(target.db), &act).await?;
-                self.answer(&target.pool, &target.name, Some(&target), &acted).await??;
-                Ok(Outcome::DeadlineEdited { db: target.db, role: (*role).to_owned(), event: (edit != DeadlineEdit::Cancel).then_some(token) })
             }
             Mutation::Resume { scope, retry_key, expected_head } => {
                 self.suspension(caller, scope.reference()?, SuspensionCommand::Resume(retry_key, expected_head.clone()?)).await

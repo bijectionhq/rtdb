@@ -16,7 +16,6 @@ pub mod masking_mark;
 pub mod placed_reclaim;
 pub mod fork_staging;
 pub mod named;
-pub mod deadline;
 pub mod source_watch;
 pub mod terminal;
 pub mod suspension;
@@ -137,10 +136,6 @@ impl Registers {
 
     pub fn source_watches(&self) -> source_watch::SourceWatchRegisters<'_> {
         source_watch::SourceWatchRegisters { store: &self.store }
-    }
-
-    pub fn deadlines(&self) -> deadline::DeadlineRegisters<'_> {
-        deadline::DeadlineRegisters { store: &self.store }
     }
 
     pub fn named_records(&self) -> named::NamedRegisters<'_> {

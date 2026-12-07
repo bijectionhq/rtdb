@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use logkeeper::{Condition, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BoxFuture, DbId, DbRef, Head, PoolId, Refusal, Scope};
-use crate::{deadline::valid_role, feed_key::FeedInterval, feed_key::MAX_FEED_KEY};
+use crate::{feed_key::FeedInterval, feed_key::MAX_FEED_KEY};
 use uuid::Uuid;
 
 use crate::scoped_head::{HeadObservation, decode, read_error};
@@ -33,7 +33,6 @@ use notifier::FeedNotifier;
 const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v7\0";
 const ROOTS_SHARD: &str = "roots";
 const ROOTS_TAG: &[u8] = b"rtdb/roots-rotated/v1\0";
-const DUE_TAG: &[u8] = b"rtdb/due/v4\0";
 const RETAINED: u64 = 8192;
 const REPLAY_RETAINED: u64 = 2 * RETAINED;
 const ENTRY_TAG: &[u8] = b"rtdb/headfeed-entry/v1\0";
@@ -58,14 +57,14 @@ pub struct HeadFeed(Arc<dyn FeedRegisters>, Arc<FeedNotifier>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub enum ChangeKind { Created = 1, Forked, Parked, Woken, Restored, Dropped, Lost, Moved, Suspended, Resumed, Continued, Due, RootsRotated, Split, RowDue }
+pub enum ChangeKind { Created = 1, Forked, Parked, Woken, Restored, Dropped, Lost, Moved, Suspended, Resumed, Continued, RootsRotated = 13, Split = 14, RowDue = 15 }
 
 impl ChangeKind {
     fn decode(value: u8) -> Option<Self> {
         use ChangeKind::*;
         Some(match value {
             1 => Created, 2 => Forked, 3 => Parked, 4 => Woken, 5 => Restored, 6 => Dropped,
-            7 => Lost, 8 => Moved, 9 => Suspended, 10 => Resumed, 11 => Continued, 12 => Due, 13 => RootsRotated, 14 => Split, 15 => RowDue, _ => return None,
+            7 => Lost, 8 => Moved, 9 => Suspended, 10 => Resumed, 11 => Continued, 13 => RootsRotated, 14 => Split, 15 => RowDue, _ => return None,
         })
     }
 
@@ -95,13 +94,6 @@ pub struct HeadChange {
     pub encoded_bytes: usize,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DeadlineDue {
-    pub role: String,
-    pub at_micros: i64,
-    pub token: Uuid,
-}
-
 const ROW_DUE_TAG: &[u8] = b"rtdb/row-due/v2\0";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -123,26 +115,6 @@ impl RowDueNotice {
         let event_id = Uuid::from_bytes(take_num(&mut bytes)?);
         let notice = Self { fired_at_micros, event_id };
         (bytes.is_empty() && notice.valid()).then_some(notice)
-    }
-}
-
-impl DeadlineDue {
-    fn bytes(&self) -> Result<Vec<u8>, RegisterError> {
-        if !valid_role(&self.role) || self.at_micros < 0 { return Err(corrupted()); }
-        let mut bytes = DUE_TAG.to_vec();
-        field(&mut bytes, self.role.as_bytes())?;
-        bytes.extend_from_slice(self.token.as_bytes());
-        bytes.extend_from_slice(&self.at_micros.to_be_bytes());
-        Ok(bytes)
-    }
-
-    pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut bytes = bytes.strip_prefix(DUE_TAG)?;
-        let role = std::str::from_utf8(take_field(&mut bytes)?).ok()?;
-        if !valid_role(role) { return None; }
-        let token = Uuid::from_bytes(take_num(&mut bytes)?);
-        let at_micros = i64::from_be_bytes(take_num(&mut bytes)?);
-        (bytes.is_empty() && at_micros >= 0).then(|| Self { role: role.to_owned(), at_micros, token })
     }
 }
 
@@ -486,12 +458,6 @@ impl HeadFeed {
         self.put(db, &feed_key, authority, bytes.clone(), condition, Some((kind, Bytes::new(), &bytes))).await
     }
 
-    pub async fn publish_due(&self, db: &DbRef, event: &DeadlineDue) -> Result<(), RegisterError> {
-        let feed_key = self.feed_key(db).await?;
-        self.put(db, &feed_key, String::new(), Bytes::new(), Condition::Absent,
-            Some((ChangeKind::Due, Bytes::new(), &event.bytes()?))).await.map(|_| ())
-    }
-
     pub async fn put_roots(
         &self, pool: &PoolId, authority: String, value: Bytes, condition: Condition, version: u64,
     ) -> Result<Tag, RegisterError> {
@@ -577,9 +543,7 @@ impl HeadFeed {
         let turn = state.pending.as_ref().ok_or_else(corrupted)?;
         let decision_already_durable = turn.authority.is_empty();
         let applied = if decision_already_durable {
-            let entry = FeedEntry::decode(&turn.entry).ok_or_else(corrupted)?;
-            if entry.kind != ChangeKind::Due { return Err(corrupted()); }
-            None
+            return Err(corrupted());
         } else {
             match self.0.put(&turn.authority, turn.value.clone(), turn.condition.clone()).await {
                 Ok(tag) => Some(tag),
@@ -1007,9 +971,8 @@ mod tests {
     }
 
     #[test]
-    fn a_row_due_notice_refuses_a_named_deadline_and_millisecond_v1_encoding() {
-        let bytes = DeadlineDue { role: "expire".into(), at_micros: 1_000, token: Uuid::from_u128(1) }.bytes().unwrap();
-        assert_eq!(RowDueNotice::decode(&bytes), None);
+    fn a_row_due_notice_refuses_a_legacy_named_deadline_and_millisecond_v1_encoding() {
+        assert_eq!(RowDueNotice::decode(b"rtdb/due/v4\0"), None);
         let mut legacy = RowDueNotice { fired_at_micros: 20_000, event_id: Uuid::from_u128(42) }.bytes();
         legacy[..ROW_DUE_TAG.len()].copy_from_slice(b"rtdb/row-due/v1\0");
         assert_eq!(RowDueNotice::decode(&legacy), None);
@@ -1515,30 +1478,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn publishing_a_due_deadline_signals_waiters_after_the_tail_moves() {
-        let feed = HeadFeed::new(Arc::new(Registers::default()));
-        let scope = scope();
-        let db = head(&scope, 1, b"a", 1).db;
-        let mut listener = feed.notifier().listen_database(&scope.pool, &db.db.0.to_be_bytes(), db.db.0);
-        let due = DeadlineDue { role: "expiry".into(), at_micros: 3_000, token: Uuid::from_u128(4) };
-        feed.publish_due(&db, &due).await.unwrap();
-        assert!(futures::poll!(Box::pin(listener.changed())).is_ready());
-        let pages = feed.pages(&scope, &[FeedInterval { start: Vec::new(), end: None }], &BTreeMap::new(), 1).await.unwrap();
-        assert_eq!(pages[0].through, 1);
-        assert_eq!(DeadlineDue::decode(&pages[0].entries[0].detail), Some(due));
-    }
-
-    #[test]
-    fn refuses_a_due_entry_from_the_millisecond_or_slot_format() {
-        let due = DeadlineDue { role: "expiry".into(), at_micros: 3_000, token: Uuid::from_u128(4) };
-        let mut bytes = due.bytes().unwrap();
-        bytes[..DUE_TAG.len()].copy_from_slice(b"rtdb/due/v3\0");
-        assert_eq!(DeadlineDue::decode(&bytes), None);
-        bytes[..DUE_TAG.len()].copy_from_slice(b"rtdb/due/v2\0");
-        assert_eq!(DeadlineDue::decode(&bytes), None);
-    }
-
-    #[tokio::test]
     async fn feed_position_reads_split_tails_without_reading_entries() {
         let raw = Arc::new(Registers::default());
         let feed = HeadFeed::new(raw.clone());
@@ -1560,11 +1499,12 @@ mod tests {
     #[tokio::test]
     async fn a_database_feed_read_uses_its_shard_without_the_pool_summary() {
         let raw = Arc::new(Registers::default());
-        let feed = HeadFeed::new(raw.clone());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
         let scope = scope();
-        let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"z000000000000000")) };
-        let due = DeadlineDue { role: "expiry".into(), at_micros: 3_000, token: Uuid::from_u128(4) };
-        feed.publish_due(&db, &due).await.unwrap();
+        let record = head(&scope, u128::from_be_bytes(*b"z000000000000000"), b"z000000000000000", 1);
+        registers.put(&head_key(&record.db), record.bytes().into(), Condition::Absent).await.unwrap();
         raw.reads.lock().unwrap().clear();
 
         let range = span(b"z000000000000000", b"z000000000000000\0");
@@ -1576,21 +1516,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn publishing_due_advances_the_summary_and_reopens_only_intervals_with_progress() {
+    async fn publishing_heads_advances_the_summary_and_reopens_only_intervals_with_progress() {
         let raw = Arc::new(Registers::default());
-        let feed = HeadFeed::new(raw.clone());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
         let scope = scope();
         let quiet = [span(b"a", b"b")];
         let changed = [span(b"za", b"zb")];
         let same_root = [span(b"zb", b"zc")];
         let quiet_cursor = feed.tails(&scope, &quiet).await.unwrap().into_iter().collect();
         let changed_cursor = feed.tails(&scope, &changed).await.unwrap().into_iter().collect();
-        let due = DeadlineDue { role: "expiry".into(), at_micros: 3_000, token: Uuid::from_u128(4) };
-        let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"za00000000000000")) };
-        let mut exact = feed.notifier().listen_database(&scope.pool, b"za00000000000000", db.db.0);
+        let record = head(&scope, u128::from_be_bytes(*b"za00000000000000"), b"za00000000000000", 1);
+        let mut exact = feed.notifier().listen_database(&scope.pool, b"za00000000000000", record.db.db.0);
         let mut in_range = feed.notifier().listen_ranges(&scope.pool, Arc::from(changed.clone()));
         let mut out_of_range = feed.notifier().listen_ranges(&scope.pool, Arc::from(same_root));
-        feed.publish_due(&db, &due).await.unwrap();
+        registers.put(&head_key(&record.db), record.bytes().into(), Condition::Absent).await.unwrap();
         assert!(futures::poll!(Box::pin(exact.changed())).is_ready());
         assert!(futures::poll!(Box::pin(in_range.changed())).is_ready());
         assert!(futures::poll!(Box::pin(out_of_range.changed())).is_pending());
@@ -1693,13 +1634,14 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn repeated_pages_share_conditional_summary_revalidation_after_a_notice() {
         let raw = Arc::new(Registers::default());
-        let publisher = HeadFeed::new(raw.clone());
+        let publisher = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((Arc::clone(&publisher), Arc::new(|| 1000)));
         let reader = HeadFeed::new(raw.clone());
         let scope = scope();
-        let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"ab00000000000000")) };
         let interval = [span(b"ab", b"ac")];
-        let due = DeadlineDue { role: "expiry".into(), at_micros: 3_000, token: Uuid::from_u128(4) };
-        publisher.publish_due(&db, &due).await.unwrap();
+        let one = head(&scope, u128::from_be_bytes(*b"ab00000000000000"), b"ab00000000000000", 1);
+        registers.put(&head_key(&one.db), one.bytes().into(), Condition::Absent).await.unwrap();
         let cursor = reader.tails(&scope, &interval).await.unwrap().into_iter().collect();
         let shard = summary::summary_key(&scope.pool, b'a');
         raw.reads.lock().unwrap().clear();
@@ -1719,16 +1661,16 @@ mod tests {
         assert_eq!(reads[0].0, shard);
         assert!(raw.reads.lock().unwrap().is_empty());
 
-        let due = DeadlineDue { token: Uuid::from_u128(5), ..due };
-        publisher.publish_due(&db, &due).await.unwrap();
-        reader.notifier().wake_summary(&scope.pool, b'a', [b"ab00000000000000".as_slice()]);
+        let two = head(&scope, u128::from_be_bytes(*b"ab00000000000001"), b"ab00000000000001", 1);
+        registers.put(&head_key(&two.db), two.bytes().into(), Condition::Absent).await.unwrap();
+        reader.notifier().wake_summary(&scope.pool, b'a', [b"ab00000000000001".as_slice()]);
         let page = reader.pages(&scope, &interval, &cursor, 4).await.unwrap();
         assert_eq!(page.iter().flat_map(|page| &page.entries).count(), 1);
         assert_eq!(*raw.conditional_reads.lock().unwrap(), reads);
 
         let caught_up = page.into_iter().map(|page| (page.shard, page.after)).collect();
-        let due = DeadlineDue { token: Uuid::from_u128(6), ..due };
-        publisher.publish_due(&db, &due).await.unwrap();
+        let three = head(&scope, u128::from_be_bytes(*b"ab00000000000002"), b"ab00000000000002", 1);
+        registers.put(&head_key(&three.db), three.bytes().into(), Condition::Absent).await.unwrap();
         let page = reader.pages(&scope, &interval, &caught_up, 4).await.unwrap();
         assert!(page.iter().all(|page| page.entries.is_empty()));
 
@@ -1748,7 +1690,7 @@ mod tests {
         let position = BTreeMap::from([("61".into(), 1)]);
         assert!(matches!(feed.pages(&scope, &intervals, &position, 1).await, Err(HeadFeedError::Retired)));
         assert!(State::decode(b"rtdb/headfeed-state/v1\0").is_none());
-        assert!(DeadlineDue::decode(b"rtdb/due/v1\0").is_none());
+        assert_eq!(ChangeKind::decode(12), None);
     }
     #[test]
     fn refuses_an_unknown_roots_rotated_format() {

@@ -9,7 +9,7 @@ import "rtdb.data.v1.proto";
 // heads, serving_scope, confirm_scopes, pool_watch, pool_head_replay,
 // feed_position, watch_session, seals_after, restore_chain,
 // fork_filter_opening, grant_roots, create, drop, fork, discard_fork, attach,
-// restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
+// restore, seal_terminal, bind_source, unbind_source, suspend,
 // read_suspension or resume.
 
 // rtdb.cell.v1.heads. Unary; the request carries no rows, and is served on
@@ -480,7 +480,8 @@ message PoolWatchLifecycle {
     SUSPENDED = 9;
     RESUMED = 10;
     CONTINUED = 11;
-    DUE = 12;
+    reserved 12;
+    reserved "DUE";
     ROOTS_ROTATED = 13;
     SPLIT = 14;
   }
@@ -491,10 +492,11 @@ message PoolWatchLifecycle {
     bytes restored = 3;
     SuspensionReceipt suspension = 4;
     ResumptionReceipt resumption = 5;
-    Due due = 6;
     PoolRootsRotated roots_rotated = 7;
     ForkBirthEvidence forked = 8;
   }
+  reserved 6;
+  reserved "due";
   // Previous public writer scope when a head transition changes it.
   rtdb.data.v1.ServingScope previous_scope = 9;
 }
@@ -545,59 +547,6 @@ message PoolWatchEnded {
     }
   }
   reserved 9 to 11;
-}
-
-// A named role's elapsed deadline. Repeated delivery uses the same event id.
-
-message Due {
-  reserved 1, 2, 4;
-  reserved "slot", "at_millis", "shard";
-  bytes event_id = 3;
-  uint64 sequence = 5;
-  string range_shard = 6;
-  // UTF-8 capability_chain JSON, issued to this feed connection's certificate.
-  // The pool's built-in rtdb-due root signs one link for this database.
-  // The chain names the root's activation version in the pool grant root set.
-  bytes ticket = 7;
-  string role = 8;
-  sint64 at_micros = 9;
-}
-
-// rtdb.cell.v1.edit_deadline. Unary, with no rows.
-// A set arms an unused role, a move replaces an armed role's deadline, and a cancel disarms a role if armed.
-// A fire or cancel frees the role for a new set.
-// A set for a new role at 32 armed deadlines is refused LimitExceeded{LIMIT_KIND_DEADLINES, limit: 32}.
-// Retrying an edit with the same retry key returns its original outcome, including a refusal.
-
-message EditDeadlineRequest {
-  reserved 2, 4, 5;
-  reserved "slot", "set_at_millis", "move_at_millis";
-  bytes database_id = 1;
-  bytes retry_key = 3;
-  oneof edit {
-    rtdb.data.v1.Empty cancel = 6;
-    sint64 set_at_micros = 8;
-    sint64 move_at_micros = 9;
-  }
-  // Case-sensitive, 1 to 64 bytes of ASCII letters, digits, underscores or hyphens.
-  string role = 7;
-}
-
-message DeadlineEdited {
-  reserved 2;
-  reserved "slot";
-  bytes database_id = 1;
-  // Empty for a cancellation. A set or move supplies the id of the future Due entry.
-  bytes event_id = 3;
-  string role = 4;
-}
-
-message EditDeadlineReply {
-  bytes database_id = 100;
-  oneof outcome {
-    DeadlineEdited edited = 1;
-    rtdb.data.v1.Refusal refusal = 2;
-  }
 }
 
 // One database's head, as its head register held it at version.

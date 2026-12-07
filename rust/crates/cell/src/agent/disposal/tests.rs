@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::placed_roots::ColdImage;
 use rtdb_store::{Condition, ObjectStore};
-use rtdb_store::directory::registers::{deadline::{DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlineReceipt}, masking_mark::MaskingMark, named::{ForkDisposition, ForkName, NamedRecord}, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
+use rtdb_store::directory::registers::{masking_mark::MaskingMark, named::{ForkDisposition, ForkName, NamedRecord}, parked_seal::ParkedSeal, quarantine::{QuarantineRecord, QuarantineStatus}, suspension::SuspensionRegisters, terminal::TerminalRegisters};
 use rtdb_testkit::{TestHostClock, log_cell::LogCell, memory_store::MemoryStore, placed::TestCell};
 use rtdb_format::source::{CredentialRef, SourceBinding};
 use rtdb_unit_store::crypt::lineage;
@@ -56,10 +56,6 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         owner: *db.0.as_bytes(), kind: "kafka".into(), settings: Vec::new(), credential: CredentialRef::new("source").unwrap(),
         rewound: false, bound_at: 1, snapshot_until: None,
     };
-    let receipt = DeadlineReceipt {
-        command: DeadlineCommand { role: "expiry".into(), token: operation, edit: DeadlineEdit::Set(50) },
-        decision: DeadlineDecision::Accepted, expires_at: 20,
-    };
 
     cell_fixture.create(db.0).await;
     lineage::open_edge(storage.store().as_ref(), db.0, child, 0, None).await.unwrap();
@@ -69,14 +65,12 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     shared.parked_seals().keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] }).await.unwrap();
     shared.quarantines().record(&cell, db, &quarantine).await.unwrap();
     shared.quarantines().record(&cell, neighbour, &quarantine).await.unwrap();
-    shared.deadlines().record_receipt(&cell, db, &receipt).await.unwrap();
     for key in [SuspensionRegisters::suspension_key(&cell, db), TerminalRegisters::terminal_seal_key(&cell, db), TerminalRegisters::terminal_key(&cell, db)] {
         objects.put_if(&key.unwrap(), vec![1_u8], Condition::Absent).await.unwrap();
     }
     for location in [&former, &pool] {
         registers.index_name(&cell, db, location, name).await.unwrap();
         registers.names().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
-        shared.deadlines().swap(location, db, None, &Default::default()).await.unwrap();
         shared.source_watches().subscribe(location, "source", &source, db, 1, 0).await.unwrap();
         shared.named_records().put_fork_disposition(location, db, None, &ForkDisposition::Attached {
             binding: ForkName { name: name.into(), principals: BTreeSet::from(["user".into()]) }, writer_epoch: 1,
