@@ -39,7 +39,7 @@ async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
 
 const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 
-async fn certified(authority: &Arc<rtdb_testkit::identity::FakeAuthority>) -> rtdb_identity::NodeIdentity {
+async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>) -> rtdb_identity::NodeIdentity {
     let subject = rtdb_identity::NodeSubject {
         node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
         scope: rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
@@ -115,7 +115,7 @@ fn a_node_on_keeper_hints_without_its_cells_zones_is_refused() {
 async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     use logkeeper::KeeperPort;
     use logkeeper_testkit::MemoryKeepers;
-    let authority = rtdb_testkit::identity::FakeAuthority::new(rtdb_testkit::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
+    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_testkit::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
     let store = Arc::new(MemoryStore::default());
@@ -208,7 +208,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
 async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup() {
     use logkeeper::KeeperPort;
     use logkeeper_testkit::MemoryKeepers;
-    let authority = rtdb_testkit::identity::FakeAuthority::new(rtdb_testkit::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
+    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_testkit::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
     let cell = CellId::new("cell").unwrap();
@@ -222,7 +222,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 
 #[tokio::test]
 async fn the_keepers_transport_presents_the_node_certificates_key() {
-    let authority = rtdb_testkit::identity::FakeAuthority::new(rtdb_testkit::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
+    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_testkit::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority).await;
     let logs = super::LogkeeperLogs::connect(&identity, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), zones(&["a", "b", "c"]), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_testkit::effects()).await.unwrap();
     assert_eq!(logs.of(&Pool::new("pool")).unwrap().limits, LIMITS);

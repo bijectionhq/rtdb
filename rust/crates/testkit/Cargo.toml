@@ -32,7 +32,6 @@ keyhome.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-testkit.workspace = true
 parking_lot.workspace = true
-rcgen = { version = "=0.14.10", features = ["x509-parser"] }
 rtdb-auth.workspace = true
 rtdb-cell.workspace = true
 rtdb-columnar.workspace = true
@@ -52,8 +51,6 @@ rtdb-session.workspace = true
 rtdb-vector.workspace = true
 rtdb-tx.workspace = true
 serde_json.workspace = true
-rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-time = "0.3"
 tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true

@@ -55,7 +55,7 @@ impl Cluster {
         let wall = rtdb_testkit::wall();
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
         let routes = CellRouter::new(self.registers.clone(), self.cell.clone(), options.route_ttl, None, Arc::clone(&wall));
-        let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = rtdb_cell::membership::MembershipClient::new(self.cell.as_str(), authority.trust()).unwrap();
         routes.membership().refresh_node(
             &self.registers, &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), wall.as_ref(),

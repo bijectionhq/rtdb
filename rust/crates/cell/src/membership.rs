@@ -413,7 +413,7 @@ pub(crate) fn interval(every: Duration) -> tokio::time::Interval {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_testkit::identity::FakeAuthority;
+    use rtdb_identity::local::LocalAuthority;
     use rtdb_testkit::memory_store::MemoryStore;
     use crate::records::MemberRole;
 
@@ -466,7 +466,7 @@ mod tests {
     #[tokio::test]
     async fn membership_non_refreshers_do_not_read_the_authoritative_version() {
         let wall = rtdb_testkit::wall();
-        let authority = FakeAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let records = registers.control_records();
@@ -492,7 +492,7 @@ mod tests {
     #[tokio::test]
     async fn membership_recovers_from_an_expired_snapshot_using_live_advertisements() {
         let wall = rtdb_testkit::wall();
-        let authority = FakeAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let records = registers.control_records();

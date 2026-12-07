@@ -9,7 +9,6 @@ pub use collection_fixture::{
     erase_rows, erase_selection, erase_selection_key,
 };
 pub mod filesystem;
-pub mod identity;
 pub mod log_cell;
 pub mod memory_store;
 pub mod node;

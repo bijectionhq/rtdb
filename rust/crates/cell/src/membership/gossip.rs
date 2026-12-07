@@ -126,7 +126,8 @@ fn unavailable(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_identity::{Certified, NodeIdentity, PoolAddress, NodeSubject};
-    use rtdb_testkit::{identity::FakeAuthority, memory_store::MemoryStore};
+    use rtdb_identity::local::LocalAuthority;
+    use rtdb_testkit::memory_store::MemoryStore;
     use tokio::net::TcpListener;
     use tokio_util::sync::CancellationToken;
 
@@ -151,7 +152,7 @@ mod tests {
     #[tokio::test]
     async fn membership_gossips_changed_versions_to_a_keyless_client() {
         let wall = rtdb_testkit::wall();
-        let authority = FakeAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let pool = Pool::new("pool");
         let subject = NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: PoolAddress::new("cell", pool.as_str()).unwrap() };
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();

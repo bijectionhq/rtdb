@@ -26,7 +26,7 @@ use rtdb_store::register::{Db, Millis, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
 use rtdb_cell::due_queue::DueKind;
-use rtdb_testkit::identity::FakeAuthority;
+use rtdb_identity::local::LocalAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, PoolAddress, Standing, NodeSubject};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
 use logkeeper_testkit::MemoryKeepers;
@@ -147,7 +147,7 @@ pub struct Cell {
     keepers: MemoryKeepers,
     registers: Registers,
     register_store: rtdb_store::register::RegisterStore,
-    authority: Arc<FakeAuthority>,
+    authority: Arc<LocalAuthority>,
     /// The storage domain's objects: the S3 bucket every node of the pool opens.
     objects: Arc<MemoryStore>,
     /// The domain's key media as `domainStorage.keyService.files` lays them out: the key service's two media, the key
@@ -190,7 +190,7 @@ impl Cell {
             keepers,
             registers: Registers::new(objects.clone()),
             register_store,
-            authority: FakeAuthority::new(rtdb_testkit::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
+            authority: LocalAuthority::new(rtdb_testkit::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
             objects: Arc::new(MemoryStore::default()),
             key_files: tempdir::Dir::new(),
             witness_ahead: std::sync::Mutex::new(0),
