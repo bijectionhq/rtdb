@@ -18,6 +18,7 @@ pub struct CensusAt {
     pub version: u64,
     pub cut: TerminalCut,
     pub register: CensusRegister,
+    pub as_of: Timestamp,
     pub contents: CensusContents,
 }
 
@@ -62,22 +63,33 @@ impl HeadAccess {
         let initially_quarantined = quarantined().await?;
         let data = census_at(&log, &observed, inventory, !initially_quarantined).await;
         let quarantined = initially_quarantined || quarantined().await?;
+        let read_time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(&log)).await?.upper;
+        let (register, aggregate, as_of) = match (data, quarantined) {
+            (Ok((register, Some((aggregate, moment_time)))), false) => {
+                let target = read_time.max(moment_time);
+                let fenced = Timestamp(self.registers.shared().census_fences().advance(&self.cell, db, target.0).await?);
+                (register, Some(aggregate), fenced)
+            }
+            (Err(_), true) => {
+                let (register, _) = census_at(&log, &observed, inventory, false).await?;
+                (register, None, read_time)
+            }
+            (Ok((register, _)), true) => (register, None, read_time),
+            (Err(error), false) => return Err(error),
+            (Ok((register, None)), false) => (register, None, read_time),
+        };
         let current = head_evidence::observe(&pool, db).await?;
         if current.head.version.0 != version { return self.changed_census_head(&pool, db, current, inventory).await; }
         if let Some(error) = ended_or_moved(&current.head.value) { return Err(error); }
         if retired().await? {
             return Err(Anomaly::gone(format!("A resume retired head version {version}")));
         }
-        let (register, aggregate) = match data {
-            Err(_) if quarantined => census_at(&log, &observed, inventory, false).await?,
-            result => result?,
-        };
         let contents = if quarantined {
             CensusContents::WriterQuarantined
         } else {
             CensusContents::Exact(aggregate.expect("an admitted census asks for totals"))
         };
-        Ok(Census::At(CensusAt { version, cut, register, contents }))
+        Ok(Census::At(CensusAt { version, cut, register, as_of, contents }))
     }
 
     async fn changed_census_head(
@@ -119,13 +131,13 @@ fn recorded_cut(observed: &HeadObservation) -> TerminalCut {
 
 async fn census_at(
     log: &DatabaseLog, observed: &HeadObservation, inventory: Option<&FootprintInventory>, totals: bool,
-) -> Result<(CensusRegister, Option<Aggregate>)> {
+) -> Result<(CensusRegister, Option<(Aggregate, Timestamp)>)> {
     let position = observed.head.value.recorded().0;
     if position == 0
         && let Some(image) = ColdImage::of_cold_head(&observed.head.value)
         && let ColdRoot::Empty { lost: None, census, .. } = image.decode()?
     {
-        let aggregate = totals.then(|| Aggregate::empty(census.clone()));
+        let aggregate = totals.then(|| (Aggregate::empty(census.clone()), Timestamp::MIN));
         return Ok((census, aggregate));
     }
     let inventory = inventory.ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable,
@@ -133,7 +145,7 @@ async fn census_at(
     let mut reader = inventory.0.recorded_reader_at_head(log.clone(), observed.head.clone()).await?;
     let register = reader.head().meta.census_register().clone();
     let aggregate = if totals {
-        let aggregate = reader.recorded_census(observed.cut.time_micros.map(Timestamp)).await?;
+        let aggregate = reader.recorded_census_at(observed.cut.time_micros.map(Timestamp)).await?;
         if !reader.confirm_recorded_masks(position).await? {
             return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.census/masks-changed",
                 "The recorded census is awaiting an erase-aware cut"));

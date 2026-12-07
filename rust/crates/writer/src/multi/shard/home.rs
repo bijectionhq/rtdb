@@ -409,6 +409,11 @@ impl Home {
         state.commit_ts = state.commit_ts.max(time);
     }
 
+    /// Reads the database's durable census read fence from home's log.
+    pub(super) async fn census_fence(&self) -> Result<Option<Timestamp>> {
+        self.log.census_fence().await
+    }
+
     /// Adds the global records among `frames`, committed frames of home's own stream read from the log, to those home
     /// ships (V6), so a shard whose applied global records lie below them still receives them after home resumed.
     pub fn restore_globals(&self, frames: &[CommittedFrame]) {
@@ -902,8 +907,12 @@ impl Home {
         let mut retry = false;
         // Read once before the group is checked, right before its append, as today's append reads it (SHARD-v1 §5).
         let lower = self.log.witnessed_lower();
+        let fence = self.log.census_fence().await;
         {
             let mut state = self.lock();
+            if let Ok(Some(fence)) = fence {
+                state.commit_ts = state.commit_ts.max(fence);
+            }
             // The versions of home's stream this group settles: a begun record among them does not defer the rest.
             let in_group: BTreeSet<Version> = queued.iter().filter(|queued| queued.batch.shard == ShardId::HOME)
                 .flat_map(|queued| queued.batch.frames.iter().map(|frame| frame.version).chain(queued.batch.released.iter().copied()))
@@ -921,7 +930,15 @@ impl Home {
                 }
                 // A `Settle` takes the effects of the original it settles, which this stream appended earlier: they
                 // classify whether its header masks.
-                let verdict = Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch)
+                let fence_verdict = match &fence {
+                    Ok(Some(fence)) if !on_behalf && batch.frames.iter().any(|frame| {
+                        super::super::pipeline::record_min_commit_ts(&frame.record).is_some_and(|ts| ts < *fence)
+                    }) => Err(stale("The census read fence advanced past the grant's commit time")),
+                    Ok(_) => Ok(()),
+                    Err(error) => Err(error.clone()),
+                };
+                let verdict = fence_verdict
+                    .and_then(|()| Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch))
                     .and_then(|()| Self::in_home_log(group_meta.as_ref().unwrap_or(&state.meta), &batch))
                     .and_then(|()| admit_terms(&batch, lower))
                     .and_then(|()| batch.frames.iter().map(|frame| settled_effects(&state, batch.shard, &frame.record)).collect::<Result<Vec<_>>>())

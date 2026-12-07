@@ -159,7 +159,7 @@ impl BoundHeads {
                     }),
                 }),
             }),
-            Census::At(CensusAt { version, cut, register, contents }) => {
+            Census::At(CensusAt { version, cut, register, contents, .. }) => {
                 let contents = match contents {
                     CensusContents::WriterQuarantined => Contents::Unknown(proto::CensusUnknown::WriterQuarantined.into()),
                     CensusContents::Exact(aggregate) => Contents::Groups(Groups {

@@ -91,7 +91,7 @@ impl Forks<'_> {
                 kept: kept.as_ref().map(|kept| rtdb_fold_persisted::meta::KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
                 scope_change: None,
             };
-            let time = self.database.keeper_time().await?.upper;
+            let time = self.database.commit_time().await?;
             let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let record = Record::Restored {
@@ -267,7 +267,13 @@ impl Forks<'_> {
                     position: to.position, cap: cap_time, at: version.0, through: parked.root_publish.through.0, root: parked.root_publish.root,
                     kept: None, scope_change: Some(record_scope.clone()),
                 };
-                let time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(log)).await?.upper;
+                let fence = match self.database.options.domain_storage.directory_registers() {
+                    Some(registers) => registers.census_fences()
+                        .read(&Cell::new(log.db.cell.as_str()), Db(log.database())).await?
+                        .map_or(Timestamp::MIN, Timestamp),
+                    None => Timestamp::MIN,
+                };
+                let time = rtdb_log::signed_time::fresh(&rtdb_log::KeeperWitness::new(log)).await?.upper.max(fence);
                 let census = self.database.state().transactions.head().census_at_restore(
                     &restore, time, &self.database.buffers, &self.database.options.memory,
                 ).await?;

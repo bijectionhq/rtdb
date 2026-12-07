@@ -253,7 +253,19 @@ impl ShardPort for OwnLogPort {
         self.deliver_held(&home).await?;
         let shard = batch.shard;
         let versions: Vec<Version> = batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()).collect();
-        let admitted = home.admit_own(&batch, false)
+        let fence = home.census_fence().await;
+        if let Ok(Some(fence)) = fence {
+            home.raise_commit_ts(fence);
+        }
+        let fence_verdict = match fence {
+            Ok(Some(fence)) if batch.frames.iter().any(|frame| {
+                super::super::pipeline::record_min_commit_ts(&frame.record).is_some_and(|ts| ts < fence)
+            }) => Err(stale("The census read fence advanced past the grant's commit time")),
+            Ok(_) => Ok(()),
+            Err(error) => Err(error),
+        };
+        let admitted = fence_verdict
+            .and_then(|()| home.admit_own(&batch, false))
             .and_then(|()| admit_terms(&batch, self.log().witnessed_lower()))
             .and_then(|()| batch.frames.iter().map(|frame| home.settled_own(shard, &frame.record)).collect::<Result<Vec<_>>>());
         let settled = match admitted {

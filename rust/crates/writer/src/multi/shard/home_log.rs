@@ -60,6 +60,11 @@ pub trait HomeLog: Send + Sync {
         Ok(fallback)
     }
 
+    /// Reads the database's durable census read fence, if configured.
+    async fn census_fence(&self) -> Result<Option<Timestamp>> {
+        Ok(None)
+    }
+
     /// `shard`'s frames above `after` that the log holds, read where they lie, in version order: what home reads when a
     /// writer reopens its stream after a submission whose outcome is unknown ([`super::ShardPort::reopen`]). A log that
     /// reads no frame back refuses.
@@ -84,6 +89,7 @@ pub struct SegmentHomeLog {
     db_log: SegmentLog,
     epoch: Epoch,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+    registers: Option<rtdb_store::directory::Registers>,
     /// The log position the next append starts at: one past the acknowledged head.
     next: Mutex<Lsn>,
 }
@@ -92,7 +98,12 @@ impl SegmentHomeLog {
     /// Home's log over `db_log`, seated under the writer epoch `epoch`, whose acknowledged head is `head`. `clock` is the
     /// recorded time a control frame's header carries.
     pub fn new(db_log: SegmentLog, epoch: Epoch, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, head: Lsn) -> Result<Self> {
-        Ok(Self { db_log, epoch, clock, next: Mutex::new(next(head)?) })
+        Ok(Self { db_log, epoch, clock, registers: None, next: Mutex::new(next(head)?) })
+    }
+
+    /// Attaches directory registers so grants and appends honor the database's durable census read fence.
+    pub fn with_registers(self, registers: Option<rtdb_store::directory::Registers>) -> Self {
+        Self { registers, ..self }
     }
 
     fn set_next(&self, at: Lsn) {
@@ -112,7 +123,17 @@ impl HomeLog for SegmentHomeLog {
     async fn commit_time(&self, _fallback: Timestamp) -> Result<Timestamp> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let keepers = rtdb_log::KeeperWitness::new(&seat.log);
-        Ok(rtdb_log::signed_time::fresh(&keepers).await?.upper)
+        let witnessed = rtdb_log::signed_time::fresh(&keepers).await?.upper;
+        let fence = self.census_fence().await?.unwrap_or(Timestamp::MIN);
+        Ok(witnessed.max(fence))
+    }
+
+    async fn census_fence(&self) -> Result<Option<Timestamp>> {
+        let Some(registers) = &self.registers else { return Ok(None); };
+        let Some(seat) = self.db_log.seat() else { return Ok(None); };
+        let cell = rtdb_store::directory::Cell::new(seat.log.db.cell.as_str());
+        let db = rtdb_store::directory::Db(self.db_log.database);
+        Ok(registers.census_fences().read(&cell, db).await?.map(Timestamp))
     }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
@@ -203,6 +224,8 @@ pub struct MemoryHomeLog {
     witness: Option<Arc<dyn Fn() -> Timestamp + Send + Sync>>,
     /// The keepers' newest witnessed lower bound; `None` witnesses nothing, which finds no decision late.
     lower: Option<Arc<dyn Fn() -> Timestamp + Send + Sync>>,
+    /// Optional durable census read fence source for tests.
+    fence: Option<Arc<dyn Fn() -> Option<Timestamp> + Send + Sync>>,
 }
 
 struct MemoryState {
@@ -214,11 +237,14 @@ struct MemoryState {
 impl MemoryHomeLog {
     /// An empty log whose first append lands at `next`.
     pub fn starting_at(next: Lsn) -> Self {
-        Self { state: Mutex::new(MemoryState { next, seal: [0; 32], frames: Vec::new() }), witness: None, lower: None }
+        Self { state: Mutex::new(MemoryState { next, seal: [0; 32], frames: Vec::new() }), witness: None, lower: None, fence: None }
     }
 
     /// This log, its keepers' newest witnessed lower bound read from `lower()`.
     pub fn with_lower(self, lower: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self { Self { lower: Some(lower), ..self } }
+
+    /// This log, with a test census read fence callback.
+    pub fn with_census_fence(self, fence: Arc<dyn Fn() -> Option<Timestamp> + Send + Sync>) -> Self { Self { fence: Some(fence), ..self } }
 
     /// An empty log whose first append lands at `next`, each append witnessed at `witness()`.
     pub fn witnessed_by(next: Lsn, witness: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
@@ -243,7 +269,13 @@ impl HomeLog for MemoryHomeLog {
     fn witnessed_lower(&self) -> Timestamp { self.lower.as_ref().map_or(Timestamp::MIN, |lower| lower()) }
 
     async fn commit_time(&self, fallback: Timestamp) -> Result<Timestamp> {
-        Ok(self.witness.as_ref().map_or(fallback, |witness| witness()))
+        let witnessed = self.witness.as_ref().map_or(fallback, |witness| witness());
+        let fence = self.fence.as_ref().and_then(|fence| fence()).unwrap_or(Timestamp::MIN);
+        Ok(witnessed.max(fence))
+    }
+
+    async fn census_fence(&self) -> Result<Option<Timestamp>> {
+        Ok(self.fence.as_ref().and_then(|fence| fence()))
     }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {

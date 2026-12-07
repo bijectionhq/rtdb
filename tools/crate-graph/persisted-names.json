@@ -1,5 +1,5 @@
 {
- "format_version": 218,
+ "format_version": 219,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -74,6 +74,7 @@
    "rtdb.census/masks-changed",
    "rtdb.census/missing-snapshot",
    "rtdb.census/moment-regressed",
+   "rtdb.census/read-fence",
    "rtdb.census/register",
    "rtdb.census/register-mismatch",
    "rtdb.census/register-version",
@@ -110,6 +111,7 @@
    "rtdb.crypt/storage-domain",
    "rtdb.crypt/token-key",
    "rtdb.crypt/unknown-generation",
+   "rtdb.directory/census-fence-contended",
    "rtdb.directory/codec",
    "rtdb.directory/delete-version",
    "rtdb.directory/due-key",
@@ -1326,6 +1328,7 @@
    "adapter-seals/",
    "blocks/",
    "catalog/",
+   "census-fence/",
    "collection/",
    "custody-due/",
    "data/",

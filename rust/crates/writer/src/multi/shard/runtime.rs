@@ -106,7 +106,8 @@ impl MultiDatabase {
         // Home's own state holds the newest time of its stream; a shard opened later reports its own
         // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).
         let resume = HomeResume { streams, ..HomeResume::after(last, Some(durable.head().cut().system_time)) };
-        let log = Arc::new(SegmentHomeLog::new(self.db_log.clone(), epoch, Arc::clone(&self.clock), head)?);
+        let log = Arc::new(SegmentHomeLog::new(self.db_log.clone(), epoch, Arc::clone(&self.clock), head)?
+            .with_registers(self.options.domain_storage.directory_registers().cloned()));
         // Home's epoch is the writer epoch it was seated under: a reseated writer's is the next.
         let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, meta, resume)?;
         let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims(self.custody.tokens().clone()));

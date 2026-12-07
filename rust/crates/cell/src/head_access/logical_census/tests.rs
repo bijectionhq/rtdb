@@ -67,7 +67,7 @@ fn put(key: u8, id: i64, text: &str) -> Transact {
 }
 
 fn assert_docs(census: Census, head: &Versioned<Head>, live: u64) -> [u64; 4] {
-    let Census::At(CensusAt { version, cut, register, contents: CensusContents::Exact(aggregate) }) = census
+    let Census::At(CensusAt { version, cut, register, contents: CensusContents::Exact(aggregate), .. }) = census
         else { panic!("expected exact census totals") };
     assert_eq!(version, head.version.0);
     assert_eq!(cut.position, head.value.recorded().0);
@@ -208,7 +208,7 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
     let quarantine = shared.quarantines();
     quarantine.record(&fixture.access.cell, Db(database), &incident).await.unwrap();
     assert!(matches!(fixture.census(edited.version).await,
-        Census::At(CensusAt { version, cut: quarantined_cut, register, contents: CensusContents::WriterQuarantined })
+        Census::At(CensusAt { version, cut: quarantined_cut, register, contents: CensusContents::WriterQuarantined, .. })
             if version == edited.version.0 && quarantined_cut == cut && register.digest() == replacement.digest()));
     quarantine.forget(&fixture.access.cell, Db(database)).await.unwrap();
     assert!(matches!(fixture.census(edited.version).await, Census::At(CensusAt { contents: CensusContents::Exact(totals), .. }) if totals == after));
@@ -255,7 +255,7 @@ async fn logical_census_names_the_quarantined_head_and_cut() {
     let quarantine = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
     fixture.access.registers.shared().quarantines().record(&fixture.access.cell, Db(fixture.log.database()), &quarantine).await.unwrap();
     assert!(matches!(fixture.census(head.version).await,
-        Census::At(CensusAt { version, cut, register, contents: CensusContents::WriterQuarantined })
+        Census::At(CensusAt { version, cut, register, contents: CensusContents::WriterQuarantined, .. })
             if version == head.version.0 && cut.position == head.value.recorded().0 && cut.time_micros.is_none()
                 && register.version() == 1 && register.digest() == CensusRegister::ungrouped().digest()));
 }
@@ -501,7 +501,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     registers.shared().suspensions().put_suspension(&Cell::new("cell"), db, None, &suspended).await.unwrap();
 
     let before = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap();
-    let Census::At(CensusAt { contents: CensusContents::Exact(ref before_aggregate), .. }) = before
+    let Census::At(CensusAt { as_of: before_as_of, contents: CensusContents::Exact(ref before_aggregate), .. }) = before
         else { panic!("expected the parked census") };
     let before_aggregate = before_aggregate.clone();
     let before_totals = assert_docs(before, &parked, 2);
@@ -526,8 +526,10 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             if version == adopted.version.0 && cut == fence && held.scope == scope && held.retry_key == retry_key
     ));
     let after = access.logical_census(to.as_str(), db.0, adopted.version.0, Some(&inventory)).await.unwrap();
-    let Census::At(CensusAt { contents: CensusContents::Exact(ref after_aggregate), .. }) = after
+    let Census::At(CensusAt { as_of: after_as_of, contents: CensusContents::Exact(ref after_aggregate), .. }) = after
         else { panic!("expected the adopted census") };
+    assert!(after_as_of >= before_as_of);
+    assert_eq!(registers.shared().census_fences().read(&Cell::new("cell"), db).await.unwrap(), Some(after_as_of.0));
     assert_eq!(after_aggregate, &before_aggregate);
     assert_eq!(assert_docs(after, &adopted, 2), before_totals);
 
@@ -757,4 +759,75 @@ async fn parent_custody_revocation_masking_a_suspended_child_advances_version_wi
         fixture.access.logical_census("pool", child, after.version.0, Some(&fixture.inventory)).await.unwrap(),
         &after, 1,
     );
+}
+
+#[tokio::test]
+async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume() {
+    let fixture = Fixture::new().await;
+    let database = fixture.log.database();
+    let shared_logs = fixture.cell.logs().with_storage(
+        fixture.cell.storage().clone().with_directory_registers(fixture.access.registers.shared().clone()),
+    );
+
+    // 1. Initial write at keeper time 10_000 and park.
+    shared_logs.log().lock().unwrap().set_time(10_000);
+    let mut writer = shared_logs.writer(database, 1).await.unwrap();
+    writer.apply_transaction(&put(1, 1, "initial")).await.unwrap();
+    let parked = fixture.park(&mut writer).await;
+    drop(writer);
+
+    // 2. Parked LogicalCensus at keeper time 50_000 issues as_of = 50_000 and advances the durable read fence without waking.
+    shared_logs.log().lock().unwrap().set_time(50_000);
+    let Census::At(CensusAt { as_of, contents: CensusContents::Exact(_), .. }) = fixture.census(parked.version).await
+        else { panic!("expected exact parked census") };
+    assert_eq!(as_of, Timestamp(50_000));
+    assert_eq!(fixture.log.head().await.unwrap(), parked, "LogicalCensus must not wake a parked database");
+
+    // 3. Regress keeper time to 20_000, wake, and write: the first batch after wake must be timed >= 50_000.
+    shared_logs.log().lock().unwrap().set_time(20_000);
+    let mut writer = shared_logs.writer(database, 1).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "after wake")).await.unwrap();
+    assert!(writer.head().meta.census_fold().moment_time() >= as_of,
+        "first batch after wake must be timed at or after issued as_of");
+    let before_suspend = fixture.park(&mut writer).await;
+    drop(writer);
+
+    // 4. Suspend at before_suspend, read LogicalCensus at keeper time 90_000 while suspended.
+    let observed = fixture.log.observe_head().await.unwrap();
+    let fence = recorded_cut(&observed);
+    let scope = ScopeRef { database_id: Db(database), writer_epoch: before_suspend.version.0 };
+    let suspensions = fixture.access.registers.shared().suspensions();
+    let suspended = SuspensionRecord::Suspending { scope, retry_key: vec![5; 16], retired_through: 0 }
+        .suspended(Suspension {
+            scope, retry_key: vec![5; 16], fence, fence_head_version: before_suspend.version.0,
+            frame_digest: observed.cut.frame_digest, sealed: None,
+        }).unwrap();
+    suspensions.put_suspension(&fixture.access.cell, Db(database), None, &suspended).await.unwrap();
+
+    shared_logs.log().lock().unwrap().set_time(90_000);
+    let Census::At(CensusAt { as_of: suspended_as_of, contents: CensusContents::Exact(_), .. }) = fixture.census(before_suspend.version).await
+        else { panic!("expected exact suspended census") };
+    assert_eq!(suspended_as_of, Timestamp(90_000));
+
+    // 5. Resume from suspension with keeper clock regressed to 30_000: first batch after Resume must be timed >= 90_000.
+    let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();
+    let resuming = current.value.resuming(Resume {
+        suspension: Suspension {
+            scope, retry_key: vec![5; 16], fence, fence_head_version: before_suspend.version.0,
+            frame_digest: observed.cut.frame_digest, sealed: None,
+        },
+        retry_key: vec![8; 16], resumed: fence, sealed: None,
+    }, before_suspend.version.0).unwrap();
+    suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &resuming).await.unwrap();
+
+    shared_logs.log().lock().unwrap().set_time(30_000);
+    let mut writer = shared_logs.writer(database, 1).await.unwrap();
+    let resumed_head = fixture.log.head().await.unwrap();
+    let current = suspensions.suspension(&fixture.access.cell, Db(database)).await.unwrap().unwrap();
+    let resumed = current.value.resumed(resumed_head.version.0).unwrap();
+    suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &resumed).await.unwrap();
+
+    writer.apply_transaction(&put(3, 3, "after resume")).await.unwrap();
+    assert!(writer.head().meta.census_fold().moment_time() >= suspended_as_of,
+        "first batch after Resume must be timed at or after issued as_of");
 }

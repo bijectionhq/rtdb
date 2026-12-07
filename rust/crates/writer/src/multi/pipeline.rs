@@ -710,8 +710,18 @@ impl Authority {
         });
         hold_store_gate(gate, store_fields.as_ref(), "before_choice").await;
         if let (Some(registers), Some(seat)) = (&self.quarantine_registers, self.db_log.seat()) {
-            registers.quarantines().require_clear(&Cell::new(seat.log.db.cell.as_str()), Db(self.db_log.database))
+            let cell = Cell::new(seat.log.db.cell.as_str());
+            let db = Db(self.db_log.database);
+            registers.quarantines().require_clear(&cell, db)
                 .await.map_err(AttemptError::BeforeAppend)?;
+            if let Some(fence) = registers.census_fences().read(&cell, db)
+                .await.map_err(AttemptError::BeforeAppend)?
+            {
+                let fence = Timestamp(fence);
+                if writes.iter().any(|write| record_min_commit_ts(&write.entry.record).is_some_and(|ts| ts < fence)) {
+                    return Err(AttemptError::BeforeAppend(census_fence_advanced()));
+                }
+            }
         }
         let row_deadlines = self.reserve_row_deadlines(&writes, &records).await?;
         let (head, witnessed) = self.db_log.append_witnessed(records).await.map_err(AttemptError::SegmentLog)?;
@@ -735,6 +745,34 @@ impl Authority {
         }
         hold_store_gate(gate, store_fields.as_ref(), "after_choice").await;
         Ok(Appended { upper, accepted, frame_digests })
+    }
+}
+
+pub(super) const CENSUS_FENCE_ADVANCED: &str = "rtdb.census/read-fence";
+
+fn census_fence_advanced() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, CENSUS_FENCE_ADVANCED, "The census read fence advanced past the batch's commit time; retry")
+}
+
+pub(super) fn record_min_commit_ts(record: &Record) -> Option<Timestamp> {
+    match record {
+        Record::Tx { payload, .. } => match TransactionRecord::decode(payload).ok()? {
+            TransactionRecord::Tx(tx) => Some(tx.commit_ts()),
+            _ => None,
+        },
+        Record::Shard(rtdb_format::log_record::shard::ShardRecord::Apply { share, .. }) => {
+            match rtdb_tx::log_entry::share_transaction(share).ok()? {
+                TransactionRecord::Tx(tx) => Some(tx.commit_ts()),
+                _ => None,
+            }
+        }
+        Record::Shard(rtdb_format::log_record::shard::ShardRecord::Settle { shares, .. }) => {
+            shares.iter().filter_map(|share| match rtdb_tx::log_entry::share_transaction(&share.payload).ok()? {
+                TransactionRecord::Tx(tx) => Some(tx.commit_ts()),
+                _ => None,
+            }).min()
+        }
+        _ => None,
     }
 }
 

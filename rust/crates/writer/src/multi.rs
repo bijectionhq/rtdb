@@ -373,7 +373,7 @@ impl MultiDatabase {
         let head = self.head();
         if head.meta.census_register() == &declaration { return Ok(()); }
         let previous = head.meta.census_register().version();
-        let time = self.keeper_time().await?.upper;
+        let time = self.commit_time().await?;
         let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory, None).await?;
         let at = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
         let digest = self.persist_census_snapshot(epoch, at, &census).await?;
@@ -694,13 +694,27 @@ impl MultiDatabase {
         rtdb_log::signed_time::fresh(&keepers).await
     }
 
-    /// Keeper-witnessed commit timestamp for the next batch, monotonic across the database's census moments.
+    /// Reads this database's durable census read fence, if directory registers are attached.
+    pub(super) async fn read_census_fence(&self) -> Result<Timestamp> {
+        let Some(registers) = self.options.domain_storage.directory_registers() else {
+            return Ok(Timestamp::MIN);
+        };
+        let Some(seat) = self.db_log.seat() else {
+            return Ok(Timestamp::MIN);
+        };
+        let cell = rtdb_store::directory::Cell::new(seat.log.db.cell.as_str());
+        let db = rtdb_store::directory::Db(self.options.database);
+        Ok(registers.census_fences().read(&cell, db).await?.map_or(Timestamp::MIN, Timestamp))
+    }
+
+    /// Keeper-witnessed commit timestamp for the next batch, monotonic across census moments and the durable read fence.
     pub(super) async fn commit_time(&self) -> Result<Timestamp> {
         let witnessed = self.keeper_time().await?.upper;
+        let fence = self.read_census_fence().await?;
         let previous = self.write_state.writer.as_ref()
             .map(|writer| writer.pipeline.meta().census_fold().moment_time())
             .unwrap_or_else(|| self.state().transactions.head().meta.census_fold().moment_time());
-        Ok(witnessed.max(previous))
+        Ok(witnessed.max(fence).max(previous))
     }
 }
 

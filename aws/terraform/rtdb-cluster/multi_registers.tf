@@ -32,6 +32,7 @@
 #   fork-retry-watermark/<pool>/through   retired fork key time       that pool's nodes; monotone CAS
 #   hint/<cell>/<zone>/b<prefix>/...      self-written keeper hints           the keeper role (multi_keeper.tf)
 #   parked-seal/<cell>/<db>         exact seal at the newest parked end the cell's nodes; CAS, then delete on disposal
+#   census-fence/<cell>/<db>        monotone census read fence          the cell's nodes; create-only or if-match, then delete on disposal
 #   suspension/<cell>/<db>          hard suspension and its resume      the cell's nodes; create-only, then if-match;
 #                                                                       the `control` role reads it (read_suspension)
 #   quarantine/<cell>/<db>          writer equivocation and its resolution the cell's nodes; create-only or if-match
@@ -91,6 +92,7 @@ locals {
   ] : []
   multi_node_cas_prefixes = local.multi_services ? [
     "parked-seal/${local.multi_config.cell}/",
+    "census-fence/${local.multi_config.cell}/",
     "quarantine/${local.multi_config.cell}/",
     "suspension/${local.multi_config.cell}/",
     "terminal/${local.multi_config.cell}/",
@@ -115,7 +117,7 @@ locals {
       )
       create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], ["name/${unit.pool}/v2/", local.multi_route_prefix, local.multi_named_prefix, "fork-disposition/${unit.pool}/", "retry/${unit.pool}/v4/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes, local.multi_disposal_prefixes)
       swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state", "headfeed-current", "headfeed-pending", "headfeed-summary", "fork-disposition"] : "${kind}/${unit.pool}/"], ["retry/${unit.pool}/v4/", "fork-retry-watermark/${unit.pool}/", "name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "due/${unit.pool}/shards", "due/${unit.pool}/summary/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/index/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
-      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/waiting/", "source-watch/${unit.pool}/by-db/", "headfeed/${unit.pool}/", "headfeed-pending/${unit.pool}/", "headfeed-summary/${unit.pool}/", "deadline-receipt/${local.multi_config.cell}/", "retry/${unit.pool}/v4/", "parked-seal/${local.multi_config.cell}/", "masking-mark/${local.multi_domain}/", "suspension/${local.multi_config.cell}/", "quarantine/${local.multi_config.cell}/", "terminal-seal/${local.multi_config.cell}/", "placed-reclaim/${local.multi_domain}/"]
+      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/waiting/", "source-watch/${unit.pool}/by-db/", "headfeed/${unit.pool}/", "headfeed-pending/${unit.pool}/", "headfeed-summary/${unit.pool}/", "deadline-receipt/${local.multi_config.cell}/", "retry/${unit.pool}/v4/", "parked-seal/${local.multi_config.cell}/", "census-fence/${local.multi_config.cell}/", "masking-mark/${local.multi_domain}/", "suspension/${local.multi_config.cell}/", "quarantine/${local.multi_config.cell}/", "terminal-seal/${local.multi_config.cell}/", "placed-reclaim/${local.multi_domain}/"]
       } : unit.role == "worker" ? {
       read   = ["member/${unit.pool}/"]
       create = ["member/${unit.pool}/"]
@@ -219,7 +221,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "headfeed-current", "headfeed-pending", "headfeed-summary", "grant-roots", "name", "membership", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "fork-disposition", "retry", "fork-retry-watermark", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "name-bindings", "masking-mark", "placed-reclaim"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "headfeed-current", "headfeed-pending", "headfeed-summary", "grant-roots", "name", "membership", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "fork-disposition", "retry", "fork-retry-watermark", "domain", "dropped", "parked-seal", "census-fence", "quarantine", "suspension", "terminal", "terminal-seal", "name-bindings", "masking-mark", "placed-reclaim"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
       {

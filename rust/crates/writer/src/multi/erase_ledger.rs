@@ -131,7 +131,7 @@ impl MultiDatabase {
                 self.apply_sharded_lineage_mask(erases, pending_revocations, &masks).await?;
             } else {
                 let writer_epoch = self.authority()?;
-                let time = self.keeper_time().await?.upper;
+                let time = self.commit_time().await?;
                 let fold = self.head().census_for_lineage_masks(time, &masks)?;
                 let position = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
                 let digest = self.persist_census_snapshot(writer_epoch, position, &fold).await?;

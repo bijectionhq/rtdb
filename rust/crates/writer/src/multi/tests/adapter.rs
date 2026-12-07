@@ -98,9 +98,9 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
     let mut expected = 0i64;
     let mut moment = 0u128;
     for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
-        cell.logs.log().lock().unwrap().set_time(keeper_ts);
         let add = adapter::BoundedAdd { key: key(b"account"), delta, min: -10, max: 10 };
         let request = submission(&cell, &writer, retry, vec![], vec![adapter::Op::Add(add)]);
+        cell.logs.log().lock().unwrap().set_time(keeper_ts);
         let receipt = submit(&mut writer, epoch, request).await;
         assert_ne!(receipt.system_time, Timestamp(keeper_ts), "keeper commit_ts is independent of bitemporal system_time");
         expected += delta;
@@ -148,26 +148,29 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
         history.push((t, rows, ungrouped, counter));
     };
 
-    cell.logs.log().lock().unwrap().set_time(10_000);
-    let r1 = submit(&mut writer, epoch, submission(&cell, &writer, 1, vec![], vec![
+    let s1 = submission(&cell, &writer, 1, vec![], vec![
         put_value(b"d/one", b"alpha"),
         put_value(b"u/one", b"beta"),
         adapter::Op::Add(adapter::BoundedAdd { key: key(b"acct"), delta: 7, min: -100, max: 100 }),
-    ])).await;
+    ]);
+    cell.logs.log().lock().unwrap().set_time(10_000);
+    let r1 = submit(&mut writer, epoch, s1).await;
     push_state(10_000, &writer);
 
-    cell.logs.log().lock().unwrap().set_time(25_000);
-    submit(&mut writer, epoch, submission(&cell, &writer, 2, vec![], vec![
+    let s2 = submission(&cell, &writer, 2, vec![], vec![
         put_value(b"d/one", b"alpha-longer"),
         put_value(b"d/two", b"gamma"),
         adapter::Op::Add(adapter::BoundedAdd { key: key(b"acct"), delta: -4, min: -100, max: 100 }),
-    ])).await;
+    ]);
+    cell.logs.log().lock().unwrap().set_time(25_000);
+    submit(&mut writer, epoch, s2).await;
     push_state(25_000, &writer);
 
-    cell.logs.log().lock().unwrap().set_time(40_000);
-    submit(&mut writer, epoch, submission(&cell, &writer, 3, vec![], vec![
+    let s3 = submission(&cell, &writer, 3, vec![], vec![
         adapter::Op::Delete(key(b"u/one")),
-    ])).await;
+    ]);
+    cell.logs.log().lock().unwrap().set_time(40_000);
+    submit(&mut writer, epoch, s3).await;
     push_state(40_000, &writer);
 
     // Restore back to step 1 at keeper time 60_000: S reverts, M stays continuous.
@@ -214,6 +217,40 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
         assert_eq!(u128::from(ungrouped.totals.values()[i]).wrapping_mul(t).wrapping_sub(ungrouped.moments[i].value()), brute_ungrouped[i]);
     }
     assert_eq!((counter.value as u128).wrapping_mul(t).wrapping_sub(counter.moment.value()), brute_counter as u128);
+}
+
+#[tokio::test]
+async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
+    use rtdb_store::directory::{Cell as DirectoryCell, Db, Registers};
+
+    let cell = Cell::new();
+    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let shared_logs = cell.logs.with_storage(cell.storage.clone().with_directory_registers(registers.clone()));
+    shared_logs.create(DATABASE).await.unwrap();
+    shared_logs.log().lock().unwrap().set_time(10_000);
+    let mut writer = shared_logs.writer(DATABASE, 1).await.unwrap();
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k1", b"one")]);
+    shared_logs.log().lock().unwrap().set_time(10_000);
+    submit(&mut writer, epoch, first).await;
+    assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(10_000));
+
+    // Decide an in-flight batch at keeper time 10_000, then advance the durable read fence to 75_000 before append.
+    let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"k2", b"two")]);
+    shared_logs.log().lock().unwrap().set_time(10_000);
+    let request = Transact::adapter(PRINCIPAL, second);
+    let claims = writer.custody.tokens().verify_claims_in(std::iter::empty(), None).await;
+    let crate::multi::pipeline::Planned::Append(write) = writer.writes().decide_one(&request, None, &claims).await.unwrap()
+        else { panic!("expected append plan") };
+    let writer_epoch = writer.authority().unwrap();
+    registers.census_fences().advance(&DirectoryCell::new("cell"), Db(DATABASE), 75_000).await.unwrap();
+    let refused = writer.writes().commit_one(writer_epoch, write).await.unwrap_err();
+    assert_eq!(refused.code, crate::multi::pipeline::CENSUS_FENCE_ADVANCED);
+    writer.writes().recover_after_failure().await;
+
+    // Retrying the transaction re-decides at or above the durable fence even while keeper time stays at 10_000.
+    writer.apply_transaction(&request).await.unwrap();
+    assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(75_000));
 }
 
 #[tokio::test]

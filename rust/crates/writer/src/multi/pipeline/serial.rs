@@ -26,11 +26,18 @@ impl MultiDatabase {
     }
 
     pub(super) async fn apply_serial_transaction(&mut self, request: &Transact, order: TransactionOrder<'_>) -> Result<Receipt> {
-        let receipt = match Box::pin(self.resolve_serial_transaction(request, order)).await {
-            Ok(receipt) => receipt,
-            Err(error) => {
-                Box::pin(self.writes().recover_after_failure()).await;
-                return Err(error);
+        let mut attempts = 0usize;
+        let receipt = loop {
+            match Box::pin(self.resolve_serial_transaction(request, order)).await {
+                Ok(receipt) => break receipt,
+                Err(error) => {
+                    Box::pin(self.writes().recover_after_failure()).await;
+                    if error.code == super::CENSUS_FENCE_ADVANCED && attempts < 3 {
+                        attempts += 1;
+                        continue;
+                    }
+                    return Err(error);
+                }
             }
         };
         if matches!(order, TransactionOrder::Granted { .. }) {

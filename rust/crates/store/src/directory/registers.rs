@@ -11,6 +11,7 @@ use crate::{Condition, PutOutcome, Tag};
 
 
 pub mod pool_domain;
+pub mod census_fence;
 pub mod masking_mark;
 pub mod placed_reclaim;
 pub mod fork_staging;
@@ -148,6 +149,10 @@ impl Registers {
 
     pub fn masking_marks(&self) -> masking_mark::MaskingMarkRegisters<'_> {
         masking_mark::MaskingMarkRegisters { store: &self.store }
+    }
+
+    pub fn census_fences(&self) -> census_fence::CensusFenceRegisters<'_> {
+        census_fence::CensusFenceRegisters { store: &self.store }
     }
 
     pub fn pool_domains(&self) -> pool_domain::PoolDomainRegisters<'_> {

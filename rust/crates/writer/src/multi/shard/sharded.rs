@@ -615,7 +615,7 @@ impl MultiDatabase {
         let publication = self.flush_read().publications_under(epoch).publication();
         let names = self.catalogs.lineage_keys.object_names().clone();
         let store = Arc::clone(&self.store);
-        let time = self.keeper_time().await?.upper;
+        let time = self.commit_time().await?;
         let sharded = self.sharded_or_refuse()?;
         sharded.rest().await?;
         let time = sharded.writers.values().fold(time, |time, writer| time.max(writer.head().meta.census_fold().moment_time()));
@@ -645,7 +645,7 @@ impl MultiDatabase {
         let publication = self.flush_read().publications_under(epoch).publication();
         let names = self.catalogs.lineage_keys.object_names().clone();
         let store = Arc::clone(&self.store);
-        let time = self.keeper_time().await?.upper;
+        let time = self.commit_time().await?;
         let sharded = self.sharded_or_refuse()?;
         sharded.rest().await?;
         let time = sharded.writers.values().fold(time, |time, writer| time.max(writer.head().meta.census_fold().moment_time()));
@@ -665,6 +665,12 @@ impl MultiDatabase {
     pub async fn recorded_census(
         &self, time: Option<rtdb_value::timestamp::Timestamp>,
     ) -> Result<rtdb_fold_persisted::census::Aggregate> {
+        self.recorded_census_at(time).await.map(|(aggregate, _)| aggregate)
+    }
+
+    pub async fn recorded_census_at(
+        &self, time: Option<rtdb_value::timestamp::Timestamp>,
+    ) -> Result<(rtdb_fold_persisted::census::Aggregate, rtdb_value::timestamp::Timestamp)> {
         use rtdb_fold_persisted::{census::Aggregate, meta::FoldMetaView};
         use rtdb_value::timestamp::Timestamp;
 
@@ -694,6 +700,7 @@ impl MultiDatabase {
             shard_heads.push(head);
         }
         let time = time.unwrap_or_else(|| shard_heads.iter().map(|head| head.meta.census_fold().time()).max().unwrap_or(Timestamp::MIN));
+        let moment_time = shard_heads.iter().map(|head| head.meta.census_fold().moment_time()).max().unwrap_or(Timestamp::MIN);
         let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
         let mut masks = (*self.ledger_reads.current()).clone();
         for (group, _) in home.meta.custody_revocations() {
@@ -701,12 +708,12 @@ impl MultiDatabase {
         }
         for head in shard_heads {
             let mut fold = head.meta.census_fold().clone();
-            fold.advance(time)?;
+            fold.advance_at(time, moment_time)?;
             let catalog = head.snapshot.table_catalog();
             let totals = fold.aggregate_with_erases(head.snapshot.lineage_keys(), catalog.entries().map(|entry| &entry.table), &masks)?;
             aggregate.merge(&totals)?;
         }
-        Ok(aggregate)
+        Ok((aggregate, moment_time))
     }
 
     /// Builds the stage-1 shard runtime of this seated writer (SHARD-v1 §0): [`MultiDatabase::shard_runtime`] hands the
