@@ -679,9 +679,9 @@ impl CellLifecycle {
     /// `frontier − through`, or the offset in the signed header of the newest committed frame of an awake or fenced
     /// segment. A database is born at N = 1 with its versions at its log positions, so a head that shows neither (an
     /// empty or fork root, or a segment no frame has reached) is at offset 0.
-    pub(crate) async fn stream_of(&self, db: Db, head: &Head) -> Result<rtdb_tx::replay::StreamMap> {
+    pub(crate) async fn stream_of(&self, db: Db, head: &Head) -> Result<rtdb_log::frame_header::FrameCoordinates> {
         use rtdb_fold_persisted::placed_roots::ColdRoot;
-        use rtdb_tx::replay::StreamMap;
+        use rtdb_log::frame_header::FrameCoordinates;
 
         let root = match head {
             Head::Cold(image) => Some(&image.root),
@@ -690,19 +690,20 @@ impl CellLifecycle {
         };
         if let Some(root) = root {
             return match ColdRoot::decode(root)? {
-                ColdRoot::Root(root) => StreamMap::of_root(&root.root_publish).ok_or_else(unreadable_stream),
-                ColdRoot::Fork(_) | ColdRoot::Empty { .. } => Ok(StreamMap::NEVER_SPLIT),
+                ColdRoot::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)
+                    .map_err(|_| unreadable_stream()),
+                ColdRoot::Fork(_) | ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
             };
         }
-        let Some(segment) = head.segment() else { return Ok(StreamMap::NEVER_SPLIT) };
+        let Some(segment) = head.segment() else { return Ok(FrameCoordinates::default()) };
         let log = self.db_log(db);
         let newest = log.segments.query(&segment).await.map_err(log_error)?.commit;
-        if newest < segment.genesis.base { return Ok(StreamMap::NEVER_SPLIT); }
+        if newest < segment.genesis.base { return Ok(FrameCoordinates::default()); }
         let page = log.segments.read(&segment, newest, 1).await.map_err(log_error)?;
         let (_, record) = page.records.first().filter(|(at, _)| *at == newest).ok_or_else(unreadable_stream)?;
         let batch = log.segments.plain_batch(&segment, newest).await.map_err(log_error)?;
         let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, newest, record, &batch)?;
-        StreamMap::of_frame(&proof.opening.header.coordinates())
+        proof.opening.header.coordinates().require_aligned()
     }
 
     /// The record `db`'s cut at version `position` ends at, through the stream map `head` shows.

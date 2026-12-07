@@ -2641,7 +2641,8 @@ async fn a_trim_flush_under_u_reads_no_ledger_and_appends_nothing() {
 #[tokio::test]
 async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_offset() {
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_tx::replay::{Committed, StreamMap};
+    use rtdb_log::frame_header::FrameCoordinates;
+    use rtdb_tx::replay::Committed;
     use rtdb_value::{id::Place, coord::Version};
 
     let cell = Cell::new();
@@ -2668,8 +2669,7 @@ async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_
     };
     let (lsn, version) = parked.streams.stream(0).unwrap().last().unwrap();
     assert!(version > top, "the park's own frames hold versions above every stream's (V1)");
-    let d = version.0 - lsn.0;
-    assert_eq!(parked.stream, StreamMap::aligned(d), "the hand-back map is the last frame's offset");
+    assert_eq!(parked.stream, FrameCoordinates::aligned_at(lsn, version).unwrap(), "the hand-back map is the last frame's offset");
 
     let receipt = writer.apply_transaction(&put(30, 30, "after the park")).await.unwrap();
     assert_eq!(receipt.basis.position(), version.0 + 1, "today's writer takes the version after the last frame's");

@@ -17,7 +17,8 @@
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::WriterEpoch;
-use rtdb_tx::{replay::StreamMap, system_time::{self, TimeReq}, transact::{Frame, GrantedTime}};
+use rtdb_log::frame_header::FrameCoordinates;
+use rtdb_tx::{system_time::{self, TimeReq}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 /// How many versions one transaction takes: its own, and the adjacent one of a timed or funded terminal.
@@ -153,7 +154,7 @@ impl Sequencer {
 
     /// Grants `batch` in order, after `after`, without taking anything: a transaction takes its grant once its decision
     /// appends ([`Self::took`]), and at N = 1 a grant left untaken is granted again.
-    pub(super) fn grant(&self, stream: StreamMap, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
+    pub(super) fn grant(&self, stream: FrameCoordinates, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
         -> Result<Vec<Grant>>
     {
         self.grant_on(Line::Aligned, Seat { shard: self.shard, epoch: self.epoch }, stream, after, gate, batch)
@@ -163,7 +164,7 @@ impl Sequencer {
     /// anything: the first version is `max(last + 1, next Lsn + d)`, the rest follow contiguously, and no version is
     /// tied to a log position. The caller takes the grant as soon as it hands it out ([`Self::took`]), since another
     /// shard may take the next versions before this one appends.
-    pub(super) fn grant_to(&self, seat: Seat, stream: StreamMap, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
+    pub(super) fn grant_to(&self, seat: Seat, stream: FrameCoordinates, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
         -> Result<Vec<Grant>>
     {
         self.grant_on(Line::Multiplexed, seat, stream, after, gate, batch)
@@ -175,7 +176,7 @@ impl Sequencer {
     /// The highest version taken: every later grant lies above it.
     pub(super) fn last(&self) -> Version { self.last }
 
-    fn grant_on(&self, line: Line, seat: Seat, stream: StreamMap, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
+    fn grant_on(&self, line: Line, seat: Seat, stream: FrameCoordinates, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
         -> Result<Vec<Grant>>
     {
         let Some(floor) = batch.iter().map(|request| request.floor).max() else { return Ok(Vec::new()) };
@@ -275,7 +276,7 @@ mod tests {
     }
 
     impl Today {
-        fn reserve(&self, stream: StreamMap, kind: Kind, now: i64) -> (Version, Option<Version>, GrantedTime) {
+        fn reserve(&self, stream: FrameCoordinates, kind: Kind, now: i64) -> (Version, Option<Version>, GrantedTime) {
             let position = stream.version(self.next).unwrap();
             let frame = match kind {
                 Kind::Plain => Frame::at(position),
@@ -286,7 +287,7 @@ mod tests {
             (frame.position, frame.terminal, time)
         }
 
-        fn take(&mut self, stream: StreamMap, last: Version, time: Timestamp) {
+        fn take(&mut self, stream: FrameCoordinates, last: Version, time: Timestamp) {
             self.next = Lsn(stream.own_lsn(last).unwrap().0 + 1);
             self.previous = Some(time.0);
         }
@@ -315,7 +316,7 @@ mod tests {
     fn a_grant_at_n1_is_todays_reservation() {
         for seed in 1..=64u64 {
             let mut draw = Draw(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-            let stream = StreamMap::aligned(draw.below(3) * 1_000);
+            let stream = FrameCoordinates::aligned(i64::try_from(draw.below(3) * 1_000).unwrap());
             let head = Lsn(draw.below(50));
             let epoch = WriterEpoch(draw.below(9) + 1);
             let mut today = Today { next: Lsn(head.0 + 1), previous: (head.0 > 0).then_some(500) };
@@ -345,7 +346,7 @@ mod tests {
                 let [grant] = grants.as_slice() else { panic!("one grant per request") };
                 assert_eq!((grant.version, grant.terminal, grant.time), expected, "seed {seed}, {kind:?} at {now}");
                 assert_eq!((grant.shard, grant.epoch, grant.home_epoch), (ShardId::HOME, epoch.0, epoch), "N = 1 epochs are constant");
-                assert_eq!(grant.version.0 - stream.own_lsn(grant.version).unwrap().0, stream.offset(), "version − lsn == d");
+                assert_eq!(grant.version.0 - stream.own_lsn(grant.version).unwrap().0, u64::try_from(stream.offset).unwrap(), "version − lsn == d");
                 stream.check_aligned(today.next, grant.version).unwrap();
                 // A decision that answers or fails takes nothing, and its versions are granted again.
                 if draw.below(8) == 0 { continue; }
@@ -359,7 +360,7 @@ mod tests {
 
     #[test]
     fn a_batch_takes_contiguous_versions_and_increasing_times_from_its_maximum_floor() {
-        let stream = StreamMap::aligned(7);
+        let stream = FrameCoordinates::aligned(7);
         let sequencer = Sequencer::home(WriterEpoch(3), Version(16));
         let after = Predecessor { next_lsn: Lsn(10), time: Some(Timestamp(900)) };
         let batch = [
@@ -379,7 +380,7 @@ mod tests {
 
     #[test]
     fn a_grant_starts_above_both_the_last_version_and_the_next_log_position() {
-        let stream = StreamMap::NEVER_SPLIT;
+        let stream = FrameCoordinates::default();
         let after = Predecessor { next_lsn: Lsn(12), time: None };
         let behind = Sequencer::home(WriterEpoch(1), Version(4));
         assert_eq!(behind.grant(stream, after, GlobalGate::Owner, &[GrantRequest::observed(Timestamp(1), false)]).unwrap()[0].version,
@@ -391,7 +392,7 @@ mod tests {
 
     #[test]
     fn a_shard_grant_names_its_seat_and_is_not_tied_to_log_positions() {
-        let stream = StreamMap::NEVER_SPLIT;
+        let stream = FrameCoordinates::default();
         let sequencer = Sequencer::home(WriterEpoch(2), Version(20));
         let after = Predecessor { next_lsn: Lsn(12), time: Some(Timestamp(5)) };
         let seat = Seat { shard: ShardId(1), epoch: 4 };
@@ -406,7 +407,7 @@ mod tests {
 
     #[test]
     fn a_shard_grant_never_passes_an_uncommitted_global_record_and_home_s_does() {
-        let stream = StreamMap::NEVER_SPLIT;
+        let stream = FrameCoordinates::default();
         let sequencer = Sequencer::home(WriterEpoch(1), Version(9));
         let after = Predecessor { next_lsn: Lsn(10), time: None };
         let seat = Seat { shard: ShardId(1), epoch: 1 };
@@ -418,7 +419,7 @@ mod tests {
 
     #[test]
     fn a_grant_carries_the_time_refusal_and_does_not_move_the_cursor() {
-        let stream = StreamMap::NEVER_SPLIT;
+        let stream = FrameCoordinates::default();
         let mut sequencer = Sequencer::home(WriterEpoch(1), Version(0));
         let after = Predecessor { next_lsn: Lsn(1), time: Some(Timestamp(i64::MAX - 1)) };
         let request = [GrantRequest::observed(Timestamp(0), false)];

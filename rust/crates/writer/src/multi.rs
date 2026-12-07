@@ -22,7 +22,8 @@ use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, segment
 use rtdb_fold_persisted::catalog::roots::Catalogs;
 
 use rtdb_log::segment_log::Entry;
-use rtdb_tx::replay::{Committed, StreamMap};
+use rtdb_log::frame_header::FrameCoordinates;
+use rtdb_tx::replay::Committed;
 
 mod admission;
 pub(crate) mod flush;
@@ -222,7 +223,7 @@ impl Speculation {
     /// N = 1 the sequencer is in process and follows this writer's next log position and its pipeline's predecessor,
     /// so the grant is the reservation of the next records. Nothing is taken until the decision appends
     /// ([`Self::took`]).
-    fn grant(&self, stream: StreamMap, request: GrantRequest) -> Result<Grant> {
+    fn grant(&self, stream: FrameCoordinates, request: GrantRequest) -> Result<Grant> {
         let predecessor = self.pipeline.predecessor();
         let after = Predecessor {
             next_lsn: self.next,
@@ -232,7 +233,7 @@ impl Speculation {
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every request"))
     }
 
-    fn grant_witnessed(&self, stream: StreamMap, witnessed: &rtdb_log::Witnessed) -> Result<Grant> {
+    fn grant_witnessed(&self, stream: FrameCoordinates, witnessed: &rtdb_log::Witnessed) -> Result<Grant> {
         let version = stream.version(self.next)?;
         if version <= self.sequencer.last() {
             return Err(Anomaly::fault("rtdb/transaction-order", "A witnessed decision must follow earlier reservations"));
@@ -245,7 +246,7 @@ impl Speculation {
     }
 
     /// Takes `grant`'s versions, and the log positions they map to, if `decision` appends at them.
-    fn took(&mut self, stream: StreamMap, grant: Grant, decision: &Decision) -> Result<()> {
+    fn took(&mut self, stream: FrameCoordinates, grant: Grant, decision: &Decision) -> Result<()> {
         if let Decision::Append { position, .. } = decision {
             if *position != grant.version.0 {
                 return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the version it was granted"));

@@ -42,7 +42,6 @@ use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}}
 use rtdb_fold_persisted::meta::{FoldMeta, PlaceOwner, PlacedRange, ShardPlacement, place_effect};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
-use rtdb_tx::replay::StreamMap;
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 use tokio::sync::{Notify, oneshot, watch};
 
@@ -63,7 +62,7 @@ pub struct Home {
     /// Home itself, for the port's calls that begin a global record ([`ShardPort::reopen`]'s fence).
     this: Weak<Home>,
     log: Arc<dyn HomeLog>,
-    stream: StreamMap,
+    stream: FrameCoordinates,
     state: Mutex<HomeState>,
     /// The number of global records committed, which a gated grant waits on.
     globals_committed: watch::Sender<u64>,
@@ -334,7 +333,7 @@ impl Home {
     /// Home over `log` under the writer epoch `home_epoch`, after the version `last` its log already holds, with the
     /// fold metadata `meta` of its head (its placement map) and its stream map `stream`: a home whose log holds no frame
     /// of another stream and no transaction above `last`.
-    pub fn new(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: WriterEpoch, last: Version, meta: FoldMeta) -> Arc<Self> {
+    pub fn new(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, last: Version, meta: FoldMeta) -> Arc<Self> {
         Self::open(log, stream, home_epoch, meta, HomeResume::after(last, None))
     }
 
@@ -343,7 +342,7 @@ impl Home {
     /// global records to every shard that has not applied them. `home_epoch` must be at least every home epoch the log
     /// names, and above them for a home that takes over from another, so that every grant and frame of the old home is
     /// refused (V9); [`HomeResume::home_epoch`] is the highest the log names.
-    pub fn resuming(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: WriterEpoch, meta: FoldMeta, resume: HomeResume) -> Result<Arc<Self>> {
+    pub fn resuming(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: FoldMeta, resume: HomeResume) -> Result<Arc<Self>> {
         if home_epoch.0 < resume.home_epoch {
             return Err(Anomaly::fault("rtdb/transaction-order", format!(
                 "Home resumes under home epoch {}, below the home epoch {} its log names", home_epoch.0, resume.home_epoch,
@@ -352,7 +351,7 @@ impl Home {
         Ok(Self::open(log, stream, home_epoch, meta, resume))
     }
 
-    fn open(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: WriterEpoch, meta: FoldMeta, resume: HomeResume) -> Arc<Self> {
+    fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: FoldMeta, resume: HomeResume) -> Arc<Self> {
         let HomeResume { last, last_time, last_commit_ts, streams, globals, timed, slots, .. } = resume;
         // V7: a home over a log that holds a version lease resumes above both its bounds, since a shard writing its own
         // log may hold any version and time below them, and takes no such shard as complete through the old lease

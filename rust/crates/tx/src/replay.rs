@@ -23,94 +23,10 @@ use uuid::Uuid;
 
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::segment_log::{Entry, Retained};
-use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
+use rtdb_log::frame_header::{FrameCoordinates, FrameStream, SHARD_FRAME_UNSUPPORTED};
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use crate::store_delivery::store_delivery_expired;
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
-
-/// A stream's map between the log positions of its records (`Lsn`, physical) and their versions (`Version`, logical),
-/// SHARD-v1 §1 and §11 F1.
-///
-/// Aligned mode is the only mode today: one stream whose every version is its record's log position plus a constant
-/// offset `d`. The offset is 0 for a database that never split. A fork child's log starts a fresh chain at the cap its
-/// basis names, the `through` of the parent root it inherits (IDEAL §0.2), so its own records follow that root and its
-/// offset is 0 as well.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StreamMap {
-    offset: u64,
-}
-
-impl StreamMap {
-    /// The map of a database that never split: every version is its record's log position.
-    pub const NEVER_SPLIT: Self = Self { offset: 0 };
-
-    /// The aligned map whose versions are the log positions plus `offset`.
-    pub fn aligned(offset: u64) -> Self {
-        Self { offset }
-    }
-
-    /// `version − lsn`, the same for every record of the stream in aligned mode.
-    pub fn offset(self) -> u64 {
-        self.offset
-    }
-
-    /// The version of the stream's record at `lsn`.
-    pub fn version(self, lsn: Lsn) -> Result<Version> {
-        lsn.0.checked_add(self.offset).map(Version)
-            .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A log position's version exceeds the version range"))
-    }
-
-    /// The log position of the stream's record at `version`, or `None` when no record of this stream holds that
-    /// version: a hole, or another stream's version.
-    pub fn lsn(self, version: Version) -> Option<Lsn> {
-        version.0.checked_sub(self.offset).map(Lsn)
-    }
-
-    /// The log position of `version`, which a record of this stream holds: the stream's own transaction, terminal or
-    /// cut. A version the stream does not hold is a fault.
-    pub fn own_lsn(self, version: Version) -> Result<Lsn> {
-        self.lsn(version).ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A version names no record of this stream"))
-    }
-
-    /// The coordinates the stream's frame at `lsn` carries: home's, at the stream's offset, and with ordinal 0, since
-    /// in aligned mode every frame has a version of its own (SHARD-v1 §11 F2).
-    pub fn coordinates(self, lsn: Lsn) -> Result<FrameCoordinates> {
-        self.version(lsn)?;
-        let offset = i64::try_from(self.offset)
-            .map_err(|_| Anomaly::fault("rtdb/version-unmapped", "A stream's offset exceeds the frame offset range"))?;
-        Ok(FrameCoordinates::aligned(offset))
-    }
-
-    /// The aligned map a frame's coordinates name. A database of one stream refuses another shard's frame, a second
-    /// frame at one version, and a frame below its version, which only a multiplexed log ([`StreamIndexes`]) places.
-    pub fn of_frame(coordinates: &FrameCoordinates) -> Result<Self> {
-        let offset = u64::try_from(coordinates.offset).ok().filter(|_| *coordinates == FrameCoordinates::aligned(coordinates.offset));
-        offset.map(Self::aligned).ok_or_else(|| Anomaly::unsupported(SHARD_FRAME_UNSUPPORTED, format!(
-            "A frame of stream {} at ordinal {} and offset {} is not supported at N = 1",
-            coordinates.stream.ordinal(), coordinates.ordinal, coordinates.offset,
-        )))
-    }
-
-    /// The map a root fixes: its `frontier` is the version of its `through` record.
-    pub fn of_root(root_publish: &RootPublish) -> Option<Self> {
-        root_publish.frontier.0.checked_sub(root_publish.through.0).map(Self::aligned)
-    }
-
-    /// Checks that the stream's record at `lsn` holds `version`: in aligned mode `version − lsn` is the offset.
-    pub fn check_aligned(self, lsn: Lsn, version: Version) -> Result<()> {
-        if version.0.checked_sub(lsn.0) == Some(self.offset) {
-            Ok(())
-        } else {
-            Err(Anomaly::fault("rtdb/stream-misaligned", format!(
-                "The record at log position {} holds version {}, not the one at the stream's offset {}",
-                lsn.0, version.0, self.offset,
-            )))
-        }
-    }
-}
-
-/// The code of the refusal a database of one stream gives another shard's frame.
-pub const SHARD_FRAME_UNSUPPORTED: &str = "rtdb/shard-frame-unsupported";
 
 /// The code of the definite refusal replay gives a frame of another shard whose `(shard, epoch)` or home epoch was not
 /// current where home's log holds it (V9): home appends no such frame, so a log holding one is not home's.
@@ -311,7 +227,7 @@ pub struct Committed {
     record_charges: VecDeque<u64>,
     retained_bytes: u64,
     retained_bytes_complete: bool,
-    pub stream: StreamMap,
+    pub stream: FrameCoordinates,
     /// Whether a root or an applied frame has fixed `stream`.
     stream_fixed: bool,
     /// Whether the log is home's multiplexed log (stage 1, N > 1): each frame's version is read from its own header,
@@ -405,12 +321,14 @@ impl Committed {
     }
 
     /// A state over `head`, with no log record applied yet.
-    fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Self {
+    fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
         let root_publishes = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
         // A root fixes the stream's offset; over no root, the first frame applied does (SHARD-v1 §11 F2).
-        let fixed = root.as_ref().and_then(|root| StreamMap::of_root(&root.root_publish));
-        Self {
+        let fixed = root.as_ref().filter(|root| root.root_publish.frontier.0 >= root.root_publish.through.0)
+            .map(|root| FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier))
+            .transpose()?;
+        Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
             prepared_census: None,
@@ -424,7 +342,7 @@ impl Committed {
             record_charges: VecDeque::new(),
             retained_bytes: 0,
             retained_bytes_complete: true,
-            stream: fixed.unwrap_or(StreamMap::NEVER_SPLIT),
+            stream: fixed.unwrap_or_default(),
             stream_fixed: fixed.is_some(),
             multiplexed: false,
             streams: StreamIndexes::default(),
@@ -441,7 +359,7 @@ impl Committed {
             witnesses: std::collections::BTreeMap::new(),
             tail: None,
             archived_frames: BTreeMap::new(),
-        }
+        })
     }
 
     /// The state a `Cold` head's root opens to, with no record of the log applied yet: the database's position is the
@@ -456,7 +374,7 @@ impl Committed {
                     meta = meta.succeeding_loss(*lost.as_bytes());
                 }
                 head.meta = Arc::new(meta);
-                let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None);
+                let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None)?;
                 state.born_with_window(*window)?;
                 Ok(state)
             }
@@ -464,7 +382,7 @@ impl Committed {
                 let object = rtdb_fold_persisted::catalog::roots::root(database, &root.root_publish);
                 let head = rtdb_fold_persisted::catalog::roots::open(object, &root.root_publish, catalogs).await?;
                 let root_published = RootPublished { at: root.through, root_publish: root.root_publish.clone(), root: object };
-                let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published));
+                let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published))?;
                 // As `open` folds the `RootPublish` it opened from.
                 let head = state.transactions.head().clone();
                 let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
@@ -478,7 +396,7 @@ impl Committed {
                 if let rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost } = fork.cut {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
-                let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None);
+                let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None)?;
                 state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
@@ -646,7 +564,8 @@ impl Committed {
             }
             (None, None) => (rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs), None),
         };
-        let mut state = Self::over(head, catalogs, receipt_retention, floor, root);
+        let mut state = Self::over(head, catalogs, receipt_retention, floor, root)
+            .map_err(|error| ReplayError::failed(error, None))?;
         state.expected_fork_filter_digest = expected_fork_filter_digest;
         // A log home appended for more than one shard reads as home's multiplexed log, whatever shard count the node is
         // configured with: its root lists the other shards' roots, or it retains another shard's frame (SHARD-v1 §8).
@@ -706,7 +625,8 @@ impl Committed {
         if floor > replay_start {
             return Err(ReplayError::failed(segment_log_error(SegmentLogError::Trimmed { base: floor }), None));
         }
-        let mut state = Self::over(head, catalogs, receipt_retention, floor, None);
+        let mut state = Self::over(head, catalogs, receipt_retention, floor, None)
+            .map_err(|error| ReplayError::failed(error, None))?;
         state.shard_frontier = listed.as_ref().map(|root| root.frontier);
         state.read_multiplexed(FoldScope::Shard(shard));
         for Retained { at, entry: (entry, charge, exact), digest } in decoded {
@@ -1180,22 +1100,33 @@ impl Committed {
             if !self.rooted(coordinates.version(lsn)?) {
                 check_epochs(self.transactions.head().meta.shard_placement(), entry.epoch, lsn, coordinates)?;
             }
+            let hand_back = if self.scope == FoldScope::Home {
+                let version = coordinates.version(lsn)?;
+                let top = self.streams.heads().map(|(_, held)| held).max().unwrap_or(version).max(version);
+                let aligned = if top.0 < lsn.0 {
+                    FrameCoordinates::default()
+                } else {
+                    FrameCoordinates::aligned_at(lsn, top)?
+                };
+                Some(aligned)
+            } else {
+                None
+            };
             let version = self.streams.push(lsn, coordinates)?;
-            if self.scope == FoldScope::Home {
-                let top = self.streams.heads().map(|(_, held)| held.0).max().unwrap_or(version.0);
-                self.stream = StreamMap::aligned(top.saturating_sub(lsn.0));
+            if let Some(aligned) = hand_back {
+                self.stream = aligned;
             }
             return Ok(version);
         }
-        let stream = StreamMap::of_frame(coordinates)?;
+        let stream = coordinates.require_aligned()?;
+        let version = stream.version(lsn)?;
         if self.stream_fixed {
-            self.stream.check_aligned(lsn, stream.version(lsn)?)?;
+            self.stream.check_aligned(lsn, version)?;
         } else {
-            stream.version(lsn)?;
             self.stream = stream;
             self.stream_fixed = true;
         }
-        self.stream.version(lsn)
+        Ok(version)
     }
 
     pub fn apply(&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64) -> Result<Option<Receipt>> {
@@ -1722,50 +1653,8 @@ mod scan_tests {
 }
 
 #[cfg(test)]
-mod stream_map_tests {
+mod stream_index_tests {
     use super::*;
-
-    #[test]
-    fn a_database_that_never_split_maps_each_log_position_to_the_same_version() {
-        let stream = StreamMap::NEVER_SPLIT;
-        assert_eq!(stream.offset(), 0);
-        for at in [0, 1, 7, u64::MAX] {
-            assert_eq!(stream.version(Lsn(at)).unwrap(), Version(at));
-            assert_eq!(stream.lsn(Version(at)), Some(Lsn(at)));
-            stream.check_aligned(Lsn(at), Version(at)).unwrap();
-        }
-    }
-
-    #[test]
-    fn an_aligned_stream_offsets_every_version_and_holds_none_below_its_offset() {
-        let stream = StreamMap::aligned(10);
-        assert_eq!(stream.version(Lsn(1)).unwrap(), Version(11));
-        assert_eq!(stream.lsn(Version(11)), Some(Lsn(1)));
-        assert_eq!(stream.lsn(Version(9)), None);
-        assert_eq!(stream.own_lsn(Version(9)).unwrap_err().code, "rtdb/version-unmapped");
-        assert_eq!(stream.version(Lsn(u64::MAX)).unwrap_err().code, "rtdb/version-unmapped");
-        stream.check_aligned(Lsn(4), Version(14)).unwrap();
-        assert_eq!(stream.check_aligned(Lsn(4), Version(4)).unwrap_err().code, "rtdb/stream-misaligned");
-        assert_eq!(stream.check_aligned(Lsn(14), Version(4)).unwrap_err().code, "rtdb/stream-misaligned");
-    }
-
-    #[test]
-    fn a_frame_carries_its_streams_offset_and_names_that_stream_back() {
-        use rtdb_log::frame_header::FrameStream;
-        assert_eq!(StreamMap::NEVER_SPLIT.coordinates(Lsn(3)).unwrap(), FrameCoordinates::default());
-        let stream = StreamMap::aligned(10);
-        let coordinates = stream.coordinates(Lsn(3)).unwrap();
-        assert_eq!(coordinates, FrameCoordinates::aligned(10));
-        assert_eq!(StreamMap::of_frame(&coordinates).unwrap(), stream);
-        assert_eq!(stream.coordinates(Lsn(u64::MAX)).unwrap_err().code, "rtdb/version-unmapped");
-
-        let shard = FrameStream::Shard { shard: std::num::NonZeroU32::new(1).unwrap(), epoch: 1, home_epoch: 1 };
-        for refused in [FrameCoordinates { stream: shard, ..coordinates }, FrameCoordinates { ordinal: 1, ..coordinates },
-            FrameCoordinates::aligned(-1)]
-        {
-            assert_eq!(StreamMap::of_frame(&refused).unwrap_err().code, SHARD_FRAME_UNSUPPORTED, "{refused:?}");
-        }
-    }
 
     #[test]
     fn a_scope_folds_its_own_stream_and_a_shard_takes_only_home_s_global_records() {
@@ -1837,16 +1726,5 @@ mod stream_map_tests {
         streams.trim_below(Lsn(7));
         assert_eq!(streams.stream(1).unwrap().lsn(Version(6)), None);
         assert_eq!(streams.stream(0).unwrap().last(), Some((Lsn(6), Version(10))), "a stream keeps its last frame");
-    }
-
-    #[test]
-    fn a_root_fixes_the_offset_between_its_frontier_and_its_through() {
-        let root = |frontier, through| RootPublish {
-            frontier: Version(frontier), through: rtdb_value::coord::Lsn(through), root: [1; 32], codec: 0, chain: [2; 32],
-            fold: [3; 32], t_through: Timestamp(4), reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
-        };
-        assert_eq!(StreamMap::of_root(&root(7, 7)), Some(StreamMap::NEVER_SPLIT));
-        assert_eq!(StreamMap::of_root(&root(17, 7)), Some(StreamMap::aligned(10)));
-        assert_eq!(StreamMap::of_root(&root(6, 7)), None);
     }
 }

@@ -45,7 +45,7 @@ use tokio::{
 
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-use rtdb_tx::replay::StreamMap;
+use rtdb_log::frame_header::FrameCoordinates;
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::retained_charge;
 
@@ -650,7 +650,7 @@ pub(super) struct Authority {
     pub(super) writer_epoch: AppendAuthority,
     next: Lsn,
     /// The writer's stream map, which places each frame it appends on the version line.
-    stream: StreamMap,
+    stream: FrameCoordinates,
     budget: LogBudget,
 }
 
@@ -1621,7 +1621,7 @@ async fn resolve_prefetched(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn resolve_at_next(
     writer: &mut Speculation,
-    stream: StreamMap,
+    stream: FrameCoordinates,
     grant: super::sequencer::Grant,
     buffers: &Arc<BufferPool>,
     request: &Transact,
@@ -2797,7 +2797,7 @@ impl WriteView<'_> {
 
 /// The append a decision plans. The entry carries the version the grant gave it (SHARD-v1 A17); its log position is
 /// where the stream holds that version, which at N = 1 is the next one the writer reserved.
-pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: StreamMap) -> Result<Planned> {
+pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: FrameCoordinates) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
@@ -2819,7 +2819,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: St
 }
 
 /// Whether `write`'s append position holds the version its grant gave it on `stream`.
-fn places_version(stream: StreamMap, write: &Append) -> bool {
+fn places_version(stream: FrameCoordinates, write: &Append) -> bool {
     stream.version(write.at).is_ok_and(|version| version == write.version)
 }
 
@@ -3012,7 +3012,7 @@ mod waiting_tests {
         let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };
         let record = Bytes::from(TransactionRecord::Settle { tx: 6 }.encode().unwrap());
         for offset in [0, 9] {
-            let stream = StreamMap::aligned(offset);
+            let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
             let Planned::Append(write) = plan(Decision::Append { position: 7 + offset, record: record.clone() }, epoch, stream).unwrap()
             else { panic!("an append decision plans an append") };
             assert_eq!(write.version, Version(7 + offset));

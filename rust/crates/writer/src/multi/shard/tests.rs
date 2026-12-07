@@ -51,7 +51,7 @@ impl Database {
     /// A database whose home log's keepers witness every append at `witness`.
     fn witnessed(witness: i64) -> Self {
         let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(witness))));
-        let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, Version(0),
+        let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
             FoldMeta::new([1; 16]));
         Self { home, log, store: Arc::new(MemoryStore::default()) }
     }
@@ -784,7 +784,7 @@ async fn home_refuses_at_its_append_a_batch_whose_decision_the_witnessed_lower_b
     let read = Arc::clone(&lower);
     let log = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1))
         .with_lower(Arc::new(move || Timestamp(read.load(std::sync::atomic::Ordering::SeqCst)))));
-    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, Version(0),
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         FoldMeta::new([1; 16]));
     home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let batch = |version, admit_before| FrameBatch {
@@ -959,8 +959,8 @@ async fn a_home_never_resumes_under_a_home_epoch_below_one_its_log_names() {
     let (resume, meta) = HomeResume::of_frames(&database.log.frames(), FoldMeta::new([1; 16])).unwrap();
     assert_eq!(resume.home_epoch, HOME_EPOCH.0);
     let log = Arc::clone(&database.log) as Arc<dyn HomeLog>;
-    assert!(Home::resuming(Arc::clone(&log), rtdb_tx::replay::StreamMap::NEVER_SPLIT, WriterEpoch(HOME_EPOCH.0 - 1), meta.clone(), resume.clone()).is_err());
-    assert!(Home::resuming(log, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, meta, resume).is_ok(), "the same seat resumes");
+    assert!(Home::resuming(Arc::clone(&log), rtdb_log::frame_header::FrameCoordinates::default(), WriterEpoch(HOME_EPOCH.0 - 1), meta.clone(), resume.clone()).is_err());
+    assert!(Home::resuming(log, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, meta, resume).is_ok(), "the same seat resumes");
 }
 
 #[tokio::test]

@@ -106,9 +106,7 @@ pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], FrameTime)> {
         ContinuingTime::Pending(time) => FrameTime::Pending(time.0),
         // The terminal and the transaction it names are frames of one aligned stream, so the terminal's own offset
         // maps the original's version to its log position (SHARD-v1 A32).
-        ContinuingTime::Terminal(original) => FrameTime::Terminal(Lsn(next.coordinates.offset.checked_neg()
-            .and_then(|back| original.0.checked_add_signed(back))
-            .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A terminal names a version below its stream's offset"))?)),
+        ContinuingTime::Terminal(original) => FrameTime::Terminal(next.coordinates.own_lsn(original)?),
     };
     Ok((header.digest(), time))
 }

@@ -6,7 +6,7 @@ use rtdb_fold_persisted::meta::FoldMetaEffect;
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
 use {rtdb_log::frame_header::{BirthRecord, CreatedBirth, ForkBirthRecord, FrameBirth, FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput}, rtdb_value::lineage::ForkFilter};
-use crate::{replay::StreamMap, transact::{Effect, TransactionRecord}};
+use crate::transact::{Effect, TransactionRecord};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
@@ -19,7 +19,7 @@ pub trait RecordLog {
     /// after folding the entry's witness, so the next entry carries the witness instead.
     /// `stream` is the writer's map, which places the frame at `lsn` on the version line (SHARD-v1 §11 F2).
     async fn encode(
-        &self, lsn: Lsn, stream: StreamMap, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
+        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
     ) -> Result<PreparedFrame>;
 
     /// As [`Self::encode`], at the `coordinates` the appender places the frame at: on home's multiplexed log in stage 1,
@@ -38,9 +38,9 @@ pub trait RecordLog {
 #[async_trait::async_trait]
 impl RecordLog for SegmentLog {
     async fn encode(
-        &self, lsn: Lsn, stream: StreamMap, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
+        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, settled: Option<&[Effect]>,
     ) -> Result<PreparedFrame> {
-        self.encode_placed(lsn, stream.coordinates(lsn)?, entry, settled).await
+        self.encode_placed(lsn, stream.require_aligned()?, entry, settled).await
     }
 
     async fn encode_placed(

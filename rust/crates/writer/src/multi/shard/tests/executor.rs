@@ -346,7 +346,7 @@ async fn cross_shard_batches_feed_census_moments_from_shared_keeper_commit_time(
     let keeper_clock = Arc::new(AtomicI64::new(50_000));
     let clock_reader = Arc::clone(&keeper_clock);
     let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(clock_reader.load(Ordering::SeqCst)))));
-    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, Version(0),
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         FoldMeta::new([1; 16]));
     let database = Database { home, log, store: Arc::new(MemoryStore::default()) };
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
@@ -400,7 +400,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     let keeper_clock = Arc::new(AtomicI64::new(10_000));
     let clock_reader = Arc::clone(&keeper_clock);
     let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(clock_reader.load(Ordering::SeqCst)))));
-    let home_handle = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, Version(0),
+    let home_handle = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         FoldMeta::new([1; 16]));
     let database = Database { home: home_handle, log, store: Arc::new(MemoryStore::default()) };
     let registry = Arc::new(Registry::default());

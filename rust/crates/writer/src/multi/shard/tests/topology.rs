@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use rtdb_budget::kernel::ObjectRef;
 use rtdb_format::log_record::shard::AdoptedTail;
 use rtdb_fold_persisted::pages::{ShardRoot, root_name};
-use rtdb_tx::replay::StreamMap;
+use rtdb_log::frame_header::FrameCoordinates;
 
 use super::*;
 
@@ -205,7 +205,7 @@ async fn a_database_of_one_shard_parks_as_today_and_wakes_at_offset_zero() {
     let frames = database.log.frames();
     assert!(frames.iter().all(|(_, frame)| !matches!(frame.record, Record::Shard(_))), "no Place and no Adopted at N = 1");
     let (_, last) = frames.last().unwrap();
-    assert_eq!(wake_stream(&last.coordinates).unwrap(), StreamMap::NEVER_SPLIT);
+    assert_eq!(last.coordinates.require_aligned().unwrap(), FrameCoordinates::default());
 }
 
 #[tokio::test]
@@ -233,8 +233,8 @@ async fn a_database_of_two_shards_merges_into_home_to_park_and_wakes_at_one_shar
     let Record::Shard(ShardRecord::Adopted { from, root, .. }) = &last.record else { panic!("home's Adopted ends the log: {:?}", last.record) };
     assert_eq!((*from, *root), (ShardId(1), Some([7; 32])), "the Adopted names the merged shard's root");
     assert!(last.coordinates.offset >= 0, "once home alone appends, its frames lie at or above their log positions");
-    let map = wake_stream(&last.coordinates).unwrap();
-    assert_eq!(i64::try_from(map.offset()).unwrap(), last.coordinates.offset, "a wake reads d from the last frame");
+    let map = last.coordinates.require_aligned().unwrap();
+    assert_eq!(map.offset, last.coordinates.offset, "a wake reads d from the last frame");
 }
 
 #[tokio::test]

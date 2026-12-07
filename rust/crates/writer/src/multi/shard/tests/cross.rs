@@ -155,7 +155,7 @@ impl HomeLog for LosesEnding {
 async fn lost_ending(lands: bool) -> (Database, ShardGrant) {
     let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
     let log = Arc::new(LosesEnding { inner: Arc::clone(&inner), lands, armed: std::sync::atomic::AtomicBool::new(true) });
-    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, Version(0), FoldMeta::new([1; 16]));
+    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), FoldMeta::new([1; 16]));
     let database = Database { home, log: inner, store: Arc::new(rtdb_testkit::memory_store::MemoryStore::default()) };
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     let ask = SlotAsk {

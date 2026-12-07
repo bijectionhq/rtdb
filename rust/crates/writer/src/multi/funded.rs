@@ -18,7 +18,7 @@ use super::writer::{
     AttemptError, MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,
 };
 use super::{Lsn, writer::{Writes, WriteView}, AppendAuthority};
-use rtdb_tx::replay::StreamMap;
+use rtdb_log::frame_header::FrameCoordinates;
 
 pub(super) enum Ordered {
     Published(Box<Receipt>),
@@ -30,7 +30,7 @@ pub(super) enum Ordered {
 pub(super) struct PendingOriginal {
     at: Lsn,
     writer_epoch: AppendAuthority,
-    stream: StreamMap,
+    stream: FrameCoordinates,
     guarded: bool,
     /// The `hi` the keepers witnessed at the original's own append, which decides its terminal.
     witnessed: Timestamp,

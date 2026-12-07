@@ -292,6 +292,9 @@ pub struct FrameCoordinates {
     pub ordinal: u32,
 }
 
+/// A one-stream reader refuses frames that require multiplexed placement.
+pub const SHARD_FRAME_UNSUPPORTED: &str = "rtdb/shard-frame-unsupported";
+
 impl FrameCoordinates {
     /// Home's frame in a stream whose versions are the log positions plus `offset`: in that aligned stream every frame
     /// has a version of its own, so its ordinal is 0.
@@ -299,14 +302,61 @@ impl FrameCoordinates {
         Self { stream: FrameStream::Home, offset, ordinal: 0 }
     }
 
-    /// The version of the frame at `at`.
-    pub fn version(&self, at: Lsn) -> Result<Version> {
-        at.0.checked_add_signed(self.offset).map(Version).ok_or_else(malformed)
+    /// Home's alignment at an authenticated predecessor cut.
+    pub fn aligned_at(at: Lsn, version: Version) -> Result<Self> {
+        let offset = version.0.checked_sub(at.0).and_then(|offset| i64::try_from(offset).ok());
+        offset.map(Self::aligned).ok_or_else(|| Anomaly::fault(
+            "rtdb/version-unmapped", "The predecessor cut is outside the aligned frame offset range",
+        ))
     }
 
-    /// What the frame at `at` binds besides its database.
+    /// The coordinates that a one-stream replay can use as its own alignment.
+    pub fn require_aligned(self) -> Result<Self> {
+        if self.offset >= 0 && self == Self::aligned(self.offset) {
+            return Ok(self);
+        }
+        Err(Anomaly::unsupported(SHARD_FRAME_UNSUPPORTED, format!(
+            "A frame of stream {} at ordinal {} and offset {} is not supported at N = 1",
+            self.stream.ordinal(), self.ordinal, self.offset,
+        )))
+    }
+
+    /// The version of the frame at its log position.
+    pub fn version(&self, at: Lsn) -> Result<Version> {
+        at.0.checked_add_signed(self.offset).map(Version).ok_or_else(|| Anomaly::fault(
+            "rtdb/version-unmapped", "A log position's version is outside the version range",
+        ))
+    }
+
+    /// The log position of a version at this frame's offset.
+    pub fn lsn(&self, version: Version) -> Option<Lsn> {
+        let magnitude = self.offset.unsigned_abs();
+        let at = if self.offset.is_negative() {
+            version.0.checked_add(magnitude)
+        } else {
+            version.0.checked_sub(magnitude)
+        };
+        at.map(Lsn)
+    }
+
+    pub fn own_lsn(&self, version: Version) -> Result<Lsn> {
+        self.lsn(version).ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A version names no record of this stream"))
+    }
+
+    pub fn check_aligned(&self, at: Lsn, version: Version) -> Result<()> {
+        if self.version(at).is_ok_and(|at_version| at_version == version) {
+            return Ok(());
+        }
+        Err(Anomaly::fault("rtdb/stream-misaligned", format!(
+            "The record at log position {} holds version {}, not the one at the stream's offset {}",
+            at.0, version.0, self.offset,
+        )))
+    }
+
+    /// What the frame at its log position binds besides its database.
     pub fn address(&self, at: Lsn) -> Result<FrameAddress> {
-        Ok(FrameAddress { stream: self.stream.ordinal(), version: self.version(at)?, ordinal: self.ordinal })
+        let version = self.version(at).map_err(|_| malformed())?;
+        Ok(FrameAddress { stream: self.stream.ordinal(), version, ordinal: self.ordinal })
     }
 }
 
@@ -323,7 +373,7 @@ impl FrameAddress {
     /// A fork child's birth frame at `at`. The child is born at N = 1 with its versions at its log positions
     /// (SHARD-v1 §8), so its first frame is home's at version `at`.
     pub fn birth(at: Lsn) -> Self {
-        Self { stream: 0, version: Version(at.0), ordinal: 0 }
+        FrameCoordinates::default().address(at).expect("A zero offset fits every log position")
     }
 }
 
@@ -674,6 +724,61 @@ mod tests {
 
     fn genesis(birth: FrameBirth, coordinates: FrameCoordinates) -> FrameHeader {
         FrameHeader::Genesis { birth, coordinates, digest: [3; 32] }
+    }
+
+    #[test]
+    fn a_database_that_never_split_maps_each_log_position_to_the_same_version() {
+        let stream = FrameCoordinates::default();
+        assert_eq!(stream.offset, 0);
+        for at in [0, 1, 7, u64::MAX] {
+            assert_eq!(stream.version(Lsn(at)).unwrap(), Version(at));
+            assert_eq!(stream.lsn(Version(at)), Some(Lsn(at)));
+            stream.check_aligned(Lsn(at), Version(at)).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_aligned_stream_offsets_every_version_and_holds_none_below_its_offset() {
+        let stream = FrameCoordinates::aligned(10);
+        assert_eq!(stream.version(Lsn(1)).unwrap(), Version(11));
+        assert_eq!(stream.lsn(Version(11)), Some(Lsn(1)));
+        assert_eq!(stream.lsn(Version(9)), None);
+        assert_eq!(stream.own_lsn(Version(9)).unwrap_err().code, "rtdb/version-unmapped");
+        assert_eq!(stream.version(Lsn(u64::MAX)).unwrap_err().code, "rtdb/version-unmapped");
+        stream.check_aligned(Lsn(4), Version(14)).unwrap();
+        assert_eq!(stream.check_aligned(Lsn(4), Version(4)).unwrap_err().code, "rtdb/stream-misaligned");
+        assert_eq!(stream.check_aligned(Lsn(14), Version(4)).unwrap_err().code, "rtdb/stream-misaligned");
+    }
+
+    #[test]
+    fn one_stream_requires_aligned_home_coordinates() {
+        let aligned = FrameCoordinates::aligned(10);
+        assert_eq!(aligned.require_aligned().unwrap(), aligned);
+        assert_eq!(aligned.version(Lsn(3)).unwrap(), Version(13));
+        let shard = FrameStream::Shard { shard: std::num::NonZeroU32::new(1).unwrap(), epoch: 1, home_epoch: 1 };
+        for refused in [FrameCoordinates { stream: shard, ..aligned }, FrameCoordinates { ordinal: 1, ..aligned },
+            FrameCoordinates::aligned(-1)]
+        {
+            assert_eq!(refused.require_aligned().unwrap_err().code, SHARD_FRAME_UNSUPPORTED, "{refused:?}");
+        }
+    }
+
+    #[test]
+    fn a_predecessor_cut_fixes_a_representable_alignment() {
+        assert_eq!(FrameCoordinates::aligned_at(Lsn(7), Version(7)).unwrap(), FrameCoordinates::default());
+        assert_eq!(FrameCoordinates::aligned_at(Lsn(7), Version(17)).unwrap(), FrameCoordinates::aligned(10));
+        for (at, version) in [(7, 6), (0, (i64::MAX as u64) + 1)] {
+            assert_eq!(FrameCoordinates::aligned_at(Lsn(at), Version(version)).unwrap_err().code, "rtdb/version-unmapped");
+        }
+    }
+
+    #[test]
+    fn a_negative_offset_can_name_an_original_at_the_full_signed_magnitude() {
+        let coordinates = FrameCoordinates::aligned(i64::MIN);
+        let at = Lsn(1_u64 << 63);
+        assert_eq!(coordinates.version(at).unwrap(), Version(0));
+        assert_eq!(coordinates.own_lsn(Version(0)).unwrap(), at);
+        assert_eq!(coordinates.lsn(Version(at.0)), None);
     }
 
     #[test]

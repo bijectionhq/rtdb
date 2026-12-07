@@ -73,7 +73,7 @@ pub use runtime::ShardRuntime;
 pub use lane::REROUTES;
 pub(crate) use lane::Reply as ShardReply;
 pub use sharded::{PlacementPolicy, ProposedSplit, Sharded};
-pub use park::{merge_for_park, wake_stream};
+pub use park::merge_for_park;
 pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, adopt, fail_over, give_back, merge_into_home, retire,
     split, stream_shard, successor_node, take_back,
@@ -83,14 +83,14 @@ pub use writer::{FundedEntry, PeerReads, SHARD_TAIL_BELOW_HEAD, ShardRequest, Sh
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_value::coord::WriterEpoch;
-use rtdb_tx::replay::StreamMap;
+use rtdb_log::frame_header::FrameCoordinates;
 use rtdb_value::{error::Result, coord::Version};
 
 /// Home over a log held in memory, for an in-process database of N shards that never split before: its stream offset
 /// is 0, its log starts at position 1, and its placement map starts from `meta`'s. The N-shard testkit builds on it.
 pub fn in_memory_home(home_epoch: WriterEpoch, meta: FoldMeta) -> (Arc<Home>, Arc<MemoryHomeLog>) {
     let log = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
-    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, StreamMap::NEVER_SPLIT, home_epoch, Version(0), meta);
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, FrameCoordinates::default(), home_epoch, Version(0), meta);
     (home, log)
 }
 
@@ -101,5 +101,5 @@ pub fn in_memory_home(home_epoch: WriterEpoch, meta: FoldMeta) -> (Arc<Home>, Ar
 pub fn reseat_in_memory_home(previous: &Home, log: &Arc<MemoryHomeLog>, meta: FoldMeta) -> Result<Arc<Home>> {
     let (resume, meta) = HomeResume::of_frames(&log.frames(), meta)?;
     let epoch = WriterEpoch(previous.home_epoch().0.max(resume.home_epoch).saturating_add(1));
-    Home::resuming(Arc::clone(log) as Arc<dyn HomeLog>, StreamMap::NEVER_SPLIT, epoch, meta, resume)
+    Home::resuming(Arc::clone(log) as Arc<dyn HomeLog>, FrameCoordinates::default(), epoch, meta, resume)
 }

@@ -7,8 +7,6 @@
 use std::sync::Arc;
 
 use rtdb_fold_persisted::pages::ShardRoot;
-use rtdb_log::frame_header::FrameCoordinates;
-use rtdb_tx::replay::StreamMap;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{Home, Merged, ShardFlush, ShardWriter, StreamTail, TOPOLOGY_INVALID, merge_into_home};
@@ -32,8 +30,3 @@ pub async fn merge_for_park(
     }
     Ok(merged)
 }
-
-/// The stream map a database wakes at, at N = 1 in aligned mode (SHARD-v1 §8 "Wake"): `d` is read from the
-/// coordinates of the last frame of home's log, which a park leaves home's own. A database that never split wakes at
-/// offset 0, today's.
-pub fn wake_stream(last: &FrameCoordinates) -> Result<StreamMap> { StreamMap::of_frame(last) }
