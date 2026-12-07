@@ -3041,6 +3041,7 @@
    "rtdb.v1.TransactRequest.requires=7",
    "rtdb.v1.TransactRequest.window=3",
    "rtdb.v1.Ttl.duration_micros=1",
+   "rtdb.v1.TxStatusRequest.anchor=2",
    "rtdb.v1.TxStatusRequest.key=1",
    "rtdb.v1.VectorIndexOptions.dimensions=2",
    "rtdb.v1.VectorIndexOptions.method=1",

@@ -229,12 +229,13 @@ impl Service {
     async fn v1_tx_status(
         &self,
         call: &Call,
-        request: proto::TxStatusRequest,
+        mut request: proto::TxStatusRequest,
     ) -> Result<Vec<u8>, Status> {
         check_key(&request.key)?;
+        let anchor = transact::status_anchor(&mut request, call.memory())?;
         let database = self.wire_attachment(call, Verb::TxStatus).await?;
         let admitted = self.admit_attached(call, &database, Verb::TxStatus)?;
-        match admitted.tx_status(request.key, funding_owner(call), appointment::owner(call)).await.map_err(error::anomaly)? {
+        match admitted.tx_status(request.key, anchor, funding_owner(call), appointment::owner(call)).await.map_err(error::anomaly)? {
             AdmittedStatus::Unscoped(status) => Ok(transact::transaction_status(status, false)?.encode_to_vec()),
             AdmittedStatus::Labelled(status) => Ok(transact::transaction_status(status, true)?.encode_to_vec()),
             AdmittedStatus::Workload(receipt) => Ok(transact::receipt(receipt).encode_to_vec()),

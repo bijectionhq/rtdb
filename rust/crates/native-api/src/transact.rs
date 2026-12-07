@@ -60,6 +60,11 @@ pub fn request(
     })
 }
 
+/// The anchor a `TxStatus` names (SHARD-v1 §7), decoded as a `Transact`'s is: `None` reads the receipt at `Home`.
+pub fn status_anchor(request: &mut proto::TxStatusRequest, memory: &Arc<MemoryBudget>) -> Result<Option<Anchor>, Status> {
+    request.anchor.take().map(|anchor| decode_anchor(anchor, memory)).transpose()
+}
+
 fn decode_anchor(anchor: proto::Anchor, memory: &Arc<MemoryBudget>) -> Result<Anchor, Status> {
     let locality = anchor.locality.ok_or_else(|| error::incorrect("An anchor needs a locality value"))?;
     Ok(Anchor { group: anchor.group, locality: entity(Some(locality), memory)? })
@@ -642,6 +647,31 @@ mod tests {
 
         let missing = proto::TransactRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
         assert_eq!(request(missing, &memory).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
+    }
+
+    #[test]
+    fn a_tx_status_request_names_an_anchor_additively_and_decodes_it_as_a_transact_does() {
+        use prost::Message as _;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let unanchored = proto::TxStatusRequest { key: vec![7; 16], anchor: None };
+        let bytes = unanchored.encode_to_vec();
+        assert_eq!(bytes, [&[0x0a, 16][..], &[7; 16]].concat(), "an absent anchor adds no byte: today's requests are unchanged");
+        let mut decoded = proto::TxStatusRequest::decode(bytes.as_slice()).unwrap();
+        assert_eq!(status_anchor(&mut decoded, &memory).unwrap(), None);
+
+        let anchored = proto::TxStatusRequest {
+            anchor: Some(proto::Anchor { group: "accounts".into(), locality: Some(wire(Arc::new(Int64Array::from(vec![42])))) }),
+            ..unanchored.clone()
+        };
+        let mut decoded = proto::TxStatusRequest::decode(anchored.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded, anchored);
+        assert_eq!(status_anchor(&mut decoded, &memory).unwrap(),
+            Some(Anchor { group: "accounts".into(), locality: EntityId::Integer(42) }));
+        assert_eq!(decoded.key, vec![7; 16]);
+
+        let mut missing = proto::TxStatusRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
+        assert_eq!(status_anchor(&mut missing, &memory).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
     }
 
     #[test]

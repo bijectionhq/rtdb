@@ -532,7 +532,7 @@ async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailabl
         &running.server, Some("xtdb:secret"), Some("application"), Some("writer-fixture"),
     ).await;
     running.detach("application").await;
-    let retry = v1::TxStatusRequest { key: vec![7; 16] }.encode_to_vec();
+    let retry = v1::TxStatusRequest { key: vec![7; 16], anchor: None }.encode_to_vec();
     let detached = session.action("rtdb.v1.TxStatus", retry.into()).await.unwrap_err();
     assert_eq!(detached.code(), tonic::Code::Unavailable);
     let reopened = raw.handshake(handshake("application")).await.err().expect("detached placement must be unavailable");
@@ -690,7 +690,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     let mut tracked = exact_request(first.clone());
     tracked.track = true;
     assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, tracked).await.unwrap_err().code(), tonic::Code::Unimplemented);
-    assert_eq!(replica.action("rtdb.v1.TxStatus", v1::TxStatusRequest { key: vec![1; 16] }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(replica.action("rtdb.v1.TxStatus", v1::TxStatusRequest { key: vec![1; 16], anchor: None }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
     assert_eq!(replica.action("rtdb.v1.Transact", v1::TransactRequest { key: vec![9; 16], ..Default::default() }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
 
     *resolver.0.lock().unwrap() = None;
@@ -2914,7 +2914,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     let replayed = v1::Receipt { replayed: true, ..refused };
     assert_eq!(transact_wire(&mut client, stale.clone()).await.unwrap(), replayed);
     let tx_status = client.action(
-        "rtdb.v1.TxStatus", v1::TxStatusRequest { key: stale.key.clone() }.encode_to_vec().into(),
+        "rtdb.v1.TxStatus", v1::TxStatusRequest { key: stale.key.clone(), anchor: None }.encode_to_vec().into(),
     ).await.unwrap();
     assert_eq!(v1::Receipt::decode(tx_status[0].body.clone()).unwrap(), replayed);
 
@@ -2927,7 +2927,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
 
     let running = running.restart().await;
     let mut client = Client::connect(&running.server, None).await;
-    let status_request = v1::TxStatusRequest { key: stale.key.clone() }.encode_to_vec();
+    let status_request = v1::TxStatusRequest { key: stale.key.clone(), anchor: None }.encode_to_vec();
     let tx_status = client.action("rtdb.v1.TxStatus", status_request.clone().into()).await.unwrap();
     assert_eq!(v1::Receipt::decode(tx_status[0].body.clone()).unwrap(), replayed);
     assert_eq!(transact_wire(&mut client, stale).await.unwrap(), replayed);

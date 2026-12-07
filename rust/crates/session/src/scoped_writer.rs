@@ -31,13 +31,18 @@ impl TransactionWriter<'_> {
         Ok(native_receipt(receipt))
     }
 
+    /// `TxStatus` for `key`, read at the shard owning the place `anchor` names (SHARD-v1 §7), at `Home` where it names
+    /// none. A scoped receipt lies in its scope's namespace at `Home`, so a scoped status names no anchor.
     pub async fn tx_status(
-        self, key: &[u8], decision_owner: Option<[u8; 32]>, appointment_owner: Option<[u8; 32]>,
+        self, key: &[u8], anchor: Option<&request::Anchor>, decision_owner: Option<[u8; 32]>, appointment_owner: Option<[u8; 32]>,
         cancellation: &CancellationToken,
     ) -> Result<NativeTxStatus> {
-        let receipt = match self {
-            Self::Unscoped(writer) => writer.tx_status(key, cancellation).await,
-            Self::Scoped { writer, scope } => writer.tx_status_scoped(key, &scope, cancellation).await,
+        let receipt = match (self, anchor) {
+            (Self::Unscoped(writer), None) => writer.tx_status(key, cancellation).await,
+            (Self::Unscoped(writer), Some(anchor)) => writer.tx_status_anchored(key, anchor, cancellation).await,
+            (Self::Scoped { writer, scope }, None) => writer.tx_status_scoped(key, &scope, cancellation).await,
+            (Self::Scoped { .. }, Some(_)) => Err(rtdb_value::error::Anomaly::incorrect(rtdb_tx::transact::ANCHOR_UNSUPPORTED,
+                "A scoped transaction's receipt is not anchored at a place")),
         }?;
         Ok(native_status(receipt, decision_owner, appointment_owner))
     }

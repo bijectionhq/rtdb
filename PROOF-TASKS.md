@@ -1585,3 +1585,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (a) every participant's stream holds its `Slot` at `v` above every lower version of that stream and below every later one (V1); (b) a committed `Settle{v + 1}` lands only from the slot's coordinator under the epoch its Slots name, after every participant's `Slot` landed; (c) each participant gets exactly one ending of each of its slots, an `Apply` of its share iff the log holds a committed `Settle` before the coordinator's installed end, else a `Void`, and its endings land in slot order; (d) a participant is granted no version while one of its slots has not ended, so no transaction of its stream folds between a slot and its `Apply`, and the `Apply`'s fold at `v` is admitted; (e) completeness of a participant through `x ≥ v` holds only once its ending landed; (f) after a fence of the coordinator, and after a home reseat, every undecided slot is voided and no later `Settle` of the fenced epoch lands (O-M2).
 - maps-to: SHARD-v1 §6.3 steps 1, 2, 5, 6, §6.6, §6.8, V1, V5, V9; CONVERGENCE R2.2 O-M2; ordering review M6.
 - mutation-controls: append a participant's `Slot` while a lower version of its stream is outstanding; admit a committed `Settle` with a `Slot` owed; decide a fenced coordinator's slot without reading its stream back; let a participant's grant pass an open slot (the `Apply` then folds below a later transaction and is refused); end a higher slot on a participant before a lower one.
+
+## SHARD-v1 §7: the native TxStatus anchor in the view-cache shell
+
+- status: todo
+- files: `rust/crates/flight-sql/src/v1.rs` (`v1_tx_status`), `verification/rtdb/shells/view-cache.json` (binding re-pointed mechanically to `tx_status(request.key, anchor, …)`).
+- obligation: a receipt read still passes session admission after the anchor is decoded; the anchor only chooses the shard the receipt is read at, never the admission.
+- maps-to: the view-cache shell's "Flight passes transactions and receipt reads through session admission".
+- mutation-controls: read an anchored receipt through the handle without `admit_attached`; resolve the anchor's place before the attachment is admitted.

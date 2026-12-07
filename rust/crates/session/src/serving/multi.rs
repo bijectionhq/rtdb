@@ -723,6 +723,18 @@ impl WritePort<'_> {
         }).await
     }
 
+    /// The receipt under `key` its request anchored at the place a client's `anchor` names (SHARD-v1 §7, native
+    /// `TxStatus`): the place is keyed by the database's lineage, then read as [`Self::tx_status_at`].
+    pub async fn tx_status_anchored(
+        &self, key: &[u8], anchor: &rtdb_tx::transaction_api::request::Anchor, cancellation: &CancellationToken,
+    ) -> Result<OrderedReceipt> {
+        self.0.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.0.handle.tx_status_anchored(key, anchor).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     pub fn features(&self) -> &'static [&'static str] { self.0.handle.write_features() }
 
     pub async fn order_store_writer(

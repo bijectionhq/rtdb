@@ -54,6 +54,14 @@ impl DatabaseHandle {
         self.writes.tx_status_at(key, anchor).await.map(Into::into)
     }
 
+    /// `TxStatus` for a receipt anchored at the place a client's `anchor` names in this database's lineage (SHARD-v1
+    /// §7, §11 F8), read as [`Self::tx_status_at`].
+    pub async fn tx_status_anchored(&self, key: &[u8], anchor: &rtdb_tx::transaction_api::request::Anchor) -> Result<OrderedReceipt> {
+        let head = self.current_head().await?;
+        let place = anchor.place(head.fold().snapshot.lineage_keys());
+        self.tx_status_at(key, place).await
+    }
+
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<OrderedReceipt> {
         self.writes.tx_status_scoped(key, labels, receipt_namespace).await.map(Into::into)
     }

@@ -161,7 +161,7 @@
         "rust/crates/flight-sql/src/v1.rs"
       ],
       "require": {
-        "Flight passes transactions and receipt reads through session admission": "(?s)let verb = Verb::Transaction\\(access\\);\\s*let database = self\\.wire_attachment\\(call, verb\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, verb\\)\\?;.*?let receipt = admitted\\.transact\\(transaction\\)\\.await\\.map_err\\(error::anomaly\\)\\?;.*?let database = self\\.wire_attachment\\(call, Verb::TxStatus\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, Verb::TxStatus\\)\\?;\\s*match admitted\\.tx_status\\(request\\.key, funding_owner\\(call\\), appointment::owner\\(call\\)\\).await"
+        "Flight passes transactions and receipt reads through session admission": "(?s)let verb = Verb::Transaction\\(access\\);\\s*let database = self\\.wire_attachment\\(call, verb\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, verb\\)\\?;.*?let receipt = admitted\\.transact\\(transaction\\)\\.await\\.map_err\\(error::anomaly\\)\\?;.*?let database = self\\.wire_attachment\\(call, Verb::TxStatus\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, Verb::TxStatus\\)\\?;\\s*match admitted\\.tx_status\\(request\\.key, anchor, funding_owner\\(call\\), appointment::owner\\(call\\)\\).await"
       }
     },
     {

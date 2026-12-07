@@ -224,11 +224,16 @@ impl Admitted<'_> {
         Ok((reply, namespace))
     }
 
+    /// `TxStatus` for `key`, its receipt read at the shard owning the place `anchor` names (SHARD-v1 §7), at `Home`
+    /// where it names none. A workload's receipt is home-keyed, so its status names no anchor.
     pub async fn tx_status(
-        &self, key: Vec<u8>, decision_owner: Option<[u8; 32]>, appointment_owner: Option<[u8; 32]>,
+        &self, key: Vec<u8>, anchor: Option<request::Anchor>, decision_owner: Option<[u8; 32]>, appointment_owner: Option<[u8; 32]>,
     ) -> Result<AdmittedStatus> {
         let ports = self.ports();
         self.check_still_attached()?;
+        if anchor.is_some() && matches!(self, Self::Workload(..)) {
+            return Err(Anomaly::incorrect(rtdb_tx::transact::ANCHOR_UNSUPPORTED, "A workload's receipt is not anchored at a place"));
+        }
         let writer = ports.database.serving().write();
         let status = match self {
             Self::Workload(_, grant) if grant.kind() == GrantKind::FundedAppointment => {
@@ -249,7 +254,8 @@ impl Admitted<'_> {
                 AdmittedStatus::Workload(receipt)
             }
             _ => {
-                let status = self.transaction_writer()?.tx_status(&key, decision_owner, appointment_owner, ports.cancellation).await?;
+                let status = self.transaction_writer()?
+                    .tx_status(&key, anchor.as_ref(), decision_owner, appointment_owner, ports.cancellation).await?;
                 match self {
                     Self::Labelled(..) => AdmittedStatus::Labelled(status),
                     _ => AdmittedStatus::Unscoped(status),
