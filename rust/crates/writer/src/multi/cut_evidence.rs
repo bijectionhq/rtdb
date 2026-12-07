@@ -297,7 +297,7 @@ impl super::MultiDatabase {
                 let start = next;
                 for (at, record) in page.records.into_iter().take_while(|(at, _)| *at <= through) {
                     if at != next { return Err(invalid_evidence()); }
-                    let digest = rtdb_tx::log_entry::frame_evidence(&record.bytes)?.0;
+                    let digest = rtdb_log::segment_log::commitment::frame_evidence(&record.bytes)?.0;
                     self.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?.index_frame(at, digest);
                     next = rtdb_log::segment_log::next(at)?;
                 }

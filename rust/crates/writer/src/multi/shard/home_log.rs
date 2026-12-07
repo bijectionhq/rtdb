@@ -147,7 +147,7 @@ impl HomeLog for SegmentHomeLog {
         let mut records = self.db_log.records(from..=through);
         while let Some(record) = records.next().await {
             let (_, bytes) = record.map_err(super::super::flush::flush_chain_scan_error)?;
-            chain = rtdb_fold_core::digest::chain_link(chain, rtdb_tx::log_entry::frame_evidence(&bytes)?.0);
+            chain = rtdb_fold_core::digest::chain_link(chain, rtdb_log::segment_log::commitment::frame_evidence(&bytes)?.0);
         }
         Ok(chain)
     }

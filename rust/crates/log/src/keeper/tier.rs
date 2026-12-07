@@ -16,7 +16,7 @@ use logkeeper::{
 };
 use logkeeper_contract::{CellId, IdentityVerifier, Member, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE, Zone};
 
-use crate::scoped_head::{CutCodec, ScopedHeadRegisters};
+use crate::scoped_head::{RootTime, ScopedHeadRegisters};
 
 /// How much of the cell's keeper hints a node reads (Logkeeper SCALE-v1.1 S6) and how long a bound on now reuses
 /// witnessed time (SCALE-v1 S3). A zone's hint buckets split as it grows, so no bucket count is configured.
@@ -74,7 +74,7 @@ pub enum Placement {
 pub struct LogTier {
     port: Arc<dyn KeeperPort>,
     registers: Arc<ScopedHeadRegisters>,
-    cut_codec: Option<CutCodec>,
+    root_time: Option<RootTime>,
     placement: Placement,
     cell: CellId,
     config: LogConfig,
@@ -109,7 +109,7 @@ impl LogTier {
         config.validate().map_err(invalid)?;
         Ok(Self {
             port, registers: Arc::new(ScopedHeadRegisters::new(registers)), placement, cell, config, verifier, segment_keys, roots,
-            cut_codec: None, pools: Mutex::default(),
+            root_time: None, pools: Mutex::default(),
         })
     }
 
@@ -139,8 +139,8 @@ impl LogTier {
         self.config.segment_lifetime
     }
 
-    pub fn with_cut_codec(mut self, codec: CutCodec) -> Self {
-        self.cut_codec = Some(codec);
+    pub fn with_root_time(mut self, root_time: RootTime) -> Self {
+        self.root_time = Some(root_time);
         self
     }
 
@@ -183,7 +183,7 @@ impl LogTier {
             pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
         ).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let client = Arc::new(client);
-        registers.bind_log(&client, self.cut_codec);
+        registers.bind_log(&client, self.root_time);
         pools.insert(pool.clone(), Arc::clone(&client));
         Ok((client, true))
     }

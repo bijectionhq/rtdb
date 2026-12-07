@@ -987,7 +987,7 @@ impl FlushRead<'_> {
         let mut records = self.database.db_log.records(from..=target);
         while let Some(record) = records.next().await {
             let (_, bytes) = record.map_err(flush_chain_scan_error)?;
-            chain = chain_link(chain, rtdb_tx::log_entry::frame_evidence(&bytes)?.0);
+            chain = chain_link(chain, rtdb_log::segment_log::commitment::frame_evidence(&bytes)?.0);
         }
         Ok(chain)
     }

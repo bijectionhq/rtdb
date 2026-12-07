@@ -22,7 +22,7 @@ use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_testkit::memory_store::MemoryStore;
 use crate::AdapterHeadsRoute;
-use rtdb_log::{PoolLog, seat::Seat, scoped_head::{CutCodec, FrameTime, RecordedCut, ScopedHeadRegisters}};
+use rtdb_log::{PoolLog, seat::Seat, scoped_head::{RecordedCut, ScopedHeadRegisters}};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_native_api::flight::exchange::{ExchangeCall, FlightExchange, RequestOrigin};
 use rtdb_session::serving::Attachment;
@@ -106,10 +106,6 @@ impl rtdb_log::head_feed::FeedRegisters for ChangingRegisters {
     fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, std::result::Result<Vec<u8>, RegisterError>> {
         Box::pin(async move { Ok(db.db.0.to_be_bytes().to_vec()) })
     }
-}
-
-fn frame(bytes: &[u8]) -> Result<([u8; 32], FrameTime)> {
-    rtdb_tx::log_entry::frame_evidence(bytes)
 }
 
 fn evidence_record(bytes: &[u8]) -> Record {
@@ -252,7 +248,7 @@ impl Fixture {
             keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch.unwrap_or_else(|| roots.clone()),
         ).unwrap());
-        scoped_heads.bind_log(&log, Some(CutCodec { frame, root_time: |_| None }));
+        scoped_heads.bind_log(&log, Some(|_| None));
         let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(changing.clone()));
         let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, verifier: memory.identities() });
         let heads = NodeHeads::new(HeadAccess::new(

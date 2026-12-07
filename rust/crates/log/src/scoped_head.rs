@@ -11,6 +11,7 @@ use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end
 use crate::head_annex::HeadAnnex;
 use crate::head_feed::{ChangeKind, HeadFeed, PublicationId, RowDueNotice};
 use crate::restorable_floor::RestorableFloor;
+use crate::segment_log::commitment::{FrameTime, frame_evidence};
 
 const TAG: &[u8] = b"rtdb/head-scope/v11\0";
 
@@ -276,35 +277,21 @@ impl AdoptedHead {
     }
 }
 
-#[derive(Debug)]
-pub enum FrameTime {
-    Control,
-    Batch(i64),
-    Pending(i64),
-    /// The log position of the timed transaction a terminal settles or refuses, which its header names by version and
-    /// the terminal's own offset maps.
-    Terminal(Lsn),
-}
-
-#[derive(Clone, Copy)]
-pub struct CutCodec {
-    pub frame: fn(&[u8]) -> rtdb_value::error::Result<(Digest32, FrameTime)>,
-    pub root_time: fn(&[u8]) -> Option<i64>,
-}
+pub type RootTime = fn(&[u8]) -> Option<i64>;
 
 pub(crate) type PublicationClock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 pub struct ScopedHeadRegisters {
     store: Arc<dyn RegisterStore>,
-    source: OnceLock<(Weak<Log>, Option<CutCodec>)>,
+    source: OnceLock<(Weak<Log>, Option<RootTime>)>,
     pub(crate) feed: Option<(Arc<HeadFeed>, PublicationClock)>,
 }
 
 impl ScopedHeadRegisters {
     pub fn new(store: Arc<dyn RegisterStore>) -> Self { Self { store, source: OnceLock::new(), feed: None } }
 
-    pub fn bind_log(&self, log: &Arc<Log>, codec: Option<CutCodec>) {
-        let _ = self.source.set((Arc::downgrade(log), codec));
+    pub fn bind_log(&self, log: &Arc<Log>, root_time: Option<RootTime>) {
+        let _ = self.source.set((Arc::downgrade(log), root_time));
     }
 
     pub(crate) fn for_pool(&self) -> Self {
@@ -811,7 +798,7 @@ impl ScopedHeadRegisters {
             }) && let Some(park) = park { return Ok(park); }
             if current.head.recorded() == at { return Ok(*cut); }
         }
-        let Some((log, Some(codec))) = self.source.get() else { return Ok(RecordedCut::default()); };
+        let Some((log, Some(root_time))) = self.source.get() else { return Ok(RecordedCut::default()); };
         match (&next.head, before) {
             (Head::Hot { genesis, .. }, Some((current, _, cut, _))) => {
                 let log = log.upgrade().ok_or_else(malformed)?;
@@ -819,14 +806,14 @@ impl ScopedHeadRegisters {
                 let segment = log.predecessor(&SegmentRef::new(genesis.clone())).await.map_err(unreadable)?;
                 let segment = segment.ok_or_else(malformed)?;
                 if current.head.segment().is_none_or(|old| old.id != segment.id) { return Err(malformed()); }
-                recovered_cut(&log, codec, &segment, at, *cut).await
+                recovered_cut(&log, &segment, at, *cut).await
             }
             (Head::End { cause: logkeeper_contract::EndCause::Split { .. }, root: None, .. }, Some((current, _, cut, _))) => {
                 let log = log.upgrade().ok_or_else(malformed)?;
                 let segment = current.head.segment().ok_or_else(malformed)?;
-                recovered_cut(&log, codec, &segment, at, *cut).await
+                recovered_cut(&log, &segment, at, *cut).await
             }
-            (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => Ok(RecordedCut { time_micros: (codec.root_time)(root), ..RecordedCut::default() }),
+            (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => Ok(RecordedCut { time_micros: root_time(root), ..RecordedCut::default() }),
             _ => Ok(RecordedCut::default()),
         }
     }
@@ -836,9 +823,9 @@ fn unreadable(error: Refusal) -> RegisterError {
     RegisterError::Failed(format!("Cannot record the fenced head cut: {error:?}"))
 }
 
-async fn recovered_cut(log: &Log, codec: &CutCodec, segment: &SegmentRef, at: Lsn, previous: RecordedCut) -> Result<RecordedCut, RegisterError> {
+async fn recovered_cut(log: &Log, segment: &SegmentRef, at: Lsn, previous: RecordedCut) -> Result<RecordedCut, RegisterError> {
     const PAGE: u64 = 32;
-    let frame = |bytes: &[u8]| (codec.frame)(bytes).map_err(|error| RegisterError::Failed(error.to_string()));
+    let frame = |bytes: &[u8]| frame_evidence(bytes).map_err(|error| RegisterError::Failed(error.to_string()));
     let mut cut = RecordedCut { time_micros: previous.time_micros, ..RecordedCut::default() };
     let mut through = at;
     while through >= segment.genesis.base {

@@ -81,27 +81,6 @@ impl RecordLog for SegmentLog {
     }
 }
 
-/// The digest an Exact read gives a frame, and the frame’s effect on recorded batch time.
-pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], rtdb_log::scoped_head::FrameTime)> {
-    use rtdb_log::scoped_head::FrameTime;
-
-    let header = StoredFrame::opening(bytes)?.header;
-    let FrameHeader::Continuing(next) = &header else {
-        return Ok((header.digest(), FrameTime::Control));
-    };
-    let time = match next.kind {
-        FrameKind::Control => FrameTime::Control,
-        FrameKind::Batch => FrameTime::Batch(next.recorded_micros),
-        FrameKind::Pending => FrameTime::Pending(next.recorded_micros),
-        // The terminal and the transaction it names are frames of one aligned stream, so the terminal's own offset
-        // maps the original's version to its log position (SHARD-v1 A32).
-        FrameKind::Terminal(original) => FrameTime::Terminal(Lsn(next.coordinates.offset.checked_neg()
-            .and_then(|back| original.0.checked_add_signed(back))
-            .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A terminal names a version below its stream's offset"))?)),
-    };
-    Ok((header.digest(), time))
-}
-
 fn frame_kind(record: &Record, now: i64) -> Result<(FrameKind, i64)> {
     match record {
         Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
@@ -379,7 +358,7 @@ mod tests {
     #[test]
     fn every_control_frame_carries_its_recorded_time() {
         use rtdb_log::frame_header::{FrameHeader, FrameOpening};
-        use rtdb_log::scoped_head::FrameTime;
+        use rtdb_log::segment_log::commitment::{FrameTime, frame_evidence};
 
         let beacon = Record::Beacon;
         let (kind, recorded_micros) = frame_kind(&beacon, 29).unwrap();
@@ -394,21 +373,9 @@ mod tests {
     }
 
     #[test]
-    fn a_terminal_names_its_original_by_version_and_its_evidence_maps_it_through_the_frames_offset() {
-        use rtdb_log::frame_header::{FrameCoordinates, FrameOpening};
-        use rtdb_log::scoped_head::FrameTime;
-
+    fn a_terminal_header_names_its_original_by_version() {
         let (kind, _) = frame_kind(&Record::Settle { tx: Version(14) }, 29).unwrap();
         assert_eq!(kind, FrameKind::Terminal(Version(14)));
-        for (offset, original) in [(0, Lsn(14)), (10, Lsn(4))] {
-            let header = FrameHeader::Continuing(rtdb_log::frame_header::ContinuingHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], restore_digest: None });
-            let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
-            let (_, time) = frame_evidence(&frame).unwrap();
-            assert!(matches!(time, FrameTime::Terminal(at) if at == original), "offset {offset}");
-        }
-        let header = FrameHeader::Continuing(rtdb_log::frame_header::ContinuingHeader { recorded_micros: 29, kind, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], restore_digest: None });
-        let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
-        assert_eq!(frame_evidence(&frame).unwrap_err().code, "rtdb/version-unmapped");
     }
 
     #[test]

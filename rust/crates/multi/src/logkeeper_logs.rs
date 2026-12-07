@@ -164,10 +164,7 @@ impl LogkeeperLogs {
         .map_err(tier_error)?
         .with_head_feed(Arc::new(rtdb_log::head_feed::HeadFeed::new(heads)),
             move || u64::try_from(clock.unix_millis() / 1000).unwrap_or_default())
-        .with_cut_codec(rtdb_log::scoped_head::CutCodec {
-            frame: rtdb_tx::log_entry::frame_evidence,
-            root_time: cold_root_time,
-        });
+        .with_root_time(cold_root_time);
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
         Ok(Arc::new(Self {
