@@ -22,7 +22,7 @@ BANDS = {
     'Write path': 'erasure maintenance reclaim tx writer',
     'Query engine': 'eval expr lang ordered-index plan query query-columnar query-functions '
                     'query-operators query-scan resolve search spatial sql vector xtql',
-    'Ingestion': 'kafka kafka-connect pg-source',
+    'Ingestion': 'kafka kafka-connect pg-source source',
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql native-api pgwire xtdb-wire',
@@ -72,6 +72,7 @@ USES = {
     'kafka': 'tls',
     'kafka-connect': 'tx',
     'pg-source': 'tx',
+    'source': 'keys outbound tx',
     'tx': 'reclaim',
     'writer': 'maintenance reclaim tx',
     'erasure': 'maintenance reclaim tx writer',

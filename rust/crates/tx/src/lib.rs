@@ -16,6 +16,7 @@ pub mod values;
 pub mod ipc;
 pub mod source;
 pub mod external_source;
+pub mod ingest;
 pub mod source_failure;
 pub mod guard_attribution;
 pub mod idempotency_window;

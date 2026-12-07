@@ -2632,3 +2632,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(geometry): bound geometry cover and candidate storage` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-geometry --lib cover_refuses`.
 
 - Per commit: `refactor(unit-store): fund disk cache fetch progress and rollback records` (gx-budget-2, Pass G §3.5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-unit-store --lib progress_refuses`.
+- Per commit: `refactor(tx,source): add rtdb-tx::ingest contract and create rtdb-source ingestion core` (fx-sources, Pass F §1.1-1.2, §2, §3.1, §3.3, §3.4, X7-r/r', X12-X12'''''', Amendment 9). Built: no. From `rust/`, run `cargo test --locked -p rtdb-tx ingest` and `cargo test --locked -p rtdb-source` in the final pass.

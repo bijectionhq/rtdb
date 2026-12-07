@@ -35,6 +35,7 @@ rtdb-format = { path = "crates/format" }
 rtdb-geometry = { path = "crates/geometry" }
 rtdb-history = { path = "crates/history" }
 rtdb-seal = { path = "crates/seal" }
+rtdb-source = { path = "crates/source" }
 rtdb-source-state = { path = "crates/source-state" }
 rtdb-blob = { path = "crates/blob" }
 rtdb-store = { path = "crates/store" }

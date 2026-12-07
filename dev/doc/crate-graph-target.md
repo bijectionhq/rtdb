@@ -161,9 +161,10 @@ Within this layer, the execution crates are `rtdb-plan`, `rtdb-expr`, `rtdb-quer
 
 ## 6. Ingestion
 
-**Crates.** `rtdb-kafka`, `rtdb-kafka-connect`, `rtdb-pg-source`.
+**Crates.** `rtdb-kafka`, `rtdb-kafka-connect`, `rtdb-pg-source`, `rtdb-source`.
 
-**Owns.** `rtdb-kafka-connect` and `rtdb-pg-source` turn upstream events into ingest requests.
+**Owns.** `rtdb-source` owns the ingestion core: closed `SourceKinds` registry, `SourceSupervisor` Active Object, per-site fault classification and `UpstreamOutage`, `SourceStatus` Monitor, `Mirror` and `RowTransform`s, quarantine routing, lease-release dispatch, and the `SourceCredentials` port implementing `rtdb-tx::ingest::SourceRuntime`.
+`rtdb-kafka-connect` and `rtdb-pg-source` turn upstream events into ingest requests.
 `rtdb-kafka` provides the Kafka source client transport.
 
 **Forbidden knowledge.** Keep transaction application and query execution behind their owning ports.
