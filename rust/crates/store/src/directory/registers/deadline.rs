@@ -5,17 +5,17 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{Db, Tagged, cas_at, component, list_all, read_at};
-use crate::directory::{Cell, Millis, Pool, RegisterObjects};
+use crate::directory::{Cell, Micros, Millis, Pool, RegisterObjects};
 use crate::{PutOutcome, Tag};
 
-const DEADLINE_FORMAT: u32 = 3;
+const DEADLINE_FORMAT: u32 = 4;
 pub const MAX_ARMED_DEADLINES: usize = 32;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeadlineEdit {
-    Set(Millis),
-    Move(Millis),
+    Set(Micros),
+    Move(Micros),
     Cancel,
 }
 
@@ -30,7 +30,7 @@ pub struct DeadlineCommand {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeadlineSchedule {
-    pub at: Millis,
+    pub at_micros: Micros,
     pub token: Uuid,
 }
 
@@ -76,8 +76,8 @@ impl DeadlineState {
             _ => Accepted,
         };
         let superseded = match (decision, command.edit) {
-            (Accepted, DeadlineEdit::Set(at) | DeadlineEdit::Move(at)) => {
-                self.armed.insert(command.role.clone(), DeadlineSchedule { at, token: command.token })
+            (Accepted, DeadlineEdit::Set(at_micros) | DeadlineEdit::Move(at_micros)) => {
+                self.armed.insert(command.role.clone(), DeadlineSchedule { at_micros, token: command.token })
             }
             (Accepted, DeadlineEdit::Cancel) => self.armed.remove(&command.role),
             _ => None,
@@ -177,13 +177,33 @@ mod tests {
         assert_eq!(edit(&mut state, "1", 35, Move(20)), Accepted);
         assert!(!state.claim(Uuid::from_u128(1)));
         assert!(state.claim(Uuid::from_u128(35)));
-        assert!(matches!(state.pending.take(), Some(DeadlinePending::Due { role, schedule: DeadlineSchedule { at: 20, .. } }) if role == "1"));
+        assert!(matches!(state.pending.take(), Some(DeadlinePending::Due { role, schedule: DeadlineSchedule { at_micros: 20, .. } }) if role == "1"));
         assert_eq!(edit(&mut state, "1", 36, Move(20)), RoleConflict);
         assert_eq!(edit(&mut state, "extra", 37, Set(10)), Accepted);
         assert_eq!(edit(&mut state, "2", 38, Cancel), Accepted);
         assert!(!state.claim(Uuid::from_u128(2)));
         assert_eq!(edit(&mut state, "2", 39, Set(10)), Accepted);
         assert_eq!(state.armed.len(), 32);
+    }
+
+    #[tokio::test]
+    async fn named_deadline_registers_refuse_millisecond_format_3_records() {
+        let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
+        let db = Db(Uuid::from_u128(1));
+        let token = Uuid::from_u128(2);
+        let pool = Pool::new("p");
+        let cell = Cell::new("c");
+        let old_slots = serde_json::json!({ "armed": { "expiry": { "at": 10, "token": token } }, "pending": null, "moved_to": null });
+        let old_receipt = serde_json::json!({
+            "command": { "role": "expiry", "token": token, "edit": { "set": 10 } },
+            "decision": "accepted",
+            "expires_at": 100,
+        });
+        store.put_if(&state_key(&pool, db).unwrap(), encode_at(3, &old_slots).unwrap(), Condition::Absent).await.unwrap();
+        store.put_if(&receipt_key(&cell, db, token).unwrap(), encode_at(3, &old_receipt).unwrap(), Condition::Absent).await.unwrap();
+        let records = DeadlineRegisters { store: &store };
+        assert_eq!(records.state(&pool, db).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(records.receipt(&cell, db, token).await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]

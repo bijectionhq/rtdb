@@ -610,10 +610,10 @@ async fn deadline_edits_replay_the_same_generation_and_leave_the_database_parked
     };
     let p = pool("p");
     let parked = rtdb_testkit::cell::head(&local.node.log, db).await;
-    let set = deadline(2, Edit::SetAtMillis(50_000));
+    let set = deadline(2, Edit::SetAtMicros(50_000_000));
     let first = backend.edit_deadline(set.clone()).await.unwrap();
     assert_eq!(first.role, "refresh");
-    let move_request = deadline(3, Edit::MoveAtMillis(70_000));
+    let move_request = deadline(3, Edit::MoveAtMicros(70_000_000));
     let moved = backend.edit_deadline(move_request.clone()).await.unwrap();
     assert_ne!(first.event_id, moved.event_id);
     assert_eq!(backend.edit_deadline(set).await.unwrap(), first);
@@ -622,11 +622,11 @@ async fn deadline_edits_replay_the_same_generation_and_leave_the_database_parked
     assert!(cancelled.event_id.is_empty());
     assert!(registers.shared().deadlines().state(&p, db).await.unwrap().unwrap().value.armed.is_empty());
     assert!(registers.timers().markers_of(&p, &db.to_string()).await.unwrap().iter().all(|marker| marker.kind != DueKind::Deadline));
-    let reused = backend.edit_deadline(deadline(5, Edit::SetAtMillis(90_000))).await.unwrap();
+    let reused = backend.edit_deadline(deadline(5, Edit::SetAtMicros(90_000_000))).await.unwrap();
     assert_eq!(backend.edit_deadline(move_request).await.unwrap(), moved);
     assert_eq!(backend.edit_deadline(cancel_request).await.unwrap(), cancelled);
     let state = registers.shared().deadlines().state(&p, db).await.unwrap().unwrap().value;
-    assert_eq!(state.armed["refresh"].at, 90_000);
+    assert_eq!(state.armed["refresh"].at_micros, 90_000_000);
     assert_eq!(&state.armed["refresh"].token.as_bytes()[..], reused.event_id.as_ref());
     assert_eq!(rtdb_testkit::cell::head(&local.node.log, db).await, parked);
 }
@@ -643,7 +643,7 @@ async fn deadline_receipt_expiry_keeps_the_armed_deadline() {
     let db = db_of(&created.database_id);
     let set = backend.edit_deadline(proto::EditDeadlineRequest {
         database_id: created.database_id, role: "refresh".into(), retry_key: retry_key(2),
-        edit: Some(Edit::SetAtMillis(i64::MAX)),
+        edit: Some(Edit::SetAtMicros(i64::MAX)),
     }).await.unwrap();
     let token = uuid::Uuid::from_slice(&set.event_id).unwrap();
     let lifecycle = &local.node.lifecycle;
@@ -673,11 +673,11 @@ async fn deadline_capacity_race_refuses_one_edit_and_replays_its_refusal() {
         database_id: created.database_id.clone(), role, retry_key: retry_key(retry), edit: Some(edit),
     };
     for n in 2..=32 {
-        backend.edit_deadline(request(n, format!("role-{n}"), Edit::SetAtMillis(50_000))).await.unwrap();
+        backend.edit_deadline(request(n, format!("role-{n}"), Edit::SetAtMicros(50_000_000))).await.unwrap();
     }
 
-    let first = request(33, "first".into(), Edit::SetAtMillis(50_000));
-    let second = request(34, "second".into(), Edit::SetAtMillis(50_000));
+    let first = request(33, "first".into(), Edit::SetAtMicros(50_000_000));
+    let second = request(34, "second".into(), Edit::SetAtMicros(50_000_000));
     let (a, b) = tokio::join!(backend.edit_deadline(first.clone()), backend.edit_deadline(second.clone()));
     let refusal = Reason::LimitExceeded(LimitExceeded {
         kind: LimitKind::Deadlines.into(),
@@ -753,7 +753,7 @@ async fn a_fired_deadline_publishes_due_without_waking_and_its_role_can_be_reuse
     let p = pool("p");
     let request = proto::EditDeadlineRequest {
         database_id: created.database_id, role: "refresh".into(), retry_key: retry_key(2),
-        edit: Some(Edit::SetAtMillis(50_000)),
+        edit: Some(Edit::SetAtMicros(50_000_123)),
     };
     let first = backend.edit_deadline(request.clone()).await.unwrap();
     let due = registers.timers().markers_of(&p, &db.to_string()).await.unwrap().into_iter()
@@ -765,7 +765,7 @@ async fn a_fired_deadline_publishes_due_without_waking_and_its_role_can_be_reuse
     let entries = feed.pages(&local.node.log.scope, &[FeedInterval { start: Vec::new(), end: None }], &Default::default(), 16).await.unwrap();
     let due = entries.iter().flat_map(|page| &page.entries).find(|entry| entry.kind == ChangeKind::Due).unwrap();
     let event = DeadlineDue::decode(&due.detail).unwrap();
-    assert_eq!((event.role.as_str(), event.at), ("refresh", 50_000));
+    assert_eq!((event.role.as_str(), event.at_micros), ("refresh", 50_000_123));
     assert_eq!(&event.token.as_bytes()[..], first.event_id.as_ref());
     let reused = backend.edit_deadline(proto::EditDeadlineRequest { retry_key: retry_key(3), ..request.clone() }).await.unwrap();
     assert_ne!(reused.event_id, first.event_id);

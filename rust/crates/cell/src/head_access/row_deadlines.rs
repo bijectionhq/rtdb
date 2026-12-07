@@ -173,16 +173,16 @@ impl HeadAccess {
             if complete { break; }
         }
         if suspended && read.roots.slots.is_some() {
-            let now_millis = KeeperWitness::new(&read.log).bounded_time().await?.lower.0.div_euclid(1_000);
+            let now_micros = KeeperWitness::new(&read.log).bounded_time().await?.lower.0;
             let mut deferred = Vec::new();
             index.visit_armed(read.roots, |timer| {
-                if timer.at_millis <= now_millis {
+                if timer.at_micros <= now_micros {
                     let row = FiredRow {
                         row: RowAddress { table: timer.table, row_key: timer.row_key },
                         role: timer.role,
                         slot: FiredPending {
-                            armed: Armed { at_millis: timer.at_millis, event_id: timer.event_id },
-                            fired_at_millis: timer.at_millis,
+                            armed: Armed { at_micros: timer.at_micros, event_id: timer.event_id },
+                            fired_at_micros: timer.at_micros,
                         },
                     };
                     if start_after.is_none_or(|after| row.position() > after) && matches_selection(&row, &selection) {

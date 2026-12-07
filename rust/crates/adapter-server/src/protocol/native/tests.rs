@@ -508,9 +508,9 @@ fn addressed_row_deadline_edits_round_trip_their_original_event_identity() {
     };
     let lowered = lower_row_deadline(&proto::RowDeadlineEdit {
         address: Some(address.clone()),
-        edit: Some(Edit::Move(Move { event_id: Bytes::copy_from_slice(prior.as_bytes()), at_millis: 50 })),
+        edit: Some(Edit::Move(Move { event_id: Bytes::copy_from_slice(prior.as_bytes()), at_micros: 50_000 })),
     }).unwrap();
-    assert_eq!(lowered.edit, rtdb_log::deadline::row::Edit::Move { event_id: prior, at_millis: 50 });
+    assert_eq!(lowered.edit, rtdb_log::deadline::row::Edit::Move { event_id: prior, at_micros: 50_000 });
     let result = complete_submit(writer().database, tx::Recorded::Applied {
         head: head(3, 83),
         branch: tx::Branch::Primary,
@@ -519,7 +519,7 @@ fn addressed_row_deadline_edits_round_trip_their_original_event_identity() {
         row_deadlines: vec![tx::RowDeadlineEdited {
             address: lowered.address,
             mutation_ordinal: 1,
-            armed: Some(rtdb_log::deadline::row::Armed { event_id: next, at_millis: 50 }),
+            armed: Some(rtdb_log::deadline::row::Armed { event_id: next, at_micros: 50_000 }),
         }],
     });
     let SubmitResult::Applied(applied) = result else { panic!("expected an applied result"); };
@@ -527,7 +527,7 @@ fn addressed_row_deadline_edits_round_trip_their_original_event_identity() {
     assert_eq!(edited.address.as_ref(), Some(&address));
     assert_eq!(edited.mutation_ordinal, 1);
     let Some(proto::row_deadline_edited::Outcome::Armed(armed)) = &edited.outcome else { panic!("expected an arming receipt"); };
-    assert_eq!(armed.at_millis, 50);
+    assert_eq!(armed.at_micros, 50_000);
     assert_eq!(armed.event_id.as_ref(), next.as_bytes());
     assert_eq!(armed.edit_generation, armed.event_id);
 }

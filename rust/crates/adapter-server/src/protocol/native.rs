@@ -95,7 +95,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
                 }),
                 outcome: Some(match edit.armed {
                     Some(armed) => proto::row_deadline_edited::Outcome::Armed(proto::ArmedRowDeadline {
-                        at_millis: armed.at_millis,
+                        at_micros: armed.at_micros,
                         event_id: Bytes::copy_from_slice(armed.event_id.as_bytes()),
                         edit_generation: Bytes::copy_from_slice(armed.event_id.as_bytes()),
                     }),
@@ -377,8 +377,8 @@ fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEd
             role: address.purpose.clone(),
         },
         edit: match edit.edit.as_ref().ok_or_else(invalid)? {
-            Wire::SetAtMillis(at_millis) => Edit::Set { at_millis: *at_millis },
-            Wire::Move(value) => Edit::Move { event_id: event(&value.event_id)?, at_millis: value.at_millis },
+            Wire::SetAtMicros(at_micros) => Edit::Set { at_micros: *at_micros },
+            Wire::Move(value) => Edit::Move { event_id: event(&value.event_id)?, at_micros: value.at_micros },
             Wire::Cancel(value) => Edit::Cancel { event_id: event(&value.event_id)? },
         },
     })

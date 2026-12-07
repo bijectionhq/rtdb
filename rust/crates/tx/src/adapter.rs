@@ -269,8 +269,8 @@ pub(crate) fn row_deadline_receipt(
     if !valid_role(&edit.address.role) || edit.address.key.bytes.len() > 4096 { return Err(invalid()); }
     let mutation_ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
     let armed = match edit.edit {
-        Edit::Set { at_millis } | Edit::Move { at_millis, .. } if valid_time(at_millis) =>
-            Some(Armed { at_millis, event_id: deadline_event(fingerprint, time, position, mutation_ordinal) }),
+        Edit::Set { at_micros } | Edit::Move { at_micros, .. } if valid_time(at_micros) =>
+            Some(Armed { at_micros, event_id: deadline_event(fingerprint, time, position, mutation_ordinal) }),
         Edit::Cancel { event_id } if !event_id.is_nil() => None,
         _ => return Err(invalid()),
     };

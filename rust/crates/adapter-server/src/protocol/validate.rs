@@ -148,8 +148,8 @@ fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
     require(address.row_key.len() <= 4096 && valid_role(&address.purpose), "invalid row deadline address")?;
     let event = |bytes: &[u8]| uuid::Uuid::from_slice(bytes).is_ok_and(|event| !event.is_nil());
     let valid = match edit.edit.as_ref() {
-        Some(Edit::SetAtMillis(at)) => valid_time(*at),
-        Some(Edit::Move(movement)) => valid_time(movement.at_millis) && event(&movement.event_id),
+        Some(Edit::SetAtMicros(at)) => valid_time(*at),
+        Some(Edit::Move(movement)) => valid_time(movement.at_micros) && event(&movement.event_id),
         Some(Edit::Cancel(cancel)) => event(&cancel.event_id),
         None => false,
     };
@@ -1649,7 +1649,7 @@ pub(super) fn edit_deadline(request: &proto::EditDeadlineRequest) -> Result<(), 
     retry_key(&request.retry_key)?;
     require(rtdb_log::deadline::valid_role(&request.role), "adapter edit_deadline names a valid role")?;
     require(match &request.edit {
-        Some(Edit::SetAtMillis(at) | Edit::MoveAtMillis(at)) => *at >= 0,
+        Some(Edit::SetAtMicros(at) | Edit::MoveAtMicros(at)) => *at >= 0,
         Some(Edit::Cancel(_)) => true,
         None => false,
     }, "adapter edit_deadline specifies an action")

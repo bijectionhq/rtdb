@@ -165,30 +165,36 @@ message RowDeadlineAddress {
 }
 
 message RowDeadlineEdit {
+  reserved 2;
+  reserved "set_at_millis";
   message Move {
+    reserved 2;
+    reserved "at_millis";
     bytes event_id = 1;
-    sint64 at_millis = 2;
+    sint64 at_micros = 3;
   }
   message Cancel { bytes event_id = 1; }
 
   RowDeadlineAddress address = 1;
   oneof edit {
-    sint64 set_at_millis = 2;
     Move move = 3;
     Cancel cancel = 4;
+    sint64 set_at_micros = 5;
   }
 }
 
 message RowDueEvent {
+  reserved 3, 7;
+  reserved "at_millis", "fired_at_millis";
   ServingScope scope = 1;
   RowDeadlineAddress address = 2;
-  sint64 at_millis = 3;
   bytes event_id = 4;
   bytes edit_generation = 5;
   bytes ticket = 6;
-  sint64 fired_at_millis = 7;
   optional uint64 sequence = 8;
   optional string range_shard = 9;
+  sint64 at_micros = 10;
+  sint64 fired_at_micros = 11;
 }
 
 // rtdb.adapter.v1.pending_row_dues is a unary Exact read with no Arrow rows.
@@ -221,19 +227,23 @@ message PendingRowDuesPage {
 }
 
 message PendingRowDuesCursor {
+  reserved 6;
+  reserved "fired_at_millis";
   bytes selection_digest = 1;
   bytes fired_root = 2;
   uint64 through = 3;
   uint64 writer_epoch = 4;
   bool terminal = 5;
-  sint64 fired_at_millis = 6;
   bytes event_id = 7;
+  sint64 fired_at_micros = 8;
 }
 
 message ArmedRowDeadline {
-  sint64 at_millis = 1;
+  reserved 1;
+  reserved "at_millis";
   bytes event_id = 2;
   bytes edit_generation = 3;
+  sint64 at_micros = 4;
 }
 
 message RowDeadlineEdited {
@@ -1607,9 +1617,8 @@ message PoolWatchEnded {
 
 // A named role's elapsed deadline. Repeated delivery uses the same event id.
 message Due {
-  reserved 1, 4;
-  reserved "slot", "shard";
-  sint64 at_millis = 2;
+  reserved 1, 2, 4;
+  reserved "slot", "at_millis", "shard";
   bytes event_id = 3;
   uint64 sequence = 5;
   string range_shard = 6;
@@ -1618,6 +1627,7 @@ message Due {
   // The chain names the root's activation version in the pool grant root set.
   bytes ticket = 7;
   string role = 8;
+  sint64 at_micros = 9;
 }
 
 // rtdb.adapter.v1.edit_deadline. Unary, with no rows.
@@ -1626,14 +1636,14 @@ message Due {
 // A set for a new role at 32 armed deadlines is refused LimitExceeded{LIMIT_KIND_DEADLINES, limit: 32}.
 // Retrying an edit with the same retry key returns its original outcome, including a refusal.
 message EditDeadlineRequest {
-  reserved 2;
-  reserved "slot";
+  reserved 2, 4, 5;
+  reserved "slot", "set_at_millis", "move_at_millis";
   bytes database_id = 1;
   bytes retry_key = 3;
   oneof edit {
-    sint64 set_at_millis = 4;
-    sint64 move_at_millis = 5;
     Empty cancel = 6;
+    sint64 set_at_micros = 8;
+    sint64 move_at_micros = 9;
   }
   // Case-sensitive, 1 to 64 bytes of ASCII letters, digits, underscores or hyphens.
   string role = 7;

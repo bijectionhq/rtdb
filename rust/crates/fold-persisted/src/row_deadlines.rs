@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::cow_tree::{self, DigestPageStore, Edit, NoSummary, PageReader};
 
-const ROW_DEADLINE_INDEX_FORMAT: u32 = 1;
+const ROW_DEADLINE_INDEX_FORMAT: u32 = 2;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct RowAddress {
@@ -21,13 +21,13 @@ pub struct RowAddress {
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct FiredPosition {
-    pub fired_at_millis: i64,
+    pub fired_at_micros: i64,
     pub event_id: Uuid,
 }
 
 impl FiredPosition {
     fn key(self) -> Vec<u8> {
-        let time = (self.fired_at_millis as u64) ^ (1 << 63);
+        let time = (self.fired_at_micros as u64) ^ (1 << 63);
         [time.to_be_bytes().as_slice(), self.event_id.as_bytes()].concat()
     }
 }
@@ -155,7 +155,7 @@ impl<'a> RowDeadlineIndex<'a> {
                 for (role, armed) in slots.armed() {
                     visit(RowDeadlineTimer {
                         table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
-                        at_millis: armed.at_millis, event_id: armed.event_id,
+                        at_micros: armed.at_micros, event_id: armed.event_id,
                     }).await?;
                 }
             }
@@ -207,11 +207,11 @@ impl<'a> RowDeadlineIndex<'a> {
         Ok(RowDeadlineRoots { slots, fired })
     }
 
-    pub async fn stage_fire(&self, roots: RowDeadlineRoots, row: RowAddress, role: &str, event_id: Uuid, witnessed_millis: i64)
+    pub async fn stage_fire(&self, roots: RowDeadlineRoots, row: RowAddress, role: &str, event_id: Uuid, witnessed_micros: i64)
         -> Result<Option<(RowDeadlineRoots, FiredRow)>>
     {
         let mut slots = self.slots(roots, &row).await?;
-        let Some(slot) = slots.fire(role, event_id, witnessed_millis) else { return Ok(None) };
+        let Some(slot) = slots.fire(role, event_id, witnessed_micros) else { return Ok(None) };
         let roots = self.stage_rows(roots, BTreeMap::from([(row.clone(), slots)])).await?;
         Ok(Some((roots, FiredRow { row, role: role.to_owned(), slot })))
     }
@@ -257,7 +257,7 @@ impl<'a> RowDeadlineIndex<'a> {
 fn slot_key(row: &RowAddress) -> Result<Vec<u8>> { encode_at(ROW_DEADLINE_INDEX_FORMAT, row) }
 
 fn fired_position(fired: FiredPending) -> FiredPosition {
-    FiredPosition { fired_at_millis: fired.fired_at_millis, event_id: fired.armed.event_id }
+    FiredPosition { fired_at_micros: fired.fired_at_micros, event_id: fired.armed.event_id }
 }
 
 fn strictly_after(mut key: Vec<u8>) -> Vec<u8> {
@@ -291,20 +291,20 @@ mod tests {
         let fired_roots = {
             let index = RowDeadlineIndex::new(&objects, &memory, &pool, db);
             let mut first_slots = Slots::default();
-            first_slots.edit("expire", Edit::Set { at_millis: 20 }, || first_event).unwrap();
+            first_slots.edit("expire", Edit::Set { at_micros: 20_000 }, || first_event).unwrap();
             let mut second_slots = Slots::default();
-            second_slots.edit("expire", Edit::Set { at_millis: 10 }, || second_event).unwrap();
+            second_slots.edit("expire", Edit::Set { at_micros: 10_000 }, || second_event).unwrap();
             let armed = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([
                 (first.clone(), first_slots), (second.clone(), second_slots),
             ])).await.unwrap();
             assert_eq!(armed.fired, None);
-            let (roots, _) = index.stage_fire(armed, second.clone(), "expire", second_event, 20).await.unwrap().unwrap();
-            let (roots, _) = index.stage_fire(roots, first.clone(), "expire", first_event, 20).await.unwrap().unwrap();
+            let (roots, _) = index.stage_fire(armed, second.clone(), "expire", second_event, 20_000).await.unwrap().unwrap();
+            let (roots, _) = index.stage_fire(roots, first.clone(), "expire", first_event, 20_000).await.unwrap().unwrap();
             roots
         };
 
         let cold = RowDeadlineIndex::new(&objects, &memory, &pool, db);
-        assert!(cold.stage_fire(fired_roots, first.clone(), "expire", first_event, 21).await.unwrap().is_none());
+        assert!(cold.stage_fire(fired_roots, first.clone(), "expire", first_event, 21_000).await.unwrap().is_none());
         let mut page = Vec::new();
         cold.visit_fired(fired_roots.fired, None, |entry| { page.push(entry); Ok(false) }).await.unwrap();
         assert_eq!(page.iter().map(|due| &due.row).collect::<Vec<_>>(), vec![&first]);
@@ -319,7 +319,9 @@ mod tests {
     }
 
     #[test]
-    fn a_deadline_index_entry_refuses_an_unknown_format() {
+    fn a_deadline_index_entry_refuses_an_unknown_or_millisecond_format() {
+        let previous = encode_at(ROW_DEADLINE_INDEX_FORMAT - 1, &Slots::default()).unwrap();
+        assert_eq!(decode_at::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &previous).unwrap_err().code, "rtdb.directory/format-unsupported");
         let encoded = encode_at(ROW_DEADLINE_INDEX_FORMAT + 1, &Slots::default()).unwrap();
         assert_eq!(decode_at::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &encoded).unwrap_err().code, "rtdb.directory/format-unsupported");
     }

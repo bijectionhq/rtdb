@@ -5,7 +5,7 @@ use rtdb_log::{DatabaseLog, PoolLog, WitnessSource, deadline::{RowDeadlineHead, 
 use rtdb_store::directory::{Cell, Db, Pool, obligations::RowDeadlineTimer};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use crate::registers::{Registers, due::DueMarker};
+use crate::registers::{Registers, due::{DueMarker, pacing_millis}};
 
 pub(super) async fn arm(registers: &Registers, pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<()> {
     let payload = serde_json::to_string(row).map_err(|error| invalid(error.to_string()))?;
@@ -28,7 +28,7 @@ pub(super) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
     let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| invalid("Malformed row deadline marker"))?;
     let Some(payload) = registers.timers().marker_name(marker).await? else { return Ok(true); };
     let due: RowDeadlineTimer = serde_json::from_str(&payload).map_err(|error| invalid(error.to_string()))?;
-    if due.event_id != event_id || due.at_millis < 0 || due.at_millis > marker.at {
+    if due.event_id != event_id || due.at_micros < 0 || pacing_millis(due.at_micros) > marker.at {
         return Err(invalid("The row deadline payload does not match the marker"));
     }
     let log = logs.database(db.0);
@@ -67,15 +67,15 @@ pub(super) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
             }
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        let now = KeeperWitness::new(&log).bounded_time().await?.lower.0.div_euclid(1_000);
-        if now < due.at_millis {
+        let now = KeeperWitness::new(&log).bounded_time().await?.lower.0;
+        if now < due.at_micros {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/row-deadline-early",
                 "The witnessed lower bound has not reached the row deadline"));
         }
         let Some((next, fired)) = index.stage_fire(roots, row.clone(), &due.role, event_id, now).await? else {
             return Ok(true);
         };
-        let notice = RowDueNotice { fired_at_millis: fired.slot.fired_at_millis, event_id };
+        let notice = RowDueNotice { fired_at_micros: fired.slot.fired_at_micros, event_id };
         match log.publish_row_deadline_fire(observed, next, notice).await {
             Ok(_) => return Ok(true),
             Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) =>
@@ -177,7 +177,7 @@ mod tests {
         };
         let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
         let timer = |role: &str, id| RowDeadlineTimer {
-            table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_millis: 0, event_id: Uuid::from_u128(id),
+            table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros: 0, event_id: Uuid::from_u128(id),
         };
         let ready = timer("ready", 8);
         let armed = timer("armed", 9);
@@ -192,8 +192,8 @@ mod tests {
             let memory = MemoryBudget::new(1 << 20);
             let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
             let mut slots = Slots::default();
-            slots.edit(&ready.role, Edit::Set { at_millis: 0 }, || ready.event_id).unwrap();
-            slots.edit(&armed.role, Edit::Set { at_millis: 0 }, || armed.event_id).unwrap();
+            slots.edit(&ready.role, Edit::Set { at_micros: 0 }, || ready.event_id).unwrap();
+            slots.edit(&armed.role, Edit::Set { at_micros: 0 }, || armed.event_id).unwrap();
             let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
             log.compare_row_deadline_roots(created, roots).await.unwrap();
             arm(&registers, &pool, db, &ready, "test").await.unwrap();
@@ -308,14 +308,14 @@ mod tests {
         let parked = writer.seat_lifecycle().seal_parked(cold).await.unwrap();
         drop(writer);
 
-        let timer = |role: &str, at_millis, id| RowDeadlineTimer {
-            table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_millis, event_id: Uuid::from_u128(id),
+        let timer = |role: &str, at_micros, id| RowDeadlineTimer {
+            table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id: Uuid::from_u128(id),
         };
         let ready = timer("ready", 0, 18);
-        let armed = timer("armed", 20, 19);
+        let armed = timer("armed", 20_000, 19);
         let mut slots = Slots::default();
         for timer in [&ready, &armed] {
-            slots.edit(&timer.role, Edit::Set { at_millis: timer.at_millis }, || timer.event_id).unwrap();
+            slots.edit(&timer.role, Edit::Set { at_micros: timer.at_micros }, || timer.event_id).unwrap();
             arm(&registers, &from, db, timer, "test").await.unwrap();
         }
         let index = RowDeadlineIndex::new(registers.shared().objects(), &cell.memory, &from, db);
@@ -335,7 +335,7 @@ mod tests {
         assert_eq!(to_db.head().await.unwrap_err(), Refusal::NotFound);
         let original = DueMarker::of_row_deadline(from.clone(), db, &armed);
         let staged = DueMarker::of_row_deadline(to.clone(), db, &armed);
-        assert!(timers.due(&to, &staged.prefix(), armed.at_millis, 8).await.unwrap().iter().any(|work| work.marker == staged));
+        assert!(timers.due(&to, &staged.prefix(), pacing_millis(armed.at_micros), 8).await.unwrap().iter().any(|work| work.marker == staged));
         assert!(!timers.armed(&DueMarker::of_row_deadline(to.clone(), db, &ready)).await.unwrap());
 
         tokio::time::advance(Duration::from_millis(100)).await;
@@ -369,8 +369,8 @@ mod tests {
         assert_eq!(after.rows.len(), 2);
         assert_eq!(after.rows[0], earlier[0]);
         assert_eq!(after.rows[1].slot.armed.event_id, armed.event_id);
-        assert_eq!(after.rows[1].slot.armed.at_millis, armed.at_millis);
-        assert!(after.rows[1].slot.fired_at_millis >= armed.at_millis);
+        assert_eq!(after.rows[1].slot.armed.at_micros, armed.at_micros);
+        assert!(after.rows[1].slot.fired_at_micros >= armed.at_micros);
 
         for (pool, event_id) in [(&from, ready.event_id), (&to, armed.event_id)] {
             let range = FeedInterval::root(db.0.as_bytes()[0]);
@@ -404,12 +404,12 @@ mod tests {
         let created = log.create(Bytes::from_static(b"root")).await.unwrap();
         let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
         let ready = RowDeadlineTimer {
-            table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_millis: 0, event_id: Uuid::from_u128(18),
+            table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_micros: 0, event_id: Uuid::from_u128(18),
         };
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
         let mut slots = Slots::default();
-        slots.edit(&ready.role, Edit::Set { at_millis: 0 }, || ready.event_id).unwrap();
+        slots.edit(&ready.role, Edit::Set { at_micros: 0 }, || ready.event_id).unwrap();
         let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
         let parked = log.compare_row_deadline_roots(created, roots).await.unwrap();
         arm(&registers, &pool, db, &ready, "test").await.unwrap();
@@ -509,15 +509,15 @@ mod tests {
         let parked = writer.seat_lifecycle().seal_parked(cold).await.unwrap();
         drop(writer);
 
-        let timer = |role: &str, at_millis, id| RowDeadlineTimer {
-            table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_millis, event_id: Uuid::from_u128(id),
+        let timer = |role: &str, at_micros, id| RowDeadlineTimer {
+            table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id: Uuid::from_u128(id),
         };
         let earlier_fired = timer("earlier", 0, 28);
-        let due_during = timer("due_during", 20, 29);
-        let future_after = timer("future_after", 500_000, 30);
+        let due_during = timer("due_during", 20_000, 29);
+        let future_after = timer("future_after", 500_000_000, 30);
         let mut slots = Slots::default();
         for item in [&earlier_fired, &due_during, &future_after] {
-            slots.edit(&item.role, Edit::Set { at_millis: item.at_millis }, || item.event_id).unwrap();
+            slots.edit(&item.role, Edit::Set { at_micros: item.at_micros }, || item.event_id).unwrap();
             arm(&registers, &pool, db, item, "test").await.unwrap();
         }
         let index = RowDeadlineIndex::new(registers.shared().objects(), &cell.memory, &pool, db);
@@ -559,8 +559,8 @@ mod tests {
         assert!(!while_suspended.terminal);
         assert!(while_suspended.seal.is_some());
         assert_eq!(
-            while_suspended.rows.iter().map(|row| (row.slot.armed.event_id, row.slot.armed.at_millis)).collect::<Vec<_>>(),
-            vec![(earlier_fired.event_id, 0), (due_during.event_id, 20)],
+            while_suspended.rows.iter().map(|row| (row.slot.armed.event_id, row.slot.armed.at_micros)).collect::<Vec<_>>(),
+            vec![(earlier_fired.event_id, 0), (due_during.event_id, 20_000)],
         );
         let page_one = heads.pending_row_dues(&reader, pool.as_str(), db.0,
             PendingRowSelection { table: None, start: b"", end: None }, None, 1)
@@ -572,7 +572,7 @@ mod tests {
             .await.ok().expect("second suspended page");
         assert_eq!(page_two.rows.len(), 1);
         assert_eq!(page_two.rows[0].slot.armed.event_id, due_during.event_id);
-        assert_eq!(page_two.rows[0].slot.armed.at_millis, 20);
+        assert_eq!(page_two.rows[0].slot.armed.at_micros, 20_000);
         assert!(page_two.resume.is_none());
         assert_eq!(log.head().await.unwrap(), suspended_head);
 
@@ -599,8 +599,8 @@ mod tests {
         assert_eq!(after_resume.rows.len(), 2);
         assert_eq!(after_resume.rows[0].slot.armed.event_id, earlier_fired.event_id);
         assert_eq!(after_resume.rows[1].slot.armed.event_id, due_during.event_id);
-        assert_eq!(after_resume.rows[1].slot.armed.at_millis, 20);
-        assert!(after_resume.rows[1].slot.fired_at_millis >= 20);
+        assert_eq!(after_resume.rows[1].slot.armed.at_micros, 20_000);
+        assert!(after_resume.rows[1].slot.fired_at_micros >= 20_000);
 
         let range = FeedInterval::root(db.0.as_bytes()[0]);
         let events = feed.pages(&scope, &[range], &BTreeMap::new(), 32).await.unwrap();

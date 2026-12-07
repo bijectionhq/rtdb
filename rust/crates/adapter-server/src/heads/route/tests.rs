@@ -1976,7 +1976,7 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
 
     // Publish an update and verify resumed incremental RowChange delivery.
     fixture.feed.publish_due(&address(db), &rtdb_log::head_feed::DeadlineDue {
-        role: "tick".into(), at: 200, token: Uuid::from_u128(91),
+        role: "tick".into(), at_micros: 200_000, token: Uuid::from_u128(91),
     }).await.unwrap();
     let resumed = backend.pool_watch(proto::PoolWatchRequest {
         pool: "pool".into(), intervals: intervals.clone(), position: Some(continuation),
@@ -1998,7 +1998,7 @@ async fn row_prefix_pool_watch_delivers_cold_snapshot_resumes_and_resets_on_curs
         op: RowOp::Put(b"rebuilt".to_vec()),
     }];
     fixture.feed.publish_due(&address(db), &rtdb_log::head_feed::DeadlineDue {
-        role: "tick".into(), at: 500, token: Uuid::from_u128(92),
+        role: "tick".into(), at_micros: 500_000, token: Uuid::from_u128(92),
     }).await.unwrap();
     let reset = backend.pool_watch(proto::PoolWatchRequest {
         pool: "pool".into(), intervals: intervals.clone(), position: Some(after_delta),

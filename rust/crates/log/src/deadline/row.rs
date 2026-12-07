@@ -7,18 +7,18 @@ use super::valid_role;
 
 pub const MAX_ROW_DEADLINES: usize = 8;
 
-pub fn valid_time(at_millis: i64) -> bool { (0..=i64::MAX / 1_000).contains(&at_millis) }
+pub fn valid_time(at_micros: i64) -> bool { at_micros >= 0 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Armed {
-    pub at_millis: i64,
+    pub at_micros: i64,
     pub event_id: Uuid,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct FiredPending {
     pub armed: Armed,
-    pub fired_at_millis: i64,
+    pub fired_at_micros: i64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -37,8 +37,8 @@ impl Slot {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Edit {
-    Set { at_millis: i64 },
-    Move { event_id: Uuid, at_millis: i64 },
+    Set { at_micros: i64 },
+    Move { event_id: Uuid, at_micros: i64 },
     Cancel { event_id: Uuid },
 }
 
@@ -75,9 +75,9 @@ impl Slots {
     {
         if !valid_role(role) { return Err(Refusal::InvalidRole); }
         let current = self.0.get(role).copied();
-        let at_millis = match edit {
-            Edit::Set { at_millis } => at_millis,
-            Edit::Move { event_id, at_millis } if current.is_some_and(|slot| slot.schedule().event_id == event_id) => at_millis,
+        let at_micros = match edit {
+            Edit::Set { at_micros } => at_micros,
+            Edit::Move { event_id, at_micros } if current.is_some_and(|slot| slot.schedule().event_id == event_id) => at_micros,
             Edit::Move { .. } => return Err(Refusal::StaleEvent),
             Edit::Cancel { event_id } => {
                 if current.is_some_and(|slot| slot.schedule().event_id != event_id) {
@@ -87,9 +87,9 @@ impl Slots {
                 return Ok(None);
             }
         };
-        if !valid_time(at_millis) { return Err(Refusal::InvalidTime); }
+        if !valid_time(at_micros) { return Err(Refusal::InvalidTime); }
         if current.is_none() && self.0.len() >= MAX_ROW_DEADLINES { return Err(Refusal::Limit); }
-        let armed = Armed { at_millis, event_id: new_event() };
+        let armed = Armed { at_micros, event_id: new_event() };
         if armed.event_id.is_nil() || current.is_some_and(|slot| slot.schedule().event_id == armed.event_id) {
             return Err(Refusal::StaleEvent);
         }
@@ -97,11 +97,11 @@ impl Slots {
         Ok(Some(armed))
     }
 
-    pub fn fire(&mut self, role: &str, event_id: Uuid, witnessed_millis: i64) -> Option<FiredPending> {
+    pub fn fire(&mut self, role: &str, event_id: Uuid, witnessed_micros: i64) -> Option<FiredPending> {
         let slot = self.0.get_mut(role)?;
         let Slot::Armed(armed) = *slot else { return None };
-        if armed.event_id != event_id || armed.at_millis > witnessed_millis { return None; }
-        let fired = FiredPending { armed, fired_at_millis: witnessed_millis };
+        if armed.event_id != event_id || armed.at_micros > witnessed_micros { return None; }
+        let fired = FiredPending { armed, fired_at_micros: witnessed_micros };
         *slot = Slot::FiredPending(fired);
         Some(fired)
     }
@@ -116,16 +116,16 @@ mod tests {
         let first = Uuid::from_u128(1);
         let second = Uuid::from_u128(2);
         let mut slots = Slots::default();
-        slots.edit("expire", Edit::Set { at_millis: 5 }, || first).unwrap();
-        assert_eq!(slots.fire("expire", first, 4), None);
-        let fired = slots.fire("expire", first, 6).unwrap();
-        assert_eq!(slots.fire("expire", first, 7), None);
+        slots.edit("expire", Edit::Set { at_micros: 5_000 }, || first).unwrap();
+        assert_eq!(slots.fire("expire", first, 4_999), None);
+        let fired = slots.fire("expire", first, 5_001).unwrap();
+        assert_eq!(slots.fire("expire", first, 5_002), None);
         assert_eq!(slots.pending().collect::<Vec<_>>(), vec![("expire", fired)]);
         assert_eq!(slots.edit("expire", Edit::Cancel { event_id: second }, || second), Err(Refusal::StaleEvent));
-        slots.edit("expire", Edit::Move { event_id: first, at_millis: 10 }, || second).unwrap();
+        slots.edit("expire", Edit::Move { event_id: first, at_micros: 10_000 }, || second).unwrap();
         assert_eq!(slots.pending().count(), 0);
-        assert_eq!(slots.fire("expire", first, 10), None);
-        slots.fire("expire", second, 11).unwrap();
+        assert_eq!(slots.fire("expire", first, 10_000), None);
+        slots.fire("expire", second, 11_000).unwrap();
         slots.edit("expire", Edit::Cancel { event_id: second }, || unreachable!()).unwrap();
         assert!(slots.is_empty());
     }
@@ -136,12 +136,12 @@ mod tests {
         for n in 1..=MAX_ROW_DEADLINES {
             let event_id = Uuid::from_u128(n as u128);
             let role = n.to_string();
-            slots.edit(&role, Edit::Set { at_millis: 1 }, || event_id).unwrap();
-            slots.fire(&role, event_id, 2).unwrap();
+            slots.edit(&role, Edit::Set { at_micros: 1_000 }, || event_id).unwrap();
+            slots.fire(&role, event_id, 2_000).unwrap();
         }
         let fresh = || Uuid::from_u128(MAX_ROW_DEADLINES as u128 + 1);
-        assert_eq!(slots.edit("new", Edit::Set { at_millis: 3 }, fresh), Err(Refusal::Limit));
-        slots.edit("1", Edit::Set { at_millis: 3 }, fresh).unwrap();
+        assert_eq!(slots.edit("new", Edit::Set { at_micros: 3_000 }, fresh), Err(Refusal::Limit));
+        slots.edit("1", Edit::Set { at_micros: 3_000 }, fresh).unwrap();
         assert_eq!(slots.pending().count(), MAX_ROW_DEADLINES - 1);
     }
 }

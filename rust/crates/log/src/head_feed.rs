@@ -33,7 +33,7 @@ use notifier::FeedNotifier;
 const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v7\0";
 const ROOTS_SHARD: &str = "roots";
 const ROOTS_TAG: &[u8] = b"rtdb/roots-rotated/v1\0";
-const DUE_TAG: &[u8] = b"rtdb/due/v3\0";
+const DUE_TAG: &[u8] = b"rtdb/due/v4\0";
 const RETAINED: u64 = 8192;
 const REPLAY_RETAINED: u64 = 2 * RETAINED;
 const ENTRY_TAG: &[u8] = b"rtdb/headfeed-entry/v1\0";
@@ -98,41 +98,41 @@ pub struct HeadChange {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeadlineDue {
     pub role: String,
-    pub at: i64,
+    pub at_micros: i64,
     pub token: Uuid,
 }
 
-const ROW_DUE_TAG: &[u8] = b"rtdb/row-due/v1\0";
+const ROW_DUE_TAG: &[u8] = b"rtdb/row-due/v2\0";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RowDueNotice {
-    pub fired_at_millis: i64,
+    pub fired_at_micros: i64,
     pub event_id: Uuid,
 }
 
 impl RowDueNotice {
-    pub fn valid(self) -> bool { self.fired_at_millis >= 0 && !self.event_id.is_nil() }
+    pub fn valid(self) -> bool { self.fired_at_micros >= 0 && !self.event_id.is_nil() }
 
     pub(crate) fn bytes(self) -> Vec<u8> {
-        [ROW_DUE_TAG, self.fired_at_millis.to_be_bytes().as_slice(), self.event_id.as_bytes()].concat()
+        [ROW_DUE_TAG, self.fired_at_micros.to_be_bytes().as_slice(), self.event_id.as_bytes()].concat()
     }
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let mut bytes = bytes.strip_prefix(ROW_DUE_TAG)?;
-        let fired_at_millis = i64::from_be_bytes(take_num(&mut bytes)?);
+        let fired_at_micros = i64::from_be_bytes(take_num(&mut bytes)?);
         let event_id = Uuid::from_bytes(take_num(&mut bytes)?);
-        let notice = Self { fired_at_millis, event_id };
+        let notice = Self { fired_at_micros, event_id };
         (bytes.is_empty() && notice.valid()).then_some(notice)
     }
 }
 
 impl DeadlineDue {
     fn bytes(&self) -> Result<Vec<u8>, RegisterError> {
-        if !valid_role(&self.role) || self.at < 0 { return Err(corrupted()); }
+        if !valid_role(&self.role) || self.at_micros < 0 { return Err(corrupted()); }
         let mut bytes = DUE_TAG.to_vec();
         field(&mut bytes, self.role.as_bytes())?;
         bytes.extend_from_slice(self.token.as_bytes());
-        bytes.extend_from_slice(&self.at.to_be_bytes());
+        bytes.extend_from_slice(&self.at_micros.to_be_bytes());
         Ok(bytes)
     }
 
@@ -141,8 +141,8 @@ impl DeadlineDue {
         let role = std::str::from_utf8(take_field(&mut bytes)?).ok()?;
         if !valid_role(role) { return None; }
         let token = Uuid::from_bytes(take_num(&mut bytes)?);
-        let at = i64::from_be_bytes(take_num(&mut bytes)?);
-        (bytes.is_empty() && at >= 0).then(|| Self { role: role.to_owned(), at, token })
+        let at_micros = i64::from_be_bytes(take_num(&mut bytes)?);
+        (bytes.is_empty() && at_micros >= 0).then(|| Self { role: role.to_owned(), at_micros, token })
     }
 }
 
@@ -985,7 +985,7 @@ mod tests {
             annex: HeadAnnex { row_deadlines: pending, ..HeadAnnex::default() }.encode(),
             ..initial.clone()
         };
-        let notice = RowDueNotice { fired_at_millis: 20, event_id: Uuid::from_u128(42) };
+        let notice = RowDueNotice { fired_at_micros: 20_000, event_id: Uuid::from_u128(42) };
         raw.fail_append.store(true, Ordering::SeqCst);
         let result = ROW_DUE.scope((initial.db.clone(), initial.version, notice),
             registers.put(&key, next.bytes().into(), Condition::Matches(tag))).await;
@@ -1007,9 +1007,12 @@ mod tests {
     }
 
     #[test]
-    fn a_row_due_notice_refuses_a_named_deadline_encoding() {
-        let bytes = DeadlineDue { role: "expire".into(), at: 1, token: Uuid::from_u128(1) }.bytes().unwrap();
+    fn a_row_due_notice_refuses_a_named_deadline_and_millisecond_v1_encoding() {
+        let bytes = DeadlineDue { role: "expire".into(), at_micros: 1_000, token: Uuid::from_u128(1) }.bytes().unwrap();
         assert_eq!(RowDueNotice::decode(&bytes), None);
+        let mut legacy = RowDueNotice { fired_at_micros: 20_000, event_id: Uuid::from_u128(42) }.bytes();
+        legacy[..ROW_DUE_TAG.len()].copy_from_slice(b"rtdb/row-due/v1\0");
+        assert_eq!(RowDueNotice::decode(&legacy), None);
     }
 
     #[tokio::test]
@@ -1516,7 +1519,7 @@ mod tests {
         let scope = scope();
         let db = head(&scope, 1, b"a", 1).db;
         let mut listener = feed.notifier().listen_database(&scope.pool, &db.db.0.to_be_bytes(), db.db.0);
-        let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
+        let due = DeadlineDue { role: "expiry".into(), at_micros: 3_000, token: Uuid::from_u128(4) };
         feed.publish_due(&db, &due).await.unwrap();
         assert!(futures::poll!(Box::pin(listener.changed())).is_ready());
         let pages = feed.pages(&scope, &[FeedInterval { start: Vec::new(), end: None }], &BTreeMap::new(), 1).await.unwrap();
@@ -1525,9 +1528,11 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_due_entry_from_the_slot_format() {
-        let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
+    fn refuses_a_due_entry_from_the_millisecond_or_slot_format() {
+        let due = DeadlineDue { role: "expiry".into(), at_micros: 3_000, token: Uuid::from_u128(4) };
         let mut bytes = due.bytes().unwrap();
+        bytes[..DUE_TAG.len()].copy_from_slice(b"rtdb/due/v3\0");
+        assert_eq!(DeadlineDue::decode(&bytes), None);
         bytes[..DUE_TAG.len()].copy_from_slice(b"rtdb/due/v2\0");
         assert_eq!(DeadlineDue::decode(&bytes), None);
     }
@@ -1557,7 +1562,7 @@ mod tests {
         let feed = HeadFeed::new(raw.clone());
         let scope = scope();
         let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"z000000000000000")) };
-        let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
+        let due = DeadlineDue { role: "expiry".into(), at_micros: 3_000, token: Uuid::from_u128(4) };
         feed.publish_due(&db, &due).await.unwrap();
         raw.reads.lock().unwrap().clear();
 
@@ -1579,7 +1584,7 @@ mod tests {
         let same_root = [span(b"zb", b"zc")];
         let quiet_cursor = feed.tails(&scope, &quiet).await.unwrap().into_iter().collect();
         let changed_cursor = feed.tails(&scope, &changed).await.unwrap().into_iter().collect();
-        let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
+        let due = DeadlineDue { role: "expiry".into(), at_micros: 3_000, token: Uuid::from_u128(4) };
         let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"za00000000000000")) };
         let mut exact = feed.notifier().listen_database(&scope.pool, b"za00000000000000", db.db.0);
         let mut in_range = feed.notifier().listen_ranges(&scope.pool, Arc::from(changed.clone()));
@@ -1692,7 +1697,7 @@ mod tests {
         let scope = scope();
         let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"ab00000000000000")) };
         let interval = [span(b"ab", b"ac")];
-        let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
+        let due = DeadlineDue { role: "expiry".into(), at_micros: 3_000, token: Uuid::from_u128(4) };
         publisher.publish_due(&db, &due).await.unwrap();
         let cursor = reader.tails(&scope, &interval).await.unwrap().into_iter().collect();
         let shard = summary::summary_key(&scope.pool, b'a');

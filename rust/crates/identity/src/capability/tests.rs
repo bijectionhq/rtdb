@@ -237,7 +237,7 @@ fn a_row_due_ticket_covers_its_exact_address_firing_and_generation() {
     let claims = RowDueClaims {
         cell: "cell".into(), pool: "pool".into(), database: [1; 16], writer_epoch: 7,
         table: rtdb_value::id::TableRef::new("public", "seats"), row_key: b"seat".to_vec(),
-        purpose: "expire".into(), at_millis: 100, fired_at_millis: 110,
+        purpose: "expire".into(), at_micros: 100_000, fired_at_micros: 110_000,
         event_id: [2; 16], edit_generation: [3; 16], certificate: Some([4; 32]),
     };
     let ticket = signer.issue_row_due(claims.clone(), Timestamp(1)).unwrap();
@@ -248,8 +248,8 @@ fn a_row_due_ticket_covers_its_exact_address_firing_and_generation() {
         RowDueClaims { writer_epoch: 8, ..claims.clone() },
         RowDueClaims { row_key: b"other".to_vec(), ..claims.clone() },
         RowDueClaims { purpose: "different".into(), ..claims.clone() },
-        RowDueClaims { at_millis: 101, ..claims.clone() },
-        RowDueClaims { fired_at_millis: 111, ..claims.clone() },
+        RowDueClaims { at_micros: 100_001, ..claims.clone() },
+        RowDueClaims { fired_at_micros: 110_001, ..claims.clone() },
         RowDueClaims { event_id: [9; 16], ..claims.clone() },
         RowDueClaims { edit_generation: [9; 16], ..claims.clone() },
         RowDueClaims { certificate: Some([9; 32]), ..claims.clone() },

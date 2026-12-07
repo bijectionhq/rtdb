@@ -1125,7 +1125,7 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
         put_value(b"seat", b"standing"),
         adapter::Op::RowDeadline(adapter::RowDeadlineEdit {
             address: adapter::RowDeadlineAddress { key: key.clone(), role: "expire".into() },
-            edit: Edit::Set { at_millis: 10 },
+            edit: Edit::Set { at_micros: 10_000 },
         }),
     ]);
     let applied = submit(&mut writer, epoch, request.clone()).await;
@@ -1145,7 +1145,7 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
     let index = RowDeadlineIndex::new(registers.objects(), &memory, &pool, Db(DATABASE));
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&observed).unwrap() else { panic!("expected an open head"); };
-    let (fired, notice) = index.stage_fire(roots, row.clone(), "expire", armed.event_id, 10).await.unwrap().unwrap();
+    let (fired, notice) = index.stage_fire(roots, row.clone(), "expire", armed.event_id, 10_000).await.unwrap().unwrap();
     assert_eq!(notice.slot.armed.event_id, armed.event_id);
     log.compare_row_deadline_roots(observed, fired).await.unwrap();
 

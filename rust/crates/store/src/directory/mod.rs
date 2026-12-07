@@ -19,6 +19,8 @@ pub use objects::RegisterObjects;
 pub type FormatVersion = u32;
 /// Milliseconds since the Unix epoch, by the writer's or the reader's clock.
 pub type Millis = i64;
+/// Microseconds since the Unix epoch on the Store clock.
+pub type Micros = i64;
 
 /// The code of an anomaly after which a write may or may not have applied: re-read before acting.
 pub const OUTCOME_UNKNOWN: &str = "rtdb.directory/outcome-unknown";

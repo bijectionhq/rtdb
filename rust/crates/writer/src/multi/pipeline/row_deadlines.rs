@@ -91,7 +91,7 @@ impl Authority {
                 if let Some(armed) = armed {
                     let timer = RowDeadlineTimer {
                         table: key.table.clone(), row_key: key.bytes.to_vec(), role: role.to_owned(),
-                        at_millis: armed.at_millis, event_id: armed.event_id,
+                        at_micros: armed.at_micros, event_id: armed.event_id,
                     };
                     timers.insert(timer_key, timer);
                 } else {

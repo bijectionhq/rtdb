@@ -18,8 +18,8 @@ impl pool_watch::PoolWatch {
         let armed = row.slot.armed;
         let claims = RowDueClaims {
             cell: node.access.cell().into(), pool: self.serving_pool().to_owned(), database: *database.as_bytes(), writer_epoch,
-            table: row.row.table, row_key: row.row.row_key, purpose: row.role, at_millis: armed.at_millis,
-            fired_at_millis: row.slot.fired_at_millis, event_id: *armed.event_id.as_bytes(),
+            table: row.row.table, row_key: row.row.row_key, purpose: row.role, at_micros: armed.at_micros,
+            fired_at_micros: row.slot.fired_at_micros, event_id: *armed.event_id.as_bytes(),
             edit_generation: *armed.event_id.as_bytes(),
             certificate: principal.workload_grant().and_then(VerifiedWorkloadGrant::client_certificate),
         };
@@ -33,7 +33,7 @@ impl pool_watch::PoolWatch {
                 table: Some(proto::Table { schema: claims.table.schema, name: claims.table.table }),
                 row_key: claims.row_key.into(), purpose: claims.purpose,
             }),
-            at_millis: claims.at_millis, fired_at_millis: claims.fired_at_millis,
+            at_micros: claims.at_micros, fired_at_micros: claims.fired_at_micros,
             event_id: Bytes::copy_from_slice(&claims.event_id), edit_generation: Bytes::copy_from_slice(&claims.edit_generation),
             ticket, sequence: feed_position.map(|(_, sequence)| sequence), range_shard: feed_position.map(|(shard, _)| shard.to_owned()),
         })
@@ -100,19 +100,19 @@ fn selection_binding(request: &proto::PendingRowDuesRequest, pool: &str, cell: &
 fn encode_cursor(resume: PendingRowPosition, binding: Bytes) -> Bytes {
     proto::PendingRowDuesCursor {
         selection_digest: binding, fired_root: Bytes::copy_from_slice(&resume.root), through: resume.cut,
-        writer_epoch: resume.writer_epoch, terminal: resume.terminal, fired_at_millis: resume.after.fired_at_millis,
+        writer_epoch: resume.writer_epoch, terminal: resume.terminal, fired_at_micros: resume.after.fired_at_micros,
         event_id: Bytes::copy_from_slice(resume.after.event_id.as_bytes()),
     }.encode_to_vec().into()
 }
 
 fn decode_cursor(bytes: &[u8], binding: &Bytes) -> Reply<PendingRowPosition> {
     let cursor = proto::PendingRowDuesCursor::decode(bytes).map_err(|_| invalid_cursor())?;
-    if &cursor.selection_digest != binding || cursor.fired_at_millis < 0 { return Err(invalid_cursor()); }
+    if &cursor.selection_digest != binding || cursor.fired_at_micros < 0 { return Err(invalid_cursor()); }
     Ok(PendingRowPosition {
         root: cursor.fired_root.as_ref().try_into().map_err(|_| invalid_cursor())?, cut: cursor.through,
         writer_epoch: cursor.writer_epoch, terminal: cursor.terminal,
         after: FiredPosition {
-            fired_at_millis: cursor.fired_at_millis,
+            fired_at_micros: cursor.fired_at_micros,
             event_id: Uuid::from_slice(&cursor.event_id).map_err(|_| invalid_cursor())?,
         },
     })
@@ -138,7 +138,7 @@ mod tests {
         };
         let resume = PendingRowPosition {
             root: [2; 32], cut: 7, writer_epoch: 3, terminal: true,
-            after: FiredPosition { fired_at_millis: 8, event_id: Uuid::from_u128(9) },
+            after: FiredPosition { fired_at_micros: 8_000, event_id: Uuid::from_u128(9) },
         };
         let binding = selection_binding(&request, "pool", "cell");
         let opaque = encode_cursor(resume, binding.clone());

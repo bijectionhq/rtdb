@@ -176,8 +176,8 @@ fn source_binding(request: &proto::BindSourceRequest) -> Result<SourceBinding> {
 fn deadline_edit(request: &proto::EditDeadlineRequest) -> Result<DeadlineEdit> {
     use proto::edit_deadline_request::Edit;
     match &request.edit {
-        Some(Edit::SetAtMillis(at)) => Ok(DeadlineEdit::Set(*at)),
-        Some(Edit::MoveAtMillis(at)) => Ok(DeadlineEdit::Move(*at)),
+        Some(Edit::SetAtMicros(at)) => Ok(DeadlineEdit::Set(*at)),
+        Some(Edit::MoveAtMicros(at)) => Ok(DeadlineEdit::Move(*at)),
         Some(Edit::Cancel(_)) => Ok(DeadlineEdit::Cancel),
         None => Err(Anomaly::incorrect("rtdb.multi/deadline", "A deadline request names an edit")),
     }

@@ -554,11 +554,11 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     {
         let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
         let mut slots = Slots::default();
-        slots.edit("ready", Edit::Set { at_millis: 10 }, || fired_event).unwrap();
-        slots.edit("future", Edit::Set { at_millis: 20 }, || armed_event).unwrap();
+        slots.edit("ready", Edit::Set { at_micros: 10_000 }, || fired_event).unwrap();
+        slots.edit("future", Edit::Set { at_micros: 20_000 }, || armed_event).unwrap();
         let armed = index.stage_rows(RowDeadlineRoots::default(), [(row.clone(), slots)].into()).await.unwrap();
         let before = log.compare_row_deadline_roots(log.head().await.unwrap(), armed).await.unwrap();
-        let (fired, _) = index.stage_fire(armed, row, "ready", fired_event, 10).await.unwrap().unwrap();
+        let (fired, _) = index.stage_fire(armed, row, "ready", fired_event, 10_000).await.unwrap().unwrap();
         log.compare_row_deadline_roots(before, fired).await.unwrap();
     }
 

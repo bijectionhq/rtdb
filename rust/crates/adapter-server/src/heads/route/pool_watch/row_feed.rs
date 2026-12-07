@@ -404,7 +404,7 @@ impl PoolWatch {
                                 ChangeKind::RowDue => {
                                     let notice = RowDueNotice::decode(&change.detail).ok_or_else(incomplete)?;
                                     let storage = node.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
-                                    let key = FiredPosition { fired_at_millis: notice.fired_at_millis, event_id: notice.event_id };
+                                    let key = FiredPosition { fired_at_micros: notice.fired_at_micros, event_id: notice.event_id };
                                     let due = node.access.visible_row_due(storage, &watch.pool, db, key).await.map_err(sealed_changes::sealed_error)?;
                                     let Some((epoch, row)) = due else { return Ok(Applied::Consumed); };
                                     if !matches_row_selections(selections, &row.row.table, &row.row.row_key) {

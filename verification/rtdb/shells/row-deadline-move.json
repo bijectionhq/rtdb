@@ -16,7 +16,7 @@
       "paths": ["rust/crates/fold-persisted/src/row_deadlines.rs"],
       "require": {
         "the copy walks the pages of the slot and fired roots": "for root in \\[roots\\.slots, roots\\.fired\\]\\.into_iter\\(\\)\\.flatten\\(\\) \\{[\\s\\S]*?cow_tree::reachable\\(&source\\.pages, &reference\\)\\.await\\?[\\s\\S]*?self\\.pages\\.put\\(page, bytes\\)\\.await\\?;",
-        "each staged invitation retains the committed armed event identity and deadline": "for \\(role, armed\\) in slots\\.armed\\(\\) \\{\\s+visit\\(RowDeadlineTimer \\{\\s+table: address\\.table\\.clone\\(\\), row_key: address\\.row_key\\.clone\\(\\), role: role\\.to_owned\\(\\),\\s+at_millis: armed\\.at_millis, event_id: armed\\.event_id,\\s+\\}\\)\\.await\\?;"
+        "each staged invitation retains the committed armed event identity and deadline": "for \\(role, armed\\) in slots\\.armed\\(\\) \\{\\s+visit\\(RowDeadlineTimer \\{\\s+table: address\\.table\\.clone\\(\\), row_key: address\\.row_key\\.clone\\(\\), role: role\\.to_owned\\(\\),\\s+at_micros: armed\\.at_micros, event_id: armed\\.event_id,\\s+\\}\\)\\.await\\?;"
       }
     },
     {

@@ -1,7 +1,7 @@
 use rtdb_log::{DatabaseLog, head_feed::{DeadlineDue, HeadFeed}};
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::{Cell, Db, Pool, registers::deadline::{DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlinePending, DeadlineReceipt, DeadlineSchedule, DeadlineState}};
-use crate::registers::{Registers, due::{DueKind, DueMarker}};
+use crate::registers::{Registers, due::{DueKind, DueMarker, pacing_millis}};
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::runtime::HostClock, rtdb_log::deadline::valid_role};
 use uuid::Uuid;
 
@@ -41,7 +41,7 @@ impl Deadlines<'_> {
     }
 
     async fn arm_deadline(&self, db: Db, role: &str, schedule: &DeadlineSchedule) -> Result<()> {
-        let marker = timer(self.pool, db, schedule.token, schedule.at, DueKind::Deadline);
+        let marker = timer(self.pool, db, schedule.token, pacing_millis(schedule.at_micros), DueKind::Deadline);
         self.registers.timers().arm(&marker, "deadline").await?;
         // A concurrent helper can finish the edit and supersede this generation before this arm returns.
         let observed = self.registers.shared().deadlines().state(self.pool, db).await?;
@@ -60,9 +60,9 @@ impl Deadlines<'_> {
                     self.clear_deadline(db, schedule.token).await?;
                 }
                 if receipt.decision == DeadlineDecision::Accepted
-                    && let DeadlineEdit::Set(at) | DeadlineEdit::Move(at) = receipt.command.edit
+                    && let DeadlineEdit::Set(at_micros) | DeadlineEdit::Move(at_micros) = receipt.command.edit
                 {
-                    let schedule = DeadlineSchedule { at, token: receipt.command.token };
+                    let schedule = DeadlineSchedule { at_micros, token: receipt.command.token };
                     self.arm_deadline(db, &receipt.command.role, &schedule).await?;
                 }
                 if self.clock.unix_millis() < receipt.expires_at {
@@ -74,7 +74,7 @@ impl Deadlines<'_> {
             DeadlinePending::Due { role, schedule } => {
                 let feed = self.feed.as_ref().ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable,
                     "rtdb.cell/deadline-feed", "The pool change feed is unavailable"))?;
-                feed.publish_due(&self.log.db, &DeadlineDue { role: role.clone(), at: schedule.at, token: schedule.token }).await
+                feed.publish_due(&self.log.db, &DeadlineDue { role: role.clone(), at_micros: schedule.at_micros, token: schedule.token }).await
                     .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/deadline-feed", format!("{error:?}")))
             }
         }

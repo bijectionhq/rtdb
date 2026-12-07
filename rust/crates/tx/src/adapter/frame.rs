@@ -7,7 +7,7 @@ use crate::adapter_request::{Branch, Evidence, Head, Refusal, RetainedReceipt, R
 use crate::system_time::{self, TimeReq};
 use crate::transact::encoding;
 
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
 
 #[derive(Serialize, Deserialize)]
 struct FrameV3<K, W, R, D> {
@@ -265,6 +265,10 @@ mod tests {
         ];
         assert!(
             SubmitFrame::decode(&encoding::encode_versioned(VERSION, &valid()).unwrap()).is_ok()
+        );
+        assert_eq!(
+            SubmitFrame::decode(&encoding::encode_versioned(3, &valid()).unwrap()).unwrap_err().code,
+            "rtdb.adapter/invalid-submit-frame"
         );
         assert_eq!(
             SubmitFrame::decode(&encoding::encode_versioned(2, &valid()).unwrap()).unwrap_err().code,

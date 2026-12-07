@@ -16,7 +16,7 @@ use rtdb_store::directory::{Millis, Pool};
 use rtdb_store::directory::RegisterObjects;
 use rtdb_store::{Condition, PutOutcome, TaggedRead};
 
-const DUE_FORMAT: u32 = 3;
+const DUE_FORMAT: u32 = 4;
 const SHARD_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 4;
 pub(crate) const CAPPED_ATTEMPT: u8 = 10;
@@ -145,6 +145,12 @@ pub fn due_prefix(id: &str) -> u8 {
     Sha256::digest(id.as_bytes())[0]
 }
 
+/// Converts a microsecond Store-clock deadline to the earliest millisecond pacing instant at or after it.
+pub fn pacing_millis(at_micros: i64) -> Millis {
+    let at = at_micros.max(0);
+    at.div_euclid(1_000).saturating_add(i64::from(at.rem_euclid(1_000) > 0))
+}
+
 impl DueMarker {
     /// A marker about database `db`.
     pub fn of_db(pool: Pool, at: Millis, kind: DueKind, db: Db) -> Self { Self { pool, at, kind, id: db.to_string() } }
@@ -155,7 +161,7 @@ impl DueMarker {
     }
 
     pub fn of_row_deadline(pool: Pool, db: Db, row: &rtdb_store::directory::obligations::RowDeadlineTimer) -> Self {
-        Self { pool, at: row.at_millis, kind: DueKind::RowDeadline, id: format!("{db}-{}", row.event_id.simple()) }
+        Self { pool, at: pacing_millis(row.at_micros), kind: DueKind::RowDeadline, id: format!("{db}-{}", row.event_id.simple()) }
     }
 
     pub(crate) fn row_deadline_subject(&self) -> Option<(Db, uuid::Uuid)> {
@@ -917,13 +923,12 @@ mod tests {
 
     #[tokio::test]
     async fn due_registers_refuse_the_previous_format() {
-        let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
+        let registers = Registers::new(std::sync::Arc::new(MemoryStore::default()));
         let pool = Pool::new("p");
         let subject = db(1).to_string();
         let key = subject_key(&pool, &subject).unwrap();
-        store.put_if(&key, encode_at(2, &MarkerIndex::new()).unwrap(), Condition::Absent).await.unwrap();
-        let maps = ShardMaps::default();
-        let error = DueRegisters { store: &store, maps: &maps }.markers_of(&pool, &subject).await.unwrap_err();
+        registers.shared().objects().put_if(&key, encode_at(DUE_FORMAT - 1, &MarkerIndex::new()).unwrap(), Condition::Absent).await.unwrap();
+        let error = registers.timers().markers_of(&pool, &subject).await.unwrap_err();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");
     }
 

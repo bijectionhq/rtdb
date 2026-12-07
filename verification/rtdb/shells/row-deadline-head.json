@@ -16,7 +16,7 @@
         "rust/crates/log/src/deadline/row.rs"
       ],
       "require": {
-        "firing replaces the armed slot with the same event still pending": "let fired = FiredPending \\{ armed, fired_at_millis: witnessed_millis \\};\\s+\\*slot = Slot::FiredPending\\(fired\\);\\s+Some\\(fired\\)"
+        "firing replaces the armed slot with the same event still pending": "let fired = FiredPending \\{ armed, fired_at_micros: witnessed_micros \\};\\s+\\*slot = Slot::FiredPending\\(fired\\);\\s+Some\\(fired\\)"
       }
     },
     {
@@ -24,7 +24,7 @@
         "rust/crates/fold-persisted/src/row_deadlines.rs"
       ],
       "require": {
-        "the fired slot is included in the prepared index roots": "let Some\\(slot\\) = slots\\.fire\\(role, event_id, witnessed_millis\\) else \\{ return Ok\\(None\\) \\};\\s+let roots = self\\.stage_rows\\(roots, BTreeMap::from\\(\\[\\(row\\.clone\\(\\), slots\\)\\]\\)\\)\\.await\\?;"
+        "the fired slot is included in the prepared index roots": "let Some\\(slot\\) = slots\\.fire\\(role, event_id, witnessed_micros\\) else \\{ return Ok\\(None\\) \\};\\s+let roots = self\\.stage_rows\\(roots, BTreeMap::from\\(\\[\\(row\\.clone\\(\\), slots\\)\\]\\)\\)\\.await\\?;"
       }
     },
     {

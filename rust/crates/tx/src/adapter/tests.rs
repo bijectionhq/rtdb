@@ -856,7 +856,7 @@ fn a_row_deadline_receipt_replays_its_original_arming_decision() {
     let row = key(b"seat");
     let edit = Op::RowDeadline(RowDeadlineEdit {
         address: RowDeadlineAddress { key: row.clone(), role: "expire".to_owned() },
-        edit: Edit::Set { at_millis: 123 },
+        edit: Edit::Set { at_micros: 123_456 },
     });
     let mut request = submit();
     request.ops = vec![Op::Put { key: row.clone(), value: Bytes::from_static(b"reserved") }, edit.clone()];
@@ -867,7 +867,7 @@ fn a_row_deadline_receipt_replays_its_original_arming_decision() {
     let BatchOutcome::Writes { row_deadlines, .. } = frame.outcome() else { panic!("expected an applied frame"); };
     let armed = row_deadlines[0].armed.unwrap();
     assert_eq!(row_deadlines[0].mutation_ordinal, 1);
-    assert_eq!(armed.at_millis, 123);
+    assert_eq!(armed.at_micros, 123_456);
     assert_eq!(armed.event_id, deadline_event(frame.fingerprint(), prepared.time(), Pos(8), 1));
 
     let recorded = frame.evidence([4; 32]).recorded(frame.head()).unwrap();
