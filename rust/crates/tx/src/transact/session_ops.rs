@@ -9,11 +9,22 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, logical::LogicalType, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_fold_persisted::valid_time::{ValidTime, ValidTimeBound},
 };
 
 use super::{Cell, Declaration, IndexDefinition, Op, PlacedEntity, RankedIndexDefinition, RankedIndexKind, Row};
+
+/// The schema a write's declared columns declare. Every row names its `_id`, so the schema's key is the declared type
+/// without its null leg: SQL's `CREATE TABLE … (_id BIGINT …)` binds every column nullable, `_id` included.
+fn declared_schema(columns: &StructFields<LogicalType>) -> StructFields<LogicalType> {
+    let mut columns = columns.clone();
+    if let Some(LogicalType::Maybe(key)) = columns.get("_id") {
+        let key = (**key).clone();
+        columns.insert("_id".to_owned(), key);
+    }
+    columns
+}
 
 /// The entities whose deletes or erases `staged` names by iid alone, by table: the caller names them by id.
 /// An entity the same write puts is named by its document.
@@ -67,7 +78,7 @@ pub fn session_ops(
             ops.push(Op::Declare { table: table.clone(), change: Declaration::Place(write.placement().clone()) });
         }
         if !write.declared_columns().is_empty() {
-            ops.push(Op::Declare { table: table.clone(), change: Declaration::Schema(write.declared_columns().clone()) });
+            ops.push(Op::Declare { table: table.clone(), change: Declaration::Schema(declared_schema(write.declared_columns())) });
         }
         for event in events {
             match event.operation {
@@ -239,6 +250,20 @@ mod tests {
         assert_eq!(rows[0].valid, Some(ValidTime::new(ValidTimeBound::TransactionMicros(0), ValidTimeBound::Instant(Timestamp(5_000))).unwrap()));
         assert_eq!(ids, &vec![EntityId::Integer(2)]);
         assert_eq!(*deleted, ValidTime::Literal(Interval::new(Timestamp(10), Timestamp::MAX).unwrap()));
+    }
+
+    #[test]
+    fn a_sql_declaration_s_nullable_id_declares_a_non_null_key_and_keeps_every_other_column() {
+        use rtdb_value::logical::{LogicalType, ScalarType};
+        let declared = StructFields::from([
+            ("_id".to_owned(), LogicalType::Scalar(ScalarType::I64).maybe()),
+            ("customer".to_owned(), LogicalType::Scalar(ScalarType::I64).maybe()),
+        ]);
+        let schema = declared_schema(&declared);
+        assert_eq!(schema.get("_id"), Some(&LogicalType::Scalar(ScalarType::I64)));
+        assert_eq!(schema.get("customer"), declared.get("customer"), "only the key loses its null leg");
+        let keyed = StructFields::from([("_id".to_owned(), LogicalType::Scalar(ScalarType::Utf8))]);
+        assert_eq!(declared_schema(&keyed), keyed);
     }
 
     #[test]
