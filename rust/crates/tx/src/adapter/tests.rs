@@ -97,6 +97,7 @@ fn owner_is(owner: &str) -> Predicate {
     Predicate {
         table: table(),
         places: [b"home".to_vec()].into(),
+        families: Default::default(),
         valid: ValidSelect::All,
         filter: Some(Filter::Compare { column: Column::Field("owner".to_owned()), op: Compare::Eq, value: Value::Utf8(owner.to_owned()) }),
     }

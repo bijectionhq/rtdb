@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn a_predicate_selects_only_its_places() {
         let predicate = Predicate {
-            table: TableName::new("app", "t").unwrap(), places: BTreeSet::from([b"p".to_vec()]), valid: ValidSelect::All,
+            table: TableName::new("app", "t").unwrap(), places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(n(Compare::Ge, 2)),
         };
         assert!(predicate.matches(&row(b"a", b"p", 2)));
@@ -361,5 +361,114 @@ mod tests {
         ]);
         assert_eq!(filter.pinned_ids(), Some(BTreeSet::from([b"b".to_vec()])));
         assert_eq!(Filter::Or(vec![n(Compare::Eq, 1)]).pinned_ids(), None);
+    }
+}
+
+/// The predicate vectors Bijection's reference store also runs (`crates/store/src/port/predicate_vectors.json`, copied
+/// here verbatim): every `matches` case selects exactly its rows.
+#[cfg(test)]
+mod vectors {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use serde_json::Value as Json;
+
+    use super::*;
+
+    const VECTORS: &str = include_str!("predicate_vectors.json");
+
+    fn bytes(json: &Json) -> Vec<u8> { json.as_str().expect("a vector string").as_bytes().to_vec() }
+
+    fn row(json: &Json) -> Row {
+        let valid = &json["valid"];
+        let mut columns = BTreeMap::new();
+        if let Some(n) = json["n"].as_i64() { columns.insert("n".to_owned(), Value::Int64(n)); }
+        if let Some(s) = json["s"].as_str() { columns.insert("s".to_owned(), Value::Utf8(s.to_owned())); }
+        Row {
+            id: bytes(&json["id"]),
+            place: bytes(&json["place"]),
+            units: BTreeSet::new(),
+            valid: ValidTime { from: valid[0].as_i64().expect("a valid start"), to: valid[1].as_i64() },
+            expires: json["expires"].as_i64(),
+            columns,
+        }
+    }
+
+    fn column(name: &str) -> Column {
+        match name {
+            "_id" => Column::Id,
+            "_expires" => Column::Expires,
+            "_valid_from" => Column::ValidFrom,
+            "_valid_to" => Column::ValidTo,
+            field => Column::Field(field.to_owned()),
+        }
+    }
+
+    fn value(column: &Column, json: &Json) -> Value {
+        match (column, json) {
+            (Column::Id, Json::String(id)) => Value::Id(id.as_bytes().to_vec()),
+            (Column::Expires | Column::ValidFrom | Column::ValidTo, json) => Value::Timestamp(json.as_i64().expect("an instant")),
+            (_, Json::String(text)) => Value::Utf8(text.clone()),
+            (_, json) => Value::Int64(json.as_i64().expect("an integer")),
+        }
+    }
+
+    fn filter(json: &Json) -> Filter {
+        let (kind, argument) = json.as_object().and_then(|object| object.iter().next()).expect("a filter");
+        let compare = |op| {
+            let column = column(argument[0].as_str().expect("a column"));
+            let value = value(&column, &argument[1]);
+            Filter::Compare { column, op, value }
+        };
+        let expires = |op, at: &Json| Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(at.as_i64().expect("an instant")) };
+        match kind.as_str() {
+            "eq" => compare(Compare::Eq),
+            "ne" => compare(Compare::Ne),
+            "lt" => compare(Compare::Lt),
+            "le" => compare(Compare::Le),
+            "gt" => compare(Compare::Gt),
+            "ge" => compare(Compare::Ge),
+            "is_null" => Filter::IsNull(column(argument.as_str().expect("a column"))),
+            "live_at" => Filter::Or(vec![Filter::IsNull(Column::Expires), expires(Compare::Gt, argument)]),
+            "expiring_between" => Filter::And(vec![expires(Compare::Gt, &argument[0]), expires(Compare::Le, &argument[1])]),
+            "and" => Filter::And(argument.as_array().expect("terms").iter().map(filter).collect()),
+            "or" => Filter::Or(argument.as_array().expect("terms").iter().map(filter).collect()),
+            "not" => Filter::Not(Box::new(filter(argument))),
+            other => panic!("an unknown vector filter {other}"),
+        }
+    }
+
+    fn predicate(json: &Json) -> Predicate {
+        let set = |key: &str| json[key].as_array().map(|items| items.iter().map(bytes).collect()).unwrap_or_default();
+        let valid = match &json["valid"] {
+            Json::String(all) if all == "all" => ValidSelect::All,
+            Json::Object(object) if object.contains_key("at") => ValidSelect::At(object["at"].as_i64().expect("an instant")),
+            Json::Object(object) => {
+                let interval = &object["overlaps"];
+                ValidSelect::Overlaps(ValidTime { from: interval[0].as_i64().expect("a start"), to: interval[1].as_i64() })
+            }
+            other => panic!("an unknown valid selection {other}"),
+        };
+        Predicate {
+            table: TableName::new("app", "items").expect("the vector table"),
+            places: set("places"),
+            families: set("families"),
+            valid,
+            filter: json.get("filter").map(filter),
+        }
+    }
+
+    #[test]
+    fn every_shared_predicate_vector_selects_its_rows() {
+        let vectors: Json = serde_json::from_str(VECTORS).expect("the shared vectors parse");
+        let rows: Vec<Row> = vectors["rows"].as_array().expect("rows").iter().map(row).collect();
+        for case in vectors["matches"].as_array().expect("matches") {
+            let predicate = predicate(&case["predicate"]);
+            let selected: BTreeSet<(Vec<u8>, Vec<u8>)> =
+                rows.iter().filter(|row| predicate.matches(row)).map(|row| (row.place.clone(), row.id.clone())).collect();
+            let expected: BTreeSet<(Vec<u8>, Vec<u8>)> = case["rows"].as_array().expect("expected rows").iter()
+                .map(|pair| (bytes(&pair[0]), bytes(&pair[1])))
+                .collect();
+            assert_eq!(selected, expected, "{}", case["name"]);
+        }
     }
 }

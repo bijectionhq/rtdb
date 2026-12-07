@@ -1,0 +1,82 @@
+{
+  "about": "Predicate and guard test vectors shared by the memory store and RTDB (RG-671 item 12). One table `items` with valid time and a lifetime, nullable columns `n` (int64) and `s` (utf8). Ids and places are UTF-8 strings; a member place is `label\u0000member`. Filters: eq, ne, lt, le, gt, ge as [column, value]; is_null column; live_at now; expiring_between [now, commit]; and, or, not. Columns `_id`, `_expires`, `_valid_from`, `_valid_to` are system columns. Guard scenarios commit `define` at time 1, then step k at time 10 * (k + 1); `since` names the step whose position the guard holds since (-1 is the definition); the guard is judged by a write-free batch at `time`.",
+  "rows": [
+    { "id": "a", "place": "t1", "valid": [0, null], "expires": null, "n": 1, "s": "apple" },
+    { "id": "b", "place": "t1", "valid": [0, 100], "expires": 50, "n": 2, "s": null },
+    { "id": "c", "place": "t2", "valid": [100, null], "expires": null, "n": 3, "s": "cherry" },
+    { "id": "a", "place": "t2", "valid": [0, null], "expires": null, "n": 4, "s": "avocado" },
+    { "id": "m", "place": "tenant\u0000m1", "valid": [0, null], "expires": null, "n": 5, "s": null },
+    { "id": "m", "place": "tenant\u0000m2", "valid": [0, null], "expires": null, "n": 6, "s": null },
+    { "id": "x", "place": "tenantx", "valid": [0, null], "expires": null, "n": 7, "s": null }
+  ],
+  "matches": [
+    { "name": "places close a predicate", "predicate": { "places": ["t1"], "valid": "all" }, "rows": [["t1", "a"], ["t1", "b"]] },
+    { "name": "a reused id at another place is another row", "predicate": { "places": ["t2"], "valid": "all", "filter": { "eq": ["_id", "a"] } }, "rows": [["t2", "a"]] },
+    { "name": "a family selects its label's members only", "predicate": { "places": [], "families": ["tenant"], "valid": "all" }, "rows": [["tenant\u0000m1", "m"], ["tenant\u0000m2", "m"]] },
+    { "name": "a family joins explicit places", "predicate": { "places": ["t2"], "families": ["tenant"], "valid": "all", "filter": { "ge": ["n", 4] } }, "rows": [["t2", "a"], ["tenant\u0000m1", "m"], ["tenant\u0000m2", "m"]] },
+    { "name": "valid at an instant", "predicate": { "places": ["t1", "t2"], "valid": { "at": 100 } }, "rows": [["t1", "a"], ["t2", "c"], ["t2", "a"]] },
+    { "name": "valid overlapping an interval", "predicate": { "places": ["t1", "t2"], "valid": { "overlaps": [50, 100] } }, "rows": [["t1", "a"], ["t1", "b"], ["t2", "a"]] },
+    { "name": "null compares as nothing", "predicate": { "places": ["t1"], "valid": "all", "filter": { "ne": ["s", "apple"] } }, "rows": [] },
+    { "name": "is_null finds a null column", "predicate": { "places": ["t1"], "valid": "all", "filter": { "is_null": "s" } }, "rows": [["t1", "b"]] },
+    { "name": "live at now hides an expired row", "predicate": { "places": ["t1"], "valid": "all", "filter": { "live_at": 50 } }, "rows": [["t1", "a"]] },
+    { "name": "live at now keeps a row expiring later", "predicate": { "places": ["t1"], "valid": "all", "filter": { "live_at": 49 } }, "rows": [["t1", "a"], ["t1", "b"]] },
+    { "name": "expiring between now and the commit", "predicate": { "places": ["t1"], "valid": "all", "filter": { "expiring_between": [40, 60] } }, "rows": [["t1", "b"]] },
+    { "name": "or and not", "predicate": { "places": ["t1", "t2"], "valid": "all", "filter": { "or": [{ "eq": ["n", 1] }, { "not": { "lt": ["n", 4] } }] } }, "rows": [["t1", "a"], ["t2", "a"]] }
+  ],
+  "guards": [
+    {
+      "name": "unchanged fails on an insert into its range",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1 } }, { "put": { "id": "b", "place": "t1", "n": 2 } }],
+      "since": 0, "time": 100, "guard": { "unchanged": { "places": ["t1"], "valid": "all", "filter": { "ge": ["n", 2] } } }, "holds": false
+    },
+    {
+      "name": "unchanged fails on an update moving a row out of its range",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1 } }, { "put": { "id": "a", "place": "t1", "n": 9 } }],
+      "since": 0, "time": 100, "guard": { "unchanged": { "places": ["t1"], "valid": "all", "filter": { "lt": ["n", 5] } } }, "holds": false
+    },
+    {
+      "name": "unchanged holds when the write misses its range",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1 } }, { "put": { "id": "b", "place": "t1", "n": 9 } }],
+      "since": 0, "time": 100, "guard": { "unchanged": { "places": ["t1"], "valid": "all", "filter": { "lt": ["n", 5] } } }, "holds": true
+    },
+    {
+      "name": "unchanged holds when the same id changes at another place",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1 } }, { "put": { "id": "a", "place": "t2", "n": 1 } }],
+      "since": 0, "time": 100, "guard": { "unchanged": { "places": ["t1"], "valid": "all" } }, "holds": true
+    },
+    {
+      "name": "unchanged fails on a delete in its range",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1 } }, { "delete": { "id": "a", "place": "t1" } }],
+      "since": 0, "time": 100, "guard": { "unchanged": { "places": ["t1"], "valid": "all", "filter": { "eq": ["n", 1] } } }, "holds": false
+    },
+    {
+      "name": "unchanged fails on a valid-time slice a put overlays",
+      "steps": [
+        { "put": { "id": "a", "place": "t1", "n": 1, "valid": [0, 100] } },
+        { "put": { "id": "a", "place": "t1", "n": 2, "valid": [100, null] } },
+        { "put": { "id": "a", "place": "t1", "n": 3, "valid": [50, 150] } }
+      ],
+      "since": 1, "time": 100, "guard": { "unchanged": { "places": ["t1"], "valid": "all", "filter": { "eq": ["n", 2] } } }, "holds": false
+    },
+    {
+      "name": "unchanged fails in a family when a member changes",
+      "steps": [{ "put": { "id": "m", "place": "tenant\u0000m1", "n": 1 } }, { "put": { "id": "m", "place": "tenant\u0000m2", "n": 1 } }],
+      "since": 0, "time": 100, "guard": { "unchanged": { "places": [], "families": ["tenant"], "valid": "all" } }, "holds": false
+    },
+    {
+      "name": "absent fails on a live row",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1 } }],
+      "since": 0, "time": 100, "guard": { "absent": { "places": ["t1"], "valid": "all", "filter": { "eq": ["n", 1] } } }, "holds": false
+    },
+    {
+      "name": "absent ignores a row expired by the commit",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1, "expires": 50 } }],
+      "since": 0, "time": 100, "guard": { "absent": { "places": ["t1"], "valid": "all", "filter": { "eq": ["n", 1] } } }, "holds": true
+    },
+    {
+      "name": "absent holds for a row at another place",
+      "steps": [{ "put": { "id": "a", "place": "t2", "n": 1 } }],
+      "since": 0, "time": 100, "guard": { "absent": { "places": ["t1"], "valid": "all" } }, "holds": true
+    }
+  ]
+}

@@ -335,7 +335,7 @@ mod tests {
 
     fn query(shape: Shape) -> Query {
         Query {
-            predicate: Predicate { table: def().table, places: BTreeSet::from([b"p".to_vec()]), valid: ValidSelect::All, filter: None },
+            predicate: Predicate { table: def().table, places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
             shape,
         }
     }
