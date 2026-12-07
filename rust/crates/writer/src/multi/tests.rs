@@ -3455,25 +3455,6 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
         "once its lease ends node B reads the retired keyring afresh and refuses the unit");
 }
 
-#[tokio::test]
-async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
-    use rtdb_fold_persisted::placed_roots::{ColdRoot, ForkCut, ForkRoot};
-
-    let cell = Cell::new();
-    let fork = ForkRoot {
-        parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1,
-        window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
-        birth_time: Timestamp(0), filtered: None, shared: None,
-    };
-    let ordinary = ColdRoot::Fork(fork.clone());
-    let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: fork.parent }, ..fork });
-    assert!(cell.storage.admits_cold_root(CHILD, &ordinary, None));
-    assert!(!cell.storage.admits_cold_root(CHILD, &loss, None), "an aborted declaration leaves no lost End");
-    assert!(cell.storage.admits_cold_root(CHILD, &loss, Some(CHILD)));
-    assert!(!cell.storage.admits_cold_root(CHILD, &loss, Some(SIBLING)), "the End names another successor");
-}
-
-
 #[test]
 fn a_committed_head_agrees_with_the_log_until_a_masking_record_passes_it() {
     use rtdb_log::segment_log::QuorumHead;
@@ -4315,7 +4296,6 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
     let root = ColdImage::of_cold_head(&current.value).unwrap();
     let won = Won { log: log.clone(), writer, version: head.version, root, tail: Vec::new() };
     handle.open_writer(won).await.unwrap();
-    assert_eq!(handle.lost_parent().await.unwrap(), None);
 
     let receipt = handle.transact(put(1, 1, "through-handle")).await.unwrap();
     assert!(receipt.basis.position() > 0);

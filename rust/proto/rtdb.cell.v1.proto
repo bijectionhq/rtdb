@@ -528,23 +528,18 @@ message LastRestoreEvidence {
 }
 
 message RestorableFloor {
+  reserved 5;
+  reserved "declared_loss";
+
   // This cut is in the database named by HeadEvidence.
   rtdb.data.v1.Cut cut = 1;
   oneof evidence {
     rtdb.data.v1.SealEvidence exact = 2;
     // At position zero. Segment id and chain are empty until a genesis exists.
     GenesisStart genesis = 3;
-    // The child's Exact birth batch authenticates the parent cut in its frame header.
+    // The child's Exact birth batch authenticates the parent cut or declared-loss start point in its frame header.
     ForkBirthEvidence fork_birth = 4;
-    DeclaredLossFloor declared_loss = 5;
   }
-}
-
-message DeclaredLossFloor {
-  // The surviving prefix in the lost predecessor's database.
-  rtdb.data.v1.Cut surviving_prefix = 1;
-  // RootBasis::put of the checked lost End that names this successor.
-  bytes basis = 2;
 }
 
 // Hot: one segment, one writer.
@@ -902,6 +897,9 @@ message RestoreMarkerEvidence {
 }
 
 message RestoreCutEvidence {
+  reserved 6;
+  reserved "declared_loss";
+
   rtdb.data.v1.Cut surviving_cut = 1;
   // The position and 32-byte top-page digest of the published root whose history supplied the cut.
   uint64 source_through = 2;
@@ -911,8 +909,8 @@ message RestoreCutEvidence {
     rtdb.data.v1.ReadCutEvidence exact = 4;
     // The child's singleton birth batch authenticates the inherited parent cut and filter digest.
     ForkBirthEvidence fork_birth = 5;
-    // The checked lost End backs the surviving prefix inherited by this successor.
-    DeclaredLossFloor declared_loss = 6;
+    // A declared-loss successor rewinding to its birth start point carries no repeated predecessor End bytes.
+    rtdb.data.v1.Empty declared_loss_birth = 7;
   }
 }
 

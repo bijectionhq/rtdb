@@ -529,23 +529,11 @@ pub fn verify_restorable_floor(
         }
         Evidence::ForkBirth(proof) => {
             let birth = verify_fork_birth(proof)?;
-            let point = birth.branch().ok_or(SealRefused::Discontinuous)?;
+            let (position, time_micros) = birth.point()
+                .map_or((0, None), |point| (point.cut.basis.version.0, point.time_micros()));
             if birth.child().0.as_slice() != database_id
-                || point.cut.basis.version.0 != start.position
-                || point.time_micros() != start.time_micros
-            {
-                return Err(SealRefused::Discontinuous);
-            }
-            Ok(start.position)
-        }
-        Evidence::DeclaredLoss(loss) => {
-            let prefix = loss.surviving_prefix.as_ref().ok_or(SealRefused::Malformed)?;
-            let predecessor = prefix.database_id.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
-            let proof = rtdb_log::scoped_head::DeclaredLossBasis { predecessor, basis: loss.basis.to_vec() };
-            if prefix.database_id.as_ref() == database_id
-                || prefix.position != start.position
-                || prefix.time_micros != start.time_micros
-                || !proof.covers(start.position)
+                || position != start.position
+                || time_micros != start.time_micros
             {
                 return Err(SealRefused::Discontinuous);
             }

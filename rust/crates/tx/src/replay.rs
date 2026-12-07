@@ -1271,7 +1271,7 @@ impl Committed {
                         let matches_basis = match proof {
                             RestoreCutProof::ForkBirth(_) => meta.succeeds_loss().is_none()
                                 && meta.birth_edge().is_some_and(|edge| position.0 <= edge.predecessor.through.0),
-                            RestoreCutProof::DeclaredLoss(loss) => meta.succeeds_loss() == Some(loss.predecessor)
+                            RestoreCutProof::DeclaredLoss => meta.succeeds_loss().is_some()
                                 && position.0 == meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0),
                             _ => true,
                         };

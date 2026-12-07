@@ -1650,9 +1650,13 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
 
 #[tokio::test(start_paused = true)]
 async fn heads_reports_the_declared_loss_successors_surviving_basis() {
+    use crate::protocol::seal_evidence::verify_fork_birth;
     use logkeeper_contract::LossEvidence;
     use proto::restorable_floor::Evidence;
+    use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+    use rtdb_log::{sealed_frame::SealedBirth, seat::Seat};
     use rtdb_store::directory::registers::named::{LossRecord, LossStage, SurvivingCut};
+    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
     let fixture = Fixture::new();
     let cell = Cell::new("cell");
@@ -1669,7 +1673,8 @@ async fn heads_reports_the_declared_loss_successors_surviving_basis() {
         bytes: root, db: address(lost), through: checkpoint.through, chain: checkpoint.chain,
         basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
     });
-    log.sibling(successor.0).adopt_fork(Bytes::from_static(b"successor catalog"),
+    let successor_log = log.sibling(successor.0);
+    let cold = successor_log.adopt_fork(Bytes::from_static(b"successor catalog"),
         RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: Lsn(1) }).await.unwrap();
 
     let names = fixture.registers.shared().named_records();
@@ -1681,22 +1686,34 @@ async fn heads_reports_the_declared_loss_successors_surviving_basis() {
         .await.unwrap().applied().unwrap();
     let keepers: Vec<_> = writer.segment().genesis.members[..2].iter().map(|member| member.keeper).collect();
     for keeper in &keepers { fixture.memory.stop(*keeper); }
-    let ended = log.seal(hot.version, Next::End(Ending::Lost {
+    log.seal(hot.version, Next::End(Ending::Lost {
         evidence: LossEvidence { keepers, statement: Bytes::from_static(b"terminated") },
         durable: Some(checkpoint),
         successor: Some((pool_id(), address(successor).db)),
-    })).await.unwrap().into_head();
+    })).await.unwrap();
     let observed = fixture.registers.control_records().name(&pool, "orders").await.unwrap().unwrap();
     fixture.registers.control_records().put_name(&pool, "orders", Some(&observed), &NameRecord::bound(successor)).await.unwrap();
 
+    let loss_birth = ForkedBirth::new(successor.0.into(), ForkOrigin::SucceedsLoss {
+        lost: lost.0.into(),
+        start: LossStart::At(ForkPoint {
+            cut: TimedCut { basis: Cut::new(lost.0.into_bytes(), 1), system_time: Timestamp(5) },
+            filter: None,
+        }),
+    }).unwrap();
+    let (succ_hot, succ_writer) = Seat::seal_hot(&successor_log, cold.version, Some(loss_birth)).await.unwrap().unwrap().into_parts();
+    let succ_writer = succ_writer.unwrap();
+    let at = Lsn(succ_hot.value.recorded().0 + 1);
+    succ_writer.append(at, vec![evidence_record_with_birth(b"loss-birth", Some(Birth::Forked(loss_birth)))]).await.unwrap();
+    let birth = SealedBirth::from_batch(successor_log.frame_batch(succ_writer.segment(), at).await.unwrap()).unwrap();
+    successor_log.scoped_heads.as_ref().unwrap().publish_fork_birth(&birth).await.unwrap();
+
     let answered = fixture.read(reader(&["orders"]).await, &[query(successor)]).await.pop().unwrap();
-    assert!(matches!(answered.head, Some(Kind::Parked(_))));
+    assert!(matches!(answered.head, Some(Kind::Awake(_))));
     let floor = answered.restorable_floor.unwrap();
     assert_eq!(floor.cut, Some(proto::Cut { database_id: query(successor).database_id, position: 1, time_micros: Some(5) }));
-    let Some(Evidence::DeclaredLoss(evidence)) = floor.evidence else { panic!("expected declared-loss evidence") };
-    assert_eq!(evidence.surviving_prefix, Some(proto::Cut { database_id: query(lost).database_id, position: 1, time_micros: Some(5) }));
-    let Head::End { basis, .. } = ended.value else { panic!("expected the lost predecessor's End") };
-    assert_eq!(RootBasis::decode(&evidence.basis), Some(basis));
+    let Some(Evidence::ForkBirth(evidence)) = floor.evidence else { panic!("expected signed loss birth evidence") };
+    assert_eq!(verify_fork_birth(&evidence).unwrap(), loss_birth);
 }
 
 #[tokio::test]

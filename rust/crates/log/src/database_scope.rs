@@ -11,7 +11,7 @@ use logkeeper_contract::{
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, DeclaredLossBasis, HeadObservation, PARK_CUT, RESTORE_ROW_DEADLINES, RecordedCut, ScopedHeadRegisters}};
+use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, HeadObservation, PARK_CUT, RESTORE_ROW_DEADLINES, RecordedCut, ScopedHeadRegisters}};
 use crate::log_address;
 
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
@@ -256,22 +256,6 @@ impl DatabaseLog {
         let mut head = ADOPT.scope(adoption, birth).await?;
         head.annex = source.head.annex.clone();
         Ok(head)
-    }
-
-    pub async fn record_declared_loss(&self, predecessor: &Self, ended: &Head, floor: RestorableFloor) -> ReadResult<()> {
-        let Some(registers) = &self.scoped_heads else { return Ok(()); };
-        predecessor.check_head(ended)?;
-        let Head::End { end, basis, cause: EndCause::Lost { successor: Some((pool, successor)) }, .. } = ended
-            else { return Err(Refusal::InvalidBasis); };
-        let mut bytes = Vec::new();
-        basis.put(&mut bytes);
-        let proof = DeclaredLossBasis { predecessor: predecessor.database().into_bytes(), basis: bytes };
-        if predecessor.db.cell != self.db.cell || pool != &self.db.pool || successor != &self.db.db
-            || *end != Lsn(floor.position) || !proof.covers(floor.position)
-        {
-            return Err(Refusal::InvalidBasis);
-        }
-        registers.publish_loss_basis(&self.db, floor, &proof).await
     }
 
     /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.

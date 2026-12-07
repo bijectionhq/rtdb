@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 /// The sections a writer will append in its singleton genesis.
 pub enum GenesisAppend {
     Created,
+    EmptyLoss,
     Forked { catalog: ForkCatalog, opening: Option<ForkFilterOpening> },
 }
 
@@ -22,6 +23,7 @@ pub enum GenesisAppend {
 #[derive(Debug)]
 pub enum OpenedBody {
     Created,
+    EmptyLoss(rtdb_history::lineage::ForkedBirth),
     Forked { genesis: ForkGenesis, opening: Option<ForkFilterOpening> },
     Continuing(Record),
 }
@@ -88,14 +90,23 @@ impl RecordLog for SegmentLog {
             GenesisAppend::Created => (
                 Birth::Created { database: self.database.into(), writer_epoch: entry.epoch }, None, HistoryEntry::default(), None,
             ),
+            GenesisAppend::EmptyLoss => {
+                let birth = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The loss successor has no authenticated birth"))?;
+                if !matches!(birth.origin(), rtdb_history::lineage::ForkOrigin::SucceedsLoss { start: rtdb_history::lineage::LossStart::Empty, .. }) {
+                    return Err(invalid_genesis());
+                }
+                (Birth::Forked(birth), None, HistoryEntry::default(), None)
+            }
             GenesisAppend::Forked { catalog, opening } => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?;
                 let (fork, body) = ForkGenesis::encode(birth, *catalog, opening.as_ref())?;
                 (Birth::Forked(birth), Some(fork), body, opening.as_ref().map(|opening| &opening.filter))
             }
         };
+        let is_empty_loss = birth.forked().is_some_and(|fork| fork.point().is_none());
         if !matches!(entry.record, Record::Beacon) || birth.database().0 != self.database.into_bytes()
             || (birth.created().is_some() && (lsn != Lsn(1) || coordinates.version(lsn)?.0 != 1 || self.database.is_nil() || entry.epoch.0 == 0))
+            || (is_empty_loss && (lsn != Lsn(1) || coordinates.version(lsn)?.0 != 1))
             || (fork.is_some_and(|fork| fork.catalog().through.0.checked_add(1) != Some(lsn.0)))
         {
             return Err(invalid_genesis());
@@ -116,7 +127,7 @@ impl RecordLog for SegmentLog {
         }
         let (record, fork) = match decode_body(&framed.record, &header)? {
             OpenedBody::Continuing(record) => (record, None),
-            OpenedBody::Created => (Record::Beacon, None),
+            OpenedBody::Created | OpenedBody::EmptyLoss(_) => (Record::Beacon, None),
             OpenedBody::Forked { genesis, .. } => (Record::Beacon, Some(genesis)),
         };
         Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, coordinates: header.coordinates() })
@@ -147,6 +158,9 @@ fn decode_body(bytes: &[u8], header: &FrameHeader) -> Result<OpenedBody> {
     match header.birth() {
         Some(Birth::Created { .. }) if bytes.is_empty() => Ok(OpenedBody::Created),
         Some(Birth::Created { .. }) => Err(invalid_genesis()),
+        Some(Birth::Forked(birth)) if birth.point().is_none() => {
+            if bytes.is_empty() { Ok(OpenedBody::EmptyLoss(birth)) } else { Err(invalid_genesis()) }
+        }
         Some(Birth::Forked(birth)) => {
             let (genesis, opening) = HistoryEntry::try_decode(bytes)
                 .and_then(|entry| ForkGenesis::decode(birth, &entry))
@@ -195,6 +209,13 @@ pub fn agrees_with_header(
     match (body, header) {
         (OpenedBody::Created, FrameHeader::Genesis { birth: Birth::Created { .. }, .. }) =>
             created_header_matches(database, Lsn(at), epoch, header),
+        (OpenedBody::EmptyLoss(body_birth), FrameHeader::Genesis { birth: Birth::Forked(header_birth), .. }) => Ok(
+            body_birth == header_birth
+                && header_birth.child().0 == database.into_bytes()
+                && header_birth.point().is_none()
+                && at == 1
+                && header.coordinates().version(Lsn(at))?.0 == 1,
+        ),
         (OpenedBody::Forked { genesis, opening }, FrameHeader::Genesis { birth: Birth::Forked(birth), .. }) => Ok(
             *birth == genesis.origin() && birth.child().0 == database.into_bytes()
                 && opening.as_ref().is_none_or(|opening| opening.salt == fork_salt()),

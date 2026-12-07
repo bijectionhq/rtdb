@@ -3,9 +3,8 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
-use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, DurablePoint, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, RootBasis, UnbornFenceReceipt, Versioned};
+use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
 use rtdb_history::lineage::RestoreMark;
-use serde::{Deserialize, Serialize};
 use crate::{sealed_frame::{SealedBirth, SealedRestore}, writer_seal::WriterSeal};
 use uuid::Uuid;
 
@@ -15,7 +14,7 @@ use crate::head_feed::{ChangeKind, HeadFeed, PublicationId, RowDueNotice};
 use crate::restorable_floor::RestorableFloor;
 use crate::segment_log::commitment::{FrameTime, frame_evidence};
 
-const TAG: &[u8] = b"rtdb/head-scope/v11\0";
+const TAG: &[u8] = b"rtdb/head-scope/v12\0";
 
 const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v7\0";
 
@@ -126,28 +125,6 @@ pub struct HeadObservation {
     register: Option<ObservedRegister>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeclaredLossBasis {
-    pub predecessor: [u8; 16],
-    pub basis: Vec<u8>,
-}
-
-impl DeclaredLossBasis {
-    pub fn covers(&self, position: u64) -> bool {
-        Self::covers_bytes(self.predecessor, &self.basis, position)
-    }
-
-    pub fn covers_bytes(predecessor: [u8; 16], basis: &[u8], position: u64) -> bool {
-        let Some(RootBasis::Lost { durable, .. }) = RootBasis::decode(basis) else { return false };
-        match durable {
-            DurablePoint::Empty => position == 0,
-            DurablePoint::Fork { cap, .. } => position == cap.0,
-            DurablePoint::Checkpoint(checkpoint) =>
-                crate::log_address::database(&checkpoint.db).into_bytes() == predecessor && position == checkpoint.through.0,
-        }
-    }
-}
-
 pub type LastRestoreEvidence = SealedRestore;
 
 struct RestoreHeadEvidence {
@@ -168,7 +145,6 @@ struct ObservedRegister {
     key: String,
     raw: Bytes,
     birth: Bytes,
-    loss: Bytes,
     restores: Bytes,
     tag: Tag,
 }
@@ -187,7 +163,6 @@ pub(crate) struct AdoptedHead {
     pub(crate) annex: Bytes,
     pub(crate) origin: Option<BirthOrigin>,
     birth: Bytes,
-    loss: Bytes,
     restores: Bytes,
 }
 
@@ -210,10 +185,6 @@ impl HeadObservation {
         Ok(self.birth(db)?.filter(SealedBirth::is_forked))
     }
 
-    pub fn checked_loss_basis(&self, db: &DbRef) -> ReadResult<Option<(RestorableFloor, DeclaredLossBasis)>> {
-        decode_loss(db, self.register.as_ref().map_or(&[], |register| register.loss.as_ref()))
-    }
-
     pub fn last_restore(&self, db: &DbRef) -> ReadResult<Option<LastRestoreEvidence>> {
         Ok(decode_restores(db, self.register.as_ref().map_or(&[], |register| register.restores.as_ref()))?
             .map(|evidence| evidence.last))
@@ -232,10 +203,10 @@ impl HeadObservation {
         {
             return Err(Refusal::InvalidBasis);
         }
-        let (birth, loss, restores) = self.register.as_ref()
-            .map(|register| (register.birth.clone(), register.loss.clone(), register.restores.clone()))
+        let (birth, restores) = self.register.as_ref()
+            .map(|register| (register.birth.clone(), register.restores.clone()))
             .ok_or(Refusal::InvalidBasis)?;
-        Ok(AdoptedHead { db: db.clone(), through, version, cut, annex: self.head.annex.clone(), origin, birth, loss, restores })
+        Ok(AdoptedHead { db: db.clone(), through, version, cut, annex: self.head.annex.clone(), origin, birth, restores })
     }
 
     pub(crate) async fn read_seal(&self, reads: &dyn SegmentReads, segment: &SegmentRef, at: Lsn) -> ReadResult<BatchSeal> {
@@ -258,15 +229,11 @@ impl AdoptedHead {
         let annex = RestorableFloor::decode(&self.annex).ok_or(Refusal::Corrupted)?;
         if annex.position > self.through.0 { return Err(Refusal::InvalidBasis); }
         let birth = decode_birth(&self.db, &self.birth)?;
-        let loss = decode_loss(&self.db, &self.loss)?;
         if let Some(birth) = &birth
             && (birth.witness.genesis.base > self.through
                 || birth.forked().and_then(rtdb_history::lineage::ForkedBirth::point)
                     .is_some_and(|point| point.cut.basis.version.0 > birth.witness.genesis.predecessor_end().0))
         {
-            return Err(Refusal::InvalidBasis);
-        }
-        if loss.as_ref().is_some_and(|(floor, _)| floor.position > self.through.0) {
             return Err(Refusal::InvalidBasis);
         }
         let restores = decode_restores(&self.db, &self.restores)?;
@@ -275,16 +242,21 @@ impl AdoptedHead {
         }
         if annex.position == 0 {
             let has_floor = match self.origin {
-                Some(BirthOrigin::Fork(parent)) => loss.is_none() && birth.is_some_and(|birth| {
+                Some(BirthOrigin::Fork(parent)) => birth.is_some_and(|birth| {
                     birth.branch().is_some_and(|point| point.cut.basis.database.0 == parent.into_bytes())
                 }),
-                Some(BirthOrigin::DeclaredLoss(parent)) => loss.is_some_and(|(_, proof)| proof.predecessor == parent.into_bytes()),
-                None => birth.as_ref().is_none_or(SealedBirth::is_created) && loss.is_none()
+                Some(BirthOrigin::DeclaredLoss(parent)) => birth.is_some_and(|birth| {
+                    birth.forked().is_some_and(|fork| matches!(
+                        fork.origin(),
+                        rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, .. } if lost.0 == parent.into_bytes()
+                    ))
+                }),
+                None => birth.as_ref().is_none_or(SealedBirth::is_created)
                     && !matches!(next.head, Head::Cold(logkeeper_contract::ColdImage { basis: logkeeper_contract::RootBasis::Fork { .. } | logkeeper_contract::RootBasis::Lost { .. }, .. })),
             };
             if !has_floor { return Err(Refusal::InvalidBasis); }
         }
-        Ok(BirthEvidence { fork: &self.birth, loss: &self.loss, restores: &self.restores })
+        Ok(BirthEvidence { birth: &self.birth, restores: &self.restores })
     }
 }
 
@@ -340,7 +312,7 @@ impl ScopedHeadRegisters {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
         let births = if let Some(pending) = PendingRestore::decode(&bytes) { pending.base } else { &bytes };
         let (birth, _) = split_birth(births).ok_or(Refusal::Corrupted)?;
-        decode_birth(db, birth.fork)
+        decode_birth(db, birth.birth)
     }
 
     pub async fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
@@ -358,14 +330,14 @@ impl ScopedHeadRegisters {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
             let (prior, _) = split_birth(&bytes).ok_or(Refusal::Corrupted)?;
-            if !prior.fork.is_empty() {
-                return if prior.fork == evidence.as_slice() { Ok(()) } else { Err(Refusal::Corrupted) };
+            if !prior.birth.is_empty() {
+                return if prior.birth == evidence.as_slice() { Ok(()) } else { Err(Refusal::Corrupted) };
             }
             let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
             if !matches!(&head.head, Head::Hot { .. }) || head.db != *db || head.feed_key != birth.witness.genesis.feed_key {
                 return Err(Refusal::Busy);
             }
-            let next = encode_with_birth(epoch, cut, raw, BirthEvidence { fork: &evidence, ..prior }, last_seal);
+            let next = encode_with_birth(epoch, cut, raw, BirthEvidence { birth: &evidence, ..prior }, last_seal);
             match self.write_head(&head, &key, next, Condition::Matches(tag), Some(&bytes), event).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
@@ -380,35 +352,6 @@ impl ScopedHeadRegisters {
             return Err(Refusal::Corrupted);
         }
         self.publish_birth(birth).await
-    }
-
-    pub(crate) async fn publish_loss_basis(&self, db: &DbRef, floor: RestorableFloor, proof: &DeclaredLossBasis) -> ReadResult<()> {
-        let mut evidence = floor.position.to_be_bytes().to_vec();
-        put_option(&mut evidence, floor.time_micros.is_some());
-        if let Some(time) = floor.time_micros { evidence.extend_from_slice(&time.to_be_bytes()); }
-        evidence.extend_from_slice(&proof.predecessor);
-        evidence.extend_from_slice(&proof.basis);
-        decode_loss(db, &evidence)?;
-        let key = head_key(db);
-        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-            let (prior, _) = split_birth(&bytes).ok_or(Refusal::Corrupted)?;
-            let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
-            if head.db != *db { return Err(Refusal::Corrupted); }
-            if !prior.loss.is_empty() {
-                return if prior.loss == evidence.as_slice() { Ok(()) } else { Err(Refusal::Corrupted) };
-            }
-            if !matches!(head.head, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) if through.0 == floor.position) {
-                return Err(Refusal::InvalidBasis);
-            }
-            let next = encode_with_birth(epoch, cut, raw, BirthEvidence { loss: &evidence, ..prior }, last_seal);
-            match self.write_head(&head, &key, next, Condition::Matches(tag), Some(&bytes), None).await {
-                Ok(_) => return Ok(()),
-                Err(RegisterError::Lost) => continue,
-                Err(error) => return Err(read_error(error)),
-            }
-        }
-        Err(Refusal::Busy)
     }
 
     pub async fn read(&self, db: &DbRef) -> ReadResult<HeadObservation> {
@@ -426,7 +369,7 @@ impl ScopedHeadRegisters {
         let visible = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |pending| pending.working);
         let (birth, _) = split_birth(visible).ok_or(Refusal::Corrupted)?;
         let register = Some(ObservedRegister {
-            key, raw: bytes.slice_ref(raw), birth: bytes.slice_ref(birth.fork), loss: bytes.slice_ref(birth.loss),
+            key, raw: bytes.slice_ref(raw), birth: bytes.slice_ref(birth.birth),
             restores: bytes.slice_ref(birth.restores), tag,
         });
         Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register })
@@ -614,8 +557,7 @@ fn put_option(out: &mut Vec<u8>, present: bool) {
 
 #[derive(Clone, Copy, Default)]
 struct BirthEvidence<'a> {
-    fork: &'a [u8],
-    loss: &'a [u8],
+    birth: &'a [u8],
     restores: &'a [u8],
 }
 
@@ -647,10 +589,9 @@ pub(crate) fn with_publication(bytes: Bytes, id: Option<PublicationId>) -> Resul
 
 fn split_birth(bytes: &[u8]) -> Option<(BirthEvidence<'_>, &[u8])> {
     let (_, bytes) = bytes.strip_prefix(TAG)?.split_first_chunk::<HEADER_SIZE>()?;
-    let (fork, bytes) = take_evidence(bytes)?;
-    let (loss, bytes) = take_evidence(bytes)?;
+    let (birth, bytes) = take_evidence(bytes)?;
     let (restores, bytes) = take_evidence(bytes)?;
-    Some((BirthEvidence { fork, loss, restores }, bytes))
+    Some((BirthEvidence { birth, restores }, bytes))
 }
 
 fn decode_birth(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<SealedBirth>> {
@@ -658,21 +599,6 @@ fn decode_birth(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<SealedBirth>> {
     let birth = SealedBirth::decode(bytes).map_err(|_| Refusal::Corrupted)?;
     if !birth.witness.genesis.db.same_database(db) { return Err(Refusal::Corrupted); }
     Ok(Some(birth))
-}
-
-fn decode_loss(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<(RestorableFloor, DeclaredLossBasis)>> {
-    if bytes.is_empty() { return Ok(None); }
-    let (position, mut bytes) = bytes.split_first_chunk::<8>().ok_or(Refusal::Corrupted)?;
-    let position = u64::from_be_bytes(*position);
-    let time_micros = take_option(&mut bytes, i64::from_be_bytes).ok_or(Refusal::Corrupted)?;
-    let (predecessor, basis) = bytes.split_first_chunk::<16>().ok_or(Refusal::Corrupted)?;
-    let proof = DeclaredLossBasis { predecessor: *predecessor, basis: basis.to_vec() };
-    if *predecessor == crate::log_address::database(db).into_bytes()
-        || position == 0 && time_micros.is_some() || !proof.covers(position)
-    {
-        return Err(Refusal::Corrupted);
-    }
-    Ok(Some((RestorableFloor { position, time_micros }, proof)))
 }
 
 fn decode_restores(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<RestoreHeadEvidence>> {
@@ -748,7 +674,7 @@ fn encode_with_birth(epoch: u64, cut: RecordedCut, record: &[u8], birth: BirthEv
     bytes.extend_from_slice(TAG);
     bytes.extend_from_slice(Uuid::new_v4().as_bytes());
     bytes.extend_from_slice(&PublicationId::ABSENT);
-    for evidence in [birth.fork, birth.loss, birth.restores] {
+    for evidence in [birth.birth, birth.restores] {
         bytes.extend_from_slice(&(evidence.len() as u32).to_be_bytes());
         bytes.extend_from_slice(evidence);
     }
@@ -1169,7 +1095,7 @@ mod tests {
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
-        let mut legacy = b"rtdb/head-scope/v10\0".to_vec();
+        let mut legacy = b"rtdb/head-scope/v11\0".to_vec();
         legacy.extend_from_slice(&current[TAG.len()..]);
         assert_eq!(decode_head_record(&current), Some(record));
         assert_eq!(decode_head_record(&legacy), None);
@@ -1192,7 +1118,7 @@ mod tests {
         };
         let adoption = AdoptedHead {
             db: db.clone(), through: Lsn(3), version: record.version, cut: RecordedCut::default(),
-            annex: Bytes::new(), origin: Some(BirthOrigin::Fork(Uuid::from_u128(1))), birth: Bytes::new(), loss: Bytes::new(), restores: Bytes::new(),
+            annex: Bytes::new(), origin: Some(BirthOrigin::Fork(Uuid::from_u128(1))), birth: Bytes::new(), restores: Bytes::new(),
         };
         let key = head_key(&db);
         assert!(ADOPT.scope(adoption, registers.put(&key, record.bytes().into(), Condition::Absent)).await.is_err());

@@ -1010,7 +1010,7 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
     assert_eq!(parent, *durable, "the successor's basis names the lost database's newest checkpoint");
     assert_eq!(born.value.recorded(), newest.through, "the successor continues the lost history from that root");
     let woken = wake_db(&cell, &handle, successor).await;
-    assert_eq!(woken.lost_parent(), Some(DATABASE));
+    assert_eq!(woken.head().meta.succeeds_loss(), Some(DATABASE.into_bytes()));
     assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(),
         "the successor's manifest records its DeclaredLoss birth, and the lost database's lists it as a child");
     assert_eq!(super::visible_docs(&woken).await, 2, "the successor inherits the newest durable root, not the parked one");

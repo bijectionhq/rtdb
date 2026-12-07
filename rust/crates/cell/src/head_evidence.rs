@@ -8,7 +8,7 @@ use rtdb_store::directory::registers::{named::{LossStage, NamedRecord, TenantAcc
 use crate::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, AnomalyCategory, Result},
-    rtdb_log::{scoped_head::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
+    rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
 };
 
 use crate::seal_history::SealHistory;
@@ -23,7 +23,6 @@ pub enum FloorEvidence {
     Exact { floor: RestorableFloor, witness: WriterSeal },
     Genesis(Option<SegmentId>),
     Fork(SealedBirth),
-    DeclaredLoss { floor: RestorableFloor, proof: DeclaredLossBasis },
 }
 
 fn floor_unavailable() -> Anomaly {
@@ -32,7 +31,7 @@ fn floor_unavailable() -> Anomaly {
 }
 
 pub(crate) async fn restorable_floor(
-    log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>, registers: &Registers,
+    log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>,
 ) -> Result<FloorEvidence> {
     let floor = RestorableFloor::from_head(&head.head).map_err(log_error)?;
     let value = &head.head.value;
@@ -51,14 +50,6 @@ pub(crate) async fn restorable_floor(
             (None, None) => return Err(floor_unavailable()),
         };
         return Ok(FloorEvidence::Exact { floor, witness });
-    }
-    let loss = if log.scoped_heads.is_some() {
-        head.checked_loss_basis(&log.db).map_err(log_error)?
-    } else {
-        rtdb_writer::declared_loss_floor(log, registers.shared()).await?
-    };
-    if let Some((floor, proof)) = loss {
-        return Ok(FloorEvidence::DeclaredLoss { floor, proof });
     }
     if let Some(birth) = head.fork_birth(&log.db).map_err(log_error)? {
         return Ok(FloorEvidence::Fork(birth));
@@ -290,7 +281,7 @@ pub async fn read(
     }
     let position = observed.head.value.recorded().0;
     let database_log = log.database(db.0);
-    let floor = || restorable_floor(&database_log, &observed, history, registers);
+    let floor = || restorable_floor(&database_log, &observed, history);
     let birth = if matches!(observed.head.value, Head::End { .. }) {
         None
     } else {

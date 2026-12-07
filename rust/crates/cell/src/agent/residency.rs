@@ -17,7 +17,7 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::{
     PlacementAt, PlacedOpenPermit, database_handle::DatabaseHandle, databases::WriterDatabases,
-    decide::{Outcome, loss_undeclared}, due_runner::{Deadlines, Left, MIN_TICK, next_visit},
+    decide::Outcome, due_runner::{Deadlines, Left, MIN_TICK, next_visit},
     fresh::FreshProbes, lifecycle::{CellLifecycle, checked},
     peer::{Verdict, catalog_name}, seam::WriterPorts,
 };
@@ -26,7 +26,7 @@ use super::{
     AgentOptions,
     admission::{Activation, Admission, Admitted, Load, store_prefix},
     member::MemberPresence,
-    node_ports::{NodeWriter, loss_declared},
+    node_ports::NodeWriter,
 };
 
 pub(super) const JOB_BACKSTOP: u32 = 20;
@@ -634,9 +634,7 @@ impl Residency {
         self.open_won(db, won, admission).await
     }
 
-    /// Opens a fresh writer of `db` on `won` and attaches it to the serving node. A declared-loss successor whose
-    /// parent's checked `End` does not name it is refused `rtdb.multi/loss-undeclared` (the fold's marker outlives its
-    /// `ForkRoot`, so this holds after the successor cut roots of its own).
+    /// Opens a fresh writer of `db` on `won` and attaches it to the serving node.
     pub(super) async fn open_won(&self, db: Db, won: Won, admission: WriterAdmission) -> Result<Arc<WriterPorts>> {
         let db_id = DatabaseId::from(db.0);
         let version = won.version;
@@ -652,9 +650,6 @@ impl Residency {
         database.read_fresh(self.fresh.of(db)).await?;
         database.admit_writes(admission).await?;
         database.open_writer(won).await?;
-        if !loss_declared(self.cell.log(), db, database.lost_parent().await?).await? {
-            return Err(loss_undeclared(db));
-        }
         let access = self.tenant_access(db).await?;
         let residency = self.me.clone();
         let serving = Arc::new_cyclic(|attachment: &Weak<DatabaseHandle>| {

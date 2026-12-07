@@ -611,12 +611,6 @@ impl MultiDatabase {
         *self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(notify));
     }
 
-    /// The parent this database succeeds as a declared loss, from the marker its `ForkRoot` set in its fold: it serves
-    /// only once the parent's checked `End` names it as its lost successor.
-    pub fn lost_parent(&self) -> Option<Uuid> {
-        self.seat.health.prefix()?.transactions.head().meta.succeeds_loss().map(Uuid::from_bytes)
-    }
-
     fn install_committed(&mut self, state: Committed) {
         let head = state.head.0;
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);

@@ -494,7 +494,7 @@ pub struct FakeStorage {
     window: Arc<Mutex<Duration>>,
     /// Each database's birth window: the one its `Cold{Empty}` or `ForkRoot` names.
     born: Arc<Mutex<HashMap<Db, Duration>>>,
-    /// The heads `may_serve` reads a loss successor's parent from: the first node's log.
+    /// The first node's log for fake storage helpers.
     heads: Mutex<Option<PoolLog>>,
     refuse_close: AtomicBool,
     /// Each fork edge closed, `(parent, child)`.
@@ -885,29 +885,57 @@ impl RestoreStorage for FakeStorage {
 }
 
 impl LossStorage for FakeStorage {
-    /// The root's loss parent stands for the fold's `lost_parent()`, read as the node's storage reads it: a fork root cut
-    /// `DeclaredLoss` names it as its parent (or, for the fake's checkpointed successors, a `loss:` root); the successor
-    /// serves once that parent's checked lost `End` names it.
-    fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
-        let parent = match rtdb_fold_persisted::placed_roots::ColdRoot::decode(root) {
-            Ok(root) if root.lost().is_some() => root.lost().map(Db),
-            _ => std::str::from_utf8(root).ok().and_then(|root| root.strip_prefix(LOSS))
-                .and_then(|parent| uuid::Uuid::try_parse(parent).ok()).map(Db),
-        };
-        let heads = self.heads.lock().clone();
-        Box::pin(async move {
-            let Some(parent) = parent else { return Ok(true) };
-            let Some(heads) = heads else { return Ok(false) };
-            let log = heads.database(parent.0);
-            let head = match log.head().await {
-                Ok(versioned) => versioned.value,
-                Err(Refusal::NotFound) => return Ok(false),
-                Err(error) => return Err(log_error(error)),
+    fn loss_birth(&self, db: Db, image: &logkeeper_contract::ColdImage) -> Result<Option<rtdb_history::lineage::ForkedBirth>> {
+        use rtdb_fold_persisted::placed_roots::{ColdRoot, ForkCut};
+        use rtdb_history::lineage::{ForkOrigin, ForkPoint as HistoryForkPoint, ForkedBirth, LossStart};
+        use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+        if let Ok(root) = ColdRoot::decode(&image.root) {
+            return match root {
+                ColdRoot::Empty { lost: Some(lost), .. } => Ok(Some(ForkedBirth::new(
+                    db.0.into(),
+                    ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::Empty },
+                )?)),
+                ColdRoot::Fork(fork) => match fork.cut {
+                    ForkCut::DeclaredLoss { lost } => {
+                        let point = HistoryForkPoint {
+                            cut: TimedCut {
+                                basis: Cut::new(fork.parent.into_bytes(), fork.at),
+                                system_time: fork.as_of().unwrap_or(Timestamp::MIN),
+                            },
+                            filter: None,
+                        };
+                        Ok(Some(ForkedBirth::new(
+                            db.0.into(),
+                            ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
+                        )?))
+                    }
+                    _ => Ok(None),
+                },
+                ColdRoot::Empty { lost: None, .. } | ColdRoot::Root(_) => Ok(None),
             };
-            rtdb_cell::lifecycle::checked(&log, &head)?;
-            Ok(matches!(&head, Head::End { cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, .. }
-                if log_address::successor(named).1 == db.0))
-        })
+        }
+        let Some(lost) = std::str::from_utf8(&image.root).ok()
+            .and_then(|root| root.strip_prefix(LOSS))
+            .and_then(|parent| uuid::Uuid::try_parse(parent).ok())
+        else {
+            return Ok(None);
+        };
+        let start = match &image.basis {
+            RootBasis::Empty => LossStart::Empty,
+            RootBasis::Fork { parent, cap } => LossStart::At(HistoryForkPoint {
+                cut: TimedCut {
+                    basis: Cut::new(rtdb_log::log_address::database(&parent.db).into_bytes(), cap.0),
+                    system_time: Timestamp::MIN,
+                },
+                filter: None,
+            }),
+            _ => LossStart::At(HistoryForkPoint {
+                cut: TimedCut { basis: Cut::new(lost.into_bytes(), image.cut.through.0), system_time: Timestamp::MIN },
+                filter: None,
+            }),
+        };
+        Ok(Some(ForkedBirth::new(db.0.into(), ForkOrigin::SucceedsLoss { lost: lost.into(), start })?))
     }
 
     /// The newest checkpoint, else the birth basis and birth root, as storage's `durable_point` reads them.

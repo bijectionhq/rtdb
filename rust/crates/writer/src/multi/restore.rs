@@ -10,7 +10,7 @@ use rtdb_format::log_record::{KeptFork, Record};
 use rtdb_fold_persisted::meta::{FoldMetaEffect, FoldMetaView, Restore};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 use rtdb_unit_store::receipt_seals;
-use {rtdb_log::scoped_head::DeclaredLossBasis, rtdb_format::log_record::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
+use rtdb_format::log_record::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_log::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};
@@ -18,9 +18,9 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use logkeeper_contract::{EndCause, Head, HeadVersion, Lsn, Next, Refusal, Sealed, SegmentRef, Versioned};
+use logkeeper_contract::{Head, HeadVersion, Lsn, Next, Refusal, Sealed, SegmentRef, Versioned};
 use rtdb_log::DatabaseLog;
-use rtdb_store::directory::{Cell, Db, Registers};
+use rtdb_store::directory::{Cell, Db};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 
 use super::{AppendAuthority, fork::{ForkHistory, Forks}};
@@ -676,42 +676,15 @@ fn restore_seal((frame_digest, seal): ([u8; 32], rtdb_log::writer_seal::WriterSe
     Ok(RestoredCutSeal { frame_digest, sealed })
 }
 
-pub async fn declared_loss_floor(log: &DatabaseLog, registers: &Registers) -> Result<Option<(RestorableFloor, DeclaredLossBasis)>> {
-    let db = Db(log.database());
-    let cell = Cell::new(log.db.cell.as_str());
-    let names = registers.named_records();
-    let Some(predecessor) = names.named(&cell, db).await?.and_then(|record| record.value.succeeds) else { return Ok(None) };
-    let loss = names.named(&cell, predecessor).await?.and_then(|record| record.value.loss)
-        .filter(|loss| loss.successor == db).ok_or_else(missing_restore_evidence)?;
-    let floor = RestorableFloor { position: loss.surviving.position, time_micros: loss.surviving.time_micros };
-    Ok(Some((floor, read_loss_predecessor(log, predecessor.0, floor.position).await?)))
-}
-
-async fn read_loss_predecessor(log: &DatabaseLog, predecessor: Uuid, position: u64) -> Result<DeclaredLossBasis> {
-    let lost = log.sibling(predecessor);
-    let head = lost.head().await.map_err(log_anomaly)?.value;
-    lost.check_head(&head).map_err(log_anomaly)?;
-    let Head::End { end, basis, cause: EndCause::Lost { successor: Some((pool, successor)) }, .. } = head
-        else { return Err(missing_restore_evidence()); };
-    let mut bytes = Vec::new();
-    basis.put(&mut bytes);
-    let proof = DeclaredLossBasis { predecessor: predecessor.into_bytes(), basis: bytes };
-    if pool != log.db.pool || successor != log.db.db || position > end.0 || !proof.covers(position) {
-        return Err(log_anomaly(Refusal::Corrupted));
-    }
-    Ok(proof)
-}
-
 impl ForkHistory<'_> {
     async fn restore_floor(&self, log: &DatabaseLog, observed: &HeadObservation) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
         let floor = RestorableFloor::from_head(&observed.head).map_err(log_anomaly)?;
         if floor.position > 0 { return Ok((floor, None)); }
         let meta = &self.database.state().transactions.head().meta;
         if let Some(predecessor) = meta.succeeds_loss() {
-            let (floor, loss) = self.loss_floor(log, observed, predecessor).await?;
-            return Ok((floor, Some(RestoreCutProof::DeclaredLoss(rtdb_format::log_record::restore::DeclaredLossBasis {
-                predecessor: loss.predecessor, basis: loss.basis,
-            }))));
+            let basis = meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0);
+            let floor = self.loss_floor(log, observed, predecessor, basis).await?;
+            return Ok((floor, Some(RestoreCutProof::DeclaredLoss)));
         }
         let Some(edge) = meta.birth_edge() else { return Ok((floor, None)); };
 
@@ -740,26 +713,33 @@ impl ForkHistory<'_> {
         Ok((RestorableFloor { position, time_micros }, None))
     }
 
-    async fn loss_floor(&self, log: &DatabaseLog, observed: &HeadObservation, predecessor: [u8; 16]) -> Result<(RestorableFloor, DeclaredLossBasis)> {
-        if log.scoped_heads.is_some() {
-            return observed.checked_loss_basis(&log.db).map_err(log_anomaly)?
-                .filter(|(_, proof)| proof.predecessor == predecessor).ok_or_else(missing_restore_evidence);
+    async fn loss_floor(&self, log: &DatabaseLog, observed: &HeadObservation, predecessor: [u8; 16], basis: u64) -> Result<RestorableFloor> {
+        if let Some(birth) = self.fork_birth_proof(log, observed, basis).await? {
+            let fork = birth.forked().ok_or_else(invalid_restore)?;
+            let rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, start } = fork.origin() else {
+                return Err(invalid_restore());
+            };
+            if fork.child().0 != log.database().into_bytes() || lost.0 != predecessor {
+                return Err(invalid_restore());
+            }
+            return Ok(match start {
+                rtdb_history::lineage::LossStart::Empty => RestorableFloor::default(),
+                rtdb_history::lineage::LossStart::At(point) => {
+                    if point.cut.basis.version.0 > basis {
+                        return Err(invalid_restore());
+                    }
+                    RestorableFloor { position: point.cut.basis.version.0, time_micros: point.time_micros() }
+                }
+            });
         }
+        if log.scoped_heads.is_some() { return Err(missing_restore_evidence()); }
         let database = &self.database;
-        if let Some(registers) = database.options.domain_storage.directory_registers()
-            && let Some((floor, proof)) = declared_loss_floor(log, registers).await?
-        {
-            if proof.predecessor != predecessor { return Err(invalid_restore()); }
-            return Ok((floor, proof));
-        }
         let birth = rtdb_fold_persisted::placed_roots::object_at(database.store.as_ref(), log.database(), Lsn(0)).await?.decode()?;
-        let predecessor = Uuid::from_bytes(predecessor);
-        if birth.lost() != Some(predecessor) { return Err(invalid_restore()); }
+        if birth.lost() != Some(Uuid::from_bytes(predecessor)) { return Err(invalid_restore()); }
         let born = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &birth).await?;
         let cut = born.transactions.head().cut();
         let position = cut.basis.position();
-        let floor = RestorableFloor { position, time_micros: (position > 0).then_some(cut.system_time.0) };
-        Ok((floor, read_loss_predecessor(log, predecessor, position).await?))
+        Ok(RestorableFloor { position, time_micros: (position > 0).then_some(cut.system_time.0) })
     }
 
     async fn fork_birth_proof(&self, log: &DatabaseLog, observed: &HeadObservation, basis: u64) -> Result<Option<SealedBirth>> {

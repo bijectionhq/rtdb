@@ -410,9 +410,9 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
   database, within `AgentOptions::reseal_every` (1 s) of an append or a use, most unflushed bytes first among the
   databases due (`cell/src/agent/deadlines.rs`), and when a splice or call on the database ends with the writer
   needing it (an append error).
-- A declared-loss successor serves only once `lost/<parent>` names it: `may_serve` reads the parent from the `Cold`
-  head's `ForkRoot` before the wake's CAS, and the opened fold's `MultiDatabase::lost_parent()` again after
-  `open_writer`; both refuse `rtdb.multi/loss-undeclared` unless `DomainStorage::lost_successor(parent) == Some(db)`.
+- A declared-loss successor serves only once its predecessor's checked `End` names it and covers its birth start point:
+  `rtdb_log::seat::Seat::seal_hot` verifies the link before the head becomes `Hot` and refuses
+  `rtdb.multi/loss-undeclared` otherwise.
 - A fork child's birth root is put (`rtdb_fold_persisted::placed_roots::put_birth_root`) before its `Log::create`, on the hot path, the cold
   path and a restore's kept fork; `loss_successor_root` gets it from `fork_lost`.
 - The mover (`cell/src/agent/mover.rs`) drains databases toward their `rank` successors in bounded pages of database IDs, most unflushed bytes first within each page.
@@ -529,7 +529,7 @@ The Flight DST effect queue is RTDB's (`rtdb_simulation::scheduler`).
 `d290ce43b8`, `c7bf0db7d6`): the mirror carries `Next::End{lost, evidence}` and the control plane passes the
 operator's `LossEvidence`; the memory mirror lets anyone fence a fenced segment, so a takeover passes; segment timers
 fence again (their markers carry the members); `DomainStorage::{writer_database(db_id, signer), newest_root, lost_successor}`,
-`MultiDatabase::{lost_parent, unflushed_bytes, needs_reseal, fence_for_move}` and `Won::{reseal, failover}` are
+`MultiDatabase::{unflushed_bytes, needs_reseal, fence_for_move}` and `Won::{reseal, failover}` are
 wired; `domain_storage` takes no `WitnessSource`.
 
 **Closed: TODO(r4-api).**

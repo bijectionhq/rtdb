@@ -123,11 +123,11 @@ impl HeadAccess {
         if let Some(error) = super::logical_census::ended_or_moved(&head.value) { return Err(error); }
         let mut floor = RestorableFloor::from_head(head).map_err(keeper_refusal)?;
         if floor.position == 0 {
-            if let Some((inherited, _)) = observed.checked_loss_basis(&log.db).map_err(keeper_refusal)? {
-                floor = inherited;
-            } else if let Some(birth) = observed.fork_birth(&log.db).map_err(keeper_refusal)? {
-                let cut = birth.branch().ok_or_else(rtdb_log::seal_pack::malformed)?;
-                floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
+            if let Some(birth) = observed.fork_birth(&log.db).map_err(keeper_refusal)? {
+                let fork = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?;
+                if let Some(cut) = fork.point() {
+                    floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
+                }
             } else if let Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Fork { cap, .. }, .. }) = &head.value {
                 floor.position = cap.0;
             }

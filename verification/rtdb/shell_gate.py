@@ -1369,7 +1369,7 @@ class ShellTests(unittest.TestCase):
             ("orphan collection uses the committed archive floor or disposal", "expired.contains(*key) || (!kept.contains(*key)",
              "!kept.contains(*key) && (!expired.contains(*key)"),
             ("the scoped birth proof is installed independently of the archive",
-             "BirthEvidence { fork: &evidence, ..prior }", "prior"),
+             "BirthEvidence { birth: &evidence, ..prior }", "prior"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
@@ -1982,17 +1982,29 @@ class ShellTests(unittest.TestCase):
 
     def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
         for law, original, replacement in (
-            ("the loss retry stores the basis before it binds the successor", "self.keep_declared_loss(db, successor, &current.value).await?;", ""),
-            ("a new loss declaration stores the basis before it binds the successor", "self.keep_declared_loss(db, successor, &ended.value).await?;", ""),
-            ("scoped Heads reads the checked loss and fork proof from the same observation",
-             "head.checked_loss_basis(&log.db).map_err(log_error)?", "rtdb_writer::declared_loss_floor(log, registers.shared()).await?"),
-            ("scoped rewind uses the retained loss basis for its recorded predecessor",
-             ".filter(|(_, proof)| proof.predecessor == predecessor)", ""),
+            ("waking a cold head passes its declared loss birth into seat acquisition",
+             "self.seal_hot(db, current.version, loss_birth).await", "self.seal_hot(db, current.version, None).await"),
+            ("hot seal delegates directly to Seat::seal_hot",
+             "match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_birth).await?",
+             "match log.seal(expected, next.clone()).await"),
+            ("scoped Heads reads the signed fork or loss birth from the same observation",
+             "head.fork_birth(&log.db).map_err(log_error)?", "None"),
+            ("loss floor reads the signed SucceedsLoss birth for its recorded predecessor",
+             "|| lost.0 != predecessor", ""),
             ("scoped rewind reads the fork birth from the observation",
              "if birth.is_some() || log.scoped_heads.is_some() { return Ok(birth); }", "if birth.is_some() { return Ok(birth); }"),
-            ("a scoped head encodes separate fork and loss evidence slots", "let (loss, bytes) = take_evidence(bytes)?;", "let loss = &[];"),
+            ("a scoped head encodes birth and restore evidence slots", "let (birth, bytes) = take_evidence(bytes)?;", "let birth = &[];"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
+        for original, replacement in (
+            ("verify_loss_link(log, lost, start).await?;", ""),
+            ("predecessor.check_head(&head).map_err(crate::log_error)?;", ""),
+            ("if *pool != log.db.pool || *successor != log.db.db || !matches_start {", "if false {"),
+        ):
+            self.check_rejected_replacements(
+                "terminal-successor", "seat acquisition checks the declared loss end before becoming hot",
+                original, (replacement,),
+            )
 
     def test_collection_cannot_delete_before_the_annex_raise_completes(self):
         awake = (
@@ -2047,14 +2059,15 @@ class ShellTests(unittest.TestCase):
         inherited_floor = "return Ok(RestorableFloor::default());\n        }\n        for restore in head.meta.restores() {"
         for law, original, replacement in (
             ("every successful head reports its floor", "restorable_floor: Some(floor),",
-             "restorable_floor: if matches!(&floor.evidence, Some(proto::restorable_floor::Evidence::ForkBirth(_) "
-             "| proto::restorable_floor::Evidence::DeclaredLoss(_))) { None } else { Some(floor) },"),
+             "restorable_floor: if matches!(&floor.evidence, Some(proto::restorable_floor::Evidence::ForkBirth(_))) "
+             "{ None } else { Some(floor) },"),
             ("parking cannot raise the annex from inside the inherited prefix", inherited_floor,
              inherited_floor.replace("return Ok(RestorableFloor::default());",
                                      "position = head.meta.birth_edge().unwrap().predecessor.through.0.saturating_add(1);")),
             ("rewind retirement is strictly below the observed floor", "if position < floor.position || restores.iter()",
              "if position <= floor.position || restores.iter()"),
-            ("loss floor checks the named predecessor and its lost end", "lost.check_head(&head).map_err(log_anomaly)?;", ""),
+            ("loss floor reads the signed SucceedsLoss birth for its recorded predecessor",
+             "if point.cut.basis.version.0 > basis {", "if false {"),
             ("the birth proof verifies the childs opening at its singleton batch", "if seal.last != genesis.base || seal.previous_last",
              "if seal.last < genesis.base || seal.previous_last"),
             ("restore replay checks cut proof and lineage before applying the fold",

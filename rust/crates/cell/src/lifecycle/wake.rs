@@ -5,7 +5,7 @@ use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_log::log_error;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use crate::decide::{self, Outcome, Place, Reseal, Wake, WakeRefused, loss_undeclared};
+use crate::decide::{self, Outcome, Place, Reseal, Wake, WakeRefused};
 use crate::timers::awake_marker;
 
 use super::CellLifecycle;
@@ -74,11 +74,6 @@ impl CellLifecycle {
             let place = decide::place(&current, self.options.me);
             if let Wake::Answer(outcome) = decide::wake(&place, failover) {
                 return Ok(outcome);
-            }
-            if let Place::Parked { root, .. } = &place
-                && !self.storage.loss.may_serve(db, root).await?
-            {
-                return Err(loss_undeclared(db));
             }
             let parked = matches!(place, Place::Parked { .. });
             let require = |admission: WriterAdmission, db_ref: &logkeeper_contract::DbRef| -> Result<()> {

@@ -56,24 +56,14 @@ pub(crate) fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_
             (0, None, Evidence::Genesis(genesis))
         }
         FloorEvidence::Fork(birth) => {
-            let cut = birth.branch().ok_or_else(rtdb_log::seal_pack::malformed)?;
-            (cut.cut.basis.version.0, cut.time_micros(), Evidence::ForkBirth(fork_birth(&birth)?))
-        }
-        FloorEvidence::DeclaredLoss { floor, proof } => {
-            let evidence = declared_loss_evidence(floor.position, floor.time_micros, &proof);
-            (floor.position, floor.time_micros, Evidence::DeclaredLoss(evidence))
+            let (position, time_micros) = birth.forked()
+                .ok_or_else(rtdb_log::seal_pack::malformed)?
+                .point()
+                .map_or((0, None), |cut| (cut.cut.basis.version.0, cut.time_micros()));
+            (position, time_micros, Evidence::ForkBirth(fork_birth(&birth)?))
         }
     };
     Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros }), evidence: Some(evidence) })
-}
-
-pub(crate) fn declared_loss_evidence(
-    position: u64, time_micros: Option<i64>, proof: &rtdb_log::scoped_head::DeclaredLossBasis,
-) -> proto::DeclaredLossFloor {
-    let surviving_prefix = proto::Cut {
-        database_id: Bytes::copy_from_slice(&proof.predecessor), position, time_micros,
-    };
-    proto::DeclaredLossFloor { surviving_prefix: Some(surviving_prefix), basis: Bytes::copy_from_slice(&proof.basis) }
 }
 
 pub fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {

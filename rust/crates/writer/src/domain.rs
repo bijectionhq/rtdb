@@ -568,12 +568,6 @@ impl DomainStorage {
         lineage::loss_links(self.store.as_ref(), seeds).await
     }
 
-    /// A declared-loss successor can wake only once the checked `End` of the database it succeeds
-    /// ([`rtdb_fold_persisted::placed_roots::ColdRoot::lost`]) names `database` as its successor.
-    pub fn admits_cold_root(&self, database: Uuid, root: &rtdb_fold_persisted::placed_roots::ColdRoot, lost_end: Option<Uuid>) -> bool {
-        root.lost().is_none() || lost_end == Some(database)
-    }
-
     pub fn job_builder(&self) -> impl rtdb_maintenance::jobs::JobBuilder + '_ {
         DomainJobs(self)
     }

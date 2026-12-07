@@ -25,13 +25,7 @@ pub enum RestoreCutProof {
     Genesis,
     Exact(RestoredCutSeal),
     ForkBirth(Vec<u8>),
-    DeclaredLoss(DeclaredLossBasis),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeclaredLossBasis {
-    pub predecessor: [u8; 16],
-    pub basis: Vec<u8>,
+    DeclaredLoss,
 }
 
 /// The cut time a restore marker reports in `Heads` and binds in its restore opening:

@@ -484,14 +484,17 @@ async fn rewind_loss_floor(move_pools: bool) {
     let serving = destination.as_ref().unwrap_or(&node);
     let scope = serving.lifecycle().serving_scope(successor).await.unwrap().r#ref;
     let observed = serving.scoped_head_evidence(successor, scope.writer_epoch).await.unwrap();
-    let (floor, proof) = match observed.kind {
-        ConfirmedKind::Awake { restorable_floor: FloorEvidence::DeclaredLoss { floor, proof }, .. } if !move_pools => (floor, proof),
-        ConfirmedKind::Parked { restorable_floor: FloorEvidence::DeclaredLoss { floor, proof }, .. } if move_pools => (floor, proof),
-        _ => panic!("Heads reports the loss basis"),
+    let birth = match observed.kind {
+        ConfirmedKind::Awake { restorable_floor: FloorEvidence::Fork(birth), .. } if !move_pools => birth,
+        ConfirmedKind::Parked { restorable_floor: FloorEvidence::Fork(birth), .. } if move_pools => birth,
+        _ => panic!("Heads reports the signed loss birth"),
     };
-    let to = TerminalCut { position: floor.position, time_micros: floor.time_micros };
+    let fork = birth.forked().expect("declared-loss birth");
+    let rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost: predecessor, start: rtdb_history::lineage::LossStart::At(point) } = fork.origin()
+        else { panic!("expected SucceedsLoss birth") };
+    assert_eq!(predecessor.0, lost.0.into_bytes());
+    let to = TerminalCut { position: point.cut.basis.version.0, time_micros: point.time_micros() };
     assert_eq!(to, TerminalCut { position: surviving.position, time_micros: surviving.time_micros });
-    assert_eq!(proof.predecessor, lost.0.into_bytes());
     let below = TerminalCut { position: surviving.position - 1, time_micros: None };
     let error = serving.lifecycle().restore("orders", scope, below, None, None, None).await.unwrap_err();
     assert_eq!(error.code, rtdb_value::error::CUT_RETIRED);
@@ -499,7 +502,7 @@ async fn rewind_loss_floor(move_pools: bool) {
     assert_eq!(outcome, Outcome::Done);
     let restored = receipt.unwrap().restored.unwrap();
     assert_eq!(restored.mark.cap, surviving.position);
-    assert_eq!(restored.proof, RestoreCutProof::DeclaredLoss(proof));
+    assert_eq!(restored.proof, RestoreCutProof::DeclaredLoss);
     assert_eq!(serving.session(successor).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "durable")]));
     if let Some(destination) = destination { destination.kill().await; }
     node.kill().await;

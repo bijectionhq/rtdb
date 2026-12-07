@@ -99,7 +99,6 @@ pub(super) enum WriterControl {
     Restrict { narrowing: Narrowing, reply: Reply<Drained> },
     TakeEquivocation(Reply<Option<EquivocationReport>>),
     ReadFresh { probe: FreshProbe, reply: Reply<()> },
-    LostParent(Reply<Option<Uuid>>),
     Refresh(Reply<()>),
     LoadBirthRoot(Reply<()>),
     LoadNewestRoot(Reply<()>),
@@ -454,10 +453,6 @@ impl WriterControl {
             Self::ReadFresh { probe, reply } => {
                 db.seat_lifecycle().read_fresh(probe);
                 finish(db, status, reply, Ok(()));
-            }
-            Self::LostParent(reply) => {
-                let result = Ok(db.lost_parent());
-                finish(db, status, reply, result);
             }
             Self::Refresh(reply) => {
                 let result = db.refresh().await;
@@ -897,10 +892,6 @@ impl WriterHandle {
 
     pub async fn read_fresh(&self, probe: FreshProbe) -> Result<()> {
         self.call_control(|reply| WriterControl::ReadFresh { probe, reply }).await
-    }
-
-    pub async fn lost_parent(&self) -> Result<Option<Uuid>> {
-        self.call_control(WriterControl::LostParent).await
     }
 
     pub async fn refresh(&self) -> Result<()> {

@@ -258,14 +258,7 @@ pub fn after_unknown_seal(next: &Next, expected: HeadVersion, current: &Versione
 }
 
 /// The code a declared-loss successor answers until its parent's `End` names it as a lost successor.
-pub const LOSS_UNDECLARED: &str = "rtdb.multi/loss-undeclared";
-
-pub fn loss_undeclared(db: Db) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable, LOSS_UNDECLARED,
-        format!("{db} succeeds a declared loss; it serves only once its parent's End names it as a lost successor"),
-    )
-}
+pub use rtdb_log::seat::LOSS_UNDECLARED;
 
 // -------------------------------------------------------------------------------------------------
 // Self-seal, park

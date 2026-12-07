@@ -1,13 +1,12 @@
 use rtdb_format::log_record::restore::RestoreCutProof;
-use rtdb_log::{scoped_head::DeclaredLossBasis, sealed_frame::SealedBirth, writer_seal::WriterSeal};
+use rtdb_log::{sealed_frame::SealedBirth, writer_seal::WriterSeal};
 
 pub fn authenticates_restore(proof: &RestoreCutProof, database: [u8; 16], position: u64, time_micros: Option<i64>) -> bool {
     match proof {
         RestoreCutProof::Genesis => position == 0 && time_micros.is_none(),
         RestoreCutProof::Exact(exact) => WriterSeal::authenticates_exact(&exact.sealed, database, position),
         RestoreCutProof::ForkBirth(proof) => SealedBirth::authenticates_fork_birth(proof, database, position, time_micros),
-        RestoreCutProof::DeclaredLoss(loss) => loss.predecessor != database
-            && DeclaredLossBasis::covers_bytes(loss.predecessor, &loss.basis, position),
+        RestoreCutProof::DeclaredLoss => true,
     }
 }
 

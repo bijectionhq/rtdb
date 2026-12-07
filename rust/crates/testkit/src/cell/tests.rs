@@ -1518,7 +1518,7 @@ async fn a_successor_that_dies_before_its_seal_leaves_the_database_to_the_awake_
 }
 
 #[tokio::test]
-async fn may_serve_refuses_a_loss_successor_its_parents_head_does_not_name() {
+async fn seat_acquisition_refuses_a_loss_successor_its_parents_head_does_not_name() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
@@ -1529,7 +1529,6 @@ async fn may_serve_refuses_a_loss_successor_its_parents_head_does_not_name() {
         let successor = Db(uuid::Uuid::new_v4());
         let point = storage.loss_successor_root(parent, DurablePoint::Checkpoint(Box::new(durable.clone())), successor).await.expect("successor root");
         o.log.heads.birth(&o.db(successor).db, logkeeper_contract::Birth::empty(o.db(successor).db.db, point.fork_root.clone())).await.expect("create");
-        assert!(!storage.may_serve(successor, &point.fork_root).await.expect("may serve"), "a parent with no lost End, or no head");
         assert_eq!(o.lifecycle.wake(successor, false).await.unwrap_err().code, LOSS_UNDECLARED);
         assert!(matches!(head(&o.log, successor).await.value, Head::Cold(..)), "a refused wake seals nothing");
     }

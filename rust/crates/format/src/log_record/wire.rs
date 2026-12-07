@@ -1,5 +1,5 @@
 use prost::{Message, Oneof};
-use crate::log_record::restore::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
+use crate::log_record::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, coord::Cut as Basis};
 use uuid::Uuid;
 
@@ -237,12 +237,7 @@ enum RestoreProof {
 struct RestoreGenesis {}
 
 #[derive(Message)]
-struct RestoreLoss {
-    #[prost(bytes, tag = "1")]
-    predecessor: Vec<u8>,
-    #[prost(bytes, tag = "2")]
-    basis: Vec<u8>,
-}
+struct RestoreLoss {}
 
 #[derive(Message)]
 struct RestoreSeal {
@@ -268,9 +263,7 @@ impl From<&RestoreScopeChange> for RestoreScope {
                     frame_digest: seal.frame_digest.to_vec(), sealed: seal.sealed.clone(),
                 }),
                 RestoreCutProof::ForkBirth(birth) => RestoreProof::ForkBirth(birth.clone()),
-                RestoreCutProof::DeclaredLoss(loss) => RestoreProof::DeclaredLoss(RestoreLoss {
-                    predecessor: loss.predecessor.to_vec(), basis: loss.basis.clone(),
-                }),
+                RestoreCutProof::DeclaredLoss => RestoreProof::DeclaredLoss(RestoreLoss {}),
             }),
             kept_database: scope.kept_database.map(|database| database.to_vec()),
         }
@@ -293,9 +286,7 @@ impl TryFrom<RestoreScope> for RestoreScopeChange {
                 frame_digest: seal.frame_digest.try_into().map_err(|_| malformed())?, sealed: seal.sealed,
             }),
             RestoreProof::ForkBirth(birth) => RestoreCutProof::ForkBirth(birth),
-            RestoreProof::DeclaredLoss(loss) => RestoreCutProof::DeclaredLoss(DeclaredLossBasis {
-                predecessor: loss.predecessor.try_into().map_err(|_| malformed())?, basis: loss.basis,
-            }),
+            RestoreProof::DeclaredLoss(_) => RestoreCutProof::DeclaredLoss,
         };
         Ok(Self {
             database: scope.database.try_into().map_err(|_| malformed())?,

@@ -398,11 +398,10 @@ pub trait RestoreStorage: Send + Sync {
 }
 
 pub trait LossStorage: Send + Sync {
-    /// Whether `db`, whose `Cold` head root is `root`, may serve: a declared-loss successor (the parent its fold
-    /// names, storage's `MultiDatabase::lost_parent`, here read from its `ForkRoot`) serves only once the parent's
-    /// checked `End` names it as its lost successor (`DomainStorage::admits_cold_root`). A wake refuses
-    /// `rtdb.multi/loss-undeclared` otherwise.
-    fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
+    /// The declared-loss birth carried by a `Cold` head's image when `db` is a loss-born database
+    /// that holds no continuing frame; `None` once the database has cut a root of its own or for
+    /// non-loss births. `rtdb-log::seat::Seat::seal_hot` checks the link before the head becomes `Hot`.
+    fn loss_birth(&self, db: Db, image: &logkeeper_contract::ColdImage) -> Result<Option<rtdb_history::lineage::ForkedBirth>>;
 
     /// A declared loss's durable point: `db`'s newest checkpoint, else its birth basis, with the root bytes it names;
     /// `None` before `db`'s birth root is written.
@@ -413,9 +412,6 @@ pub trait LossStorage: Send + Sync {
     /// - over a checkpoint, a fork of the root object it names, on `Fork { durable, cap: durable.through }`;
     /// - over a fork child's birth, that birth's `Fork { parent, cap }`, with the edge in `parent`'s lineage manifest;
     /// - over an empty birth, an empty root on `Empty`, which the lifecycle creates rather than adopts.
-    ///
-    /// Every case names `lost` in its root (`ColdRoot::lost`), so [`LossStorage::may_serve`] holds it until `lost`'s `End`
-    /// names it.
     fn loss_successor_root(&self, lost: Db, durable: DurablePoint, successor: Db) -> Fut<'_, ForkPoint>;
 }
 

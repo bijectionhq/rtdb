@@ -10,12 +10,26 @@ use std::{
 };
 
 use logkeeper_contract::{
-    Appended, BatchSeal, Checkpoint, D_SEG, Digest32, Head, Lsn, ReadResult, SegmentReads, Record, Refusal, SegmentId, SegmentRef,
-    WriteError, WriteResult, Writer,
+    Appended, BatchSeal, Checkpoint, D_SEG, Digest32, DurablePoint, EndCause, Head, HeadVersion, Lsn, Next, ReadResult,
+    Record, Refusal, RootBasis, Sealed, SegmentId, SegmentReads, SegmentRef, WriteError, WriteResult, Writer,
 };
+use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory}};
 use tokio::{sync::RwLock, time::Instant};
 
 use crate::{DatabaseLog, roll_lead};
+
+/// Refusal code when a loss-born database attempts to acquire a seat before its predecessor's checked
+/// `End` names it as the declared-loss successor covering its start point.
+pub const LOSS_UNDECLARED: &str = "rtdb.multi/loss-undeclared";
+
+fn loss_undeclared(db: uuid::Uuid) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Unavailable,
+        LOSS_UNDECLARED,
+        format!("{db}'s declared loss has not been sealed on its predecessor"),
+    )
+}
 
 /// Bound on either monotonic clock's rate error, using Logkeeper's witness drift allowance.
 const CLOCK_RATE_DRIFT_PPM: u64 = logkeeper_contract::WITNESS_DRIFT_PPM;
@@ -83,6 +97,31 @@ impl Stand {
 }
 
 impl Seat {
+    /// Acquires a `Hot` seal for `log` at `expected`.
+    ///
+    /// When `loss_birth` names a loss-born database holding no continuing frame, verifies before the
+    /// head becomes `Hot` that `lost`'s checked `End` names this child and its durable point matches
+    /// the birth's start point (`LossStart::Empty` ↔ `DurablePoint::Empty`; `LossStart::At` ↔
+    /// `DurablePoint::Checkpoint` or `DurablePoint::Fork`, database included). Refuses
+    /// [`LOSS_UNDECLARED`] otherwise so no seat exists.
+    ///
+    /// Once a continuing frame exists (`loss_birth` is `None`), later terms never re-read `lost`'s `End`.
+    pub async fn seal_hot(
+        log: &DatabaseLog,
+        expected: HeadVersion,
+        loss_birth: Option<ForkedBirth>,
+    ) -> rtdb_value::error::Result<WriteResult<Sealed>> {
+        if let Some(birth) = loss_birth
+            && let ForkOrigin::SucceedsLoss { lost, start } = birth.origin()
+        {
+            if birth.child() != DatabaseId::from(log.database()) {
+                return Err(loss_undeclared(log.database()));
+            }
+            verify_loss_link(log, lost, start).await?;
+        }
+        Ok(log.seal(expected, Next::Hot { checkpoint: None }).await)
+    }
+
     /// The seat of `writer`, above the fenced segments `tail`, oldest first.
     pub fn new(
         writer: Box<dyn Writer>,
@@ -329,6 +368,52 @@ impl Seat {
         self.stand().mark_fenced();
         held.take()
     }
+}
+
+/// Private loss-link verifier invoked once during seat acquisition over a loss-born log with no
+/// continuing frame, before the head becomes `Hot` (Pass B §3.1, TB-11(ii), §5 invariant 5).
+async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, start: LossStart) -> rtdb_value::error::Result<()> {
+    let child = DatabaseId::from(log.database());
+    if lost == child {
+        return Err(loss_undeclared(log.database()));
+    }
+    let predecessor = log.sibling(lost.uuid());
+    let head = match predecessor.head().await {
+        Ok(versioned) => versioned.value,
+        Err(Refusal::NotFound) => return Err(loss_undeclared(log.database())),
+        Err(error) => return Err(crate::log_error(error)),
+    };
+    predecessor.check_head(&head).map_err(crate::log_error)?;
+    let Head::End {
+        basis: RootBasis::Lost { durable, .. },
+        cause: EndCause::Lost { successor: Some((pool, successor)) },
+        ..
+    } = &head
+    else {
+        return Err(loss_undeclared(log.database()));
+    };
+    let matches_start = match (durable, start) {
+        (DurablePoint::Empty, LossStart::Empty) => true,
+        (DurablePoint::Checkpoint(cp), LossStart::At(point)) => {
+            DatabaseId::from(crate::log_address::database(&cp.db)) == lost
+                && point.cut.basis.database == lost
+                && point.cut.basis.version.0 == cp.through.0
+                && point.filter.is_none()
+        }
+        (DurablePoint::Fork { parent, cap }, LossStart::At(point)) => {
+            DatabaseId::from(crate::log_address::database(&parent.db)) == point.cut.basis.database
+                && if point.filter.is_some() {
+                    point.cut.basis.version.0 <= cap.0
+                } else {
+                    point.cut.basis.version.0 == cap.0
+                }
+        }
+        _ => false,
+    };
+    if *pool != log.db.pool || *successor != log.db.db || !matches_start {
+        return Err(loss_undeclared(log.database()));
+    }
+    Ok(())
 }
 
 /// The refusal a read-only call's outcome carries; such a call is never `Unknown`.
@@ -660,5 +745,127 @@ mod tests {
         assert!(writer.holds().await, "the capability stays for the teardown to withdraw");
         let Some(Head::Hot { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
         assert_eq!(segment, old.id, "the head is unchanged");
+    }
+
+    #[tokio::test]
+    async fn seal_hot_verifies_declared_loss_against_predecessor_end_before_becoming_hot() {
+        use bytes::Bytes;
+        use logkeeper_contract::{Ending, LossEvidence, Scope, root_digest};
+        use rtdb_history::lineage::ForkPoint;
+        use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+        use uuid::Uuid;
+
+        let world = MemoryLog::world(Duration::from_millis(100));
+        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
+        let identities = world.lock().unwrap().identities();
+
+        let lost_id = Uuid::from_u128(10);
+        let child_id = Uuid::from_u128(20);
+        let other_id = Uuid::from_u128(30);
+        let lost_log = DatabaseLog::open(Arc::clone(&handle), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, lost_id);
+        let child_log = lost_log.sibling(child_id);
+
+        // 1. Empty loss successor: refused while predecessor is not ended as lost naming child.
+        let lost_born = lost_log.create(Bytes::from_static(b"empty")).await.unwrap();
+        let Sealed::Hot { head: lost_hot, writer: lost_writer } = lost_log.seal(lost_born.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+            panic!("expected hot predecessor");
+        };
+        let child_born = child_log.create(Bytes::from_static(b"loss-empty")).await.unwrap();
+        let empty_birth = ForkedBirth::new(child_id.into(), ForkOrigin::SucceedsLoss {
+            lost: lost_id.into(), start: LossStart::Empty,
+        }).unwrap();
+        assert_eq!(
+            Seat::seal_hot(&child_log, child_born.version, Some(empty_birth)).await.unwrap_err().code,
+            LOSS_UNDECLARED,
+        );
+        assert!(matches!(child_log.head().await.unwrap().value, Head::Cold(..)), "refused acquisition leaves head Cold");
+
+        // Declare loss on predecessor naming child with DurablePoint::Empty.
+        let keepers: Vec<_> = lost_writer.segment().genesis.members[..2].iter().map(|m| m.keeper).collect();
+        world.lock().unwrap().lose_quorum(lost_writer.segment().id);
+        let evidence = LossEvidence { keepers, statement: Bytes::from_static(b"lost") };
+        lost_log.seal(lost_hot.version, Next::End(Ending::Lost {
+            evidence, durable: None, successor: Some((scope.pool.clone(), child_log.db.db)),
+        })).await.unwrap();
+
+        // Mismatched start point (At instead of Empty) is refused.
+        let wrong_start = ForkedBirth::new(child_id.into(), ForkOrigin::SucceedsLoss {
+            lost: lost_id.into(),
+            start: LossStart::At(ForkPoint {
+                cut: TimedCut { basis: Cut::new(lost_id.into_bytes(), 1), system_time: Timestamp::MIN },
+                filter: None,
+            }),
+        }).unwrap();
+        assert_eq!(Seat::seal_hot(&child_log, child_born.version, Some(wrong_start)).await.unwrap_err().code, LOSS_UNDECLARED);
+
+        // Wrong child in birth is refused.
+        let wrong_child = ForkedBirth::new(other_id.into(), ForkOrigin::SucceedsLoss {
+            lost: lost_id.into(), start: LossStart::Empty,
+        }).unwrap();
+        assert_eq!(Seat::seal_hot(&child_log, child_born.version, Some(wrong_child)).await.unwrap_err().code, LOSS_UNDECLARED);
+
+        // Matching Empty birth succeeds and installs a Hot seat.
+        let Sealed::Hot { head: child_hot, .. } = Seat::seal_hot(&child_log, child_born.version, Some(empty_birth)).await.unwrap().unwrap() else {
+            panic!("expected confirmed loss successor to acquire Hot seat");
+        };
+        assert!(matches!(child_hot.value, Head::Hot { .. }));
+
+        // Once a continuing frame exists (loss_birth: None), re-sealing skips reading predecessor.
+        let Sealed::Hot { head: next_hot, .. } = Seat::seal_hot(&child_log, child_hot.version, None).await.unwrap().unwrap() else {
+            panic!("expected later term to skip loss check");
+        };
+        assert!(next_hot.version > child_hot.version);
+
+        // 2. Checkpoint loss successor: checks checkpoint database and through position.
+        let cp_lost_id = Uuid::from_u128(40);
+        let cp_child_id = Uuid::from_u128(50);
+        let cp_lost_log = lost_log.sibling(cp_lost_id);
+        let cp_child_log = lost_log.sibling(cp_child_id);
+        let cp_born = cp_lost_log.create(Bytes::from_static(b"cp-init")).await.unwrap();
+        let Sealed::Hot { head: cp_hot, writer: cp_writer } = cp_lost_log.seal(cp_born.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+            panic!("expected hot");
+        };
+        cp_writer.append(Lsn(1), record()).await.unwrap();
+        let root_bytes = Bytes::from_static(b"cp-root");
+        let cp = cp_writer.checkpoint(Lsn(1), root_digest(&root_bytes), Lsn(0)).await.unwrap();
+        let cp_child_born = cp_child_log.create(Bytes::from_static(b"cp-child")).await.unwrap();
+        let cp_keepers: Vec<_> = cp_writer.segment().genesis.members[..2].iter().map(|m| m.keeper).collect();
+        world.lock().unwrap().lose_quorum(cp_writer.segment().id);
+        cp_lost_log.seal(cp_hot.version, Next::End(Ending::Lost {
+            evidence: LossEvidence { keepers: cp_keepers, statement: Bytes::from_static(b"lost-cp") },
+            durable: Some(cp),
+            successor: Some((scope.pool.clone(), cp_child_log.db.db)),
+        })).await.unwrap();
+
+        let wrong_db_birth = ForkedBirth::new(cp_child_id.into(), ForkOrigin::SucceedsLoss {
+            lost: cp_lost_id.into(),
+            start: LossStart::At(ForkPoint {
+                cut: TimedCut { basis: Cut::new(other_id.into_bytes(), 1), system_time: Timestamp::MIN },
+                filter: None,
+            }),
+        }).unwrap();
+        assert_eq!(Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(wrong_db_birth)).await.unwrap_err().code, LOSS_UNDECLARED);
+
+        let wrong_pos_birth = ForkedBirth::new(cp_child_id.into(), ForkOrigin::SucceedsLoss {
+            lost: cp_lost_id.into(),
+            start: LossStart::At(ForkPoint {
+                cut: TimedCut { basis: Cut::new(cp_lost_id.into_bytes(), 2), system_time: Timestamp::MIN },
+                filter: None,
+            }),
+        }).unwrap();
+        assert_eq!(Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(wrong_pos_birth)).await.unwrap_err().code, LOSS_UNDECLARED);
+
+        let matching_cp_birth = ForkedBirth::new(cp_child_id.into(), ForkOrigin::SucceedsLoss {
+            lost: cp_lost_id.into(),
+            start: LossStart::At(ForkPoint {
+                cut: TimedCut { basis: Cut::new(cp_lost_id.into_bytes(), 1), system_time: Timestamp::MIN },
+                filter: None,
+            }),
+        }).unwrap();
+        assert!(matches!(
+            Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(matching_cp_birth)).await.unwrap().unwrap(),
+            Sealed::Hot { .. },
+        ));
     }
 }

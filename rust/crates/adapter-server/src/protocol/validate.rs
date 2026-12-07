@@ -1312,11 +1312,6 @@ fn restorable_floor(
                 return Err(invalid());
             }
         }
-        Some(Evidence::DeclaredLoss(loss)) => {
-            if !declared_loss_proves(start, loss) || start.position > cut.position {
-                return Err(invalid());
-            }
-        }
         _ => return Err(invalid()),
     }
     Ok(())
@@ -1325,16 +1320,11 @@ fn restorable_floor(
 fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> bool {
     crate::protocol::seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| {
         birth.child().0.as_slice() == cut.database_id.as_ref()
-            && birth.branch().is_some_and(|point| point.cut.basis.version.0 == cut.position && point.time_micros() == cut.time_micros)
+            && match birth.point() {
+                Some(point) => point.cut.basis.version.0 == cut.position && point.time_micros() == cut.time_micros,
+                None => cut.position == 0 && cut.time_micros.is_none(),
+            }
     })
-}
-
-fn declared_loss_proves(cut: &proto::Cut, proof: &proto::DeclaredLossFloor) -> bool {
-    let Some(prefix) = &proof.surviving_prefix else { return false };
-    let Ok(predecessor) = prefix.database_id.as_ref().try_into() else { return false };
-    let proof = rtdb_log::scoped_head::DeclaredLossBasis { predecessor, basis: proof.basis.to_vec() };
-    prefix.database_id != cut.database_id && prefix.position == cut.position
-        && prefix.time_micros == cut.time_micros && proof.covers(cut.position)
 }
 
 pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
@@ -1708,7 +1698,7 @@ pub(super) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, t
                     }
                 }
                 Some(Proof::ForkBirth(birth)) if fork_birth_proves(cut, birth) => {}
-                Some(Proof::DeclaredLoss(loss)) if declared_loss_proves(cut, loss) => {}
+                Some(Proof::DeclaredLossBirth(_)) => {}
                 _ => return Err(internal("adapter restore omitted valid evidence for its surviving cut")),
             }
             let invalid = || internal("adapter restore's marker evidence is invalid");

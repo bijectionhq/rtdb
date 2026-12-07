@@ -27,19 +27,6 @@ use crate::{
 
 use super::residency::{Residency, handed_off, not_held};
 
-/// Whether `db` may serve, given the parent it succeeds as a declared loss, if any (storage's
-/// `MultiDatabase::lost_parent`): only once the parent's checked `End` names it as its lost successor.
-pub(super) async fn loss_declared(pool_log: &PoolLog, db: Db, lost_parent: Option<uuid::Uuid>) -> Result<bool> {
-    let Some(parent) = lost_parent else { return Ok(true) };
-    let log = pool_log.database(db.0);
-    if log.scoped_heads.is_some() {
-        let observed = log.observe_head().await.map_err(log_error)?;
-        return Ok(observed.checked_loss_basis(&log.db).map_err(log_error)?
-            .is_some_and(|(_, proof)| proof.predecessor == parent.into_bytes()));
-    }
-    Ok(pool_log.lost_end(parent).await?.map(rtdb_log::lost_end::LostEnd::successor) == Some(db.0))
-}
-
 fn owed(owing: &rtdb_store::directory::obligations::Owing, now_millis: Millis) -> Vec<Owed> {
     crate::due::due(owing, now_millis).into_iter().map(|due| Owed { kind: due.kind, at: due.at }).collect()
 }
@@ -273,14 +260,34 @@ impl RestoreStorage for NodeStorage {
 }
 
 impl LossStorage for NodeStorage {
-    /// The parent a `Cold` root's fold would name (`MultiDatabase::lost_parent`) is its `ForkRoot`'s, when the cut is
-    /// a declared loss; [`Residency::open_won`] checks the opened fold again.
-    fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
-        let root = ColdRoot::decode(root);
-        Box::pin(async move {
-            let root = root?;
-            loss_declared(&self.log, db, root.lost()).await
-        })
+    fn loss_birth(&self, db: Db, image: &logkeeper_contract::ColdImage) -> Result<Option<rtdb_history::lineage::ForkedBirth>> {
+        use rtdb_fold_persisted::placed_roots::ForkCut;
+        use rtdb_history::lineage::{ForkOrigin, ForkPoint as HistoryForkPoint, ForkedBirth, LossStart};
+        use rtdb_value::coord::{Cut, TimedCut};
+
+        match ColdRoot::decode(&image.root)? {
+            ColdRoot::Empty { lost: Some(lost), .. } => Ok(Some(ForkedBirth::new(
+                db.0.into(),
+                ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::Empty },
+            )?)),
+            ColdRoot::Fork(fork) => match fork.cut {
+                ForkCut::DeclaredLoss { lost } => {
+                    let point = HistoryForkPoint {
+                        cut: TimedCut {
+                            basis: Cut::new(fork.parent.into_bytes(), fork.at),
+                            system_time: fork.as_of().unwrap_or(Timestamp::MIN),
+                        },
+                        filter: None,
+                    };
+                    Ok(Some(ForkedBirth::new(
+                        db.0.into(),
+                        ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
+                    )?))
+                }
+                _ => Ok(None),
+            },
+            ColdRoot::Empty { lost: None, .. } | ColdRoot::Root(_) => Ok(None),
+        }
     }
 
     fn durable(&self, db: Db) -> Fut<'_, Option<crate::seam::Durable>> {

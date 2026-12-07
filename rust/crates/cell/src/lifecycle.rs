@@ -369,6 +369,34 @@ impl CellLifecycle {
             format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 
+    async fn seal_hot(
+        &self, db: Db, expected: HeadVersion, loss_birth: Option<rtdb_history::lineage::ForkedBirth>,
+    ) -> Result<std::result::Result<Sealed, Refusal>> {
+        let log = self.db_log(db);
+        let next = Next::Hot { checkpoint: None };
+        for _ in 0..SEAL_ATTEMPTS {
+            match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_birth).await? {
+                Ok(sealed) => return Ok(Ok(sealed)),
+                Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
+                Err(WriteError::Unknown(unknown)) => {
+                    let observed = log.observe_head().await.map_err(log_error)?;
+                    let current = observed.head;
+                    checked(&log, &current.value)?;
+                    let attempted = if observed.last_seal <= expected { current.version } else { expected };
+                    match decide::after_unknown_seal(&next, attempted, &current) {
+                        AfterUnknown::Retry => {
+                            tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause, "A hot seal's outcome was unknown and the head did not move; sealing again");
+                        }
+                        AfterUnknown::Landed => return Ok(Ok(Sealed::Settled(current))),
+                        AfterUnknown::Moved => return Ok(Err(Refusal::HeadMoved { current: Box::new(current) })),
+                    }
+                }
+            }
+        }
+        Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_log::LOG_UNKNOWN,
+            format!("{db}: the log could not settle a seal's outcome; retry")))
+    }
+
     /// What `name` binds in this pool.
     async fn bound(&self, name: &str) -> Result<std::result::Result<(Db, Tagged<NameRecord>), Outcome>> {
         match self.registers.control_records().name(&self.options.pool, name).await? {
@@ -443,8 +471,12 @@ impl CellLifecycle {
         if let (Head::Cold(..), Some(roots)) = (&current.value, &self.logs.parent_roots) {
             roots.remember(self.db_log(db).db, &current.value, self.own.verifier.as_ref());
         }
+        let loss_birth = match &current.value {
+            Head::Cold(image) => self.storage.loss.loss_birth(db, image)?,
+            _ => None,
+        };
         // The writer is always the sealer (API-v1 OQ-4): the seal returns this node's capability to write the segment.
-        self.seal(db, current.version, Next::Hot { checkpoint: None }).await
+        self.seal_hot(db, current.version, loss_birth).await
     }
 
     /// After winning: install the writer, then re-arm every obligation the fold holds (the crash cover for an
@@ -971,7 +1003,6 @@ impl CellLifecycle {
         let (segment, genesis) = match decide::loss(name, db, current.value.clone(), successor, evidence) {
             Loss::Declare { segment, genesis } => (segment, genesis),
             Loss::Declared => {
-                self.keep_declared_loss(db, successor, &current.value).await?;
                 self.registers.index_name(self.cell(), successor, self.pool(), name).await?;
                 self.registers.control_records().put_name(&self.options.pool, name, Some(&observed), &NameRecord::bound(successor)).await?;
                 return Ok(Outcome::Created { db: successor });
@@ -996,8 +1027,8 @@ impl CellLifecycle {
             root: durable.root,
             durable: durable.point.checkpoint().cloned(),
         };
-        let ended = match self.seal_lost_head(db, current.version, evidence, Some(continued), deadline).await? {
-            Ok(sealed) => sealed.into_head(),
+        match self.seal_lost_head(db, current.version, evidence, Some(continued), deadline).await? {
+            Ok(_) => {}
             // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced.
             Err(Refusal::NotLost) => {
                 self.abandon_successor(name, successor).await;
@@ -1008,8 +1039,7 @@ impl CellLifecycle {
                 self.abandon_successor(name, successor).await;
                 return Err(log_error(error));
             }
-        };
-        self.keep_declared_loss(db, successor, &ended.value).await?;
+        }
         self.drop_writer(db).await;
         // Step 4.
         let observed = self.registers.control_records().name(&self.options.pool, name).await?;
@@ -1019,14 +1049,6 @@ impl CellLifecycle {
         }
         self.clear_fork_timer(successor).await;
         Ok(Outcome::Created { db: successor })
-    }
-
-    async fn keep_declared_loss(&self, db: Db, successor: Db, ended: &Head) -> Result<()> {
-        let log = self.db_log(successor);
-        if log.scoped_heads.is_none() { return Ok(()); }
-        let cut = self.storage.birth.birth_cut(successor).await?;
-        let floor = rtdb_log::restorable_floor::RestorableFloor { position: cut.position, time_micros: cut.time_micros };
-        log.record_declared_loss(&self.db_log(db), ended, floor).await.map_err(log_error)
     }
 
     /// Clears the `fork` timer [`CellLifecycle::prepare_loss`] armed for a loss successor, found by the successor's id:

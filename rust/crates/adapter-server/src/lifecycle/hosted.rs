@@ -244,7 +244,7 @@ impl WireReplies<'_> {
                                 database_id: wire(*db), position: cut.mark.cap, time_micros: cut.mark.cap_time_micros,
                             }),
                             source_through: cut.source_through, source_root: Bytes::copy_from_slice(&cut.source_root),
-                            proof: Some(restore_cut_proof(cut.mark.cap, cut.mark.cap_time_micros, &cut.proof)?),
+                            proof: Some(restore_cut_proof(&cut.proof)?),
                         }),
                         Some(proto::RestoreMarkerEvidence {
                             cut: Some(proto::Cut {
@@ -546,7 +546,7 @@ fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_source_state::Curs
     Ok(Cursor::new(upstream, lanes))
 }
 
-fn restore_cut_proof(position: u64, time_micros: Option<i64>, proof: &rtdb_format::log_record::restore::RestoreCutProof) -> Result<proto::restore_cut_evidence::Proof> {
+fn restore_cut_proof(proof: &rtdb_format::log_record::restore::RestoreCutProof) -> Result<proto::restore_cut_evidence::Proof> {
     use {rtdb_format::log_record::restore::RestoreCutProof, rtdb_log::sealed_frame::SealedBirth};
     use proto::restore_cut_evidence::Proof;
     Ok(match proof {
@@ -555,9 +555,7 @@ fn restore_cut_proof(position: u64, time_micros: Option<i64>, proof: &rtdb_forma
         }),
         RestoreCutProof::Exact(exact) => Proof::Exact(restore_cut_anchor(exact)?),
         RestoreCutProof::ForkBirth(bytes) => Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?)?),
-        RestoreCutProof::DeclaredLoss(loss) => Proof::DeclaredLoss(crate::heads::declared_loss_evidence(
-            position, time_micros, &rtdb_log::scoped_head::DeclaredLossBasis { predecessor: loss.predecessor, basis: loss.basis.clone() },
-        )),
+        RestoreCutProof::DeclaredLoss => Proof::DeclaredLossBirth(Empty {}),
     })
 }
 
