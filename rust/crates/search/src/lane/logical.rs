@@ -1593,7 +1593,7 @@ mod tests {
         let cache = DiskCache::open(cache_dir.path(), 1 << 20, rtdb_budget::memory::MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock).unwrap();
         for (backend, client) in clients {
             let prefix = ObjectKey::new("v06").unwrap();
-            let remote = RemoteStore::new_in(client, Some(prefix), IoRegion::new()).with_catalog_ledger().unwrap();
+            let remote = RemoteStore::new_in(client, Some(prefix), IoRegion::new());
             let store = cache.scope(ObjectKey::new(backend).unwrap(), Arc::new(remote)).unwrap();
             assert!(!builder(store, SearchStaging::Unavailable).staging.admit().await.unwrap(), "{backend}");
         }
@@ -1602,10 +1602,7 @@ mod tests {
     #[tokio::test]
     async fn logical_search_staging_retains_local_and_volatile_writers() {
         let directory = tempfile::tempdir().unwrap();
-        let local = rtdb_testkit::filesystem::open(directory.path()).unwrap();
-        let local = Arc::new(local);
-        assert!(!builder(local.clone(), SearchStaging::Durable(local)).staging.admit().await.unwrap());
-        let local = Arc::new(rtdb_testkit::filesystem::open_catalog(directory.path(), StorageEpoch(0)).unwrap());
+        let local = Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let slug = TableSlug::recorded("public$docs").unwrap();
         for builder in [builder(local.clone(), SearchStaging::Durable(local)), builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile)] {

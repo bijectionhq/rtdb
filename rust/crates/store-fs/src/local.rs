@@ -32,7 +32,7 @@ pub struct LocalStore {
     clock: &'static dyn HostClock,
     root: Arc<PathBuf>,
     io: Arc<IoRegion>,
-    catalog: Option<Arc<crate::local_catalog::LocalCatalogLedger>>,
+    search_witness: Arc<parking_lot::Mutex<Option<(uuid::Uuid, File)>>>,
     mapped: Arc<parking_lot::Mutex<MappedObjects>>,
     segments: Arc<crate::segments::Segments>,
     apple_sync: AppleSync,
@@ -228,15 +228,15 @@ impl LocalStore {
 
     /// Admits scratch writes for a local checkpoint until the batch finishes or is dropped.
     /// Returns no batch when the platform or descriptor limit precludes staging.
-    pub async fn begin_checkpoint_publication(&self, terminal_name: fn(&str) -> bool) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
-        crate::LocalPublicationBatch::open(self, false, terminal_name).await
+    pub async fn begin_checkpoint_publication(&self) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
+        crate::LocalPublicationBatch::open(self, false).await
     }
 
     /// Admits a batch whose staged objects are published together as segment files.
     /// With `checkpoint-bench`, `RTDB_BENCH_SEGMENT_WRITEV=false` selects streaming writes for buffered members.
     /// `RTDB_BENCH_SEGMENT_PUBLISHERS` limits concurrent segment publications per process in that build.
-    pub async fn begin_segment_publication(&self, terminal_name: fn(&str) -> bool) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
-        crate::LocalPublicationBatch::open(self, true, terminal_name).await
+    pub async fn begin_segment_publication(&self) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
+        crate::LocalPublicationBatch::open(self, true).await
     }
 
     /// Reads a published local checkpoint under the caller's current recovery view.
@@ -264,25 +264,25 @@ impl LocalStore {
         let root = fs::canonicalize(root).map_err(|err| Error::io(root, err))?;
         let mapped = root_mappings(&root);
         let segments = crate::segments::root_segments(&root);
-        Ok(Self { clock, root: Arc::new(root), io, catalog: None, mapped, segments, apple_sync: AppleSync::Full })
+        Ok(Self {
+            clock,
+            root: Arc::new(root),
+            io,
+            search_witness: Arc::new(parking_lot::Mutex::new(None)),
+            mapped,
+            segments,
+            apple_sync: AppleSync::Full,
+        })
     }
     /// Selects the Apple platform sync policy for this store's durable file and directory flushes.
     pub fn with_apple_sync(mut self, apple_sync: AppleSync) -> Self {
         self.apple_sync = apple_sync;
-        if let Some(catalog) = &self.catalog {
-            self.catalog = Some(Arc::new(catalog.with_apple_sync(apple_sync)));
-        }
         self
     }
     /// The durability policy used for local filesystem syncs on Apple platforms.
     pub fn apple_sync(&self) -> AppleSync { self.apple_sync }
     pub(crate) fn segments(&self) -> &Arc<crate::segments::Segments> { &self.segments }
     pub(crate) fn clock(&self) -> &'static dyn HostClock { self.clock }
-    /// Joins the retirement and erasure ledger on a shared local filesystem.
-    pub fn with_catalog_ledger(mut self, replica_epoch: rtdb_budget::position::StorageEpoch, terminal_name: fn(&str) -> bool) -> Self {
-        self.catalog = Some(Arc::new(crate::local_catalog::LocalCatalogLedger::new(self.root.clone(), replica_epoch, self.apple_sync, terminal_name)));
-        self
-    }
     /// Synchronizes an existing immutable object and its directory entries through the storage root.
     pub async fn sync_existing(&self, key: &ObjectKey) -> Result<()> {
         let apple_sync = self.apple_sync;
@@ -296,41 +296,6 @@ impl LocalStore {
             rtdb_unit_store::sync_file(&file, apple_sync).map_err(|error| Error::io(&path, error))?;
             sync_parents(&path, root, apple_sync)
         }).await
-    }
-
-    /// Retains local recovery media while startup opens its checkpoint and replica cursor.
-    pub async fn hold_recovery_open(&self) -> rtdb_value::error::Result<Arc<dyn Send + Sync>> {
-        let ledger = self.catalog.as_ref().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
-            "rtdb.storage/recovery-hold", "This store has no local catalog ledger"))?.clone();
-        Ok(Arc::new(self.io.read(ledger, "recovery-open", |ledger, _| Ok(ledger.hold_recovery_open())).await??))
-    }
-
-    /// Acquires exclusive recovery custody, or returns `None` while the gate is held.
-    /// The last guard clone releases custody on drop.
-    pub async fn try_lock_recovery_deletion(&self) -> rtdb_value::error::Result<Option<Arc<dyn Send + Sync>>> {
-        let ledger = self.catalog.as_ref().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
-            "rtdb.storage/recovery-hold", "This store has no local catalog ledger"))?.clone();
-        let gate = self.io.read(ledger, "recovery-open", |ledger, _| Ok(ledger.try_lock_recovery_deletion())).await??;
-        Ok(gate.map(|gate| Arc::new(gate) as Arc<dyn Send + Sync>))
-    }
-
-    /// Installs the erasure floor at `cut`; a catalog captured before it is refused from then on.
-    pub async fn close_erasure_catalog(&self, cut: rtdb_budget::position::CatalogCut) -> rtdb_value::error::Result<()> {
-        let ledger = self.catalog.clone().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
-            "rtdb.storage/erasure-catalog", "This store has no local catalog ledger"))?;
-        self.io.read(ledger, cut, |ledger, &cut| Ok(ledger.close_erasure_admission(cut))).await?
-    }
-
-    pub async fn require_erasure_catalog(&self, cut: Option<rtdb_budget::position::CatalogCut>) -> rtdb_value::error::Result<()> {
-        let ledger = self.catalog.clone().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
-            "rtdb.storage/erasure-catalog", "This store has no local catalog ledger"))?;
-        self.io.read(ledger, cut, |ledger, &cut| Ok(ledger.require_erasure_admission(cut))).await?
-    }
-
-    pub async fn verifies_erasure_catalog(&self, cut: rtdb_budget::position::CatalogCut) -> rtdb_value::error::Result<bool> {
-        let ledger = self.catalog.clone().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
-            "rtdb.storage/erasure-catalog", "This store has no local catalog ledger"))?;
-        self.io.read(ledger, cut, |ledger, &cut| Ok(ledger.verifies_erasure_admission(cut))).await?
     }
 
     /// Rejects new work and joins this store's I/O region, including cancelled callers' blocking work.
@@ -391,7 +356,6 @@ impl LocalStore {
 
     async fn publish_bytes(&self, key: &ObjectKey, bytes: Bytes, condition: Condition, guard: Option<File>) -> Result<PutOutcome> {
         let (root, path, key) = (self.root.clone(), self.path(key), key.clone());
-        let catalog = self.catalog.clone();
         let apple_sync = self.apple_sync;
         let segments = Arc::clone(&self.segments);
         self.io
@@ -421,10 +385,6 @@ impl LocalStore {
                     .map_err(|error| Error::io(upload.path(), error))?;
                 rtdb_unit_store::sync_file(upload.as_file(), apple_sync)
                     .map_err(|error| Error::io(upload.path(), error))?;
-                let _gate = match catalog.as_ref() {
-                    Some(catalog) => catalog.publication_gate(&key)?,
-                    None => None,
-                };
                 match condition {
                     Condition::Matches(tag) => {
                         let _lock = lock_tagged_objects(&root)?;
@@ -472,7 +432,6 @@ impl LocalStore {
 
     async fn publish_file(&self, key: &ObjectKey, input: AdmittedFile<impl Read + Send + 'static>, guard: Option<File>) -> Result<()> {
         let (root, path, key) = (Arc::clone(&self.root), self.path(key), key.clone());
-        let catalog = self.catalog.clone();
         let apple_sync = self.apple_sync;
         let segments = Arc::clone(&self.segments);
         self.io.run(move || {
@@ -489,10 +448,6 @@ impl LocalStore {
             let mut upload = tempfile::NamedTempFile::new_in(&temp_dir).map_err(|error| Error::io(&temp_dir, error))?;
             std::io::copy(&mut input.file, &mut upload).map_err(|error| Error::io(upload.path(), error))?;
             rtdb_unit_store::sync_file(upload.as_file(), apple_sync).map_err(|error| Error::io(upload.path(), error))?;
-            let _gate = match catalog.as_ref() {
-                Some(catalog) => catalog.publication_gate(&key)?,
-                None => None,
-            };
             install_local_file(upload, &path, &key)?;
             sync_publication_parents(&path, &root, apple_sync)
         }).await
@@ -812,30 +767,25 @@ impl ObjectStore for LocalStore {
 #[async_trait::async_trait]
 impl rtdb_unit_store::search_staging::SearchStageOwner for LocalStore {
     async fn admit_staging(&self) -> rtdb_value::error::Result<()> {
-        let ledger = self.catalog.clone().ok_or_else(|| {
-            rtdb_value::error::Anomaly::unsupported("rtdb.storage/search-staging-unsupported", "The local store has no catalog ledger")
-        })?;
-        self.io.read(ledger, (), |ledger, _| ledger.search_attachment().map(drop)).await?;
+        let root = Arc::clone(&self.root);
+        let witness = Arc::clone(&self.search_witness);
+        let apple_sync = self.apple_sync;
+        self.io.run(move || {
+            let mut live = witness.lock();
+            if live.is_some() { return Ok(()); }
+            let directory = root.join(".tmp");
+            fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
+            let attachment = uuid::Uuid::new_v4();
+            let path = directory.join(format!("search-writer-{attachment}"));
+            let file = fs::OpenOptions::new().write(true).read(true).create_new(true).open(&path)
+                .map_err(|error| Error::io(&path, error))?;
+            fs2::FileExt::lock_exclusive(&file).map_err(|error| Error::io(&path, error))?;
+            rtdb_unit_store::sync_file(&file, apple_sync).map_err(|error| Error::io(&path, error))?;
+            rtdb_unit_store::sync_directory(&directory, apple_sync).map_err(|error| Error::io(&directory, error))?;
+            *live = Some((attachment, file));
+            Ok(())
+        }).await?;
         Ok(())
-    }
-}
-
-#[async_trait::async_trait]
-impl rtdb_unit_store::catalog_authority::CatalogAuthority for LocalStore {
-    async fn advance_catalog_floor(
-        &self,
-        installed: rtdb_budget::position::CatalogCut,
-    ) -> rtdb_value::error::Result<bool> {
-        let Some(ledger) = self.catalog.clone() else {
-            return Ok(true);
-        };
-        self.io
-            .read(ledger, installed, |ledger, &cut| {
-                Ok(ledger
-                    .close_admission(cut, &[None])
-                    .map(|admitted| admitted[0]))
-            })
-            .await?
     }
 }
 

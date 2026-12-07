@@ -32,7 +32,6 @@ pub struct LocalPublicationBatch<'a> {
     pending: Option<Vec<StagedObject>>,
     segment_bytes: Vec<(ObjectKey, Bytes)>,
     segmented: bool,
-    terminal_name: fn(&str) -> bool,
     #[cfg(target_vendor = "apple")]
     preceding: Option<apple::InstalledPhase>,
     _admission: rtdb_unit_store::io_region::IoAdmission,
@@ -76,7 +75,7 @@ impl Directory {
 }
 
 impl<'a> LocalPublicationBatch<'a> {
-    pub(crate) async fn open(store: &'a LocalStore, segmented: bool, terminal_name: fn(&str) -> bool) -> Result<Option<Self>> {
+    pub(crate) async fn open(store: &'a LocalStore, segmented: bool) -> Result<Option<Self>> {
         let Some(capacity) = staging_capacity() else { return Ok(None); };
         let admission = store.io_region().admit()?;
         let path = store.root().to_path_buf();
@@ -87,7 +86,7 @@ impl<'a> LocalPublicationBatch<'a> {
             Ok((Arc::new(root), scratch))
         }).await?;
         Ok(Some(Self {
-            store, root, scratch, capacity, pending: Some(Vec::new()), segment_bytes: Vec::new(), segmented, terminal_name, _admission: admission,
+            store, root, scratch, capacity, pending: Some(Vec::new()), segment_bytes: Vec::new(), segmented, _admission: admission,
             #[cfg(target_vendor = "apple")]
             preceding: None,
         }))
@@ -114,10 +113,6 @@ impl<'a> LocalPublicationBatch<'a> {
     pub fn stage_segment_bytes(&mut self, objects: impl IntoIterator<Item = (ObjectKey, Bytes)>) -> Result<()> {
         self.pending_files()?;
         if !self.segmented { return Err(Error::Task("Checkpoint batch has no segment writer".into())); }
-        let objects: Vec<_> = objects.into_iter().collect();
-        if let Some((key, _)) = objects.iter().find(|(key, _)| (self.terminal_name)(key.as_str())) {
-            return Err(Error::InvalidKey(key.to_string()));
-        }
         self.segment_bytes.extend(objects);
         Ok(())
     }
@@ -130,7 +125,7 @@ impl<'a> LocalPublicationBatch<'a> {
     ) -> rtdb_value::error::Result<Option<Vec<T>>> {
         const MAX_WORKERS: usize = 8;
         let count = groups.iter().map(Vec::len).sum();
-        if groups.len() > MAX_WORKERS || !self.can_stage(count, groups.iter().flatten())? {
+        if groups.len() > MAX_WORKERS || !self.can_stage(count)? {
             return Ok(None);
         }
         let root = Arc::clone(&self.root);
@@ -179,7 +174,7 @@ impl<'a> LocalPublicationBatch<'a> {
         &mut self, keys: Vec<ObjectKey>,
         fill: impl FnOnce(&[&File]) -> rtdb_value::error::Result<T> + Send + 'static,
     ) -> rtdb_value::error::Result<Option<T>> {
-        if !self.can_stage(keys.len(), keys.iter())? {
+        if !self.can_stage(keys.len())? {
             return Ok(None);
         }
         let root = Arc::clone(&self.root);
@@ -199,19 +194,12 @@ impl<'a> LocalPublicationBatch<'a> {
         Ok(Some(filled))
     }
 
-    fn can_stage<'key>(&self, count: usize, mut keys: impl Iterator<Item = &'key ObjectKey>) -> Result<bool> {
+    fn can_stage(&self, count: usize) -> Result<bool> {
         let occupied = self.pending_files()?.len() + self.preceding_file_count();
-        if count > self.capacity - occupied { return Ok(false); }
-        if let Some(key) = keys.find(|key| (self.terminal_name)(key.as_str())) {
-            return Err(Error::InvalidKey(key.to_string()));
-        }
-        Ok(true)
+        Ok(count <= self.capacity - occupied)
     }
 
     async fn new_staged_file(&mut self, key: ObjectKey) -> Result<StagedObject> {
-        if (self.terminal_name)(key.as_str()) {
-            return Err(Error::InvalidKey(key.to_string()));
-        }
         if self.pending_files()?.len() + self.preceding_file_count() == self.capacity { self.flush().await?; }
         let _admission = self.store.io_region().admit()?;
         Self::allocate_file(&self.root.path, &self.scratch, key)

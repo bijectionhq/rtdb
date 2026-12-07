@@ -2,7 +2,7 @@ use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_store::{error::Error, key::ObjectKey};
-use rtdb_unit_store::{catalog_authority::CatalogAuthority, retirement::Retirement};
+use rtdb_unit_store::retirement::Retirement;
 use rtdb_unit_store::remote::RemoteStore;
 use std::sync::Arc;
 
@@ -54,20 +54,14 @@ async fn remote_namespaces_share_a_provider_without_aliasing() {
 }
 
 #[tokio::test]
-async fn remote_collection_advances_the_floor_without_waiting_for_any_reader() {
-    use rtdb_budget::position::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
-
+async fn remote_store_maintains_no_backend_catalog_ledger() {
     let provider = Arc::new(object_store::memory::InMemory::new());
     let root = ObjectKey::new("db/v06").unwrap();
-    let reader = RemoteStore::new(provider.clone(), Some(root.clone())).with_catalog_ledger().unwrap();
-    let collector = RemoteStore::new(provider, Some(root)).with_catalog_ledger().unwrap();
+    let reader = RemoteStore::new(provider.clone(), Some(root.clone()));
+    let collector = RemoteStore::new(provider, Some(root));
     let key = ObjectKey::new("ordered-index/page").unwrap();
     let contents = Bytes::from_static(b"page");
     reader.put(&key, contents.clone()).await.unwrap();
-    let older = CatalogCut { storage_version: StorageVersion(6), storage_epoch: StorageEpoch(0),
-        replica_epoch: StorageEpoch(0), through: ReplicaPosition(1) };
-    let newer = CatalogCut { through: ReplicaPosition(2), ..older };
-    assert!(collector.advance_catalog_floor(newer).await.unwrap(), "a reader of an older catalog never holds the floor back");
     assert_eq!(reader.read_object(&key, ObjectRead::Whole).await.unwrap(), contents);
     assert_eq!(collector.list(None).await.unwrap().len(), 1);
 }

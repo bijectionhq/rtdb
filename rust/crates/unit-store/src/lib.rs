@@ -13,7 +13,6 @@ pub mod unit_store;
 
 pub mod allocation;
 pub mod artefact_io;
-pub mod catalog_authority;
 mod io_lane;
 pub mod io_region;
 pub mod layout;

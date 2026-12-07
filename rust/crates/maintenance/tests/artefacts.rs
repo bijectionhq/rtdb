@@ -17,7 +17,7 @@ use rtdb_fold_persisted::derived::{ArtefactBuilder, SnapshotSource};
 use rtdb_maintenance::{available_artefact_jobs, retired_artefacts, stray_artefacts};
 use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob};
 use rtdb_store::key::ObjectKey;
-use rtdb_unit_store::{ObjectStore, catalog_authority::CatalogAuthority};
+use rtdb_unit_store::ObjectStore;
 use rtdb_format::trie::TrieConfig;
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::{position::{StorageEpoch, StorageVersion}, kernel::DatabaseId}};
 use tokio_util::sync::CancellationToken;
@@ -129,8 +129,7 @@ async fn a_stored_artefact_build_registers_no_catalog() {
     state.publish_catalog_cut(selected, rtdb_budget::position::CatalogCheckpoint { boundary: selected.through, root: [1; 32] }).unwrap();
 
     let directory = tempfile::tempdir().unwrap();
-    let open = || Arc::new(rtdb_testkit::filesystem::open_catalog(directory.path(), StorageEpoch(0)).unwrap());
-    let collector = open();
+    let open = || Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
     let builder = Arc::new(HeldBuild::default());
     let (driver, handle) = ArtefactDriver::new(state, builder.clone(), Arc::new(Applying),
         (StorageVersion(7), StorageEpoch(0)), "search", open(), 1, 1, false).unwrap();
@@ -138,11 +137,8 @@ async fn a_stored_artefact_build_registers_no_catalog() {
     let running = tokio::spawn(driver.run(cancellation.clone()));
     let build = tokio::spawn(async move { handle.build_all().await });
     tokio::time::timeout(std::time::Duration::from_secs(5), builder.started.notified()).await.unwrap();
-    let newer = CatalogCut { through: ReplicaPosition(2), ..selected };
-    assert!(collector.advance_catalog_floor(newer).await.unwrap(), "a running build registers no catalog and never holds the floor");
     builder.finish.notify_one();
     build.await.unwrap().unwrap();
-    assert!(collector.advance_catalog_floor(newer).await.unwrap());
     cancellation.cancel();
     running.await.unwrap().unwrap();
 }

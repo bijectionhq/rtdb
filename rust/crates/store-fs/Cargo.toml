@@ -17,7 +17,6 @@ bytes.workspace = true
 fs2.workspace = true
 memmap2.workspace = true
 parking_lot.workspace = true
-ring = "0.17"
 rtdb-columnar.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-store.workspace = true

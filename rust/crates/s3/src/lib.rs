@@ -240,7 +240,7 @@ impl S3Config {
             };
             #[cfg(not(feature = "versioning"))]
             let mode = PublicationMode::Plain;
-            let store = RemoteStore::with_publication(client.clone(), Some(prefix), io, mode).with_catalog_ledger()?;
+            let store = RemoteStore::with_publication(client.clone(), Some(prefix), io, mode);
             let store = if has_ledger_offsets { store.with_ledger_listing(client) } else { store };
             #[cfg(feature = "versioning")]
             let store = match deletion {

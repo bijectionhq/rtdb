@@ -107,7 +107,6 @@ impl AzureConfig {
         )
         .map_err(invalid)?);
         let store = RemoteStore::new_in(Arc::new(client), Some(prefix), io)
-            .with_catalog_ledger()?
             .with_exact_allocation_deletion(blob.clone())
             .with_fork_uploads(blob);
         Ok(Arc::new(store))

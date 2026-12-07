@@ -748,16 +748,12 @@ mod tests {
 
 
     struct CapturingWriter {
-        store: Arc<dyn rtdb_unit_store::catalog_authority::CatalogAuthority>,
-        proposed_floor: rtdb_budget::position::CatalogCut,
         cursor: Option<Box<dyn WriteQueryCursor>>,
     }
 
     #[async_trait]
     impl TransactionWriter for CapturingWriter {
         async fn write(&mut self, tx: &mut dyn WriteTransaction) -> Result<WriterResult> {
-            assert!(self.store.advance_catalog_floor(self.proposed_floor).await?,
-                "an active transaction registers no catalog and never holds the floor back");
             tx.execute_sql("INSERT INTO docs RECORDS {_id: 42}", None).await?;
             self.cursor = Some(tx.open_query("SELECT _id FROM docs", Vec::new()).await?);
             Ok(WriterResult::Committed { user_metadata: None })
@@ -769,20 +765,15 @@ mod tests {
         use rtdb_budget::position::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 
         let directory = tempfile::tempdir().unwrap();
-        let open = || Arc::new(rtdb_testkit::filesystem::open_catalog(directory.path(), StorageEpoch(0)).unwrap());
-        let store = open();
-        let mut writer = CapturingWriter {
-            store: open(),
-            proposed_floor: CatalogCut {
-                storage_version: StorageVersion(6),
-                storage_epoch: StorageEpoch(0),
-                replica_epoch: StorageEpoch(0),
-                through: ReplicaPosition(1),
-            },
-            cursor: None,
-        };
+        let store = Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
+        let mut writer = CapturingWriter { cursor: None };
         let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-        let cut = CatalogCut { through: ReplicaPosition(0), ..writer.proposed_floor };
+        let cut = CatalogCut {
+            storage_version: StorageVersion(6),
+            storage_epoch: StorageEpoch(0),
+            replica_epoch: StorageEpoch(0),
+            through: ReplicaPosition(0),
+        };
         state.publish_catalog_cut(cut, rtdb_budget::position::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,

@@ -26,8 +26,6 @@ use rtdb_store::strong_entity_tag;
 
 use crate::{publication_log::PublicationLog, valid_object_version};
 
-#[path = "remote_catalog.rs"]
-mod catalog;
 #[path = "remote_ledger.rs"]
 mod ledger_exchange;
 mod fork_publication;
@@ -163,7 +161,6 @@ impl PublicationMode {
 pub struct RemoteStore {
     objects: Arc<RemoteObjects>,
     io: Arc<IoRegion>,
-    catalog: Option<Arc<catalog::CatalogLedger>>,
     allocation_deletion: Option<Arc<dyn ExactAllocationDeletion>>,
 }
 
@@ -200,7 +197,6 @@ impl RemoteStore {
                 ledger_listing: None,
             }),
             io,
-            catalog: None,
             allocation_deletion: None,
         }
     }
@@ -215,13 +211,6 @@ impl RemoteStore {
         objects.path_prefix = path_prefix;
         objects.registers = Some(RegisterProtocol { listing, delete: tagged_delete });
         store
-    }
-
-    pub fn with_catalog_ledger(mut self) -> Result<Self> {
-        let key = ObjectKey::new("catalog-ledger")?;
-        let path = self.objects.path_for(&format!(".tmp/{key}"))?;
-        self.catalog = Some(catalog::CatalogLedger::new(Arc::clone(&self.objects.client), key, path));
-        Ok(self)
     }
 
     pub fn with_fork_uploads(mut self, uploads: Arc<dyn ForkUploads>) -> Self {
@@ -555,14 +544,6 @@ impl crate::ledger::LedgerRevisionSource for RemoteStore {
                 |objects, base| async move { objects.latest_ledger_revision(&base).await },
             )
             .await
-    }
-}
-
-#[async_trait::async_trait]
-impl crate::catalog_authority::CatalogAuthority for RemoteStore {
-    async fn advance_catalog_floor(&self, cut: rtdb_budget::position::CatalogCut) -> rtdb_value::error::Result<bool> {
-        let Some(ledger) = self.catalog.clone() else { return Ok(true); };
-        self.io.run_async(async move { Ok(ledger.advance(cut).await) }).await?
     }
 }
 

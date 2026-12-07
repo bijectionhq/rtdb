@@ -1,5 +1,5 @@
 {
- "format_version": 241,
+ "format_version": 242,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -735,13 +735,11 @@
    "rtdb.storage/allocation-file-worker",
    "rtdb.storage/append-capacity",
    "rtdb.storage/apple-sync",
-   "rtdb.storage/catalog-ledger",
    "rtdb.storage/closed",
    "rtdb.storage/corrupt-log",
    "rtdb.storage/corrupt-unit",
    "rtdb.storage/cow-page-length",
    "rtdb.storage/deposed",
-   "rtdb.storage/erasure-catalog",
    "rtdb.storage/erasure-image",
    "rtdb.storage/erasure-transition",
    "rtdb.storage/guarded-append-cutoff",
@@ -783,10 +781,7 @@
    "rtdb.storage/reclaim-session-refused",
    "rtdb.storage/reclaim-session-registered",
    "rtdb.storage/reclaim-uncertified",
-   "rtdb.storage/recovery-hold",
    "rtdb.storage/remote",
-   "rtdb.storage/remote-catalog-ledger",
-   "rtdb.storage/search-staging-unsupported",
    "rtdb.storage/successor-moved",
    "rtdb.storage/task",
    "rtdb.store/address-close-exclusions",

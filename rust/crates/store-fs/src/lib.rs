@@ -1,7 +1,6 @@
 //! Filesystem object storage, segment files, and checkpoint publication.
 
 mod local;
-mod local_catalog;
 mod publication_batch;
 mod segments;
 
