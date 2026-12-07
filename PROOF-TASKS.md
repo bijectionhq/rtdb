@@ -1111,7 +1111,7 @@ No prover runs until the final pass: a written task names its checker command in
   Bind page rewrites to `authorizes_ledger_entry` over an authenticated ledger entry and bind each regular, parked and restore clip to `authorize_clip` and `Clip::permits_puncture` before the writer punctures a record.
   Bind terminal disposal to `authorize_disposal` before predicate resolution, final retirement and the tombstone.
   Mutation controls: Omit the arm CAS, permit a checkpoint before the acknowledgement, replace the leaf at the same position, or authorize terminal disposal with intake certified at an earlier cut.
-- status (proof rebindings and mutation runs): claimed RT-A 2026-12-07T17:11:45+0100
+- status (proof rebindings and mutation runs): written 0cabf49b36 (loss disposal order: see question)
 - question: (RT-A) A loss's terminal disposal resolves predicates before `certify_loss_disposal`, and that call turns `rtdb.storage/reclaim-uncertified` into `Ok(())`, so `record_loss_release` writes the final retirement with no recorded placed disposal.
   Deletion stays safe, since `collection_evidence` then sees no disposal and unknown coverage removes nothing, but the bound order "authorize_disposal before predicate resolution, final retirement and the tombstone" holds only for dropped databases (`Collector::dispose`).
   Should the loss path authorize first and refuse to release while uncertified, or is the obligation meant only for drops?
