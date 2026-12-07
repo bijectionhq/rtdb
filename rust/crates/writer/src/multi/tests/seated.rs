@@ -35,6 +35,12 @@ fn dropped<T>(read: std::result::Result<T, Refusal>) -> bool {
     matches!(read, Err(Refusal::Punctured | Refusal::NotFound))
 }
 
+/// Reads an archived cut through the cell's unsealing unit store, matching how nodes read `KeyFamily::AdapterEvidence`.
+async fn read_kept_cut(cell: &Cell, at: Lsn) -> rtdb_value::error::Result<Option<([u8; 32], rtdb_log::writer_seal::WriterSeal)>> {
+    let units = cell.units();
+    crate::read_kept_cut(units.as_ref(), "test", DATABASE, at).await
+}
+
 /// One memory log world: its registers, segments and keepers, and the hooks a test reaches them through.
 #[derive(Clone)]
 struct Mem(Arc<std::sync::Mutex<MemoryLogWorld>>);
@@ -223,18 +229,17 @@ async fn park_after_a_roll(after: bool) {
     let sealed = second.seat_lifecycle().seal_parked(parked).await.unwrap();
     assert!(!log.holds_key(s1.id), "the park dropped S1's K_S before sealing Cold");
     assert!(dropped(handle.segments.read(&s1, Lsn(1), 1).await));
-    let kept = crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(first_cut)).await.unwrap();
+    let kept = read_kept_cut(&cell, Lsn(first_cut)).await.unwrap();
     assert_eq!(kept, Some(evidence));
 
     let woken = wake(&cell, &handle, sealed).await;
     assert_eq!(woken.head().cut().basis, last.basis);
     assert_eq!(super::visible_docs(&woken).await, if after { 2 } else { 1 });
 
-    let store = cell.store.as_ref();
     handle.raise_restorable_floor(handle.observe_head().await.unwrap(),
         rtdb_log::restorable_floor::RestorableFloor { position: next_base, time_micros: None }).await.unwrap();
     rtdb_erasure::Reclamation::over(cell.passes.storage()).collect_db(&handle).await.unwrap();
-    assert!(crate::read_kept_cut(store, "test", DATABASE, Lsn(first_cut)).await.unwrap().is_none());
+    assert!(read_kept_cut(&cell, Lsn(first_cut)).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -258,7 +263,7 @@ async fn awake_gc_keeps_restore_history_until_the_floor_raise_succeeds() {
     writer.flush_writer().flush().await.unwrap();
 
     let old = Lsn(first.basis.position());
-    let kept = || crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, old);
+    let kept = || read_kept_cut(&cell, old);
     assert!(kept().await.unwrap().is_some());
     let epoch = writer.authority().unwrap();
     writer.writes().append_control(epoch, Record::HistoryPinReleased { name: "nightly".into() }).await.unwrap();
@@ -300,9 +305,9 @@ async fn awake_restore_at_the_floor_survives_a_crash_between_raise_and_gc() {
 
     assert!(matches!(raised.value, Head::Hot { .. }));
     assert_eq!(log.head().await.unwrap(), raised);
-    assert!(crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(old)).await.unwrap().is_some());
+    assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_some());
     Reclamation::over(cell.passes.storage()).collect_db(&log).await.unwrap();
-    assert!(crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(old)).await.unwrap().is_none());
+    assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_none());
 
     let (hot, capability) = seal_hot(&log, raised.version).await;
     assert_eq!(RestorableFloor::from_head(&hot), Ok(floor));
@@ -340,11 +345,11 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
     drop(writer);
     let observed = log.head().await.unwrap();
     assert_eq!(RestorableFloor::from_head(&observed), Ok(floor));
-    assert!(crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(old)).await.unwrap().is_some());
+    assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_some());
 
     Reclamation::over(cell.passes.storage()).collect_db(&log).await.unwrap();
-    assert!(crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(old)).await.unwrap().is_none());
-    assert!(crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(floor.position)).await.unwrap().is_some());
+    assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_none());
+    assert!(read_kept_cut(&cell, Lsn(floor.position)).await.unwrap().is_some());
 
     let mut reader = cell.storage.reader_database(DATABASE).await.unwrap();
     let to = TerminalCut { position: floor.position, time_micros: floor.time_micros };
@@ -371,7 +376,8 @@ async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
     let first = segment.genesis.base.0;
     let last = first + PACK_RECORDS - 1;
     let prefix = SegmentRange { first, last, segment: segment.id.0 };
-    let archive = Archive::new(cell.store.as_ref(), "test", DATABASE);
+    let units = cell.units();
+    let archive = Archive::new(units.as_ref(), "test", DATABASE);
 
     for _ in 0..=PACK_RECORDS {
         writer.writes().witness_beacon().await.unwrap();
@@ -753,7 +759,8 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     assert_eq!(child.frame_batch(&segment, at).await.unwrap().frames, vec![frame.clone()]);
 
     let store = cell.store.as_ref();
-    let archive = Archive::new(store, "test", CHILD);
+    let units = cell.units();
+    let archive = Archive::new(units.as_ref(), "test", CHILD);
     let reclaim = rtdb_erasure::Reclamation::over(cell.passes.storage());
     let floor = RestorableFloor { position: through, time_micros: None };
     let cold = child.raise_restorable_floor(child.observe_head().await.unwrap(), floor).await.unwrap();
@@ -801,7 +808,8 @@ async fn a_created_database_seals_and_archives_its_singleton_birth_with_history_
     writer.apply_transaction(&put(1, 1, "after birth")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let archive = Archive::new(cell.store.as_ref(), "test", DATABASE);
+    let units = cell.units();
+    let archive = Archive::new(units.as_ref(), "test", DATABASE);
     let (frame, witness) = archive.birth().await.unwrap().expect("archived created birth");
     let archived = SealedBirth { witness, frame };
     archived.verify().unwrap();
@@ -1015,7 +1023,8 @@ async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_eve
     assert!(writer.seat_status().needs_reseal());
 
     assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::multi::Roll::InPlace(_)), "a lost member rolls in place");
-    let archive = rtdb_unit_store::seal_archive::Archive::new(cell.store.as_ref(), "test", DATABASE);
+    let units = cell.units();
+    let archive = rtdb_unit_store::seal_archive::Archive::new(units.as_ref(), "test", DATABASE);
     let (_, witness) = archive.cut(degraded.genesis.base.0).await.unwrap().unwrap();
     assert_eq!(witness.genesis, degraded.genesis);
     assert!(Arc::ptr_eq(&seat, &writer.db_log.seat().unwrap().writer), "the same seat writes on");
