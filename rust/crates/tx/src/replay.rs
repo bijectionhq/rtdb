@@ -1173,8 +1173,12 @@ impl Committed {
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
             self.witnessed = Some(logkeeper_contract::TimeWitness { lo, ..witness.clone() });
             self.witnesses.insert(*through, witness.clone());
-            // A writer of shards folds no witness into its fold metadata, which its roots record.
-            if self.multiplexed_from.is_none_or(|from| lsn < from) {
+            // Keeper witnesses are physical facts about the log. In stage 1 home owns the one multiplexed log, and its
+            // writer folds the witnesses of every frame of it, from every stream, before and after a split, as the
+            // single writer does; so does a replay of it, byte for byte. A writer of another shard folds none, and
+            // its replay folds none. In stage 2 each own-log shard's witnesses belong to its own log, and home's log
+            // holds only home's frames, so home folds only its own log's.
+            if self.scope == FoldScope::Home {
                 self.transactions.fold_control(FoldMetaEffect::Witnessed { lo: Timestamp(witness.lo) })?;
             }
         }

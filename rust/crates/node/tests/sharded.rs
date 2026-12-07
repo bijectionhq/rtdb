@@ -202,6 +202,43 @@ async fn a_follower_opened_from_a_pre_split_root_reads_past_the_split() {
     }).await.unwrap();
 }
 
+/// Keeper witnesses are physical facts about home's one multiplexed log (SHARD-v1 §0): home's writer folds them on every
+/// frame of it, from every stream, as the single writer does, so home's witness floor keeps advancing after a split. A
+/// follower opened from a root taken before the split replays the same frames and folds the same floor, so it applies
+/// the root of roots home publishes (it refuses a root whose fold metadata differs) and reaches at least home's floor.
+#[tokio::test]
+async fn home_s_witness_floor_keeps_advancing_after_a_split() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let placed = Placed::start(local()).await;
+        let node = &placed.node;
+        let orders = TableRef::new("public", "orders");
+        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+        let declare = TxOp::Sql { sql: "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)".into(), args: None };
+        let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
+        assert!(declared.committed(), "{:?}", declared.error());
+        let keyed = placed.head("xtdb").await.snapshot.row_iids(&orders).unwrap();
+        let place = |customer: i64| keyed.place(&EntityId::Integer(customer));
+        let far = (1..10_000).find(|customer| on_shard_one(place(*customer))).expect("a customer placed on shard 1");
+        drop(session);
+
+        placed.split("xtdb", shard_one()).await;
+        let split_floor = placed.head("xtdb").await.meta.witnessed_lo();
+        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+        for (id, text) in [(1, "first"), (2, "second"), (3, "third")] {
+            let written = session.state_mut().execute_tx(vec![insert(id, far, text)], AutonomousTxOptions::default()).await.unwrap();
+            assert!(written.committed(), "{text}: {:?}", written.error());
+        }
+        let follower = placed.cell.logs().reader(placed.database_id("xtdb")).await
+            .expect("a follower replays home's log from before the split through the root of roots");
+        assert!(follower.head().catalog.shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
+            "the follower applied the root of roots home published after the split, which names the witness floor home folded");
+        let floor = follower.head().meta.witnessed_lo();
+        assert!(floor.is_some_and(|floor| split_floor.is_none_or(|before| floor > before)),
+            "the witness floor kept advancing past the split: {split_floor:?} then {floor:?}");
+        placed.stop().await;
+    }).await.unwrap();
+}
+
 /// The places home gives away, in turn, to make `shards` shards: `[0x40, 0x80)` to shard 1, `[0x80, 0xc0)` to shard 2
 /// and `[0xc0, ..)` to shard 3, the last shard taking every prefix above its start. Home keeps `[0, 0x40)`.
 fn splits(shards: u32) -> Vec<Vec<PlaceRange>> {

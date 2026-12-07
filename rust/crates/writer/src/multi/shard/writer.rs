@@ -185,6 +185,20 @@ impl ShardWriter {
         ShardReader::new(self.shard, self.home_epoch, Arc::clone(&self.port), Arc::clone(&self.progress))
     }
 
+    /// Folds the keeper witnesses home's log carries into this writer's fold metadata, as a replay of home's log folds
+    /// them frame by frame (SHARD-v1 §0): only home's writer does; a writer of another shard folds none, nor does its
+    /// replay. The lower bound never falls.
+    pub(crate) fn fold_witnessed(&mut self) -> Result<()> {
+        if self.shard != ShardId::HOME {
+            return Ok(());
+        }
+        let Some(lo) = self.port.carried_witness() else { return Ok(()) };
+        if self.pipeline.meta().witnessed_lo().is_some_and(|folded| folded >= lo) {
+            return Ok(());
+        }
+        self.pipeline.fold_control(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed { lo })
+    }
+
     /// The shard's acknowledged head.
     pub fn head(&self) -> &HeadState { self.pipeline.durable().head() }
 
@@ -341,6 +355,7 @@ impl ShardWriter {
     /// the submission fails the whole attempt, and nothing it decided is kept.
     async fn attempt(&mut self, requests: &[Ready<'_>]) -> Result<Vec<Result<workload::Reply>>> {
         self.settle().await?;
+        self.fold_witnessed()?;
         let mut planned: Vec<Option<Planned>> = requests.iter().map(|_| None).collect();
         let mut admitted = Vec::new();
         for (index, ready) in requests.iter().enumerate() {

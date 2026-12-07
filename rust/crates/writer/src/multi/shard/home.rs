@@ -697,6 +697,13 @@ impl Home {
         result
     }
 
+    /// The newest keeper-witnessed lower bound a frame of home's log carries ([`ShardPort::carried_witness`]).
+    pub(crate) fn carried_witness(&self) -> Option<Timestamp> { self.log.carried_witness() }
+
+    /// The newest lower bound the next frame home appends carries. Read inside [`Self::append_exclusive`]'s build, with the
+    /// log to the group, it is what the group's first frame carries.
+    pub(crate) fn pending_witness(&self) -> Option<Timestamp> { self.log.pending_witness() }
+
     /// Appends `logged`, home's exclusive group. With `chain`, a closing `RootPublish` that covers the record right
     /// before it is appended alone after the rest, its chain linked through that record; the group holds the log, so
     /// nothing lands between the two appends. Returns the last append's commit and the chain sealed.
@@ -1537,6 +1544,8 @@ impl ShardPort for Home {
     }
 
     fn witnessed_lower(&self) -> Timestamp { self.log.witnessed_lower() }
+
+    fn carried_witness(&self) -> Option<Timestamp> { self.log.carried_witness() }
 
     fn lags(&self, shard: ShardId) -> bool {
         let state = self.lock();

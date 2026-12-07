@@ -251,6 +251,13 @@ pub trait ShardPort: Send + Sync {
     /// decision due before `T` is known late once it reaches `T`. `Timestamp::MIN` from a port that witnesses nothing.
     fn witnessed_lower(&self) -> Timestamp { Timestamp::MIN }
 
+    /// The newest keeper-witnessed lower bound any frame of home's log carries, which a replay of it folds into home's
+    /// fold metadata: keeper witnesses are physical facts about the log, and in stage 1 home owns the one multiplexed
+    /// log, so home's writer folds them on every frame of it, from every stream. A shard writer other than home folds
+    /// none. In stage 2 each own-log shard's witnesses belong to its own log, and home folds only its own log's, which
+    /// is the log this answers for. `None` from a port that carries none.
+    fn carried_witness(&self) -> Option<Timestamp> { None }
+
     /// Whether `shard`'s stream lies below a frame home appended, of any stream, that is more than a marker (V5). A
     /// follower sees only the log, so it proves `shard` complete through a version only by a frame of `shard`'s stream
     /// at or above it; an idle writer whose stream lags covers it with a marker frame

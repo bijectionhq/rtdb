@@ -686,14 +686,21 @@ class ShellTests(unittest.TestCase):
              "if cross_shard"),
             ("a root of roots or an own stream opens a home replay multiplexed",
              "|| head.meta.shard_placement().own_streams().next().is_some() {", "{"),
+            ("a replay folds a frame's witness into its fold metadata whenever it replays home's log, and never in a shard's scope",
+             "if self.scope == FoldScope::Home {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed",
+             "if self.multiplexed_from.is_none_or(|from| lsn < from) {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed"),
+            ("a replay folds a frame's witness into its fold metadata whenever it replays home's log, and never in a shard's scope",
+             "if self.scope == FoldScope::Home {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed",
+             "if self.scope == FoldScope::Shard {\n                self.transactions.fold_control(FoldMetaEffect::Witnessed"),
+            ("home's writer of shards folds every frame's witness after a split, as its replay of home's log does",
+             "        self.pipeline.fold_control(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed { lo })\n",
+             "        let _ = lo;\n        Ok(())\n"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_follower_s_replay_folds_no_witness_a_writer_of_shards_does_not(self):
         shell = "aligned-switch"
         for law, original, replacement in (
-            ("a replay folds a frame's witness into its fold metadata only below the first position it reads multiplexed",
-             "if self.multiplexed_from.is_none_or(|from| lsn < from) {", "if true {"),
             ("the switch records every retained applied frame on home's stream at its aligned version, then reads multiplexed",
              "        self.multiplexed_from = Some(lsn);\n", "        self.multiplexed_from = Some(Lsn(first));\n"),
             ("a replay read multiplexed from its opening marks the log's start",

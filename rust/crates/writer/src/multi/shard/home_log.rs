@@ -60,6 +60,14 @@ pub trait HomeLog: Send + Sync {
         Ok(fallback)
     }
 
+    /// The newest keeper-witnessed lower bound any frame this log appended carries: what a replay of the log folds into
+    /// its fold metadata so far. Keeper witnesses are physical facts about the log; home's writer folds every frame's,
+    /// from every stream (SHARD-v1 §0, stage 1). `None` where no frame carried one.
+    fn carried_witness(&self) -> Option<Timestamp> { None }
+
+    /// The newest lower bound among the witnesses no frame carries yet, which the next frame appended carries.
+    fn pending_witness(&self) -> Option<Timestamp> { None }
+
     /// Reads the database's durable census read fence, if configured.
     async fn census_fence(&self) -> Result<Option<Timestamp>> {
         Ok(None)
@@ -92,13 +100,15 @@ pub struct SegmentHomeLog {
     census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     /// The log position the next append starts at: one past the acknowledged head.
     next: Mutex<Lsn>,
+    /// The newest keeper-witnessed lower bound a frame appended through this log carries.
+    carried: Mutex<Option<Timestamp>>,
 }
 
 impl SegmentHomeLog {
     /// Home's log over `db_log`, seated under the writer epoch `epoch`, whose acknowledged head is `head`. `clock` is the
     /// recorded time a control frame's header carries.
     pub fn new(db_log: SegmentLog, epoch: WriterEpoch, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, head: Lsn) -> Result<Self> {
-        Ok(Self { db_log, epoch, clock, census_fence_reader: None, next: Mutex::new(next(head)?) })
+        Ok(Self { db_log, epoch, clock, census_fence_reader: None, next: Mutex::new(next(head)?), carried: Mutex::new(None) })
     }
 
     /// Attaches a census fence reader so grants and appends honor the database's durable census read fence.
@@ -126,6 +136,12 @@ impl HomeLog for SegmentHomeLog {
         let witnessed = rtdb_log::signed_time::fresh(&keepers).await?.upper;
         let fence = self.census_fence().await?.unwrap_or(Timestamp::MIN);
         Ok(witnessed.max(fence))
+    }
+
+    fn carried_witness(&self) -> Option<Timestamp> { *self.carried.lock().unwrap_or_else(|error| error.into_inner()) }
+
+    fn pending_witness(&self) -> Option<Timestamp> {
+        self.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()).map(Timestamp)
     }
 
     async fn census_fence(&self) -> Result<Option<Timestamp>> {
@@ -156,6 +172,7 @@ impl HomeLog for SegmentHomeLog {
         let first = HomeLog::next(self);
         let mut at = first;
         let mut records = Vec::with_capacity(frames.len());
+        let mut carried: Option<i64> = None;
         for frame in frames {
             let mut entry = Entry {
                 epoch: self.epoch, record: frame.record, fork: None, witnessed: Vec::new(),
@@ -163,6 +180,7 @@ impl HomeLog for SegmentHomeLog {
             };
             let settled = frame.settled.as_deref();
             let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry, settled).await?;
+            carried = entry.witnessed.iter().map(|folded| folded.witness.lo).chain(carried).max();
             records.push((at, prepared.record));
             at = next(at)?;
         }
@@ -171,6 +189,10 @@ impl HomeLog for SegmentHomeLog {
         let upper = match self.db_log.append_witnessed(records).await {
             Ok((head, witnessed)) if head == last => {
                 self.set_next(at);
+                if let Some(lo) = carried {
+                    let mut folded = self.carried.lock().unwrap_or_else(|error| error.into_inner());
+                    *folded = Some(folded.map_or(Timestamp(lo), |folded| folded.max(Timestamp(lo))));
+                }
                 witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi))
             }
             Ok((head, _)) => {

@@ -112,6 +112,13 @@ impl WitnessedTime {
         }).collect()
     }
 
+    /// The newest lower bound among the witnesses no committed entry carries yet, without taking any: what the next
+    /// entry sealed carries.
+    pub fn pending_lower(&self) -> Option<i64> {
+        let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.unfolded.iter().map(|unfolded| unfolded.folded.witness.lo).max()
+    }
+
     pub fn latest(&self) -> Option<TimeWitness> {
         self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).latest.clone()
     }

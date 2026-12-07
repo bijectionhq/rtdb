@@ -218,6 +218,7 @@ impl CatalogFlush {
     /// `RootPublish`, in one group with the log to itself, folded at their own versions as a replay folds them. The
     /// root lists every other shard's newest root its catalog holds. Its returned entry names home.
     async fn flush_home(&self, writer: &mut ShardWriter) -> Result<ShardRoot> {
+        writer.fold_witnessed()?;
         let head = writer.head().clone();
         let written = self.write(&head, &head.with_staged_allocations()?).await?;
         for keys in &written.keys {
@@ -237,7 +238,11 @@ impl CatalogFlush {
         let chain = (*self.chain.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
             .ok_or_else(|| Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root"))?;
         // Home seals the chain into the `RootPublish` once the records before it are durable (`append_exclusive`).
+        let home = Arc::clone(&self.home);
         let (bound, (published, root), sealed) = self.home.append_exclusive(count, Some(chain), |slots: Vec<(Version, logkeeper_contract::Lsn)>| async move {
+            // The root names the state a replay holds after the record before its `RootPublish`, which folded the
+            // witnesses of every frame of the log, the group's first frame carrying those no frame carried yet.
+            let head = Self::fold_witnessed(&home, head)?;
             let folded = Self::fold(head, &records, |index| slots[index].0).await?;
             let folded = if drops.is_empty() { folded } else {
                 let event = CatalogEvent::DropSketches(drops.clone());
@@ -279,6 +284,19 @@ impl CatalogFlush {
         self.rooted(ShardId::HOME, image);
         let beacon = Version(bound.through.0 - 1);
         Ok(ShardRoot { shard: ShardId::HOME, places: vec![PlaceRange::Home], root, frontier: beacon, through: Lsn(bound.lsn.0 - 1) })
+    }
+
+    /// `head` with the keeper witnesses of home's whole log folded: every frame's already appended and those the group's
+    /// first frame will carry, which the caller holds the log to itself for. A replay of home's log folds the same.
+    fn fold_witnessed(home: &Home, head: HeadState) -> Result<HeadState> {
+        let lo = home.carried_witness().max(home.pending_witness());
+        match lo {
+            Some(lo) if head.meta.witnessed_lo().is_none_or(|folded| folded < lo) => {
+                let meta = head.meta.apply(rtdb_fold_persisted::meta::FoldMetaEffect::Witnessed { lo })?;
+                Ok(HeadState { meta: Arc::new(meta), ..head })
+            }
+            _ => Ok(head),
+        }
     }
 
     /// Publishes home's root, the root of roots, listing `roots`, every other shard's newest root (SHARD-v1 §8): home's
