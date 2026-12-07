@@ -3174,11 +3174,11 @@ class ShellTests(unittest.TestCase):
             ("", admission.replace("erasure_only", "uses_erasure")),
         )
         append = ("for write in &writes {\n"
-                  "            self.database.write_view().require_append_admitted(&write.entry.record)?;\n        }")
+                  "            self.database.write_view().require_append_admitted(&write.entry)?;\n        }")
         self.check_rejected_replacements(
             "suspension", "both commit paths enforce the append backstop", append, ("",),
         )
-        filter_record = "WriterAdmission::Suspended { .. } if commits_beyond_erasure(record)? => self.database.require_unsuspended(),"
+        filter_record = "WriterAdmission::Suspended { .. } if commits_beyond_erasure(entry)? => self.database.require_unsuspended(),"
         self.check_rejected_replacements(
             "suspension", "the append backstop rejects records that commit more than an erase",
             filter_record, ("",),

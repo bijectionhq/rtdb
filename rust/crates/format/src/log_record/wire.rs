@@ -3,7 +3,7 @@ use crate::log_record::restore::{RestoreCutProof, RestoreScopeChange, RestoredCu
 use rtdb_value::{error::{Anomaly, Result}, coord::{Lsn, Version}, coord::Cut as Basis};
 use uuid::Uuid;
 
-use super::{ObjectKind, invalid, require_kind};
+use super::invalid;
 use crate::log::proto;
 
 mod shard;
@@ -12,8 +12,8 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    // Tags 7 and 8 retired with two-record timed-write Settle/Refuse (Pass E §3.2); tag 26 retired with FormatFloor; tag 37 retired with EraseRecorded (Pass D §6).
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 15, 16, 21, 22, 23, 24, 28, 29, 31, 32, 33, 34, 38, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
+    // Tags 4, 5, 7, 8, 24, 26, 28, 29, 32, 33, 34, 36, 37, 39, 42 retired into owner sections or removed.
+    #[prost(oneof = "Kind", tags = "1, 21, 22, 23, 31, 38, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 55")]
     kind: Option<Kind>,
 }
 
@@ -21,30 +21,18 @@ pub(super) struct Record {
 enum Kind {
     #[prost(message, tag = "1")]
     Tx(Tx),
-    #[prost(message, tag = "4")]
-    Pin(Pin),
-    #[prost(message, tag = "5")]
-    Unpin(Unpin),
     #[prost(message, tag = "21")]
     Publish(proto::Publication),
     #[prost(message, tag = "22")]
     RootPublish(proto::CheckpointPublish),
     #[prost(message, tag = "23")]
     Removed(proto::Removed),
-    #[prost(message, tag = "28")]
-    HistoryWindow(HistoryWindow),
     #[prost(message, tag = "31")]
     FlushCut(FlushCut),
-    #[prost(message, tag = "33")]
-    HistoryPin(HistoryPin),
-    #[prost(message, tag = "34")]
-    HistoryPinReleased(HistoryPinReleased),
     #[prost(message, tag = "55")]
     Restored(Restored),
     #[prost(message, tag = "38")]
     SketchesDropped(SketchesDropped),
-    #[prost(message, tag = "39")]
-    Punctured(Punctured),
     // The record kinds SHARD-v1 reserves for a database of more than one stream.
     #[prost(message, tag = "43")]
     Slot(shard::Slot),
@@ -130,14 +118,6 @@ struct CensusCounter {
     key: Vec<u8>,
     #[prost(string, tag = "5")]
     field: String,
-}
-
-#[derive(Message)]
-struct Punctured {
-    #[prost(bytes = "vec", tag = "1")]
-    issuer: Vec<u8>,
-    #[prost(uint64, tag = "2")]
-    erase: u64,
 }
 
 #[derive(Message)]
@@ -280,38 +260,11 @@ impl TryFrom<RestoreScope> for RestoreScopeChange {
 }
 
 #[derive(Message)]
-struct HistoryPin {
-    #[prost(string, tag = "1")]
-    name: String,
-    #[prost(int64, tag = "2")]
-    time: i64,
-    #[prost(int64, tag = "3")]
-    expires: i64,
-    #[prost(uint64, optional, tag = "4")]
-    after: Option<u64>,
-    #[prost(uint64, optional, tag = "5")]
-    original_at: Option<u64>,
-}
-
-#[derive(Message)]
-struct HistoryPinReleased {
-    #[prost(string, tag = "1")]
-    name: String,
-}
-
-#[derive(Message)]
 struct FlushCut {
     #[prost(uint64, tag = "1")]
     tx_lsn: u64,
     #[prost(bytes = "vec", tag = "2")]
     seal: Vec<u8>,
-}
-
-
-#[derive(Message)]
-struct HistoryWindow {
-    #[prost(uint64, tag = "1")]
-    micros: u64,
 }
 
 #[derive(Message)]
@@ -320,22 +273,6 @@ struct Tx {
     payload: Vec<u8>,
     #[prost(string, repeated, tag = "2")]
     objects: Vec<String>,
-}
-
-#[derive(Message)]
-struct Pin {
-    #[prost(bytes, tag = "1")]
-    id: Vec<u8>,
-    #[prost(string, tag = "2")]
-    manifest: String,
-    #[prost(sint64, optional, tag = "3")]
-    until: Option<i64>,
-}
-
-#[derive(Message)]
-struct Unpin {
-    #[prost(bytes, tag = "1")]
-    id: Vec<u8>,
 }
 
 impl Record {
@@ -354,15 +291,6 @@ impl Record {
             Removed { names } => Kind::Removed(proto::Removed {
                 names: names.iter().copied().map(Into::into).collect(),
             }),
-            Pin(pin) => Kind::Pin(pin.try_into()?),
-            Unpin { id } => Kind::Unpin(self::Unpin {
-                id: id.as_bytes().to_vec(),
-            }),
-            HistoryPin { name, time, expires, after, original_at } => Kind::HistoryPin(self::HistoryPin {
-                name: name.clone(), time: *time, expires: *expires, after: after.map(|after| after.0),
-                original_at: original_at.map(|at| at.0),
-            }),
-            HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
             Restored { cap, position, at, root, kept, scope_change, previous_marker, census } => {
                 if previous_marker.is_some_and(|marker| marker.0 == 0) {
                     return Err(invalid("A restore predecessor marker must be nonzero"));
@@ -376,7 +304,6 @@ impl Record {
                     previous_marker: previous_marker.map(|marker| marker.0),
                 })
             }
-            HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
             CensusRegister { previous, declaration, census } => Kind::CensusRegister(self::CensusRegister {
                 previous: *previous,
                 version: declaration.version(),
@@ -391,14 +318,11 @@ impl Record {
             }),
             FlushCut { through_tx, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: through_tx.0, seal: seal.to_vec() }),
             Beacon => return Ok(None),
-            Punctured { issuer, erase } => Kind::Punctured(self::Punctured { issuer: issuer.as_bytes().to_vec(), erase: erase.0 }),
-            LineageMask { erases, revocations, census } => Kind::LineageMask(self::LineageMask {
+            LineageMask { erases, census } => Kind::LineageMask(self::LineageMask {
                 erases: erases.iter().map(|(database_id, position)| LineageMaskEntry {
                     database_id: database_id.to_vec(), position: *position,
                 }).collect(),
-                revocations: revocations.iter().map(|(database_id, position)| LineageMaskEntry {
-                    database_id: database_id.to_vec(), position: *position,
-                }).collect(),
+                revocations: Vec::new(),
                 census: encode_census(census)?,
             }),
             SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
@@ -436,15 +360,6 @@ impl TryFrom<Record> for super::Record {
                 Kind::Removed(removed) => Self::Removed {
                     names: rtdb_budget::kernel::Removed::try_from(removed)?.names,
                 },
-                Kind::Pin(pin) => Self::Pin(pin.try_into()?),
-                Kind::Unpin(unpin) => Self::Unpin {
-                    id: uuid(&unpin.id)?,
-                },
-                Kind::HistoryPin(pin) => Self::HistoryPin {
-                    name: pin.name, time: pin.time, expires: pin.expires, after: pin.after.map(Version),
-                    original_at: pin.original_at.map(Version),
-                },
-                Kind::HistoryPinReleased(released) => Self::HistoryPinReleased { name: released.name },
                 Kind::Restored(restored) => {
                     if restored.previous_marker == Some(0) {
                         return Err(invalid("A restore predecessor marker must be nonzero"));
@@ -462,7 +377,6 @@ impl TryFrom<Record> for super::Record {
                         census: decode_census(restored.census)?,
                     }
                 }
-                Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
                 Kind::CensusRegister(register) => Self::CensusRegister {
                     previous: register.previous,
                     declaration: crate::census::CensusRegister::with_counters(
@@ -481,13 +395,9 @@ impl TryFrom<Record> for super::Record {
                     through_tx: Version(cut.tx_lsn),
                     seal: cut.seal.try_into().map_err(|_| invalid("A flush cut's seal has a batch seal's bytes"))?,
                 },
-                Kind::Punctured(punctured) => Self::Punctured {
-                    issuer: Uuid::from_slice(&punctured.issuer).map_err(|_| invalid("A puncture names its issuer by 16 bytes"))?,
-                    erase: Version(punctured.erase),
-                },
                 Kind::LineageMask(mask) => {
-                    if mask.erases.is_empty() && mask.revocations.is_empty() {
-                        return Err(invalid("A lineage mask names at least one ancestor erase or revocation"));
+                    if mask.erases.is_empty() {
+                        return Err(invalid("A lineage mask names at least one ancestor erase"));
                     }
                     let decode_entry = |entry: LineageMaskEntry| -> Result<([u8; 16], u64)> {
                         let database_id: [u8; 16] = entry.database_id.try_into()
@@ -496,7 +406,6 @@ impl TryFrom<Record> for super::Record {
                     };
                     Self::LineageMask {
                         erases: mask.erases.into_iter().map(decode_entry).collect::<Result<_>>()?,
-                        revocations: mask.revocations.into_iter().map(decode_entry).collect::<Result<_>>()?,
                         census: decode_census(mask.census)?,
                     }
                 }
@@ -519,30 +428,6 @@ impl TryFrom<Record> for super::Record {
                 Kind::VersionLease(lease) => Self::Shard(shard::lease(lease)),
             },
         )
-    }
-}
-
-impl TryFrom<&super::Pin> for Pin {
-    type Error = Anomaly;
-
-    fn try_from(pin: &super::Pin) -> Result<Self> {
-        Ok(Self {
-            id: pin.id.as_bytes().to_vec(),
-            manifest: require_kind(pin.manifest, ObjectKind::Manifest)?.to_string(),
-            until: pin.until,
-        })
-    }
-}
-
-impl TryFrom<Pin> for super::Pin {
-    type Error = Anomaly;
-
-    fn try_from(pin: Pin) -> Result<Self> {
-        Ok(Self {
-            id: uuid(&pin.id)?,
-            manifest: require_kind(pin.manifest.parse()?, ObjectKind::Manifest)?,
-            until: pin.until,
-        })
     }
 }
 

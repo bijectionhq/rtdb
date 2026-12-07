@@ -204,7 +204,7 @@ impl WriteView<'_> {
         let from = next(state.stream.lsn(Version(after)).unwrap_or(Lsn(0)))?;
         if from < floor { return Ok(None); }
         match self.database.db_log.find_tx(from..=head, |lsn, bytes|
-            commits_beyond_erasure(&self.database.db_log.decode(lsn, bytes)?.record)
+            commits_beyond_erasure(&self.database.db_log.decode(lsn, bytes)?)
         ).await {
             Ok(None) => Ok(Some(read)),
             Ok(Some(lsn)) => {
@@ -232,11 +232,11 @@ fn suspended_scan_error(error: FindTxError) -> Result<Option<u64>> {
 impl WriteView<'_> {
     /// The append-time backstop of [`WriterCore::require_admitted`]: refuses [`rtdb_value::error::SUSPENDED`] a record that
     /// commits more than an erase while the database is suspended.
-    pub(super) fn require_append_admitted(&self, record: &Record) -> Result<()> {
+    pub(super) fn require_append_admitted(&self, entry: &rtdb_log::segment_log::Entry<Record>) -> Result<()> {
         let admission = self.database.seat.admission.suspension;
         match admission {
             WriterAdmission::Serving { .. } => Ok(()),
-            WriterAdmission::Suspended { .. } if commits_beyond_erasure(record)? => self.database.require_unsuspended(),
+            WriterAdmission::Suspended { .. } if commits_beyond_erasure(entry)? => self.database.require_unsuspended(),
             WriterAdmission::Suspended { .. } => Ok(()),
         }
     }

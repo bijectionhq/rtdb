@@ -23,7 +23,16 @@ pub mod root_metadata;
 pub mod row_deadlines;
 #[cfg(test)]
 mod row_address;
+pub mod sections;
 pub mod sketch;
+
+mod proto {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.fold.rs"));
+}
+
+mod schemas {
+    include!(concat!(env!("OUT_DIR"), "/schemas.rs"));
+}
 pub mod snapshot;
 pub mod table_history;
 #[cfg(test)]

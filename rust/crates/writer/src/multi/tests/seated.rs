@@ -204,8 +204,14 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &WriterCore, micr
     let segment = segment(handle).await;
     let at = Lsn(handle.segments.query(&segment).await.unwrap().target.0 + 1);
     use rtdb_tx::log_entry::RecordLog;
+    let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros }).unwrap().into_untyped();
     let mut entry = rtdb_log::segment_log::Entry {
-        epoch: WriterEpoch(writer.seat_status().head_version().unwrap().0), record: Record::HistoryWindow { micros }, witnessed: Vec::new(), fork: None, sections: Default::default(), coordinates: Default::default(),
+        epoch: WriterEpoch(writer.seat_status().head_version().unwrap().0),
+        record: Record::Beacon,
+        witnessed: Vec::new(),
+        fork: None,
+        sections: rtdb_history::Entry::new(vec![section]).unwrap(),
+        coordinates: Default::default(),
     };
     log.accept_on_minority(segment.id, writer.db_log.encode(at, writer.state().stream, &mut entry).await.unwrap().record);
 }
@@ -292,7 +298,8 @@ async fn awake_gc_keeps_restore_history_until_the_floor_raise_succeeds() {
     let kept = || read_kept_cut(&cell, old);
     assert!(kept().await.unwrap().is_some());
     let epoch = writer.authority().unwrap();
-    writer.writes().append_control(epoch, Record::HistoryPinReleased { name: "nightly".into() }).await.unwrap();
+    let release = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased { name: "nightly".into() }).unwrap().into_untyped();
+    writer.writes().append_sections(epoch, rtdb_history::Entry::new(vec![release]).unwrap()).await.unwrap();
     let before = log.head().await.unwrap();
     assert!(matches!(before.value, Head::Hot { .. }));
     faults.inject(LogCall::SetAnnex, WriteError::Definite(Refusal::Busy));

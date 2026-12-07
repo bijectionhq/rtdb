@@ -55,13 +55,16 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
 
 #[tokio::test]
 async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_masking_record() {
-    use rtdb_format::log_record::Record;
+    use rtdb_format::schema::Schema;
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     let outcome = Collector::over(cell.passes.storage(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "{outcome:?}");
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let logged = |database: &WriterCore| database.state().records.iter()
-        .any(|record| matches!(record, Record::Punctured { issuer, erase } if *issuer == DATABASE && erase.0 == position));
+    let logged = |database: &WriterCore| database.state().entry_sections.iter().any(|entry| {
+        entry.section(rtdb_fold_persisted::sections::Punctured::NAME)
+            .and_then(|section| section.decode::<rtdb_fold_persisted::sections::Punctured>().ok())
+            .is_some_and(|punctured| punctured.issuer == DATABASE.into() && punctured.erase.0 == position)
+    });
 
     cell.at(5_000);
     parent.apply_transaction(&put(7, 9, "after the puncture")).await.unwrap();

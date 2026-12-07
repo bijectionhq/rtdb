@@ -329,7 +329,8 @@ impl WriterCore {
         let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
         let effect = FoldMetaEffect::SetHistoryWindow { micros };
         self.state().transactions.head().meta.apply(effect)?;
-        self.writes().append_control(writer_epoch, Record::HistoryWindow { micros }).await?;
+        let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?.into_untyped();
+        self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
         self.flush_read().advance_history_floor(writer_epoch).await.map(drop)
     }
 

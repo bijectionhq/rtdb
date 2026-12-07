@@ -44,6 +44,13 @@ futures.workspace = true
 event-listener = "5.4.2"
 prost.workspace = true
 
+[build-dependencies]
+prost.workspace = true
+prost-build.workspace = true
+prost-types.workspace = true
+protoc-bin-vendored.workspace = true
+sha2.workspace = true
+
 [dev-dependencies]
 rtdb-testkit.workspace = true
 arrow-array.workspace = true

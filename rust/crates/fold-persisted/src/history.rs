@@ -8,6 +8,7 @@ use rtdb_history::{
     admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory},
     lineage::{ForkMaterialized, ForkPinned, ForkReleased, fork_pins::{ForkPins, PinnedRoot}},
 };
+use crate::sections::{HistoryPin, HistoryPinReleased, HistoryWindow, Punctured};
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
@@ -22,6 +23,9 @@ pub struct IndexHead {
     admitted: AdmittedSchemas,
     fork_pins: ForkPins,
     materialized_through: Option<rtdb_value::coord::Version>,
+    history_window_micros: u64,
+    history_pins: imbl::OrdMap<String, crate::meta::HeldPin>,
+    punctured: Vec<Punctured>,
 }
 
 #[derive(Clone, Debug)]
@@ -35,6 +39,10 @@ enum IndexFamily {
     ForkPinned(ForkPinned),
     ForkReleased(ForkReleased),
     ForkMaterialized(ForkMaterialized),
+    HistoryPin(HistoryPin),
+    HistoryPinReleased(HistoryPinReleased),
+    HistoryWindow(HistoryWindow),
+    Punctured(Punctured),
 }
 
 impl IndexFamily {
@@ -44,6 +52,10 @@ impl IndexFamily {
             ForkPinned::NAME => Ok(Some(Self::ForkPinned(section.decode()?))),
             ForkReleased::NAME => Ok(Some(Self::ForkReleased(section.decode()?))),
             ForkMaterialized::NAME => Ok(Some(Self::ForkMaterialized(section.decode()?))),
+            HistoryPin::NAME => Ok(Some(Self::HistoryPin(section.decode()?))),
+            HistoryPinReleased::NAME => Ok(Some(Self::HistoryPinReleased(section.decode()?))),
+            HistoryWindow::NAME => Ok(Some(Self::HistoryWindow(section.decode()?))),
+            Punctured::NAME => Ok(Some(Self::Punctured(section.decode()?))),
             _ => Ok(None),
         }
     }
@@ -55,6 +67,10 @@ impl IndexHead {
         ForkPinned::NAME,
         ForkReleased::NAME,
         ForkMaterialized::NAME,
+        HistoryPin::NAME,
+        HistoryPinReleased::NAME,
+        HistoryWindow::NAME,
+        Punctured::NAME,
     ];
     const SNAPSHOTS: &[&str] = &[<AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT];
 
@@ -65,6 +81,12 @@ impl IndexHead {
     pub fn fork_pins(&self) -> &ForkPins { &self.fork_pins }
 
     pub fn materialized_through(&self) -> Option<rtdb_value::coord::Version> { self.materialized_through }
+
+    pub fn history_window(&self) -> std::time::Duration { std::time::Duration::from_micros(self.history_window_micros) }
+
+    pub fn history_pin(&self, name: &str) -> Option<crate::meta::HeldPin> { self.history_pins.get(name).copied() }
+
+    pub fn punctured(&self) -> &[Punctured] { &self.punctured }
 
     fn fold(&mut self, record: IndexFamily, inventory: &SchemaInventory) -> Result<()> {
         match record {
@@ -77,6 +99,47 @@ impl IndexHead {
             }
             IndexFamily::ForkMaterialized(record) => {
                 self.materialized_through = Some(self.materialized_through.map_or(record.at, |prev| prev.max(record.at)));
+            }
+            IndexFamily::HistoryPin(record) => {
+                let most = i64::try_from(crate::meta::MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
+                if record.expires <= record.time || record.expires.saturating_sub(record.time) > most {
+                    return Err(Anomaly::incorrect(
+                        rtdb_value::error::PIN_OUT_OF_WINDOW,
+                        "A pin expires after its time and within the maximum history window of it",
+                    ));
+                }
+                let pin = crate::meta::HeldPin {
+                    time: Timestamp(record.time),
+                    expires: Timestamp(record.expires),
+                    at: Some(record.original_at.map_or(self.cut.basis.position(), |at| at.0)),
+                    after: record.after.map(|after| after.0),
+                };
+                match self.history_pins.get(&record.name) {
+                    Some(held) if held.time == pin.time && held.after == pin.after => {
+                        self.history_pins.insert(record.name, crate::meta::HeldPin {
+                            expires: held.expires.max(pin.expires),
+                            at: held.at.or(pin.at),
+                            ..pin
+                        });
+                    }
+                    Some(_) => return Err(Anomaly::incorrect(
+                        rtdb_value::error::PIN_CONFLICT,
+                        "A pin of that name holds another time",
+                    )),
+                    None => { self.history_pins.insert(record.name, pin); }
+                }
+            }
+            IndexFamily::HistoryPinReleased(record) => {
+                self.history_pins.remove(&record.name);
+            }
+            IndexFamily::HistoryWindow(record) => {
+                if u128::from(record.micros) > crate::meta::MAX_HISTORY_WINDOW.as_micros() {
+                    return Err(Anomaly::incorrect("rtdb.multi/history-window", "History window exceeds the maximum"));
+                }
+                self.history_window_micros = record.micros;
+            }
+            IndexFamily::Punctured(record) => {
+                self.punctured.push(record);
             }
         }
         Ok(())
@@ -92,6 +155,9 @@ impl IndexHead {
             admitted: AdmittedSchemas::restore(snapshot, inventory)?,
             fork_pins: ForkPins::default(),
             materialized_through: None,
+            history_window_micros: 0,
+            history_pins: imbl::OrdMap::new(),
+            punctured: Vec::new(),
         })
     }
 }
@@ -104,6 +170,9 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
             admitted: AdmittedSchemas::default(),
             fork_pins: ForkPins::default(),
             materialized_through: None,
+            history_window_micros: 0,
+            history_pins: imbl::OrdMap::new(),
+            punctured: Vec::new(),
         });
         Ok(Self { index, rest })
     }
@@ -357,5 +426,25 @@ mod tests {
         let after_release = after_pin.fold(Cut::new([1; 16], 2), None, &released, &inventory).unwrap();
         assert_eq!(after_release.index().fork_pins().fork_pin(&child.0), None);
         assert_eq!(after_release.index().materialized_through(), Some(rtdb_value::coord::Version(5)));
+
+        let retention = Entry::new(vec![
+            Framed::encode(&HistoryWindow { micros: 60_000_000 }).unwrap().into_untyped(),
+            Framed::encode(&HistoryPin {
+                name: "nightly".into(), time: 10, expires: 100, after: None, original_at: None,
+            }).unwrap().into_untyped(),
+            Framed::encode(&Punctured {
+                issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2),
+            }).unwrap().into_untyped(),
+        ]).unwrap();
+        let after_retention = after_release.fold(Cut::new([1; 16], 3), None, &retention, &inventory).unwrap();
+        assert_eq!(after_retention.index().history_window(), std::time::Duration::from_micros(60_000_000));
+        assert_eq!(after_retention.index().history_pin("nightly").map(|pin| pin.time), Some(Timestamp(10)));
+        assert_eq!(after_retention.index().punctured().len(), 1);
+
+        let drop_pin = Entry::new(vec![
+            Framed::encode(&HistoryPinReleased { name: "nightly".into() }).unwrap().into_untyped(),
+        ]).unwrap();
+        let after_drop = after_retention.fold(Cut::new([1; 16], 4), None, &drop_pin, &inventory).unwrap();
+        assert!(after_drop.index().history_pin("nightly").is_none());
     }
 }

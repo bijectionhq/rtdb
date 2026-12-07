@@ -1,4 +1,5 @@
 use super::*;
+use rtdb_columnar::object_keys::ObjectKind;
 use {rtdb_value::{timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectRef}};
 
 fn object(kind: ObjectKind) -> ObjectId {
@@ -13,23 +14,14 @@ fn object(kind: ObjectKind) -> ObjectId {
 
 #[test]
 fn record_kinds_round_trip_with_fixed_tags() {
-    let manifest = object(ObjectKind::Manifest);
-    let pin = Pin {
-        id: Uuid::from_u128(42),
-        manifest,
-        until: Some(0),
-    };
     let records = [
         Record::Tx {
             payload: vec![2, 4, 8],
             objects: vec![object(ObjectKind::File)],
         },
-        Record::Pin(pin.clone()),
-        Record::Unpin { id: pin.id },
         Record::publish(&publication(), files()).unwrap(),
         Record::RootPublish(root_publish()),
         Record::Removed { names: vec![name(1), name(2)] },
-        Record::HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 },
         Record::CensusRegister {
             previous: 1, declaration: crate::census::CensusRegister::with_counters(2, vec![
                 crate::census::CensusGroup { name: "rows".into(), prefix: b"d/".to_vec() },
@@ -40,11 +32,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
             census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [13; 32] }],
         },
         Record::FlushCut { through_tx: rtdb_value::coord::Version(u64::MAX), seal: [12; BATCH_SEAL_BYTES] },
-        Record::Beacon,
-        Record::HistoryPin { name: "nightly".into(), time: 150, expires: 300, after: None, original_at: None },
-        Record::HistoryPin { name: "feed".into(), time: 150, expires: 300, after: Some(Version(7)), original_at: None },
-        Record::HistoryPin { name: "feed".into(), time: 150, expires: 350, after: Some(Version(7)), original_at: Some(Version(8)) },
-        Record::HistoryPinReleased { name: "nightly".into() },
         Record::Restored {
             cap: 150, position: Version(3), at: Lsn(9), root: [9; 32], kept: None, scope_change: None,
             previous_marker: None,
@@ -57,10 +44,8 @@ fn record_kinds_round_trip_with_fixed_tags() {
             census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [15; 32] }],
         },
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
-        Record::Punctured { issuer: Uuid::from_u128(11), erase: Version(4) },
     ];
-    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 17, 18, 19, 20, 25, 26, 27, 35, 37, 40 and 41 stay unused.
-    let fields = [1u32, 4, 5, 7, 8, 14, 52, 15, 16, 21, 22, 23, 24, 42, 42, 42, 32, 29, 28, 53, 31, 36, 33, 33, 33, 34, 55, 55, 38, 39];
+    let fields = [1u32, 21, 22, 23, 53, 31, 55, 55, 38];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
@@ -237,7 +222,7 @@ fn a_flush_cut_carrying_a_format_88_seal_is_refused() {
 
 #[test]
 fn malformed_record_envelopes_are_refused() {
-    let mut bytes = Record::HistoryWindow { micros: 10 }.encode().unwrap();
+    let mut bytes = Record::Removed { names: vec![name(1)] }.encode().unwrap();
     for end in 1..bytes.len() {
         assert!(Record::decode(&bytes[..end]).is_err());
     }
@@ -265,7 +250,6 @@ fn malformed_record_envelopes_are_refused() {
     let mut missing_floor_basis = RECORD_HEADER.to_vec();
     missing_floor_basis.extend_from_slice(&[0x7a, 0]);
     assert!(Record::decode(&missing_floor_basis).is_err());
-    assert!(Record::Pin(Pin { id: Uuid::from_u128(1), manifest: object(ObjectKind::File), until: None }).encode().is_err());
     let mut reversed_tail = publication();
     reversed_tail.tail = Some((Version(8), Version(3)));
     assert!(Record::publish(&reversed_tail, files()).is_err());
@@ -410,18 +394,12 @@ fn a_records_scope_is_derived_from_its_kind() {
         (Record::FlushCut { through_tx: rtdb_value::coord::Version(1), seal: [0; BATCH_SEAL_BYTES] }, Stream),
         (Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 1 }] }, Stream),
         (Record::Beacon, Stream),
-        (Record::Pin(Pin { id: Uuid::from_u128(1), manifest, until: None }), Global),
-        (Record::Unpin { id: Uuid::from_u128(1) }, Global),
-        (Record::HistoryPin { name: "n".into(), time: 1, expires: 2, after: None, original_at: None }, Global),
-        (Record::HistoryPinReleased { name: "n".into() }, Global),
-        (Record::HistoryWindow { micros: 1 }, Global),
         (Record::Restored {
             cap: 1, position: Version(1), at: Lsn(2), root: [0; 32], kept: None, scope_change: None,
             previous_marker: None,
             census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }],
         }, Global),
-        (Record::Punctured { issuer: Uuid::from_u128(3), erase: Version(1) }, Global),
-        (Record::LineageMask { erases: vec![([1; 16], 4)], revocations: vec![([2; 16], 7)], census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }] }, Global),
+        (Record::LineageMask { erases: vec![([1; 16], 4)], census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }] }, Global),
     ];
     for (record, scope) in cases {
         assert_eq!(record.scope(), scope, "{record:?}");
@@ -441,7 +419,6 @@ fn a_records_scope_is_derived_from_its_kind() {
 fn lineage_mask_roundtrips_under_tag_54_and_rejects_empty_or_short_ids() {
     let record = Record::LineageMask {
         erases: vec![([1; 16], 5), ([2; 16], 9)],
-        revocations: vec![([3; 16], 11)],
         census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }],
     };
     let encoded = record.encode().unwrap();
@@ -450,7 +427,7 @@ fn lineage_mask_roundtrips_under_tag_54_and_rejects_empty_or_short_ids() {
     assert_eq!(&encoded[RECORD_HEADER.len()..][..key.len()], &key);
     assert_eq!(Record::decode(&encoded).unwrap(), record);
 
-    let empty = Record::LineageMask { erases: Vec::new(), revocations: Vec::new(), census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }] }.encode().unwrap();
+    let empty = Record::LineageMask { erases: Vec::new(), census: vec![PersistedCensus { shard: crate::log_record::shard::ShardId::HOME, digest: [1; 32] }] }.encode().unwrap();
     assert_eq!(Record::decode(&empty).unwrap_err().code, "rtdb.format/invalid-log-envelope");
 
     let mut without_census = RECORD_HEADER.to_vec();

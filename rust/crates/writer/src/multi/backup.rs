@@ -43,10 +43,11 @@ impl Forks<'_> {
             let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires, at: None, after };
             let pinned = self.database.state().transactions.head().meta.apply(effect)?;
             let held = pinned.pin(name).ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
-            self.database.writes().append_control(writer_epoch, Record::HistoryPin {
+            let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: held.expires.0, after: after.map(rtdb_value::coord::Version),
                 original_at: held.at.map(rtdb_value::coord::Version),
-            }).await?;
+            })?.into_untyped();
+            self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             Ok(held)
         }).await
     }
@@ -58,7 +59,10 @@ impl Forks<'_> {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
             if self.live_pin(&self.database.state().transactions.head().meta, name).is_some() {
-                self.database.writes().append_control(writer_epoch, Record::HistoryPinReleased { name: name.to_owned() }).await?;
+                let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased {
+                    name: name.to_owned(),
+                })?.into_untyped();
+                self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             }
             self.database.flush_read().advance_history_floor(writer_epoch).await.map(drop)
         }).await

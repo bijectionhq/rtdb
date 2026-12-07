@@ -3,7 +3,7 @@
 mod wire;
 
 use crate::catalog::entry::DroppedSketches;
-use rtdb_columnar::object_keys::{ObjectId, ObjectKind};
+use rtdb_columnar::object_keys::ObjectId;
 
 use prost::Message;
 use crate::log_record::restore::RestoreScopeChange;
@@ -14,14 +14,6 @@ use uuid::Uuid;
 use crate::PublishRecord;
 
 const RECORD_HEADER: &[u8] = b"RTDBR\x02";
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Pin {
-    pub id: Uuid,
-    pub manifest: ObjectId,
-    /// UTC microseconds. Expiry closes admission. Unpin records release of custody.
-    pub until: Option<i64>,
-}
 
 /// The fork a `Restored` record keeps the undone head in, and the name the control plane binds it to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,25 +46,6 @@ pub enum Record {
     Removed {
         names: Vec<kernel::ObjectName>,
     },
-    Pin(Pin),
-    Unpin {
-        id: Uuid,
-    },
-    /// Holds this database's history from system time `time`, in microseconds, under `name` until `expires`.
-    /// `after` is the feed cursor a feed hold was taken from, which identifies a repeat of it.
-    /// `original_at` is the first record's version on renewal, including when this append witnesses the previous expiry.
-    /// A feed cursor is a version (engine audit A14).
-    HistoryPin {
-        name: String,
-        time: i64,
-        expires: i64,
-        after: Option<Version>,
-        original_at: Option<Version>,
-    },
-    /// Drops the pin `name`.
-    HistoryPinReleased {
-        name: String,
-    },
     /// Restores this database in place, at its head at position `at` whose root's top-page digest is `root`, to its
     /// batch at `position` at system time `cap`, in microseconds: every batch in `(position, at)` is undone and
     /// refuses `Undone`, and the log goes on. `kept` is the fork the record pins that root for, to keep the undone head
@@ -89,22 +62,11 @@ pub enum Record {
         previous_marker: Option<Version>,
         census: Vec<PersistedCensus>,
     },
-    /// An erase job's keyring swap punctured objects for the erase at version `erase` in the line of `issuer`, this
-    /// database or an ancestor of it: a cut below this record may have read a page that no longer opens. Masking.
-    Punctured {
-        issuer: Uuid,
-        erase: Version,
-    },
     /// Inherited erasure masks from ancestors that have taken effect on this database's fold
     /// and logical census, advancing its head version as an ordered erase effect. Masking.
     LineageMask {
         erases: Vec<([u8; 16], u64)>,
         census: Vec<PersistedCensus>,
-    },
-    /// From here on, compaction keeps the versions superseded within the last `micros` of system time in the current
-    /// files.
-    HistoryWindow {
-        micros: u64,
     },
     CensusRegister {
         previous: u32,
@@ -159,9 +121,8 @@ impl Record {
             | Self::SketchesDropped { .. } | Self::Beacon => RecordScope::Stream,
             // Retention (object pins, history pins, the window), the lineage, the format floor, restores, the erase
             // ledger and masking are database-wide.
-            Self::Pin(_) | Self::Unpin { .. } | Self::HistoryPin { .. } | Self::HistoryPinReleased { .. }
-            | Self::HistoryWindow { .. } | Self::CensusRegister { .. } | Self::Restored { .. }
-            | Self::Punctured { .. } | Self::LineageMask { .. } => RecordScope::Global,
+            Self::CensusRegister { .. } | Self::Restored { .. }
+            | Self::LineageMask { .. } => RecordScope::Global,
             Self::Shard(record) => record.scope(),
         }
     }
@@ -197,13 +158,6 @@ fn decode<T: Message + Default>(header: &[u8], bytes: &[u8]) -> Result<T> {
         .strip_prefix(header)
         .ok_or_else(|| invalid("Unknown log format or version"))?;
     T::decode(payload).map_err(|err| invalid(err.to_string()))
-}
-
-fn require_kind(id: ObjectId, kind: ObjectKind) -> Result<ObjectId> {
-    if id.kind != kind {
-        return Err(invalid("Unexpected storage object kind"));
-    }
-    Ok(id)
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {

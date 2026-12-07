@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// Records that an erase keyring swap punctured objects for an erase in `issuer`'s lineage.
+message Punctured {
+  optional bytes issuer = 1;
+  optional uint64 erase = 2;
+}

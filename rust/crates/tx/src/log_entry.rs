@@ -74,7 +74,7 @@ impl RecordLog for SegmentLog {
             if !matches!(entry.record, Record::Beacon) {
                 return Err(Anomaly::incorrect("rtdb.log/mixed-entry", "An entry cannot carry both sections and a legacy record"));
             }
-            (entry.sections.encode()?, true, false, HeaderInput::Continuing(ContinuingTime::Untimed))
+            (entry.sections.encode()?, true, sections_masking(&entry.sections), HeaderInput::Continuing(ContinuingTime::Untimed))
         } else {
             let masks = masking(&entry.record)?;
             let folds_witness = !matches!(entry.record, Record::RootPublish(_));
@@ -264,26 +264,28 @@ impl AppliedLogHead<'_> {
     }
 }
 
-/// Whether `record` can change what a cut below its own position reads: a row it erases, custody it revokes or
-/// transfers (CONTRACT §5a). A reader may serve such a cut from a head behind the log only
-/// while no masking record lies between that head and the log's.
-/// A floor raise is not masking: it leaves the versions at a cut as they were, and only makes the cut refusable.
+/// Whether any section in `sections` masks older cuts.
+pub(crate) fn sections_masking(sections: &HistoryEntry) -> bool {
+    sections.sections().iter().any(|section| {
+        section.family() == <rtdb_fold_persisted::sections::Punctured as Schema>::NAME
+    })
+}
+
+/// Whether `record` can change what a cut below its own position reads: a row it erases (CONTRACT §5a).
+/// A reader may serve such a cut from a head behind the log only while no masking record lies between
+/// that head and the log's.
 pub(crate) fn masking(record: &Record) -> Result<bool> {
     Ok(match record {
         Record::Tx { payload, .. } => {
             let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
             tx.effects().iter().any(effect_masks)
         }
-        // A page a cut below it read may no longer open, the inherited erase's included, which this log never carried.
-        Record::Punctured { .. } => true,
-        // Inherited erasures and custody revocations advancing this fold's head and logical census mask older cuts.
+        // Inherited erasures advancing this fold's head and logical census mask older cuts.
         Record::LineageMask { .. } => true,
-        Record::HistoryWindow { .. } | Record::CensusRegister { .. } => false,
+        Record::CensusRegister { .. } => false,
         Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
         // Sketches feed planning's estimates, never a row a cut reads.
         Record::SketchesDropped { .. } => false,
-        Record::Pin(_) | Record::Unpin { .. } => false,
-        Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
         // A restore hides every version above its time from the cuts it reaches back over.
         Record::Restored { .. } => true,
         Record::Beacon => false,
@@ -364,18 +366,22 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
     }
 }
 
-/// Whether `record` commits more than an erase: a transaction with any other effect, a history window or a restore.
-pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
-    Ok(match record {
+/// Whether `entry` commits more than an erase: a transaction with any other effect, a history window or a restore.
+pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
+    if entry.sections.sections().iter().any(|section| {
+        section.family() == <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
+    }) {
+        return Ok(true);
+    }
+    Ok(match &entry.record {
         Record::Tx { payload, .. } => {
             let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
             tx.writes_beyond_erasure()
         }
-        Record::HistoryWindow { .. } | Record::Restored { .. } => true,
+        Record::Restored { .. } => true,
         Record::CensusRegister { .. } => true,
-        Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
-        | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
-        | Record::Punctured { .. } | Record::LineageMask { .. } | Record::FlushCut { .. }
+        Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. }
+        | Record::LineageMask { .. } | Record::FlushCut { .. }
         | Record::Beacon | Record::SketchesDropped { .. } => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => true,
@@ -387,12 +393,15 @@ pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
     })
 }
 
-/// Whether `record`, appended by home, is a global record of the visible class (SHARD-v1 V6), which no grant to another
-/// shard may pass until it commits: a definition or a table's placement class, a custody revocation, a `Place` or a
-/// `Stream`, a `Restored`, an erase-ledger record, or any masking record. Retention records (pins, holds, the window)
+/// Whether `entry`, appended by home, is a global record of the visible class (SHARD-v1 V6), which no grant to another
+/// shard may pass until it commits: a definition or a table's placement class, a `Place` or a
+/// `Stream`, a `Restored`, or any masking record. Retention records (pins, holds, the window)
 /// are global but never gate a grant.
-pub fn gates_shard_grants(record: &Record) -> Result<bool> {
-    Ok(match record {
+pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
+    if sections_masking(&entry.sections) {
+        return Ok(true);
+    }
+    Ok(match &entry.record {
         Record::Tx { payload, .. } => {
             let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
             tx.effects().iter().any(|effect| {
@@ -424,7 +433,9 @@ mod tests {
             digest: [0; 32],
         };
         assert!(matches!(decode_body(&[], &header).unwrap(), OpenedBody::Created));
-        let extra = Record::HistoryWindow { micros: 1 }.encode().unwrap();
+        let extra = HistoryEntry::new(vec![
+            rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }).unwrap().into_untyped(),
+        ]).unwrap().encode().unwrap();
         assert_eq!(decode_body(&extra, &header).unwrap_err().code, "rtdb.log/plain-commitment");
         assert!(created_header_matches(database, Lsn(1), epoch, &header).unwrap());
         assert!(!created_header_matches(database, Lsn(1), WriterEpoch(3), &header).unwrap());
@@ -511,34 +522,68 @@ mod tests {
         assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
         assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::SetHistoryWindow { micros: 5 })));
 
+        fn wrap(record: Record) -> Entry<Record> {
+            Entry { epoch: WriterEpoch(1), record, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() }
+        }
+        fn wrap_section<T: Schema>(section: &T) -> Entry<Record> {
+            Entry {
+                epoch: WriterEpoch(1),
+                record: Record::Beacon,
+                witnessed: Vec::new(),
+                fork: None,
+                sections: HistoryEntry::new(vec![rtdb_format::schema::Framed::encode(section).unwrap().into_untyped()]).unwrap(),
+                coordinates: FrameCoordinates::default(),
+            }
+        }
         for record in [Record::FlushCut { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] },
-            Record::Removed { names: Vec::new() }, root_publish(), Record::HistoryWindow { micros: 5 }]
+            Record::Removed { names: Vec::new() }, root_publish()]
         {
             assert!(!masking(&record).unwrap(), "{record:?}");
         }
-        assert!(masking(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }).unwrap(), "a puncture is masking");
-        let lineage_mask = Record::LineageMask {
+        let window_entry = wrap_section(&rtdb_fold_persisted::sections::HistoryWindow { micros: 5 });
+        assert!(!sections_masking(&window_entry.sections));
+        assert!(commits_beyond_erasure(&window_entry).unwrap());
+        let punctured_entry = wrap_section(&rtdb_fold_persisted::sections::Punctured {
+            issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: Version(3),
+        });
+        assert!(sections_masking(&punctured_entry.sections), "a puncture is masking");
+        let lineage_mask = wrap(Record::LineageMask {
             erases: vec![([1; 16], 4)],
             census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
-        };
-        assert!(masking(&lineage_mask).unwrap(), "a lineage mask is masking");
+        });
+        assert!(masking(&lineage_mask.record).unwrap(), "a lineage mask is masking");
         assert!(!commits_beyond_erasure(&lineage_mask).unwrap(), "a lineage mask is admitted on a suspended child as an erase effect");
         assert!(gates_shard_grants(&lineage_mask).unwrap(), "a lineage mask is a visible-class global record");
+    }
+
+    fn entry_of(record: Record) -> Entry<Record> {
+        Entry { epoch: WriterEpoch(1), record, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() }
+    }
+
+    fn section_entry<T: Schema>(section: &T) -> Entry<Record> {
+        Entry {
+            epoch: WriterEpoch(1),
+            record: Record::Beacon,
+            witnessed: Vec::new(),
+            fork: None,
+            sections: HistoryEntry::new(vec![rtdb_format::schema::Framed::encode(section).unwrap().into_untyped()]).unwrap(),
+            coordinates: FrameCoordinates::default(),
+        }
     }
 
     #[test]
     fn a_place_is_classified_unmasking_and_committing_beyond_erasure() {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1 });
-        assert!(!masking(&place).unwrap());
+        let place = entry_of(Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1 }));
+        assert!(!masking(&place.record).unwrap());
         assert!(commits_beyond_erasure(&place).unwrap());
     }
 
     #[test]
     fn an_adopted_tail_is_classified_unmasking_committing_beyond_erasure_and_gating_no_grant() {
         use rtdb_format::log_record::shard::{AdoptedTail, ShardId};
-        let adopted = Record::Shard(ShardRecord::Adopted { place: 4, from: ShardId(1), root: None, tail: AdoptedTail::Reference { first: 2, last: 3 } });
-        assert!(!masking(&adopted).unwrap());
+        let adopted = entry_of(Record::Shard(ShardRecord::Adopted { place: 4, from: ShardId(1), root: None, tail: AdoptedTail::Reference { first: 2, last: 3 } }));
+        assert!(!masking(&adopted.record).unwrap());
         assert!(commits_beyond_erasure(&adopted).unwrap());
         assert!(!gates_shard_grants(&adopted).unwrap());
     }
@@ -546,16 +591,23 @@ mod tests {
     #[test]
     fn only_the_visible_class_of_global_records_gates_a_shard_grant() {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0 });
+        let place = entry_of(Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0 }));
         assert!(gates_shard_grants(&place).unwrap());
-        assert!(gates_shard_grants(&Record::Restored {
+        assert!(gates_shard_grants(&entry_of(Record::Restored {
             cap: 4, position: Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
             previous_marker: None,
             census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
-        }).unwrap());
-        assert!(gates_shard_grants(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: Version(3) }).unwrap());
-        for retention in [Record::HistoryWindow { micros: 1 }, Record::Beacon, Record::Shard(ShardRecord::VersionLease { through_version: 9, through_micros: 1 }), Record::Shard(ShardRecord::Void { slot: 2 })] {
-            assert!(!gates_shard_grants(&retention).unwrap(), "{retention:?}");
+        })).unwrap());
+        assert!(gates_shard_grants(&section_entry(&rtdb_fold_persisted::sections::Punctured {
+            issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: Version(3),
+        })).unwrap());
+        for retention in [
+            section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
+            entry_of(Record::Beacon),
+            entry_of(Record::Shard(ShardRecord::VersionLease { through_version: 9, through_micros: 1 })),
+            entry_of(Record::Shard(ShardRecord::Void { slot: 2 })),
+        ] {
+            assert!(!gates_shard_grants(&retention).unwrap());
         }
     }
 
@@ -565,15 +617,15 @@ mod tests {
         let slot = ShardRecord::Slot { slot: 7, transaction: [1; 32], coordinator: ShardId(1), coordinator_epoch: 2, hold: Hold::default() };
         let settle = ShardRecord::Settle { slot: 7, transaction: [1; 32], outcome: ShardOutcome::Refused, shares: Vec::new() };
         for record in [slot, settle, ShardRecord::Void { slot: 7 }] {
-            let record = Record::Shard(record);
-            assert!(!masking(&record).unwrap(), "{record:?}");
-            assert!(!commits_beyond_erasure(&record).unwrap(), "{record:?}");
-            assert!(!gates_shard_grants(&record).unwrap(), "{record:?}");
+            let entry = entry_of(Record::Shard(record));
+            assert!(!masking(&entry.record).unwrap());
+            assert!(!commits_beyond_erasure(&entry).unwrap());
+            assert!(!gates_shard_grants(&entry).unwrap());
         }
         let invalid_share = b"not-a-resolved-tx".to_vec();
         assert_eq!(share_transaction(&invalid_share).unwrap_err().code, SHARD_SHARE_INVALID);
-        let apply = Record::Shard(ShardRecord::Apply { slot: 7, share: invalid_share });
-        assert_eq!(masking(&apply).unwrap_err().code, SHARD_SHARE_INVALID, "a share is one resolved transaction");
+        let apply = entry_of(Record::Shard(ShardRecord::Apply { slot: 7, share: invalid_share }));
+        assert_eq!(masking(&apply.record).unwrap_err().code, SHARD_SHARE_INVALID, "a share is one resolved transaction");
         assert_eq!(commits_beyond_erasure(&apply).unwrap_err().code, SHARD_SHARE_INVALID);
     }
 
@@ -585,31 +637,38 @@ mod tests {
             ShardRecord::Prepare { shard: ShardId(1), database }, ShardRecord::Stream { shard: ShardId(1), database },
             ShardRecord::VersionLease { through_version: 9, through_micros: 1 },
         ] {
-            let record = Record::Shard(record);
-            assert!(!masking(&record).unwrap(), "{record:?}");
-            assert!(commits_beyond_erasure(&record).unwrap(), "{record:?}");
+            let entry = entry_of(Record::Shard(record));
+            assert!(!masking(&entry.record).unwrap());
+            assert!(commits_beyond_erasure(&entry).unwrap());
         }
-        let stream = Record::Shard(ShardRecord::Stream { shard: ShardId(1), database });
+        let stream = entry_of(Record::Shard(ShardRecord::Stream { shard: ShardId(1), database }));
         assert!(gates_shard_grants(&stream).unwrap(), "a stream's move is placement, of the visible class (V6)");
     }
 
     #[test]
     fn a_tail_of_flushes_and_a_history_window_narrowing_leaves_an_older_committed_head_serving_and_an_applied_notice_does_not() {
         let committed = 10;
-        let last_masking = |tail: &[Record]| (committed + 1..).zip(tail)
-            .filter(|(_, record)| masking(record).unwrap())
+        let last_masking = |tail: &[Entry<Record>]| (committed + 1..).zip(tail)
+            .filter(|(_, entry)| sections_masking(&entry.sections) || masking(&entry.record).unwrap())
             .map(|(at, _)| at)
             .last()
             .unwrap_or(committed - 1);
-        let floor_raises = [Record::HistoryWindow { micros: 1 }, Record::FlushCut { through_tx: Version(11), seal: [0; BATCH_SEAL_BYTES] }, root_publish()];
+        let floor_raises = [
+            section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
+            entry_of(Record::FlushCut { through_tx: Version(11), seal: [0; BATCH_SEAL_BYTES] }),
+            entry_of(root_publish()),
+        ];
         let head = QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
         assert!(head.agrees_through(committed).unwrap());
 
-        let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored {
-            cap: 4, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
-            previous_marker: None,
-            census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
-        }];
+        let tail = [
+            section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
+            entry_of(Record::Restored {
+                cap: 4, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
+                previous_marker: None,
+                census: vec![rtdb_format::log_record::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32] }],
+            }),
+        ];
         let head = QuorumHead { head: committed + 2, last_masking: last_masking(&tail) };
         assert!(!head.agrees_through(committed).unwrap());
     }

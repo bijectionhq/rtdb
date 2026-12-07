@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// Holds a database's history from `time` under `name` until `expires`.
+message HistoryPin {
+  optional string name = 1;
+  optional sint64 time = 2;
+  optional sint64 expires = 3;
+  optional uint64 after = 4;
+  optional uint64 original_at = 5;
+}
+
+// Releases the named history pin.
+message HistoryPinReleased {
+  optional string name = 1;
+}
+
+// Sets the database's history retention window in microseconds.
+message HistoryWindow {
+  optional uint64 micros = 1;
+}

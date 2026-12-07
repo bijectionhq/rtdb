@@ -1232,25 +1232,41 @@ impl Committed {
                         self.transactions.fold_control(FoldMetaEffect::ForkMaterialized { at: materialized.at.0 })?;
                     }
                 }
+                <rtdb_fold_persisted::sections::HistoryPin as rtdb_format::schema::Schema>::NAME => {
+                    let pin: rtdb_fold_persisted::sections::HistoryPin = section.decode()?;
+                    if !self.rooted(frame_version) {
+                        let (after, original_at) = (pin.after.map(|after| after.0), pin.original_at.map(|at| at.0));
+                        let position = frame_version.0;
+                        if original_at.is_some_and(|at| at >= position || after.is_some_and(|cursor| at <= cursor)) {
+                            return Err(invalid("A history pin renewal names an invalid original position"));
+                        }
+                        let effect = FoldMetaEffect::Pin {
+                            name: pin.name, time: Timestamp(pin.time), expires: Timestamp(pin.expires),
+                            at: Some(original_at.unwrap_or(position)), after,
+                        };
+                        self.transactions.fold_control(effect)?;
+                    }
+                }
+                <rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_format::schema::Schema>::NAME => {
+                    let released: rtdb_fold_persisted::sections::HistoryPinReleased = section.decode()?;
+                    if !self.rooted(frame_version) {
+                        self.transactions.fold_control(FoldMetaEffect::ReleasePin { name: released.name })?;
+                    }
+                }
+                <rtdb_fold_persisted::sections::HistoryWindow as rtdb_format::schema::Schema>::NAME => {
+                    let window: rtdb_fold_persisted::sections::HistoryWindow = section.decode()?;
+                    if !self.rooted(frame_version) {
+                        self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros: window.micros })?;
+                    }
+                }
+                <rtdb_fold_persisted::sections::Punctured as rtdb_format::schema::Schema>::NAME => {
+                    let _: rtdb_fold_persisted::sections::Punctured = section.decode()?;
+                }
                 family => return Err(invalid(&format!("Unclaimed section family {family}"))),
             }
         }
         let mut receipt = None;
         match &entry.record {
-            Record::HistoryPin { name, time, expires, after, original_at } => {
-                if !self.rooted(frame_version) {
-                    let (after, original_at) = (&after.map(|after| after.0), original_at.map(|at| at.0));
-                    let position = frame_version.0;
-                    if original_at.is_some_and(|at| at >= position || after.is_some_and(|cursor| at <= cursor)) {
-                        return Err(invalid("A history pin renewal names an invalid original position"));
-                    }
-                    let effect = FoldMetaEffect::Pin {
-                        name: name.clone(), time: Timestamp(*time), expires: Timestamp(*expires), at: Some(original_at.unwrap_or(position)),
-                        after: *after,
-                    };
-                    self.transactions.fold_control(effect)?;
-                }
-            }
             Record::Restored { cap, position, at, root, kept, scope_change, previous_marker, .. } => {
                 if !self.rooted(frame_version) {
                     if let Some(scope) = scope_change {
@@ -1285,11 +1301,6 @@ impl Committed {
                     };
                     let restored = self.transactions.head().restored(restore)?;
                     self.install_restore_census(frame_version, restored)?;
-                }
-            }
-            Record::HistoryPinReleased { name } => {
-                if !self.rooted(frame_version) {
-                    self.transactions.fold_control(FoldMetaEffect::ReleasePin { name: name.clone() })?;
                 }
             }
             Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
@@ -1329,15 +1340,8 @@ impl Committed {
             }
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}
-            // It folds nothing: its masking class alone is what it carries.
-            Record::Punctured { .. } => {}
             Record::LineageMask { erases, .. } => {
                 if !self.rooted(frame_version) { self.install_masked_census(frame_version, erases)?; }
-            }
-            Record::HistoryWindow { micros } => {
-                if !self.rooted(frame_version) {
-                    self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros: *micros })?;
-                }
             }
             Record::CensusRegister { .. } => {
                 if !self.rooted(frame_version) { self.install_edited_census(frame_version)?; }
@@ -1465,8 +1469,6 @@ impl Committed {
                     });
                 }
             }
-            // Pins name objects for the store's reachability; the writer folds nothing from them.
-            Record::Pin(_) | Record::Unpin { .. } => {}
         }
         self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
         Ok(receipt)
