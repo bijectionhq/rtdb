@@ -1728,18 +1728,65 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass C — control-plane models and retirement (I13-78, I13-79, I13-80, I13-91)
 
-- status: blocked: spec missing (Pass P-format, RECONCILED.md, DEVIATIONS.md amendments not in repo). RECONCILED.md and DEVIATIONS.md live at ~/code/tension-redesign/holistic-rtdb/passes/C-control-plane/RECONCILED.md and ~/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md. Still blocked: 'Pass P-format models' awaits rtdb-ae's confirmation.
+- status: split (coordinator ruling 2026-12-07): one task per numbered item below, C1–C5. The original task text is kept here; each item carries its share of the files, obligation and mutation controls.
 - files: `rust/crates/cell/src/standing.rs` (`Standing::step`), `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/desk.rs` (`LifecycleDesk::admit`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`, `suspend`, `resume`), `rust/crates/cell/src/due_runner.rs` (`DueRunner::apply_report`, `fire_purpose`, `sample_source_entry`, `record_failure`), `rust/crates/cell/src/membership/{agent,pool}.rs` (`MembershipAgent::renew_once`, `PoolMembership`), `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
-- retire (Pass P / proof lanes): delete `RTDBTakeover` (and its composition into `RTDB.tla`), `RTDBTakeoverReceipts`, `ActiveLogletReadIndex`, `ForkPublication`, `HostedForkStage`, lease parts of `RTDBDeletion`, and `RTDBGatewayPaths`.
-- obligation: replace the retired TLA models with Pass P-format models proving:
-  1. `Standing::step` totality over `Live`, total refusal on `Ended`, quarantine blocking terminal seals, and Amendment 8 suspension invariants (no idle seat while `Suspended`, floor raises and pool moves preserving `SuspensionId`, `expected_head` CAS returning `(current_head, current_version, suspension_identity)` on mismatch).
-  2. `SealPlan{cover, seal, exact}` + `ReportPosition` (`Cover < Sealed(lsn)`) superset invariant: stored report is always a superset of what the committed head owes; equal covers join toward firing (`Source` lower cursor, `App` earlier instant, `Release::Superseded` over `AtEnd` by lease generation); `Release::AtEnd` fires only on `End{Dropped}` without waking; `Source` never coexists with a serving supervisor; Amendment 7 row deadlines defer while suspended and fire once after resume.
-  3. `LifecycleDesk` typed receipt idempotence under `ReceiptKey` + single per-pool `expired_through` watermark.
-  4. `MembershipAgent` conditional own-tag writes entering terminal `Displaced` with bounded park-all drain on foreign tag conflict, and `PoolMembership` three-valued `Live | Absent | Unknown` liveness.
-  5. `PoolFeed` LKVIEW-v1 opaque `FeedPosition` per-range cursor advancement, closed-range retention drain, successor expansion, and lossless `keeper_floor` repair.
+- retire (Pass P / proof lanes): delete `RTDBTakeover` (and its composition into `RTDB.tla`), `RTDBTakeoverReceipts`, `ActiveLogletReadIndex`, `ForkPublication`, `HostedForkStage`, lease parts of `RTDBDeletion`, and `RTDBGatewayPaths`. Each model is deleted in the commit of the C item whose Lean laws replace it.
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
-- mutation-controls: allow an event after `Standing::Ended`; let a cover outrank `Sealed` at the same version; let `Release::AtEnd` beat `Superseded` in join or fire on a live head; drop a row deadline while `Suspended`; collapse stale `PoolMembership` into `Absent` instead of `Unknown`.
-- question: (RT-B 2026-12-07) the target format is undefined here. "Pass P-format models" is not described anywhere in the repo (`git grep 'Pass P'` finds only this line), and the cited `passes/C-control-plane/RECONCILED.md` and `DEVIATIONS.md` Amendments 6, 7, 8, 11 are not in the repo either. Without them it is unclear whether the replacements are TLA+ (and which cfgs and invariants), Lean under `verification/rtdb`, or Verus contracts in place, and what counts as retiring `RTDB.tla`'s `RTDBTakeover` composition. The task also bundles five independent models with a retirement. Please name the format and the location of RECONCILED.md, and ideally split it into one task per numbered item.
+- format (coordinator ruling 2026-12-07):
+  - **Model layer:** Lean only. Each model is hand-written Lean `Laws`, plus negative controls written as ablation theorems over guard-ablated steps. They go in the existing `verification/rtdb/RTDB/` tree under `RTDB.Cell`, `RTDB.Lifecycle`, `RTDB.Due` or `RTDB.PoolFeed`.
+  - **Code claims:** Verus contracts on the rtdb-cell functions that cx-control landed.
+  - **Not used:** TLA+, mCRL2, Apalache and SMT. "Retiring RTDBTakeover" means deleting that TLA composition in the commit that lands its replacing Lean laws.
+  - **Design sources:**
+    - /Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/C-control-plane/RECONCILED.md, including the cross-pass amendments at its end;
+    - /Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md, items 3–5;
+    - /Users/sachaichbiah/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md, items 6, 7, 8 and 11.
+- question (resolved by the format and design-source notes above): (RT-B 2026-12-07) the target format and the RECONCILED.md/DEVIATIONS.md sources were not named in the repo.
+
+## Pass C1 — `Standing::step`
+
+- status: todo
+- split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
+- files: `rust/crates/cell/src/standing.rs` (`Standing::step`), `rust/crates/cell/src/lifecycle/acts.rs` (`suspend`, `resume`) (lane cx-control).
+- obligation: `Standing::step` totality over `Live`, total refusal on `Ended`, quarantine blocking terminal seals, and Amendment 8 suspension invariants (no idle seat while `Suspended`, floor raises and pool moves preserving `SuspensionId`, `expected_head` CAS returning `(current_head, current_version, suspension_identity)` on mismatch).
+- maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
+- mutation-controls: allow an event after `Standing::Ended`.
+- retire: Retire `RTDBTakeover` (and its composition into `RTDB.tla`) and `RTDBTakeoverReceipts` in the commit that lands these laws, unless another C item replaces them.
+
+## Pass C2 — `SealPlan`, `ReportPosition` and the due set
+
+- status: todo
+- split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
+- files: `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`), `rust/crates/cell/src/due_runner.rs` (`DueRunner::apply_report`, `fire_purpose`, `sample_source_entry`, `record_failure`) (lane cx-control).
+- obligation: `SealPlan{cover, seal, exact}` + `ReportPosition` (`Cover < Sealed(lsn)`) superset invariant: stored report is always a superset of what the committed head owes; equal covers join toward firing (`Source` lower cursor, `App` earlier instant, `Release::Superseded` over `AtEnd` by lease generation); `Release::AtEnd` fires only on `End{Dropped}` without waking; `Source` never coexists with a serving supervisor; Amendment 7 row deadlines defer while suspended and fire once after resume.
+- maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
+- mutation-controls: let a cover outrank `Sealed` at the same version; let `Release::AtEnd` beat `Superseded` in join or fire on a live head; drop a row deadline while `Suspended`.
+
+## Pass C3 — `LifecycleDesk` receipt idempotence
+
+- status: todo
+- split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
+- files: `rust/crates/cell/src/lifecycle/desk.rs` (`LifecycleDesk::admit`) (lane cx-control).
+- obligation: `LifecycleDesk` typed receipt idempotence under `ReceiptKey` + single per-pool `expired_through` watermark.
+- maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
+- mutation-controls: none listed in the original task; add one ablation theorem per guard of `LifecycleDesk::admit` (a repeated `ReceiptKey` re-applying, the watermark taken per database instead of per pool).
+
+## Pass C4 — `MembershipAgent` and `PoolMembership`
+
+- status: todo
+- split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
+- files: `rust/crates/cell/src/membership/{agent,pool}.rs` (`MembershipAgent::renew_once`, `PoolMembership`) (lane cx-control).
+- obligation: `MembershipAgent` conditional own-tag writes entering terminal `Displaced` with bounded park-all drain on foreign tag conflict, and `PoolMembership` three-valued `Live | Absent | Unknown` liveness.
+- maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
+- mutation-controls: collapse stale `PoolMembership` into `Absent` instead of `Unknown`.
+
+## Pass C5 — `PoolFeed` LKVIEW-v1 cursors
+
+- status: todo
+- split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
+- files: `rust/crates/cell/src/pool_feed.rs` (`FeedPosition`, `classify_head`, `PoolFeed`, `FeedSubscription`) (lane cx-control).
+- obligation: `PoolFeed` LKVIEW-v1 opaque `FeedPosition` per-range cursor advancement, closed-range retention drain, successor expansion, and lossless `keeper_floor` repair.
+- maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
+- mutation-controls: none listed in the original task; add one ablation theorem per guard (a cursor advanced past an unconsumed range, a closed range dropped before its retention drain, a successor not expanded, a `keeper_floor` repair that loses a position).
 
 ## Pass E-assign — keeper-witnessed row write admission: the assignment half
 
