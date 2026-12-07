@@ -11,8 +11,8 @@ tail and the merge back.
 (a) A copied `Adopted` folds exactly the giver frames at or below its `Place` that the live merge applied, at the same
 versions, restricted to the receiver's places, as a referenced one does (V8): `copied_frame` carries each frame's
 version ahead of its body and `decode_copied` reads it back for every frame `copied_frame` accepts (the premise
-`roundTrip`, restricted to accepted frames, `copiedAccepts`: never a non-`Beacon` record together with sections, whose
-record the encoding would drop; pinned by the `rtdb-tx` unit test
+`roundTrip`, exactly for the frames `copied_frame` accepts, `copiedAccepts`: since 147d398445 it refuses a
+non-`Beacon` record together with sections, `a_copied_frame_never_drops_a_record`; pinned by the `rtdb-tx` unit test
 `a_copied_adopted_frame_round_trips_its_version_record_and_sections`); `fold_adopted` keeps a copied frame only at or below the `Place`, as it keeps a referenced one;
 and the merge copies the very frames it applies, all at or below the `Place`.
 (b) The merge back reads the giver's tail across home's log through its `Stream` and its own log above
@@ -72,12 +72,27 @@ record reads back as `Beacon`; without them the record is written alone. -/
 def copiedShape (b : CopiedBody) : CopiedBody :=
   if b.sectioned then ⟨false, true⟩ else ⟨b.nonBeacon, false⟩
 
+/-- `copied_frame` (147d398445) on the body's shape: it refuses a non-`Beacon` record with sections
+(`rtdb.shard/copied-frame-ambiguous`), and `decode_copied` reads an accepted copy back as `copiedShape`. -/
+def copiedFrameShape (b : CopiedBody) : Option CopiedBody :=
+  if copiedAccepts b then some (copiedShape b) else none
+
 /-- Every accepted frame's shape survives the round trip, which is why the premise `roundTrip` is stated for accepted
 frames only. -/
 theorem an_accepted_frame_keeps_its_shape (b : CopiedBody) (accepted : copiedAccepts b = true) : copiedShape b = b := by
   revert accepted
   cases b with
   | mk nonBeacon sectioned => cases nonBeacon <;> cases sectioned <;> decide
+
+/-- The exact premise on shapes: whatever `copied_frame` accepts, `decode_copied` gives back. -/
+theorem a_copied_frame_never_drops_a_record (b c : CopiedBody) (copied : copiedFrameShape b = some c) : c = b := by
+  unfold copiedFrameShape at copied
+  by_cases accepted : copiedAccepts b = true
+  · rw [if_pos accepted] at copied
+    cases copied
+    exact an_accepted_frame_keeps_its_shape b accepted
+  · rw [if_neg accepted] at copied
+    cases copied
 
 theorem decoding_a_copied_tail_gives_back_its_frames (accepts : Frame α → Prop) (encode : Frame α → β)
     (decode : β → Frame α) (roundTrip : ∀ f, accepts f → decode (encode f) = f) :
