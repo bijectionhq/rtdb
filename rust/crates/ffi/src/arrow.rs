@@ -17,12 +17,12 @@ pub(crate) fn logical_schema(schema: &rtdb_plan::Schema) -> Result<Schema> {
 }
 pub(crate) struct OwnedSchema { pub schema: Schema, _reservation: Arc<MemoryReservation> }
 impl OwnedSchema {
-    pub fn logical(schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub(crate) fn logical(schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let bound = schema.fields().iter().try_fold(4096, |bytes, field| super::add(bytes, super::add(super::mul(field.name.len(), 4)?, super::mul(field.data_type.retained_bytes()?, 16)?)?))?;
         let reservation = memory.reserve(bound)?;
         Ok(Self { schema: logical_schema(schema)?, _reservation: reservation })
     }
-    pub fn parameters(count: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub(crate) fn parameters(count: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
         u32::try_from(count.saturating_sub(1))
             .map_err(|_| Anomaly::incorrect("rtdb.node/preparation-size", "Prepared statement retained size exceeds usize").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
         let unknown = LogicalType::Null;
@@ -31,7 +31,7 @@ impl OwnedSchema {
         let fields = (0..count).map(|_| to_field("", &unknown)).collect::<Result<Vec<_>>>()?;
         Ok(Self { schema: Schema::new(fields), _reservation: reservation })
     }
-    pub fn empty(memory: &Arc<MemoryBudget>) -> Result<Self> { Self::logical(&Default::default(), memory) }
+    pub(crate) fn empty(memory: &Arc<MemoryBudget>) -> Result<Self> { Self::logical(&Default::default(), memory) }
 }
 
 pub(crate) fn schema_bound(schema: &Schema) -> Result<usize> {

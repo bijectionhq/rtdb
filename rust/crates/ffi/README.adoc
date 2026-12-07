@@ -1,133 +1,27 @@
 = Native embedded ABI
 
-Exposes the in-process RTDB service through a C ABI.
+Exposes the in-process RTDB service hosted by `rtdb_host` through one versioned C ABI function table.
 Its band is `process`.
 
-Bound Arrow arguments retain raw imported fields and cells until query or DML admission.
-Execution uses signed integer widths for unsigned storage and preserves field types for nulls and empty containers.
-Bulk ingestion applies the same cell admission before constructing logical documents.
+== ABI table
 
-`rtdb-ffi` exports the versioned blocking C interface in `include/rtdb.h`.
-`rtdb_v1_database_attach` starts a node of a Multi cell inside the host process and attaches one database to it.
-It takes the arguments of `rtdb-multi node` as a JSON array of strings, and the database's name.
-The node joins its cell as any node does (`rtdb_multi::command::start_node`): its identity, the cell's registers, its configuration file with the pool's domain storage, and the Logkeeper limits and keeper zones.
-There is no single-process cell, so an embedded node needs the cell's registers and Logkeeper deployment like any other node.
-`rtdb_multi::embedded::EmbeddedNode` attaches the database the name binds in the node's pool, waking it on this node.
-The node creates the database in its own pool when the name is unbound.
-The node keeps the database in use while the region is open, so the agent never parks it under the host's sessions.
-Sessions open on the attached name only; any other name is refused `rtdb.ffi/not-attached`.
-The node's catalog holds the database under its id (`catalog_name`), which a session's current database, metadata, scans and `rtdb_v1_database_catalog_status` report, as they do for a client the edge splices to the node.
-Closing the region releases the database and drains the node, which hands the database to a successor or parks it.
-The allocation limit is the call's `memory_bytes`, the node's `--memory-limit`; the arguments may not give it, nor the process-only `--ready-file` and `--parent-stdin`.
-`all-backends` enables the native backend features of `rtdb-server` and the Azure and GCS object stores of `rtdb-multi`.
-The node always serves pgwire on loopback behind its client front; the other listener port functions return `-1` for listeners its configuration does not bind.
-The PostgreSQL client-host functions write the reached address into caller-owned storage and report `localhost` for wildcard bindings.
-`rtdb_v1_database_catalog_status` returns catalog membership and completed keys as an owned Transit JSON byte handle.
-The embedded authenticator exposes native principal and device authorization handles.
-An authenticated principal opens sessions only on its originating node and can be released after a session retains it.
-Device authorization polling has a single consumer and is cancelled by challenge close, last release, or originating node shutdown.
+`rtdb-ffi` exports a single symbol `rtdb_abi_v2()` returning a pointer to an immutable `RtdbAbi` struct containing `{ major, size, non-null fn pointers... }`.
+Every entry in `RtdbAbi` is mandatory; any incompatible signature change publishes a new major symbol.
+`include/rtdb.h` declares `RtdbAbi`, `RtdbSlice`, `RtdbCommitResult`, and `rtdb_abi_v2`.
 
-`rtdb_v1_database_attach` takes optional object-sort properties, a borrowed UTF-8 JSON object of string values, limited to 4096 bytes; null with length zero selects the default TimSort object sorter.
-Only `java.util.Arrays.useLegacyMergeSort` is accepted; duplicate keys use their last value, case-insensitive `true` enables legacy sorting, and other strings select TimSort without trimming.
-Unknown names, nonstring values, malformed JSON, oversized input and exhausted startup memory fail before node resources open, as do malformed or refused node arguments.
-The resolved selection remains immutable through the native node's lifetime.
-This entry does not read JVM properties; an embedded host supplies the value it captured for the reference lifetime it is matching.
+== Codecs and configuration
 
-All operations use the native session, SQL preparation, query cursor and transaction resolver.
-JVM applications connect over Arrow Flight SQL ADBC/JDBC or pgwire rather than in-process JVM bindings.
+Arrow C Data is the sole value codec for statement parameter binding, bulk ingestion, and result cursors.
+Transit encoding and `rtdb-pg-codec` are absent from `rtdb-ffi`.
+Session configuration and transaction characteristics (including read-write `ClientKey`) cross `session_configure` as `rtdb.session.v1.Settings` and `rtdb.session.v1.TxnCharacteristics` protobuf bytes.
+Errors cross `error_bytes` as `rtdb.error.v1.Error` protobuf bytes with typed `Kind` and `Diagnostics`, carrying no SQLSTATE and no Transit payload.
+`session_open` and `session_open_as` require non-empty `database` and `application_name` strings; application defaults belong in the caller.
 
-== Ownership
+== Embedded node and ownership
 
-Handles are monotonically allocated 64-bit identities.
-Retain creates another identity for the same object; release invalidates only that identity.
-Closed objects reject work even through retained aliases.
-Stale identities return a diagnostic rather than dereferencing a released host pointer.
-
-`EmbeddedRegion` passively owns its Tokio runtime, the attached name and its catalog name, and the `EmbeddedNode` it takes once at close.
-`EmbeddedNode` is passive too: it owns the started node and the attached database's in-use guard, and its agent and server drivers are the node's own active objects.
-`Admission` is the monitor that excludes new calls while shutdown drains admitted work.
-Shutdown cancels the node's sessions, waits for admitted calls, then releases the database and drains and stops the node before returning.
-
-The handle registry, sessions, statements, operation tokens, cursors, diagnostics and byte results are passive objects.
-Session and statement state each have one mutex writer.
-Operation cancellation bypasses those locks, and each token descends from its session lifetime.
-Each result owns a child cancellation token, so releasing a result preserves its caller's operation token and sibling results.
-Releasing the last operation handle cancels its scope.
-Statements retain the default database captured at creation for preparation, schema inspection and queries.
-Changing the connection's current catalog affects subsequent statements and DML submission.
-Statement creation and source replacement classify SQL under the node's memory budget.
-An admitted Transit transaction input releases codec scratch before submitting its owned values.
-The statement retains an admitted control command through schema inspection and execution.
-Ordinary SQL retains its source text for preparation, and bulk ingest retains its schema and table names.
-A rejected source replacement preserves the current source, preparation and bound arguments.
-A successful replacement clears the prior preparation and bound arguments.
-Session-variable SHOW remains available in failed ADBC transactions; query-classified SHOW and PostgreSQL's failed-command guard retain their access checks.
-
-Arrow exports implement the Arrow C Data Interface.
-Array buffers and release-callback metadata retain their reservations independently of the query cursor and runtime.
-Each child and dictionary release owner carries the lease, including when a consumer moves a descriptor out of its parent array.
-The array export charges its C descriptors and any newly allocated validity or view-length buffer while retaining the page's funded backing.
-The combined export charges its C schema separately.
-Bind imports consume valid Arrow structs and copy values into native ownership before returning.
-The caller may then close its original vectors and allocator.
-Immutable producers can call `rtdb_v1_statement_bind_retained` to transfer the C Data buffers without a snapshot copy.
-Those buffers must stay immutable and the producer must support release callbacks on any thread until the last native batch drops.
-The Java ADBC adapter takes one private Arrow buffer copy in the connection allocator and transfers it through the retained bind.
-The caller may close the source vectors and their allocators as soon as binding returns.
-Decimal C formats carry true signed 32-bit precision and scale for all four coefficient widths.
-Native carrier metadata is absent from exports and rejected on imports.
-Bind import reads the foreign C declaration directly unless a decimal format requires normalization.
-Replacement C format strings share each schema child's retained release owner, so moving a child out of its parent preserves both its format and reservation.
-
-ADBC parameter schema requests admit the Arrow fields before constructing them and return one empty-name nullable Null field per positional parameter.
-ADBC query schema requests acquire a preparation context for each call and report type errors without opening a cursor.
-The typed schema entry point borrows a C Data parameter schema and admits its fields by position without changing the statement's binding.
-Result schema inference releases its temporary vector of unknown parameter types and the vector's reservation before converting result fields to Arrow.
-DML result schema requests return an empty schema without acquiring that context.
-ADBC cursor schemas retain the advertised result layout.
-Java ADBC imports that schema once per stream, then loads array-only exports into the existing result root.
-Each runtime page passes through the passive `rtdb-columnar::DeclaredBatch` adapter before C export, following `ResultCursor.toArrowReader` and `ConformingUnloader`.
-An exact page shares the cursor's immutable declaration and its reservation.
-Present NULL vectors acquire the target physical layout while the exported schema preserves its advertised nullability flags.
-The Rust batch retains nullable physical fields and uses checked Arrow constructors.
-Schema alignment reserves decoded values and rebuilt buffers, and preserves exact decimal parameters.
-The virtual-endpoint regression source checks the advertised timestamp field and emitted null buffers; it has not been executed.
-
-The execution budget is shared with authentication, queries and transactions.
-The configured cache split remains a separate cache budget within the same process allocation ceiling.
-The node reads its configuration file as `rtdb-multi node` does.
-The host excludes concurrent native environment mutation during startup.
-Error handles use a separate bounded 16 MiB diagnostic budget, including errors before a node exists.
-If that budget is exhausted, diagnostic identity `1` reports the reporting failure without allocation.
-
-== Transit client bridge
-
-The Clojure adapter binds positional SQL rows using Transit MessagePack and can bind named logical-relation parameters through C Data.
-The embedded row cursor writes Transit JSON from the admitted Arrow cells and lends the bytes to the Clojure reader until that batch finishes decoding.
-Result documents use the private `rtdb/struct` tag, allowing the adapter to apply its selected key function to document fields while preserving ordinary map keys.
-Null document fields are omitted and narrow integer/float values retain their Transit tags, matching `RelationReader.toMaps` and `StructVector.getObject0`.
-The legacy C Transit cursor still returns the same owned-byte-handle interface.
-Autonomous transaction requests carry operations, options and the asynchronous flag explicitly.
-Absent SQL arguments and a present empty row batch remain distinct.
-The typed read-only and write-only begin functions use the same transaction state as SQL and ADBC.
-The typed transaction setters shape that state before its first query or write and preserve settings for omitted options within the chosen access mode.
-The additive structured commit and autonomous transaction functions distinguish an indexed abort from a failed call.
-Release a returned abort diagnostic as a normal diagnostic handle even after the session closes.
-
-== Source verification
-
-The native regressions exercise the C Data and Transit entry points directly.
-The suite's regions join the cell `RTDB_FFI_CELL` names: a JSON file of `rtdb-multi node` argument arrays, one per node identity the cell issued for the suite.
-A region holds one identity while it is open, and attaches a database no earlier run used.
-Test source covers attaching, SQL writes read back, attaching again by name, released identities, duplicate unnamed arguments, copied foreign binds, retained Arrow batches after parent close, idempotent Arrow release callbacks, independent stream cancellation and concurrent shutdown.
-Decimal fixtures cover signed-parameter import/export, reserved-key rejection and detached schema-child lifetimes.
-JVM and Clojure fixtures retain the upstream `AdbcTest` and `api-adbc-test` case identities.
-Executable ABI, allocator, parity and concurrency verification belongs to the implementation gate described in the project handoff.
-
-The C pointer preconditions remain the host's obligation.
-The library can reject stale numeric handles; it cannot make arbitrary invalid foreign pointers readable.
-Arrow release callbacks must not throw or re-enter this blocking API.
-
-Diagnostic message field 2 borrows a null pointer with zero length for absence and a nonnull pointer with zero length for an empty message.
-Other diagnostic fields retain their existing slice contracts.
-Retaining the diagnostic keeps both its optional message and Transit representation alive until the last handle is released.
+`database_attach` starts an in-process `rtdb_host::embedded::EmbeddedNode` and attaches one named database in the node's pool.
+`all-backends` enables the configured object-store backends on `rtdb_host`.
+Handles are monotonically allocated 64-bit identities; `retain` creates an alias, `release` invalidates one alias, and `close` tears down the underlying resource and reports teardown failures.
+`EmbeddedRegion` owns the Tokio runtime, the `EmbeddedNode`, and an admission `RwLock` that drains admitted calls before shutting down the node.
+Memory budget refusals surface directly as errors through `error_bytes`.
+Error handles use a separate 16 MiB diagnostic budget; emergency handle `1` returns static `rtdb.error.v1.Error` bytes if that budget is exhausted.

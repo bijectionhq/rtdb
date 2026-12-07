@@ -73,8 +73,7 @@ pub(crate) unsafe fn authenticate(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_database_authenticate(
+pub(crate) unsafe extern "C" fn database_authenticate(
     database: u64, mode: u32, user: *const u8, user_length: usize, secret: *const u8, secret_length: usize,
     out: *mut u64, error: *mut u64,
 ) -> i32 {
@@ -90,8 +89,7 @@ pub unsafe extern "C" fn rtdb_v1_database_authenticate(
     }) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_principal_user_id(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
+pub(crate) unsafe extern "C" fn principal_user_id(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe { call(error, || {
         let out = output(out)?;
         *out = 0;
@@ -101,9 +99,15 @@ pub unsafe extern "C" fn rtdb_v1_principal_user_id(handle: u64, out: *mut u64, e
     }) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_session_open_as(
-    database: u64, name: *const u8, name_length: usize, principal: u64, out: *mut u64, error: *mut u64,
+pub(crate) unsafe extern "C" fn session_open_as(
+    database: u64,
+    name: *const u8,
+    name_length: usize,
+    application_name: *const u8,
+    application_name_length: usize,
+    principal: u64,
+    out: *mut u64,
+    error: *mut u64,
 ) -> i32 {
     unsafe { call(error, || {
         let out = output(out)?;
@@ -115,15 +119,18 @@ pub unsafe extern "C" fn rtdb_v1_session_open_as(
         if !principal.region.ptr_eq(&Arc::downgrade(&database.0)) {
             return Err(invalid("Principal belongs to another embedded node"));
         }
+        let db_name = text(name, name_length)?;
+        let app_name = text(application_name, application_name_length)?;
+        if db_name.is_empty() { return Err(invalid("session_open_as requires a non-empty database name")); }
+        if app_name.is_empty() { return Err(invalid("session_open_as requires a non-empty application_name")); }
         let identity = Arc::clone(&principal.principal);
-        let session = database.0.server.node().session(database.0.catalog(text(name, name_length)?)?, identity)?;
-        *out = handles::insert(Handle::Session(SessionHandle::new(Arc::clone(&database.0), session)?))?;
+        let session = database.0.server.node().session(database.0.catalog(db_name)?, identity)?;
+        *out = handles::insert(Handle::Session(SessionHandle::new(Arc::clone(&database.0), session, db_name, app_name)?))?;
         Ok(())
     }) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_database_start_device_auth(
+pub(crate) unsafe extern "C" fn database_start_device_auth(
     database: u64, user: *const u8, user_length: usize, out: *mut u64, error: *mut u64,
 ) -> i32 {
     unsafe { call(error, || {
@@ -148,8 +155,7 @@ pub unsafe extern "C" fn rtdb_v1_database_start_device_auth(
     }) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_device_auth_url(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
+pub(crate) unsafe extern "C" fn device_auth_url(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe { call(error, || {
         let out = output(out)?;
         *out = 0;
@@ -163,8 +169,7 @@ pub unsafe extern "C" fn rtdb_v1_device_auth_url(handle: u64, out: *mut u64, err
     }) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_device_auth_wait(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
+pub(crate) unsafe extern "C" fn device_auth_wait(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe { call(error, || {
         let out = output(out)?;
         *out = 0;
@@ -181,8 +186,7 @@ pub unsafe extern "C" fn rtdb_v1_device_auth_wait(handle: u64, out: *mut u64, er
     }) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_session_user_id(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
+pub(crate) unsafe extern "C" fn session_user_id(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe { call(error, || {
         let out = output(out)?;
         *out = 0;

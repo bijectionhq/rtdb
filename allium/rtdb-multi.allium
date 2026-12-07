@@ -1014,14 +1014,13 @@ contract HostedMulti {
         -- The claim covers the tables and iids read by resolution and by the client inside the transaction, including reads that find no rows.
         -- A scan without an iid restriction claims its table, and a dependency that cannot be represented by table or row regions claims the database.
         -- The writer decides the request under the same admission as any `Transact`, erasure footprint and keyed iids included.
-        -- A conflict on a transaction its client read inside is refused `rtdb/serialization-failure` with SQLSTATE 40001.
-        -- A conflict on one its client read nothing inside is resolved again at a fresh read, at most 16 times, and is then refused the same way: never weaker than serializable, never a silent overwrite.
-        -- Each attempt's receipt key derives from the user and the client's idempotency key, or a key of the write's own without one, and its fingerprint from the operations as sent, so a client resending them after an unknown outcome is answered the decided attempt's outcome and applies once, and different operations under the same key are refused `rtdb/idempotency-conflict`.
-        -- A new attempt key is taken only after the writer decided a conflict on the one before; an unknown outcome is sent again under the same key.
-        -- A keyed write reads its attempts' receipts in order before it submits, passing over decided conflicts and resuming at the first attempt decided otherwise or not at all, so a resend after a node crash applies nothing twice.
-        -- A write without a client key cannot be resent under its own keys, so its client's resends are not deduplicated.
-        -- A serving attachment with no local writer refuses the request with `NoWriter`.
-        -- Private replay, a supplied system time, ordered present reservations, bounded-retry metadata, partitioned vector indexes and custody-sealed rows have no writer form and are refused.
+        -- A conflict on a transaction its client read inside is refused `rtdb.session/serialization-failure` (`ConflictKind::SerializationFailure`, SQLSTATE 40001), and the client re-runs under the same client key and `not_after` until a receipted outcome is obtained.
+        -- A conflict on one its client read nothing inside is resolved again at a fresh read under the same key, at most 16 times, and is then refused the same way: never weaker than serializable, never a silent overwrite.
+        -- One receipt key names one logical transaction, scoped to its principal (`ClientKey { nonce, not_after }` on read-write transactions or a session-minted 128-bit `Session` key), and is kept across claim conflicts, resends, and client re-runs with no per-attempt keys.
+        -- A client key past `not_after` is refused `KeyExpired`, an oversized validity window is refused `KeyWindowTooLong`, and different operations under an already-decided key are refused `KeyConflict` carrying the decided receipt.
+        -- A session without a client key mints a fresh `Session` key per submission, so a client re-run without a client key is a new transaction and is not deduplicated.
+        -- A serving attachment with no local writer refuses the request with `RouteRefusal::NoWriter`.
+        -- Private replay, replay permits, a supplied system time, ordered present reservations, bounded-retry metadata, partitioned vector indexes and custody-sealed rows have no writer form and are refused.
 
     @invariant RecoveryPublishesApplicationHistory
         -- Recovery can begin after any selected same-domain wake for the source placement has finished.

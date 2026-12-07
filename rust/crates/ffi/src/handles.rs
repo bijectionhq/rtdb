@@ -3,7 +3,7 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::funded::RetainedBytes;
 use rtdb_tx::transaction_result::RetainedAnomaly;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, BusyKind, Code, Kind, Result};
 use tokio_util::sync::CancellationToken;
 use crate::{auth::{DeviceHandle, PrincipalHandle}, region::DatabaseHandle, statement::{CursorHandle, SessionHandle, StatementHandle}};
 
@@ -19,7 +19,7 @@ pub(crate) enum Handle {
     Principal(Arc<PrincipalHandle>), Device(Arc<DeviceHandle>),
 }
 impl Handle {
-    pub fn memory(&self) -> &Arc<MemoryBudget> {
+    pub(crate) fn memory(&self) -> &Arc<MemoryBudget> {
         match self {
             Self::Database(value) => value.0.memory(), Self::Session(value) => value.region.memory(),
             Self::Statement(value) => value.session.region.memory(), Self::Cursor(value) => value.region.memory(),
@@ -48,8 +48,24 @@ pub(crate) fn release(id: u64) -> Result<()> {
     drop(removed);
     Ok(())
 }
+static EMERGENCY_ERROR_BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    let anomaly = Anomaly::from_code(
+        Code::new("rtdb.ffi/diagnostic-budget", Kind::Busy(BusyKind::ResourceExhausted)),
+        "The bounded diagnostic budget is exhausted",
+    );
+    rtdb_wire::error_codec::encode_error_bytes(&anomaly)
+});
+
+pub(crate) fn emergency_error_bytes() -> &'static [u8] {
+    EMERGENCY_ERROR_BYTES.as_slice()
+}
+
 pub(crate) fn diagnostic(error: Anomaly) -> u64 {
-    let retained = RetainedAnomaly::new(error, &ERROR_MEMORY).and_then(|error| Ok(Diagnostic { wire: error.encode()?, error }));
+    let wire_bytes = rtdb_wire::error_codec::encode_error_bytes(&error);
+    let retained = RetainedAnomaly::new(error, &ERROR_MEMORY).and_then(|error| {
+        let wire = RetainedBytes::new(wire_bytes, &ERROR_MEMORY)?;
+        Ok(Diagnostic { error, wire })
+    });
     retained.and_then(|value| insert(Handle::Error(Arc::new(value)))).unwrap_or(1)
 }
 pub(crate) fn database(id: u64) -> Result<Arc<DatabaseHandle>> { match get(id)? { Handle::Database(value) => Ok(value), _ => Err(super::invalid("Expected a database handle")) } }

@@ -68,97 +68,10 @@ rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn recovery_lifecycle_cases	
 rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn sql_xtql_cases	Supplies RTDB-owned acceptance case catalogs across all five tiers.
 
 # rtdb-ffi
-rtdb-ffi	rust/crates/ffi/src/arrow.rs	impl OwnedSchema > fn empty	Builds or reads Arrow C ABI arguments and results.
-rtdb-ffi	rust/crates/ffi/src/arrow.rs	impl OwnedSchema > fn logical	Builds or reads Arrow C ABI arguments and results.
-rtdb-ffi	rust/crates/ffi/src/arrow.rs	impl OwnedSchema > fn parameters	Builds or reads Arrow C ABI arguments and results.
-rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_database_authenticate	Connects C ABI credentials to the host authenticator.
-rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_database_start_device_auth	Connects C ABI credentials to the host authenticator.
-rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_device_auth_url	Connects C ABI credentials to the host authenticator.
-rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_device_auth_wait	Connects C ABI credentials to the host authenticator.
-rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_principal_user_id	Connects C ABI credentials to the host authenticator.
-rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_session_open_as	Connects C ABI credentials to the host authenticator.
-rtdb-ffi	rust/crates/ffi/src/auth.rs	fn rtdb_v1_session_user_id	Connects C ABI credentials to the host authenticator.
-rtdb-ffi	rust/crates/ffi/src/handles.rs	impl Handle > fn memory	Names the opaque handles passed at the C ABI.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_abi_version	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_bytes	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cancel	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_close	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_consumer_error	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_next	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_next_array	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_next_row_bytes	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_next_transit	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_cursor_schema	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_attach	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_attach_scoped	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_auth_method	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_catalog_status	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_flight_sql_port	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_healthz_port	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_pgwire_client_host	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_pgwire_port	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_read_only_pgwire_client_host	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_read_only_pgwire_port	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_database_serving_scope	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_error_field	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_memory_used	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_metadata	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_operation_new	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_release	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_retain	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_action	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_await_token	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_begin_read_only	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_begin_write_only	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_commit_result	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_open	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_application_name	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_await_token	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_catalog	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_read_settings	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_transaction_read_only	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_transaction_read_write	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_set_transaction_timezone	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_transact	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_session_transact_result	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_bind	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_bind_retained	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_bind_transit	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_new	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_prepare	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_query	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_schema	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_schema_with_parameters	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_set_sql	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_v1_statement_update	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbCommitResult	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbReadTime	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the RTDB C ABI entry point or its ABI types.
-rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn catalog	Opens, closes or adapts the host region owned by the C ABI.
-rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn close	Opens, closes or adapts the host region owned by the C ABI.
-rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn enter	Opens, closes or adapts the host region owned by the C ABI.
-rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn memory	Opens, closes or adapts the host region owned by the C ABI.
-rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn open	Opens, closes or adapts the host region owned by the C ABI.
-rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn run	Opens, closes or adapts the host region owned by the C ABI.
-rtdb-ffi	rust/crates/ffi/src/region.rs	impl EmbeddedRegion > fn serving_scope_json	Opens, closes or adapts the host region owned by the C ABI.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn close	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn consumer_error	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn from_batch	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn new	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn next	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl CursorHandle > fn schema	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl SessionHandle > fn close	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl SessionHandle > fn ensure_open	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl SessionHandle > fn new	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn bind	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn close	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn new	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn prepare	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn query	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn replace_source	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn schema	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn schema_with_types	Connects C ABI statements to session requests and result delivery.
-rtdb-ffi	rust/crates/ffi/src/statement.rs	impl StatementHandle > fn update	Connects C ABI statements to session requests and result delivery.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_abi_v2	Exports the single versioned RTDB C ABI function table.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbAbi	Defines the complete C ABI v2 function table.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbCommitResult	Defines the structured commit outcome passed at the C ABI.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the borrowed byte slice passed at the C ABI.
 
 # rtdb-filesystem-observer
 rtdb-filesystem-observer	rust/crates/filesystem-observer/src/configuration.rs	fn validate_configuration	Parses startup settings for the filesystem observer.

@@ -17,19 +17,56 @@ use rtdb_value::ordered::StructFields;
 use crate::{arrow::BoundArguments, region::EmbeddedRegion};
 
 pub(crate) struct SessionHandle {
-    pub region: Arc<EmbeddedRegion>,
-    pub state: Mutex<NativeSession<NativeSessionService<Node>>>,
-    pub cancellation: CancellationToken,
+    pub(crate) region: Arc<EmbeddedRegion>,
+    pub(crate) state: Mutex<NativeSession<NativeSessionService<Node>>>,
+    pub(crate) typed_settings: parking_lot::Mutex<rtdb_session::txn::SessionSettings>,
+    pub(crate) typed_txn: parking_lot::Mutex<rtdb_session::txn::TxnState>,
+    pub(crate) cancellation: CancellationToken,
     _reservation: Arc<MemoryReservation>,
 }
 impl SessionHandle {
-    pub fn new(region: Arc<EmbeddedRegion>, session: NativeSession<NativeSessionService<Node>>) -> Result<Arc<Self>> {
+    pub(crate) fn new(
+        region: Arc<EmbeddedRegion>,
+        mut session: NativeSession<NativeSessionService<Node>>,
+        database: &str,
+        application_name: &str,
+    ) -> Result<Arc<Self>> {
+        if database.is_empty() {
+            return Err(super::invalid("session_open requires a non-empty database name"));
+        }
+        if application_name.is_empty() {
+            return Err(super::invalid("session_open requires a non-empty application_name"));
+        }
+        session.state_mut().set_application_name(application_name)?;
+        let mut typed_settings = rtdb_session::txn::SessionSettings::new(database, None);
+        typed_settings.application_name = Some(application_name.to_owned());
         let reservation = region.memory().reserve(std::mem::size_of::<Self>() + 4096)?;
         let cancellation = session.state().cancellation().clone();
-        Ok(Arc::new(Self { region, state: Mutex::new(session), cancellation, _reservation: reservation }))
+        Ok(Arc::new(Self {
+            region,
+            state: Mutex::new(session),
+            typed_settings: parking_lot::Mutex::new(typed_settings),
+            typed_txn: parking_lot::Mutex::new(rtdb_session::txn::TxnState::Idle),
+            cancellation,
+            _reservation: reservation,
+        }))
     }
-    pub fn close(&self) { self.cancellation.cancel(); self.state.blocking_lock().state_mut().close(); }
-    pub fn ensure_open(&self) -> Result<()> { if self.cancellation.is_cancelled() { Err(super::closed()) } else { Ok(()) } }
+    /// Tears down the session, rolling back any active transaction and reporting teardown failures (I09-62).
+    pub(crate) fn close(&self) -> Result<()> {
+        self.cancellation.cancel();
+        let _ = self.typed_txn.lock().finish();
+        let mut session = self.state.blocking_lock();
+        let teardown = if session.state().status() != rtdb_session::connection::TransactionStatus::Idle
+            && session.state().status() != rtdb_session::connection::TransactionStatus::Closed
+        {
+            session.state_mut().rollback()
+        } else {
+            Ok(())
+        };
+        session.state_mut().close();
+        teardown
+    }
+    pub(crate) fn ensure_open(&self) -> Result<()> { if self.cancellation.is_cancelled() { Err(super::closed()) } else { Ok(()) } }
 }
 impl Drop for SessionHandle { fn drop(&mut self) { self.cancellation.cancel(); self.state.get_mut().state_mut().close(); } }
 
@@ -49,7 +86,7 @@ pub(crate) struct StatementHandle {
     _reservation: Arc<MemoryReservation>,
 }
 impl StatementHandle {
-    pub fn new(session: Arc<SessionHandle>, source: &str, bulk: bool) -> Result<Arc<Self>> {
+    pub(crate) fn new(session: Arc<SessionHandle>, source: &str, bulk: bool) -> Result<Arc<Self>> {
         session.ensure_open()?;
         let connection = session.state.blocking_lock();
         let reservation = session.region.memory().reserve(super::add(std::mem::size_of::<Self>() + 1024, connection.state().database().len())?)?;
@@ -59,7 +96,7 @@ impl StatementHandle {
         let statement = Self { session, creation_database, state: Mutex::new(Some(initial)), _reservation: reservation };
         Ok(Arc::new(statement))
     }
-    pub fn replace_source(&self, text: &str, bulk: bool) -> Result<()> {
+    pub(crate) fn replace_source(&self, text: &str, bulk: bool) -> Result<()> {
         self.session.ensure_open()?;
         let mut state = self.state.blocking_lock();
         if state.is_none() { return Err(super::closed()); }
@@ -93,12 +130,12 @@ impl StatementHandle {
         };
         Ok(StatementState { source, bound: None })
     }
-    pub fn close(&self) { self.state.blocking_lock().take(); }
-    pub fn bind(&self, values: BoundArguments) -> Result<()> {
+    pub(crate) fn close(&self) { self.state.blocking_lock().take(); }
+    pub(crate) fn bind(&self, values: BoundArguments) -> Result<()> {
         self.session.ensure_open()?;
         self.state.blocking_lock().as_mut().ok_or_else(super::closed)?.bound = Some(values); Ok(())
     }
-    pub fn prepare(self: &Arc<Self>, token: &CancellationToken) -> Result<()> {
+    pub(crate) fn prepare(self: &Arc<Self>, token: &CancellationToken) -> Result<()> {
         if token.is_cancelled() { return Err(super::cancelled()); }
         let statement = Arc::clone(self);
         let token = token.clone();
@@ -119,11 +156,11 @@ impl StatementHandle {
             Ok(())
         })
     }
-    pub fn schema(self: &Arc<Self>, parameters: bool, token: &CancellationToken) -> Result<crate::arrow::OwnedSchema> {
+    pub(crate) fn schema(self: &Arc<Self>, parameters: bool, token: &CancellationToken) -> Result<crate::arrow::OwnedSchema> {
         self.schema_with_types(parameters, None, token)
     }
 
-    pub fn schema_with_types(self: &Arc<Self>, parameters: bool, types: Option<crate::arrow::ParameterTypes>, token: &CancellationToken) -> Result<crate::arrow::OwnedSchema> {
+    pub(crate) fn schema_with_types(self: &Arc<Self>, parameters: bool, types: Option<crate::arrow::ParameterTypes>, token: &CancellationToken) -> Result<crate::arrow::OwnedSchema> {
         self.session.ensure_open()?;
         let statement = Arc::clone(self);
         let token = token.clone();
@@ -159,7 +196,7 @@ impl StatementHandle {
             }
         })
     }
-    pub fn query(self: &Arc<Self>, token: &CancellationToken) -> Result<Arc<CursorHandle>> {
+    pub(crate) fn query(self: &Arc<Self>, token: &CancellationToken) -> Result<Arc<CursorHandle>> {
         let _token_storage = self.session.region.memory().reserve(4096)?;
         let result_token = token.child_token();
         let statement = Arc::clone(self);
@@ -202,7 +239,7 @@ impl StatementHandle {
         })?;
         CursorHandle::new(Arc::clone(&self.session.region), cursor, result_token)
     }
-    pub fn update(self: &Arc<Self>, token: &CancellationToken) -> Result<i64> {
+    pub(crate) fn update(self: &Arc<Self>, token: &CancellationToken) -> Result<i64> {
         let statement = Arc::clone(self);
         let token = token.clone();
         self.session.region.run(move || async move {
@@ -295,21 +332,21 @@ pub(crate) struct CursorHandle {
 }
 enum CursorInput { Query(QueryCursor), Batch(OwnedBatch) }
 impl CursorHandle {
-    pub fn new(region: Arc<EmbeddedRegion>, cursor: QueryCursor, token: CancellationToken) -> Result<Arc<Self>> {
+    pub(crate) fn new(region: Arc<EmbeddedRegion>, cursor: QueryCursor, token: CancellationToken) -> Result<Arc<Self>> {
         let mut bound = 4096;
         for field in cursor.schema().fields() { bound = super::add(bound, super::add(super::mul(field.data_type.retained_bytes()?, 8)?, super::mul(field.name.len(), 4)?)?)?; }
         let reservation = region.memory().reserve(bound)?;
         let schema = DeclaredSchema::with_reservation(crate::arrow::logical_schema(cursor.schema())?, reservation);
         Ok(Arc::new(Self { region, token, schema, state: Mutex::new(Some(CursorInput::Query(cursor))) }))
     }
-    pub fn from_batch(region: Arc<EmbeddedRegion>, batch: OwnedBatch, token: CancellationToken) -> Result<Arc<Self>> {
+    pub(crate) fn from_batch(region: Arc<EmbeddedRegion>, batch: OwnedBatch, token: CancellationToken) -> Result<Arc<Self>> {
         let schema = batch.batch().schema_ref().as_ref();
         let reservation = region.memory().reserve(crate::arrow::schema_bound(schema)?)?;
         let schema = DeclaredSchema::with_reservation(schema.clone(), reservation);
         Ok(Arc::new(Self { region, token: token.child_token(), schema, state: Mutex::new(Some(CursorInput::Batch(batch))) }))
     }
-    pub fn schema(&self) -> &SchemaRef { self.schema.schema() }
-    pub fn next(self: &Arc<Self>) -> Result<Option<DeclaredBatch>> {
+    pub(crate) fn schema(&self) -> &SchemaRef { self.schema.schema() }
+    pub(crate) fn next(self: &Arc<Self>) -> Result<Option<DeclaredBatch>> {
         let cursor_handle = Arc::clone(self);
         self.region.run(move || async move {
             let mut state = cursor_handle.state.lock().await;
@@ -326,8 +363,8 @@ impl CursorHandle {
             result
         })
     }
-    pub fn consumer_error(&self) { if let Some(CursorInput::Query(cursor)) = self.state.blocking_lock().as_ref() { cursor.record_consumer_error(); } }
-    pub fn close(&self) { self.token.cancel(); if let Some(CursorInput::Query(mut cursor)) = self.state.blocking_lock().take() { cursor.cancel(); } }
+    pub(crate) fn consumer_error(&self) { if let Some(CursorInput::Query(cursor)) = self.state.blocking_lock().as_ref() { cursor.record_consumer_error(); } }
+    pub(crate) fn close(&self) { self.token.cancel(); if let Some(CursorInput::Query(mut cursor)) = self.state.blocking_lock().take() { cursor.cancel(); } }
 }
 impl Drop for CursorHandle {
     fn drop(&mut self) {

@@ -6,6 +6,10 @@ use rtdb_columnar::OwnedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use super::*;
 
+fn abi() -> &'static RtdbAbi {
+    unsafe { &*rtdb_abi_v2() }
+}
+
 fn ok(status: i32, error: u64) {
     if status != 0 {
         let message = match handles::get(error) { Ok(Handle::Error(error)) => error.error.to_string(), _ => "diagnostic unavailable".into() };
@@ -29,6 +33,14 @@ fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_value::error::
 struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, identity: Option<Vec<String>> }
 
 #[test]
+fn abi_v2_table_reports_major_size_and_non_null_entries() {
+    let table = abi();
+    assert_eq!(table.major, 2);
+    assert_eq!(table.size, std::mem::size_of::<RtdbAbi>());
+    assert_eq!(rtdb_abi_v2(), table as *const RtdbAbi);
+}
+
+#[test]
 fn a_node_reports_the_listeners_its_configuration_binds() {
     let native = Native::open();
     let mut error = 0;
@@ -37,17 +49,17 @@ fn a_node_reports_the_listeners_its_configuration_binds() {
         ok(unsafe { function(native.database, &mut port, &mut error) }, error);
         port
     };
-    let pgwire = port(rtdb_v1_database_pgwire_port);
+    let pgwire = port(abi().database_pgwire_port);
     assert!(pgwire > 0, "a node always serves pgwire behind its client front");
     let (mut host, mut length) = ([0u8; 64], 0usize);
-    ok(unsafe { rtdb_v1_database_pgwire_client_host(native.database, host.as_mut_ptr(), host.len(), &mut length, &mut error) }, error);
+    ok(unsafe { (abi().database_pgwire_client_host)(native.database, host.as_mut_ptr(), host.len(), &mut length, &mut error) }, error);
     assert_eq!(&host[..length], b"127.0.0.1");
     assert!(std::net::TcpStream::connect(("127.0.0.1", pgwire as u16)).is_ok());
-    for other in [port(rtdb_v1_database_flight_sql_port), port(rtdb_v1_database_read_only_pgwire_port), port(rtdb_v1_database_healthz_port)] {
+    for other in [port(abi().database_flight_sql_port), port(abi().database_read_only_pgwire_port), port(abi().database_healthz_port)] {
         assert!(other == -1 || std::net::TcpStream::connect(("127.0.0.1", other as u16)).is_ok());
     }
-    ok(unsafe { rtdb_v1_close(native.database, &mut error) }, error);
-    let status = unsafe { rtdb_v1_database_healthz_port(native.database, std::ptr::null_mut(), &mut error) };
+    ok(unsafe { (abi().close)(native.database, &mut error) }, error);
+    let status = unsafe { (abi().database_healthz_port)(native.database, std::ptr::null_mut(), &mut error) };
     incorrect(status, error, "rtdb.ffi/closed");
 }
 
@@ -58,28 +70,50 @@ fn an_attached_database_takes_sql_writes_and_reads_them_back_until_its_region_cl
     let insert = native.statement("INSERT INTO docs (_id, v) VALUES (1, 'one'), (2, 'two')");
     let mut affected = 0;
     let mut error = 0;
-    ok(unsafe { rtdb_v1_statement_update(insert, operation, &mut affected, &mut error) }, error);
+    ok(unsafe { (abi().statement_update)(insert, operation, &mut affected, &mut error) }, error);
     let count = native.statement("SELECT COUNT(*) AS n FROM docs");
     assert_eq!(native.query_value(count, operation), rtdb_value::value::Value::I64(2));
     let read = native.statement("SELECT v FROM docs WHERE _id = 2");
     assert_eq!(native.query_value(read, operation), rtdb_value::value::Value::Utf8("two".into()));
 
     let mut status = 0;
-    ok(unsafe { rtdb_v1_database_catalog_status(native.database, &mut status, &mut error) }, error);
+    ok(unsafe { (abi().database_catalog_status)(native.database, &mut status, &mut error) }, error);
     let mut view = RtdbSlice { data: std::ptr::null(), length: 0 };
-    ok(unsafe { rtdb_v1_bytes(status, &mut view, &mut error) }, error);
+    ok(unsafe { (abi().bytes)(status, &mut view, &mut error) }, error);
     let status_text = String::from_utf8(unsafe { std::slice::from_raw_parts(view.data, view.length) }.to_vec()).unwrap();
     assert!(status_text.contains(&native.catalog()), "the status names the attached database by its catalog name: {status_text}");
-    ok(unsafe { rtdb_v1_release(status, &mut error) }, error);
+    ok(unsafe { (abi().release)(status, &mut error) }, error);
 
     let mut session = 0;
     let other = b"not-attached";
-    let refused = unsafe { rtdb_v1_session_open(native.database, other.as_ptr(), other.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error) };
+    let app = b"ffi-test";
+    let refused = unsafe {
+        (abi().session_open)(
+            native.database, other.as_ptr(), other.len(), app.as_ptr(), app.len(),
+            0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error,
+        )
+    };
     incorrect(refused, error, "rtdb.ffi/not-attached");
 
-    ok(unsafe { rtdb_v1_close(native.database, &mut error) }, error);
+    let empty_app = unsafe {
+        (abi().session_open)(
+            native.database, native.name.as_ptr(), native.name.len(), b"".as_ptr(), 0,
+            0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error,
+        )
+    };
+    incorrect(empty_app, error, "rtdb.ffi/invalid-argument");
+
+    let empty_db = unsafe {
+        (abi().session_open)(
+            native.database, b"".as_ptr(), 0, app.as_ptr(), app.len(),
+            0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error,
+        )
+    };
+    incorrect(empty_db, error, "rtdb.ffi/invalid-argument");
+
+    ok(unsafe { (abi().close)(native.database, &mut error) }, error);
     let mut fresh = 0;
-    let closed = unsafe { rtdb_v1_operation_new(native.session, &mut fresh, &mut error) };
+    let closed = unsafe { (abi().operation_new)(native.session, &mut fresh, &mut error) };
     incorrect(closed, error, "rtdb.ffi/closed");
 }
 
@@ -90,7 +124,7 @@ fn a_database_attached_again_by_name_serves_what_it_was_written() {
         let operation = native.operation();
         let insert = native.statement("INSERT INTO docs (_id, v) VALUES (1, 'kept')");
         let (mut affected, mut error) = (0, 0);
-        ok(unsafe { rtdb_v1_statement_update(insert, operation, &mut affected, &mut error) }, error);
+        ok(unsafe { (abi().statement_update)(insert, operation, &mut affected, &mut error) }, error);
         native.name.clone()
     };
     let mut again = Native::attach(&name);
@@ -105,24 +139,34 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
     let operation = native.operation();
     let mut error = 0;
     let mut result = RtdbCommitResult::default();
-    ok(unsafe { rtdb_v1_session_commit_result(native.session, operation, 0, &mut result, &mut error) }, error);
+    ok(unsafe { (abi().session_commit_result)(native.session, operation, 0, &mut result, &mut error) }, error);
     assert_eq!(result.kind, 0);
     assert_eq!(result.diagnostic, 0);
 
-    let null = std::ptr::null();
-    ok(unsafe { rtdb_v1_session_begin_write_only(native.session, operation, null, 0, std::ptr::null(), null, 0, 0, &mut error) }, error);
+    let rw = rtdb_wire::session::v1::TxnCharacteristics {
+        access: Some(rtdb_wire::session::v1::txn_characteristics::Access::ReadWrite(
+            rtdb_wire::session::v1::ReadWriteCharacteristics { key: None },
+        )),
+    }
+    .encode_to_vec();
+    ok(unsafe {
+        (abi().session_configure)(native.session, operation, std::ptr::null(), 0, rw.as_ptr(), rw.len(), &mut error)
+    }, error);
     let assertion = native.statement("ASSERT FALSE");
     let mut affected = 0;
-    ok(unsafe { rtdb_v1_statement_update(assertion, operation, &mut affected, &mut error) }, error);
-    ok(unsafe { rtdb_v1_session_commit_result(native.session, operation, 0, &mut result, &mut error) }, error);
+    ok(unsafe { (abi().statement_update)(assertion, operation, &mut affected, &mut error) }, error);
+    ok(unsafe { (abi().session_commit_result)(native.session, operation, 0, &mut result, &mut error) }, error);
     assert_eq!(result.kind, 3);
     assert_ne!(result.diagnostic, 0);
-    ok(unsafe { rtdb_v1_close(native.database, &mut error) }, error);
+    ok(unsafe { (abi().close)(native.database, &mut error) }, error);
 
-    let mut code = RtdbSlice { data: std::ptr::null(), length: 0 };
-    ok(unsafe { rtdb_v1_error_field(result.diagnostic, 1, &mut code, &mut error) }, error);
-    assert_eq!(unsafe { std::slice::from_raw_parts(code.data, code.length) }, b"xtdb/assert-failed");
-    ok(unsafe { rtdb_v1_release(result.diagnostic, &mut error) }, error);
+    let mut slice = RtdbSlice { data: std::ptr::null(), length: 0 };
+    ok(unsafe { (abi().error_bytes)(result.diagnostic, &mut slice, &mut error) }, error);
+    let decoded = rtdb_wire::error_codec::decode_error_bytes(unsafe {
+        std::slice::from_raw_parts(slice.data, slice.length)
+    }).unwrap();
+    assert_eq!(decoded.code, "xtdb/assert-failed");
+    ok(unsafe { (abi().release)(result.diagnostic, &mut error) }, error);
 }
 
 #[test]
@@ -132,23 +176,24 @@ fn a_principal_is_bound_to_its_region_and_a_session_retains_it() {
     let mut error = 0;
     let mut principal = 0;
     let user = b"embedded user";
-    ok(unsafe { auth::rtdb_v1_database_authenticate(native.database, 1, user.as_ptr(), user.len(), std::ptr::null(), 0, &mut principal, &mut error) }, error);
+    let app = b"ffi-test";
+    ok(unsafe { (abi().database_authenticate)(native.database, 1, user.as_ptr(), user.len(), std::ptr::null(), 0, &mut principal, &mut error) }, error);
     let name = native.name.as_bytes();
     let mut session = 0;
-    let status = unsafe { auth::rtdb_v1_session_open_as(other.database, name.as_ptr(), name.len(), principal, &mut session, &mut error) };
+    let status = unsafe { (abi().session_open_as)(other.database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), principal, &mut session, &mut error) };
     incorrect(status, error, "rtdb.ffi/invalid-argument");
     assert_eq!(session, 0);
-    ok(unsafe { auth::rtdb_v1_session_open_as(native.database, name.as_ptr(), name.len(), principal, &mut session, &mut error) }, error);
-    ok(unsafe { rtdb_v1_release(principal, &mut error) }, error);
+    ok(unsafe { (abi().session_open_as)(native.database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), principal, &mut session, &mut error) }, error);
+    ok(unsafe { (abi().release)(principal, &mut error) }, error);
 
     let mut identity = 0;
-    ok(unsafe { auth::rtdb_v1_session_user_id(session, &mut identity, &mut error) }, error);
+    ok(unsafe { (abi().session_user_id)(session, &mut identity, &mut error) }, error);
     let mut value = RtdbSlice { data: std::ptr::null(), length: 0 };
-    ok(unsafe { rtdb_v1_bytes(identity, &mut value, &mut error) }, error);
+    ok(unsafe { (abi().bytes)(identity, &mut value, &mut error) }, error);
     assert_eq!(unsafe { std::slice::from_raw_parts(value.data, value.length) }, user);
-    ok(unsafe { rtdb_v1_release(identity, &mut error) }, error);
-    ok(unsafe { rtdb_v1_close(session, &mut error) }, error);
-    ok(unsafe { rtdb_v1_release(session, &mut error) }, error);
+    ok(unsafe { (abi().release)(identity, &mut error) }, error);
+    ok(unsafe { (abi().close)(session, &mut error) }, error);
+    ok(unsafe { (abi().release)(session, &mut error) }, error);
 }
 
 #[test]
@@ -157,7 +202,7 @@ fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_met
     let operation = native.operation();
     let statement = native.statement("SELECT ? AS a, ? AS b");
     let mut error = 0;
-    ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
+    ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
     let uri = Field::new("same", DataType::Utf8, true).with_metadata([
         (rtdb_columnar::EXTENSION_NAME_KEY.into(), rtdb_columnar::ExtensionType::Uri.name().into()),
         (rtdb_columnar::EXTENSION_METADATA_KEY.into(), String::new()),
@@ -166,12 +211,12 @@ fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_met
     let parameters = FFI_ArrowSchema::try_from(&fields).unwrap();
     let missing = FFI_ArrowSchema::try_from(&Schema::empty()).unwrap();
     let mut out = FFI_ArrowSchema::empty();
-    let status = unsafe { rtdb_v1_statement_schema_with_parameters(statement, operation, &missing, &mut out, &mut error) };
+    let status = unsafe { (abi().statement_schema_with_parameters)(statement, operation, &missing, &mut out, &mut error) };
     incorrect(status, error, "xtdb/parameter-count-mismatch");
     assert!(missing.release.is_some());
     assert!(out.release.is_none());
 
-    ok(unsafe { rtdb_v1_statement_schema_with_parameters(statement, operation, &parameters, &mut out, &mut error) }, error);
+    ok(unsafe { (abi().statement_schema_with_parameters)(statement, operation, &parameters, &mut out, &mut error) }, error);
     assert!(parameters.release.is_some());
     assert_eq!(Schema::try_from(&parameters).unwrap(), fields);
     drop(parameters);
@@ -183,28 +228,39 @@ fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_met
 }
 
 #[test]
-fn diagnostic_slices_distinguish_absent_empty_and_present_messages_through_retain() {
-    for message in [None, Some(String::new()), Some("échec".into())] {
-        let original = handles::diagnostic(Anomaly::new_nullable(AnomalyCategory::Fault, "test/error", message.clone()));
-        assert_ne!(original, 1);
-        let mut retained = 0; let mut error = 0;
-        ok(unsafe { rtdb_v1_retain(original, &mut retained, &mut error) }, error);
-        handles::release(original).unwrap();
-        let mut slice = RtdbSlice { data: std::ptr::null(), length: 0 };
-        ok(unsafe { rtdb_v1_error_field(retained, 2, &mut slice, &mut error) }, error);
-        assert_eq!(slice.data.is_null(), message.is_none());
-        assert_eq!(slice.length, message.as_ref().map_or(0, String::len));
-        if let Some(message) = &message { assert_eq!(unsafe { std::slice::from_raw_parts(slice.data, slice.length) }, message.as_bytes()); }
-        for (field, expected) in [(0, b"fault".as_slice()), (1, b"test/error".as_slice())] {
-            ok(unsafe { rtdb_v1_error_field(retained, field, &mut slice, &mut error) }, error);
-            assert_eq!(unsafe { std::slice::from_raw_parts(slice.data, slice.length) }, expected);
-        }
-        ok(unsafe { rtdb_v1_error_field(retained, 3, &mut slice, &mut error) }, error);
-        assert!(!slice.data.is_null());
-        let decoded: rtdb_value::error::Anomaly = serde_json::from_slice(unsafe { std::slice::from_raw_parts(slice.data, slice.length) }).unwrap();
-        assert_eq!(decoded.message, message);
-        handles::release(retained).unwrap();
-    }
+fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() {
+    let anomaly = Anomaly::from_code(
+        rtdb_value::error::Code::new(
+            "rtdb.ffi/test-error",
+            rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded),
+        ),
+        "échec",
+    )
+    .with_retry_after(std::time::Duration::from_millis(250));
+    let original = handles::diagnostic(anomaly);
+    assert_ne!(original, 1);
+    let mut retained = 0;
+    let mut error = 0;
+    ok(unsafe { (abi().retain)(original, &mut retained, &mut error) }, error);
+    handles::release(original).unwrap();
+    let mut slice = RtdbSlice { data: std::ptr::null(), length: 0 };
+    ok(unsafe { (abi().error_bytes)(retained, &mut slice, &mut error) }, error);
+    assert!(!slice.data.is_null());
+    let decoded = rtdb_wire::error_codec::decode_error_bytes(unsafe {
+        std::slice::from_raw_parts(slice.data, slice.length)
+    }).unwrap();
+    assert_eq!(decoded.code, "rtdb.ffi/test-error");
+    assert_eq!(decoded.message.as_deref(), Some("échec"));
+    assert_eq!(decoded.typed_kind(), &rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded));
+    assert_eq!(decoded.retry_after(), Some(std::time::Duration::from_millis(250)));
+    handles::release(retained).unwrap();
+
+    // Emergency handle 1 decodes cleanly as typed ResourceExhausted protobuf bytes.
+    ok(unsafe { (abi().error_bytes)(1, &mut slice, &mut error) }, error);
+    let emergency = rtdb_wire::error_codec::decode_error_bytes(unsafe {
+        std::slice::from_raw_parts(slice.data, slice.length)
+    }).unwrap();
+    assert_eq!(emergency.typed_kind(), &rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
 }
 
 #[test]
@@ -213,7 +269,7 @@ fn database_properties_and_node_arguments_are_refused_before_node_resources_open
     let name = b"refused";
     let attach = |arguments: &[u8], properties: *const u8, properties_length: usize| {
         let (mut database, mut error) = (42, 0);
-        let status = unsafe { rtdb_v1_database_attach(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 1 << 20, properties, properties_length, &mut database, &mut error) };
+        let status = unsafe { (abi().database_attach)(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 1 << 20, properties, properties_length, &mut database, &mut error) };
         assert_eq!((status, database), (1, 0));
         let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
         handles::release(error).unwrap();
@@ -275,35 +331,36 @@ impl Native {
         let identity = Cell::get().take();
         let arguments = serde_json::to_vec(&identity).unwrap();
         let mut database = 0; let mut session = 0; let mut error = 0;
-        let status = unsafe { rtdb_v1_database_attach(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024, std::ptr::null(), 0, &mut database, &mut error) };
+        let status = unsafe { (abi().database_attach)(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024, std::ptr::null(), 0, &mut database, &mut error) };
         if status != 0 { Cell::get().give(identity); }
         ok(status, error);
-        ok(unsafe { rtdb_v1_session_open(database, name.as_ptr(), name.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error) }, error);
+        let app = b"ffi-test";
+        ok(unsafe { (abi().session_open)(database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error) }, error);
         Self { database, session, retained: Vec::new(), name: name.to_owned(), identity: Some(identity) }
     }
     /// The catalog name the node attached this database under.
     fn catalog(&self) -> String { handles::database(self.database).unwrap().0.catalog(&self.name).unwrap().to_owned() }
     fn operation(&mut self) -> u64 {
         let mut out = 0; let mut error = 0;
-        ok(unsafe { rtdb_v1_operation_new(self.session, &mut out, &mut error) }, error); self.retained.push(out); out
+        ok(unsafe { (abi().operation_new)(self.session, &mut out, &mut error) }, error); self.retained.push(out); out
     }
     fn statement(&mut self, sql: &str) -> u64 {
         let mut out = 0; let mut error = 0;
-        ok(unsafe { rtdb_v1_statement_new(self.session, sql.as_ptr(), sql.len(), 0, &mut out, &mut error) }, error); self.retained.push(out); out
+        ok(unsafe { (abi().statement_new)(self.session, sql.as_ptr(), sql.len(), 0, &mut out, &mut error) }, error); self.retained.push(out); out
     }
     fn set_sql(&self, statement: u64, sql: &str) {
         let mut error = 0;
-        ok(unsafe { rtdb_v1_statement_set_sql(statement, sql.as_ptr(), sql.len(), &mut error) }, error);
+        ok(unsafe { (abi().statement_set_sql)(statement, sql.as_ptr(), sql.len(), &mut error) }, error);
     }
     fn memory_used(&self) -> usize {
         let mut used = 0;
         let mut error = 0;
-        ok(unsafe { rtdb_v1_memory_used(self.database, &mut used, &mut error) }, error);
+        ok(unsafe { (abi().memory_used)(self.database, &mut used, &mut error) }, error);
         used
     }
     fn query(&mut self, statement: u64, operation: u64) -> u64 {
         let mut out = 0; let mut error = 0;
-        ok(unsafe { rtdb_v1_statement_query(statement, operation, &mut out, &mut error) }, error); self.retained.push(out); out
+        ok(unsafe { (abi().statement_query)(statement, operation, &mut out, &mut error) }, error); self.retained.push(out); out
     }
     fn query_value(&mut self, statement: u64, operation: u64) -> rtdb_value::value::Value {
         let cursor = self.query(statement, operation);
@@ -311,7 +368,7 @@ impl Native {
         let mut schema = FFI_ArrowSchema::empty();
         let mut present = 0;
         let mut error = 0;
-        ok(unsafe { rtdb_v1_cursor_next(cursor, &mut array, &mut schema, &mut present, &mut error) }, error);
+        ok(unsafe { (abi().cursor_next)(cursor, &mut array, &mut schema, &mut present, &mut error) }, error);
         assert_eq!(present, 1);
         let rows = StructArray::from(unsafe { from_ffi(array, &schema) }.unwrap());
         assert_eq!(rows.len(), 1);
@@ -327,12 +384,12 @@ fn native_attach_returns_the_scope_of_the_open_database() {
     let arguments = serde_json::to_vec(&identity).unwrap();
     let (mut database, mut scope, mut error) = (0, 0, 0);
     ok(unsafe {
-        rtdb_v1_database_attach_scoped(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024,
+        (abi().database_attach_scoped)(arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024,
             std::ptr::null(), 0, &mut database, &mut scope, &mut error)
     }, error);
     let native = Native { database, session: 0, retained: vec![scope], name, identity: Some(identity) };
     let mut view = RtdbSlice { data: std::ptr::null(), length: 0 };
-    ok(unsafe { rtdb_v1_bytes(scope, &mut view, &mut error) }, error);
+    ok(unsafe { (abi().bytes)(scope, &mut view, &mut error) }, error);
     let scope_json: serde_json::Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(view.data, view.length) }).unwrap();
     let id = scope_json["ref"]["database_id"].as_str().unwrap().replace('-', "");
     assert_eq!(native.catalog(), id);
@@ -340,12 +397,12 @@ fn native_attach_returns_the_scope_of_the_open_database() {
     assert!(scope_json["pool"].as_str().is_some_and(|pool| !pool.is_empty()));
     assert!(scope_json["cell"].as_str().is_some_and(|cell| !cell.is_empty()));
     let mut from_handle = 0;
-    ok(unsafe { rtdb_v1_database_serving_scope(native.database, &mut from_handle, &mut error) }, error);
+    ok(unsafe { (abi().database_serving_scope)(native.database, &mut from_handle, &mut error) }, error);
     let mut handle_view = RtdbSlice { data: std::ptr::null(), length: 0 };
-    ok(unsafe { rtdb_v1_bytes(from_handle, &mut handle_view, &mut error) }, error);
+    ok(unsafe { (abi().bytes)(from_handle, &mut handle_view, &mut error) }, error);
     let same_scope: serde_json::Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(handle_view.data, handle_view.length) }).unwrap();
     assert_eq!(same_scope, scope_json);
-    ok(unsafe { rtdb_v1_release(from_handle, &mut error) }, error);
+    ok(unsafe { (abi().release)(from_handle, &mut error) }, error);
 }
 impl Drop for Native {
     fn drop(&mut self) {
@@ -439,15 +496,15 @@ fn ffi_batch_survives_statement_cursor_and_database_close() {
         let mut present = 0;
         let mut error = 0;
         if array_only {
-            ok(unsafe { rtdb_v1_cursor_schema(cursor, &mut schema, &mut error) }, error);
-            ok(unsafe { rtdb_v1_cursor_next_array(cursor, &mut array, &mut present, &mut error) }, error);
+            ok(unsafe { (abi().cursor_schema)(cursor, &mut schema, &mut error) }, error);
+            ok(unsafe { (abi().cursor_next_array)(cursor, &mut array, &mut present, &mut error) }, error);
         } else {
-            ok(unsafe { rtdb_v1_cursor_next(cursor, &mut array, &mut schema, &mut present, &mut error) }, error);
+            ok(unsafe { (abi().cursor_next)(cursor, &mut array, &mut schema, &mut present, &mut error) }, error);
         }
         assert_eq!(present, 1);
-        ok(unsafe { rtdb_v1_close(statement, &mut error) }, error);
-        ok(unsafe { rtdb_v1_close(cursor, &mut error) }, error);
-        ok(unsafe { rtdb_v1_close(native.database, &mut error) }, error);
+        ok(unsafe { (abi().close)(statement, &mut error) }, error);
+        ok(unsafe { (abi().close)(cursor, &mut error) }, error);
+        ok(unsafe { (abi().close)(native.database, &mut error) }, error);
         drop(native);
         let imported = unsafe { from_ffi(array, &schema) }.unwrap();
         let rows = StructArray::from(imported);
@@ -546,9 +603,9 @@ fn c_data_bind_applies_record_slice_before_validating_child_nullability() {
     let operation = native.operation();
     let statement = native.statement("SELECT ? AS value");
     let mut error = 0;
-    ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
+    ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
 
-    for bind in [rtdb_v1_statement_bind, rtdb_v1_statement_bind_retained] {
+    for bind in [abi().statement_bind, abi().statement_bind_retained] {
         for (offset, null_count, expected_error) in [(1, 0, None), (0, 1, Some("The bound record batch may not contain null rows")),
             (2, 0, Some("Arrow record selection exceeds a child array"))] {
             let mut input = FFI_ArrowArray::new(&records);
@@ -597,13 +654,13 @@ fn c_data_bind_applies_independent_nested_struct_slices() {
     let operation = native.operation();
     let statement = native.statement("SELECT ? AS value");
     let mut error = 0;
-    ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
+    ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
 
     for (column, expected, inside_container) in cases {
         let field = Field::new("", column.data_type().clone(), false);
         let schema = Schema::new(vec![field.clone()]);
         let records = StructArray::new(vec![field].into(), vec![column], None).into_data();
-        for bind in [rtdb_v1_statement_bind, rtdb_v1_statement_bind_retained] {
+        for bind in [abi().statement_bind, abi().statement_bind_retained] {
             let mut input = FFI_ArrowArray::new(&records);
             let mut declaration = FFI_ArrowSchema::try_from(&schema).unwrap();
             let child = unsafe { &mut **input.children };
@@ -751,7 +808,7 @@ fn adbc_embedded_vectors_stay_typed_from_bulk_ingest_through_bound_top_k() {
         let mut schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
         let mut array = FFI_ArrowArray::new(&StructArray::from(batch).to_data());
         let mut error = 0;
-        ok(unsafe { rtdb_v1_statement_bind(handle, &mut array, &mut schema, &mut error) }, error);
+        ok(unsafe { (abi().statement_bind)(handle, &mut array, &mut schema, &mut error) }, error);
         assert!(array.release.is_none() && schema.release.is_none());
     };
     statement.replace_source("vectors", true).unwrap();
@@ -971,7 +1028,7 @@ fn cancelling_one_stream_preserves_the_session_and_sibling_stream() {
     let first = native.statement("SELECT 1 AS v"); let first_operation = native.operation(); let first = native.query(first, first_operation);
     let second = native.statement("SELECT 2 AS v"); let second_operation = native.operation(); let second = native.query(second, second_operation);
     let mut error = 0;
-    ok(unsafe { rtdb_v1_cancel(first_operation, &mut error) }, error);
+    ok(unsafe { (abi().cancel)(first_operation, &mut error) }, error);
     assert!(handles::cursor(first).unwrap().next().is_err());
     assert_eq!(handles::cursor(second).unwrap().next().unwrap().unwrap().batch().num_rows(), 1);
 }
@@ -1001,7 +1058,7 @@ fn cursor_cancel_and_close_interrupt_active_pulls_without_cancelling_the_operati
         let closer = thread::spawn(move || {
             if close { value.close(); } else {
                 let mut error = 0;
-                ok(unsafe { rtdb_v1_cancel(cursor, &mut error) }, error);
+                ok(unsafe { (abi().cancel)(cursor, &mut error) }, error);
             }
             closed.send(()).unwrap();
         });
@@ -1040,34 +1097,34 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
     let operation = native.operation();
     let statement = native.statement("SELECT ? AS value");
     let mut error = 0;
-    ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
+    ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
     let batch = RecordBatch::try_new(
         Arc::new(Schema::new(vec![Field::new("", DataType::Int64, false)])),
         vec![Arc::new(Int64Array::from(vec![17]))],
     ).unwrap();
     let mut schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
     let mut array = FFI_ArrowArray::new(&StructArray::from(batch).to_data());
-    ok(unsafe { rtdb_v1_statement_bind(statement, &mut array, &mut schema, &mut error) }, error);
+    ok(unsafe { (abi().statement_bind)(statement, &mut array, &mut schema, &mut error) }, error);
 
     for (sql, code) in [
         ("SELECT 1; SELECT 'unterminated", "xtdb/sql-error"),
         ("SHOW TIME ZONE; SELECT 1", "xtdb/sql-error"),
         ("DISCARD ALL", "xtdb/not-a-query"),
     ] {
-        let status = unsafe { rtdb_v1_statement_set_sql(statement, sql.as_ptr(), sql.len(), &mut error) };
+        let status = unsafe { (abi().statement_set_sql)(statement, sql.as_ptr(), sql.len(), &mut error) };
         incorrect(status, error, code);
     }
     for sql in ["BEGIN", "START TRANSACTION", "BEGIN READ ONLY", "COMMIT", "COMMIT SYNC", "ROLLBACK"] {
         let mut rejected = u64::MAX;
-        let status = unsafe { rtdb_v1_statement_new(native.session, sql.as_ptr(), sql.len(), 0, &mut rejected, &mut error) };
+        let status = unsafe { (abi().statement_new)(native.session, sql.as_ptr(), sql.len(), 0, &mut rejected, &mut error) };
         assert_eq!(rejected, 0);
         incorrect(status, error, "xtdb.adbc/tx-control-as-sql");
-        let status = unsafe { rtdb_v1_statement_set_sql(statement, sql.as_ptr(), sql.len(), &mut error) };
+        let status = unsafe { (abi().statement_set_sql)(statement, sql.as_ptr(), sql.len(), &mut error) };
         incorrect(status, error, "xtdb.adbc/tx-control-as-sql");
     }
 
     let mut parameters = FFI_ArrowSchema::empty();
-    ok(unsafe { rtdb_v1_statement_schema(statement, operation, 1, &mut parameters, &mut error) }, error);
+    ok(unsafe { (abi().statement_schema)(statement, operation, 1, &mut parameters, &mut error) }, error);
     assert_eq!(Schema::try_from(&parameters).unwrap().fields().len(), 1);
     assert_eq!(native.query_value(statement, operation), rtdb_value::value::Value::I64(17));
 
@@ -1077,7 +1134,7 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
         ("SELECT 1; SELEC 1", "line 1:10 mismatched input 'SELEC' expecting <EOF>"),
     ] {
         native.set_sql(statement, sql);
-        let status = unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) };
+        let status = unsafe { (abi().statement_prepare)(statement, operation, &mut error) };
         let anomaly = incorrect_anomaly(status, error, "xtdb/sql-error");
         let message = anomaly.message.as_deref().unwrap();
         assert!(message.starts_with(&format!("Errors parsing SQL statement:\n  - {report}")), "{message}");
@@ -1086,10 +1143,10 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
 
     native.set_sql(statement, "SELECT CAST(42 AS BIGINT) AS value");
     let mut schema = FFI_ArrowSchema::empty();
-    let status = unsafe { rtdb_v1_statement_schema(statement, operation, 0, &mut schema, &mut error) };
+    let status = unsafe { (abi().statement_schema)(statement, operation, 0, &mut schema, &mut error) };
     incorrect(status, error, "xtdb.adbc/not-prepared");
     for _ in 0..2 {
-        ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
+        ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
         assert_eq!(native.query_value(statement, operation), rtdb_value::value::Value::I64(42));
     }
 }
@@ -1105,21 +1162,21 @@ fn adbc_set_and_show_round_trip_after_the_caller_releases_the_sql() {
     native.set_sql(statement, &sql);
     drop(sql);
     let mut schema = FFI_ArrowSchema::empty();
-    ok(unsafe { rtdb_v1_statement_schema(statement, operation, 0, &mut schema, &mut error) }, error);
+    ok(unsafe { (abi().statement_schema)(statement, operation, 0, &mut schema, &mut error) }, error);
     assert!(Schema::try_from(&schema).unwrap().fields().is_empty());
     drop(schema);
     let mut affected = 0;
-    ok(unsafe { rtdb_v1_statement_update(statement, operation, &mut affected, &mut error) }, error);
+    ok(unsafe { (abi().statement_update)(statement, operation, &mut affected, &mut error) }, error);
     assert_eq!(affected, -1);
 
     let sql = String::from("SHOW datestyle");
     native.set_sql(statement, &sql);
     drop(sql);
     let mut schema = FFI_ArrowSchema::empty();
-    let status = unsafe { rtdb_v1_statement_schema(statement, operation, 0, &mut schema, &mut error) };
+    let status = unsafe { (abi().statement_schema)(statement, operation, 0, &mut schema, &mut error) };
     incorrect(status, error, "xtdb.adbc/not-prepared");
-    ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
-    ok(unsafe { rtdb_v1_statement_schema(statement, operation, 0, &mut schema, &mut error) }, error);
+    ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
+    ok(unsafe { (abi().statement_schema)(statement, operation, 0, &mut schema, &mut error) }, error);
     let schema = Schema::try_from(&schema).unwrap();
     assert_eq!(schema.fields().len(), 1);
     assert_eq!(schema.field(0).name(), "datestyle");
@@ -1132,7 +1189,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
     let operation = native.operation();
     let statement = native.statement("SELECT COALESCE(?, CAST(42 AS BIGINT)) AS typed_value, ? AS unspecified_value");
     let mut error = 0;
-    ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
+    ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
 
     let session = handles::session(native.session).unwrap();
     let memory = session.region.memory();
@@ -1142,13 +1199,13 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
     let parameter_bytes = 4096 + 16 * type_bytes;
     let pressure = memory.reserve(headroom - parameter_bytes + 1).unwrap();
     let mut parameters = FFI_ArrowSchema::empty();
-    let status = unsafe { rtdb_v1_statement_schema(statement, operation, 1, &mut parameters, &mut error) };
+    let status = unsafe { (abi().statement_schema)(statement, operation, 1, &mut parameters, &mut error) };
     incorrect(status, error, "rtdb/memory-budget-exceeded");
     assert!(parameters.release.is_none());
     assert_eq!(memory.limit_bytes() - native.memory_used(), parameter_bytes - 1);
     drop(pressure);
 
-    ok(unsafe { rtdb_v1_statement_schema(statement, operation, 1, &mut parameters, &mut error) }, error);
+    ok(unsafe { (abi().statement_schema)(statement, operation, 1, &mut parameters, &mut error) }, error);
     let fields = Schema::try_from(&parameters).unwrap();
     assert_eq!(fields.fields().len(), 2);
     for field in fields.fields() {
@@ -1177,7 +1234,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
 
     let pressure = memory.reserve(headroom - context_bytes - type_bytes + 1).unwrap();
     let mut result = FFI_ArrowSchema::empty();
-    let status = unsafe { rtdb_v1_statement_schema(statement, operation, 0, &mut result, &mut error) };
+    let status = unsafe { (abi().statement_schema)(statement, operation, 0, &mut result, &mut error) };
     let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
     let request = format!("Cannot reserve {type_bytes} bytes from budget");
     assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.starts_with(&request)));
@@ -1186,7 +1243,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
     assert_eq!(memory.limit_bytes() - native.memory_used(), context_bytes + type_bytes - 1);
     drop(pressure);
 
-    ok(unsafe { rtdb_v1_statement_schema(statement, operation, 0, &mut result, &mut error) }, error);
+    ok(unsafe { (abi().statement_schema)(statement, operation, 0, &mut result, &mut error) }, error);
     let fields = Schema::try_from(&result).unwrap();
     assert_eq!(fields.fields().len(), 2);
     assert_eq!(fields.field(0).name(), "typed_value");
@@ -1205,14 +1262,14 @@ fn adbc_prepared_dml_schema_returns_no_result_fields_without_a_read_context() {
     let operation = native.operation();
     let statement = native.statement("INSERT INTO docs (_id) VALUES (?)");
     let mut error = 0;
-    ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
-    ok(unsafe { rtdb_v1_cancel(operation, &mut error) }, error);
+    ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
+    ok(unsafe { (abi().cancel)(operation, &mut error) }, error);
 
     let mut result = FFI_ArrowSchema::empty();
-    ok(unsafe { rtdb_v1_statement_schema(statement, operation, 0, &mut result, &mut error) }, error);
+    ok(unsafe { (abi().statement_schema)(statement, operation, 0, &mut result, &mut error) }, error);
     assert!(Schema::try_from(&result).unwrap().fields().is_empty());
     let mut parameters = FFI_ArrowSchema::empty();
-    ok(unsafe { rtdb_v1_statement_schema(statement, operation, 1, &mut parameters, &mut error) }, error);
+    ok(unsafe { (abi().statement_schema)(statement, operation, 1, &mut parameters, &mut error) }, error);
     let schema = Schema::try_from(&parameters).unwrap();
     assert_eq!(schema.fields().len(), 1);
     assert_eq!(schema.field(0).name(), "");
@@ -1248,15 +1305,15 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
     let under_pressure = native.memory_used();
     assert_eq!(memory.limit_bytes() - under_pressure, lexical_peak - 1);
     let mut error = 0;
-    let status = unsafe { rtdb_v1_statement_set_sql(statement, replacement_sql.as_ptr(), replacement_sql.len(), &mut error) };
+    let status = unsafe { (abi().statement_set_sql)(statement, replacement_sql.as_ptr(), replacement_sql.len(), &mut error) };
     incorrect(status, error, "rtdb/memory-budget-exceeded");
     assert_eq!(native.memory_used(), under_pressure);
     drop(pressure);
     assert_eq!(native.memory_used(), with_control);
 
-    ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
+    ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
     let mut schema = FFI_ArrowSchema::empty();
-    ok(unsafe { rtdb_v1_statement_schema(statement, operation, 0, &mut schema, &mut error) }, error);
+    ok(unsafe { (abi().statement_schema)(statement, operation, 0, &mut schema, &mut error) }, error);
     assert_eq!(Schema::try_from(&schema).unwrap().field(0).name(), "application_name");
     drop(schema);
     assert_eq!(native.memory_used(), with_control);
@@ -1267,7 +1324,7 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
     assert_eq!(native.memory_used(), memory.limit_bytes() - lexical_peak - control_bytes + sql_bytes);
     drop(pressure);
     assert_eq!(native.memory_used(), with_control - control_bytes + sql_bytes);
-    ok(unsafe { rtdb_v1_close(statement, &mut error) }, error);
+    ok(unsafe { (abi().close)(statement, &mut error) }, error);
     assert_eq!(native.memory_used(), with_control - control_bytes);
 
     let bulk_baseline = native.memory_used();
@@ -1275,12 +1332,12 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
     let mut bulk_bytes = None;
     for target in ["items", "public.items", ignored_prefix.as_str()] {
         let mut bulk = 0;
-        ok(unsafe { rtdb_v1_statement_new(native.session, target.as_ptr(), target.len(), 1, &mut bulk, &mut error) }, error);
+        ok(unsafe { (abi().statement_new)(native.session, target.as_ptr(), target.len(), 1, &mut bulk, &mut error) }, error);
         let retained = native.memory_used() - bulk_baseline;
         assert_eq!(*bulk_bytes.get_or_insert(retained), retained);
-        ok(unsafe { rtdb_v1_close(bulk, &mut error) }, error);
+        ok(unsafe { (abi().close)(bulk, &mut error) }, error);
         assert_eq!(retained - (native.memory_used() - bulk_baseline), "public".len() + "items".len() + 256);
-        ok(unsafe { rtdb_v1_release(bulk, &mut error) }, error);
+        ok(unsafe { (abi().release)(bulk, &mut error) }, error);
         assert_eq!(native.memory_used(), bulk_baseline);
     }
 }
@@ -1326,112 +1383,6 @@ fn concurrent_close_cancels_admitted_work_before_joining() {
 }
 
 #[test]
-fn metadata_schema_keeps_adbc_field_order_and_nullability() {
-    let schema = metadata::objects_schema();
-    assert_eq!(schema.fields()[0].name(), "catalog_name"); assert!(!schema.fields()[0].is_nullable());
-    let DataType::List(item) = schema.fields()[1].data_type() else { panic!() };
-    let DataType::Struct(fields) = item.data_type() else { panic!() };
-    assert_eq!(fields[0].name(), "db_schema_name"); assert_eq!(fields[1].name(), "db_schema_tables");
-}
-
-#[test]
-fn clojure_result_transit_omits_null_struct_fields_and_keeps_narrow_numbers() {
-    let value = rtdb_value::value::Value::Struct(StructFields::from([("missing".into(), rtdb_value::value::Value::Null), ("small".into(), rtdb_value::value::Value::I8(5))]));
-    let wire = transit::encode(&value).unwrap();
-    let decoded = rtdb_xtdb_wire::TransitCodec::decode_json(&wire).unwrap();
-    let rtdb_value::value::Value::Struct(fields) = decoded else { panic!() };
-    assert!(!fields.contains_key("missing")); assert_eq!(fields["small"], rtdb_value::value::Value::I8(5));
-}
-
-#[test]
-fn clojure_result_transit_encodes_doubles_without_precision_loss() {
-    use rtdb_xtdb_wire::{TransitValue as T, wire::decode_json};
-    use rtdb_value::value::Value;
-    let value = 0.19736842105263158_f64;
-    let wire = [b"[".as_slice(), &transit::encode_row(&Value::F64(value)).unwrap(), b",", &transit::encode_row(&Value::F64(-0.0)).unwrap(), b"]"].concat();
-    let T::Array(values) = decode_json(&wire).unwrap() else { panic!("Expected rows") };
-    let [T::Float(first), T::Float(second)] = values.as_slice() else { panic!("Expected double values") };
-    assert_eq!(first.to_bits(), value.to_bits());
-    assert_eq!(second.to_bits(), (-0.0_f64).to_bits());
-}
-
-
-#[test]
-fn arrow_transit_rows_preserve_nested_types_and_null_omission() {
-    use rtdb_value::value::Value;
-
-    let row = Value::Struct(StructFields::from([
-        ("^embedding".into(), Value::list(vec![Value::F32(0.2), Value::Null, Value::F64(-0.0)])),
-        ("absent".into(), Value::Null),
-        ("nested".into(), Value::Struct(StructFields::from([
-            ("signed".into(), Value::I16(-3)),
-            ("wire".into(), Value::Utf8("~start".into())),
-        ]))),
-    ]));
-    let ty = row.logical_type();
-    let record = rtdb_columnar::copy_array(&ty, std::slice::from_ref(&row)).unwrap();
-    let record = record.as_any().downcast_ref::<StructArray>().unwrap();
-    let batch = RecordBatch::from(record.clone());
-    let expected = transit::encode_row(&row).unwrap();
-    let mut direct = Vec::new();
-    rtdb_xtdb_wire::write_arrow_row_json(&mut direct, &batch, 0).unwrap();
-    assert_eq!(direct, expected);
-    direct.clear();
-    rtdb_xtdb_wire::write_arrow_batch_json(&mut direct, &batch, &MemoryBudget::new(0)).unwrap();
-    assert_eq!(direct, [b"[".as_slice(), &expected, b"]"].concat());
-}
-
-
-#[test]
-fn arrow_transit_rows_keep_the_last_value_of_a_duplicate_column_name() {
-    use rtdb_value::value::Value;
-
-    let field = |name| Field::new(name, DataType::Int64, true);
-    let schema = Arc::new(Schema::new(vec![
-        field("z"), field("a"), field("z"), Field::new("z", DataType::Int16, true),
-    ]));
-    let record = RecordBatch::try_new(schema, vec![
-        Arc::new(Int64Array::from(vec![Some(1), Some(2)])),
-        Arc::new(Int64Array::from(vec![Some(10), Some(20)])),
-        Arc::new(Int64Array::from(vec![Some(3), Some(4)])),
-        Arc::new(arrow_array::Int16Array::from(vec![Some(30), None])),
-    ]).unwrap();
-    let expected = |last, other| transit::encode_row(&Value::Struct(StructFields::from([
-        ("z".into(), last), ("a".into(), other),
-    ]))).unwrap();
-    let first = expected(Value::I16(30), Value::I64(10));
-    let second = expected(Value::Null, Value::I64(20));
-    let mut output = Vec::new();
-    let error = rtdb_xtdb_wire::write_arrow_batch_json(&mut output, &record, &MemoryBudget::new(0)).unwrap_err();
-    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-    assert!(output.is_empty());
-
-    let memory = MemoryBudget::new(1024);
-    rtdb_xtdb_wire::write_arrow_batch_json(&mut output, &record, &memory).unwrap();
-    assert_eq!(output, [b"[".as_slice(), &first, b",", &second, b"]"].concat());
-    assert_eq!(memory.used_bytes(), 0);
-}
-
-#[test]
-fn arrow_transit_batches_preserve_empty_shapes_without_routing_scratch() {
-    use arrow_array::RecordBatchOptions;
-    use rtdb_xtdb_wire::write_arrow_batch_json;
-
-    let field = Field::new("x", DataType::Int64, true);
-    let zero_rows = RecordBatch::new_empty(Arc::new(Schema::new(vec![field.clone(), field])));
-    let zero_columns = RecordBatch::try_new_with_options(
-        Arc::new(Schema::empty()), vec![], &RecordBatchOptions::new().with_row_count(Some(2)),
-    ).unwrap();
-    let memory = MemoryBudget::new(0);
-    let mut output = Vec::new();
-    write_arrow_batch_json(&mut output, &zero_rows, &memory).unwrap();
-    assert_eq!(output, b"[]");
-    output.clear();
-    write_arrow_batch_json(&mut output, &zero_columns, &memory).unwrap();
-    assert_eq!(output, br#"[["~#rtdb/struct",["^ "]],["~#rtdb/struct",["^ "]]]"#);
-}
-
-#[test]
 fn adbc_set_reaches_a_bound_arrow_list_with_null_components() {
     let mut native = Native::open();
     let operation = native.operation();
@@ -1452,105 +1403,79 @@ fn adbc_set_reaches_a_bound_arrow_list_with_null_components() {
 }
 
 #[test]
-fn jvm_row_bytes_borrow_the_owned_legacy_transit_encoding() {
+fn session_configure_applies_protobuf_settings_and_enforces_read_write_client_key() {
     let mut native = Native::open();
     let operation = native.operation();
-    let statement = native.statement("SELECT CAST(-0.25 AS REAL) AS number, CAST('2024-07-13' AS DATE) AS day");
     let mut error = 0;
-    ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
-    let cursor = native.query(statement, operation);
-    let legacy_cursor = native.query(statement, operation);
-    let (mut handle, mut legacy_handle) = (0, 0);
-    let mut view = RtdbSlice { data: std::ptr::null(), length: 0 };
-    ok(unsafe { rtdb_v1_cursor_next_row_bytes(cursor, &mut view, &mut handle, &mut error) }, error);
-    native.retained.push(handle);
-    ok(unsafe { rtdb_v1_cursor_next_transit(legacy_cursor, &mut legacy_handle, &mut error) }, error);
-    native.retained.push(legacy_handle);
-    let mut owned = view;
-    let mut legacy = view;
-    ok(unsafe { rtdb_v1_bytes(handle, &mut owned, &mut error) }, error);
-    ok(unsafe { rtdb_v1_bytes(legacy_handle, &mut legacy, &mut error) }, error);
-    assert_eq!((owned.data, owned.length), (view.data, view.length));
-    ok(unsafe { rtdb_v1_close(cursor, &mut error) }, error);
-    let actual = unsafe { bytes(view.data, view.length) }.unwrap();
-    assert_eq!(actual, unsafe { bytes(legacy.data, legacy.length) }.unwrap());
-    assert_eq!(actual, br#"[["~#rtdb/struct",["^ ","number",["~#f32",-0.25],"day",["~#time/date","2024-07-13"]]]]"#);
-}
 
-#[test]
-fn jvm_read_settings_set_the_transaction_basis_and_await_token_directly() {
-    let mut native = Native::open();
-    let operation = native.operation();
-    let token = rtdb_format::basis::encode_tx_basis(&rtdb_value::position::TxBasis::default());
-    let mut error = 0;
-    ok(unsafe { rtdb_v1_session_set_await_token(native.session, operation, token.as_ptr(), token.len(), &mut error) }, error);
-    let session = handles::session(native.session).unwrap();
-    assert_eq!(session.state.blocking_lock().state().effective_await_token(), Some(token.as_str()));
-    ok(unsafe { rtdb_v1_session_action(native.session, operation, 2, &mut error) }, error);
-    let zone = b"Europe/Paris";
-    let snapshot = b"2025-01-01T12:03:04.123456789";
-    let snapshot = RtdbReadTime { text: RtdbSlice { data: snapshot.as_ptr(), length: snapshot.len() }, seconds: 0, nanos: 0, kind: 1 };
-    let clock = RtdbReadTime { text: RtdbSlice { data: std::ptr::null(), length: 0 }, seconds: -1, nanos: 999_999_999, kind: 2 };
-    ok(unsafe { rtdb_v1_session_set_read_settings(native.session, operation, zone.as_ptr(), zone.len(), std::ptr::null(), 0,
-        &snapshot, &clock, &mut error) }, error);
-    let basis = {
-        let session_handle = Arc::clone(&session);
-        session.region.run(move || async move { session_handle.state.lock().await.state_mut().read_basis().await })
-    }.unwrap();
-    assert_eq!(basis.timezone, "Europe/Paris");
-    assert_eq!(basis.current_time, rtdb_value::instant_text::Instant::new(-1, 999_999_999).unwrap());
-    assert_eq!(basis.snapshot_time, Some(Timestamp(1_735_729_384_123_456)));
-    ok(unsafe { rtdb_v1_session_action(native.session, operation, 7, &mut error) }, error);
-    ok(unsafe { rtdb_v1_session_set_await_token(native.session, operation, std::ptr::null(), 0, &mut error) }, error);
-    assert!(session.state.blocking_lock().state().effective_await_token().is_none());
-}
-
-#[test]
-fn jvm_adbc_metadata_distinguishes_null_and_empty_nested_lists() {
-    use arrow_array::{Int32Array, ListArray, StringArray};
-
-    let mut native = Native::open();
-    let operation = native.operation();
-    let insert = native.statement("INSERT INTO docs (_id, alpha, beta) VALUES (1, 2, 3)");
-    let session = handles::session(native.session).unwrap();
-    let token = handles::cancellation(operation, &session).unwrap();
-    handles::statement(insert).unwrap().update(&token).unwrap();
-
-    for (depth, pattern) in [(0, "%ta"), (0, "absent"), (1, "%"), (2, "%"), (3, "%")] {
-        let request = format!(r#"{{"kind":2,"depth":{depth},"table":"docs","column":"{pattern}"}}"#);
-        let (mut handle, mut error) = (0, 0);
-        ok(unsafe { rtdb_v1_metadata(native.session, operation, request.as_ptr(), request.len(), &mut handle, &mut error) }, error);
-        native.retained.push(handle);
-        let batch = handles::cursor(handle).unwrap().next().unwrap().unwrap();
-        let schemas = batch.batch().column(1).as_any().downcast_ref::<ListArray>().unwrap();
-        assert_eq!(schemas.is_null(0), depth == 1);
-        let schemas = schemas.value(0);
-        let schemas = schemas.as_any().downcast_ref::<StructArray>().unwrap();
-        assert_eq!(schemas.len(), usize::from(depth != 1 && pattern != "absent"));
-        if schemas.is_empty() { continue; }
-        let tables = schemas.column(1).as_any().downcast_ref::<ListArray>().unwrap();
-        assert_eq!(tables.is_null(0), depth == 2);
-        if depth == 2 { continue; }
-        let tables = tables.value(0);
-        let tables = tables.as_any().downcast_ref::<StructArray>().unwrap();
-        let columns = tables.column(2).as_any().downcast_ref::<ListArray>().unwrap();
-        assert!(tables.column(3).is_null(0));
-        assert_eq!(columns.is_null(0), depth == 3);
-        if depth == 0 {
-            let columns = columns.value(0);
-            let columns = columns.as_any().downcast_ref::<StructArray>().unwrap();
-            assert_eq!(columns.len(), 1);
-            assert_eq!(columns.column(0).as_any().downcast_ref::<StringArray>().unwrap().value(0), "beta");
-            assert_eq!(columns.column(1).as_any().downcast_ref::<Int32Array>().unwrap().value(0), 1);
-            assert!(columns.column(2).is_null(0));
-        }
+    let settings = rtdb_wire::session::v1::Settings {
+        timezone: Some("Europe/Paris".into()),
+        application_name: Some("configured-app".into()),
+        ..Default::default()
     }
+    .encode_to_vec();
+    let rw_keyed = rtdb_wire::session::v1::TxnCharacteristics {
+        access: Some(rtdb_wire::session::v1::txn_characteristics::Access::ReadWrite(
+            rtdb_wire::session::v1::ReadWriteCharacteristics {
+                key: Some(rtdb_wire::session::v1::ClientKey {
+                    nonce: vec![1, 2, 3, 4],
+                    not_after: Some(prost_types::Timestamp { seconds: 1_900_000_000, nanos: 0 }),
+                }),
+            },
+        )),
+    }
+    .encode_to_vec();
+    ok(unsafe {
+        (abi().session_configure)(
+            native.session, operation,
+            settings.as_ptr(), settings.len(),
+            rw_keyed.as_ptr(), rw_keyed.len(),
+            &mut error,
+        )
+    }, error);
+
+    // Switching a keyed read-write transaction to READ ONLY is refused with TransactionCharacteristicsFixed.
+    let ro = rtdb_wire::session::v1::TxnCharacteristics {
+        access: Some(rtdb_wire::session::v1::txn_characteristics::Access::ReadOnly(
+            rtdb_wire::session::v1::ReadOnlyCharacteristics {},
+        )),
+    }
+    .encode_to_vec();
+    let refused = unsafe {
+        (abi().session_configure)(
+            native.session, operation,
+            std::ptr::null(), 0,
+            ro.as_ptr(), ro.len(),
+            &mut error,
+        )
+    };
+    assert_eq!(refused, 1);
+    let mut slice = RtdbSlice { data: std::ptr::null(), length: 0 };
+    let mut read_error = 0;
+    ok(unsafe { (abi().error_bytes)(error, &mut slice, &mut read_error) }, read_error);
+    let decoded = rtdb_wire::error_codec::decode_error_bytes(unsafe {
+        std::slice::from_raw_parts(slice.data, slice.length)
+    }).unwrap();
+    ok(unsafe { (abi().release)(error, &mut read_error) }, read_error);
+    error = 0;
+    assert_eq!(
+        decoded.typed_kind(),
+        &rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::TransactionCharacteristicsFixed)
+    );
+    ok(unsafe { (abi().session_action)(native.session, operation, 7, &mut error) }, error);
+
+    let mut info_handle = 0;
+    ok(unsafe { (abi().session_driver_info)(native.session, &mut info_handle, &mut error) }, error);
+    ok(unsafe { (abi().bytes)(info_handle, &mut slice, &mut error) }, error);
+    let info: serde_json::Value = serde_json::from_slice(unsafe {
+        std::slice::from_raw_parts(slice.data, slice.length)
+    }).unwrap();
+    assert_eq!(info["server_name"], "RTDB");
+    ok(unsafe { (abi().release)(info_handle, &mut error) }, error);
 }
 
 #[test]
 fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
-    use rtdb_xtdb_wire::{TransitValue as T, wire::encode_msgpack};
-
     std::thread::Builder::new()
         .name("small-host-stack".into())
         .stack_size(512 * 1024)
@@ -1558,56 +1483,52 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
             let identity = Cell::get().take();
             let arguments = serde_json::to_vec(&identity).unwrap();
             let name = fresh_name();
+            let app = b"constrained-stack";
             let props = b"{}";
             let (mut database, mut session, mut operation, mut error) = (0, 0, 0, 0);
             ok(unsafe {
-                rtdb_v1_database_attach(
+                (abi().database_attach)(
                     arguments.as_ptr(), arguments.len(), name.as_ptr(), name.len(), 256 * 1024 * 1024,
                     props.as_ptr(), props.len(),
                     &mut database, &mut error,
                 )
             }, error);
             ok(unsafe {
-                rtdb_v1_session_open(database, name.as_ptr(), name.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error)
+                (abi().session_open)(
+                    database, name.as_ptr(), name.len(), app.as_ptr(), app.len(),
+                    0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error,
+                )
             }, error);
-            ok(unsafe { rtdb_v1_operation_new(session, &mut operation, &mut error) }, error);
+            ok(unsafe { (abi().operation_new)(session, &mut operation, &mut error) }, error);
 
-            let tx = T::Map(vec![(
-                T::String("operations".into()),
-                T::Array(vec![T::Map(vec![
-                    (T::String("op".into()), T::String("put-docs".into())),
-                    (T::String("table".into()), T::String("docs".into())),
-                    (T::String("documents".into()), T::Array(vec![T::Map(vec![
-                        (T::String("_id".into()), T::Integer(1)),
-                        (T::String("v".into()), T::String("ok".into())),
-                    ])])),
-                ])]),
-            )]);
-            let payload = encode_msgpack(&tx).unwrap();
-            let mut tx_bytes = 0;
-            ok(unsafe { rtdb_v1_session_transact(session, operation, payload.as_ptr(), payload.len(), &mut tx_bytes, &mut error) }, error);
-            ok(unsafe { rtdb_v1_release(tx_bytes, &mut error) }, error);
+            let insert_sql = b"INSERT INTO docs (_id, v) VALUES (1, 'ok')";
+            let (mut insert_stmt, mut affected) = (0, 0i64);
+            ok(unsafe { (abi().statement_new)(session, insert_sql.as_ptr(), insert_sql.len(), 0, &mut insert_stmt, &mut error) }, error);
+            ok(unsafe { (abi().statement_update)(insert_stmt, operation, &mut affected, &mut error) }, error);
+            ok(unsafe { (abi().close)(insert_stmt, &mut error) }, error);
+            ok(unsafe { (abi().release)(insert_stmt, &mut error) }, error);
 
             let sql = b"SELECT _id, v FROM docs";
-            let (mut statement, mut cursor, mut row_bytes) = (0, 0, 0);
-            let mut view = RtdbSlice { data: std::ptr::null(), length: 0 };
-            ok(unsafe { rtdb_v1_statement_new(session, sql.as_ptr(), sql.len(), 0, &mut statement, &mut error) }, error);
-            ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
-            ok(unsafe { rtdb_v1_statement_query(statement, operation, &mut cursor, &mut error) }, error);
-            ok(unsafe { rtdb_v1_cursor_next_row_bytes(cursor, &mut view, &mut row_bytes, &mut error) }, error);
-            assert_ne!(row_bytes, 0);
-            assert_eq!(unsafe { bytes(view.data, view.length) }.unwrap(), br#"[["~#rtdb/struct",["^ ","_id",1,"v","ok"]]]"#);
-            ok(unsafe { rtdb_v1_release(row_bytes, &mut error) }, error);
-            ok(unsafe { rtdb_v1_close(cursor, &mut error) }, error);
-            ok(unsafe { rtdb_v1_release(cursor, &mut error) }, error);
-            ok(unsafe { rtdb_v1_close(statement, &mut error) }, error);
-            ok(unsafe { rtdb_v1_release(statement, &mut error) }, error);
+            let (mut statement, mut cursor, mut present) = (0, 0, 0u32);
+            let mut array = FFI_ArrowArray::empty();
+            let mut schema = FFI_ArrowSchema::empty();
+            ok(unsafe { (abi().statement_new)(session, sql.as_ptr(), sql.len(), 0, &mut statement, &mut error) }, error);
+            ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
+            ok(unsafe { (abi().statement_query)(statement, operation, &mut cursor, &mut error) }, error);
+            ok(unsafe { (abi().cursor_next)(cursor, &mut array, &mut schema, &mut present, &mut error) }, error);
+            assert_eq!(present, 1);
+            let rows = StructArray::from(unsafe { from_ffi(array, &schema) }.unwrap());
+            assert_eq!(rows.len(), 1);
+            ok(unsafe { (abi().close)(cursor, &mut error) }, error);
+            ok(unsafe { (abi().release)(cursor, &mut error) }, error);
+            ok(unsafe { (abi().close)(statement, &mut error) }, error);
+            ok(unsafe { (abi().release)(statement, &mut error) }, error);
 
-            ok(unsafe { rtdb_v1_release(operation, &mut error) }, error);
-            ok(unsafe { rtdb_v1_close(session, &mut error) }, error);
-            ok(unsafe { rtdb_v1_release(session, &mut error) }, error);
-            ok(unsafe { rtdb_v1_close(database, &mut error) }, error);
-            ok(unsafe { rtdb_v1_release(database, &mut error) }, error);
+            ok(unsafe { (abi().release)(operation, &mut error) }, error);
+            ok(unsafe { (abi().close)(session, &mut error) }, error);
+            ok(unsafe { (abi().release)(session, &mut error) }, error);
+            ok(unsafe { (abi().close)(database, &mut error) }, error);
+            ok(unsafe { (abi().release)(database, &mut error) }, error);
             Cell::get().give(identity);
         })
         .unwrap()

@@ -25,7 +25,7 @@ pub(crate) struct EmbeddedRegion {
 impl EmbeddedRegion {
     /// `arguments` is a JSON array of `rtdb-multi node`'s arguments, after `node`; `memory_bytes` is the node's
     /// allocation limit, its `--memory-limit`.
-    pub fn open(arguments: &str, name: &str, memory_bytes: usize, properties: &str) -> Result<Arc<Self>> {
+    pub(crate) fn open(arguments: &str, name: &str, memory_bytes: usize, properties: &str) -> Result<Arc<Self>> {
         blocking_caller()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
         validate_empty_properties(properties)?;
@@ -45,18 +45,18 @@ impl EmbeddedRegion {
         let (name, catalog) = (node.name().to_owned(), node.catalog().to_owned());
         Ok(Arc::new(Self { server, name, catalog, runtime, node: Mutex::new(Some(node)), admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) }, _reservation: reservation }))
     }
-    pub fn memory(&self) -> &Arc<MemoryBudget> { self.server.node().memory() }
-    pub fn serving_scope_json(&self) -> Result<Vec<u8>> {
+    pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { self.server.node().memory() }
+    pub(crate) fn serving_scope_json(&self) -> Result<Vec<u8>> {
         let node = self.node.lock();
         let scope = node.as_ref().ok_or_else(super::closed)?.serving_scope();
         serde_json::to_vec(scope).map_err(|error| Anomaly::fault("rtdb.ffi/serving-scope", error.to_string()))
     }
     /// The catalog name a session opens `name` under: only the attached database is served.
-    pub fn catalog(&self, name: &str) -> Result<&str> {
+    pub(crate) fn catalog(&self, name: &str) -> Result<&str> {
         if name == self.name { Ok(&self.catalog) }
         else { Err(Anomaly::incorrect("rtdb.ffi/not-attached", format!("This region serves {}, not {name}", self.name))) }
     }
-    pub fn enter(&self) -> Result<RwLockReadGuard<'_, ()>> {
+    pub(crate) fn enter(&self) -> Result<RwLockReadGuard<'_, ()>> {
         let guard = self.admission.calls.read();
         if self.admission.closing.load(Ordering::Acquire) { return Err(super::closed()); }
         Ok(guard)
@@ -64,7 +64,7 @@ impl EmbeddedRegion {
     /// Runs an async operation on a Tokio worker thread (`rtdb_host::process_runtime::WORKER_STACK_BYTES`
     /// stack) so large debug futures and deep planner/query recursion never overflow a
     /// host thread's smaller stack or run JNI/FFM callbacks on a switched `stacker` stack.
-    pub fn run<F, Fut, T>(&self, work: F) -> Result<T>
+    pub(crate) fn run<F, Fut, T>(&self, work: F) -> Result<T>
     where
         F: FnOnce() -> Fut + Send + 'static,
         Fut: Future<Output = Result<T>> + Send + 'static,
@@ -86,7 +86,7 @@ impl EmbeddedRegion {
         })?
     }
     /// Cancels admitted work and waits for it, then releases the database and drains the node.
-    pub fn close(&self) -> Result<()> {
+    pub(crate) fn close(&self) -> Result<()> {
         blocking_caller()?;
         self.admission.closing.store(true, Ordering::Release);
         self.server.node().shutdown();
