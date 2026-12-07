@@ -802,6 +802,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_fork_child_register_holds_only_positions_above_its_birth_edge(self):
+        shell = "placed-reclaim-register"
+        for law, original, replacement in (
+            ("a fork child's birth segment starts one past its birth edge",
+             "edge.predecessor.through.0.checked_add(1) == Some(segment.genesis.base.0)",
+             "Some(edge.predecessor.through.0) == Some(segment.genesis.base.0)"),
+            ("each segment's clip starts at its own genesis base",
+             "registry.authorize_clip(segment.genesis.base.0, through.0,",
+             "registry.authorize_clip(segment.genesis.base.0.saturating_sub(1), through.0,"),
+            ("a readback reads only a segment of the database's own log",
+             "if log.database() != database || segment.genesis.db.db != log.db.db { return Err(uncertified()); }",
+             "if log.database() != database { return Err(uncertified()); }"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_saturating_adds_read_the_right_state_and_record_every_result(self):
         shell = "saturating-adds"
         select = "eligibility reads the predecessor while headroom and crossing read the evolving state"

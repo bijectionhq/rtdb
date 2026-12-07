@@ -49,6 +49,23 @@
       "require": {
         "settlement excludes a pending erase receipt and a pending timed write": "let\\s+erases_settled\\s*=\\s*state\\.transactions\\.pending_erasure\\(\\)\\.is_none\\(\\)\\s*\\&\\&\\s*state\\.transactions\\.recover_pending\\(\\)\\.is_none\\(\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/cut_evidence.rs"
+      ],
+      "require": {
+        "a fork child's birth segment starts one past its birth edge": "if\\s+let\\s+Some\\(edge\\)\\s*=\\s*meta\\.birth_edge\\(\\)\\s*\\{\\s*edge\\.predecessor\\.through\\.0\\.checked_add\\(1\\)\\s*==\\s*Some\\(segment\\.genesis\\.base\\.0\\)",
+        "each segment's clip starts at its own genesis base": "let\\s+clip\\s*=\\s*registry\\.authorize_clip\\(segment\\.genesis\\.base\\.0,\\s*through\\.0,\\s*checkpoint,\\s*coverage\\.last_masking\\.0\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/reclaim.rs"
+      ],
+      "require": {
+        "a readback reads only a segment of the database's own log": "if\\s+log\\.database\\(\\)\\s*!=\\s*database\\s*\\|\\|\\s*segment\\.genesis\\.db\\.db\\s*!=\\s*log\\.db\\.db\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}"
+      }
     }
   ]
 }

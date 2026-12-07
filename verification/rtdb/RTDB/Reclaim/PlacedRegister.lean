@@ -9,6 +9,8 @@ predecessor, the completed clip, the settled applied cut and the newest certifie
 frame and intake cut above `W` and every catalog anchor at or above it unchanged, drops the rest, and moves
 each arm acknowledged at or below `W` into the folded erase floor. Every surviving frame lies in `(W, H]` at
 certified head `H`, which bounds the frames, intake cuts and arms by `H - W` and the anchors by `H - W + 1`.
+A fork child's register holds only its own positions above its birth edge; the inherited positions at or below
+the edge are outside its domain and inside its parent's (or, recursively, an earlier ancestor's).
 -/
 
 namespace RTDB.Reclaim.PlacedRegister
@@ -235,6 +237,145 @@ theorem a_completed_clip_extends_a_punctured_prefix {present punctured : Nat →
     by_cases early : p < first
     · exact absurd held (gap (by omega) p (by omega) early)
     · exact clipped p (by omega) upper held
+
+/-! ## A fork child's register
+
+A fork child's inherited positions are those at or below its birth edge (its fork cut). The parent's register
+covers them, since forks protect by reachability; the child's register holds only the child's own positions
+above the birth edge, and its bound covers those alone. -/
+
+/-- A database log's lineage. `birthEdge` is a fork child's birth edge `predecessor.through` and `0` for a
+root. Logkeeper's genesis puts the child's birth segment at `genesis.base = birthEdge + 1` (`predecessor_end`
+is `base - 1`, and `keep_evidence` checks `birth_segment` against it), and each later segment starts higher, so
+the log's own positions are `(birthEdge, head]`. -/
+structure Lineage where
+  birthEdge : Nat
+  head : Nat
+
+/-- The positions the database's own segments hold: the domain of its register. -/
+def Lineage.owns (l : Lineage) (p : Nat) : Prop := l.birthEdge < p ∧ p ≤ l.head
+
+/-- A child forked at a cut its parent holds. -/
+def Lineage.forkedFrom (child parent : Lineage) : Prop := child.birthEdge ≤ parent.head
+
+/-- A child, its parent, and so on up to a root. -/
+def forkChain : List Lineage → Prop
+  | [] => False
+  | [root] => root.birthEdge = 0
+  | child :: parent :: rest => child.forkedFrom parent ∧ forkChain (parent :: rest)
+
+/-- Every frame in the register lies above the database's birth edge. -/
+def ownsFrames (l : Lineage) (h : History Obj) : Prop :=
+  ∀ p, (h.frames p).isSome = true → l.birthEdge < p
+
+/-- `record_readback` of a frame `read_replica_frame` read at `position`: it skips a position in the folded
+prefix and otherwise inserts the frame. -/
+def readback (h : History Obj) (position : Nat) (frame : Obj) : History Obj :=
+  if position ≤ h.prefixThrough then h
+  else { h with frames := fun p => if p = position then some frame else h.frames p }
+
+theorem an_empty_register_owns_its_frames (l : Lineage) {h : History Obj} (empty : ∀ p, h.frames p = none) :
+    ownsFrames l h := by
+  intro p present
+  rw [empty p] at present
+  simp at present
+
+/-- `read_replica_frame` reads only a segment of the database's own log (it refuses one whose `genesis.db`
+differs), at a position at or above that segment's `genesis.base`, so a readback keeps every frame owned. -/
+theorem readback_keeps_frames_owned {l : Lineage} {h : History Obj} {base position : Nat} (frame : Obj)
+    (segment : l.birthEdge < base) (inSegment : base ≤ position) (owned : ownsFrames l h) :
+    ownsFrames l (readback h position frame) := by
+  intro p present
+  by_cases same : p = position
+  · omega
+  · apply owned p
+    unfold readback at present
+    by_cases skip : position ≤ h.prefixThrough
+    · rw [if_pos skip] at present
+      exact present
+    · rw [if_neg skip] at present
+      simpa [same] using present
+
+theorem fold_keeps_frames_owned (l : Lineage) (h : History Obj) (retained : Nat) (owned : ownsFrames l h) :
+    ownsFrames l (fold h retained) := by
+  rcases fold_cases h retained with same | ⟨through, _, _, folded⟩
+  · rw [same]
+    exact owned
+  · rw [folded]
+    intro p present
+    apply owned p
+    by_cases later : through < p
+    · have kept : (foldAt h through).frames p = h.frames p := if_pos later
+      rw [kept] at present
+      exact present
+    · have gone : (foldAt h through).frames p = none := if_neg later
+      rw [gone] at present
+      simp at present
+
+/-- An inherited position is outside the child register's domain: the child register holds no frame there. -/
+theorem an_inherited_position_is_outside_the_child_register {l : Lineage} {h : History Obj}
+    (owned : ownsFrames l h) {p : Nat} (inherited : p ≤ l.birthEdge) : h.frames p = none ∧ ¬ l.owns p := by
+  refine ⟨?_, fun own => absurd own.1 (Nat.not_lt.mpr inherited)⟩
+  cases present : h.frames p with
+  | none => rfl
+  | some _ =>
+    have above := owned p (by simp [present])
+    exact absurd above (Nat.not_lt.mpr inherited)
+
+/-- An inherited position is inside the parent's domain, or is itself inherited by the parent. -/
+theorem an_inherited_position_is_the_parents {child parent : Lineage} (fork : child.forkedFrom parent)
+    {p : Nat} (inherited : p ≤ child.birthEdge) : ¬ child.owns p ∧ (parent.owns p ∨ p ≤ parent.birthEdge) := by
+  refine ⟨fun own => absurd own.1 (Nat.not_lt.mpr inherited), ?_⟩
+  by_cases above : parent.birthEdge < p
+  · have held : p ≤ parent.head := Nat.le_trans inherited fork
+    exact Or.inl (show parent.birthEdge < p ∧ p ≤ parent.head from ⟨above, held⟩)
+  · exact Or.inr (Nat.not_lt.mp above)
+
+/-- Along a fork chain every position a child reads is owned by the child or by one of its ancestors. -/
+theorem every_position_has_an_owning_ancestor :
+    ∀ (rest : List Lineage) (l : Lineage), forkChain (l :: rest) →
+      ∀ p, 0 < p → p ≤ l.head → ∃ a ∈ l :: rest, a.owns p
+  | [], l, chain, p, positive, held => by
+    simp only [forkChain] at chain
+    exact ⟨l, List.mem_cons.mpr (Or.inl rfl), show l.birthEdge < p ∧ p ≤ l.head from ⟨by omega, held⟩⟩
+  | parent :: rest, l, chain, p, positive, held => by
+    simp only [forkChain] at chain
+    obtain ⟨fork, tail⟩ := chain
+    by_cases own : l.birthEdge < p
+    · exact ⟨l, List.mem_cons.mpr (Or.inl rfl), show l.birthEdge < p ∧ p ≤ l.head from ⟨own, held⟩⟩
+    · have below : p ≤ parent.head := by
+        unfold Lineage.forkedFrom at fork
+        omega
+      obtain ⟨a, member, owns⟩ := every_position_has_an_owning_ancestor rest parent tail p positive below
+      exact ⟨a, List.mem_cons.mpr (Or.inr member), owns⟩
+
+/-- The child bound: a fork child's birth clip starts at its birth segment's `genesis.base = birthEdge + 1`.
+Its gap check over `(punctured, base)` finds no frame, since the child register holds none at or below the
+birth edge, so a completed clip through `through` punctures every frame the child register holds through it,
+and each of those lies above the birth edge. -/
+theorem a_fork_child_clip_punctures_its_own_prefix {l : Lineage} {h : History Obj} {punctured : Nat → Prop}
+    {through : Nat} (owned : ownsFrames l h) (start : h.punctured ≤ l.birthEdge)
+    (clipped : ∀ p, l.birthEdge + 1 ≤ p → p ≤ through → (h.frames p).isSome = true → punctured p) :
+    ∀ p, p ≤ through → (h.frames p).isSome = true → l.birthEdge < p ∧ punctured p := by
+  intro p bound present
+  refine ⟨owned p present, ?_⟩
+  refine a_completed_clip_extends_a_punctured_prefix (present := fun q => (h.frames q).isSome = true)
+    (prefixEnd := h.punctured) (first := l.birthEdge + 1) ?_ ?_ clipped p (Or.inr bound) present
+  · intro q low held
+    have above := owned q held
+    exfalso
+    omega
+  · intro _ q _ early held
+    have above := owned q held
+    omega
+
+/-- The child register's survivors are the child's own positions in `(W, H]` above the birth edge, so its
+frames are bounded by `H - max W birthEdge` and never count an inherited position. -/
+theorem a_fork_child_register_holds_only_its_own_positions {l : Lineage} {h : History Obj}
+    (owned : ownsFrames l h) (above : framesAbove h) (committed : ∀ p, (h.frames p).isSome = true → p ≤ l.head) :
+    ∀ p, (h.frames p).isSome = true → h.prefixThrough < p ∧ l.owns p :=
+  fun p present =>
+    ⟨above p present, show l.birthEdge < p ∧ p ≤ l.head from ⟨owned p present, committed p present⟩⟩
 
 /-- The mutant fold target that ignores the committed floor. -/
 def foldTargetIgnoringFloor (h : History Obj) : Option Nat :=
