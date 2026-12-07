@@ -5250,6 +5250,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-effects"
+version = "0.1.0"
+dependencies = [
+ "rtdb-value",
+ "tokio",
+]
+
+[[package]]
 name = "rtdb-erasure"
 version = "0.1.0"
 dependencies = [

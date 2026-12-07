@@ -9,12 +9,13 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 
 ## 1. Foundation
 
-**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-format`, `rtdb-history`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-text`, `rtdb-value`.
+**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-effects`, `rtdb-format`, `rtdb-history`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-text`, `rtdb-value`.
 
-**Owns.** Shared identities, values, time values, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
+**Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text and error values.
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-budget` owns memory admission, allocation lifetimes, page geometry and runtime ports.
+`rtdb-effects` owns narrow host-effect ports (`Monotonic`, `WallClock`, `Entropy`, `CpuMeter`), constant keeper-clock skew (`Skew`, `Skewed`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
 `rtdb-history` owns the ordered entry sections and passive register contracts.
 `rtdb-format` owns generic schema framing, the trie encoding and layout, the immutable copy-on-write page codec, and the plaintext log record encoding in `log_record`.
 `rtdb-observe` defines observation traits and the values they carry.

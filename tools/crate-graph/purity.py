@@ -26,7 +26,7 @@ import ideal
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-support'}
-PURE = {name for name, band in ideal.MAP.items() if band in {'Foundation', 'Index', 'Query engine'}}
+PURE = {name for name, band in ideal.MAP.items() if band in {'Foundation', 'Index', 'Query engine'}} - {'rtdb-effects'}
 # The kernel crates of the log, store, keys, fold, writer, erasure and cell bands that are not in PURE (whose clock
 # reads the purity check already counts). The backend leaves (s3, gcs, azure, kafka, pg-source) may read the node's
 # clock for retries and backoff, and are not here.
