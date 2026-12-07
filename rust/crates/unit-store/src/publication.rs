@@ -1,0 +1,335 @@
+//! Unit publication policy, create-only `UploadIntent` records, and passive intent settlement
+//! (Pass L §3.2, Decisions 17, 27, 27r, invariants 10–12).
+//!
+//! Log entry and upload tag are ONE create-only [`UploadIntent`] per submission in [`ImmutableSpace`].
+//! Order for staged submissions: `stage` returns an opaque namespace-bound [`UploadToken`],
+//! the intent is written create-only, then `complete_staged` publishes the bytes.
+//! Settlement fences the token through the leaf (`abort`) before absence can be trusted, and verifies
+//! the stored bytes' SHA-256 digest against the intent.
+
+use std::path::Path;
+
+use bytes::Bytes;
+use rtdb_blob::{
+    BlobStore, ImmutableSpace, ObjectKey, Published, StagePayload, UploadToken, UnitSpace,
+    error::{Error, Result},
+    file_sha256, sha256,
+};
+use rtdb_budget::kernel::KeyringId;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Format version of persisted [`UploadIntent`] JSON envelopes.
+pub const UPLOAD_INTENT_FORMAT: u32 = 1;
+
+/// Payload-free unit publication policy selected once by pass O's profile match (Pass L §3.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitPublication {
+    Direct,
+    Logged,
+}
+
+/// Non-optional writer epoch carried by [`TagOrigin::Writer`] (Pass L invariant 11).
+/// Fork birth uses [`WriterEpoch::GENESIS`] rather than an `Option`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct WriterEpoch(pub u64);
+
+impl WriterEpoch {
+    pub const GENESIS: Self = Self(0);
+
+    pub const fn new(epoch: u64) -> Self {
+        Self(epoch)
+    }
+
+    pub const fn as_u64(self) -> u64 {
+        self.0
+    }
+}
+
+/// Opaque per-attempt identifier minted by pass D's erase pass (Pass L §3.2, Decision 27r).
+/// The unit crate carries this value and never interprets it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct JobAttempt(pub Uuid);
+
+impl JobAttempt {
+    pub const fn from_uuid(id: Uuid) -> Self {
+        Self(id)
+    }
+
+    pub const fn as_uuid(self) -> Uuid {
+        self.0
+    }
+}
+
+/// Exhaustive origin of a published object (Pass L §3.2, invariant 11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TagOrigin {
+    Writer { epoch: WriterEpoch },
+    Job { issuer: Uuid, attempt: JobAttempt },
+}
+
+/// Submission mode carried inside [`UploadIntent`] (Pass L invariant 10).
+/// A `Direct` intent cannot hold a token and a `Staged` intent cannot lack one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", content = "token", rename_all = "snake_case")]
+pub enum Submission {
+    Direct,
+    Staged(UploadToken),
+}
+
+/// One create-only upload intent written in [`ImmutableSpace`] per submission (Pass L §3.2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UploadIntent {
+    pub database: Uuid,
+    pub origin: TagOrigin,
+    pub keyring: Option<KeyringId>,
+    pub key: ObjectKey,
+    pub digest: [u8; 32],
+    pub size: u64,
+    pub submission: Submission,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IntentEnvelope {
+    format: u32,
+    intent: UploadIntent,
+}
+
+/// Outcome of passively settling an [`UploadIntent`] against the backing [`BlobStore`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settlement {
+    Written,
+    Abandoned,
+}
+
+/// Prefix under [`ImmutableSpace`] holding all [`UploadIntent`] objects for `database`.
+pub fn intents_prefix(database: Uuid) -> Result<ObjectKey> {
+    ObjectKey::new(format!("intents/{}", database.simple()))
+}
+
+/// Encodes `intent` into its versioned envelope bytes.
+pub fn encode_intent(intent: &UploadIntent) -> Result<Bytes> {
+    let encoded = serde_json::to_vec(&IntentEnvelope {
+        format: UPLOAD_INTENT_FORMAT,
+        intent: intent.clone(),
+    })
+    .map_err(|error| Error::Task(format!("upload intent encode failed: {error}")))?;
+    Ok(Bytes::from(encoded))
+}
+
+/// Decodes `bytes` as an [`UploadIntent`], refusing unknown formats.
+pub fn decode_intent(bytes: &[u8]) -> Result<UploadIntent> {
+    let envelope: IntentEnvelope = serde_json::from_slice(bytes)
+        .map_err(|error| Error::Task(format!("upload intent decode failed: {error}")))?;
+    if envelope.format != UPLOAD_INTENT_FORMAT {
+        return Err(Error::Task(format!(
+            "unsupported upload intent format {}",
+            envelope.format
+        )));
+    }
+    Ok(envelope.intent)
+}
+
+/// Deterministic content-addressed key for `intent` under `intents/<database>/<sha256-of-encoded>`.
+pub fn intent_key(intent: &UploadIntent) -> Result<(ObjectKey, Bytes)> {
+    let bytes = encode_intent(intent)?;
+    let digest = rtdb_value::ordered_hex::hex_bytes(&sha256(&bytes));
+    let key = ObjectKey::new(format!("intents/{}/{digest}", intent.database.simple()))?;
+    Ok((key, bytes))
+}
+
+/// Writes one create-only [`UploadIntent`] into `immutable`.
+/// An identical retry is idempotent through [`ImmutableSpace::publish`].
+pub async fn write_intent(immutable: &ImmutableSpace, intent: &UploadIntent) -> Result<ObjectKey> {
+    let (key, bytes) = intent_key(intent)?;
+    immutable.publish(&key, bytes).await?;
+    Ok(key)
+}
+
+/// Reads and decodes one [`UploadIntent`] from `immutable`.
+pub async fn read_intent(immutable: &ImmutableSpace, key: &ObjectKey) -> Result<UploadIntent> {
+    let bytes = immutable.read(key, None).await?;
+    decode_intent(&bytes)
+}
+
+/// Stages bytes into `units`, records the create-only [`UploadIntent`] in `immutable` BEFORE
+/// completing, and then completes create-only (Pass L §3.2).
+/// If recording the intent fails, revokes the staged upload token before returning the error.
+pub async fn publish_staged_bytes(
+    units: &UnitSpace,
+    immutable: &ImmutableSpace,
+    database: Uuid,
+    origin: TagOrigin,
+    keyring: Option<KeyringId>,
+    key: &ObjectKey,
+    bytes: Bytes,
+) -> Result<(Published, ObjectKey)> {
+    let digest = sha256(&bytes);
+    let size = bytes.len() as u64;
+    let token = units.stage(key, StagePayload::Bytes(bytes)).await?;
+    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token).await
+}
+
+/// Stages a file into `units` through the same durable intent-before-complete publication path.
+pub async fn publish_staged_file(
+    units: &UnitSpace,
+    immutable: &ImmutableSpace,
+    database: Uuid,
+    origin: TagOrigin,
+    keyring: Option<KeyringId>,
+    key: &ObjectKey,
+    source: &Path,
+) -> Result<(Published, ObjectKey)> {
+    let path = source.to_path_buf();
+    let (digest, size) = tokio::task::spawn_blocking(move || file_sha256(&path))
+        .await
+        .map_err(|error| Error::Task(error.to_string()))??;
+    let token = units.stage(key, StagePayload::File(source.to_path_buf())).await?;
+    publish_staged_with_token(units, immutable, database, origin, keyring, key, digest, size, token).await
+}
+
+async fn publish_staged_with_token(
+    units: &UnitSpace,
+    immutable: &ImmutableSpace,
+    database: Uuid,
+    origin: TagOrigin,
+    keyring: Option<KeyringId>,
+    key: &ObjectKey,
+    digest: [u8; 32],
+    size: u64,
+    token: UploadToken,
+) -> Result<(Published, ObjectKey)> {
+    let intent = UploadIntent {
+        database,
+        origin,
+        keyring,
+        key: key.clone(),
+        digest,
+        size,
+        submission: Submission::Staged(token.clone()),
+    };
+    let intent_object = match write_intent(immutable, &intent).await {
+        Ok(recorded) => recorded,
+        Err(error) => {
+            units.abort(&token).await?;
+            return Err(error);
+        }
+    };
+    let published = units.complete_staged(&token, digest, size).await?;
+    Ok((published, intent_object))
+}
+
+/// Passively settles `intent` against `store` (Pass L §3.2):
+/// 1. For [`Submission::Staged`], ALWAYS fences the upload token via `store.abort(token)` BEFORE
+///    absence can be observed or acted on.
+/// 2. Reads back / inspects the target object and compares both length and SHA-256 against
+///    `intent.size` and `intent.digest`.
+/// Stores nothing; pass D decides when to call this and removes the intent through its retirement handle.
+pub async fn settle_intent(intent: &UploadIntent, store: &dyn BlobStore) -> Result<Settlement> {
+    if let Submission::Staged(token) = &intent.submission {
+        store.abort(token).await?;
+    }
+    let meta = match store.head(&intent.key).await {
+        Ok(meta) => meta,
+        Err(Error::MissingObject(_)) => return Ok(Settlement::Abandoned),
+        Err(error) => return Err(error),
+    };
+    if meta.size != intent.size {
+        return Ok(Settlement::Abandoned);
+    }
+    let actual_digest = match meta.sha256 {
+        Some(digest) => digest,
+        None => {
+            let bytes = store.read(&intent.key, None).await?;
+            if bytes.len() as u64 != intent.size {
+                return Ok(Settlement::Abandoned);
+            }
+            sha256(&bytes)
+        }
+    };
+    if meta.size == intent.size && actual_digest == intent.digest {
+        Ok(Settlement::Written)
+    } else {
+        Ok(Settlement::Abandoned)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+
+    #[tokio::test]
+    async fn staged_publication_records_intent_before_completing_and_settles_exact_digest() {
+        let store = MemoryBlobStore::new("ns-pub");
+        let (opened, _) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let db = Uuid::from_u128(7);
+        let key = ObjectKey::new("tables/t/data/l00.unit").unwrap();
+        let payload = Bytes::from_static(b"sealed-unit-bytes");
+
+        let (published, intent_obj) = publish_staged_bytes(
+            &opened.units,
+            &opened.immutable,
+            db,
+            TagOrigin::Writer { epoch: WriterEpoch::new(3) },
+            None,
+            &key,
+            payload.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(published.digest, sha256(&payload));
+
+        let decoded = read_intent(&opened.immutable, &intent_obj).await.unwrap();
+        assert_eq!(decoded.database, db);
+        assert_eq!(decoded.origin, TagOrigin::Writer { epoch: WriterEpoch::new(3) });
+        assert!(matches!(decoded.submission, Submission::Staged(_)));
+
+        // Settle against the full key in the underlying store.
+        let mut full_intent = decoded.clone();
+        full_intent.key = opened.units.qualify(&key).unwrap();
+        assert_eq!(settle_intent(&full_intent, store.as_ref()).await.unwrap(), Settlement::Written);
+    }
+
+    #[tokio::test]
+    async fn settle_intent_fences_uncompleted_staged_upload_and_reports_abandoned() {
+        let store = MemoryBlobStore::new("ns-abort");
+        let (opened, _) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let key = ObjectKey::new("tables/t/data/orphan.unit").unwrap();
+        let payload = Bytes::from_static(b"uncommitted");
+        let token = opened.units.stage(&key, StagePayload::Bytes(payload.clone())).await.unwrap();
+        let intent = UploadIntent {
+            database: Uuid::from_u128(9),
+            origin: TagOrigin::Job { issuer: Uuid::from_u128(11), attempt: JobAttempt::from_uuid(Uuid::from_u128(12)) },
+            keyring: None,
+            key: opened.units.qualify(&key).unwrap(),
+            digest: sha256(&payload),
+            size: payload.len() as u64,
+            submission: Submission::Staged(token.clone()),
+        };
+
+        assert_eq!(settle_intent(&intent, store.as_ref()).await.unwrap(), Settlement::Abandoned);
+        // Because settle_intent aborted the token first, completing it afterwards MUST fail.
+        assert!(opened.units.complete_staged(&token, sha256(&payload), payload.len() as u64).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn settle_intent_reports_abandoned_when_existing_object_has_different_digest() {
+        let store = MemoryBlobStore::without_native_sha256("ns-conflict");
+        let key = ObjectKey::new("units/tables/t/data/other.unit").unwrap();
+        store.create(&key, Bytes::from_static(b"different-bytes")).await.unwrap();
+        let intent = UploadIntent {
+            database: Uuid::from_u128(1),
+            origin: TagOrigin::Writer { epoch: WriterEpoch::GENESIS },
+            keyring: None,
+            key,
+            digest: sha256(b"expected-bytes!"),
+            size: 15,
+            submission: Submission::Direct,
+        };
+        assert_eq!(settle_intent(&intent, store.as_ref()).await.unwrap(), Settlement::Abandoned);
+    }
+}

@@ -371,7 +371,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             }
             if let Some(number) = generation
                 && self.keys.destroyed(fixture_generation(self.database, number)).await? {
-                return Err(rtdb_keys::plaintext_delivery::erased_under_view());
+                return Err(rtdb_unit_store::delivery::erased_under_view());
             }
             Ok(())
         }

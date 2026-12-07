@@ -10,7 +10,7 @@ mod service;
 pub mod token_keys;
 pub mod tokens;
 
-use rtdb_keys::plaintext_delivery::erased_under_view;
+use rtdb_unit_store::delivery::erased_under_view;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::kernel::DatabaseId};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

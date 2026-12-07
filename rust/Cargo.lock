@@ -803,7 +803,7 @@ dependencies = [
  "http 1.5.0",
  "http-body 1.1.0",
  "http-body-util",
- "md-5 0.11.0",
+ "md-5",
  "pin-project-lite",
  "sha1 0.11.0",
  "sha2 0.11.1",
@@ -2240,7 +2240,7 @@ dependencies = [
  "http 1.5.0",
  "jiff",
  "jsonwebtoken",
- "reqwest 0.13.4",
+ "reqwest",
  "rustc_version",
  "rustls 0.23.46",
  "rustls-pki-types",
@@ -2483,12 +2483,6 @@ name = "httpdate"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
-
-[[package]]
-name = "humantime"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15cdd26707701c53297e2fa6afb323d55fbc1d0810c3aec078ae3ef0424c3c15"
 
 [[package]]
 name = "hybrid-array"
@@ -3247,16 +3241,6 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "md-5"
-version = "0.10.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
-dependencies = [
- "cfg-if",
- "digest 0.10.7",
-]
-
-[[package]]
-name = "md-5"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
@@ -3464,45 +3448,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
 dependencies = [
  "memchr",
-]
-
-[[package]]
-name = "object_store"
-version = "0.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "622acbc9100d3c10e2ee15804b0caa40e55c933d5aa53814cd520805b7958a49"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "bytes",
- "chrono",
- "form_urlencoded",
- "futures-channel",
- "futures-core",
- "futures-util",
- "http 1.5.0",
- "http-body-util",
- "httparse",
- "humantime",
- "hyper 1.12.0",
- "itertools",
- "md-5 0.10.6",
- "parking_lot",
- "percent-encoding",
- "quick-xml",
- "rand 0.10.4",
- "reqwest 0.12.28",
- "ring",
- "rustls-pki-types",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "thiserror",
- "tokio",
- "tracing",
- "url",
- "wasm-bindgen-futures",
- "web-time",
 ]
 
 [[package]]
@@ -3806,7 +3751,7 @@ dependencies = [
  "bytes",
  "fallible-iterator",
  "hmac 0.13.0",
- "md-5 0.11.0",
+ "md-5",
  "memchr",
  "rand 0.10.4",
  "sha2 0.11.1",
@@ -4280,48 +4225,6 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "reqwest"
-version = "0.12.28"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
-dependencies = [
- "base64 0.22.1",
- "bytes",
- "futures-core",
- "futures-util",
- "h2 0.4.20",
- "http 1.5.0",
- "http-body 1.1.0",
- "http-body-util",
- "hyper 1.12.0",
- "hyper-rustls 0.27.10",
- "hyper-util",
- "js-sys",
- "log",
- "percent-encoding",
- "pin-project-lite",
- "quinn",
- "rustls 0.23.46",
- "rustls-native-certs",
- "rustls-pki-types",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "sync_wrapper",
- "tokio",
- "tokio-rustls 0.26.6",
- "tokio-util",
- "tower",
- "tower-http",
- "tower-service",
- "url",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasm-streams 0.4.2",
- "web-sys",
-]
-
-[[package]]
-name = "reqwest"
 version = "0.13.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "219c5811de6525e5416c7d5d53bb656d3afdbc6c5af816e0802bcfa42dbdc1c3"
@@ -4357,7 +4260,7 @@ dependencies = [
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wasm-streams 0.5.0",
+ "wasm-streams",
  "web-sys",
 ]
 
@@ -4472,7 +4375,7 @@ dependencies = [
  "bcrypt",
  "chrono",
  "rand_core 0.6.4",
- "reqwest 0.13.4",
+ "reqwest",
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-fold-persisted",
@@ -4501,7 +4404,7 @@ dependencies = [
  "bytes",
  "chrono",
  "quick-xml",
- "reqwest 0.13.4",
+ "reqwest",
  "ring",
  "rtdb-blob",
  "rtdb-effects",
@@ -4557,7 +4460,7 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-testkit",
  "parking_lot",
- "reqwest 0.13.4",
+ "reqwest",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-columnar",
@@ -5053,7 +4956,7 @@ dependencies = [
  "bytes",
  "chrono",
  "http 1.5.0",
- "reqwest 0.13.4",
+ "reqwest",
  "rtdb-blob",
  "rtdb-effects",
  "rtdb-value",
@@ -5126,7 +5029,7 @@ dependencies = [
  "prost-types",
  "rcgen",
  "regex",
- "reqwest 0.13.4",
+ "reqwest",
  "ring",
  "rtdb-adapter-server",
  "rtdb-auth",
@@ -5226,7 +5129,7 @@ dependencies = [
  "aws-smithy-runtime-api",
  "base64 0.22.1",
  "pem",
- "reqwest 0.13.4",
+ "reqwest",
  "rtdb-effects",
  "rtdb-identity",
  "rtdb-value",
@@ -5243,7 +5146,7 @@ version = "0.1.0"
 dependencies = [
  "aws-config",
  "aws-sdk-acmpca",
- "reqwest 0.13.4",
+ "reqwest",
  "rtdb-identity",
  "rtdb-identity-aws",
  "rtdb-log",
@@ -5773,7 +5676,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
- "object_store",
  "parking_lot",
  "ring",
  "rtdb-blob",
@@ -5782,6 +5684,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-observe",
+ "rtdb-seal",
  "rtdb-source-state",
  "rtdb-store",
  "rtdb-testkit",
@@ -5913,7 +5816,6 @@ dependencies = [
  "futures",
  "lz4_flex",
  "memmap2",
- "object_store",
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
@@ -6378,9 +6280,7 @@ dependencies = [
  "libc",
  "logkeeper-contract",
  "memmap2",
- "object_store",
  "parking_lot",
- "percent-encoding",
  "ring",
  "rtdb-blob",
  "rtdb-budget",
@@ -6392,6 +6292,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-scratch",
+ "rtdb-seal",
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-trust",
@@ -7602,7 +7503,7 @@ dependencies = [
  "futures",
  "pin-project",
  "rand 0.10.4",
- "reqwest 0.13.4",
+ "reqwest",
  "serde",
  "serde_json",
  "time",
@@ -7845,19 +7746,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "wasm-streams"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15053d8d85c7eccdbefef60f06769760a563c7f0a9d6902a13d35c7800b0ad65"
-dependencies = [
- "futures-util",
- "js-sys",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
 ]
 
 [[package]]

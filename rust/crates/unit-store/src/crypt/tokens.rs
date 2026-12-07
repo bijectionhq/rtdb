@@ -1,5 +1,5 @@
 use rtdb_keys::lineage::OriginalFamilyClaimScope;
-use rtdb_keys::plaintext_delivery::erased_under_view;
+use rtdb_unit_store::delivery::erased_under_view;
 use std::sync::Arc;
 
 use rtdb_keys::tokens::{TokenKeyRing, TokenPayload, TokenSealer};

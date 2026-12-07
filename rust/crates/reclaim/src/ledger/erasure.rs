@@ -370,7 +370,7 @@ mod tests {
 
         use crate::ledger::ReclamationLedger;
         use rtdb_unit_store::ledger::Ledger;
-        use rtdb_unit_store::cipher::Cipher;
+        use super::authenticated::Cipher;
 
         let (_, identity, state, _) = fixture();
         let ledger = ReclamationLedger::new(

@@ -90,7 +90,7 @@ mod tests {
     use rtdb_fold_persisted::cow_tree::{self, Edit, NoSummary};
     use rtdb_format::cow_page::Row;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_unit_store::cipher::Cipher;
+    use super::authenticated::Cipher;
     use rtdb_unit_store::{ObjectStore, ledger::Ledger};
     use {
         crate::{EdgeSet, SourcePosition, SourceWatermarks},

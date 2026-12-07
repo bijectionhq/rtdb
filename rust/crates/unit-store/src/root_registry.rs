@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::{ObjectStore, sealing::Register, versioned::{Versioned, framed, unframed}};
+use super::{ObjectStore, passthrough::Register, versioned::{Versioned, framed, unframed}};
 
 /// The root registry's format; a node refuses a registry of another (L8).
 const REGISTRY_FORMAT: u8 = 2;

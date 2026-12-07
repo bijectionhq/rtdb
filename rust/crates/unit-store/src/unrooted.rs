@@ -6,7 +6,7 @@
 //! position: such a root names them, or a later publication has retired them, and a retired file never reappears.
 //! If the append never landed, the root proves nothing names them.
 
-use crate::sealing::Register;
+use crate::passthrough::Register;
 use rtdb_blob::key::ObjectKey;
 use crate::ObjectStore;
 use rtdb_value::error::{Anomaly, Result};

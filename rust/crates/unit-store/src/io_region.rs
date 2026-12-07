@@ -61,8 +61,6 @@ pub struct IoRegion {
     parent: Option<Arc<IoRegion>>,
     lifetime: Option<Arc<dyn Send + Sync>>,
     lane: Option<ProviderLane>,
-    #[cfg(feature = "remote")]
-    publication_log: Option<Arc<dyn crate::publication_log::PublicationLog>>,
 }
 #[derive(Clone)]
 struct ProviderLane {
@@ -130,7 +128,7 @@ impl IoRegion {
     /// Transfers this read's held authority before spawning work that may admit reads of its own.
     pub fn inherit_reading<F: std::future::Future>(work: F) -> impl std::future::Future<Output = F::Output> {
         let view = Self::current_held_view();
-        let work = Self::in_class(IoClass::Foreground, crate::sealing::PlaintextView::inherit(Self::leased(None, work)));
+        let work = Self::in_class(IoClass::Foreground, crate::delivery::PlaintextView::inherit(Self::leased(None, work)));
         async move {
             match view {
                 Some(view) => Self::reading(view, work).await,
@@ -180,23 +178,7 @@ impl IoRegion {
     fn region(parent: Option<Arc<IoRegion>>, lifetime: Option<Arc<dyn Send + Sync>>, lane: Option<ProviderLane>) -> Arc<Self> {
         Arc::new(Self {
             closed: Mutex::new(false), tasks: TaskTracker::new(), parent, lifetime, lane,
-            #[cfg(feature = "remote")]
-            publication_log: None,
         })
-    }
-    /// Gives an unused region a durable owner for its provider writes.
-    #[cfg(feature = "remote")]
-    pub fn track_publications(&mut self, db_log: Arc<dyn crate::publication_log::PublicationLog>) {
-        assert!(self.publication_log.is_none(), "a region has one publication log");
-        self.publication_log = Some(db_log);
-    }
-    #[cfg(feature = "remote")]
-    pub(crate) fn publication_log_owner(&self) -> Option<Arc<dyn crate::publication_log::PublicationLog>> {
-        self.publication_log.clone()
-    }
-    #[cfg(feature = "remote")]
-    pub fn publication_log(&self) -> Option<&dyn crate::publication_log::PublicationLog> {
-        self.publication_log.as_deref()
     }
     pub fn admit(&self) -> Result<IoAdmission> {
         let closed = self.closed.lock();
@@ -310,7 +292,6 @@ impl IoRegion {
     }
 
     /// Admits a provider read of the selected object, range, or prefix.
-    #[cfg(feature = "remote")]
     pub async fn read_async<T, O, A, F>(
         &self, owner: Arc<O>, target: A, work: impl FnOnce(Arc<O>, A) -> F + Send + 'static,
     ) -> Result<T>
@@ -323,7 +304,6 @@ impl IoRegion {
         self.read_async_sized(0, owner, target, work).await
     }
 
-    #[cfg(feature = "remote")]
     pub(crate) async fn read_async_sized<T, O, A, F>(
         &self, bytes: u64, owner: Arc<O>, target: A, work: impl FnOnce(Arc<O>, A) -> F + Send + 'static,
     ) -> Result<T>
@@ -368,12 +348,10 @@ impl IoRegion {
         }).await.map_err(|error| Error::Task(error.to_string()))?;
         receiver.await.map_err(|error| Error::Task(error.to_string()))?
     }
-    #[cfg(any(feature = "remote", test))]
     pub async fn run_async<T: Send + 'static>(&self, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
         self.run_async_sized(0, work).await
     }
 
-    #[cfg(any(feature = "remote", test))]
     pub(crate) async fn run_async_sized<T: Send + 'static>(&self, bytes: u64, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
         Self::run_async_admitted(self.admit_scheduled(bytes).await?, work).await
     }

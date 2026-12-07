@@ -769,8 +769,8 @@ def verify_compaction_publication_versions(args, source):
     cases = (
         ("publication_versions_come_from_the_acknowledgement_or_verified_existing_bytes",
          ["-p", "rtdb-store-remote", "--test", "remote_lifetime"], "publication-read",
-         "rust/crates/unit-store/src/remote/mod.rs", "        Ok(version)\n    }\n\n    async fn publication_confirmed",
-         "        Ok(self.client.head(&self.path(key)).await.map_err(|error| provider_error(key, error))?.version)\n    }\n\n    async fn publication_confirmed",
+         "rust/crates/unit-store/src/publication.rs", "if meta.size == intent.size && actual_digest == intent.digest",
+         "if meta.size == intent.size",
          "the same read must supply the body and version"),
     )
     for test, selection, name, file, before, after, failure in cases:
@@ -802,10 +802,10 @@ def verify_s3_object_version(args, source):
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
         raise ValueError("the S3 adapter did not observe the expected version IDs")
 
-    adapter = source / "rust/crates/unit-store/src/remote/mod.rs"
+    adapter = source / "rust/crates/s3/src/blob_store.rs"
     original = adapter.read_bytes()
     try:
-        replace_once(adapter, ".filter(|version| valid_object_version(version.as_bytes()))", "")
+        replace_once(adapter, ".filter(|v| crate::valid_object_version(v.as_bytes()))", "")
         checked = run_case(command, source / "rust", args.evidence, "rust-s3-object-version-bypass", env)
         if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
             or "retirement observation returned an unusable provider version" not in checked.stdout
@@ -1345,8 +1345,7 @@ def main():
         "rust/crates/session/src/connection/placed_write.rs",
         "rust/crates/azure/src/blob_store.rs",
         "rust/crates/azure/src/lib.rs",
-        "rust/crates/unit-store/src/remote/mod.rs",
-        "rust/crates/unit-store/tests/remote_lifetime.rs",
+        "rust/crates/unit-store/src/publication.rs",
         "rust/crates/search/src/file.rs",
         "rust/crates/search/src/lane.rs",
         "rust/crates/format/src/lib.rs",

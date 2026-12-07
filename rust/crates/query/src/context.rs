@@ -15,7 +15,7 @@ use rtdb_fold_persisted::read::Read;
 use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_unit_store::sealing::{PlaintextDelivery, PlaintextView};
+use rtdb_unit_store::delivery::{PlaintextDelivery, PlaintextView};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, logical::LogicalType, timestamp::Timestamp, value::Value};
 use std::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -698,7 +698,7 @@ fn default_session_env(timezone: &str, database: &str) -> Result<Arc<rtdb_expr::
 #[async_trait::async_trait]
 pub trait QueryDeliveryGuard: Send + Sync {
     async fn check(&self, cancellation: &CancellationToken) -> Result<()>;
-    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_keys::plaintext_delivery::ReleasePermit>> {
+    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_unit_store::delivery::ReleasePermit>> {
         self.check(cancellation).await?;
         Ok(None)
     }

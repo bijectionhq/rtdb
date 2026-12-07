@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::sealing::{Passthrough, Register};
+use crate::passthrough::{Passthrough, Register};
 use rtdb_store::ObjectRead;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use crate::ObjectStore;

@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use rtdb_blob::error::Error as StorageError;
-use crate::sealing::Passthrough;
+use crate::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
 use crate::ObjectStore;
 use rtdb_value::error::{Anomaly, Result};

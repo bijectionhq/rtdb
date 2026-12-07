@@ -20,10 +20,6 @@ use rtdb_blob::{error::Error, key::ObjectKey};
 
 pub const LEDGER_KEY: &str = "reclaim-ledger";
 const MAGIC: &[u8] = b"RTDBRECLAIM\x01";
-#[cfg(feature = "remote")]
-mod remote;
-#[cfg(feature = "remote")]
-pub use remote::{RemoteLedgerExchange, RemoteLedgerVersion};
 
 pub trait CasObserver: Send {
     fn finished(&self, expected: u64, replacement: u64, result: &Result<bool>);
@@ -147,8 +143,6 @@ struct ObservedEntry {
 
 enum BackingVersion {
     Locked,
-    #[cfg(feature = "remote")]
-    Remote(RemoteLedgerVersion),
 }
 
 impl ObservedEntry {
@@ -162,10 +156,6 @@ impl ObservedEntry {
     fn into_locked(self) -> Result<Entry> {
         match self.version {
             BackingVersion::Locked => Ok(self.entry),
-            #[cfg(feature = "remote")]
-            BackingVersion::Remote(_) => {
-                Err(ledger_error("The locked CAS received a provider version"))
-            }
         }
     }
 }

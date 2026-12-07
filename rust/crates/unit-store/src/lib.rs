@@ -5,6 +5,7 @@ extern crate self as rtdb_unit_store;
 
 pub mod crypt;
 pub mod cache;
+pub mod delivery;
 pub mod disk_cache;
 pub mod read_tiers;
 pub mod plaintext_cache;
@@ -18,12 +19,13 @@ pub mod layout;
 pub mod object_store;
 pub mod page_view;
 pub(crate) mod read_lease;
+pub mod passthrough;
+pub mod publication;
 pub mod provider_publication;
 pub mod raw_unit;
 pub mod ledger;
 pub mod retirement;
 mod reserved_reads;
-pub mod sealing;
 pub mod sealing_metrics;
 pub mod versioned;
 pub mod unrooted;
@@ -33,14 +35,8 @@ pub mod custody_due;
 pub mod receipt_seals;
 pub mod seal_archive;
 pub mod search_staging;
-mod remote_version_step;
-#[cfg(feature = "remote")]
-pub mod publication_log;
-#[cfg(feature = "remote")]
-pub mod remote;
 
 pub use io_lane::{IoClass, IoLane};
-pub use remote_version_step::valid_object_version;
 pub use io_region::{HeldView, IoRegion};
 pub use read_lease::ReadLease;
 pub use reserved_reads::ReservedReads;
@@ -57,7 +53,6 @@ mod memory_store {
 pub mod disposal;
 pub mod root_registry;
 
-pub mod cipher;
 pub mod keyrings;
 pub mod record_payload;
 pub mod unit;

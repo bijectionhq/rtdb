@@ -37,7 +37,7 @@ use rtdb_fold_persisted::pages::{BoundedCatalog, Successors, reachable_index_pag
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_blob::error::Error as StorageError;
-use rtdb_unit_store::sealing::Passthrough;
+use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{KeyringId, ObjectRef, UnitSeal}};
 use rtdb_log::{DatabaseLog, WitnessSource as _, restorable_floor::RestorableFloor};

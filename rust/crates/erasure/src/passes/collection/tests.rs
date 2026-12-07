@@ -8,7 +8,7 @@ use bytes::Bytes;
 use logkeeper_contract::{EndCause, Head};
 use rtdb_log::lost_end::LostEnd;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::{ObjectStore, sealing::Passthrough, versioned::delete_missing_ok};
+use rtdb_unit_store::{ObjectStore, passthrough::Passthrough, versioned::delete_missing_ok};
 
 use rtdb_unit_store::retirements::{self, Retirement};
 

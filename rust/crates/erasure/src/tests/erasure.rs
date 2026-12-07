@@ -1836,7 +1836,7 @@ async fn an_unsealed_fork_waits_for_predicate_resolution_before_disposal() {
 async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     use logkeeper_contract::{CellId, FeedKey, PoolId, RetireUnborn, Scope};
     use rtdb_store::directory::{Db, log_ended::LogEnded};
-    use rtdb_unit_store::{sealing::Passthrough, upload_tags};
+    use rtdb_unit_store::{passthrough::Passthrough, upload_tags};
 
     use crate::passes::collection::DisposalProgress;
 

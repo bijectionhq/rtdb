@@ -391,7 +391,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the provider is fenced before absence can be used",
-            "self.fork_provider()?.cancel(&path, &upload.fence).await?;", ("",),
+            "if let Submission::Staged(token) = &intent.submission {\n        store.abort(token).await?;\n    }", ("",),
         )
         self.check_rejected_replacements(
             shell, "Azure must arm its block-list publication before sending it",

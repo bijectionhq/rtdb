@@ -28,13 +28,13 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/remote/fork_publication.rs"
+        "rust/crates/unit-store/src/publication.rs"
       ],
       "require": {
-        "the upload is recorded before the provider may receive its bytes": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*staging\\.admit\\(&upload\\)\\.await\\s*\\{\\s*provider\\.cancel\\(&path,\\s*&upload\\.fence\\)\\.await\\?;\\s*return\\s+Err\\(unavailable\\(key,\\s*error\\)\\);\\s*\\}\\s*let\\s+written\\s*=\\s*match\\s+provider\\.attach\\(&path,\\s*ForkAttachment\\s*\\{\\s*writer:\\s*staging,\\s*upload:\\s*&mut\\s+upload\\s*\\},\\s*payload\\)\\.await\\?",
-        "the file upload uses the same durable publication as byte uploads": "self\\.publish_fork\\(key,\\s*digest\\.finalize\\(\\)\\.into\\(\\),\\s*ForkPayload::File\\s*\\{\\s*file,\\s*length\\s*\\},\\s*staging\\)\\.await",
-        "the provider is fenced before absence can be used": "self\\.fork_provider\\(\\)\\?\\.cancel\\(&path,\\s*&upload\\.fence\\)\\.await\\?;\\s*Ok\\(match\\s+self\\.read_fork_object\\(key,\\s*upload\\.length,\\s*upload\\.digest,\\s*Some\\(upload\\)\\)\\.await\\?\\s*\\{\\s*Some\\(_\\)\\s*=>\\s*UploadOutcome::Written,\\s*None\\s*=>\\s*UploadOutcome::Abandoned,",
-        "a written outcome checks the provider bytes against the recorded digest": "if\\s+length\\s*==\\s*expected_length\\s*&&\\s*<\\[u8;\\s*32\\]>::from\\(digest\\.finalize\\(\\)\\)\\s*==\\s*expected_digest\\s*\\{\\s*Ok\\(Some\\(written\\)\\)"
+        "the upload is recorded before the provider may receive its bytes": "let\\s+intent_object\\s*=\\s*match\\s+write_intent\\(immutable,\\s*&intent\\)\\.await\\s*\\{\\s*Ok\\(recorded\\)\\s*=>\\s*recorded,\\s*Err\\(error\\)\\s*=>\\s*\\{\\s*units\\.abort\\(&token\\)\\.await\\?;\\s*return\\s+Err\\(error\\);\\s*\\}\\s*\\};\\s*let\\s+published\\s*=\\s*units\\.complete_staged\\(&token,\\s*digest,\\s*size\\)\\.await\\?;",
+        "the file upload uses the same durable publication as byte uploads": "let\\s+token\\s*=\\s*units\\.stage\\(key,\\s*StagePayload::File\\(source\\.to_path_buf\\(\\)\\)\\)\\.await\\?;\\s*publish_staged_with_token\\(units,\\s*immutable,\\s*database,\\s*origin,\\s*keyring,\\s*key,\\s*digest,\\s*size,\\s*token\\)\\.await",
+        "the provider is fenced before absence can be used": "if\\s+let\\s+Submission::Staged\\(token\\)\\s*=\\s*&intent\\.submission\\s*\\{\\s*store\\.abort\\(token\\)\\.await\\?;\\s*\\}\\s*let\\s+meta\\s*=\\s*match\\s+store\\.head\\(&intent\\.key\\)\\.await\\s*\\{\\s*Ok\\(meta\\)\\s*=>\\s*meta,\\s*Err\\(Error::MissingObject\\(_\\)\\)\\s*=>\\s*return\\s+Ok\\(Settlement::Abandoned\\),",
+        "a written outcome checks the provider bytes against the recorded digest": "if\\s+meta\\.size\\s*==\\s*intent\\.size\\s*&&\\s*actual_digest\\s*==\\s*intent\\.digest\\s*\\{\\s*Ok\\(Settlement::Written\\)"
       }
     },
     {

@@ -506,7 +506,7 @@ impl QueryPort<'_> {
 
     pub async fn release_read(
         &self, _generation: Option<u64>, cancellation: &CancellationToken,
-    ) -> Result<Option<rtdb_keys::plaintext_delivery::ReleasePermit>> {
+    ) -> Result<Option<rtdb_unit_store::delivery::ReleasePermit>> {
         cancellation.run_until_cancelled(async {
             let admitted = self.0.writer_gate.enter()?;
             let started = self.0.runtime_now();

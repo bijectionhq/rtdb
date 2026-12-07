@@ -4,7 +4,7 @@
 use bytes::Bytes;
 use rtdb_store::ObjectRead;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
-use crate::{ObjectStore, sealing::{Passthrough, Register}};
+use crate::{ObjectStore, passthrough::{Passthrough, Register}};
 use rtdb_value::error::{Anomaly, Result};
 
 pub struct Versioned {

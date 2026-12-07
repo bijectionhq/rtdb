@@ -212,7 +212,7 @@ impl AdapterRoute<Database> for HeldRead {
     }
 
     async fn read(&self, _: &AdapterReadCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
-        use rtdb_unit_store::{HeldView, ReadLease, sealing::PlaintextView};
+        use rtdb_unit_store::{HeldView, ReadLease, delivery::PlaintextView};
         let owner = self.0.lock().unwrap().take().unwrap();
         let held = HeldView::new(owner);
         let lease = Arc::new(ReadLease::until(

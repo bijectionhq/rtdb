@@ -6,10 +6,8 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[features]
-remote = ["dep:object_store", "dep:percent-encoding"]
-
 [dependencies]
+rtdb-seal.workspace = true
 rtdb-blob.workspace = true
 rtdb-read-tiers.workspace = true
 rtdb-history.workspace = true
@@ -34,8 +32,6 @@ rtdb-columnar.workspace = true
 rtdb-scratch.workspace = true
 rtdb-store.workspace = true
 base64.workspace = true
-percent-encoding = { version = "2.3", optional = true }
-object_store = { workspace = true, optional = true }
 zeroize = "1"
 sha2.workspace = true
 rtdb-observe.workspace = true
@@ -53,18 +49,6 @@ libc = "0.2"
 logkeeper-contract.workspace = true
 rtdb-testkit.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
-
-[[test]]
-name = "ledger"
-required-features = ["remote"]
-
-[[test]]
-name = "remote"
-required-features = ["remote"]
-
-[[test]]
-name = "remote_lifetime"
-required-features = ["remote"]
 
 [lints]
 workspace = true

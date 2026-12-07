@@ -123,7 +123,7 @@ impl S3BlobStore {
     }
 
     fn valid_version(&self, raw: Option<&str>) -> Option<PhysicalObjectVersion> {
-        let version = raw.filter(|v| rtdb_unit_store::valid_object_version(v.as_bytes()))?;
+        let version = raw.filter(|v| crate::valid_object_version(v.as_bytes()))?;
         Some(PhysicalObjectVersion {
             namespace: self.s3_namespace.clone(),
             version: version.to_owned(),
@@ -576,7 +576,7 @@ impl BlobStore for S3BlobStore {
                 let sha256 = decode_checksum_sha256(out.checksum_sha256());
                 let version = out
                     .version_id()
-                    .filter(|v| rtdb_unit_store::valid_object_version(v.as_bytes()))
+                    .filter(|v| crate::valid_object_version(v.as_bytes()))
                     .map(|v| PhysicalObjectVersion { namespace: s3_ns, version: v.to_owned() });
                 Ok(BlobMeta { key: key_owned, size, tag, sha256, version })
             })
@@ -924,7 +924,7 @@ impl VersionInventory for S3BlobStore {
                 let out = req.send().await.map_err(|error| map_sdk_error(&key_owned, error))?;
                 let version = out
                     .version_id()
-                    .filter(|v| rtdb_unit_store::valid_object_version(v.as_bytes()))
+                    .filter(|v| crate::valid_object_version(v.as_bytes()))
                     .map(|v| PhysicalObjectVersion { namespace: s3_ns, version: v.to_owned() });
                 let bytes = out
                     .body
@@ -979,7 +979,7 @@ impl VersionInventory for S3BlobStore {
                 let mut entries = Vec::new();
                 for v in page.versions() {
                     let Some(raw_key) = v.key() else { continue };
-                    let Some(ver_id) = v.version_id().filter(|id| rtdb_unit_store::valid_object_version(id.as_bytes())) else {
+                    let Some(ver_id) = v.version_id().filter(|id| crate::valid_object_version(id.as_bytes())) else {
                         continue;
                     };
                     let Ok(full) = ObjectKey::new(raw_key) else { continue };
@@ -1000,7 +1000,7 @@ impl VersionInventory for S3BlobStore {
                 }
                 for dm in page.delete_markers() {
                     let Some(raw_key) = dm.key() else { continue };
-                    let Some(ver_id) = dm.version_id().filter(|id| rtdb_unit_store::valid_object_version(id.as_bytes())) else {
+                    let Some(ver_id) = dm.version_id().filter(|id| crate::valid_object_version(id.as_bytes())) else {
                         continue;
                     };
                     let Ok(full) = ObjectKey::new(raw_key) else { continue };
@@ -1110,13 +1110,13 @@ impl BlobRetirement for S3BlobStore {
                     for v in page.versions() {
                         if v.key() == Some(physical.as_str()) {
                             saw_any_version = true;
-                            targets.push(v.version_id().filter(|id| rtdb_unit_store::valid_object_version(id.as_bytes())).map(str::to_owned));
+                            targets.push(v.version_id().filter(|id| crate::valid_object_version(id.as_bytes())).map(str::to_owned));
                         }
                     }
                     for dm in page.delete_markers() {
                         if dm.key() == Some(physical.as_str()) {
                             saw_any_version = true;
-                            targets.push(dm.version_id().filter(|id| rtdb_unit_store::valid_object_version(id.as_bytes())).map(str::to_owned));
+                            targets.push(dm.version_id().filter(|id| crate::valid_object_version(id.as_bytes())).map(str::to_owned));
                         }
                     }
                     for version_id in targets {

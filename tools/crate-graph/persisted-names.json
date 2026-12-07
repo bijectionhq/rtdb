@@ -1,5 +1,5 @@
 {
- "format_version": 260,
+ "format_version": 261,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -415,7 +415,6 @@
    "rtdb.multi/invalid-request",
    "rtdb.multi/keeper-hints",
    "rtdb.multi/keeper-id",
-   "rtdb.multi/key",
    "rtdb.multi/lifecycle-conflict",
    "rtdb.multi/limit-exceeded",
    "rtdb.multi/listener",
@@ -441,7 +440,6 @@
    "rtdb.multi/not-a-node",
    "rtdb.multi/not-ended",
    "rtdb.multi/not-lost",
-   "rtdb.multi/object-nonces",
    "rtdb.multi/open",
    "rtdb.multi/operator",
    "rtdb.multi/operator-flight",
@@ -676,6 +674,7 @@
    "rtdb.read/page",
    "rtdb.read/receiver-clock",
    "rtdb.read/workload-claim",
+   "rtdb.reclaim/key",
    "rtdb.regex/invalid-flag",
    "rtdb.regex/invalid-pattern",
    "rtdb.regex/invalid-replacement",
@@ -1384,6 +1383,7 @@
    "headfeed-state/",
    "headfeed-summary/",
    "headfeed/",
+   "intents/",
    "keys/",
    "log-records/",
    "logical-search/",
@@ -1399,7 +1399,6 @@
    "parts/",
    "patches/",
    "placed-reclaim/",
-   "publications/",
    "quarantine/",
    "receipt/",
    "released-pins/",
@@ -3999,6 +3998,9 @@
   "serde.alias": [
    "RelationNode::PageOrdinality"
   ],
+  "serde.content": [
+   "Submission=token"
+  ],
   "serde.field": [
    "BlobItem.IsCurrentVersion",
    "BlobItem.Name",
@@ -4106,9 +4108,11 @@
    "SourceKindId=snake_case",
    "SplitChildRefusal=snake_case",
    "Status=snake_case",
+   "Submission=snake_case",
    "SuspensionAnswer=snake_case",
    "SuspensionRefusal=snake_case",
    "TableRule=snake_case",
+   "TagOrigin=snake_case",
    "TenantAccess=snake_case",
    "Term=snake_case",
    "TerminalAnswer=snake_case",
@@ -4146,9 +4150,11 @@
    "RootRule=kind",
    "RowTransform=op",
    "Scope=kind",
+   "Submission=mode",
    "SuspensionAnswer=outcome",
    "SuspensionRefusal=refusal",
    "TableRule=mode",
+   "TagOrigin=kind",
    "TenantAccess=state",
    "Term=kind",
    "TerminalAnswer=terminal",
@@ -5575,6 +5581,8 @@
    "Status::granted",
    "Status::released",
    "Status::settled",
+   "Submission::direct",
+   "Submission::staged",
    "SubqueryKind::Exists",
    "SubqueryKind::Pull",
    "SubqueryKind::PullMany",
@@ -5601,6 +5609,8 @@
    "TableRule::routes",
    "TableSchema::Declared",
    "TableSchema::Open",
+   "TagOrigin::job",
+   "TagOrigin::writer",
    "TaggedValidTime::Literal",
    "TaggedValidTime::Relative",
    "Tail::Aggregate",

@@ -48,7 +48,6 @@ tempfile.workspace = true
 tokio.workspace = true
 rtdb-vector.workspace = true
 rtdb-testkit.workspace = true
-object_store = { workspace = true, features = ["aws", "azure", "gcp"] }
 
 [lints]
 workspace = true

@@ -51,7 +51,7 @@ mod tests {
     use bytes::Bytes;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::ledger::Ledger;
-    use rtdb_unit_store::cipher::Cipher;
+    use super::authenticated::Cipher;
     use {crate::{EdgeSet, SourcePosition, SourceWatermarks, ledger::ReclamationLedger}, rtdb_budget::kernel::{DatabaseId, Src}};
 
     use super::*;

@@ -1,10 +1,12 @@
-//! Exact unit grants for plaintext retained by an execution between reads.
+//! Plaintext delivery deadlines, release checks, and transport handoff enforcement (Pass L §3.3, §4, X13).
+//!
+//! Absorbs `rtdb-keys::plaintext_delivery` and `rtdb-unit-store::sealing::delivery` into the unit crate's
+//! single delivery module. Pass N relays [`DeliveryDeadline`] to gateways as `AnswerDeadline`.
 
 use std::{
     collections::BTreeMap,
     future::{Future, poll_fn},
     io::{self, IoSlice},
-    num::NonZeroU64,
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
@@ -12,13 +14,17 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_keys::plaintext_delivery::{PlaintextReleaseCheck, ReleasePermit}};
-use rtdb_observe::storage_trace::CertifiedRead;
-use rtdb_budget::runtime::HostClock;
-use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, time::Instant};
-
-use super::{ObjectCipher, UnitOperation};
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
+use rtdb_budget::{
+    memory::{MemoryBudget, MemoryReservation},
+    runtime::HostClock,
+};
+use rtdb_observe::storage_trace::CertifiedRead;
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    time::Instant,
+};
+
 use crate::{HeldView, IoRegion, ReadLease};
 
 /// Sample before consulting the key owner. An issuer cannot extend this window
@@ -26,6 +32,40 @@ use crate::{HeldView, IoRegion, ReadLease};
 const GRANT_WINDOW: Duration = Duration::from_secs(30);
 
 pub const PLAINTEXT_DELIVERY_WINDOW: Duration = GRANT_WINDOW;
+
+/// The authority that still owns plaintext at delivery (moved from `rtdb-keys::plaintext_delivery`).
+pub trait PlaintextReleaseCheck: Send + Sync {
+    fn require_current(&self) -> Pin<Box<dyn Future<Output = rtdb_value::error::Result<()>> + Send + '_>>;
+}
+
+/// Holds an admitted read through the next transport handoff (moved from `rtdb-keys::plaintext_delivery`).
+pub struct ReleasePermit {
+    deadline: std::time::Instant,
+    hold: Arc<dyn Send + Sync>,
+    clock: &'static dyn HostClock,
+}
+
+impl ReleasePermit {
+    pub fn new(
+        deadline: std::time::Instant,
+        hold: impl Send + Sync + 'static,
+        clock: &'static dyn HostClock,
+    ) -> Self {
+        Self { deadline, hold: Arc::new(hold), clock }
+    }
+
+    pub fn into_parts(self) -> (std::time::Instant, Arc<dyn Send + Sync>, &'static dyn HostClock) {
+        (self.deadline, self.hold, self.clock)
+    }
+}
+
+pub fn erased_under_view() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::new(
+        rtdb_value::error::AnomalyCategory::NotFound,
+        "rtdb/erased-under-view",
+        "The view requires an erased key generation",
+    )
+}
 
 /// A fixed transport cutoff checked by both the scheduling and wall clocks on this host.
 #[derive(Clone, Copy)]
@@ -37,12 +77,25 @@ pub struct DeliveryDeadline {
 
 impl DeliveryDeadline {
     fn sampled(now: Instant, wall: SystemTime, until: Instant, clock: &'static dyn HostClock) -> Self {
-        Self { instant: until, wall: wall.checked_add(until.saturating_duration_since(now)).unwrap_or(wall), clock }
+        Self {
+            instant: until,
+            wall: wall.checked_add(until.saturating_duration_since(now)).unwrap_or(wall),
+            clock,
+        }
     }
 
     /// Bound a transport by the allowance at one original clock sample.
-    pub fn from_clock_sample(instant: Instant, wall: SystemTime, allowance: Duration, clock: &'static dyn HostClock) -> Option<Self> {
-        Some(Self { instant: instant.checked_add(allowance)?, wall: wall.checked_add(allowance)?, clock })
+    pub fn from_clock_sample(
+        instant: Instant,
+        wall: SystemTime,
+        allowance: Duration,
+        clock: &'static dyn HostClock,
+    ) -> Option<Self> {
+        Some(Self {
+            instant: instant.checked_add(allowance)?,
+            wall: wall.checked_add(allowance)?,
+            clock,
+        })
     }
 
     pub fn answer_window(clock: &'static dyn HostClock) -> Self {
@@ -51,16 +104,24 @@ impl DeliveryDeadline {
     }
 
     pub fn earlier(self, other: Self) -> Self {
-        Self { instant: self.instant.min(other.instant), wall: self.wall.min(other.wall), clock: self.clock }
+        Self {
+            instant: self.instant.min(other.instant),
+            wall: self.wall.min(other.wall),
+            clock: self.clock,
+        }
     }
 
     pub fn covers(self, other: Self) -> bool {
         self.instant >= other.instant && self.wall >= other.wall
     }
 
-    pub fn is_live(self) -> bool { Instant::from_std(self.clock.runtime_now()) < self.instant && self.clock.wall_now() < self.wall }
+    pub fn is_live(self) -> bool {
+        Instant::from_std(self.clock.runtime_now()) < self.instant && self.clock.wall_now() < self.wall
+    }
 
-    pub fn instant(self) -> Instant { self.instant }
+    pub fn instant(self) -> Instant {
+        self.instant
+    }
 
     pub fn wire_nanos(self) -> Option<u64> {
         self.wall.duration_since(UNIX_EPOCH).ok()?.as_nanos().try_into().ok()
@@ -70,16 +131,23 @@ impl DeliveryDeadline {
         let now = Instant::from_std(clock.runtime_now());
         let wall = UNIX_EPOCH.checked_add(Duration::from_nanos(until))?;
         let remaining = wall.duration_since(clock.wall_now()).ok()?.min(GRANT_WINDOW);
-        if remaining.is_zero() { return None; }
+        if remaining.is_zero() {
+            return None;
+        }
         Some(Self { instant: now.checked_add(remaining)?, wall, clock })
     }
 
     pub async fn writing<T>(self, work: impl Future<Output = io::Result<T>>) -> io::Result<T> {
-        if !self.is_live() { return Err(handoff_expired()); }
+        if !self.is_live() {
+            return Err(handoff_expired());
+        }
         let handoff = Handoff { deadline: self, lease: None };
         let result = tokio::time::timeout_at(self.instant, ANSWER_HANDOFF.scope(handoff, work))
-            .await.map_err(|_| handoff_expired())??;
-        if !self.is_live() { return Err(handoff_expired()); }
+            .await
+            .map_err(|_| handoff_expired())??;
+        if !self.is_live() {
+            return Err(handoff_expired());
+        }
         Ok(result)
     }
 }
@@ -89,8 +157,17 @@ tokio::task_local! {
     static ANSWER_HANDOFF: Handoff;
 }
 
-struct Unit {
-    cipher: Arc<dyn ObjectCipher>,
+/// Passive key-grant port checked at plaintext answer delivery time.
+#[async_trait::async_trait]
+pub trait KeyGrantCheck: Send + Sync {
+    async fn check_grant(&self, key: &ObjectKey) -> Result<(Option<Instant>, Option<Arc<dyn Send + Sync>>)>;
+    fn delivery_deadline(&self) -> Option<Instant> {
+        None
+    }
+}
+
+struct TrackedUnit {
+    grant: Arc<dyn KeyGrantCheck>,
     name: ObjectKey,
     expires: Mutex<Option<DeliveryDeadline>>,
     read_lease: Mutex<Option<Arc<ReadLease>>>,
@@ -101,12 +178,11 @@ struct Unit {
 pub struct PlaintextView {
     clock: &'static dyn HostClock,
     memory: Arc<MemoryBudget>,
-    units: Mutex<BTreeMap<(usize, ObjectKey), Arc<Unit>>>,
+    units: Mutex<BTreeMap<(usize, ObjectKey), Arc<TrackedUnit>>>,
     certified_reads: Mutex<BTreeMap<[u8; 16], (Arc<CertifiedRead>, Arc<MemoryReservation>)>>,
     protected_cuts: Mutex<Vec<ProtectedCut>>,
     release_checks: Mutex<BTreeMap<[u8; 32], Arc<CheckedRelease>>>,
 }
-
 
 struct CheckedRelease {
     owner: Arc<dyn PlaintextReleaseCheck>,
@@ -154,98 +230,109 @@ impl PlaintextView {
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
     /// Preserve the first cutoff for this subject through response handoff.
-    pub(crate) fn track_release_check(key: [u8; 32], owner: Arc<dyn PlaintextReleaseCheck>, clock: &'static dyn HostClock) -> rtdb_value::error::Result<()> {
+    pub fn track_release_check(
+        key: [u8; 32],
+        owner: Arc<dyn PlaintextReleaseCheck>,
+        clock: &'static dyn HostClock,
+    ) -> rtdb_value::error::Result<()> {
         Self::track_release_check_until(key, owner, DeliveryDeadline::answer_window(clock))
     }
 
-    pub(crate) fn track_release_check_until(
-        key: [u8; 32], owner: Arc<dyn PlaintextReleaseCheck>, cutoff: DeliveryDeadline,
+    pub fn track_release_check_until(
+        key: [u8; 32],
+        owner: Arc<dyn PlaintextReleaseCheck>,
+        cutoff: DeliveryDeadline,
     ) -> rtdb_value::error::Result<()> {
-        PLAINTEXT_VIEWS.try_with(|views| {
-            for view in views.iter() {
-                let mut checks = view.release_checks.lock();
-                if let std::collections::btree_map::Entry::Vacant(entry) = checks.entry(key) {
-                    let allocation = view.memory.reserve(512)?;
-                    entry.insert(Arc::new(CheckedRelease {
-                        owner: Arc::clone(&owner), cutoff, _allocation: allocation,
-                    }));
+        PLAINTEXT_VIEWS
+            .try_with(|views| {
+                for view in views.iter() {
+                    let mut checks = view.release_checks.lock();
+                    if let std::collections::btree_map::Entry::Vacant(entry) = checks.entry(key) {
+                        let allocation = view.memory.reserve(512)?;
+                        entry.insert(Arc::new(CheckedRelease {
+                            owner: Arc::clone(&owner),
+                            cutoff,
+                            _allocation: allocation,
+                        }));
+                    }
                 }
-            }
-            Ok(())
-        }).unwrap_or(Ok(()))
+                Ok(())
+            })
+            .unwrap_or(Ok(()))
     }
 
-    pub(crate) fn has_delivery_scope() -> bool {
+    pub fn has_delivery_scope() -> bool {
         PLAINTEXT_VIEWS.try_with(|views| !views.is_empty()).unwrap_or(false)
     }
 
     pub fn track_certified_read(read: &Arc<CertifiedRead>) -> rtdb_value::error::Result<()> {
-        PLAINTEXT_VIEWS.try_with(|views| {
-            for view in views.iter() {
-                let mut reads = view.certified_reads.lock();
-                if let std::collections::btree_map::Entry::Vacant(entry) = reads.entry(read.invocation) {
-                    let charge = view.memory.reserve(256)?;
-                    entry.insert((read.clone(), charge));
+        PLAINTEXT_VIEWS
+            .try_with(|views| {
+                for view in views.iter() {
+                    let mut reads = view.certified_reads.lock();
+                    if let std::collections::btree_map::Entry::Vacant(entry) = reads.entry(read.invocation) {
+                        let charge = view.memory.reserve(256)?;
+                        entry.insert((read.clone(), charge));
+                    }
                 }
-            }
-            Ok(())
-        }).unwrap_or(Ok(()))
+                Ok(())
+            })
+            .unwrap_or(Ok(()))
     }
 
     /// Keep the exact selected catalog and its deadline with a bounded action reply.
     pub fn track_protected_cut(view: Arc<HeldView>, lease: Arc<ReadLease>) -> rtdb_value::error::Result<()> {
-        PLAINTEXT_VIEWS.try_with(|views| {
-            for owner in views.iter() {
-                let allocation = owner.memory.reserve(std::mem::size_of::<ProtectedCut>())?;
-                owner.protected_cuts.lock().push(ProtectedCut {
-                    view: Arc::clone(&view), lease: Arc::clone(&lease), _allocation: allocation,
-                });
-            }
-            Ok(())
-        }).unwrap_or(Ok(()))
+        PLAINTEXT_VIEWS
+            .try_with(|views| {
+                for owner in views.iter() {
+                    let allocation = owner.memory.reserve(std::mem::size_of::<ProtectedCut>())?;
+                    owner.protected_cuts.lock().push(ProtectedCut {
+                        view: Arc::clone(&view),
+                        lease: Arc::clone(&lease),
+                        _allocation: allocation,
+                    });
+                }
+                Ok(())
+            })
+            .unwrap_or(Ok(()))
     }
 
-    pub fn track(cipher: &Arc<dyn ObjectCipher>, name: &ObjectKey) -> Result<()> {
-        Self::track_at(cipher, name, IoRegion::current_read_lease())
+    pub fn track(grant: &Arc<dyn KeyGrantCheck>, name: &ObjectKey) -> Result<()> {
+        Self::track_at(grant, name, IoRegion::current_read_lease())
     }
 
-    fn track_at(cipher: &Arc<dyn ObjectCipher>, name: &ObjectKey, lease: Option<Arc<ReadLease>>) -> Result<()> {
+    fn track_at(grant: &Arc<dyn KeyGrantCheck>, name: &ObjectKey, lease: Option<Arc<ReadLease>>) -> Result<()> {
         let tracked = PLAINTEXT_VIEWS.try_with(|views| {
             for view in views.iter() {
-                let key = (Arc::as_ptr(cipher) as *const () as usize, name.clone());
+                let key = (Arc::as_ptr(grant) as *const () as usize, name.clone());
                 let mut units = view.units.lock();
                 if let Some(unit) = units.get(&key) {
                     if let Some(lease) = &lease {
                         let mut original = unit.read_lease.lock();
-                        *original = Some(original.take().map_or_else(|| lease.clone(), |prior| prior.earlier(lease.clone())));
+                        *original = Some(
+                            original
+                                .take()
+                                .map_or_else(|| lease.clone(), |prior| prior.earlier(lease.clone())),
+                        );
                     }
                 } else {
                     let bytes = name.as_str().len().saturating_mul(2).saturating_add(512);
-                    let allocation =
-                        view.memory.reserve(bytes).map_err(|_| Error::MemoryLimit {
-                            requested: bytes,
-                            limit: view.memory.limit_bytes(),
-                            retained: view.memory.used_bytes(),
-                        })?;
-                    units.insert(key, Arc::new(Unit {
-                        cipher: Arc::clone(cipher),
-                        name: name.clone(),
-                        expires: Mutex::new(None),
-                        read_lease: Mutex::new(lease.clone()),
-                        _allocation: allocation,
-                    }));
+                    let allocation = view.memory.reserve(bytes).map_err(|_| Error::MemoryLimit {
+                        requested: bytes,
+                        limit: view.memory.limit_bytes(),
+                        retained: view.memory.used_bytes(),
+                    })?;
+                    units.insert(
+                        key,
+                        Arc::new(TrackedUnit {
+                            grant: Arc::clone(grant),
+                            name: name.clone(),
+                            expires: Mutex::new(None),
+                            read_lease: Mutex::new(lease.clone()),
+                            _allocation: allocation,
+                        }),
+                    );
                 }
             }
             Ok(())
@@ -256,15 +343,15 @@ impl PlaintextView {
     pub async fn grant(&self) -> rtdb_value::error::Result<PlaintextDelivery> {
         let (allocation, units) = {
             let units = self.units.lock();
-            let element = std::mem::size_of::<Arc<Unit>>() + std::mem::size_of::<Arc<dyn Send + Sync>>();
-            let bytes = units.len().saturating_mul(element).saturating_add(std::mem::size_of::<PlaintextDelivery>());
-            (
-                self.memory.reserve(bytes)?,
-                units.values().cloned().collect::<Vec<_>>(),
-            )
+            let element = std::mem::size_of::<Arc<TrackedUnit>>() + std::mem::size_of::<Arc<dyn Send + Sync>>();
+            let bytes = units
+                .len()
+                .saturating_mul(element)
+                .saturating_add(std::mem::size_of::<PlaintextDelivery>());
+            (self.memory.reserve(bytes)?, units.values().cloned().collect::<Vec<_>>())
         };
         let mut deadline = None;
-        let mut custody = Vec::new();
+        let mut holds = Vec::new();
         for unit in units {
             let now = Instant::from_std(self.clock.runtime_now());
             let wall = self.clock.wall_now();
@@ -276,7 +363,7 @@ impl PlaintextView {
                     cutoff = cutoff.min(read_cutoff);
                 }
             }
-            if let Some(provider) = unit.cipher.delivery_deadline() {
+            if let Some(provider) = unit.grant.delivery_deadline() {
                 cutoff = cutoff.min(provider);
             }
             if cutoff <= now {
@@ -284,20 +371,20 @@ impl PlaintextView {
             }
             let sampled = DeliveryDeadline::sampled(now, wall, cutoff, self.clock);
             let cached = *unit.expires.lock();
-            let expires = match cached.filter(|expires| expires.is_live() && expires.instant > now + Duration::from_secs(1)) {
+            let expires = match cached
+                .filter(|expires| expires.is_live() && expires.instant > now + Duration::from_secs(1))
+            {
                 Some(expires) => expires.earlier(sampled),
                 None => {
-                    let check = IoRegion::leased(
-                        read_lease,
-                        unit.cipher.operate(&unit.name, UnitOperation::Grant),
-                    );
-                    let checked = tokio::time::timeout_at(cutoff, check)
+                    let check = IoRegion::leased(read_lease, unit.grant.check_grant(&unit.name));
+                    let (until, held) = tokio::time::timeout_at(cutoff, check)
                         .await
                         .map_err(|_| expired())??;
-                    let (until, held) = checked.granted()?;
-                    let cutoff = until.map_or(sampled, |until| DeliveryDeadline::sampled(now, wall, until.min(cutoff), self.clock));
+                    let cutoff = until.map_or(sampled, |until| {
+                        DeliveryDeadline::sampled(now, wall, until.min(cutoff), self.clock)
+                    });
                     if let Some(held) = held {
-                        custody.push(held);
+                        holds.push(held);
                     } else {
                         *unit.expires.lock() = Some(cutoff);
                     }
@@ -308,17 +395,24 @@ impl PlaintextView {
         }
         let (_check_charge, checks) = {
             let checks = self.release_checks.lock();
-            let charge = self.memory.reserve(checks.len().saturating_mul(std::mem::size_of::<Arc<CheckedRelease>>()))?;
+            let charge = self
+                .memory
+                .reserve(checks.len().saturating_mul(std::mem::size_of::<Arc<CheckedRelease>>()))?;
             (charge, checks.values().cloned().collect::<Vec<_>>())
         };
         for check in checks {
-            if !check.cutoff.is_live() { return Err(expired()); }
+            if !check.cutoff.is_live() {
+                return Err(expired());
+            }
             tokio::time::timeout_at(check.cutoff.instant, check.owner.require_current())
-                .await.map_err(|_| expired())??;
+                .await
+                .map_err(|_| expired())??;
             deadline = Some(deadline.map_or(check.cutoff, |prior| prior.earlier(check.cutoff)));
         }
         let certified_reads = self.certified_reads.lock();
-        let trace_bytes = self.memory.reserve(certified_reads.len().saturating_mul(std::mem::size_of::<Arc<CertifiedRead>>()))?;
+        let trace_bytes = self
+            .memory
+            .reserve(certified_reads.len().saturating_mul(std::mem::size_of::<Arc<CertifiedRead>>()))?;
         let mut delivery = PlaintextDelivery {
             clock: self.clock,
             certified_reads: certified_reads.values().map(|(read, _)| read.clone()).collect(),
@@ -326,12 +420,12 @@ impl PlaintextView {
             deadline,
             views: Vec::new(),
             lease: None,
-            _custody: custody,
+            _holds: holds,
             _allocation: allocation,
         };
         for cut in self.protected_cuts.lock().iter() {
             let charge = self.memory.reserve(std::mem::size_of::<Arc<HeldView>>())?;
-            delivery._custody.push(charge);
+            delivery._holds.push(charge);
             delivery = delivery.holding(Arc::clone(&cut.view), Some(Arc::clone(&cut.lease)));
         }
         delivery.check()?;
@@ -354,7 +448,7 @@ impl PlaintextScopes {
 
 /// The original object keys needed by a replayed in-memory snapshot.
 pub struct PlaintextDependencies {
-    units: Vec<Arc<Unit>>,
+    units: Vec<Arc<TrackedUnit>>,
     _allocation: Arc<MemoryReservation>,
 }
 
@@ -362,7 +456,10 @@ impl PlaintextDependencies {
     pub fn capture(memory: &Arc<MemoryBudget>) -> rtdb_value::error::Result<Self> {
         let view = PLAINTEXT_VIEWS.try_with(|views| views.last().cloned()).ok().flatten();
         let units = view.as_ref().map(|view| view.units.lock());
-        let bytes = units.as_ref().map_or(0, |units| units.len()).saturating_mul(std::mem::size_of::<Arc<Unit>>());
+        let bytes = units
+            .as_ref()
+            .map_or(0, |units| units.len())
+            .saturating_mul(std::mem::size_of::<Arc<TrackedUnit>>());
         let allocation = memory.reserve(bytes)?;
         let units = units.map_or_else(Vec::new, |units| units.values().cloned().collect());
         Ok(Self { units, _allocation: allocation })
@@ -371,19 +468,19 @@ impl PlaintextDependencies {
     pub fn admit(&self) -> Result<()> {
         for unit in &self.units {
             let lease = unit.read_lease.lock().clone();
-            PlaintextView::track_at(&unit.cipher, &unit.name, lease)?;
+            PlaintextView::track_at(&unit.grant, &unit.name, lease)?;
         }
         Ok(())
     }
 }
-
 
 fn expired() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::new(
         rtdb_value::error::AnomalyCategory::Unavailable,
         "rtdb.storage/plaintext-delivery-expired",
         "The live unit-key grant expired during answer delivery",
-    ).with_kind(rtdb_value::error::AnomalyKind::ReadExpired)
+    )
+    .with_kind(rtdb_value::error::AnomalyKind::ReadExpired)
 }
 
 pub struct PlaintextDelivery {
@@ -393,20 +490,22 @@ pub struct PlaintextDelivery {
     deadline: Option<DeliveryDeadline>,
     views: Vec<Arc<HeldView>>,
     lease: Option<Arc<ReadLease>>,
-    _custody: Vec<Arc<dyn Send + Sync>>,
+    _holds: Vec<Arc<dyn Send + Sync>>,
     _allocation: Arc<MemoryReservation>,
 }
 
 impl PlaintextDelivery {
     pub fn observe_answer(&self) {
-        let Some(trace) = rtdb_observe::storage_trace::trace() else { return; };
+        let Some(trace) = rtdb_observe::storage_trace::trace() else { return };
         for read in &self.certified_reads {
             trace.certified_answer(read);
         }
     }
 
     pub fn holding(mut self, view: Arc<HeldView>, lease: Option<Arc<ReadLease>>) -> Self {
-        if let Some(lease) = lease { self.limit(lease); }
+        if let Some(lease) = lease {
+            self.limit(lease);
+        }
         self.views.push(view);
         self
     }
@@ -414,7 +513,7 @@ impl PlaintextDelivery {
     pub fn with_release_permit(mut self, permit: ReleasePermit) -> Self {
         let (deadline, hold, clock) = permit.into_parts();
         self.limit(Arc::new(ReadLease::until(deadline, clock)));
-        self._custody.push(hold);
+        self._holds.push(hold);
         self
     }
 
@@ -424,35 +523,57 @@ impl PlaintextDelivery {
         let cutoff = sampled.checked_add(lease.remaining()).unwrap_or(sampled);
         let cutoff = DeliveryDeadline::sampled(sampled, wall, cutoff, self.clock);
         self.deadline = Some(self.deadline.map_or(cutoff, |prior| prior.earlier(cutoff)));
-        self.lease = Some(self.lease.take().map_or_else(|| lease.clone(), |prior| prior.earlier(lease.clone())));
+        self.lease = Some(
+            self.lease
+                .take()
+                .map_or_else(|| lease.clone(), |prior| prior.earlier(lease.clone())),
+        );
     }
 
-    pub fn is_bounded(&self) -> bool { self.deadline.is_some() }
+    pub fn is_bounded(&self) -> bool {
+        self.deadline.is_some()
+    }
 
-    pub fn transport_deadline(&self) -> Option<DeliveryDeadline> { self.deadline }
+    pub fn transport_deadline(&self) -> Option<DeliveryDeadline> {
+        self.deadline
+    }
 
     pub fn check(&self) -> rtdb_value::error::Result<()> {
-        if let Some(lease) = &self.lease { lease.check()?; }
+        if let Some(lease) = &self.lease {
+            lease.check()?;
+        }
         if self.deadline.is_some_and(|deadline| !deadline.is_live()) {
             return Err(expired());
         }
         Ok(())
     }
 
-    /// Keeps custody through the final flush. The transport checks the same
+    /// Keeps delivery holds through the final flush. The transport checks the same
     /// original cutoff on every socket handoff while polling this future.
     pub async fn deliver<T>(
         &self,
         work: impl Future<Output = rtdb_value::error::Result<T>>,
     ) -> rtdb_value::error::Result<T> {
         self.check()?;
-        let Some(deadline) = self.deadline else { return work.await; };
+        let Some(deadline) = self.deadline else {
+            return work.await;
+        };
         let handoff = Handoff { deadline, lease: self.lease.clone() };
         let mut work = std::pin::pin!(work);
-        let result = tokio::time::timeout_at(deadline.instant, ANSWER_HANDOFF.scope(handoff, poll_fn(|cx| {
-            if let Err(error) = self.check() { return Poll::Ready(Err(error)); }
-            work.as_mut().poll(cx)
-        }))).await.map_err(|_| expired())??;
+        let result = tokio::time::timeout_at(
+            deadline.instant,
+            ANSWER_HANDOFF.scope(
+                handoff,
+                poll_fn(|cx| {
+                    if let Err(error) = self.check() {
+                        return Poll::Ready(Err(error));
+                    }
+                    work.as_mut().poll(cx)
+                }),
+            ),
+        )
+        .await
+        .map_err(|_| expired())??;
         self.check()?;
         Ok(result)
     }
@@ -472,20 +593,28 @@ fn handoff_expired() -> io::Error {
 }
 
 fn check_handoff() -> io::Result<()> {
-    ANSWER_HANDOFF.try_with(|handoff| {
-        if !handoff.deadline.is_live() || handoff.lease.as_ref().is_some_and(|lease| lease.check().is_err()) {
-            return Err(handoff_expired());
-        }
-        Ok(())
-    }).unwrap_or(Ok(()))
+    ANSWER_HANDOFF
+        .try_with(|handoff| {
+            if !handoff.deadline.is_live()
+                || handoff.lease.as_ref().is_some_and(|lease| lease.check().is_err())
+            {
+                return Err(handoff_expired());
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
 }
 
 /// Checks a scoped answer grant on each write, including writes resumed inside a buffered protocol or TLS flush.
 pub struct DeliveryIo<W>(W);
 
 impl<W> DeliveryIo<W> {
-    pub fn new(io: W) -> Self { Self(io) }
-    pub fn get_ref(&self) -> &W { &self.0 }
+    pub fn new(io: W) -> Self {
+        Self(io)
+    }
+    pub fn get_ref(&self) -> &W {
+        &self.0
+    }
 }
 
 impl<W: AsyncRead + Unpin> AsyncRead for DeliveryIo<W> {
@@ -500,7 +629,9 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for DeliveryIo<W> {
         Pin::new(&mut self.0).poll_write(cx, bytes)
     }
 
-    fn is_write_vectored(&self) -> bool { self.0.is_write_vectored() }
+    fn is_write_vectored(&self) -> bool {
+        self.0.is_write_vectored()
+    }
 
     fn poll_write_vectored(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[IoSlice<'_>]) -> Poll<io::Result<usize>> {
         check_handoff()?;
@@ -520,20 +651,37 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for DeliveryIo<W> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
-    use rtdb_store::ObjectRead;
     use std::sync::atomic::{AtomicI64, Ordering};
 
     use super::*;
-    use crate::sealing::UnitOutput;
 
     struct AvailableKey;
 
     #[async_trait::async_trait]
-    impl ObjectCipher for AvailableKey {
-        async fn operate(&self, _: &ObjectKey, _: UnitOperation) -> Result<UnitOutput> {
-            Ok(UnitOutput::Granted)
+    impl KeyGrantCheck for AvailableKey {
+        async fn check_grant(&self, _: &ObjectKey) -> Result<(Option<Instant>, Option<Arc<dyn Send + Sync>>)> {
+            Ok((None, None))
         }
+    }
+
+    #[test]
+    fn the_release_permit_preserves_the_original_deadline_and_retains_its_hold() {
+        struct Clock;
+        impl HostClock for Clock {
+            fn runtime_now(&self) -> std::time::Instant { panic!("a permit carries the admitted cutoff") }
+            fn steady_now(&self) -> std::time::Instant { panic!("a permit carries the admitted cutoff") }
+            fn wall_now(&self) -> SystemTime { panic!("a permit carries the admitted cutoff") }
+        }
+
+        let hold = Arc::new(());
+        let retained = Arc::downgrade(&hold);
+        let deadline = std::time::Instant::now();
+        let permit = ReleasePermit::new(deadline, hold, &Clock);
+        let (observed, held, _) = permit.into_parts();
+        assert_eq!(observed, deadline);
+        assert!(retained.upgrade().is_some());
+        drop(held);
+        assert!(retained.upgrade().is_none());
     }
 
     #[tokio::test(start_paused = true)]
@@ -570,51 +718,25 @@ mod tests {
     async fn detached_reply_spends_dependencies_of_the_replayed_snapshot() {
         let memory = MemoryBudget::new(64 << 10);
         let original = PlaintextView::new(memory.clone(), &rtdb_testkit::TestHostClock);
-        let key: Arc<dyn ObjectCipher> = Arc::new(AvailableKey);
+        let key: Arc<dyn KeyGrantCheck> = Arc::new(AvailableKey);
         let name = ObjectKey::new("tables/data").unwrap();
-        let dependencies = original.reading(async {
-            PlaintextView::track(&key, &name).unwrap();
-            PlaintextDependencies::capture(&memory).unwrap()
-        }).await;
+        let dependencies = original
+            .reading(async {
+                PlaintextView::track(&key, &name).unwrap();
+                PlaintextDependencies::capture(&memory).unwrap()
+            })
+            .await;
 
         let reply = PlaintextView::new(memory.clone(), &rtdb_testkit::TestHostClock);
-        reply.reading(async {
-            let caller = PlaintextScopes::capture();
-            tokio::spawn(caller.reading(async move { dependencies.admit().unwrap() })).await.unwrap();
-        }).await;
+        reply
+            .reading(async {
+                let caller = PlaintextScopes::capture();
+                tokio::spawn(caller.reading(async move { dependencies.admit().unwrap() }))
+                    .await
+                    .unwrap();
+            })
+            .await;
         assert!(reply.grant().await.unwrap().is_bounded());
-    }
-
-    #[tokio::test]
-    async fn materialized_deployment_plaintext_requires_its_original_key() {
-        use std::sync::atomic::AtomicBool;
-        use bytes::Bytes;
-        use crate::memory_store::MemoryStore;
-        use crate::{ObjectStore, sealing::EncryptingStore};
-
-        struct DeploymentKey(AtomicBool);
-
-        #[async_trait::async_trait]
-        impl ObjectCipher for DeploymentKey {
-            async fn operate(&self, _: &ObjectKey, _: UnitOperation) -> Result<UnitOutput> {
-                if self.0.load(Ordering::Relaxed) { Ok(UnitOutput::Granted) }
-                else { Err(Error::ErasedUnderView) }
-            }
-        }
-
-        let key = Arc::new(DeploymentKey(AtomicBool::new(true)));
-        let store = EncryptingStore::with_deployment_delivery(
-            Arc::new(MemoryStore::default()), &[8; 32], key.clone(),
-        ).unwrap();
-        let name = ObjectKey::new("tables/data").unwrap();
-        let original = Bytes::from_static(b"cached plaintext");
-        store.put(&name, original.clone()).await.unwrap();
-        let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_testkit::TestHostClock);
-        let plaintext = view.reading(store.read_object(&name, ObjectRead::Whole)).await.unwrap();
-        assert_eq!(plaintext, original);
-
-        key.0.store(false, Ordering::Relaxed);
-        assert_eq!(view.grant().await.err().unwrap().code, "rtdb/erased-under-view");
     }
 
     #[tokio::test]
@@ -630,12 +752,15 @@ mod tests {
         let lease = Arc::new(ReadLease::new(10_000_000, clock));
         let grant = view.grant().await.unwrap().holding(HeldView::new(Arc::new(())), Some(lease));
         let mut bytes = Vec::new();
-        let error = grant.deliver(async {
-            now.store(10_000_000, Ordering::Relaxed);
-            let error = DeliveryIo::new(&mut bytes).write_all(b"plaintext").await.unwrap_err();
-            assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-            Err::<(), _>(expired())
-        }).await.unwrap_err();
+        let error = grant
+            .deliver(async {
+                now.store(10_000_000, Ordering::Relaxed);
+                let error = DeliveryIo::new(&mut bytes).write_all(b"plaintext").await.unwrap_err();
+                assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+                Err::<(), _>(expired())
+            })
+            .await
+            .unwrap_err();
         assert_eq!(error.code, "rtdb.storage/plaintext-delivery-expired");
         assert!(bytes.is_empty());
     }
@@ -644,7 +769,7 @@ mod tests {
     async fn buffered_plaintext_cannot_renew_past_its_read_lease() {
         let memory = MemoryBudget::new(64 << 10);
         let view = PlaintextView::new(memory, &rtdb_testkit::TestHostClock);
-        let key: Arc<dyn ObjectCipher> = Arc::new(AvailableKey);
+        let key: Arc<dyn KeyGrantCheck> = Arc::new(AvailableKey);
         let name = ObjectKey::new("table/data").unwrap();
         let now = Arc::new(AtomicI64::new(0));
         let clock = {

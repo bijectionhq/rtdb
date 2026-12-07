@@ -3,7 +3,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::{ObjectStore, crypt::{lineage, lineage_secrets}, sealing::Passthrough, versioned};
+use super::{ObjectStore, crypt::{lineage, lineage_secrets}, passthrough::Passthrough, versioned};
 
 #[derive(Debug)]
 pub struct DisposalTombstone {

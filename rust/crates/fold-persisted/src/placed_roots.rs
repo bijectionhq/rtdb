@@ -26,7 +26,7 @@ use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_format::log_record::Record;
 use rtdb_format::census::CensusRegister;
 use crate::meta::MAX_HISTORY_WINDOW;
-use rtdb_unit_store::sealing::Passthrough;
+use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use logkeeper_contract::{

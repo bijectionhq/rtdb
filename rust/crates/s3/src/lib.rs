@@ -6,6 +6,9 @@
 pub mod blob_store;
 pub mod credential_port;
 pub mod key_bucket;
+mod version_step;
+
+pub use version_step::valid_object_version;
 
 use std::sync::Arc;
 

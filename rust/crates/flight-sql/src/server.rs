@@ -462,7 +462,7 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for ConnectionIo<T> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicI64, Ordering};
-    use rtdb_unit_store::{HeldView, ReadLease, sealing::PlaintextView};
+    use rtdb_unit_store::{HeldView, ReadLease, delivery::PlaintextView};
     use rtdb_budget::memory::MemoryBudget;
     use tokio::io::AsyncWriteExt;
 

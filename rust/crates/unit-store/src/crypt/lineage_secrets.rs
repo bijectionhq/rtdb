@@ -8,7 +8,7 @@ use std::{future::Future, pin::Pin, sync::{Arc, Mutex}};
 use crate::versioned::{framed, unframed};
 use keyhome::LineageSecrets as KeyHomeSecrets;
 use rtdb_blob::error::Error as StorageError;
-use crate::sealing::Passthrough;
+use crate::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
 use crate::ObjectStore;
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
@@ -154,7 +154,7 @@ impl crate::crypt::CustodyKeys for FamilyCustody {
             let lineage = keyhome::LineageId(self.families.founder(self.database).await?.into_bytes());
             match self.families.keys.create_custody(lineage, origin.into_bytes(), group).await {
                 Ok(()) => Ok(()),
-                Err(keyhome::Error::Punctured) => Err(rtdb_keys::plaintext_delivery::erased_under_view()),
+                Err(keyhome::Error::Punctured) => Err(rtdb_unit_store::delivery::erased_under_view()),
                 Err(error) => Err(custody_error(error)),
             }
         })

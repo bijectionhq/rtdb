@@ -16,7 +16,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_blob::error::Error as StorageError;
-use crate::sealing::Passthrough;
+use crate::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
 use crate::ObjectStore;
 use {rtdb_value::error::Result, rtdb_budget::kernel::{KeyringId, LineageId}};

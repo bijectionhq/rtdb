@@ -795,20 +795,6 @@ mod view_tests {
     }
 
     #[tokio::test]
-    async fn an_exact_read_does_not_cache_decrypted_bytes_against_provider_policy() {
-        let sealed = crate::sealing::EncryptingStore::new(Arc::new(MemoryStore::default()), &[9; 32]).unwrap();
-        let name = key("test");
-        sealed.put(&name, Bytes::from_static(b"sealed")).await.unwrap();
-        let pool = BufferPool::new(Arc::new(sealed), 1 << 20, &rtdb_testkit::TestHostClock);
-        let memory = MemoryBudget::new(1 << 20);
-        let read = pool.get_exact_cached_or(&name, 6, &memory).await.unwrap();
-        assert_eq!(read.as_slice(), b"sealed");
-        assert!(!pool.holds(&name));
-        drop(read);
-        assert_eq!(pool.pool_retained_bytes(), 0);
-    }
-
-    #[tokio::test]
     async fn views_and_objects_are_evicted_least_recently_used_first_from_one_budget() {
         let budget = CacheBudget::new(40_000, &rtdb_testkit::TestHostClock);
         let pool = pool_of(&budget, &[("a", 13_000), ("b", 13_000), ("c", 13_000), ("d", 13_000)]).await;

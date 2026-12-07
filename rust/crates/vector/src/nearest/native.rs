@@ -371,7 +371,7 @@ mod reply_tests {
     use rtdb_columnar::EntityIdRef;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
-    use rtdb_unit_store::sealing::PlaintextDelivery;
+    use rtdb_unit_store::delivery::PlaintextDelivery;
     use rtdb_value::{id::{EntityId, Keyword}, error::Result, timestamp::Timestamp, value::Value};
     use tokio_util::sync::CancellationToken;
 
