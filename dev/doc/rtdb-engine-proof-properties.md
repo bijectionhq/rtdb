@@ -18,7 +18,7 @@ Use the applicable language, format, frontend, and provider conformance inventor
 
 The [temporal laws](../../verification/kernel/3-temporal.md#35-traceability-old--new) define the kernel obligations below.
 
-Sources include the [time semantics](../../docs/src/content/docs/about/time-in-xtdb.md), [temporal operator reference](../../docs/src/content/docs/reference/main/stdlib/temporal.mdx), [engine history fixture](xtdb-rust-rewrite.md#10-read-only-follower-acceptance-fixture), and [Rust temporal resolver](../../rust/crates/fold-core/src/temporal/mod.rs).
+Sources include the time semantics (upstream XTDB docs), temporal operator reference (upstream XTDB docs), [engine history fixture](xtdb-rust-rewrite.md#10-read-only-follower-acceptance-fixture), and [Rust temporal resolver](../../rust/crates/fold-core/src/temporal/mod.rs).
 
 - **TIME01 · Two independent axes.** A query selects from a captured transaction prefix by system time and independently selects effective intervals by valid time (TR4 and TB7).
 - **TIME02 · Interval endpoints.** Point and range predicates respect the documented endpoint conventions, including coincident endpoints, empty intervals, and adjacent half-open ranges (TR1 and TB4).
@@ -123,7 +123,7 @@ Sources include the [live index specification](../../allium/live-index.allium), 
 
 ## 7. Logs, leadership, and block adoption
 
-Sources include [classic log and election contracts](../../allium/log-processor-lifecycle.allium), the [database processing model](db.allium), and [Kafka-backed logs](../../docs/src/content/docs/ops/config/log/kafka.md).
+Sources include [classic log and election contracts](../../allium/log-processor-lifecycle.allium), the [database processing model](db.allium), and Kafka-backed logs (upstream XTDB docs).
 LOG01–LOG10 primarily describe classic mode, and shared contracts need evidence for each implementation.
 The separate [multi-mode recovery inventory](rtdb-recovery-properties.md) covers quorum recovery, and the [multi log service](../../allium/rtdb-multi.allium) supplies the remaining log contracts below.
 
@@ -251,7 +251,7 @@ Sources include the [storage publication contracts](../../rust/crates/keys/READM
 
 ## 14. External sources and CDC
 
-Sources include the [PostgreSQL source specification](pgsrc.allium), [external database processing](db.allium), [PostgreSQL adapter](../../rust/crates/pg-source/README.adoc), [Kafka Connect reference](../../docs/src/content/docs/ops/external-sources/kafka-connect/reference.md), and [Schema Registry reference handling](rust-kafka-reference-resolution.adoc).
+Sources include the [PostgreSQL source specification](pgsrc.allium), [external database processing](db.allium), [PostgreSQL adapter](../../rust/crates/pg-source/README.adoc), Kafka Connect reference (upstream XTDB docs), and [Schema Registry reference handling](rust-kafka-reference-resolution.adoc).
 
 - **CDC01 · Source authority.** Data mutation on an externally sourced database is restricted to its configured source under the documented authorization and placement rules.
 - **CDC02 · Transaction boundaries.** A supported upstream transaction becomes one ordered downstream logical import with its specified start, commit, abort, and metadata semantics.

@@ -2315,3 +2315,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `refactor(history): fold per-family schema admissions` (bx-history). Built: no. From `rust/`, run `cargo test --locked -p rtdb-history admission::tests` in the final pass.
 - Per commit: `refactor(jvm): remove Gradle build, dokka, and Clojure editor config` (hx-exit, Pass H §3.1, Pass O item 10). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh` and `cargo metadata --offline --no-deps` from `rust/`.
 - Per commit: `refactor(store,writer,cell): replace Obligation::at and Owing::now with rtdb_log::Due` (gx-effects). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell due timers` and `cargo test --locked -p rtdb-writer obligations`.
+- Per commit: `refactor(jvm): remove XTDB docs/ site` (hx-exit, Pass O item 10, Pass H §6). Built: no. No Rust code changed; run `dev/lint-vocabulary.sh`.

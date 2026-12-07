@@ -215,7 +215,7 @@ Re-estimate at the read-only milestone if format compatibility needs custom Arro
    If a deployment requires simultaneous JVM and Rust writers, qualify mixed elections, bidirectional log decoding, equivalent compaction keys and bytes, and GC races as a separate release milestone.
 
 Treat an unexplained history mismatch, an acknowledged write missing after replay, an unqualified storage generation, or a failed reverse handoff as a reason to hold the deployment at its last verified stage.
-Observe retention and erasure policies on shadow copies, replay traces and backups as well as the serving cluster. [Backup and recovery](../../docs/src/content/docs/ops/backup-and-restore/overview.md) · Block checkpoint fields (upstream XTDB)
+Observe retention and erasure policies on shadow copies, replay traces and backups as well as the serving cluster. Backup and recovery (upstream XTDB docs) · Block checkpoint fields (upstream XTDB)
 
 ## 10. Read-only follower acceptance fixture
 
