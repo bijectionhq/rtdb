@@ -155,6 +155,8 @@ message ColumnDef {
   string name = 1;
   ColumnType type = 2;
   bool nullable = 3;
+  // The value versions stored before a definition added the column read.
+  TypedValue default = 4;
 }
 
 // _place leads every index.
@@ -173,7 +175,11 @@ message IndexDef {
 }
 
 // A typed table's whole definition. Defining an identical definition again
-// changes nothing; any other definition replaces the table and drops its rows.
+// changes nothing. A definition that evolves the defined one keeps its rows:
+// it keeps every column and its type, relaxes columns to nullable, adds
+// nullable or defaulted columns, adds a lifetime or changes indexes. Any other
+// change to a defined table is refused IncompatibleDefinition; a drop and a
+// define reinstall it empty.
 // Only the app schema is defined by a submit; sys.held is built in.
 message TableDef {
   Table table = 1;
@@ -268,11 +274,13 @@ message ValidSelect {
   }
 }
 
-// The rows of one table, at the named places (1 to 64), that satisfy an
-// optional filter.
+// The rows of one table, at the named places and place families (1 to 64
+// together), that satisfy an optional filter. A family selects every place
+// whose bytes up to the member separator (a zero byte) are the family.
 message Predicate {
   Table table = 1;
   repeated bytes places = 2;
+  repeated bytes families = 5;
   ValidSelect valid = 3;
   Filter filter = 4;
 }
@@ -312,9 +320,11 @@ message Put {
   repeated CommitTerm terms = 3;
 }
 
+// A row is its table, place and id: the same id at two places names two rows.
 message RowId {
   Table table = 1;
   bytes id = 2;
+  bytes place = 3;
 }
 
 enum Overflow {
@@ -362,6 +372,7 @@ message TableRows {
 
 message RowDeadlineAddress {
   Table table = 1;
+  // The row's place length (two bytes, big-endian), its place, then its id.
   bytes row_key = 2;
   string purpose = 3;
 }
@@ -962,8 +973,9 @@ enum ChangeProjection {
 // The rows of one table, at named places, a change feed selects.
 message Selection {
   Table table = 1;
-  // Empty selects every place.
+  // Empty places and families select every place.
   repeated bytes places = 2;
+  repeated bytes families = 5;
   Filter filter = 3;
   // Only Delete, Erased and Schema events, and Touched for each put.
   bool ids_only = 4;
@@ -1420,6 +1432,7 @@ message Refusal {
   reserved "pool_head_replay_history_lost";
   message RetryUnverifiable { uint64 position = 1; }
   message InvalidMutation { uint32 mutation_index = 1; }
+  message IncompatibleDefinition { uint32 mutation_index = 1; }
   // A changes cursor below the retained history, whose oldest position is
   // floor. floor's time is absent once the batch at floor is no longer
   // readable. restores names the newest in-place restore whose record lies at
@@ -1740,6 +1753,9 @@ message Refusal {
     NotResident not_resident = 64;
     // A put row, a definition or a guard's predicate does not fit its table.
     InvalidMutation invalid_mutation = 65;
+    // A definition changes a defined table in a way that would discard or
+    // reinterpret its stored values.
+    IncompatibleDefinition incompatible_definition = 66;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

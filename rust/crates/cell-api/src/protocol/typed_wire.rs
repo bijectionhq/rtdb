@@ -91,11 +91,15 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
     use proto::index_def::Kind;
     let def = TableDef {
         table: table(def.table.as_ref())?,
-        columns: def.columns.iter().map(|column| Ok(ColumnDef {
-            name: column.name.clone(),
-            ty: column_type(column.r#type.as_ref())?,
-            nullable: column.nullable,
-        })).collect::<Result<_, Status>>()?,
+        columns: def.columns.iter().map(|column| {
+            let ty = column_type(column.r#type.as_ref())?;
+            let default = column.default.as_ref().map(|default| value(Some(default))).transpose()?
+                .filter(|default| *default != Value::Null);
+            if default.as_ref().is_some_and(|default| !ty.admits(default)) {
+                return Err(invalid("a column default does not fit its column"));
+            }
+            Ok(ColumnDef { name: column.name.clone(), ty, nullable: column.nullable, default })
+        }).collect::<Result<_, Status>>()?,
         indexes: def.indexes.iter().map(|index| Ok(IndexDef {
             name: index.name.clone(),
             kind: match index.kind.as_ref().ok_or_else(|| invalid("missing typed index kind"))? {
@@ -120,6 +124,7 @@ pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
             name: column.name.clone(),
             r#type: Some(column_type_to_wire(&column.ty)),
             nullable: column.nullable,
+            default: column.default.as_ref().map(value_to_wire),
         }).collect(),
         indexes: def.indexes.iter().map(|index| proto::IndexDef {
             name: index.name.clone(),
@@ -234,12 +239,15 @@ fn valid_select(select: Option<&proto::ValidSelect>) -> Result<ValidSelect, Stat
 pub fn predicate(predicate: Option<&proto::Predicate>) -> Result<Predicate, Status> {
     let predicate = predicate.ok_or_else(|| invalid("missing typed predicate"))?;
     let places: BTreeSet<Vec<u8>> = predicate.places.iter().map(|place| place.to_vec()).collect();
-    if places.is_empty() || places.len() > rtdb_tx::typed::model::MAX_PLACES {
-        return Err(invalid("a predicate names 1 to 64 places"));
+    let families: BTreeSet<Vec<u8>> = predicate.families.iter().map(|family| family.to_vec()).collect();
+    let selectors = places.len() + families.len();
+    if selectors == 0 || selectors > rtdb_tx::typed::model::MAX_PLACES {
+        return Err(invalid("a predicate names 1 to 64 places and families"));
     }
     Ok(Predicate {
         table: table(predicate.table.as_ref())?,
         places,
+        families,
         valid: valid_select(predicate.valid.as_ref())?,
         filter: predicate.filter.as_ref().map(filter).transpose()?,
     })
@@ -304,16 +312,27 @@ pub fn group_to_wire(group: &Group) -> proto::Group {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selection {
     pub table: TableName,
-    /// Empty selects every place.
+    /// Empty places and families select every place.
     pub places: BTreeSet<Vec<u8>>,
+    pub families: BTreeSet<Vec<u8>>,
     pub filter: Option<Filter>,
     pub ids_only: bool,
+}
+
+impl Selection {
+    /// Whether the selection reads `place`.
+    pub fn admits(&self, place: &[u8]) -> bool {
+        (self.places.is_empty() && self.families.is_empty())
+            || self.places.contains(place)
+            || self.families.contains(rtdb_tx::typed::model::family_of(place))
+    }
 }
 
 pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
     Ok(Selection {
         table: table(selection.table.as_ref())?,
         places: selection.places.iter().map(|place| place.to_vec()).collect(),
+        families: selection.families.iter().map(|family| family.to_vec()).collect(),
         filter: selection.filter.as_ref().map(filter).transpose()?,
         ids_only: selection.ids_only,
     })

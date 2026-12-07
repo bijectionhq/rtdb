@@ -373,7 +373,7 @@ pub fn decode_untyped(bytes: &[u8]) -> Result<Vec<Row>, Status> {
     let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
     let columns = reader.schema().fields().iter()
         .filter(|field| !system.contains(&field.name().as_str()))
-        .map(|field| Ok(typed::ColumnDef { name: field.name().clone(), ty: column_type(field)?, nullable: true }))
+        .map(|field| Ok(typed::ColumnDef { name: field.name().clone(), ty: column_type(field)?, nullable: true, default: None }))
         .collect::<Result<Vec<_>, Status>>()?;
     let def = TableDef {
         table: typed::TableName { schema: "app".to_owned(), name: "rows".to_owned() },

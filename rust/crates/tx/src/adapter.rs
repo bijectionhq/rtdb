@@ -1,11 +1,11 @@
 //! Resolves adapter submissions against one authenticated log predecessor.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::timestamp::Timestamp;
 use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Op, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, Write};
-use crate::typed::{cells, model::{held_table, hold_unit, ColumnType, Row, TableDef, TableName, ValidTime, Value}};
+use crate::typed::{cells, model::{held_table, hold_unit, row_key, ColumnType, Row, TableDef, TableName, ValidTime, Value}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -191,7 +191,7 @@ fn conditional_adds(view: &impl Predecessor, adds: &[BoundedAdd]) -> Result<Opti
         let def = view.definition(&add.table)?.ok_or(Refusal::UnknownTable)?;
         int64_column(def, &add.column, mutation)?;
         if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
-        let current = view.row(&add.table, &add.id)?;
+        let current = view.row(&add.table, &row_key(&add.place, &add.id))?;
         let previous = counter_value(current, &add.column, mutation)?;
         let Some(next) = bounded_add::checked(previous, add.delta, add.min, add.max) else { return Ok(None) };
         writes.push(Write::Put { table: add.table.clone(), row: added_row(current, add, next) });
@@ -327,6 +327,8 @@ impl BatchIdentity<'_> {
 struct Overlay<'v, V> {
     view: &'v V,
     defs: BTreeMap<TableName, Option<TableDef>>,
+    /// Tables this batch dropped or defined anew, which start empty.
+    fresh: BTreeSet<TableName>,
     rows: BTreeMap<(TableName, Vec<u8>), Option<Row>>,
 }
 
@@ -340,31 +342,36 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 
     fn defined(&self, table: &TableName) -> Result<TableDef, Refusal> { self.definition(table)?.ok_or(Refusal::UnknownTable) }
 
-    fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> {
-        if self.defs.get(table).is_some() && !self.rows.contains_key(&(table.clone(), id.to_vec())) {
-            // A table defined or dropped in this batch starts empty.
+    /// The visible row at storage key `key`.
+    fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
+        if self.fresh.contains(table) && !self.rows.contains_key(&(table.clone(), key.to_vec())) {
+            // A table defined anew or dropped in this batch starts empty.
             return Ok(None);
         }
-        match self.rows.get(&(table.clone(), id.to_vec())) {
+        match self.rows.get(&(table.clone(), key.to_vec())) {
             Some(row) => Ok(row.clone()),
-            None => Ok(self.view.row(table, id)?.cloned()),
+            None => Ok(self.view.row(table, key)?.cloned()),
         }
     }
 
     fn record(&mut self, write: &Write) {
         match write {
-            Write::Define { def, replaces } => {
+            Write::Define { def, evolves } => {
                 let table = def.table.clone();
-                if *replaces { self.rows.retain(|(name, _), _| *name != table); }
-                if *replaces || !self.defs.contains_key(&table) { self.defs.insert(table, Some(def.clone())); }
+                if !evolves {
+                    self.rows.retain(|(name, _), _| *name != table);
+                    self.fresh.insert(table.clone());
+                }
+                self.defs.insert(table, Some(def.clone()));
             }
             Write::Drop(table) => {
                 self.rows.retain(|(name, _), _| name != table);
+                self.fresh.insert(table.clone());
                 self.defs.insert(table.clone(), None);
             }
-            Write::Put { table, row } => { self.rows.insert((table.clone(), row.id.clone()), Some(row.clone())); }
-            Write::Delete { table, id } => { self.rows.insert((table.clone(), id.clone()), None); }
-            Write::Erase { table, id, .. } => { self.rows.insert((table.clone(), id.clone()), None); }
+            Write::Put { table, row } => { self.rows.insert((table.clone(), row.key()), Some(row.clone())); }
+            Write::Delete { table, key } => { self.rows.insert((table.clone(), key.clone()), None); }
+            Write::Erase { table, key, .. } => { self.rows.insert((table.clone(), key.clone()), None); }
         }
     }
 }
@@ -399,7 +406,7 @@ fn held_copy(hold: &crate::adapter_request::Hold, source: &crate::adapter_reques
 }
 
 fn materialize(view: &impl Predecessor, branch: Branch, writes: Vec<Write>, ops: &[Op], identity: BatchIdentity<'_>) -> Result<BatchOutcome, Refusal> {
-    let mut overlay = Overlay { view, defs: BTreeMap::new(), rows: BTreeMap::new() };
+    let mut overlay = Overlay { view, defs: BTreeMap::new(), fresh: BTreeSet::new(), rows: BTreeMap::new() };
     for write in &writes { overlay.record(write); }
     let mut writes = writes;
     let mut adds = Vec::new();
@@ -412,9 +419,13 @@ fn materialize(view: &impl Predecessor, branch: Branch, writes: Vec<Write>, ops:
             Op::Define(def) => {
                 if def.table.schema != "app" { return Err(Refusal::InvalidMutation { mutation }); }
                 def.validate().map_err(|_| Refusal::InvalidMutation { mutation })?;
-                let current = overlay.definition(&def.table)?;
-                if current.as_ref() != Some(def) {
-                    emitted.push(Write::Define { def: def.clone(), replaces: current.is_some() });
+                match overlay.definition(&def.table)? {
+                    Some(current) if current == *def => {}
+                    Some(current) => {
+                        def.evolution(&current).map_err(|_| Refusal::IncompatibleDefinition { mutation })?;
+                        emitted.push(Write::Define { def: def.clone(), evolves: true });
+                    }
+                    None => emitted.push(Write::Define { def: def.clone(), evolves: false }),
                 }
             }
             Op::Drop { table, .. } => {
@@ -426,17 +437,18 @@ fn materialize(view: &impl Predecessor, branch: Branch, writes: Vec<Write>, ops:
                 let def = overlay.defined(table)?;
                 emitted.push(Write::Put { table: table.clone(), row: identity.row(&def, row, mutation)? });
             }
-            Op::Delete { table, id } => {
+            Op::Delete { table, place, id } => {
                 overlay.defined(table)?;
-                if overlay.row(table, id)?.is_some() {
-                    emitted.push(Write::Delete { table: table.clone(), id: id.clone() });
+                let key = row_key(place, id);
+                if overlay.row(table, &key)?.is_some() {
+                    emitted.push(Write::Delete { table: table.clone(), key });
                 }
             }
             Op::Add(add) => {
                 let def = overlay.defined(&add.table)?;
                 int64_column(&def, &add.column, mutation)?;
                 if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
-                let current = overlay.row(&add.table, &add.id)?;
+                let current = overlay.row(&add.table, &row_key(&add.place, &add.id))?;
                 let before = counter_value(current.as_ref(), &add.column, mutation)?;
                 let delta = match add.overflow {
                     Overflow::Refuse => {
@@ -456,16 +468,16 @@ fn materialize(view: &impl Predecessor, branch: Branch, writes: Vec<Write>, ops:
                     if let Some(hold) = &erase.hold {
                         emitted.push(Write::Put { table: held_table().table, row: held_copy(hold, source) });
                     }
-                    *rows.entry((source.table.clone(), source.row.id.clone())).or_default() |= source.whole_row;
+                    *rows.entry((source.table.clone(), source.row.key())).or_default() |= source.whole_row;
                 }
-                for ((table, id), whole_row) in rows {
+                for ((table, key), whole_row) in rows {
                     // A row with surviving versions keeps them: erased whole, then put back as it stands.
                     let survivors = if whole_row {
                         Vec::new()
                     } else {
-                        view.versions(&table, &id)?.iter().filter(|row| !row.in_units(&erase.units)).cloned().collect()
+                        view.versions(&table, &key)?.iter().filter(|row| !row.in_units(&erase.units)).cloned().collect()
                     };
-                    emitted.push(Write::Erase { table: table.clone(), id, permit: erase.permit });
+                    emitted.push(Write::Erase { table: table.clone(), key, permit: erase.permit });
                     emitted.extend(survivors.into_iter().map(|row| Write::Put { table: table.clone(), row }));
                 }
                 erasures.push(erasure_id(identity.position, ordinal));

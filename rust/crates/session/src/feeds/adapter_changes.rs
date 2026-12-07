@@ -45,8 +45,6 @@ pub enum AdapterChange {
 pub struct AdapterTouch {
     pub at: u64,
     pub key: Vec<u8>,
-    /// The row's place: a put's own, and a delete's or an erase's that of the newest put of the key at or before it.
-    pub place: Option<Vec<u8>>,
     pub change: AdapterChange,
     pub visible: bool,
     pub withheld: bool,
@@ -179,7 +177,7 @@ pub async fn read_adapter_changes_from_floor(
                 if !events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && event.system_from == t_e) {
                     let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
                     touches.push(AdapterTouch {
-                        at, key: key.clone(), place: place_before(events, t_e), change: AdapterChange::Erase { end: erase_end() },
+                        at, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
                         visible: scope.is_none_or(|labels| readable_before(head, table, events, t_e, labels)),
                         withheld, latest_erasure,
                     });
@@ -197,8 +195,7 @@ pub async fn read_adapter_changes_from_floor(
                     Some(at) => at,
                     None => position_at(head, storage, &mut positions, event.system_from).await?,
                 };
-                let place = place_before(events, event.system_from);
-                touches.push(AdapterTouch { at, key: key.clone(), place, change, visible, withheld, latest_erasure });
+                touches.push(AdapterTouch { at, key: key.clone(), change, visible, withheld, latest_erasure });
             }
         }
         // An erase that hides every put of its key leaves the range nothing to name it by, and the key's bytes are read
@@ -215,7 +212,7 @@ pub async fn read_adapter_changes_from_floor(
             let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
             let latest_erasure = Some(at).filter(|position| *position <= through);
             touches.push(AdapterTouch {
-                at, key: lo.clone(), place: None, change: AdapterChange::Erase { end: hi.clone() }, visible: true, withheld, latest_erasure,
+                at, key: lo.clone(), change: AdapterChange::Erase { end: hi.clone() }, visible: true, withheld, latest_erasure,
             });
             if point.is_some() { continue; }
             for (key, events) in held {
@@ -224,7 +221,7 @@ pub async fn read_adapter_changes_from_floor(
                 let StoredOperation::Put(cells) = &event.operation else { continue };
                 let change = AdapterChange::Put { cells: cells.clone(), valid: event.valid_time };
                 touches.push(AdapterTouch {
-                    at, key: key.clone(), place: place_before(events, event.system_from), change,
+                    at, key: key.clone(), change,
                     visible: scope.is_none_or(|labels| readable(head, table, event, labels)),
                     withheld, latest_erasure: latest_erasures.get(key.as_slice()).copied().flatten(),
                 });
@@ -239,18 +236,6 @@ pub async fn read_adapter_changes_from_floor(
         }
     }
     Ok(AdapterChanges::Touches { seen, through, touches, times })
-}
-
-/// The place of the newest put of a newest-first history at or before `time`: a typed row's `_place`, which no erase
-/// masks, so a delete or an erase names the place its row lived at.
-fn place_before(events: &[StoredEvent], time: Timestamp) -> Option<Vec<u8>> {
-    events.iter().filter(|event| event.system_from <= time).find_map(|event| match &event.operation {
-        StoredOperation::Put(cells) => match cells.get(rtdb_tx::typed::model::PLACE) {
-            Some(Value::Binary(place)) => Some(place.clone()),
-            _ => None,
-        },
-        _ => None,
-    })
 }
 
 /// Whether `labels` reads the version: the table declares a label column at its time and the label is in scope.

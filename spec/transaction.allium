@@ -149,6 +149,7 @@ invariant InvalidWindowNeverCommits {
 
 -- A typed table is an ordinary table whose rows carry the system columns _id, _place and _units beside its declared
 -- columns, with native valid time when declared; its definition is a row of the registry sys._tables.
+-- A row is its place and its id: it is stored at the key of both, so the same id at two places names two rows.
 -- A typed submission is one ordered batch: guards over predicates, then define, drop, put, delete, bounded add, erase
 -- by unit and row-deadline operations, with an optional alternative selected by a guard group or an add group.
 
@@ -158,8 +159,10 @@ enum Overflow {
 }
 
 value TypedPredicate {
+    -- A family selects every place whose bytes up to the member separator are the family.
     table: String
     places: Set<String>
+    families: Set<String>
 }
 
 value TypedGuard {
@@ -198,7 +201,8 @@ rule JudgeTypedGuards {
     -- Unchanged fails when a commit in (since, predecessor] wrote, deleted or erased a version whose before- or
     -- after-image satisfies the predicate.
     -- A row an erase after since hides counts by the images of its versions, so an erase fails only the guards whose
-    -- predicate its rows satisfy; a restore or a new generation of the table after since fails every guard on it.
+    -- predicate its rows satisfy; a restore, a new generation or a new definition of the table after since fails every
+    -- guard on it.
     when: TypedSubmitJudged(submit)
     requires: submit.absent_match or submit.unchanged_conflict
     ensures:
@@ -215,11 +219,21 @@ rule ApplyBoundedAdd {
 }
 
 rule DefineTypedTable {
-    -- An identical definition changes nothing; a different one starts a new generation, dropping the table's rows.
-    when: TypedTableDefined(table, replaces, position)
+    -- An identical definition changes nothing. One that evolves the defined table keeps its rows and generation: it
+    -- keeps every column and type, relaxes columns to nullable, adds nullable or defaulted columns, adds a lifetime or
+    -- changes indexes, and a version stored before a defaulted column was added reads its default.
+    -- Defining an undefined table starts a new generation.
+    when: TypedTableDefined(table, fresh, position)
     ensures:
         table.defined = true
-        table.generation = (if replaces then position else table.generation)
+        table.generation = (if fresh then position else table.generation)
+}
+
+rule RefuseIncompatibleDefinition {
+    -- Any other change to a defined table refuses the batch IncompatibleDefinition; a drop and a define reinstall it.
+    when: TypedDefinitionIncompatible(submit)
+    ensures:
+        submit.applied = false
 }
 
 rule EraseByUnit {

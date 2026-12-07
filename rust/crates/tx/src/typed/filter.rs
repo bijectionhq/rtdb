@@ -10,7 +10,7 @@ use std::{cmp::Ordering, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::model::{ColumnType, MAX_FILTER_TERMS, MAX_PLACES, Row, TableDef, TableName, ValidTime, Value};
+use super::model::{ColumnType, MAX_FILTER_TERMS, MAX_PLACES, Row, TableDef, TableName, ValidTime, Value, family_of, row_key};
 
 /// A column a predicate or an order names. `_place` is not one: places are selected by [`Predicate::places`] alone.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -251,15 +251,31 @@ impl ValidSelect {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Predicate {
     pub table: TableName,
-    /// Nonempty, at most [`MAX_PLACES`].
+    /// Explicit places. With `families`, nonempty and at most [`MAX_PLACES`].
     pub places: BTreeSet<Vec<u8>>,
+    /// Place families: a family selects every place whose bytes up to the member separator (a zero byte) are it.
+    #[serde(default)]
+    pub families: BTreeSet<Vec<u8>>,
     pub valid: ValidSelect,
     pub filter: Option<Filter>,
 }
 
 impl Predicate {
     pub fn matches(&self, row: &Row) -> bool {
-        self.places.contains(&row.place) && self.valid.admits(&row.valid) && self.filter.as_ref().is_none_or(|filter| filter.matches(row))
+        self.admits_place(&row.place) && self.valid.admits(&row.valid) && self.filter.as_ref().is_none_or(|filter| filter.matches(row))
+    }
+
+    /// Whether `place` is one of the predicate's places or a member of one of its families.
+    pub fn admits_place(&self, place: &[u8]) -> bool {
+        self.places.contains(place) || self.families.contains(family_of(place))
+    }
+
+    /// The rows a predicate pins by id, as storage keys: each pinned id at each explicit place. A family names no
+    /// closed set of places, so a predicate with one pins no key.
+    pub fn pinned_keys(&self) -> Option<BTreeSet<Vec<u8>>> {
+        if !self.families.is_empty() { return None; }
+        let ids = self.pinned_ids()?;
+        Some(self.places.iter().flat_map(|place| ids.iter().map(move |id| row_key(place, id))).collect())
     }
 
     pub fn and(&self, conjunct: Filter) -> Self {
@@ -275,8 +291,9 @@ impl Predicate {
         if def.table != self.table {
             return Err("A predicate is checked against another table".to_owned());
         }
-        if self.places.is_empty() || self.places.len() > MAX_PLACES {
-            return Err("A predicate names between one and 64 places".to_owned());
+        let selectors = self.places.len() + self.families.len();
+        if selectors == 0 || selectors > MAX_PLACES {
+            return Err("A predicate names between one and 64 places and families".to_owned());
         }
         if !def.valid_time && self.valid != ValidSelect::All {
             return Err(format!("Table {} has no valid time", def.table));

@@ -50,8 +50,8 @@ fn def() -> TableDef {
     TableDef {
         table: table(),
         columns: vec![
-            ColumnDef { name: "owner".to_owned(), ty: ColumnType::Utf8, nullable: true },
-            ColumnDef { name: "balance".to_owned(), ty: ColumnType::Int64, nullable: true },
+            ColumnDef { name: "owner".to_owned(), ty: ColumnType::Utf8, nullable: true, default: None },
+            ColumnDef { name: "balance".to_owned(), ty: ColumnType::Int64, nullable: true, default: None },
         ],
         indexes: Vec::new(),
         valid_time: false,
@@ -124,7 +124,7 @@ fn a_put_into_an_undefined_table_refuses_and_a_defined_one_writes_the_row() {
 fn a_definition_in_the_batch_admits_puts_after_it() {
     let ops = vec![Op::Define(def()), put(b"a", "ada")];
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(ops)) else { panic!("writes") };
-    assert!(matches!(&writes[0], Write::Define { replaces: false, .. }));
+    assert!(matches!(&writes[0], Write::Define { evolves: false, .. }));
     assert!(matches!(&writes[1], Write::Put { .. }));
 }
 

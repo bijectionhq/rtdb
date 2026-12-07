@@ -51,13 +51,13 @@ pub(super) fn read_keys(
     lineage_keys: &rtdb_keys::lineage::LineageKeys, submit: &adapter::Submit, keys: &mut BTreeSet<ReadKey>,
 ) {
     keys.insert(whole_table(&cells::definitions()));
-    for (table, id) in submit.rows() {
-        keys.insert(point(lineage_keys, &table.table_ref(), &entity_id(&id)));
+    for (table, key) in submit.rows() {
+        keys.insert(point(lineage_keys, &table.table_ref(), &entity_id(&key)));
     }
     for guard in submit.all_guards() {
         let predicate = guard.predicate();
-        match predicate.pinned_ids() {
-            Some(ids) => keys.extend(ids.iter().map(|id| point(lineage_keys, &predicate.table.table_ref(), &entity_id(id)))),
+        match predicate.pinned_keys() {
+            Some(keys_pinned) => keys.extend(keys_pinned.iter().map(|key| point(lineage_keys, &predicate.table.table_ref(), &entity_id(key)))),
             None => { keys.insert(whole_table(&predicate.table.table_ref())); }
         }
         if let adapter::Guard::Unchanged { predicate, since } = guard {
@@ -118,8 +118,8 @@ impl ViewPredecessor {
         for guard in submit.all_guards() {
             let predicate = guard.predicate();
             let Some(def) = predecessor.definitions.get(&predicate.table) else { continue };
-            match predicate.pinned_ids() {
-                Some(pinned) => ids.extend(pinned.into_iter().map(|id| (predicate.table.clone(), id))),
+            match predicate.pinned_keys() {
+                Some(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
                 None => if !predecessor.tables.contains_key(&predicate.table) {
                     let rows = table_rows(view, def)?.into_iter().flat_map(|(_, rows)| rows).collect();
                     predecessor.tables.insert(predicate.table.clone(), rows);
@@ -141,10 +141,10 @@ impl ViewPredecessor {
         if submit.erases() {
             predecessor.unit_versions = unit_versions(view, &predecessor.definitions, &submit.erased_units())?;
             for version in &predecessor.unit_versions {
-                let key = (version.table.clone(), version.row.id.clone());
+                let key = (version.table.clone(), version.row.key());
                 if !predecessor.rows.contains_key(&key) {
                     let def = &predecessor.definitions[&version.table];
-                    let rows = entity_rows(view, def, &version.row.id)?;
+                    let rows = entity_rows(view, def, &key.1)?;
                     predecessor.rows.insert(key, rows);
                 }
             }
@@ -182,10 +182,10 @@ impl Predecessor for ViewPredecessor {
     }
 
     fn visible(&self, table: &TableName, predicate: &Predicate) -> std::result::Result<Vec<&typed::Row>, Refusal> {
-        match predicate.pinned_ids() {
-            Some(ids) => {
+        match predicate.pinned_keys() {
+            Some(keys) => {
                 let mut rows = Vec::new();
-                for id in ids { rows.extend(self.versions(table, &id)?); }
+                for key in keys { rows.extend(self.versions(table, &key)?); }
                 Ok(rows)
             }
             None => self.tables.get(table).map(|rows| rows.iter().collect()).ok_or(Refusal::EvidenceUnavailable),
@@ -260,7 +260,8 @@ fn table_rows(view: &View<'_>, def: &TableDef) -> Result<Vec<(Vec<u8>, Vec<typed
 /// The changes to `table` after `since`: for every row written, deleted or erased after it, the image of each version
 /// written since, at its written position, and each version visible at `since`, at the position of the row's first
 /// later change. A row an erase after `since` hides keeps its images, so the erase conflicts only at that row's place.
-/// A restore that undid batches after `since` and a generation begun after it change the table as a whole.
+/// A restore that undid batches after `since`, a generation begun after it and a definition recorded after it change
+/// the table as a whole.
 fn table_changes(view: &View<'_>, def: &TableDef, since: Version) -> Result<std::result::Result<TableChanges, ChangeError>> {
     let head = view.cut;
     let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
@@ -306,7 +307,11 @@ fn table_changes(view: &View<'_>, def: &TableDef, since: Version) -> Result<std:
     }
     let restored = view.meta().restores().iter().any(|restore| restore.at > since.0);
     let regenerated = view.meta().table(&table).is_some_and(|definition| definition.generation > since.0);
-    if restored || regenerated {
+    // An evolving definition keeps the table's generation, so its registry row says when the schema last changed.
+    let registry = cells::definitions();
+    let iid = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&def.table)))?;
+    let redefined = view.reads.point(&registry, iid)?.iter().any(|event| event.system_from > after);
+    if restored || regenerated || redefined {
         changes.wholesale = Some(latest);
     }
     Ok(Ok(changes))
@@ -436,8 +441,9 @@ fn clock_refused() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, ADAPTER_CLOCK_REFUSED, "The submission's requested time cannot be assigned")
 }
 
-/// The batch's writes as table operations, in order. A definition is a registry row; one that replaces another drops
-/// the table first, and every definition declares the table erasable, its schema redeclaring a dropped table.
+/// The batch's writes as table operations, in order. A row is stored at its storage key, its place and id together. A
+/// definition is a registry row, and every definition declares the table erasable, its schema redeclaring a dropped
+/// table; an evolving definition keeps the table's rows, and only a drop empties it.
 pub(super) fn lower(writes: &[adapter::Write]) -> Result<Vec<Op>> {
     let registry = cells::definitions();
     let mut ops = Vec::with_capacity(writes.len());
@@ -448,11 +454,8 @@ pub(super) fn lower(writes: &[adapter::Write]) -> Result<Vec<Op>> {
     };
     for write in writes {
         match write {
-            adapter::Write::Define { def, replaces } => {
+            adapter::Write::Define { def, .. } => {
                 let table = def.table.table_ref();
-                if *replaces {
-                    ops.push(Op::Declare { table: table.clone(), change: Declaration::Drop });
-                }
                 ops.push(Op::Declare { table: table.clone(), change: Declaration::Schema(system_schema()) });
                 ops.push(Op::Declare { table, change: Declaration::Erasable });
                 let id = cells::definition_id(&def.table);
@@ -465,7 +468,7 @@ pub(super) fn lower(writes: &[adapter::Write]) -> Result<Vec<Op>> {
             adapter::Write::Put { table, row } => {
                 let stored = cells::cells(row)?;
                 let def_valid = row.valid != typed::ValidTime::ALWAYS;
-                let mut op = put(table.table_ref(), &row.id, stored);
+                let mut op = put(table.table_ref(), &row.key(), stored);
                 if def_valid {
                     if let Op::Put { rows, .. } = &mut op {
                         rows[0].valid = Some(ValidTime::Literal(rtdb_value::time::Interval::from_micros(
@@ -475,11 +478,11 @@ pub(super) fn lower(writes: &[adapter::Write]) -> Result<Vec<Op>> {
                 }
                 ops.push(op);
             }
-            adapter::Write::Delete { table, id } => {
-                ops.push(Op::Delete { table: table.table_ref(), ids: vec![entity_id(id)], valid: None });
+            adapter::Write::Delete { table, key } => {
+                ops.push(Op::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid: None });
             }
-            adapter::Write::Erase { table, id, permit } => {
-                ops.push(Op::Erase { table: table.table_ref(), ids: vec![entity_id(id)], permit_digest: Some(*permit) });
+            adapter::Write::Erase { table, key, permit } => {
+                ops.push(Op::Erase { table: table.table_ref(), ids: vec![entity_id(key)], permit_digest: Some(*permit) });
             }
         }
     }

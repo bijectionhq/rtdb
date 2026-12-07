@@ -700,6 +700,8 @@ async fn poll_adapter_changes(
         let def = &tables[name];
         for touch in touches {
             if touch.at <= request.after || touch.at > through || !touch.visible || touch.withheld { continue; }
+            // A typed row's storage key names its place and id.
+            let (place, id) = rtdb_tx::typed::model::split_key(&touch.key).ok_or_else(incomplete)?;
             let row = match &touch.change {
                 AdapterChange::Put { cells, valid } => {
                     let row = rtdb_tx::typed::cells::row(def, &touch.key, *valid, cells).map_err(|_| incomplete())?;
@@ -712,13 +714,13 @@ async fn poll_adapter_changes(
             for (index, selection) in selections.iter().enumerate().filter(|(_, selection)| selection.table == *name) {
                 let event = match (&touch.change, &row) {
                     (AdapterChange::Put { .. }, Some(row)) => {
-                        let placed = selection.places.is_empty() || selection.places.contains(&row.place);
+                        let placed = selection.admits(&row.place);
                         if !placed || selection.filter.as_ref().is_some_and(|filter| !filter.matches(row)) { continue; }
                         if selection.ids_only { SelectedEvent::Touched } else { SelectedEvent::Put(row.clone()) }
                     }
                     (AdapterChange::Put { .. }, None) => continue,
                     (AdapterChange::Delete | AdapterChange::Erase { .. }, _) => {
-                        let placed = touch.place.as_ref().is_some_and(|place| selection.places.is_empty() || selection.places.contains(place));
+                        let placed = selection.admits(place);
                         if !placed { continue; }
                         if matches!(touch.change, AdapterChange::Delete) { SelectedEvent::Delete } else { SelectedEvent::Erased }
                     }
@@ -726,8 +728,8 @@ async fn poll_adapter_changes(
                 groups.entry(touch.at).or_default().push(Selected {
                     selection: u32::try_from(index).expect("at most 64 selections"),
                     table: name.clone(),
-                    place: touch.place.clone().unwrap_or_default(),
-                    id: touch.key.clone(),
+                    place: place.to_vec(),
+                    id: id.to_vec(),
                     event,
                 });
             }

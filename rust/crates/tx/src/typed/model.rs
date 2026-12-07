@@ -194,6 +194,9 @@ pub struct ColumnDef {
     pub name: String,
     pub ty: ColumnType,
     pub nullable: bool,
+    /// The value every version stored before a definition added this column reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Value>,
 }
 
 /// What an index serves. `_place` leads every index, so every lookup stays inside the places a read names.
@@ -250,6 +253,27 @@ pub struct TableDef {
 }
 
 impl TableDef {
+    /// Whether this definition may replace `current`, the defined table of the same name, keeping every row version:
+    /// each current column kept with its type (relaxing it to nullable), added columns nullable or defaulted, a
+    /// lifetime added and indexes changed freely. Anything else would discard or reinterpret stored values.
+    pub fn evolution(&self, current: &TableDef) -> Result<(), String> {
+        let table = &self.table;
+        if self.table != current.table { return Err(format!("Table {table} cannot evolve {}", current.table)); }
+        if self.valid_time != current.valid_time { return Err(format!("Table {table} cannot change whether it keeps valid time")); }
+        if current.expires && !self.expires { return Err(format!("Table {table} cannot remove its lifetime")); }
+        for column in &current.columns {
+            let Some(next) = self.column(&column.name) else { return Err(format!("Table {table} cannot remove column {}", column.name)) };
+            if next.ty != column.ty { return Err(format!("Column {} of {table} cannot change its type", column.name)); }
+            if column.nullable && !next.nullable { return Err(format!("Column {} of {table} cannot become required", column.name)); }
+        }
+        for column in self.columns.iter().filter(|column| current.column(&column.name).is_none()) {
+            if !column.nullable && column.default.as_ref().is_none_or(|value| *value == Value::Null) {
+                return Err(format!("Column {} added to {table} is neither nullable nor defaulted", column.name));
+            }
+        }
+        Ok(())
+    }
+
     pub fn column(&self, name: &str) -> Option<&ColumnDef> { self.columns.iter().find(|column| column.name == name) }
 
     pub fn index(&self, name: &str) -> Option<&IndexDef> { self.indexes.iter().find(|index| index.name == name) }
@@ -324,7 +348,33 @@ pub struct Row {
     pub columns: BTreeMap<String, Value>,
 }
 
+/// The family a place belongs to: its bytes up to the member separator, a zero byte.
+pub fn family_of(place: &[u8]) -> &[u8] {
+    place.iter().position(|byte| *byte == 0).map_or(place, |end| &place[..end])
+}
+
+/// The storage key of the row `id` at `place`: a row's identity is its place and its id, so the same id at two places
+/// names two rows. The key is the place's length (two bytes, big-endian), the place, then the id.
+pub fn row_key(place: &[u8], id: &[u8]) -> Vec<u8> {
+    let length = u16::try_from(place.len()).unwrap_or(u16::MAX);
+    let mut key = Vec::with_capacity(2 + place.len() + id.len());
+    key.extend_from_slice(&length.to_be_bytes());
+    key.extend_from_slice(place);
+    key.extend_from_slice(id);
+    key
+}
+
+/// The place and id a storage key names.
+pub fn split_key(key: &[u8]) -> Option<(&[u8], &[u8])> {
+    let length = usize::from(u16::from_be_bytes(key.get(..2)?.try_into().ok()?));
+    let place = key.get(2..2 + length)?;
+    Some((place, &key[2 + length..]))
+}
+
 impl Row {
+    /// The row's storage key, from its place and id.
+    pub fn key(&self) -> Vec<u8> { row_key(&self.place, &self.id) }
+
     pub fn in_units(&self, units: &BTreeSet<Vec<u8>>) -> bool { !self.units.is_disjoint(units) }
 
     /// Whether the row satisfies `def`: known columns of their types, and every non-nullable column present.
@@ -366,7 +416,7 @@ pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
 
 /// The table held copies live in.
 pub fn held_table() -> TableDef {
-    let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: false };
+    let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: false, default: None };
     TableDef {
         table: TableName { schema: "sys".to_owned(), name: "held".to_owned() },
         columns: vec![

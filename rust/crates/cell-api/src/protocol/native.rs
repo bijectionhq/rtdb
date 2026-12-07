@@ -163,6 +163,10 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
             .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
                 Reason::InvalidMutation(refusal::InvalidMutation { mutation_index })
             }),
+        tx::Refusal::IncompatibleDefinition { mutation } => index(mutation)
+            .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
+                Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index })
+            }),
         tx::Refusal::RetryUnverifiable { position } => {
             Reason::RetryUnverifiable(refusal::RetryUnverifiable {
                 position: position.0,
@@ -352,7 +356,9 @@ fn lower_mutations(
                 permit: permit(&drop.permit_digest)?,
             }),
             Some(Op::Put(put)) => Ok(lower_put(put, rows)?),
-            Some(Op::Delete(row)) => Ok(tx::Op::Delete { table: typed_wire::table(row.table.as_ref())?, id: row.id.to_vec() }),
+            Some(Op::Delete(row)) => Ok(tx::Op::Delete {
+                table: typed_wire::table(row.table.as_ref())?, place: row.place.to_vec(), id: row.id.to_vec(),
+            }),
             Some(Op::Add(add)) => Ok(tx::Op::Add(lower_add(add)?)),
             Some(Op::Erase(erase)) => Ok(tx::Op::Erase(tx::EraseUnits {
                 units: erase.units.iter().map(|unit| unit.to_vec()).collect(),

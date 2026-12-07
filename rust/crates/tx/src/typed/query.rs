@@ -317,8 +317,8 @@ mod tests {
         TableDef {
             table: TableName::new("app", "docs").unwrap(),
             columns: vec![
-                ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true },
-                ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true },
+                ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, default: None },
+                ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, default: None },
             ],
             indexes: vec![IndexDef { name: "by_body".into(), kind: IndexKind::Text { column: "body".into() } }],
             valid_time: false,

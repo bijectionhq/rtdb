@@ -9,7 +9,7 @@ use sha2::{Digest as _, Sha256};
 
 use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Cut, Digest, DatabaseId}};
 
-use crate::typed::{filter::Predicate, model::{Row, TableDef, TableName, Value as TypedValue}};
+use crate::typed::{filter::Predicate, model::{Row, TableDef, TableName, Value as TypedValue, row_key}};
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
 /// seal needs.
@@ -170,7 +170,7 @@ pub enum Op {
     Define(TableDef),
     Drop { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
-    Delete { table: TableName, id: Vec<u8> },
+    Delete { table: TableName, place: Vec<u8>, id: Vec<u8> },
     Add(BoundedAdd),
     Erase(EraseUnits),
     RowDeadline(RowDeadlineEdit),
@@ -399,13 +399,13 @@ impl Submit {
         }).flatten().collect()
     }
 
-    /// Every row a deadline edit, an add, a put or a delete reads at the head.
+    /// Every row a deadline edit, an add, a put or a delete reads at the head, by storage key.
     pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
-        let mut rows: BTreeSet<_> = self.all_adds().map(|add| (add.table.clone(), add.id.clone())).collect();
+        let mut rows: BTreeSet<_> = self.all_adds().map(|add| (add.table.clone(), row_key(&add.place, &add.id))).collect();
         for op in self.all_ops() {
             match op {
-                Op::Put { table, row } => { rows.insert((table.clone(), row.id.clone())); }
-                Op::Delete { table, id } => { rows.insert((table.clone(), id.clone())); }
+                Op::Put { table, row } => { rows.insert((table.clone(), row_key(&row.place, &row.id))); }
+                Op::Delete { table, place, id } => { rows.insert((table.clone(), row_key(place, id))); }
                 Op::RowDeadline(edit) => {
                     if let Some(table) = TableName::new(&edit.address.key.table.schema, &edit.address.key.table.table) {
                         rows.insert((table, edit.address.key.bytes.to_vec()));
@@ -446,6 +446,8 @@ pub enum Refusal {
     UnknownTable,
     /// A guard's predicate, a put's row or a definition does not fit its table.
     InvalidMutation { mutation: usize },
+    /// A definition changes a defined table in a way that would discard or reinterpret its stored values.
+    IncompatibleDefinition { mutation: usize },
     RetryUnverifiable { position: Version },
     KeyConflict,
     KeyExpired,
@@ -612,22 +614,24 @@ pub fn batch_digest(frame: &[u8]) -> Digest {
 /// One typed write a decided batch makes.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Write {
-    /// Records the definition and, when it replaces a different one, drops the table's rows.
-    Define { def: TableDef, replaces: bool },
+    /// Records the definition. One that evolves the defined table keeps its rows; any other starts it empty.
+    Define { def: TableDef, evolves: bool },
     Drop(TableName),
     /// A whole row version, commit terms filled.
     Put { table: TableName, row: Row },
-    Delete { table: TableName, id: Vec<u8> },
-    /// Erases every version of a row; the batch puts back, after it, the visible versions that carry no erased unit.
-    Erase { table: TableName, id: Vec<u8>, permit: [u8; 32] },
+    /// Ends the visible version of the row at storage key `key` ([`row_key`]).
+    Delete { table: TableName, key: Vec<u8> },
+    /// Erases every version of the row at storage key `key`; the batch puts back, after it, the visible versions that
+    /// carry no erased unit.
+    Erase { table: TableName, key: Vec<u8>, permit: [u8; 32] },
 }
 
 impl Write {
     /// The row the write makes visible or ends, if it names one.
-    pub fn row_key(&self) -> Option<(&TableName, &[u8])> {
+    pub fn row_key(&self) -> Option<(&TableName, Vec<u8>)> {
         match self {
-            Self::Put { table, row } => Some((table, &row.id)),
-            Self::Delete { table, id } | Self::Erase { table, id, .. } => Some((table, id)),
+            Self::Put { table, row } => Some((table, row.key())),
+            Self::Delete { table, key } | Self::Erase { table, key, .. } => Some((table, key.clone())),
             Self::Define { .. } | Self::Drop(_) => None,
         }
     }

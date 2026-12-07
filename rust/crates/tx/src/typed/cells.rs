@@ -129,10 +129,11 @@ pub fn interval(def: &TableDef, valid: ValidTime) -> Result<Interval> {
 }
 
 /// The typed row a stored version holds, read under `def`, with its valid time from the stored `valid` interval.
-pub fn row(def: &TableDef, id: &[u8], valid: Interval, cells: &StructFields<Stored>) -> Result<Row> {
+pub fn row(def: &TableDef, key: &[u8], valid: Interval, cells: &StructFields<Stored>) -> Result<Row> {
+    let (keyed, id) = super::model::split_key(key).ok_or_else(|| invalid(format!("A row of {} has no place in its key", def.table)))?;
     let place = match cells.get(PLACE) {
-        Some(Stored::Binary(place)) => place.clone(),
-        _ => return Err(invalid(format!("A row of {} has no place", def.table))),
+        Some(Stored::Binary(place)) if place.as_slice() == keyed => place.clone(),
+        _ => return Err(invalid(format!("A row of {} has no place, or another than its key's", def.table))),
     };
     let units = match cells.get(UNITS) {
         Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
@@ -148,8 +149,9 @@ pub fn row(def: &TableDef, id: &[u8], valid: Interval, cells: &StructFields<Stor
     } else {
         ValidTime::ALWAYS
     };
-    let columns = def.columns.iter().filter_map(|column| {
-        cells.get(&column.name).map(|cell| Ok((column.name.clone(), value(&column.ty, cell)?)))
+    let columns = def.columns.iter().filter_map(|column| match cells.get(&column.name) {
+        Some(cell) => Some(value(&column.ty, cell).map(|value| (column.name.clone(), value))),
+        None => column.default.clone().map(|value| Ok((column.name.clone(), value))),
     }).filter(|entry| !matches!(entry, Ok((_, Value::Null)))).collect::<Result<_>>()?;
     Ok(Row { id: id.to_vec(), place, units, valid, expires: expires.filter(|_| def.expires), columns })
 }
@@ -243,7 +245,7 @@ mod tests {
     use crate::typed::model::{ColumnDef, FieldType};
 
     fn def() -> TableDef {
-        let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true };
+        let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, default: None };
         TableDef {
             table: TableName::new("app", "t").unwrap(),
             columns: vec![
