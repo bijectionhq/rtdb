@@ -7,7 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_blob::key::ObjectKey;
 use uuid::Uuid;
 
-use crate::evidence::{BirthReference, CatalogRoot};
+use crate::{
+    evidence::{BirthReference, CatalogRoot},
+    kernel_step,
+};
 
 /// Missing or unreadable reachability evidence that aborts a removal check (Pass D N8).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -76,13 +79,19 @@ pub fn reach(
     readers: ReachReaders,
 ) -> Result<Option<Uuid>, MissingEvidence> {
     let protect_pages = matches!(readers, ReachReaders::Any | ReachReaders::OtherThan(_));
-    let mut pending = vec![start];
-    let mut seen = BTreeSet::new();
+    // The walk runs over integer ids, each an index into `members`; kernel_step::reach_step pops the frontier,
+    // marks the member visited and pushes the previous member's unvisited sharing neighbours.
+    let mut members = vec![start];
+    let mut frontier = vec![0_u64];
+    let mut visited = Vec::new();
+    let mut successors = Vec::new();
 
-    while let Some(member) = pending.pop() {
-        if !seen.insert(member) {
-            continue;
-        }
+    while let Some(id) = kernel_step::reach_step(&mut frontier, &mut visited, &successors) {
+        successors.clear();
+        // An id the walk never interned cannot be judged: refuse rather than call the object unreached.
+        let Some(&member) = usize::try_from(id).ok().and_then(|index| members.get(index)) else {
+            return Err(MissingEvidence::MemberRoots(start));
+        };
         // A member's birth edges are projected together with its roots, so a member with no projected roots is
         // missing evidence even when the readers exclude its own roots.
         if !evidence.member_roots.contains_key(&member) {
@@ -100,8 +109,9 @@ pub fn reach(
             if protect_pages && evidence.birth_protects_page(incoming.root, key)? {
                 return Ok(Some(member));
             }
-            if !seen.contains(&incoming.database) && evidence.birth_shares(incoming.root, key)? {
-                pending.push(incoming.database);
+            let parent = member_id(&mut members, incoming.database);
+            if !kernel_step::is_visited(&visited, parent) && evidence.birth_shares(incoming.root, key)? {
+                successors.push(parent);
             }
         }
         if let Some(outgoing) = evidence.outgoing_births.get(&member) {
@@ -109,13 +119,26 @@ pub fn reach(
                 if protect_pages && evidence.birth_protects_page(child.root, key)? {
                     return Ok(Some(child.database));
                 }
-                if !seen.contains(&child.database) && evidence.birth_shares(child.root, key)? {
-                    pending.push(child.database);
+                let id = member_id(&mut members, child.database);
+                if !kernel_step::is_visited(&visited, id) && evidence.birth_shares(child.root, key)? {
+                    successors.push(id);
                 }
             }
         }
     }
     Ok(None)
+}
+
+/// The walk's integer id of `database`, interning it on first sight.
+fn member_id(members: &mut Vec<Uuid>, database: Uuid) -> u64 {
+    let index = match members.iter().position(|member| *member == database) {
+        Some(index) => index,
+        None => {
+            members.push(database);
+            members.len() - 1
+        }
+    };
+    u64::try_from(index).unwrap_or(u64::MAX)
 }
 
 /// Prerequisites for a disposed leaf to release its incoming birth reference when its retirement records

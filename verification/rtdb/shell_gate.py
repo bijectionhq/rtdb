@@ -4609,6 +4609,26 @@ class ShellTests(unittest.TestCase):
             "            witness,\n            lineage_destroyed,", ("            witness: None,\n            lineage_destroyed: false,",),
         )
 
+    def test_reach_walks_only_through_the_kernel_reach_step(self):
+        shell = "reclaim-kernel-step"
+        for law, original, replacement in (
+            ("reach walks its lineage only through kernel_step::reach_step",
+             "while let Some(id) = kernel_step::reach_step(&mut frontier, &mut visited, &successors) {",
+             "while let Some(id) = frontier.pop() {"),
+            ("reach walks its lineage only through kernel_step::reach_step",
+             "if !kernel_step::is_visited(&visited, parent) && evidence.birth_shares(incoming.root, key)? {",
+             "if evidence.birth_shares(incoming.root, key)? {"),
+            ("reach walks its lineage only through kernel_step::reach_step",
+             "            return Err(MissingEvidence::MemberRoots(start));\n", "            return Ok(None);\n"),
+            ("reach_step pushes only unvisited ids and returns each id at most once",
+             "        if !is_visited(visited, successors[index]) {\n            frontier.push(successors[index]);\n        }\n",
+             "        frontier.push(successors[index]);\n"),
+            ("reach_step pushes only unvisited ids and returns each id at most once",
+             "                if !is_visited(visited, next) {\n                    visited.push(next);\n                    return Some(next);\n                }\n",
+             "                visited.push(next);\n                return Some(next);\n"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_reclaim_kernel_step_is_self_contained_and_every_kernel_decision_delegates_to_it(self):
         shell = "reclaim-kernel-step"
         for law, original, replacement in (

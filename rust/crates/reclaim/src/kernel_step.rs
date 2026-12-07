@@ -293,6 +293,42 @@ pub fn removal_step<R>(
     Removal::Delete
 }
 
+/// Whether the walk has already visited `id`.
+pub fn is_visited(visited: &[u64], id: u64) -> bool {
+    let mut index = 0;
+    while index < visited.len() {
+        if visited[index] == id {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+/// One step of reachability's frontier / visited-set walk over integer ids (laws 1 and 8): pushes the previous
+/// member's sharing neighbours that are not yet visited, then pops the frontier until an unvisited id, marks it
+/// visited and returns it; `None` once the frontier is empty. Every id is returned at most once.
+pub fn reach_step(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &[u64]) -> Option<u64> {
+    let mut index = 0;
+    while index < successors.len() {
+        if !is_visited(visited, successors[index]) {
+            frontier.push(successors[index]);
+        }
+        index += 1;
+    }
+    loop {
+        match frontier.pop() {
+            Some(next) => {
+                if !is_visited(visited, next) {
+                    visited.push(next);
+                    return Some(next);
+                }
+            }
+            None => return None,
+        }
+    }
+}
+
 /// A checked ending's kind; `S` names a declared loss's successor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EndingStep<S> {
@@ -378,10 +414,10 @@ pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
     }
     let is_loss = matches!(facts.ending, EndingStep::Lost(_));
     if !facts.tombstone_present && !facts.has_final_retirement {
-        if let EndingStep::Lost(successor) = facts.ending
-            && !facts.successor_rooted_or_ended
-        {
-            return Disposal::AwaitSuccessor(successor);
+        if let EndingStep::Lost(successor) = facts.ending {
+            if !facts.successor_rooted_or_ended {
+                return Disposal::AwaitSuccessor(successor);
+            }
         }
         if !facts.predicates_resolved {
             return Disposal::AwaitPredicates;
@@ -497,6 +533,18 @@ mod tests {
         assert_eq!(removal_step(true, false, None::<u8>, true, false), Removal::KeepLiveClaim);
         assert_eq!(removal_step(true, false, None::<u8>, false, true), Removal::KeepLiveClaim);
         assert_eq!(removal_step(true, false, None::<u8>, false, false), Removal::Delete);
+    }
+
+    #[test]
+    fn the_walk_visits_each_id_once_and_never_pushes_a_visited_one() {
+        let (mut frontier, mut visited) = (vec![0], Vec::new());
+        assert_eq!(reach_step(&mut frontier, &mut visited, &[]), Some(0));
+        assert_eq!(reach_step(&mut frontier, &mut visited, &[1, 2, 0]), Some(2));
+        assert_eq!(frontier, vec![1]);
+        assert_eq!(reach_step(&mut frontier, &mut visited, &[1, 0, 2]), Some(1), "the duplicate 1 pops once");
+        assert_eq!(reach_step(&mut frontier, &mut visited, &[0, 1, 2]), None);
+        assert_eq!(visited, vec![0, 2, 1]);
+        assert!(is_visited(&visited, 2) && !is_visited(&visited, 3));
     }
 
     #[test]
