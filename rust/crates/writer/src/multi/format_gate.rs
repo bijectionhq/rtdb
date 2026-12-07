@@ -4,7 +4,7 @@
 use futures::future::BoxFuture;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use super::{pipeline::Writes, Record, WriterEpoch};
+use super::{pipeline::Writes, Record, AppendAuthority};
 
 pub const FORMAT_GATE_CLOSED: &str = "rtdb.fold/format-gate-closed";
 
@@ -18,7 +18,7 @@ impl Writes<'_> {
     /// A build that writes above the floor the log has raised so far raises it before its first write, once the
     /// pool's gate admits the build's format; until then the writer epoch is refused, so a node that still reads the floor
     /// holds the database. With no gate, as in a scratch database or a test, the floor is raised unconditionally.
-    pub(super) async fn raise_format_floor(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+    pub(super) async fn raise_format_floor(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let version = rtdb_format::FORMAT_VERSION;
         if !rtdb_format::raises_format_floor(self.database.state().transactions.head().meta.format_floor()) {
             return Ok(());

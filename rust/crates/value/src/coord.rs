@@ -44,6 +44,10 @@ impl From<DatabaseId> for uuid::Uuid {
     fn from(id: DatabaseId) -> Self { Self::from_bytes(id.0) }
 }
 
+/// The head version installed by a database writer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WriterEpoch(pub u64);
+
 /// The basis token names a history version on a database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename = "Basis")]

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
-use rtdb_log::segment_log::{Entry, Epoch, Retained, SegmentLog, log_error, next, segment_log_error};
+use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, Retained, SegmentLog, log_error, next, segment_log_error}};
 use rtdb_tx::{log_entry::RecordLog, transact::Effect};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -87,7 +87,7 @@ pub trait HomeLog: Send + Sync {
 /// stream, its epochs and its signed offset, and the group's seal is the keepers' committed seal over its last frame.
 pub struct SegmentHomeLog {
     db_log: SegmentLog,
-    epoch: Epoch,
+    epoch: WriterEpoch,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     registers: Option<rtdb_store::directory::Registers>,
     /// The log position the next append starts at: one past the acknowledged head.
@@ -97,7 +97,7 @@ pub struct SegmentHomeLog {
 impl SegmentHomeLog {
     /// Home's log over `db_log`, seated under the writer epoch `epoch`, whose acknowledged head is `head`. `clock` is the
     /// recorded time a control frame's header carries.
-    pub fn new(db_log: SegmentLog, epoch: Epoch, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, head: Lsn) -> Result<Self> {
+    pub fn new(db_log: SegmentLog, epoch: WriterEpoch, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, head: Lsn) -> Result<Self> {
         Ok(Self { db_log, epoch, clock, registers: None, next: Mutex::new(next(head)?) })
     }
 

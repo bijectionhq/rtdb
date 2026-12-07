@@ -402,7 +402,7 @@ impl Home {
     /// it is granted again that did not land. Refused [`SHARD_STALE`](super::super::SHARD_STALE) once `(shard,
     /// epoch)` or the home epoch is no longer current.
     pub(crate) fn reopened_own(
-        self: &Arc<Self>, shard: ShardId, epoch: u64, home_epoch: rtdb_log::segment_log::Epoch, after: Version,
+        self: &Arc<Self>, shard: ShardId, epoch: u64, home_epoch: rtdb_value::coord::WriterEpoch, after: Version,
         landed: &[CommittedFrame], owed: Vec<Version>,
     ) -> Result<()> {
         {

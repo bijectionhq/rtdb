@@ -42,7 +42,7 @@ use rtdb_fold_persisted::{
     head::HeadState, meta::{PlacedRange, place_effect}, persisted::ReadSet, table_catalog::{Admission, UnpublishedBudget},
 };
 use rtdb_keys::claims::{Claim, ClaimVerifier};
-use rtdb_log::segment_log::Epoch;
+use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::transact::{
     Cell, Decision, Effect, FundedDecisionInput, FundingInput, Op, Receipt, Terminal, Transact, TransactPipeline, TransactState, TransactionRecord,
     workload,
@@ -79,7 +79,7 @@ pub struct ShardWriterParts {
     pub shard: ShardId,
     /// The shard's epoch, or home's writer epoch for home.
     pub epoch: u64,
-    pub home_epoch: Epoch,
+    pub home_epoch: WriterEpoch,
     /// The shard's state at its head: its live index over its catalog, and its fold metadata.
     pub durable: TransactState,
     /// The shard's own `U`.
@@ -97,7 +97,7 @@ pub struct ShardWriterParts {
 pub struct ShardWriter {
     shard: ShardId,
     epoch: u64,
-    home_epoch: Epoch,
+    home_epoch: WriterEpoch,
     pipeline: TransactPipeline,
     unpublished: Arc<UnpublishedBudget>,
     buffers: Arc<BufferPool>,

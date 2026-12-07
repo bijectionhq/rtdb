@@ -7,12 +7,12 @@ use std::sync::Arc;
 use logkeeper_contract::{
     Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, Versioned, WriteError, root_digest,
 };
-use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, seat::Seat, segment_log::{Epoch, SeatedLog}};
+use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, seat::Seat, segment_log::SeatedLog};
 use rtdb_unit_store::ObjectStore;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
 use uuid::Uuid;
 
-use super::{MultiDatabase, MultiOptions, WriterEpoch};
+use super::{MultiDatabase, MultiOptions, AppendAuthority};
 use rtdb_store::directory::registers::quarantine::QuarantineRecord;
 
 use rtdb_tx::replay::Committed;
@@ -81,7 +81,7 @@ pub(super) struct WriterState {
     pub(super) keepers: Arc<rtdb_log::signed_time::SeatedKeeperWitness>,
     pub(super) time_witnesses: Arc<dyn rtdb_log::WitnessSource>,
     /// The epoch this database opened under when it won a seat.
-    pub(super) epoch: Option<WriterEpoch>,
+    pub(super) epoch: Option<AppendAuthority>,
     pub(super) seating: Seating,
     /// The head register a reader queries once the control plane hands it over.
     pub(super) fresh: Option<rtdb_log::FreshProbe>,
@@ -215,7 +215,7 @@ impl SeatLifecycle<'_> {
                 };
                 let clock = database.options.runtime_clock;
                 let seat = SeatedLog {
-                    log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || clock.runtime_now())), epoch: Epoch(head.version.0),
+                    log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || clock.runtime_now())), epoch: WriterEpoch(head.version.0),
                     witnessed: Arc::clone(&database.seat.witnessed),
                 };
                 database.db_log = database.db_log.seated(seat);
@@ -307,7 +307,7 @@ impl SeatLifecycle<'_> {
             tail.push(parked);
         }
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
-        let writer_epoch = WriterEpoch { epoch: Epoch(version.0) };
+        let writer_epoch = AppendAuthority { epoch: WriterEpoch(version.0) };
         self.database.seat.keepers.seat(rtdb_log::KeeperWitness::new(&log));
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
             self.database.seat.fresh = Some(rtdb_log::FreshProbe::new(log.clone()));

@@ -3,7 +3,7 @@
 
 use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_fold_persisted::meta::FoldMetaEffect;
-use rtdb_log::segment_log::{SegmentLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
+use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
 use {rtdb_log::frame_header::{BirthRecord, CreatedBirth, ForkBirthRecord, FrameBirth, FrameCoordinates, FrameHeader, FrameKind}, rtdb_value::lineage::ForkFilter};
 use crate::{replay::StreamMap, transact::{Effect, TransactionRecord}};
@@ -173,7 +173,7 @@ pub fn agrees_with_header(
 /// The applied record and its byte digest, when the caller read the log bytes at the head.
 pub struct AppliedLogHead<'a> {
     pub at: Lsn,
-    pub epoch: Epoch,
+    pub epoch: WriterEpoch,
     pub record: Option<&'a Record>,
     pub digest: Option<[u8; 32]>,
 }

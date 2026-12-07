@@ -19,7 +19,7 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
-use rtdb_budget::kernel::{Epoch, DatabaseId as KernelDatabaseId};
+use {rtdb_value::coord::WriterEpoch, rtdb_budget::kernel::{DatabaseId as KernelDatabaseId}};
 
 use crate::protocol::DatabaseId;
 use std::time::Duration;
@@ -287,7 +287,7 @@ pub enum SubmitResult {
 pub struct WriterBinding {
     pub database: DatabaseId,
     pub db_log: KernelDatabaseId,
-    pub epoch: Epoch,
+    pub epoch: WriterEpoch,
 }
 
 /// Ordered Submit on one authenticated database route.
@@ -332,7 +332,7 @@ pub trait HoldBackend: Send + Sync + 'static {
 pub trait HandoffBackend: Send + Sync + 'static {
     /// Return the ordered operation's authenticated predecessor epoch and committed handoff.
     /// Resolve an omitted epoch against that predecessor and claim its successor.
-    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
+    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)>;
 }
 
 /// The control plane's lifecycle actions. Each is idempotent under the request's retry key.

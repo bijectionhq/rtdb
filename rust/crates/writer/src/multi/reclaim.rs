@@ -274,7 +274,7 @@ fn own_revocations(meta: &rtdb_fold_persisted::meta::FoldMeta) -> impl Iterator<
 impl super::MultiDatabase {
     /// Certifies only bytes read back from the keeper batch, with the key leaf the ciphertext actually opened.
     pub(super) async fn certify_replica(
-        &self, writer_epoch: super::WriterEpoch, position: logkeeper_contract::Lsn,
+        &self, writer_epoch: super::AppendAuthority, position: logkeeper_contract::Lsn,
         expected: &Record, digest: [u8; 32],
         recovered: Option<&rtdb_tx::replay::Committed>,
     ) -> Result<()> {
@@ -355,7 +355,7 @@ impl super::MultiDatabase {
     }
 
     pub(super) async fn certify_parked_checkpoint(
-        &self, epoch: super::WriterEpoch, log: &rtdb_log::DatabaseLog, image: &rtdb_fold_persisted::placed_roots::ColdImage,
+        &self, epoch: super::AppendAuthority, log: &rtdb_log::DatabaseLog, image: &rtdb_fold_persisted::placed_roots::ColdImage,
     ) -> Result<()> {
         use rtdb_fold_persisted::placed_roots::ColdRoot;
         use rtdb_reclaim::collection::placed::uncertified;
@@ -372,7 +372,7 @@ impl super::MultiDatabase {
             .record_checkpoint(epoch.epoch.0, root.root_publish.through.0, root.root_publish.root).await
     }
 
-    pub(super) async fn recover_reclaim_history(&self, epoch: super::WriterEpoch) -> Result<()> {
+    pub(super) async fn recover_reclaim_history(&self, epoch: super::AppendAuthority) -> Result<()> {
         use rtdb_reclaim::collection::placed::uncertified;
 
         let state = self.state();
@@ -387,7 +387,7 @@ impl super::MultiDatabase {
         self.certify_applied_cut(epoch, state.records.last()).await
     }
 
-    pub(super) async fn certify_applied_cut(&self, epoch: super::WriterEpoch, record: Option<&Record>) -> Result<()> {
+    pub(super) async fn certify_applied_cut(&self, epoch: super::AppendAuthority, record: Option<&Record>) -> Result<()> {
         let state = self.state();
         let through = state.head.0;
         let registry = self.options.domain_storage.placed_reclaim(self.options.database)?;

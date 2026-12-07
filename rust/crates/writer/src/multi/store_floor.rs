@@ -10,7 +10,7 @@ use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Cut as Basis};
 
 use super::store_hold::StoreRetention;
-use super::{WriterEpoch, Lsn, segment_log_error, next};
+use super::{AppendAuthority, Lsn, segment_log_error, next};
 
 impl StoreRetention<'_> {
     /// Advisory preflight at the settled Multi writer prefix. Durable
@@ -38,7 +38,7 @@ impl StoreRetention<'_> {
 
     async fn admit_store_purge_floor(
         &mut self, since: Basis, keep_from: u64, retention_micros: i64, reads: &[KeyRange], writer: Option<StoreWriterClaim>,
-    ) -> Result<Option<(WriterEpoch, StorePurgeClock)>> {
+    ) -> Result<Option<(AppendAuthority, StorePurgeClock)>> {
         self.database.refresh().await?;
         let writer_epoch = self.settled_store_writer()?;
         let state = self.database.state();
@@ -100,7 +100,7 @@ impl StoreRetention<'_> {
         Ok(())
     }
 
-    pub(super) async fn require_store_writer_prefix(&mut self, writer_epoch: WriterEpoch, head: Lsn) -> Result<()> {
+    pub(super) async fn require_store_writer_prefix(&mut self, writer_epoch: AppendAuthority, head: Lsn) -> Result<()> {
         // A successor can fence the writer without adding any log record.
         let Some(confirmed) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(segment_log_error)? else {
             self.database.seat.epoch = None;
@@ -115,7 +115,7 @@ impl StoreRetention<'_> {
         self.database.require_authority(writer_epoch)
     }
 
-    pub(super) fn settled_store_writer(&self) -> Result<WriterEpoch> {
+    pub(super) fn settled_store_writer(&self) -> Result<AppendAuthority> {
         let writer_epoch = self.database.authority()?;
         self.database.erasure().require_armed_erasure()?;
         let state = self.database.state();

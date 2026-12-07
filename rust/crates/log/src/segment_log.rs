@@ -11,7 +11,7 @@ use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause, WriteError,
 };
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::{coord::WriterEpoch, error::{Anomaly, AnomalyCategory, Result}};
 use uuid::Uuid;
 
 /// Wakes a waiter when its database applies a new log position, or when the log holds an entry the database has not applied, such as one another writer appended.
@@ -145,10 +145,6 @@ pub fn retained_charge(payload_len: usize) -> u64 {
     payload_len.max(1) as u64
 }
 
-/// A writer's epoch: the head version its own seal installed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Epoch(pub u64);
-
 #[derive(Clone)]
 pub struct SegmentLog {
     pub database: Uuid,
@@ -166,7 +162,7 @@ pub struct SeatedLog {
     pub log: crate::DatabaseLog,
     pub writer: Arc<crate::seat::Seat>,
     /// The writer's entries carry it; a fenced segment reads as a successor's promise above it.
-    pub epoch: Epoch,
+    pub epoch: WriterEpoch,
     /// Takes each append's witnessed interval, and gives it to the next entry this writer seals.
     pub witnessed: Arc<crate::WitnessedTime>,
 }
@@ -187,7 +183,7 @@ impl SeatedLog {
 #[derive(Clone, Copy, Debug)]
 pub enum FreshHead {
     /// The round answered on the seat's own segment: `head` is its committed target.
-    Held { head: Lsn, last_masking: Lsn, epoch: Epoch },
+    Held { head: Lsn, last_masking: Lsn, epoch: WriterEpoch },
     /// The head names another segment, or is parked or ended: a successor fenced the seat's segment.
     Fenced,
     /// The round answered on the seat's own segment with records above its commit: the tail is still moving, so the
@@ -205,7 +201,7 @@ impl FreshHead {
     }
 
     /// The head, while this database writes the head's segment at `epoch`; `Unavailable` while the tail is moving.
-    pub fn held_at(self, epoch: Epoch) -> SegmentLogResult<Option<Lsn>> {
+    pub fn held_at(self, epoch: WriterEpoch) -> SegmentLogResult<Option<Lsn>> {
         match self {
             Self::Held { head, epoch: held, .. } if held == epoch => Ok(Some(head)),
             Self::Held { .. } | Self::Fenced => Ok(None),
@@ -241,7 +237,7 @@ impl Drop for Polling<'_> {
 
 /// One framed log entry carrying its decoded record.
 pub struct Entry<R> {
-    pub epoch: Epoch,
+    pub epoch: WriterEpoch,
     pub record: R,
     pub fork_filter_digest: Option<[u8; 32]>,
     /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
@@ -266,7 +262,7 @@ pub struct PreparedFrame {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Framed {
-    pub epoch: Epoch,
+    pub epoch: WriterEpoch,
     pub witnessed: Vec<crate::FoldedWitness>,
     pub record: Vec<u8>,
 }
@@ -534,7 +530,7 @@ impl SegmentLog {
     /// witness replay will; one that does not `fold_witness` carries none.
     /// `masking` is the writer's classification of the record (CONTRACT §5a), which the log marks on the entry.
     pub async fn frame(
-        &self, lsn: Lsn, coordinates: crate::frame_header::FrameCoordinates, epoch: Epoch, record: &[u8], fold_witness: bool,
+        &self, lsn: Lsn, coordinates: crate::frame_header::FrameCoordinates, epoch: WriterEpoch, record: &[u8], fold_witness: bool,
         masking: bool, time: i64, kind: crate::frame_header::FrameKind, birth: Option<crate::frame_header::BirthRecord<'_>>,
         restore: Option<crate::frame_header::RestoredControlFields>,
     ) -> Result<PreparedFrame> {
@@ -795,7 +791,7 @@ pub fn unframe(bytes: &[u8]) -> Result<Framed> {
 
 pub fn unframe_payload(bytes: &[u8]) -> Result<Framed> {
     let (epoch, witnessed, record) = decode_entry(bytes)?;
-    Ok(Framed { epoch: Epoch(epoch), witnessed, record: unpack_record(record)? })
+    Ok(Framed { epoch: WriterEpoch(epoch), witnessed, record: unpack_record(record)? })
 }
 
 pub fn opened_charge(bytes: &[u8]) -> Result<u64> { commitment::StoredFrame::opened_charge(bytes) }

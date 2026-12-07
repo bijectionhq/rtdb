@@ -18,7 +18,7 @@ use rtdb_tx::transact::{
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
-use rtdb_log::segment_log::{SegmentLog, Epoch, segment_log_error, next};
+use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, segment_log_error, next}};
 
 use rtdb_fold_persisted::catalog::roots::Catalogs;
 
@@ -145,14 +145,14 @@ pub struct MultiOptions {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Role {
     Follower,
-    Writer(Epoch),
+    Writer(WriterEpoch),
 }
 
 /// The Writer epoch this database appends under: the epoch its own seal of the head installed.
 /// The keepers fence it; nothing here can renew it.
 #[derive(Clone, Copy)]
-struct WriterEpoch {
-    epoch: Epoch,
+struct AppendAuthority {
+    epoch: WriterEpoch,
 }
 
 #[derive(Clone, Copy)]
@@ -199,7 +199,7 @@ impl LogBudget {
 }
 
 struct Writer {
-    writer_epoch: WriterEpoch,
+    writer_epoch: AppendAuthority,
     pipeline: TransactPipeline,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
@@ -352,7 +352,7 @@ impl MultiDatabase {
     }
 
     pub(in crate::multi) async fn persist_census_snapshot(
-        &self, writer_epoch: WriterEpoch, at: u64, census: &rtdb_fold_persisted::census::CensusFold,
+        &self, writer_epoch: AppendAuthority, at: u64, census: &rtdb_fold_persisted::census::CensusFold,
     ) -> Result<rtdb_budget::kernel::Digest> {
         let publication = self.flush_read().publications_under(writer_epoch).publication();
         let (digest, keys) = rtdb_fold_persisted::pages::write_census_snapshot(
@@ -456,7 +456,7 @@ impl MultiDatabase {
     /// as its first record, then raises the format floor, finishes a pending erasure and destroys revoked custody keys.
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
-    async fn start_writer(&mut self, writer_epoch: WriterEpoch, first: Option<Record>, birth_at: Option<Lsn>) -> Result<()> {
+    async fn start_writer(&mut self, writer_epoch: AppendAuthority, first: Option<Record>, birth_at: Option<Lsn>) -> Result<()> {
         self.options.domain_storage.placed_reclaim(self.options.database)?.install_writer(writer_epoch.epoch.0).await?;
         self.recover_reclaim_history(writer_epoch).await?;
         self.writes().refuse_pending(writer_epoch).await?;
@@ -660,7 +660,7 @@ impl MultiDatabase {
     }
 
     #[track_caller]
-    fn authority(&self) -> Result<WriterEpoch> {
+    fn authority(&self) -> Result<AppendAuthority> {
         self.require_locally_clear()?;
         if let Some(writer) = self.write_state.writer.as_ref().filter(|writer| !writer.recovering) {
             return Ok(writer.writer_epoch);
@@ -673,7 +673,7 @@ impl MultiDatabase {
     }
 
     /// An admitted operation continues only while the writer it was admitted under is still this database's writer.
-    fn require_authority(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+    fn require_authority(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         if self.write_state.writer.as_ref().is_none_or(|writer| writer.writer_epoch.epoch != writer_epoch.epoch) {
             return Err(no_writer());
         }

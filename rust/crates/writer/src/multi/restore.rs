@@ -23,8 +23,8 @@ use rtdb_log::DatabaseLog;
 use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 
-use super::{WriterEpoch, fork::{ForkHistory, Forks}};
-use rtdb_log::segment_log::{Entry, Epoch, next};
+use super::{AppendAuthority, fork::{ForkHistory, Forks}};
+use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, next}};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut, restoring};
 use super::cut_evidence::archive_range;
 use rtdb_tx::log_entry::RecordLog;
@@ -313,10 +313,10 @@ impl Forks<'_> {
                 let census = self.database.state().transactions.head().census_at_restore(
                     &restore, time, &self.database.buffers, &self.database.options.memory,
                 ).await?;
-                let epoch = WriterEpoch { epoch: Epoch(scope.successor_epoch) };
+                let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
                 let digest = self.database.persist_census_snapshot(epoch, at.0, &census).await?;
                 let mut entry = Entry {
-                    epoch: Epoch(scope.successor_epoch), witnessed: Vec::new(), fork_filter_digest: None, coordinates: Default::default(),
+                    epoch: WriterEpoch(scope.successor_epoch), witnessed: Vec::new(), fork_filter_digest: None, coordinates: Default::default(),
                     record: Record::Restored {
                         cap: cap_time.0, position: rtdb_value::coord::Version(to.position), at: parked.root_publish.through,
                         root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
@@ -389,7 +389,7 @@ impl Forks<'_> {
         };
         if saved.as_ref().is_some_and(|saved| saved != &recorded) { return Err(invalid_restore()); }
 
-        let epoch = WriterEpoch { epoch: Epoch(successor_epoch(base.version)?) };
+        let epoch = AppendAuthority { epoch: WriterEpoch(successor_epoch(base.version)?) };
         let register = self.database.options.domain_storage.placed_reclaim(log.database())?;
         register.install_writer(epoch.epoch.0).await?;
         let (frame, record) = self.database.read_replica_frame(log, &segment, at).await?;
@@ -567,7 +567,7 @@ impl Forks<'_> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
-        let epoch = WriterEpoch { epoch: Epoch(scope.successor_epoch) };
+        let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
         self.database.certify_parked_checkpoint(epoch, log, &image).await?;
         if let Some(registers) = &log.scoped_heads {
             let evidence = RecordedCut::parked(scope.cut_time_micros, recorded.marker.frame_digest);

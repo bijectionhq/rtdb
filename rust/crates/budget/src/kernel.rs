@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
-use rtdb_value::{zone::ZoneId, coord::{Lsn, Version}};
+use rtdb_value::{zone::ZoneId, coord::{Lsn, Version, WriterEpoch}};
 
 pub type Time = Timestamp;
 pub type Digest = [u8; 32];
@@ -16,9 +16,6 @@ pub struct HistoryFloor {
     pub position: u64,
     pub system_time: Time,
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Epoch(pub u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DatabaseId(pub Digest);
@@ -287,7 +284,7 @@ pub enum AuthorityKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Claim {
-    pub epoch: Epoch,
+    pub epoch: WriterEpoch,
     pub authority: AuthorityKind,
 }
 
@@ -445,7 +442,7 @@ mod tests {
             },
             stored: StoredEntry {
                 entry: Entry::Claim(Claim {
-                    epoch: Epoch(3),
+                    epoch: WriterEpoch(3),
                     authority: AuthorityKind::Writer,
                 }),
                 digest: [2; 32],

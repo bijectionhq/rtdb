@@ -6,7 +6,8 @@ use rtdb_fold_persisted::{
     head::HeadState, meta::{FoldMeta, PlacedRange}, pages::PageCache, table_catalog::{Limits, UnpublishedBudget},
 };
 use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
-use rtdb_log::{frame_header::FrameStream, segment_log::Epoch};
+use rtdb_value::coord::WriterEpoch;
+use rtdb_log::frame_header::FrameStream;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_tx::{
     system_time::TimeReq,
@@ -25,7 +26,7 @@ mod stage2;
 mod stage2b;
 mod topology;
 
-const HOME_EPOCH: Epoch = Epoch(7);
+const HOME_EPOCH: WriterEpoch = WriterEpoch(7);
 
 struct NoClaims;
 
@@ -121,7 +122,7 @@ const TWO: Place = Place::At([0x90, 0, 0, 0]);
 
 fn version(receipt: &Result<Receipt>) -> u64 { receipt.as_ref().unwrap().basis.position() }
 
-fn ask(shard: ShardId, epoch: u64, home_epoch: Epoch) -> GrantAsk {
+fn ask(shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> GrantAsk {
     GrantAsk {
         shard, epoch, home_epoch, globals_through: Version(0), applied_through: Version(0),
         asks: vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), lead: None, framed: false, global: false }],
@@ -265,7 +266,7 @@ async fn a_fenced_epoch_is_refused_stale_and_its_successor_takes_over() {
     };
     assert!(is_stale(&database.home.submit(late).await.unwrap_err()), "home refuses an old epoch's frame");
     assert!(is_stale(&database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap_err()));
-    assert!(is_stale(&database.home.grant(ask(ShardId(1), 2, Epoch(6))).await.unwrap_err()), "and another home epoch's");
+    assert!(is_stale(&database.home.grant(ask(ShardId(1), 2, WriterEpoch(6))).await.unwrap_err()), "and another home epoch's");
 
     let mut successor = database.writer(ShardId(1), 2).await;
     assert_eq!(successor.head().cut().basis.position(), written, "the successor applies its stream's committed frames");
@@ -477,13 +478,13 @@ impl ShardPort for LoseTerminal {
         self.home.forwarded(shard, after, globals_after).await
     }
 
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.home.stream_round(shard, epoch, home_epoch).await
     }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
 
-    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.home.reopen(shard, epoch, home_epoch, after, owed).await
     }
 }
@@ -555,13 +556,13 @@ impl ShardPort for LoseBatch {
         self.home.forwarded(shard, after, globals_after).await
     }
 
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.home.stream_round(shard, epoch, home_epoch).await
     }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
 
-    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.home.reopen(shard, epoch, home_epoch, after, owed).await
     }
 }
@@ -644,7 +645,7 @@ impl ShardPort for Together {
         self.home.forwarded(shard, after, globals_after).await
     }
 
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.home.stream_round(shard, epoch, home_epoch).await
     }
 
@@ -761,7 +762,7 @@ async fn a_refused_batch_releases_its_versions_at_once() {
     assert!(!database.home.complete_through(ShardId(1), granted), "a granted version is outstanding until written or released");
 
     let stale = FrameBatch { terms: Default::default(),
-        shard: ShardId(1), epoch: 1, home_epoch: Epoch(HOME_EPOCH.0 - 1), released: Vec::new(),
+        shard: ShardId(1), epoch: 1, home_epoch: WriterEpoch(HOME_EPOCH.0 - 1), released: Vec::new(),
         frames: vec![ShardFrame { version: granted, record: Record::Beacon }],
     };
     assert!(is_stale(&database.home.submit(stale).await.unwrap_err()));
@@ -816,7 +817,7 @@ impl ShardPort for LoseFirst {
         self.home.forwarded(shard, after, globals_after).await
     }
 
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.home.stream_round(shard, epoch, home_epoch).await
     }
 
@@ -925,7 +926,7 @@ async fn a_reseated_home_resumes_above_the_log_s_maximum_version_and_time_and_sh
     let written = one.transact(&[delete(b"a", ONE)]).await.remove(0).unwrap();
 
     let reseated = reseat_in_memory_home(&database.home, &database.log, FoldMeta::new([1; 16])).unwrap();
-    assert_eq!(reseated.home_epoch(), Epoch(HOME_EPOCH.0 + 1), "a reseated home runs under the next home epoch");
+    assert_eq!(reseated.home_epoch(), WriterEpoch(HOME_EPOCH.0 + 1), "a reseated home runs under the next home epoch");
     assert_eq!(reseated.route(ONE), database.home.route(ONE), "the placement map its log's Place records leave");
     assert_eq!(reseated.stream_head(ShardId(1)), Some(Version(written.basis.position())));
     assert!(is_stale(&reseated.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap_err()), "the old home's epoch is refused");
@@ -950,7 +951,7 @@ async fn a_home_never_resumes_under_a_home_epoch_below_one_its_log_names() {
     let (resume, meta) = HomeResume::of_frames(&database.log.frames(), FoldMeta::new([1; 16])).unwrap();
     assert_eq!(resume.home_epoch, HOME_EPOCH.0);
     let log = Arc::clone(&database.log) as Arc<dyn HomeLog>;
-    assert!(Home::resuming(Arc::clone(&log), rtdb_tx::replay::StreamMap::NEVER_SPLIT, Epoch(HOME_EPOCH.0 - 1), meta.clone(), resume.clone()).is_err());
+    assert!(Home::resuming(Arc::clone(&log), rtdb_tx::replay::StreamMap::NEVER_SPLIT, WriterEpoch(HOME_EPOCH.0 - 1), meta.clone(), resume.clone()).is_err());
     assert!(Home::resuming(log, rtdb_tx::replay::StreamMap::NEVER_SPLIT, HOME_EPOCH, meta, resume).is_ok(), "the same seat resumes");
 }
 

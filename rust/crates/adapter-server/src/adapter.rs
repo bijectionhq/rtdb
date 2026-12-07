@@ -21,7 +21,7 @@ use crate::protocol::{
     },
     submit_exchange,
 };
-use rtdb_budget::kernel::Epoch;
+use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
 use rtdb_auth::{Clock, Principal, ServingAdmission, ServingGrantRoute, VerifiedWorkloadGrant, WorkloadScopeLookup};
 use rtdb_budget::memory::MemoryBudget;
@@ -610,7 +610,7 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
         let database = call.database_id();
         let writer = call.adapter()
             .adapter_writer(&call.cancellation).await.map_err(|error| refusal_of(&error))?;
-        Ok(WriterBinding { database, db_log: writer.db_log, epoch: Epoch(writer.epoch) })
+        Ok(WriterBinding { database, db_log: writer.db_log, epoch: WriterEpoch(writer.epoch) })
     }
 
     async fn submit(&self, call: &AdapterWriteCall<D>, writer: WriterBinding, request: SubmitRequest, rows: Rows) -> Outcome<SubmitResult> {
@@ -652,7 +652,7 @@ pub trait AdapterHandoffRoute<D: AdapterAttachment>: Debug + Send + Sync {
         call.database_id()
     }
 
-    async fn handoff(&self, call: &AdapterWriteCall<D>, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
+    async fn handoff(&self, call: &AdapterWriteCall<D>, request: HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)>;
 }
 
 /// What a handoff on this node left for the successor's claim: the head version the departing writer's seat stood at,
@@ -697,7 +697,7 @@ impl NodeHandoff {
 
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> AdapterHandoffRoute<D> for NodeHandoff {
-    async fn handoff(&self, call: &AdapterWriteCall<D>, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
+    async fn handoff(&self, call: &AdapterWriteCall<D>, request: HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)> {
         let handed = call.adapter()
             .adapter_handoff(request.from_epoch, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
@@ -706,7 +706,7 @@ impl<D: AdapterAttachment> AdapterHandoffRoute<D> for NodeHandoff {
             let database = AdapterHandoffRoute::<D>::database_id(self, call);
             hook.handed_off(HandedOff { database, version: handed.version, last_writer: handed.last_writer }).await;
         }
-        Ok((Epoch(handed.epoch), proto::Handoff {
+        Ok((WriterEpoch(handed.epoch), proto::Handoff {
             cut: Some(proto::Cut {
                 database_id: request.database_id.clone(),
                 position: handed.cut.basis.position(),
@@ -906,7 +906,7 @@ struct AdmittedHandoff<D: AdapterAttachment> {
 
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> HandoffBackend for AdmittedHandoff<D> {
-    async fn handoff(&self, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
+    async fn handoff(&self, request: HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)> {
         self.call.bound_scope().await?;
         self.route.handoff(&self.call, request).await
     }

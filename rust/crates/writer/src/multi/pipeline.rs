@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_store::directory::{Cell, Db, Registers};
-use rtdb_log::segment_log::Epoch;
+use rtdb_value::coord::WriterEpoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload};
@@ -59,7 +59,7 @@ use rtdb_tx::log_entry::RecordLog;
 use super::flush::UploadedCut;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
-    Entry, LogAppend, LogBudget, WriterEpoch, MultiDatabase, Parked, Role, StoreReadTurn,
+    Entry, LogAppend, LogBudget, AppendAuthority, MultiDatabase, Parked, Role, StoreReadTurn,
     SegmentLog, Uuid, Writer, missing_receipt, next,
     sequencer::{GrantRequest, Sequencer},
     store_hold::StoreReadPoint,
@@ -610,7 +610,7 @@ pub(super) struct Authority {
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-    pub(super) writer_epoch: WriterEpoch,
+    pub(super) writer_epoch: AppendAuthority,
     next: Lsn,
     /// The writer's stream map, which places each frame it appends on the version line.
     stream: StreamMap,
@@ -1916,7 +1916,7 @@ impl Writes<'_> {
 
     pub(super) fn decide_terminal(
         &mut self,
-        writer_epoch: WriterEpoch,
+        writer_epoch: AppendAuthority,
         at: Lsn,
         upper: Timestamp,
     ) -> Result<(Append, Vec<TxKey>)> {
@@ -1956,7 +1956,7 @@ impl Writes<'_> {
 
     pub(super) async fn publish_staged(
         &mut self,
-        writer_epoch: WriterEpoch,
+        writer_epoch: AppendAuthority,
         accepted: Acknowledged<Append>,
         frame_digests: Vec<[u8; 32]>,
     ) -> Result<Vec<Receipt>> {
@@ -2222,7 +2222,7 @@ impl Writes<'_> {
 
     pub(super) async fn commit_one(
         &mut self,
-        writer_epoch: WriterEpoch,
+        writer_epoch: AppendAuthority,
         write: Append,
     ) -> Result<(Timestamp, Vec<Receipt>)> {
         self.commit_one_reserving(writer_epoch, write, 0).await
@@ -2230,7 +2230,7 @@ impl Writes<'_> {
 
     pub(super) async fn commit_one_reserving(
         &mut self,
-        writer_epoch: WriterEpoch,
+        writer_epoch: AppendAuthority,
         write: Append,
         reserve: u64,
     ) -> Result<(Timestamp, Vec<Receipt>)> {
@@ -2250,7 +2250,7 @@ impl Writes<'_> {
     }
 
     /// Appends one ordered group of control records and applies it on read-back.
-    pub(super) async fn commit_group(&mut self, writer_epoch: WriterEpoch, writes: Vec<Append>) -> Result<Vec<Receipt>> {
+    pub(super) async fn commit_group(&mut self, writer_epoch: AppendAuthority, writes: Vec<Append>) -> Result<Vec<Receipt>> {
         Box::pin(async move {
         for write in &writes {
             self.database.write_view().require_append_admitted(&write.entry.record)?;
@@ -2275,7 +2275,7 @@ impl Writes<'_> {
 
 impl WriteView<'_> {
     /// Checks the appointment is current, and returns the reads that showed it, for the append's final check.
-    pub(super) async fn check_managed_appointment(&self, epoch: Epoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<ReadSet> {
+    pub(super) async fn check_managed_appointment(&self, epoch: WriterEpoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<ReadSet> {
         self.append_authority(epoch)?;
         let now = self.database.keeper_time().await?.upper.max(self.database.durable_transactions().cut().system_time.next()?).max(at);
         Ok(self.durable_lookup(appointment.read_keys(&self.database.options.lineage_keys), |state, set| appointment.check_current(state, set, now)).await?.1)
@@ -2345,7 +2345,7 @@ impl WriteView<'_> {
         async move { rtdb_tx::transact::sample_store_clock(&*clock, runtime_clock, floor, skew).await }
     }
 
-    pub(super) fn append_authority(&self, epoch: Epoch) -> Result<Authority> {
+    pub(super) fn append_authority(&self, epoch: WriterEpoch) -> Result<Authority> {
         let writer_epoch = self.database.authority()?;
         if writer_epoch.epoch != epoch {
             return Err(no_writer());
@@ -2366,7 +2366,7 @@ impl WriteView<'_> {
 }
 
 impl Writes<'_> {
-    pub(super) fn install_writer(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+    pub(super) fn install_writer(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let state = self.database.state();
         let sequencer = Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?);
         let next = next(state.head)?;
@@ -2382,7 +2382,7 @@ impl Writes<'_> {
         Ok(())
     }
 
-    pub(super) async fn refuse_pending(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+    pub(super) async fn refuse_pending(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         if let Some(terminal) = self.database.state().transactions.recover_pending() {
             if self.database.write_state.writer.is_some() {
                 self.withdraw_writer();
@@ -2484,7 +2484,7 @@ impl Writes<'_> {
     }
 
     /// Appends `record` under `writer_epoch`, without checking that `writer_epoch`'s writer is installed.
-    async fn append_under(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Option<Receipt>> {
+    async fn append_under(&mut self, writer_epoch: AppendAuthority, record: Record) -> Result<Option<Receipt>> {
         self.database.require_quarantine_clear().await?;
         let at = next(self.database.state().head)?;
         let mut entry = Entry {
@@ -2561,7 +2561,7 @@ impl Writes<'_> {
         self.append_control(writer_epoch, Record::Beacon).await
     }
 
-    pub(super) async fn append_control(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<()> {
+    pub(super) async fn append_control(&mut self, writer_epoch: AppendAuthority, record: Record) -> Result<()> {
         Box::pin(async move {
         let write = self.reserve_control(writer_epoch, record)?;
         self.commit_one(writer_epoch, write).await?;
@@ -2570,7 +2570,7 @@ impl Writes<'_> {
     }
 
     pub(super) async fn append_restore(
-        &mut self, writer_epoch: WriterEpoch, record: Record,
+        &mut self, writer_epoch: AppendAuthority, record: Record,
     ) -> Result<Option<rtdb_log::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
             let write = self.reserve_control(writer_epoch, record)?;
@@ -2587,7 +2587,7 @@ impl Writes<'_> {
         }).await
     }
 
-    fn reserve_control(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Append> {
+    fn reserve_control(&mut self, writer_epoch: AppendAuthority, record: Record) -> Result<Append> {
         self.database.authority()?;
         // Refused before a position is reserved for it: a database of one stream writes no reserved shard record but
         // home's `Place`, which a split or a shard's failover appends, and the `Adopted` home appends when a shard
@@ -2627,7 +2627,7 @@ impl Writes<'_> {
     }
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
-    pub(super) async fn append_group(&mut self, writer_epoch: WriterEpoch, records: Vec<Record>) -> Result<Lsn> {
+    pub(super) async fn append_group(&mut self, writer_epoch: AppendAuthority, records: Vec<Record>) -> Result<Lsn> {
         if let Some(Record::Shard(record)) = records.iter()
             .find(|record| matches!(record, Record::Shard(shard) if !matches!(shard, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })))
         {
@@ -2691,7 +2691,7 @@ impl WriteView<'_> {
 
 /// The append a decision plans. The entry carries the version the grant gave it (SHARD-v1 A17); its log position is
 /// where the stream holds that version, which at N = 1 is the next one the writer reserved.
-pub(super) fn plan(decision: Decision, writer_epoch: WriterEpoch, stream: StreamMap) -> Result<Planned> {
+pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: StreamMap) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
@@ -2848,7 +2848,7 @@ mod waiting_tests {
 
     #[test]
     fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_position_holds_it() {
-        let epoch = WriterEpoch { epoch: rtdb_log::segment_log::Epoch(4) };
+        let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };
         let record = Bytes::from(TransactionRecord::Settle { tx: 6 }.encode().unwrap());
         for offset in [0, 9] {
             let stream = StreamMap::aligned(offset);

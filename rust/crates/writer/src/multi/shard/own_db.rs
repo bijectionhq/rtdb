@@ -28,9 +28,9 @@ use rtdb_budget::kernel::RootPublish;
 use rtdb_fold_persisted::pages::ShardRoot;
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, publication, put_birth_root, recovery::{Won, walk}};
 use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
-use rtdb_log::segment_log::{DropCoveredError, Epoch, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
+use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
 use rtdb_unit_store::ObjectStore;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::WriterEpoch};
 use uuid::Uuid;
 
 use super::home_log::{HomeLog, SegmentHomeLog};
@@ -95,7 +95,7 @@ impl LogShardDatabases {
         let head = Lsn(writer.segment().genesis.base.0.saturating_sub(1));
         let now = Arc::clone(&self.runtime_now);
         let seat = SeatedLog {
-            log, writer: Arc::new(Seat::new(writer, tail, move || now())), epoch: Epoch(version.0),
+            log, writer: Arc::new(Seat::new(writer, tail, move || now())), epoch: WriterEpoch(version.0),
             witnessed: self.witnessed(),
         };
         let (db_log, log) = self.segment_home_log(database, seat, head)?;
@@ -177,7 +177,7 @@ impl ShardDatabases for LogShardDatabases {
         let head = Lsn(segment.genesis.base.0.saturating_sub(1));
         let now = Arc::clone(&self.runtime_now);
         let seat = SeatedLog {
-            log, writer: Arc::new(Seat::reading(segment, tail, move || now())), epoch: Epoch(current.version.0),
+            log, writer: Arc::new(Seat::reading(segment, tail, move || now())), epoch: WriterEpoch(current.version.0),
             witnessed: self.witnessed(),
         };
         self.home_log(database, seat, head)

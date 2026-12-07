@@ -19,7 +19,7 @@ pub mod terminal;
 pub mod time;
 
 pub use database_scope::{DatabaseLog, PoolLog, fenced_end, fork_child};
-pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, Epoch, QuorumHead, SEGMENT_EXPIRED, WRITER_EQUIVOCATED};
+pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHead, SEGMENT_EXPIRED, WRITER_EQUIVOCATED};
 pub use limits::{LogId, LogLimits, ROLL_LEAD, roll_lead};
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 pub use refusal::{checked_head, log_anomaly, no_writer, write_anomaly, FENCE_CERTIFICATE, LOG_UNKNOWN, ROOT_UNSETTLED, fence_refused, log_error, write_error};

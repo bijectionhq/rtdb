@@ -41,7 +41,7 @@ use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_fold_persisted::pages::PageCache;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
-use rtdb_log::segment_log::Epoch;
+use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::transact::{
     Cell, Declaration, Guard, Op as Write_, Receipt, Row, Transact, TransactState, TransactionRecord, Version as RowVersion, Window,
 };
@@ -79,7 +79,7 @@ const MAX_KILLS: u32 = 3;
 const MAX_FAILOVERS: u32 = 2;
 /// The placement map's fold metadata id, as `in_memory_home` is given it.
 const META: [u8; 16] = [1; 16];
-const HOME_EPOCH: Epoch = Epoch(1);
+const HOME_EPOCH: WriterEpoch = WriterEpoch(1);
 /// A workload request's idempotency key: this tag, then its transaction id, big-endian.
 const KEY_TAG: &[u8] = b"shardtk\0";
 /// The key of home's declaration of the placed table, which names no workload transaction.
@@ -324,7 +324,7 @@ impl ShardPort for Link {
         self.home.forwarded(shard, after, globals_after).await
     }
 
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.home.stream_round(shard, epoch, home_epoch).await
     }
 

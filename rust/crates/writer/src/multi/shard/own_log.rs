@@ -19,7 +19,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::pages::ShardRoot;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_log::segment_log::{Epoch, SegmentLogError, segment_log_error};
+use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLogError, segment_log_error}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -299,7 +299,7 @@ impl ShardPort for OwnLogPort {
         self.home().forwarded(shard, after, globals_after).await
     }
 
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.home().stream_round(shard, epoch, home_epoch).await
     }
 
@@ -314,7 +314,7 @@ impl ShardPort for OwnLogPort {
     /// stream's frames above `after` where they lie, and reports them to home with the versions it is granted again.
     /// The shard's epoch stays: the takeover is the fence (V9). A frame home owed whose append was lost is reported
     /// landed if the log holds it and refused otherwise, so home owes it again.
-    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         let _appending = self.appending.lock().await;
         let home = self.home();
         let log = self.databases.take_over(self.database).await?;

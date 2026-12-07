@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_array::{BinaryArray, Int64Array, RecordBatch};
-use {rtdb_budget::kernel::{Cut, Epoch, DatabaseId as KernelDatabaseId}, rtdb_value::coord::Version};
+use {{rtdb_value::coord::WriterEpoch, rtdb_budget::kernel::{Cut, DatabaseId as KernelDatabaseId}}, rtdb_value::coord::Version};
 
 use super::*;
 
@@ -13,7 +13,7 @@ fn writer() -> WriterBinding {
     WriterBinding {
         database: DATABASE,
         db_log: KernelDatabaseId(DATABASE_ID),
-        epoch: Epoch(1),
+        epoch: WriterEpoch(1),
     }
 }
 

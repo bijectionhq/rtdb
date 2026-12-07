@@ -130,7 +130,7 @@ impl WriteView<'_> {
         }
     }
 
-    pub(super) async fn keep_rolled_evidence(&self, epoch: super::WriterEpoch) -> Result<()> {
+    pub(super) async fn keep_rolled_evidence(&self, epoch: super::AppendAuthority) -> Result<()> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let stand = seat.stand();
         if stand.tail.is_empty() { return Ok(()); }
@@ -143,7 +143,7 @@ impl WriteView<'_> {
     }
 
     pub(super) async fn keep_full_evidence_packs(
-        &self, epoch: super::WriterEpoch, through: Lsn,
+        &self, epoch: super::AppendAuthority, through: Lsn,
     ) -> Result<()> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let segment = seat.segment();
@@ -153,13 +153,13 @@ impl WriteView<'_> {
     }
 
     pub(super) async fn keep_segment_evidence(
-        &self, epoch: super::WriterEpoch, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn,
+        &self, epoch: super::AppendAuthority, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn,
     ) -> Result<()> {
         self.keep_evidence(epoch, log, head, segment, through, true).await
     }
 
     async fn keep_evidence(
-        &self, epoch: super::WriterEpoch, log: &DatabaseLog, head: &Versioned<Head>,
+        &self, epoch: super::AppendAuthority, log: &DatabaseLog, head: &Versioned<Head>,
         segment: &SegmentRef, through: Lsn, closed: bool,
     ) -> Result<()> {
         if through < segment.genesis.base { return Ok(()); }

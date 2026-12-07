@@ -18,7 +18,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_fold_persisted::pages::ShardRoot;
-use rtdb_log::segment_log::Epoch;
+use rtdb_value::coord::WriterEpoch;
 use rtdb_value::{error::{Anomaly, OverloadCause, Result}, coord::{Lsn, Version}};
 
 use super::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, Reopened, ShardPort, ShardWriter, StreamRound};
@@ -205,7 +205,7 @@ impl ShardPort for TrimGate {
         self.port.forwarded(shard, after, globals_after).await
     }
 
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         self.port.stream_round(shard, epoch, home_epoch).await
     }
 
@@ -215,7 +215,7 @@ impl ShardPort for TrimGate {
 
     fn lags(&self, shard: ShardId) -> bool { self.port.lags(shard) }
 
-    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }
 
@@ -285,7 +285,7 @@ mod tests {
         use rtdb_fold_persisted::meta::FoldMeta;
         use super::super::{ShardFrame, in_memory_home};
 
-        let (home, _log) = in_memory_home(Epoch(7), FoldMeta::new([1; 16]));
+        let (home, _log) = in_memory_home(WriterEpoch(7), FoldMeta::new([1; 16]));
         home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ONE, 1).await.unwrap();
         home.place(vec![PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: Some([0xc0, 0, 0, 0]) }], TWO, 1).await.unwrap();
         let gate = TrimGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, TrimLedger::new(100, Lsn(1)));
@@ -295,7 +295,7 @@ mod tests {
             ledger.appended(TWO, Lsn(2), 60);
         }
         let batch = |record| FrameBatch {
-            shard: TWO, epoch: 1, home_epoch: Epoch(7), frames: vec![ShardFrame { version: Version(40), record }],
+            shard: TWO, epoch: 1, home_epoch: WriterEpoch(7), frames: vec![ShardFrame { version: Version(40), record }],
             released: Vec::new(), terms: Default::default(),
         };
         let refused = gate.submit(batch(Record::Beacon)).await.unwrap_err();

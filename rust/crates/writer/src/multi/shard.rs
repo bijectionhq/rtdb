@@ -82,13 +82,13 @@ pub use writer::{FundedEntry, PeerReads, SHARD_TAIL_BELOW_HEAD, ShardRequest, Sh
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::meta::FoldMeta;
-use rtdb_log::segment_log::Epoch;
+use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::replay::StreamMap;
 use rtdb_value::{error::Result, coord::Version};
 
 /// Home over a log held in memory, for an in-process database of N shards that never split before: its stream offset
 /// is 0, its log starts at position 1, and its placement map starts from `meta`'s. The N-shard testkit builds on it.
-pub fn in_memory_home(home_epoch: Epoch, meta: FoldMeta) -> (Arc<Home>, Arc<MemoryHomeLog>) {
+pub fn in_memory_home(home_epoch: WriterEpoch, meta: FoldMeta) -> (Arc<Home>, Arc<MemoryHomeLog>) {
     let log = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, StreamMap::NEVER_SPLIT, home_epoch, Version(0), meta);
     (home, log)
@@ -100,6 +100,6 @@ pub fn in_memory_home(home_epoch: Epoch, meta: FoldMeta) -> (Arc<Home>, Arc<Memo
 /// over `meta` and the global records of its stream (V6).
 pub fn reseat_in_memory_home(previous: &Home, log: &Arc<MemoryHomeLog>, meta: FoldMeta) -> Result<Arc<Home>> {
     let (resume, meta) = HomeResume::of_frames(&log.frames(), meta)?;
-    let epoch = Epoch(previous.home_epoch().0.max(resume.home_epoch).saturating_add(1));
+    let epoch = WriterEpoch(previous.home_epoch().0.max(resume.home_epoch).saturating_add(1));
     Home::resuming(Arc::clone(log) as Arc<dyn HomeLog>, StreamMap::NEVER_SPLIT, epoch, meta, resume)
 }

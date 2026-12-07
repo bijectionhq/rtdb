@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{Hold, ShardId}};
-use rtdb_log::segment_log::Epoch;
+use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::{system_time::TimeReq, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, timestamp::Timestamp};
 
@@ -73,7 +73,7 @@ pub struct Ask {
 pub struct GrantAsk {
     pub shard: ShardId,
     pub epoch: u64,
-    pub home_epoch: Epoch,
+    pub home_epoch: WriterEpoch,
     /// The highest global record the shard has applied: home ships every later one with the grant.
     pub globals_through: Version,
     /// The highest version of the shard's own stream it has applied: home forwards nothing at or below it again.
@@ -93,7 +93,7 @@ pub struct ShardGrant {
     pub commit_ts: Timestamp,
     pub shard: ShardId,
     pub epoch: u64,
-    pub home_epoch: Epoch,
+    pub home_epoch: WriterEpoch,
 }
 
 impl ShardGrant {
@@ -144,7 +144,7 @@ pub struct Granted {
 pub struct SlotAsk {
     pub shard: ShardId,
     pub epoch: u64,
-    pub home_epoch: Epoch,
+    pub home_epoch: WriterEpoch,
     pub globals_through: Version,
     pub applied_through: Version,
     /// The transaction's own ask; a slot is always framed.
@@ -171,7 +171,7 @@ pub struct ShardFrame {
 pub struct FrameBatch {
     pub shard: ShardId,
     pub epoch: u64,
-    pub home_epoch: Epoch,
+    pub home_epoch: WriterEpoch,
     pub frames: Vec<ShardFrame>,
     pub released: Vec<Version>,
     /// What the append that holds the frames must meet besides their epochs and versions.
@@ -249,7 +249,7 @@ pub trait ShardPort: Send + Sync {
 
     /// The round of a fresh read on `shard`'s stream (SHARD-v1 §4), or [`SHARD_STALE`] when `(shard, epoch)` or
     /// `home_epoch` is no longer current.
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound>;
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound>;
 
     /// Whether `shard` is complete through `through` (V5): its stream holds a frame at or above `through`, or every
     /// version at or below `through` home granted it is in its stream or voided by an epoch fence, and no later grant
@@ -275,7 +275,7 @@ pub trait ShardPort: Send + Sync {
     /// appender), reads the stream's frames above `after` where they lie, and grants `shard` again each version of
     /// `owed` that did not land. Refused [`SHARD_STALE`] when `(shard, epoch)` or `home_epoch` is no longer current. A
     /// port that cannot reopen a stream refuses [`SHARD_UNSUPPORTED`], and the writer stays as the failure left it.
-    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         let _ = (shard, epoch, home_epoch, after, owed);
         Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port reopens no shard stream"))
     }

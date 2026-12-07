@@ -9,7 +9,7 @@ use logkeeper_contract::{Digest32, Head, Lsn, Refusal, Versioned, WriteError};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::{
-    WriterEpoch,
+    AppendAuthority,
     flush::Trigger,
     seat::{SeatLifecycle, Seating},
 };
@@ -123,7 +123,7 @@ impl SeatLifecycle<'_> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         self.database.seat.seating.held().ok_or_else(no_writer)?;
         let version = super::seat::seat_version(&seat).await?;
-        let writer_epoch = WriterEpoch { epoch: rtdb_log::segment_log::Epoch(version.0) };
+        let writer_epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(version.0) };
         match seat.log.seal_parked(version, parked.root.park(parked.chain)?, parked.recorded).await {
             Ok(head) => {
                 self.database.seat.seating = Seating::Unseated;
@@ -131,7 +131,7 @@ impl SeatLifecycle<'_> {
                 // roll in place moves past the seat's own. The parked root and its certification are this writer's, so
                 // they go under the epoch it installed, as every record it certified did.
                 debug_assert!(writer_epoch.epoch.0 >= seat.epoch.0, "head versions only grow");
-                let own = WriterEpoch { epoch: seat.epoch };
+                let own = AppendAuthority { epoch: seat.epoch };
                 let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::fault("rtdb/park-head", "A park's seal installed no Cold head"))?;
                 put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await?;
@@ -146,7 +146,7 @@ impl SeatLifecycle<'_> {
     /// Drops every rolled segment before the Cold seal, cutting a root first where no checkpoint covers them yet: the
     /// Cold head names no segment, so a segment left in the tail would keep its `K_S` with no writer to reach it.
     /// Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered `Needed` leaves it.
-    async fn drop_rolled_for_park(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+    async fn drop_rolled_for_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let rolled_end = match self.database.db_log.seat() {
             Some(seat) if !seat.stand().tail.is_empty() => Lsn(seat.segment().genesis.base.0.saturating_sub(1)),
             Some(_) => return Ok(()),

@@ -16,7 +16,7 @@
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_log::segment_log::Epoch;
+use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::{replay::StreamMap, system_time::{self, TimeRefusal, TimeReq}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
@@ -97,7 +97,7 @@ pub(super) struct Grant {
     pub(super) fallback: Option<GrantedTime>,
     pub(super) shard: ShardId,
     pub(super) epoch: u64,
-    pub(super) home_epoch: Epoch,
+    pub(super) home_epoch: WriterEpoch,
 }
 
 impl Grant {
@@ -155,13 +155,13 @@ pub(super) struct Sequencer {
     last: Version,
     shard: ShardId,
     epoch: u64,
-    home_epoch: Epoch,
+    home_epoch: WriterEpoch,
 }
 
 impl Sequencer {
     /// Home's sequencer under the writer epoch `home_epoch`, which is also home's own shard epoch, resuming after
     /// `last`.
-    pub(super) fn home(home_epoch: Epoch, last: Version) -> Self {
+    pub(super) fn home(home_epoch: WriterEpoch, last: Version) -> Self {
         Self { last, shard: ShardId::HOME, epoch: home_epoch.0, home_epoch }
     }
 
@@ -184,7 +184,7 @@ impl Sequencer {
     }
 
     /// Home's writer epoch, which every grant names.
-    pub(super) fn home_epoch(&self) -> Epoch { self.home_epoch }
+    pub(super) fn home_epoch(&self) -> WriterEpoch { self.home_epoch }
 
     /// The highest version taken: every later grant lies above it.
     pub(super) fn last(&self) -> Version { self.last }
@@ -343,7 +343,7 @@ mod tests {
             let mut draw = Draw(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
             let stream = StreamMap::aligned(draw.below(3) * 1_000);
             let head = Lsn(draw.below(50));
-            let epoch = Epoch(draw.below(9) + 1);
+            let epoch = WriterEpoch(draw.below(9) + 1);
             let mut today = Today { next: Lsn(head.0 + 1), previous: (head.0 > 0).then_some(500) };
             let mut sequencer = Sequencer::home(epoch, stream.version(head).unwrap());
             let mut last_terminal = None;
@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn a_batch_takes_contiguous_versions_and_increasing_times_from_its_maximum_floor() {
         let stream = StreamMap::aligned(7);
-        let sequencer = Sequencer::home(Epoch(3), Version(16));
+        let sequencer = Sequencer::home(WriterEpoch(3), Version(16));
         let after = Predecessor { next_lsn: Lsn(10), time: Some(Timestamp(900)) };
         let batch = [
             GrantRequest::observed(Timestamp(100), false),
@@ -407,10 +407,10 @@ mod tests {
     fn a_grant_starts_above_both_the_last_version_and_the_next_log_position() {
         let stream = StreamMap::NEVER_SPLIT;
         let after = Predecessor { next_lsn: Lsn(12), time: None };
-        let behind = Sequencer::home(Epoch(1), Version(4));
+        let behind = Sequencer::home(WriterEpoch(1), Version(4));
         assert_eq!(behind.grant(stream, after, GlobalGate::Owner, &[GrantRequest::observed(Timestamp(1), false)]).unwrap()[0].version,
             Version(12), "control records moved the next log position past the last version");
-        let ahead = Sequencer::home(Epoch(1), Version(12));
+        let ahead = Sequencer::home(WriterEpoch(1), Version(12));
         let error = ahead.grant(stream, after, GlobalGate::Owner, &[GrantRequest::observed(Timestamp(1), false)]).unwrap_err();
         assert_eq!(error.code, "rtdb/stream-misaligned", "at N = 1 a version above the next log position is a hole");
     }
@@ -418,14 +418,14 @@ mod tests {
     #[test]
     fn a_shard_grant_names_its_seat_and_is_not_tied_to_log_positions() {
         let stream = StreamMap::NEVER_SPLIT;
-        let sequencer = Sequencer::home(Epoch(2), Version(20));
+        let sequencer = Sequencer::home(WriterEpoch(2), Version(20));
         let after = Predecessor { next_lsn: Lsn(12), time: Some(Timestamp(5)) };
         let seat = Seat { shard: ShardId(1), epoch: 4 };
         let batch = [GrantRequest::observed(Timestamp(9), false), GrantRequest::observed(Timestamp(9), false)];
         let grants = sequencer.grant_to(seat, stream, after, GlobalGate::Shard { uncommitted: None }, &batch).unwrap();
         assert_eq!(grants.iter().map(|grant| (grant.version, grant.time)).collect::<Vec<_>>(),
             vec![(Version(21), Ok(Timestamp(9))), (Version(22), Ok(Timestamp(10)))]);
-        assert_eq!((grants[0].shard, grants[0].epoch, grants[0].home_epoch), (ShardId(1), 4, Epoch(2)));
+        assert_eq!((grants[0].shard, grants[0].epoch, grants[0].home_epoch), (ShardId(1), 4, WriterEpoch(2)));
         let aligned = sequencer.grant(stream, after, GlobalGate::Owner, &batch[..1]).unwrap_err();
         assert_eq!(aligned.code, "rtdb/stream-misaligned", "home's own one-stream grant still checks alignment");
     }
@@ -433,7 +433,7 @@ mod tests {
     #[test]
     fn a_shard_grant_never_passes_an_uncommitted_global_record_and_home_s_does() {
         let stream = StreamMap::NEVER_SPLIT;
-        let sequencer = Sequencer::home(Epoch(1), Version(9));
+        let sequencer = Sequencer::home(WriterEpoch(1), Version(9));
         let after = Predecessor { next_lsn: Lsn(10), time: None };
         let seat = Seat { shard: ShardId(1), epoch: 1 };
         let request = [GrantRequest::observed(Timestamp(1), false)];
@@ -445,7 +445,7 @@ mod tests {
     #[test]
     fn a_grant_carries_the_time_refusal_and_does_not_move_the_cursor() {
         let stream = StreamMap::NEVER_SPLIT;
-        let mut sequencer = Sequencer::home(Epoch(1), Version(0));
+        let mut sequencer = Sequencer::home(WriterEpoch(1), Version(0));
         let after = Predecessor { next_lsn: Lsn(1), time: Some(Timestamp(i64::MAX - 1)) };
         let request = [GrantRequest::observed(Timestamp(0), false)];
         let first = sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap();
@@ -471,7 +471,7 @@ mod tests {
         for seed in 1..=64u64 {
             let mut draw = Draw(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
             let mut previous = (draw.below(2) == 0).then(|| draw.below(2_000) as i64);
-            let mut sequencer = Sequencer::home(Epoch(1), stream.version(Lsn(9)).unwrap());
+            let mut sequencer = Sequencer::home(WriterEpoch(1), stream.version(Lsn(9)).unwrap());
             let mut next = Lsn(10);
             for _ in 0..100 {
                 let now = draw.below(2_000) as i64;

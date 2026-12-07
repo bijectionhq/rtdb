@@ -17,7 +17,7 @@ use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_session::node_runtime::Database;
 use rtdb_auth::SessionIdentity;
-use rtdb_budget::kernel::{Epoch, DatabaseId as KernelDatabaseId};
+use {rtdb_value::coord::WriterEpoch, rtdb_budget::kernel::{DatabaseId as KernelDatabaseId}};
 use tonic::Code;
 
 use super::{Client, Running};
@@ -311,7 +311,7 @@ impl AdapterSubmitRoute<Database> for OrderedSubmit {
         Ok(WriterBinding {
             database: TENANT,
             db_log: KernelDatabaseId([17; 32]),
-            epoch: Epoch(9),
+            epoch: WriterEpoch(9),
         })
     }
 
@@ -323,7 +323,7 @@ impl AdapterSubmitRoute<Database> for OrderedSubmit {
         _: Rows,
     ) -> Outcome<SubmitResult> {
         assert_eq!(call.database_id(), DatabaseId(super::support::database_id("tenant")));
-        assert_eq!(writer.epoch, Epoch(9));
+        assert_eq!(writer.epoch, WriterEpoch(9));
         let time = request.requested_micros.unwrap();
         self.submissions.lock().unwrap().push(time);
         self.seal_kinds.lock().unwrap().push(request.seal_evidence());

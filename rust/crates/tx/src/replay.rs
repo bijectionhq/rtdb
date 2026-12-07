@@ -12,7 +12,7 @@ use rtdb_fold_persisted::meta::{FoldMetaView, FoldMeta, FoldMetaEffect, KeptFork
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
-use rtdb_log::segment_log::Epoch;
+use rtdb_value::coord::WriterEpoch;
 use crate::transact::{Effect, Receipt, TransactState, TransactionRecord};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::TransactionKey},
@@ -303,7 +303,7 @@ pub struct Committed {
     pub floor: Lsn,
     pub log_floor: Lsn,
     pub head: Lsn,
-    pub epoch: Epoch,
+    pub epoch: WriterEpoch,
     /// The parent root this database id was forked from, when its first record is `Forked`.
     pub forked: Option<(Uuid, ForkPin)>,
     expected_fork_filter_digest: Option<[u8; 32]>,
@@ -417,7 +417,7 @@ impl Committed {
             floor,
             log_floor: floor,
             head: Lsn(floor.0 - 1),
-            epoch: Epoch(0),
+            epoch: WriterEpoch(0),
             forked: None,
             expected_fork_filter_digest: None,
             records: Vec::new(),
@@ -988,7 +988,7 @@ impl Committed {
     }
 
     /// Moves the applied position past the record at `lsn`.
-    fn advance(&mut self, lsn: Lsn, epoch: Epoch, record: Record, charge: u64) {
+    fn advance(&mut self, lsn: Lsn, epoch: WriterEpoch, record: Record, charge: u64) {
         self.epoch = epoch;
         self.head = lsn;
         self.tail = None;
@@ -1623,7 +1623,7 @@ fn folds(multiplexed: bool, scope: FoldScope, stream: FrameStream) -> Folds {
 /// V9 on home's multiplexed log: a frame of another shard at `lsn` names that shard's epoch in `placement`, the
 /// placement map as the frames before it leave it, and home's writer epoch `home`, which its entry carries.
 fn check_epochs(
-    placement: &rtdb_fold_persisted::meta::ShardPlacement, home: Epoch, lsn: Lsn, coordinates: &FrameCoordinates,
+    placement: &rtdb_fold_persisted::meta::ShardPlacement, home: WriterEpoch, lsn: Lsn, coordinates: &FrameCoordinates,
 ) -> Result<()> {
     let FrameStream::Shard { shard, epoch, home_epoch } = coordinates.stream else { return Ok(()) };
     let current = placement.epoch(ShardId(shard.get()));
@@ -1793,15 +1793,15 @@ mod stream_map_tests {
         let frame = |epoch, home_epoch| FrameCoordinates {
             stream: FrameStream::Shard { shard: std::num::NonZeroU32::new(1).unwrap(), epoch, home_epoch }, offset: -1, ordinal: 0,
         };
-        check_epochs(meta.shard_placement(), Epoch(7), Lsn(4), &frame(1, 7)).unwrap();
-        check_epochs(meta.shard_placement(), Epoch(7), Lsn(4), &FrameCoordinates::aligned(0)).unwrap();
-        assert_eq!(check_epochs(meta.shard_placement(), Epoch(8), Lsn(4), &frame(1, 7)).unwrap_err().code, SHARD_FRAME_STALE);
+        check_epochs(meta.shard_placement(), WriterEpoch(7), Lsn(4), &frame(1, 7)).unwrap();
+        check_epochs(meta.shard_placement(), WriterEpoch(7), Lsn(4), &FrameCoordinates::aligned(0)).unwrap();
+        assert_eq!(check_epochs(meta.shard_placement(), WriterEpoch(8), Lsn(4), &frame(1, 7)).unwrap_err().code, SHARD_FRAME_STALE);
         let fenced = place(&meta, 2, 2);
-        assert_eq!(check_epochs(fenced.shard_placement(), Epoch(7), Lsn(5), &frame(1, 7)).unwrap_err().code, SHARD_FRAME_STALE);
+        assert_eq!(check_epochs(fenced.shard_placement(), WriterEpoch(7), Lsn(5), &frame(1, 7)).unwrap_err().code, SHARD_FRAME_STALE);
         let unplaced = FrameCoordinates {
             stream: FrameStream::Shard { shard: std::num::NonZeroU32::new(2).unwrap(), epoch: 1, home_epoch: 7 }, offset: 0, ordinal: 0,
         };
-        assert_eq!(check_epochs(meta.shard_placement(), Epoch(7), Lsn(5), &unplaced).unwrap_err().code, SHARD_FRAME_STALE);
+        assert_eq!(check_epochs(meta.shard_placement(), WriterEpoch(7), Lsn(5), &unplaced).unwrap_err().code, SHARD_FRAME_STALE);
     }
 
     #[test]

@@ -17,7 +17,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 use super::pipeline::{
     AttemptError, MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,
 };
-use super::{Lsn, pipeline::{Writes, WriteView}, WriterEpoch};
+use super::{Lsn, pipeline::{Writes, WriteView}, AppendAuthority};
 use rtdb_tx::replay::StreamMap;
 
 pub(super) enum Ordered {
@@ -29,7 +29,7 @@ pub(super) enum Ordered {
 /// accepted, rather than one it refused.
 pub(super) struct PendingOriginal {
     at: Lsn,
-    writer_epoch: WriterEpoch,
+    writer_epoch: AppendAuthority,
     stream: StreamMap,
     guarded: bool,
     /// The `hi` the keepers witnessed at the original's own append, which decides its terminal.

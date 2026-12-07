@@ -40,7 +40,8 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sy
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
 use rtdb_fold_persisted::meta::{FoldMeta, PlaceOwner, PlacedRange, ShardPlacement, place_effect};
-use rtdb_log::{frame_header::{FrameCoordinates, FrameStream}, segment_log::Epoch};
+use rtdb_value::coord::WriterEpoch;
+use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_tx::replay::StreamMap;
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 use tokio::sync::{Notify, oneshot, watch};
@@ -328,7 +329,7 @@ impl Home {
     /// Home over `log` under the writer epoch `home_epoch`, after the version `last` its log already holds, with the
     /// fold metadata `meta` of its head (its placement map) and its stream map `stream`: a home whose log holds no frame
     /// of another stream and no transaction above `last`.
-    pub fn new(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, last: Version, meta: FoldMeta) -> Arc<Self> {
+    pub fn new(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: WriterEpoch, last: Version, meta: FoldMeta) -> Arc<Self> {
         Self::open(log, stream, home_epoch, meta, HomeResume::after(last, None))
     }
 
@@ -337,7 +338,7 @@ impl Home {
     /// global records to every shard that has not applied them. `home_epoch` must be at least every home epoch the log
     /// names, and above them for a home that takes over from another, so that every grant and frame of the old home is
     /// refused (V9); [`HomeResume::home_epoch`] is the highest the log names.
-    pub fn resuming(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, meta: FoldMeta, resume: HomeResume) -> Result<Arc<Self>> {
+    pub fn resuming(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: WriterEpoch, meta: FoldMeta, resume: HomeResume) -> Result<Arc<Self>> {
         if home_epoch.0 < resume.home_epoch {
             return Err(Anomaly::fault("rtdb/transaction-order", format!(
                 "Home resumes under home epoch {}, below the home epoch {} its log names", home_epoch.0, resume.home_epoch,
@@ -346,7 +347,7 @@ impl Home {
         Ok(Self::open(log, stream, home_epoch, meta, resume))
     }
 
-    fn open(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: Epoch, meta: FoldMeta, resume: HomeResume) -> Arc<Self> {
+    fn open(log: Arc<dyn HomeLog>, stream: StreamMap, home_epoch: WriterEpoch, meta: FoldMeta, resume: HomeResume) -> Arc<Self> {
         let HomeResume { last, last_time, last_commit_ts, streams, globals, timed, slots, .. } = resume;
         // V7: a home over a log that holds a version lease resumes above both its bounds, since a shard writing its own
         // log may hold any version and time below them, and takes no such shard as complete through the old lease
@@ -393,7 +394,7 @@ impl Home {
         })
     }
 
-    pub fn home_epoch(&self) -> Epoch { self.lock().sequencer.home_epoch() }
+    pub fn home_epoch(&self) -> WriterEpoch { self.lock().sequencer.home_epoch() }
 
     /// Raises the database-wide predecessor to `time`, a time a stream of the log took that home's own state did not
     /// see: every later grant's time lies above it (V1, SHARD-v1 §5). A shard opened from its root after home resumed
@@ -804,7 +805,7 @@ impl Home {
     }
 
     /// Whether `(shard, epoch)` and `home_epoch` are current (V9) under the placement map of `meta`.
-    fn current(state: &HomeState, meta: &FoldMeta, shard: ShardId, epoch: u64, home_epoch: Epoch) -> bool {
+    fn current(state: &HomeState, meta: &FoldMeta, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> bool {
         let home = state.sequencer.home_epoch();
         home_epoch == home && if shard == ShardId::HOME {
             epoch == home.0
@@ -1509,7 +1510,7 @@ impl ShardPort for Home {
         Ok(Forwarded { frames, globals })
     }
 
-    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: Epoch) -> Result<StreamRound> {
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
         let state = self.lock();
         if !Self::current(&state, &state.meta, shard, epoch, home_epoch) {
             return Err(stale("The read's shard epoch or home epoch is no longer current"));
@@ -1540,7 +1541,7 @@ impl ShardPort for Home {
         Ok(!slotted && (streamed || (through <= state.sequencer.last() && !unwritten)))
     }
 
-    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: Epoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         {
             let state = self.lock();
             if !Self::current(&state, &state.meta, shard, epoch, home_epoch) {
@@ -1572,7 +1573,7 @@ impl ShardPort for Home {
 #[cfg(test)]
 mod group_tests {
     use rtdb_format::log_record::{Record, shard::ShardId};
-    use rtdb_log::segment_log::Epoch;
+    use rtdb_value::coord::WriterEpoch;
     use rtdb_value::coord::Version;
     use tokio::sync::oneshot;
 
@@ -1582,7 +1583,7 @@ mod group_tests {
     fn queued(shard: u32, frames: usize, alone: bool) -> Queued {
         let frames = (0..frames).map(|offset| ShardFrame { version: Version(offset as u64 + 1), record: Record::Beacon }).collect();
         let batch = FrameBatch {
-            shard: ShardId(shard), epoch: 1, home_epoch: Epoch(7), frames, released: Vec::new(),
+            shard: ShardId(shard), epoch: 1, home_epoch: WriterEpoch(7), frames, released: Vec::new(),
             terms: AppendTerms { admit_before: None, alone },
         };
         Queued { batch, reply: oneshot::channel().0, on_behalf: false }

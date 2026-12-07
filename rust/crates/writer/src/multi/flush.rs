@@ -33,7 +33,7 @@ use {
 };
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
-use super::{WriterEpoch, MultiDatabase};
+use super::{AppendAuthority, MultiDatabase};
 use rtdb_unit_store::root_registry::RegisteredPin;
 use rtdb_unit_store::retirements::{self, Retirement};
 use rtdb_fold_persisted::placed_roots::RootRef;
@@ -277,7 +277,7 @@ impl FlushWriter<'_> {
     /// Once its log rolled (IDEAL §0.1, every `D_SEG`), the writer cuts a root at its head if no checkpoint yet covers
     /// the oldest rolled segment, and drops what is covered: an idle awake database so never keeps a segment, or its key,
     /// past a roll. A parked database holds no segment open and needs none.
-    async fn cover_rolled(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+    async fn cover_rolled(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let Some(stand) = self.database.db_log.seat().map(|seat| seat.stand()) else { return Ok(()) };
         if stand.tail.is_empty() {
             return Ok(());
@@ -300,7 +300,7 @@ impl FlushWriter<'_> {
     }
 
     /// One whole flush cut, its upload included, as the direct API, a park, a fork cut and a rotation run it.
-    pub(super) async fn flush_as(&mut self, writer_epoch: WriterEpoch, trigger: Trigger) -> Result<Option<Lsn>> {
+    pub(super) async fn flush_as(&mut self, writer_epoch: AppendAuthority, trigger: Trigger) -> Result<Option<Lsn>> {
         Box::pin(async move {
             let Some(upload) = self.begin_cut(writer_epoch, trigger).await? else { return Ok(None) };
             let uploaded = upload.upload().await?;
@@ -313,7 +313,7 @@ impl FlushWriter<'_> {
     /// as the record after `T` with nothing in flight, so the fold it freezes is the fold at `T`. It freezes the live
     /// index through the newest completed transaction: later writes apply to a new segment while the upload runs. Only
     /// an undecided timed write, or an append still in flight, holds a cut back.
-    pub(super) async fn begin_cut(&mut self, writer_epoch: WriterEpoch, trigger: Trigger) -> Result<Option<CutUpload>> {
+    pub(super) async fn begin_cut(&mut self, writer_epoch: AppendAuthority, trigger: Trigger) -> Result<Option<CutUpload>> {
         if self.database.state().cut.is_none() {
             let settled = self.database.flush_read().settled_for_flush(writer_epoch)?;
             let state = self.database.state();
@@ -396,7 +396,7 @@ impl FlushWriter<'_> {
 
     /// This writer's committed seal over the committed tip, which a new cut covers. A writer that has appended nothing to
     /// its own segment can seal no tip of it, so it appends a `Beacon` there first.
-    async fn seal_tip(&mut self, writer_epoch: WriterEpoch) -> Result<[u8; rtdb_format::log_record::BATCH_SEAL_BYTES]> {
+    async fn seal_tip(&mut self, writer_epoch: AppendAuthority) -> Result<[u8; rtdb_format::log_record::BATCH_SEAL_BYTES]> {
         let base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.base;
         if self.database.state().head < base {
             self.database.writes().append_group(writer_epoch, vec![Record::Beacon]).await?;
@@ -413,7 +413,7 @@ impl FlushWriter<'_> {
     /// live index absorbs at the last of them, then its `RootPublish` through the tip the `FlushCut` follows. A keyring that fails to
     /// record its names fails the cut with nothing appended. An upload for a cut another path already published
     /// appends nothing; its files are collected unreachable, and their keyrings retired with them.
-    pub(super) async fn finish_cut(&mut self, writer_epoch: WriterEpoch, uploaded: UploadedCut) -> Result<Option<Lsn>> {
+    pub(super) async fn finish_cut(&mut self, writer_epoch: AppendAuthority, uploaded: UploadedCut) -> Result<Option<Lsn>> {
         let Some(cut) = self.database.state().cut.clone().filter(|cut| cut.through() == uploaded.frontier) else { return Ok(None) };
         let uploaded = self.absorbing_later_erases(uploaded).await?;
         for keys in &uploaded.keys {
@@ -436,7 +436,7 @@ impl FlushWriter<'_> {
     /// position: no sketch page the root names was taken from an erased value, and every page it names is one this
     /// writer encoded. The ledgers are read once more after the root object is written, so that a root an entry
     /// overtook, whose sketch pages the job would only have to puncture, is cut again rather than published.
-    pub(super) async fn publish_root(&mut self, writer_epoch: WriterEpoch, cut: RootCut) -> Result<Lsn> {
+    pub(super) async fn publish_root(&mut self, writer_epoch: AppendAuthority, cut: RootCut) -> Result<Lsn> {
         for _ in 0..DROP_ATTEMPTS {
             let dropped = self.drop_inherited_sketches(writer_epoch).await?;
             if let Some(root_published) = self.publish_root_once(writer_epoch, &cut).await? {
@@ -452,7 +452,7 @@ impl FlushWriter<'_> {
 
     /// Re-reads the lineage chain's ledgers and appends a `SketchesDropped` for each table they name past its last drop,
     /// and each whose sketch page this writer cannot read. Answers whether it appended one.
-    async fn drop_inherited_sketches(&mut self, writer_epoch: WriterEpoch) -> Result<bool> {
+    async fn drop_inherited_sketches(&mut self, writer_epoch: AppendAuthority) -> Result<bool> {
         self.database.erasure_work().refresh_ledgers_now().await?;
         let tables = self.database.state().transactions.head().catalog.sketch_drops(&self.database.ledger_reads.current());
         if tables.is_empty() { return Ok(false) }
@@ -463,7 +463,7 @@ impl FlushWriter<'_> {
     /// Appends a masking `Punctured` for each erase of the lineage chain whose job's keyring swap punctured and which this
     /// log does not yet carry, so that `last_masking` passes every puncture that may have taken a page a cut below read.
     /// One listing per ledger of the chain.
-    pub(super) async fn log_punctures(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+    pub(super) async fn log_punctures(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
@@ -480,7 +480,7 @@ impl FlushWriter<'_> {
     }
 
     /// Writes and publishes the root once, unless an erase entry overtook it, in which case nothing is appended.
-    async fn publish_root_once(&mut self, writer_epoch: WriterEpoch, cut: &RootCut) -> Result<Option<Lsn>> {
+    async fn publish_root_once(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Option<Lsn>> {
         self.database.observe_reader_leases().await;
         let state = self.database.state();
         let (through, meta) = match cut {
@@ -541,7 +541,7 @@ impl FlushWriter<'_> {
         Ok(Some(root_published))
     }
 
-    pub(super) async fn publish_current_root(&mut self, writer_epoch: WriterEpoch) -> Result<Lsn> {
+    pub(super) async fn publish_current_root(&mut self, writer_epoch: AppendAuthority) -> Result<Lsn> {
         if !self.database.flush_read().settled_for_flush(writer_epoch)? {
             return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
         }
@@ -613,7 +613,7 @@ impl FlushWriter<'_> {
         parked
     }
 
-    async fn park_as(&mut self, writer_epoch: WriterEpoch) -> Result<Parked> {
+    async fn park_as(&mut self, writer_epoch: AppendAuthority) -> Result<Parked> {
         while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
         if self.database.state().root_publishes.is_none() {
             self.publish_current_root(writer_epoch).await?;
@@ -641,7 +641,7 @@ impl FlushWriter<'_> {
 
     /// Publishes the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
     /// past the newest root. With no write to flush, an idle database names a published rewrite only so.
-    pub(super) async fn publish_catalog(&mut self, writer_epoch: WriterEpoch) -> Result<Option<Lsn>> {
+    pub(super) async fn publish_catalog(&mut self, writer_epoch: AppendAuthority) -> Result<Option<Lsn>> {
         let state = self.database.state();
         let head = state.transactions.head();
         if !self.database.flush_read().settled_for_flush(writer_epoch)?
@@ -671,7 +671,7 @@ impl FlushWriter<'_> {
     /// Drops each rolled segment the newest root's checkpoint covers: nothing reads the log below the newest root, since
     /// a Store watch reads its changes from the roots and the fold. Log retention alone: collection protects only the
     /// newest root's files (IDEAL §1).
-    pub(super) async fn drop_covered_segments(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+    pub(super) async fn drop_covered_segments(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let Some(coverage) = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await? else {
             return Ok(());
         };
@@ -704,7 +704,7 @@ impl FlushWriter<'_> {
     /// seal that installs it gives it a basis ([`rtdb_fold_persisted::placed_roots::publication::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     pub(super) async fn cut_root(
-        &mut self, writer_epoch: WriterEpoch, end: Lsn, chain: rtdb_budget::kernel::Digest, last_masking: Lsn,
+        &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: rtdb_budget::kernel::Digest, last_masking: Lsn,
     ) -> Result<RootRef> {
         self.database.observe_reader_leases().await;
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
@@ -741,7 +741,7 @@ impl FlushWriter<'_> {
 }
 
 impl FlushRead<'_> {
-    pub(super) async fn advance_history_floor(&self, writer_epoch: WriterEpoch) -> Result<Versioned<Head>> {
+    pub(super) async fn advance_history_floor(&self, writer_epoch: AppendAuthority) -> Result<Versioned<Head>> {
         let head = self.database.state().transactions.head();
         self.advance_restorable_floor(writer_epoch, head.cut().system_time, head.meta.readable_window(), 0).await
     }
@@ -749,7 +749,7 @@ impl FlushRead<'_> {
     /// Reserve the floor before a publication or Store purge can make an old cut
     /// unrestorable. An interrupted advance leaves excess history for GC to reap.
     pub(super) async fn advance_restorable_floor(
-        &self, writer_epoch: WriterEpoch, through: Timestamp, window: Duration, store_floor: u64,
+        &self, writer_epoch: AppendAuthority, through: Timestamp, window: Duration, store_floor: u64,
     ) -> Result<Versioned<Head>> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let log = &seat.log;
@@ -886,7 +886,7 @@ impl FlushRead<'_> {
     /// newest masking position at or below it and the fork depth the fold carries, before the `RootPublish` is appended.
     /// The log checkpoints the root's bytes at `through` first (IDEAL §0.2), and the object carries that checkpoint as
     /// its basis: one checkpoint per root.
-    async fn put_root_object(&self, writer_epoch: WriterEpoch, root_publish: RootPublish, depth: u32) -> Result<()> {
+    async fn put_root_object(&self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32) -> Result<()> {
         let (frontier, through) = (root_publish.frontier, Lsn(root_publish.through.0));
         let last_masking = self.last_masking().await?.min(through);
         let root = RootRef { root_publish, through, last_masking, depth };
@@ -912,7 +912,7 @@ impl FlushRead<'_> {
 
     /// Like [`Self::publications`], tagged with `writer_epoch`: a cold restore cuts its root under the head's version with no
     /// writer seated.
-    pub(super) fn publications_under(&self, writer_epoch: WriterEpoch) -> Publications {
+    pub(super) fn publications_under(&self, writer_epoch: AppendAuthority) -> Publications {
         self.publications_tagged(Some(writer_epoch.epoch.0))
     }
 
@@ -922,7 +922,7 @@ impl FlushRead<'_> {
     }
 
     /// A cut freezes the applied head after pending transactions and erase receipts have settled.
-    pub(super) fn settled_for_flush(&self, writer_epoch: WriterEpoch) -> Result<bool> {
+    pub(super) fn settled_for_flush(&self, writer_epoch: AppendAuthority) -> Result<bool> {
         let state = self.database.state();
         let writer = self.database.write_state.writer.as_ref().filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch).ok_or_else(no_writer)?;
         if state.transactions.pending_erasure().is_some() { return Ok(false); }
@@ -934,7 +934,7 @@ impl FlushRead<'_> {
     /// with them: a cut registers its root before appending its `RootPublish`, so no collection pass sees the root's
     /// objects unregistered. No older root is current (IDEAL §1): a read on one restarts on the newest once a file it
     /// needs has gone, and a fork holds the root it reads through its edge.
-    pub(super) async fn register_roots(&self, writer_epoch: WriterEpoch, extra: Option<&RootPublish>) -> Result<()> {
+    pub(super) async fn register_roots(&self, writer_epoch: AppendAuthority, extra: Option<&RootPublish>) -> Result<()> {
         let state = self.database.state();
         let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
         let roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();

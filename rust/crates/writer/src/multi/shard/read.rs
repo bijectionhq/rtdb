@@ -16,7 +16,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ord
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, meta::ShardPlacement};
-use rtdb_log::segment_log::Epoch;
+use rtdb_value::coord::WriterEpoch;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version};
 use tokio::sync::watch;
 
@@ -147,14 +147,14 @@ impl Drop for GrantRequested {
 #[derive(Clone)]
 pub struct ShardReader {
     shard: ShardId,
-    home_epoch: Epoch,
+    home_epoch: WriterEpoch,
     port: Arc<dyn ShardPort>,
     progress: Arc<ShardProgress>,
     patience: Duration,
 }
 
 impl ShardReader {
-    pub fn new(shard: ShardId, home_epoch: Epoch, port: Arc<dyn ShardPort>, progress: Arc<ShardProgress>) -> Self {
+    pub fn new(shard: ShardId, home_epoch: WriterEpoch, port: Arc<dyn ShardPort>, progress: Arc<ShardProgress>) -> Self {
         Self { shard, home_epoch, port, progress, patience: READ_PATIENCE }
     }
 

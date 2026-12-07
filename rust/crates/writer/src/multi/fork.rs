@@ -24,7 +24,7 @@ use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_budget::kernel::RootPublish};
 use uuid::Uuid;
 
-use super::{Lsn, MultiDatabase, WriterEpoch, flush::Trigger};
+use super::{Lsn, MultiDatabase, AppendAuthority, flush::Trigger};
 use rtdb_fold_persisted::placed_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, RootRef};
 
 mod census;
@@ -270,7 +270,7 @@ impl Forks<'_> {
     /// Appends `ForkReleased` for every pinned child that has a registered root of its own or has been disposed: the
     /// child's own roots then reach what it inherited, or nothing needs it, so the pin need not keep the parent root.
     /// Once the registry no longer pins them, the tombstone of each released child that has left the lineage goes.
-    pub(super) async fn release_forks(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+    pub(super) async fn release_forks(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let children: Vec<Uuid> = self.database.state().transactions.head().meta.fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
         let mut released = Vec::new();
         for child in children {
