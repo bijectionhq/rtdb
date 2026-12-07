@@ -1168,7 +1168,7 @@ impl Reclamation<'_> {
     }
 
     fn next_disposal_pass(&self) -> Timestamp {
-        Timestamp((self.storage.options().clock)().0.saturating_add(micros(self.storage.options().disposal_pace)))
+        Timestamp(self.storage.options().wall.now().as_micros().saturating_add(micros(self.storage.options().disposal_pace)))
     }
 
     /// Deletes the disposed `db_id`'s root register if still present.
